@@ -206,6 +206,7 @@ internal sealed partial class BoardActions
         var unarmed = profile?.Unarmed == true;
         board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id)
         {
+            Sight = new(IgnoreFigures: initialModifiers?.IgnoreFigureBlockers == true),
             AttackOverride = profile,
             EffectAttack = effectAttack,
             EffectSurges = effectSurges,
@@ -254,10 +255,10 @@ internal sealed partial class BoardActions
 
         AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon) => target is null
             ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
-                previewSight: true, suppressAbilities: CurrentAttack.SuppressAbilities)
+                previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)
                 .Where(candidate => candidate.Positions.Length > 0 && candidate.Target.Id != excludedTargetId).ToArray()
             : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon,
-                previewSight: true, suppressAbilities: CurrentAttack.SuppressAbilities)];
+                previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)];
 
         AttackDef? WeaponAttack(AttackWeapon? weapon) => weapon is null ? null
             : weaponAttackType is null ? weapon.Profile.Attack

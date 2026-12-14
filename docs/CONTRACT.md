@@ -545,6 +545,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce`、`surge` 是可选的非负整数，`damage` 是可选整数。`attackDice` 和 `defenseDice` 分别把非空列表中的骰加到本次攻击的骰池。`surges` 将非空列表中的涌动能力附加到本次攻击，保留武器或单位面的能力。精度和伤害修正参与本次攻击结果，`surge` 计入本次可用的涌动，穿透修正参与伤害结算。`blast` 是可选的非负整数，直接给本次攻击附加爆炸，与涌动购买的爆炸值相加，沿用攻击伤害门槛和关键词取消规则。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
 - `attackModifiers.removeAttackDie` 是可选布尔值，默认 `false`。设为 `true` 时，先处理本次攻击的骰池效果，再由攻击者用现有 `effect` 待选选一颗攻击骰移除。攻击骰池已空时直接继续。移除后即使没有任何骰，也按剩余修正结算。
 - `attackModifiers.clearDefenseDice` 是可选布尔值，默认 `false`。设为 `true` 时，本次插入攻击的防御骰池为空。单位和物件的防御骰、`attackModifiers.defenseDice` 及响应增加的防御骰均不入池。掷骰前查询防御骰数返回 0。固定格挡和其他攻防响应继续结算。两侧骰池都为空时，按剩余修正结算。
+- `attackModifiers.ignoreFigureBlockers` 是可选布尔值，默认 `false`。`extraAttack` 和 `insertAction` 设为 `true` 时，本次攻击的候选预检、选目标和确认视线均忽略棋子遮挡。墙、关门和地形照常遮挡，后续攻击重新判断视线。
 - `attackModifiers.suppressAbilities` 是可选布尔值，默认 `false`。设为 `true` 时，本次 `extraAttack` 或插入攻击不发现攻击和防御窗口的内容效果响应。候选预查同样忽略这些响应提供的射程和视线扩展；没有合法目标时跳过该攻击。它只作用于这次攻击，攻击目标和攻击骰仍按普通流程校验和结算。
 - `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
 - `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。

@@ -531,6 +531,68 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task SpecialAttackIgnoresFigureBlockersForThatAttackOnly(bool wall, bool queued)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 6, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            var action = queued
+                ? """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}"""
+                : """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"enemy"},"requireCandidate":true}""";
+            var step = JsonNode.Parse(action)!;
+            step["attackModifiers"] = JsonNode.Parse("""{"ignoreFigureBlockers":true}""");
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"special-strike","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "operations":[{{step.ToJsonString()}}]}]
+                """);
+            if (wall)
+                package["maps"]![0]!["edges"] = JsonNode.Parse("""
+                    [{"id":"v:4,0","kind":"wall"},{"id":"v:4,1","kind":"wall"},{"id":"v:4,2","kind":"wall"}]
+                    """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(player, "p1-unit-2", "p1", 3, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.DoesNotContain(active.Action.Available, item => item.Type == "attack"
+            && item.TargetIds?.Contains(target.Id) == true);
+        if (wall)
+        {
+            Assert.DoesNotContain(active.Action.Available, item => item.Type == "effect.activate");
+            return;
+        }
+
+        var special = Assert.Single(active.Action.Available, item => item.Type == "effect.activate");
+        var resolved = await player.Apply(new { type = "effect.activate", effectId = special.Id }, token);
+        if (queued)
+        {
+            Assert.Equal("action.inserted", resolved.Action.Choice?.Kind);
+            resolved = await player.Apply(Choose(resolved, "attack"), token);
+        }
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.Equal(target.Id, roll.Target?.Id);
+        Assert.True(roll.Measure!.Los);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, resolved.Action.ActionsLeft);
+        Assert.DoesNotContain(resolved.Action.Available, item => item.Type == "attack"
+            && item.TargetIds?.Contains(target.Id) == true);
+        Assert.False((await player.Do(Attack(attacker.Id, target.Id), token)).Ok);
+    }
+
+    [Theory]
     [InlineData(5, false)]
     [InlineData(6, true)]
     public async Task TargetFigureCanBlockAttackFromItsOwnRangeLimit(int targetX, bool blocked)
