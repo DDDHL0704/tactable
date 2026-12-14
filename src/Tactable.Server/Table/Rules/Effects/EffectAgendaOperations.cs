@@ -68,25 +68,35 @@ internal sealed partial class EffectExecution
             || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Visibility == "owner") is not { } owned)
             return false;
 
-        var influence = Definition.Cost?.Amount ?? 0;
-        var current = AvailableInfluence(campaign);
-        if (current < influence)
+        var cost = Definition.Cost;
+        var paysThreat = cost?.Type == ModePreset.Threat;
+        var amount = cost?.Amount ?? 0;
+        var threatIndex = paysThreat ? Board.Trackers.FindIndex(tracker =>
+            tracker.Id == ModePreset.Threat && tracker.Owner == Seat) : -1;
+        if (paysThreat && threatIndex < 0)
             return false;
 
-        var use = influence == 0 ? "打出" : $"支付 {influence} 点影响力并打出";
+        var current = paysThreat ? Board.Trackers[threatIndex].Value : AvailableInfluence(campaign);
+        if (current < amount)
+            return false;
+
+        var resource = paysThreat ? "威胁" : "影响力";
+        var use = amount == 0 ? "打出" : $"支付 {amount} 点{resource}并打出";
         var prompt = $"是否打出议程「{Source.Label}」？";
         if (Definition.Mode != "activated"
             && Pick("playAgenda", [new("play", use)], prompt, optional: true) is null)
             return false;
 
-        RevealAgenda(owned, influence);
+        if (paysThreat)
+            ModePreset.SetTracker(rules.Room, Board, threatIndex, Board.Trackers[threatIndex].Value - amount);
+        RevealAgenda(owned, paysThreat ? 0 : amount);
         state.CostPaid = true;
         state.Selections.Clear();
         state.SkipOption = null;
         state.Changed = true;
         var audience = EffectRuntime.EventAudience(state.Window);
-        if (influence > 0)
-            rules.Log("effect.cost", $"使用议程「{Source.Label}」，支付 {influence} 点影响力，{current} → {current - influence}。", audience);
+        if (amount > 0)
+            rules.Log("effect.cost", $"使用议程「{Source.Label}」，支付 {amount} 点{resource}，{current} → {current - amount}。", audience);
         return true;
     }
 
