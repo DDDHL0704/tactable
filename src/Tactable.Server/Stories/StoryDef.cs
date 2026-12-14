@@ -154,10 +154,17 @@ public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, stri
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? CarriesNoneOf { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryInteractionMarkerCount? MarkerCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Incapacitated { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Tags { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? TagsAny { get; init; }
 }
+public sealed record StoryInteractionMarkerCount(string MarkerId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Min,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Max);
 public sealed record StoryInteractionNearby(int Distance, StoryInteractionFigure Figure);
 public sealed record StoryInteractionCheck(string[]? Attributes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RequiredSuccesses)

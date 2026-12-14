@@ -335,14 +335,21 @@ internal static class StoryValidation
                 && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId))
                 && (figure.Carries is null || ValidTokenRefs(figure.Carries))
                 && (figure.CarriesNoneOf is null || ValidTokenRefs(figure.CarriesNoneOf))
+                && (figure.MarkerCount is null || ValidInteractionMarkerCount(figure.MarkerCount))
                 && (figure.Tags is null || ValidTags(figure.Tags))
                 && (figure.TagsAny is null || ValidTags(figure.TagsAny));
 
         private static bool HasInteractionFigureSelector(StoryInteractionFigure figure) =>
             figure.Seat is not null || figure.GroupRef is not null || figure.ReservationIds is not null
             || figure.UnitDefId is not null || figure.Hero is not null || figure.Wounded is not null
-            || figure.Carries is not null || figure.CarriesNoneOf is not null
+            || figure.Incapacitated is not null
+            || figure.Carries is not null || figure.CarriesNoneOf is not null || figure.MarkerCount is not null
             || figure.Tags is not null || figure.TagsAny is not null;
+
+        private static bool ValidInteractionMarkerCount(StoryInteractionMarkerCount count) =>
+            !string.IsNullOrWhiteSpace(count.MarkerId)
+            && (count.Min is not null || count.Max is not null)
+            && (count.Min ?? 0) >= 0 && (count.Min ?? 0) <= (count.Max ?? int.MaxValue);
 
         private static bool ValidTags(string[] tags) => tags.Length > 0
             && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length;
