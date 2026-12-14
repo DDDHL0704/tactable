@@ -525,6 +525,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
   const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
+  // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
+  // 收起预览或换选中就恢复（审计 TAU-081）。
+  const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
   // 转向后宽高对调，底座按棋子现在的 w、h 反过来画；等待选、选目标、摆放时先不摆。
   const rotating = moveOption?.enabled && moveOption.rotationOptions?.length && !myChoice && !targeting && !interacting && !placing
@@ -599,7 +602,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true }))
               : targeting || interacting
                 ? null
-                : (moveCells ?? reach),
+                : (walkCells ?? reach),
             marks,
             // 待选要点的格子（落点、准星）被状态条盖住时，地图往下让，免得要先拖地图才看得见。
             focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : undefined,
@@ -633,7 +636,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               // 巨型棋子能停进失去行动能力的棋子的格子（#253）：移动中点到站在可停格上的别的棋子，当作点那一格。
               const stepOnto =
                 movingId && f && id !== movingId && !e.altKey && !e.shiftKey
-                  ? figureCells(f).find((c) => moveCells!.some((m) => m.x === c.x && m.y === c.y))
+                  ? figureCells(f).find((c) => walkCells?.some((m) => m.x === c.x && m.y === c.y))
                   : undefined;
               if (picked) resolveChoice(picked);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
@@ -652,7 +655,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (targeting || interacting) {
                 setTargeting(null);
                 setInteracting(null);
-              } else if (movingId && moveCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
+              } else if (movingId && walkCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
               else select(null);
             },
             onFigureDrop: (figureId, x, y, route) => {
@@ -1812,7 +1815,7 @@ function ActivationStatus({
         })}
       {mine && nexts.length > 0 && !view.action?.choice && (
         <SwitchButton
-          key={view.seq}
+          key={`${view.seq}:${nexts[0].id}`}
           view={view}
           className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
           title={`${current ? figureName(current, units) : ""}到此为止，换 ${figureName(nexts[0], units)}；要换别的就在它的详情里点“换它行动”`}
@@ -2550,7 +2553,9 @@ function Inspector(p: {
   const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
   // 能不能开始：有 action 时以服务器为准（见 startable），旧服务器按轮次推算。
   const canStart = Boolean(ready && group && startable(view, group));
-  const startReason = option(view, "activation.start")?.reason ?? "轮到对方激活";
+  // 本席还有别的组能开始（比如另一名英雄得先完成首次激活）时，这一组只灰着，不说“轮到对方”（审计 TAU-082）。
+  const startOption = option(view, "activation.start");
+  const startReason = startOption?.reason ?? (startOption?.enabled ? null : "轮到对方激活");
   // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
   const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
   const acting = view.activation?.figureId === figure.id && view.you === figure.owner;
@@ -2730,7 +2735,8 @@ function Inspector(p: {
           )}
           {canSwitch && (
             <SwitchButton
-              key={view.seq}
+              // 换了要看的棋子，就从头确认：放弃余点的确认只算给点过的那一枚（审计 TAU-083）。
+              key={`${view.seq}:${figure.id}`}
               view={view}
               className="primary"
               title={view.activation?.figureId ? "正在行动的棋子到此为止，换这个棋子行动" : "组里下一枚由它激活"}
