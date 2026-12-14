@@ -62,6 +62,8 @@ internal sealed partial class BoardActions
             ?? (CurrentAttack.Weapon is { } weapon
                 ? weapon.Profile.Attack with { Type = CurrentAttack.WeaponAttackType ?? weapon.Profile.Attack.Type }
                 : AttackFace(attacker).Attack);
+        if (CurrentAttack.DiceChoice is { } diceChoice)
+            attack = attack with { DiceChoice = diceChoice };
         return CurrentAttack.ModifiedReach is { } reach ? attack with { Reach = reach } : attack;
     }
 
