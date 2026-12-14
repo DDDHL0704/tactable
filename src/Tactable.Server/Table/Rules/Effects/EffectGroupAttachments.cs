@@ -61,6 +61,10 @@ internal sealed partial class EffectExecution
             && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Faction == faction))
             return false;
 
+        if (ArgText("attackType") is { } attackType
+            && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Attack.Type == attackType))
+            return false;
+
         if (Read<UnitSize>("baseSize") is { } size && Board.Figures.Any(figure =>
                 figure.GroupId == group.Id && (figure.W != size.W || figure.H != size.H)))
             return false;
