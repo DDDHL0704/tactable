@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitD
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
+import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -17,7 +17,7 @@ import type { DoorObject } from "./objects";
  * 模型约定见 docs/CONTRACT.md 第 6 节（1 单位 = 1 格，最低点在 y=0，正面朝 +Z）。
  */
 
-type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string } | { kind: "rotate"; id: string };
+type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string } | { kind: "rotate"; id: string } | { kind: "slot"; id: string };
 
 /** 座位色取页面上的 --p1 / --p2 / --neutral（故事书战役里换成阵营色，见 StoryParts.useSeatPalette），读不到用默认色。 */
 const SEAT_DEFAULT: Record<Owner, string> = { p1: "#e3625b", p2: "#5b95ec", neutral: "#a3a69c" };
@@ -488,6 +488,11 @@ class Board3D {
   private rotateLayer = new THREE.Group();
   private rotateFill = new Map<string, THREE.Mesh>();
   private rotateHot: string | null = null;
+  /** 英雄放门、开门（#768）：起始边的虚线和点击条、能打开的门的亮边；指着起始边时整扇门立一块亮色门板（slotPreview）。 */
+  private doorPickLayer = new THREE.Group();
+  private slotPreview = new THREE.Group();
+  private slotHot: string | null = null;
+  private slotSpan = 1;
   private zoneLayer = new THREE.Group();
   private pingLayer = new THREE.Group();
   private pieces = new Map<string, THREE.Group>();
@@ -536,7 +541,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -572,7 +577,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1148,6 +1153,51 @@ class Board3D {
     }
   }
 
+  /** 放门、开门（#768），和 2D 一样：起始边画虚线、门边亮一道，都不做深度测试，墙后面也看得见。 */
+  setDoorPick(pick: MapViewProps["doorPick"]) {
+    clearGroup(this.doorPickLayer);
+    this.hoverSlot(null);
+    this.slotSpan = pick?.span ?? 1;
+    const strip = (id: string, t: number, opacity: number) => {
+      const e = edgeSegment(id);
+      if (!e) return null;
+      const [x1, y1, x2, y2] = e;
+      return flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, ACCENT, opacity, 0.06);
+    };
+    for (const id of pick?.glow ?? []) {
+      const m = strip(id, 0.3, 0.45);
+      if (!m) continue;
+      (m.material as THREE.MeshBasicMaterial).depthTest = false;
+      m.renderOrder = 8;
+      this.doorPickLayer.add(m);
+    }
+    for (const id of pick?.slots ?? []) {
+      const e = edgeSegment(id);
+      const hit = strip(id, 0.3, 0);
+      if (!e || !hit) continue;
+      dashes(this.doorPickLayer, e[0], e[1], e[2], e[3], 0.05, 0.14, 0.1, 0.06, true, ACCENT);
+      hit.userData.pick = { kind: "slot", id } satisfies Pick;
+      this.doorPickLayer.add(hit);
+    }
+  }
+
+  private hoverSlot(id: string | null) {
+    if (id === this.slotHot) return;
+    this.slotHot = id;
+    clearGroup(this.slotPreview);
+    const s = id ? doorSpan(id, this.slotSpan) : null;
+    if (!s) return;
+    const [x1, y1, x2, y2] = s;
+    const horizontal = y1 === y2;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(horizontal ? len : 0.12, 0.5, horizontal ? 0.12 : len),
+      new THREE.MeshBasicMaterial({ color: 0xffc45c, transparent: true, opacity: 0.6, depthWrite: false }),
+    );
+    m.position.set((x1 + x2) / 2, FLOOR + 0.25, (y1 + y2) / 2);
+    this.slotPreview.add(m);
+  }
+
   private hoverRotate(key: string | null) {
     if (key === this.rotateHot) return;
     this.rotateHot = key;
@@ -1267,6 +1317,9 @@ class Board3D {
     // 转向钮画在最上层，先认它。
     const knob = this.ray.intersectObjects(this.rotateLayer.children.filter((o) => o.userData.pick), false)[0];
     if (knob && this.latest.current.onRotate) return knob.object.userData.pick as Pick;
+    // 放门的起始边也先认（#768），和 2D 一样压在棋子上面：站在门边的棋子不挡点。
+    const slot = this.ray.intersectObjects(this.doorPickLayer.children.filter((o) => o.userData.pick), false)[0];
+    if (slot && this.latest.current.onDoorSlot) return slot.object.userData.pick as Pick;
     // 头顶的编号和生命条也画在最上层、模型挡不住，指着它就认它所属的棋子。
     // 屏幕窄时 2 号的编号会压在 1 号的底座上，以前点编号“2”实际选中了 1 号（审计 TAU-025）。
     // 编号先认：生命条贴图四周有透明边，和邻居的编号叠着时按编号算。
@@ -1353,7 +1406,7 @@ class Board3D {
       d.moved = true;
       this.updateZones();
     }
-    if (!d.pick || d.pick.kind === "door" || d.pick.kind === "rotate") return;
+    if (!d.pick || d.pick.kind === "door" || d.pick.kind === "rotate" || d.pick.kind === "slot") return;
     // 有待选时不让拖（和 2D 一样）：棋子留在原地，松手也不交落点。
     if (this.latest.current.dragLocked) return;
     d.cell = this.cellAt(e);
@@ -1381,8 +1434,9 @@ class Board3D {
       this.hoverQueued = false;
       if (this.down) return;
       const pick = this.pick(at);
-      this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" ? "pointer" : "grab") : "";
+      this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
+      this.hoverSlot(pick?.kind === "slot" ? pick.id : null);
       this.hoverHint(at);
     });
   }
@@ -1404,13 +1458,14 @@ class Board3D {
       else p.onSelectFigure(null, mods);
       return;
     }
-    if (d.pick.kind === "door" || d.pick.kind === "rotate") {
+    if (d.pick.kind === "door" || d.pick.kind === "rotate" || d.pick.kind === "slot") {
       if (d.moved) return;
       // 标点、测距时门和转向钮当普通格子，和 2D 一样（审计 TAU-026）。
       if (lookingClick(mods, p.selectedId, p.figures)) {
         const cell = this.cellAt(e);
         if (cell) p.onCellClick(cell[0], cell[1], mods);
       } else if (d.pick.kind === "door") p.onDoorClick?.(d.pick.id);
+      else if (d.pick.kind === "slot") p.onDoorSlot?.(d.pick.id);
       else p.onRotate?.(d.pick.id);
       return;
     }
@@ -1541,6 +1596,12 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setPings(props.pings);
   }, [ready, props.pings]);
+
+  // 放门、开门的位置按内容比较，推送来同样的位置时不重建。
+  const doorPickKey = JSON.stringify(props.doorPick ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setDoorPick(latest.current.doorPick);
+  }, [ready, doorPickKey, mapKey]);
 
   // 提示按内容比较，推送来同样的提示时不重建。
   const hintKey = JSON.stringify(props.hints ?? null);
