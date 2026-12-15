@@ -100,16 +100,16 @@ public sealed class StoryDeploymentTests
         var script = package["scenarios"]![0]!["script"]!;
         script["rosterExclusions"] = JsonNode.Parse("""{"p1":["p1-unit-4"]}""");
         script["openDeploymentExcludedTags"] = new JsonArray("support");
-        script["openDeploymentExcludedFactions"] = new JsonArray("mercenary", "rebel");
-        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["faction"] = "mercenary";
-        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-4")!["faction"] = "rebel";
+        script["openDeploymentExcludedFactions"] = new JsonArray("faction-a", "faction-b");
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["faction"] = "faction-a";
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-4")!["faction"] = "faction-b";
         package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-3")!["tags"] =
             new JsonArray("support");
         package["effects"] = JsonNode.Parse("""
             [{"id":"opening-roster","schemaVersion":1,
               "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner",
               "timing":["mission.start"],"operations":[
-                {"type":"setOpenDeploymentEligibility","ignoreFactions":["mercenary"],"ignoreTags":["support"]},
+                {"type":"setOpenDeploymentEligibility","ignoreFactions":["faction-a"],"ignoreTags":["support"]},
                 {"type":"selectOpenDeploymentGroups","prompt":"选自选组",
                  "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4"],"count":1}]}]
             """);
