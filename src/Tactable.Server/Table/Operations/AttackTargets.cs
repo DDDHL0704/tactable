@@ -32,7 +32,9 @@ internal sealed partial class BoardActions
         attacker.Owner is "p1" or "p2" && seat != attacker.Owner;
 
     private bool IsHostileAttackTarget(FigureView attacker, FigureView target) => target.Id != attacker.Id
-        && (ControlsHostileAttacker(attacker) ? target.Owner is "p1" or "p2" : target.Owner != attacker.Owner);
+        && FigureRules.CanBeTargeted(board, target)
+        && (target.Owner == "neutral" || (ControlsHostileAttacker(attacker)
+            ? target.Owner is "p1" or "p2" : target.Owner != attacker.Owner));
 
     private FigureView RequireAttacker(string id, bool continuingAttack = false)
     {
@@ -185,6 +187,8 @@ internal sealed partial class BoardActions
                 return new(target, GroupDisplay.Figure(board, figure), [], "目标棋子不在场");
             if (figure.IsIncapacitated)
                 return new(target, GroupDisplay.Figure(board, figure), [], "不能攻击失去行动能力的棋子");
+            if (!FigureRules.CanBeTargeted(board, figure))
+                return new(target, GroupDisplay.Figure(board, figure), [], "任务未允许攻击中立棋子");
 
             var cells = AttackCells(figure).ToArray();
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),

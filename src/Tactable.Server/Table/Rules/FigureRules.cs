@@ -6,6 +6,10 @@ internal enum StrainMode { Pay, Suffer, Recover }
 
 internal static class FigureRules
 {
+    internal static bool CanBeTargeted(BoardState board, FigureView figure) =>
+        figure.Owner != "neutral"
+        || board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.AllowNeutralTargeting == true;
+
     // 负伤面只覆盖有填写的项，空数组也是显式覆盖。返回值中的定义集合只读使用。
     internal static UnitDef CurrentFace(UnitDef unit, bool wounded)
     {

@@ -127,7 +127,7 @@ internal sealed partial class EffectExecution
             var kind = Reference("defeat.kind") == "withdrawn" ? "hero" : "figure";
             var source = new EffectTarget(defeated.Id, defeated.Label, kind, defeated.Owner, default,
                 UnitTags(figure.UnitDefId), figure, origin?.Cells ?? []);
-            return Candidates(spec, limit: false, contextTarget: source).Length == 1 ? defeated : null;
+            return Candidates(spec, limit: false, contextTarget: source, targetable: true).Length == 1 ? defeated : null;
         }
         var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true));
         return target is null ? null : Holder(target);
