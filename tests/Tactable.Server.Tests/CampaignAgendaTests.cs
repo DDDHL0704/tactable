@@ -899,9 +899,10 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
-    [InlineData("discard")]
-    [InlineData("shuffle")]
-    public async Task SecretAgendaGrantsAnActionUntilRoundEndsAfterLeavingPlay(string finish)
+    [InlineData("discard", true)]
+    [InlineData("shuffle", true)]
+    [InlineData("discard", false)]
+    public async Task SecretAgendaGrantsAnActionUntilRoundEndsAfterLeavingPlay(string finish, bool hasDeploymentCard)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -911,6 +912,8 @@ public sealed class CampaignAgendaTests
             var patrol = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
             patrol["figures"] = 1;
             patrol["tags"] = new JsonArray("巡逻");
+            if (!hasDeploymentCard)
+                patrol["hasDeploymentCard"] = false;
             package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
                 """);
@@ -922,7 +925,7 @@ public sealed class CampaignAgendaTests
                                 {"type":"finishAgenda","action":"choose"}]},
                  {"id":"retreat-order","schemaVersion":1,"name":"请求撤离",
                   "source":{"kind":"card","ref":"secret-agenda","roundGrant":true,
-                            "grantTo":{"kind":"ally","objectKind":"figure","tags":["巡逻"]}},
+                            "grantTo":{"kind":"ally","objectKind":"figure","tags":["巡逻"],"hasDeploymentCard":true}},
                   "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
                   "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":2},
                                 {"type":"defeat","target":{"kind":"self"}}]}]
@@ -957,6 +960,12 @@ public sealed class CampaignAgendaTests
         Assert.DoesNotContain(opposing.Action.Available, IsRetreat);
         await hero.Apply(new { type = "activation.end" }, token);
         var eligible = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, token);
+        if (!hasDeploymentCard)
+        {
+            Assert.DoesNotContain(eligible.Action.Available, IsRetreat);
+            return;
+        }
+
         var action = Assert.Single(eligible.Action.Available, IsRetreat);
         if (finish == "discard")
         {

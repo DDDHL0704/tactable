@@ -165,6 +165,7 @@
 - 单位可填 `faction?: string` 记录部署牌阵营，和控制座位 `side` 各自独立。`tags?: string[]` 记录单位特性编号。效果匹配标签时合并 `tags` 和原有的 `notes` 标签，按原值匹配。
 - 单位可填 `mode: "skirmish" | "campaign"`，限制玩家在哪种房间通过 `group.create` 或 `plan.apply` 加入该单位。缺省或填 `null` 时两种房间均可使用。剧本按自己的开局与部署规则布置棋子。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
+- 无对应部署牌的剧情单位可填 `hasDeploymentCard: false`，供效果目标筛选。普通部署组缺省视为有部署牌。英雄和同伴按组实例识别。
 - 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
 - `massive?: boolean` 标记可在移动结束时推离其他非巨型棋子的巨型单位，省略时视为 false。
@@ -242,7 +243,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   deploymentState?: "ready" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
-  unitRank?: "regular" | "elite";
+  unitRank?: "regular" | "elite"; hasDeploymentCard?: boolean;
   maxDeploymentCostOf?: string;
   maxFigureCost?: number | { ref: string } | { sum: unknown[] };
   minStrain?: number;
@@ -350,6 +351,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.beforeDefeat` 和 `figure.defeated` 可用 `defeat.source` 引用造成这次击败的棋子，并用 `defeat.source.owner` 读取该棋子的控制方。攻击伤害、攻击附带伤害和攻击疲劳溢出记录攻击者。棋子来源的伤害、击败和疲劳效果记录该来源棋子。任务或环境伤害没有棋子来源时，这两个字段都为空。用 `context` 目标引用时，仍会检查该棋子是否可见且在场。
 
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
+- 棋子目标可用 `hasDeploymentCard` 筛选是否有对应部署牌。填 `true` 只选有部署牌的棋子。填 `false` 可选英雄、同伴和单位定义标为无部署牌的棋子。可用于 `source.grantTo`。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
