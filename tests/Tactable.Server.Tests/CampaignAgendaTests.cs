@@ -462,6 +462,144 @@ public sealed class CampaignAgendaTests
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "supply-token"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecretAgendaRemembersTheSelectedHeroForAttacksAndDiscard(bool woundHero)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 1;
+            var scout = units.Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+            scout["health"] = 12;
+            scout["wounded"] = JsonNode.Parse("""{"speed":3,"health":12}""");
+            var guard = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            guard["figures"] = 1;
+            guard["attack"]!["dice"] = JsonNode.Parse("""["aim"]""");
+            guard["surges"] = new JsonArray();
+            var aim = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "aim")!;
+            foreach (var face in aim["faces"]!.AsArray())
+            {
+                face!["accuracy"] = 5;
+                face["surge"] = 0;
+            }
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"falling-crate","name":"货箱滑落","mode":"manual","when":{"type":"manual"},
+                 "hint":{"text":"结算货箱伤害"},
+                 "actions":[{"type":"figure.adjust","chooseSeat":"p1","selector":{"unitDefId":"p2-unit-3","seat":"p2"},"damage":20}]}
+                """));
+            foreach (var definition in JsonNode.Parse("""
+                [
+                  {"id":"assign-sensor","schemaVersion":1,
+                   "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                   "mode":"triggered","timing":["mission.start"],"operations":[
+                     {"type":"choose","choiceId":"tracked","source":{"kind":"playerChoice","objectKind":"hero"},
+                      "required":true,"remember":"card","prompt":"选择观察目标"}]},
+                  {"id":"sensor-accuracy","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                   "mode":"triggered","timing":["attack.declare"],
+                   "conditions":{"type":"compare","ref":"attack.target","operator":"eq","value":{"ref":"source.cardChoice.tracked"}},
+                   "operations":[{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":2}]},
+                  {"id":"sensor-sight","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                   "mode":"activated","timing":["attack.targeting"],
+                   "conditions":{"type":"compare","ref":"attack.target","operator":"eq","value":{"ref":"source.cardChoice.tracked"}},
+                   "operations":[{"type":"modifyAttackSight","ignoreFigures":true},{"type":"exhaust","card":"source.card"}]},
+                  {"id":"lose-sensor","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                   "mode":"triggered","timing":["figure.defeated"],
+                   "conditions":{"type":"all","all":[
+                     {"type":"compare","ref":"defeat.kind","operator":"eq","value":"wounded"},
+                     {"type":"compare","ref":"defeat.figure","operator":"eq","value":{"ref":"source.cardChoice.tracked"}}]},
+                   "operations":[{"type":"finishAgenda","action":"discard"}]},
+                  {"id":"finish-sensor","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                   "mode":"triggered","timing":["mission.end"],
+                   "conditions":{"type":"compare","ref":"source.cardChoice.tracked","operator":"neq","value":"unassigned"},
+                   "operations":[{"type":"finishAgenda","action":"discard"}]}
+                ]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(definition!.DeepClone());
+        });
+        var ownedId = await HoldSecretAgenda(game);
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var pending = await officer.Connect(room, "守卫", game.Token);
+        var opponent = await hero.Connect(room, "运输队", game.Token);
+        while (pending.Action.Choice is { Kind: "story.placeCell" } placement)
+            pending = await ResolveOpeningChoice(pending, placement.Options![0].Id);
+
+        Assert.Contains(Cards(pending, "p1-hand"), card => card.OwnedCardId == ownedId && !card.FaceUp);
+        Assert.DoesNotContain(Cards(opponent, "p1-hand"), card => card.OwnedCardId == ownedId);
+        pending = await ResolveOpeningChoice(pending, "play");
+        var tracked = Assert.Single(pending.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-3");
+        var publicCard = Assert.Single(Cards(pending, "p1-play"), card => card.OwnedCardId == ownedId);
+        Assert.True(publicCard.FaceUp);
+        Assert.Equal(2, pending.Action.Choice!.Options!.Length);
+        var trackedId = Assert.Single(tracked.FigureIds);
+        var ready = await ResolveOpeningChoice(pending, trackedId);
+        Assert.Null(ready.Action.Choice);
+        Assert.Contains(Cards(ready, "p1-play"), card => card.Id == publicCard.Id);
+
+        var blocker = Assert.Single(ready.Groups, group => group.UnitDefId == "p2-unit-1");
+        var attacker = Assert.Single(ready.Groups, group => group.UnitDefId == "p1-unit-1");
+        var attackerId = Assert.Single(attacker.FigureIds);
+        await Place(officer, attackerId, 1);
+        await Place(hero, Assert.Single(blocker.FigureIds), 3);
+        await Place(hero, trackedId, 5);
+        await hero.Apply(new { type = "activation.start", groupId = blocker.Id }, game.Token);
+        await hero.Apply(new { type = "activation.end" }, game.Token);
+        await officer.Apply(new { type = "activation.start", groupId = attacker.Id }, game.Token);
+        var declaring = await officer.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attackerId, target = new { kind = "figure", id = trackedId }
+        }, game.Token);
+        Assert.Equal("effect", declaring.Action.Choice!.Kind);
+        var resolved = await ResolveOpeningChoice(declaring, "activate");
+        while (resolved.Action.Choice is { } position)
+        {
+            Assert.Equal("attack.cell", position.Kind);
+            resolved = await ResolveOpeningChoice(resolved, position.Options![0].Id);
+        }
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Measure!.Los);
+        Assert.Equal(2, roll.Modifiers.Accuracy);
+        Assert.True(Assert.Single(Cards(resolved, "p1-play"), card => card.Id == publicCard.Id).Exhausted);
+        await officer.Apply(new { type = "activation.end" }, game.Token);
+
+        if (woundHero)
+        {
+            var wounded = await officer.Apply(new { type = "story.trigger", eventId = "falling-crate" }, game.Token);
+            Assert.True(Assert.Single(wounded.Figures, figure => figure.Id == trackedId).IsWounded);
+            Assert.DoesNotContain(Cards(wounded, "p1-play"), card => card.Id == publicCard.Id);
+        }
+        else
+        {
+            await game.Settle(officer);
+        }
+        Assert.DoesNotContain(ownedId, (await game.Read(game.OfficerHttp))["ownedCards"]!.ToJsonString());
+
+        Task<TableView> Place(TableSession session, string figureId, int x) =>
+            session.Apply(new { type = "figure.move", figureId, x, y = 0, reason = "布置观察范围" }, game.Token);
+
+        async Task<TableView> ResolveOpeningChoice(TableView view, string optionId)
+        {
+            var choiceId = view.Action.Choice!.Id;
+            var result = await officer.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
+            }, game.Token);
+            Assert.True(result.Ok, result.Error);
+            return await officer.View(table => table.Seq == result.Seq && table.Action.Choice?.Id != choiceId, game.Token);
+        }
+    }
+
     [Fact]
     public async Task CampaignRewardMovesToChosenHeroAndLimitsOnlyTheirFirstActivation()
     {
