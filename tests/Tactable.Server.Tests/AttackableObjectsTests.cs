@@ -42,6 +42,97 @@ public sealed class AttackableObjectsTests
             Assert.Single(view.Rolls).Measure);
     }
 
+    [Theory]
+    [InlineData("token", false)]
+    [InlineData("token", true)]
+    [InlineData("door", false)]
+    [InlineData("door", true)]
+    public async Task AttackableObjectCanIgnoreFigureSightDuringPreviewAndAttack(
+        string targetKind, bool ignoreFigureBlockers)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var objectTarget = targetKind == "token"
+            ? """{"kind":"token","ref":"crate"}"""
+            : """{"kind":"door","doorId":"north"}""";
+        if (targetKind == "token")
+        {
+            var targetSetup = scenario["tokens"]![0]!;
+            targetSetup["faceUp"] = true;
+            targetSetup["ref"] = "crate";
+            targetSetup["x"] = 5;
+            targetSetup["y"] = 0;
+            targetSetup["attackable"] = JsonNode.Parse("""{"health":4}""");
+            targetSetup["attackable"]!["ignoreFigureBlockers"] = ignoreFigureBlockers;
+        }
+        else
+        {
+            scenario["script"]!["doors"] = JsonNode.Parse("""
+                [{"id":"north","edgeIds":["v:6,4"],"attackable":{"health":4}}]
+                """);
+            scenario["script"]!["doors"]![0]!["attackable"]!["ignoreFigureBlockers"] = ignoreFigureBlockers;
+        }
+        scenario["script"]!["events"] = JsonNode.Parse($$$"""
+            [{"id":"reinforce","name":"加固物件","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"确认加固"},"actions":[{"type":"object.set",
+                "target":{{{objectTarget}}},"attackable":{"health":6}}]}]
+            """);
+        var attackerUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        attackerUnit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+        var strike = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
+        foreach (var face in strike["faces"]!.AsArray())
+        {
+            face!["damage"] = 1;
+            face["accuracy"] = 8;
+            face["surge"] = 0;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "运输队", token);
+        await commander.Join(roomId, "守卫", "p1", token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");
+        var targetY = targetKind == "token" ? 0 : 4;
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = targetY }, token);
+        view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var blocker = view.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        await commander.Apply(new { type = "figure.move", figureId = blocker.Id, x = 3, y = targetY }, token);
+        view = await commander.Apply(new { type = "story.trigger", eventId = "reinforce" }, token);
+
+        var targetId = targetKind == "token"
+            ? Assert.Single(view.Tokens, item => item.DefId == "crate" && item.X == 5 && item.Y == 0).Id
+            : Assert.Single(view.Story!.Doors, item => item.Id == "north").Id;
+        var targetHealth = targetKind == "token"
+            ? view.Tokens.Single(item => item.Id == targetId).Health
+            : view.Story!.Doors.Single(item => item.Id == targetId).Health;
+        Assert.Equal(6, targetHealth);
+        view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var targetIds = view.Action.Available.Single(item => item.Type == "attack").TargetIds!;
+        if (ignoreFigureBlockers)
+        {
+            Assert.Contains(targetId, targetIds);
+            view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id,
+                target = new { kind = targetKind, id = targetId } }, token);
+            Assert.Equal(targetId, Assert.Single(view.Rolls).Target!.Id);
+        }
+        else
+        {
+            Assert.DoesNotContain(targetId, targetIds);
+            var result = await hero.Do(new { type = "attack.declare", attackerFigureId = attacker.Id,
+                target = new { kind = targetKind, id = targetId } }, token);
+            Assert.False(result.Ok);
+            Assert.Equal(targetKind == "door" ? "对门没有视线" : "没有视线", result.Error);
+        }
+    }
+
     [Fact]
     public async Task LethalAttackAutomaticallyDestroysAndOpensDoor()
     {

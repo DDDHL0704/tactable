@@ -268,6 +268,8 @@ public record ObjectAttackRules
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RetainOnDefeat { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IgnoreFigureBlockers { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AttackerSeats { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
