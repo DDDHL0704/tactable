@@ -563,7 +563,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
 | `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?`、`storeAs?`（仅 `round.start`） |
-| `insertCompanionActivation` | `oncePerHostActivation?: boolean`、`optional?: boolean`。只能在 `activation.start` 或 `activation.groupEnd` 使用，插入来源棋子绑定的同伴独立激活。 |
+| `insertCompanionActivation` | `hostScope?`（`owner`、`otherFriendly`、`friendly`）、`unitDefId?`（单棋子同伴定义编号）、`oncePerHostActivation?: boolean`、`optional?: boolean`。在 `activation.start` 或 `activation.groupEnd` 插入同伴独立激活。 |
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
 | `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
 | `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
@@ -621,7 +621,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 可在 `round.start` 或 `activation.groupEnd` 运行。`round.start` 从本方公开、在场且可用的部署组中选择一组，所有轮初钩子跑完后立即开始其完整激活。`activation.groupEnd` 的棋子来源只在本组结束时执行。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。选中的组最先激活其第一枚可行动棋子，用正常行动和组内切换流程，结束后消耗该组一个激活标记。轮初插入激活结束后按正常激活顺序继续，组末插入激活结束后再让下一方行动。
 - 轮初的 `insertGroupActivation` 填 `storeAs: "key"` 时，同一效果的后续操作等本次整组激活及组末响应和插入行动结算完再执行。读取 `key.groupId` 可得到所选部署组实例编号。未选组时该值为空，后续操作立即执行。读取 `key.status` 可区分 `completed`（整组结束）、`skipped`（未选、失效或被移除）和 `missionEnded`（等待期间任务结束）。任务提前结束时在奖励结算前执行后续操作。可接 `finishAgenda` 处理来源议程。等待跨操作保存，撤销回到该步之前。
-- `insertCompanionActivation` 在来源棋子所属部署组激活开始或结束时插入其绑定同伴的完整激活。同伴激活开始时先暂停当前棋子，结束后恢复原激活与行动状态；同伴在主人组结束时开始激活，则完成后正常交棒。独立同伴激活不消耗部署组激活标记。同伴不在场或不可行动时不插入。开始和结束的操作都填 `oncePerHostActivation: true` 时，同一主人在本次部署组激活期间只能成功插入一次。有可行动的同伴且额度可用时，`optional: true` 由主人所属座位决定是否激活。可在开始时询问，结束时自动补上未发生的激活。
+- `insertCompanionActivation` 默认在来源棋子所属部署组的激活首尾运行。用 `hostScope: "otherFriendly"` 限定为同座位的其他组，用 `"friendly"` 匹配同座位任一组。可用激活窗口条件进一步限定宿主组。只在整组开始时询问可检查 `activation.firstFigure`。同伴组的激活跳过此操作。指定 `unitDefId` 时，有来源棋子就按该棋子和同伴定义匹配。公共场上牌没有来源棋子，可用 `hostScope: "friendly"` 和 `unitDefId` 匹配同座位唯一可行动的绑定同伴。省略 `unitDefId` 时沿用 `source.companion`。
+- 同伴在组首开始激活时先暂停当前棋子，结束后恢复原激活和行动状态。在组尾插入时，同伴完成后正常交棒。独立同伴激活不消耗部署组激活标记。开始和结束的操作都填 `oncePerHostActivation: true` 时，同一同伴主人在宿主组的本次激活期间只能成功插入一次。填 `optional: true` 时，有可行动的同伴且额度可用才由效果所属座位决定是否激活。可在开始时询问，结束时自动补上未发生的激活。
 - 同一座位的 `insertGroupActivation` 共享 `oncePerRoundKey` 时，每轮至多成功插入一次。若填写 `suppressGroupKey`，被选组在本轮结束其激活时跳过使用同一键的插入操作。两项都在所选组实际开始时生效。
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。
