@@ -164,6 +164,44 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task TargetSpecFiltersCurrentConditionCategoryAndAdjustedEndurance()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var package = demo with
+        {
+            Units = demo.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray(),
+            Conditions = [
+                new("impeded", "受阻", "#805040") { Category = "harmful" },
+                new("strengthened", "振奋", "#406080") { Category = "beneficial" }
+            ]
+        };
+        var room = TestRoom(package) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        room.Board.Story!.HeroGroups.UnionWith(["hero-a", "hero-b", "hero-c"]);
+        room.Board.Figures.AddRange([
+            NoticeFigure("hero-a-figure", "hero-a", "p2", Enemy, 1, 1) with { Strain = 4, Conditions = ["impeded"] },
+            NoticeFigure("hero-b-figure", "hero-b", "p2", Enemy, 2, 1) with { Strain = 4, Conditions = ["impeded"] },
+            NoticeFigure("hero-c-figure", "hero-c", "p2", Enemy, 3, 1) with { Strain = 2, Conditions = ["strengthened"] },
+            NoticeFigure("patrol-figure", "patrol", "p2", Enemy, 4, 1) with { Conditions = ["impeded"] }
+        ]);
+        room.Board.Effects.Stats.Add(new("hero-a-figure", "strain", 1, "task", "practice"));
+        var effect = Effect("filter-target", "scenario", "supplies", RuleTiming.ActivationStart);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", null);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "activation", null), new("p1"));
+        var execution = new EffectExecution(new(room, room.Board, "p1", null, new RuleHooks(), new("filter-target")), state);
+        var target = new TargetSpec("enemy") { ObjectKind = "figure", StrainBelowEndurance = true, HasConditionCategory = "harmful" };
+
+        Assert.True(execution.Matches(new("hasTargets") { Target = target }));
+        Assert.False(execution.Matches(new("hasTargets") { Target = target with { MinCount = 2 } }));
+        Assert.True(execution.Matches(new("hasTargets") { Target = target with { StrainBelowEndurance = null, MinCount = 3 } }));
+        Assert.True(execution.Matches(new("hasTargets") { Target = target with { HasConditionCategory = null, MinCount = 2 } }));
+        room.Board.Effects.Stats.Clear();
+        Assert.False(execution.Matches(new("hasTargets") { Target = target }));
+    }
+
+    [Fact]
     public async Task AttackWindowExposesActualRollValuesToFollowupEffects()
     {
         await using var app = new TactableApp();

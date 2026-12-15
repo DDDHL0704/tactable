@@ -460,6 +460,11 @@ internal sealed partial class EffectValidation
             $"{label}的 minFigureCost 需要 figure 或 hero 目标及非负整数或数值表达式");
         Require(target.MinStrain is null || target.ObjectKind is "figure" or "hero" && target.MinStrain >= 0,
             $"{label}的 minStrain 需要 figure 或 hero 目标及非负整数");
+        Require(target.StrainBelowEndurance is null || target.ObjectKind is "figure" or "hero",
+            $"{label}的 strainBelowEndurance 需要 figure 或 hero 目标");
+        Require(target.HasConditionCategory is null
+            || target.ObjectKind is "figure" or "hero" && Text(target.HasConditionCategory),
+            $"{label}的 hasConditionCategory 需要 figure 或 hero 目标及非空类别");
         if (target.ObjectKind == "deploymentGroup")
             Require((target.Selector is null
                     ? target.Kind is "ally" or "enemy" or "tag" or "random" or "playerChoice"

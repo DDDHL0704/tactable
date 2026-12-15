@@ -249,7 +249,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   maxDeploymentCostOf?: string;
   minFigureCost?: number | { ref: string } | { sum: unknown[] };
   maxFigureCost?: number | { ref: string } | { sum: unknown[] };
-  minStrain?: number;
+  minStrain?: number; strainBelowEndurance?: boolean; hasConditionCategory?: string;
   includeSelf?: boolean; lineOfSight?: boolean; lineOfSightTo?: string; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
   includeIncapacitated?: boolean; includeWithdrawn?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
@@ -355,7 +355,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
-- `minStrain` 筛选当前疲劳达到指定下限的 `figure` 或 `hero`。
+- `minStrain` 筛选当前疲劳达到指定下限的 `figure` 或 `hero`。`strainBelowEndurance: true` 要求目标有耐力，且疲劳严格少于含属性修正的当前耐力。
+- `hasConditionCategory` 要求 `figure` 或 `hero` 当前至少有一项属于该类别的状态。类别取内容包 `conditions[].category`。
 - `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation`、单位标签或 `maxDeploymentCostOf` 筛选。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`maxDeploymentCostOf` 填一个可见部署组引用，只保留部署费不高于该组的候选。`deploymentState: "open"` 列出指挥官方可部署且当前座位可见的备战区组，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按候选部署单位费用过滤部署组，或按棋子费用过滤棋子和英雄。单棋子单位使用整组部署费用，多棋子单位使用补员费用，同伴费用为 0；没有可用单棋子费用的候选不符合限制。费用上限支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，`remember: "round"` 会保留到当前轮结束，两者均可供同一效果其他时点通过 `choice.<id>` 引用。需要在首个符合条件的激活后结束该选择时，在对应分支执行 `consumeChoice`。用 `choice.<id>` 引用已保存的组。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
 - `recordDefeatAtMissionEnd: true` 允许已经入队的 `figure.defeated` 记账在判定任务结局后继续，并先于 `mission.end` 完成。可以无费用地用 `changeMarker` 调整 `source.card` 的标记。持续议程也可以用 `cost.exhaustForTask` 耗尽自身，并执行一次 `grantCampaignResource` 增加影响力，或一次 `resource` 调整威胁轨。调整威胁时，`resourceId` 填 `threat`，`target` 填 `p1` 或 `owner`。结局已确定时直接入账，条件和限次照常校验。
 - `figure.beforeDefeat` 和 `figure.defeated` 可用 `defeat.source` 引用造成这次击败的棋子，并用 `defeat.source.owner` 读取该棋子的控制方。攻击伤害、攻击附带伤害和攻击疲劳溢出记录攻击者。棋子来源的伤害、击败和疲劳效果记录该来源棋子。任务或环境伤害没有棋子来源时，这两个字段都为空。用 `context` 目标引用时，仍会检查该棋子是否可见且在场。
