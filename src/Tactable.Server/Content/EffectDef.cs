@@ -191,6 +191,8 @@ public sealed record TargetSpec(string Kind)
     public bool? IgnoreFigures { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IncludeIncapacitated { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IncludeWithdrawn { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RespectCardEffectImmunity { get; init; }

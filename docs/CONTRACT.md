@@ -250,7 +250,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   maxFigureCost?: number | { ref: string } | { sum: unknown[] };
   minStrain?: number;
   includeSelf?: boolean; lineOfSight?: boolean; lineOfSightTo?: string; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
-  includeIncapacitated?: boolean };
+  includeIncapacitated?: boolean; includeWithdrawn?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
 
@@ -318,6 +318,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - 用 `compare` 读取 `room.mode`，按 `campaign` 或 `skirmish` 选择效果分支。
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
+- 战役的非空间英雄筛选可用 `objectKind: "hero"` 与 `includeWithdrawn: true` 纳入撤离英雄。要同时纳入失去行动能力的英雄，再填 `includeIncapacitated: true`。用 `forEachTarget` 逐人发放标记时，内层 `changeMarker.target` 用 `kind: "context"`、`selector: "iteration.target"`、`objectKind: "hero"` 和相同的纳入选项。
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
@@ -371,7 +372,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的大小比较也可用 `{"ref":"..."}` 读取第二个整数。任一引用缺失或读到非整数时条件不成立。`compare` 的 `in` 可用同样的写法读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
-- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 需要 `objectKind: "deploymentGroup"`，合计座位可见且符合筛选的所有部署组余额。没有符合的组时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
+- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 的 `objectKind` 可填 `deploymentGroup`、`hero` 或 `figure`，合计座位可见且符合筛选的所有实例余额。没有符合的实例时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
 - `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。填 `controlAttacker: true` 时，按 `extraAttack.controlAttacker` 的临时操控规则由效果座位预检。默认使用棋子所属座位。`controlAttacker` 仅适用于 `canAttack`。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。

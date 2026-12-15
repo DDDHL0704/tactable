@@ -224,8 +224,10 @@ public sealed class FigureDefeatTests
         Assert.Equal("stun", Assert.Single(undone.Figures.Single(figure => figure.Id == target).Conditions));
     }
 
-    [Fact]
-    public void OldRoomSnapshotsKeepDefaultsAndRepairFlagOnlyWithdrawal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RoomSnapshotsRepairFlagOnlyWithdrawalAndPreserveMarkersIssuedAfterWithdrawal(bool alreadyWithdrawn)
     {
         var board = JsonSerializer.Deserialize<BoardState>("""
             {"map":{},"round":1,"initiative":"p2","story":{"heroGroups":["hero-group"]},
@@ -234,10 +236,18 @@ public sealed class FigureDefeatTests
               "zones":[{"id":"p2-hero-scout","cards":[{"id":"card"}]}]}
             """, JsonSerializerOptions.Web)!;
         Assert.Equal(1, Assert.Single(board.Groups).ActivationTokens);
-        Assert.Null(Assert.Single(board.Figures).Health);
+        var hero = Assert.Single(board.Figures);
+        Assert.Null(hero.Health);
         Assert.False(Assert.Single(board.Zones).Disabled);
+        if (alreadyWithdrawn)
+            board.Figures[0] = hero with
+            {
+                Defeated = true, X = null, Y = null, Markers = [new("badge", "徽记", 1)]
+            };
+
         BoardActions.RepairLegacyWithdrawals(board);
         Assert.Null(Assert.Single(board.Figures).X);
+        Assert.Equal(alreadyWithdrawn, board.Figures[0].Markers?.Any(marker => marker.Id == "badge") == true);
         Assert.Equal(0, Assert.Single(board.Groups).ActivationTokens);
         Assert.True(Assert.Single(board.Zones).Disabled);
         Assert.True(Assert.Single(board.Zones[0].Cards).Disabled);

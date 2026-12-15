@@ -7773,6 +7773,76 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task HeroMarkersIncludeWithdrawnAndIncapacitatedHeroesWhenLastMarkerIsRemoved()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var grant = Effect("issue-badges", "scenario", "supplies", RuleTiming.RoundStart, """
+            {"type":"forEachTarget","limit":4,"target":{"kind":"playerChoice","objectKind":"hero",
+              "includeWithdrawn":true,"includeIncapacitated":true},
+             "operations":[{"type":"changeMarker","markerId":"badge","delta":1,
+               "target":{"kind":"context","selector":"iteration.target","objectKind":"hero",
+                 "includeWithdrawn":true,"includeIncapacitated":true}}]}
+            """) with
+        {
+            Timing = [RuleTiming.RoundStart, RuleTiming.FigureMarkerDiscarded],
+            Conditions = new("markerCount")
+            {
+                MarkerId = "badge", Operator = "eq", Value = JsonSerializer.SerializeToElement(0),
+                Target = new("playerChoice") { ObjectKind = "hero", IncludeWithdrawn = true, IncludeIncapacitated = true }
+            }
+        };
+        var remove = Effect("remove-badge", "scenario", "supplies", RuleTiming.ActivationStart, """
+            {"type":"changeMarker","markerId":"badge","delta":-1,
+             "target":{"kind":"context","selector":"activation.figure","objectKind":"hero",
+               "includeWithdrawn":true,"includeIncapacitated":true}}
+            """);
+        var package = demo with
+        {
+            Effects = [grant, remove],
+            Units = demo.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var invalid = grant with { Conditions = grant.Conditions! with { Target = grant.Conditions.Target! with { Range = 2 } } };
+        Assert.Contains("includeWithdrawn",
+            Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with { Effects = [invalid] })).Message);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var ready = NoticeFigure("ready", "ready-group", "p2", Enemy, 1, 1);
+        var down = NoticeFigure("down", "down-group", "p2", Enemy, 2, 1) with
+        {
+            Flags = new() { ["incapacitated"] = true }
+        };
+        var withdrawn = DamageEngine.RemoveFromMap(NoticeFigure("withdrawn", "withdrawn-group", "p2", Enemy, 3, 1)) with
+        {
+            Flags = new() { ["withdrawn"] = true, ["wounded"] = true }
+        };
+        var reserve = NoticeFigure("reserve", "reserve-group", "p2", Enemy, 0, 0) with { X = null, Y = null };
+        room.Board.Figures.AddRange([ready, down, withdrawn, reserve]);
+        foreach (var figure in room.Board.Figures)
+            room.Board.Groups.Add(new(figure.GroupId, figure.Owner, figure.UnitDefId, figure.Label, false, [figure.Id]));
+
+        Run(RuleTiming.RoundStart);
+        Assert.Equal(new[] { 1, 1, 1, 0 }, Badges());
+        Run(RuleTiming.ActivationStart, ready.Id);
+        Assert.Equal(new[] { 0, 1, 1, 0 }, Badges());
+        Run(RuleTiming.ActivationStart, down.Id);
+        Assert.Equal(new[] { 0, 0, 1, 0 }, Badges());
+        Run(RuleTiming.ActivationStart, withdrawn.Id);
+        Assert.Equal(new[] { 1, 1, 1, 0 }, Badges());
+
+        int[] Badges() => room.Board.Figures.Select(figure => InstanceMarkers.Count(figure.Markers, "badge")).ToArray();
+        void Run(string timing, string? figureId = null)
+        {
+            var id = RoomState.NewId();
+            var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new(id));
+            EffectRuntime.Enqueue(rules, timing, id, new(Seat: "p2", FigureId: figureId));
+            rules.Drain();
+        }
+    }
+
+    [Fact]
     public async Task IncapacitatedFigureStaysOnMapAndItsNextActivationOnlyAllowsOneMove()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

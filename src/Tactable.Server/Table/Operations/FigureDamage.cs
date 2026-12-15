@@ -338,8 +338,9 @@ internal static class FigureDamage
             if (!figure.IsWithdrawn || !story.HeroGroups.Contains(figure.GroupId))
                 continue;
 
-            // 旧房间的退出操作只记录旗标。
-            board.Figures[index] = DamageEngine.RemoveFromMap(figure);
+            // 旧房间的退出操作只记录旗标。正常撤离后新发的标记要保留。
+            if (!figure.Defeated || figure.X is not null || figure.Y is not null)
+                board.Figures[index] = DamageEngine.RemoveFromMap(figure);
             board.FigureConditions.Instances.Remove(figure.Id);
             DisableHero(board, figure.GroupId);
             if (board.Activation?.GroupId == figure.GroupId)
