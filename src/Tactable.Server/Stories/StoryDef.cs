@@ -89,6 +89,9 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? OpenDeploymentExcludedTags { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? OpenDeploymentExcludedFactions { get; init; }
+
     internal StoryMapStage? FindMapStage(string id, MapDef initialMap) => id == StoryMapStage.Initial
         ? new(id, initialMap, Regions, Doors)
         : MapStages?.FirstOrDefault(stage => stage.Id == id);

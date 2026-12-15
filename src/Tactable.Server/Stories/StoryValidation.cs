@@ -143,6 +143,8 @@ internal static class StoryValidation
                 $"场景 {scenario.Id} 的阵容限制座位或单位无效");
             Require(script.OpenDeploymentExcludedTags is null || ValidTags(script.OpenDeploymentExcludedTags),
                 $"场景 {scenario.Id} 的开放部署组标签限制无效");
+            Require(script.OpenDeploymentExcludedFactions is null || ValidTags(script.OpenDeploymentExcludedFactions),
+                $"场景 {scenario.Id} 的开放部署组阵营限制无效");
             ValidateChoices();
 
             var initial = script.FindMapStage(StoryMapStage.Initial, map)!;
