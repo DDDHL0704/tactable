@@ -127,10 +127,21 @@ internal sealed partial class BoardActions
         var attacker = rules.Board.Figures.Single(figure => figure.Id == state.AttackerId);
         var attack = actions.CurrentAttackDefinition(attacker);
         var options = optionsJson.Deserialize<AttackModifierOption[]>(Database.Json) ?? [];
-        return attack.Type == "ranged"
-            ? options
-            : options.Where(option => Math.Max(attack.Reach ?? 1, option.Reach ?? attack.Reach ?? 1)
-                >= position.Distance).ToArray();
+        if (attack.Type == "ranged")
+            return options;
+
+        var currentReach = attack.Reach ?? 1;
+        var geometry = TableGeometry.For(rules.Board, rules.Room.Package, attacker);
+        return options.Where(option =>
+        {
+            var reach = Math.Max(currentReach, option.Reach ?? currentReach);
+            if (reach < position.Distance)
+                return false;
+            // 相邻目标可用普通近战攻击，改用延伸近战后还需通过视线复核。
+            return reach == currentReach || actions.AssessTarget(geometry, attacker, attack with { Reach = reach },
+                    position.Target, weapon: state.Weapon, sight: state.Sight)
+                .Positions.Any(candidate => SameAttackCell(candidate, position));
+        }).ToArray();
     }
 
     private static bool SameAttackCell(AttackPosition option, AttackPosition selected) =>
