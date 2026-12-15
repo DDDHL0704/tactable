@@ -340,6 +340,11 @@ internal sealed partial class EffectExecution
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
                 (spec.MinStrain is null || item.Figure is { } strained && strained.Strain >= spec.MinStrain) &&
+                (spec.StrainBelowEndurance != true || item.Figure is { } hero
+                    && FigureDamage.Endurance(rules.Room, Board, hero) is { } endurance && hero.Strain < endurance) &&
+                (spec.HasConditionCategory is null || item.Figure is { } conditioned
+                    && rules.Room.Package.Conditions.Any(definition => definition.Category == spec.HasConditionCategory
+                        && conditioned.Conditions.Contains(definition.Id))) &&
                 (maximumFigureCost is null && minimumFigureCost is null || item.Figure is { } pricedFigure
                     && EffectRuntime.FigureCost(rules.Room, Board, pricedFigure) is { } figureCost
                     && (maximumFigureCost is null || figureCost <= maximumFigureCost)
