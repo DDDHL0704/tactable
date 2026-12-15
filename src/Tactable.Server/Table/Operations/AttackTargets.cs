@@ -192,6 +192,9 @@ internal sealed partial class BoardActions
             if (!IsHostileAttackTarget(attacker, figure))
                 return new(target, GroupDisplay.Figure(board, figure), [],
                     figure.Id == attacker.Id ? "不能攻击自己" : "目标不是敌方棋子");
+            if (!suppressAbilities && EffectRuntime.BlocksFigureSight(room, board, geometry, attacker, figure))
+                return new(target, GroupDisplay.Figure(board, figure), [], "对目标棋子没有视线");
+
             var assessments = Targeting.Evaluate(geometry, from, candidates, ranged || ignoreRange, reach, sight,
                 allFiguresHostile: ControlsHostileAttacker(attacker));
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))

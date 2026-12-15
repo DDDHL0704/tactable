@@ -882,6 +882,88 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(4, false, false, true, true)]
+    [InlineData(3, false, false, true, false)]
+    [InlineData(4, true, false, true, false)]
+    [InlineData(4, true, true, true, true)]
+    [InlineData(4, false, false, false, false)]
+    [InlineData(3, false, false, false, false)]
+    [InlineData(4, true, false, false, false)]
+    public async Task FigureVisibilityRulesApplyInBothAttackDirections(
+        int distance, bool wounded, bool blocker, bool attackWithScout, bool offersPierce)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, mode: "campaign", customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var scout = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            scout["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            scout["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+            scout["strain"] = 4;
+            scout["wounded"] = JsonNode.Parse("""{"health":6,"strain":4,"speed":4,"defense":["guard"]}""");
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-2")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"scout-sight","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p2-unit-1","face":"healthy"},
+                  "mode":"passive","timing":["visibility.check"],"conditions":{"type":"all","all":[
+                    {"type":"compare","ref":"visibility.observer.owner","operator":"neq","value":{"ref":"visibility.subject.owner"}},
+                    {"type":"compare","ref":"visibility.distance","operator":"gte","value":4}]},
+                  "operations":[{"type":"blockFigureSight"}]},
+                 {"id":"scout-aim","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"passive","timing":["attack.targetCheck"],
+                  "operations":[{"type":"modifyAttackSight","ignoreFigures":true}]},
+                 {"id":"scout-pierce","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.declare"],
+                  "conditions":{"type":"all","all":[
+                    {"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"attack.attacker"}},
+                    {"type":"compare","ref":"attack.targetCanSeeAttacker","operator":"eq","value":false}]},
+                  "cost":{"amount":0,"strain":1,"optional":true},
+                  "operations":[{"type":"pierce","amount":2,"roll":"attack"}]}]
+                """);
+        });
+        await using var first = new TableSession(app);
+        await using var second = new TableSession(app);
+        await first.Join(room, "红方", "p1", token);
+        await second.Join(room, "蓝方", "p2", token);
+        var scout = await Deploy(second, "p2-unit-1", "p2", 1, 1, token);
+        var guard = await Deploy(first, "p1-unit-1", "p1", 1 + distance, 1, token);
+        if (wounded)
+            await second.Apply(new { type = "figure.adjust", figureId = scout.Id, flags = new { wounded = true } }, token);
+        if (blocker)
+            await Deploy(second, "p2-unit-2", "p2", 3, 1, token);
+
+        if (!attackWithScout)
+        {
+            await second.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+            await second.Apply(new { type = "activation.end" }, token);
+        }
+        var player = attackWithScout ? second : first;
+        var (attacker, target) = attackWithScout ? (scout, guard) : (guard, scout);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var canAttack = attackWithScout || wounded || distance < 4;
+        Assert.Equal(canAttack, active.Action.Available.SingleOrDefault(item => item.Type == "attack")
+            ?.TargetIds?.Contains(target.Id) == true);
+        if (!canAttack)
+        {
+            Assert.False((await player.Do(Attack(attacker.Id, target.Id), token)).Ok);
+            return;
+        }
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal(offersPierce, view.Action.Choice?.Kind == "effect");
+        if (offersPierce)
+            view = await player.Apply(Choose(view, "pay"), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        Assert.Equal(offersPierce ? 2 : 0, Assert.Single(view.Rolls).Modifiers.Pierce);
+        Assert.Equal(offersPierce ? 1 : 0, view.Figures.Single(figure => figure.Id == scout.Id).Strain);
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]

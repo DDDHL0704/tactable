@@ -357,6 +357,8 @@ internal sealed partial class BoardActions
             ("attack.weaponCardId", state.Weapon?.CardId),
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId),
             ("attack.targetHasMelee", targetHasMelee), ("attack.seat", state.Seat),
+            ("attack.targetCanSeeAttacker", attacker is not null && target is not null
+                ? EffectRuntime.CanFigureSee(room, board, target, attacker) : (bool?)null),
             ("attack.controlled", attacker is not null && ControlsHostileAttacker(attacker)));
         foreach (var payment in state.PowerMarkerPayments)
             values[$"attack.powerMarker.{payment.Key}"] = JsonSerializer.SerializeToElement(payment.Value);
