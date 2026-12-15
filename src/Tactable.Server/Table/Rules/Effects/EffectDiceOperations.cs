@@ -266,7 +266,7 @@ internal sealed partial class EffectExecution
                     return;
             }
             var count = Read<TargetSpec>("countTargets") is { } contributors
-                ? Candidates(contributors).Length : Number("count", 1);
+                ? Candidates(contributors, limit: false).Length : Number("count", 1);
             var selected = new List<int>();
             while (selected.Count < count && options.Count > 0)
             {
