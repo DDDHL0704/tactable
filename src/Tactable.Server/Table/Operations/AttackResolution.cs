@@ -18,6 +18,9 @@ internal sealed partial class BoardActions
 
     private void ContinueAfterRoll(RuleBatchContext rules)
     {
+        if (FinishIfParticipantLeft(rules, ContinueAfterRollAfterDefeat))
+            return;
+
         var position = CurrentAttack.Position!;
         var attacker = board.Figures.Find(figure => figure.Id == CurrentAttack.AttackerId);
         var legal = false;
