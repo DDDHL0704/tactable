@@ -1,10 +1,71 @@
 using Tactable.Geometry;
+using Tactable.Server.Content;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    internal bool HasSeatCompanionDeploymentCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "deploySeatCompanion"
+        || SeatCompanionDeployment().Points.Length > 0;
+
+    private (UnitDef? Unit, GroupView? Previous, (Cell Point, Cell[] Cells)[] Points) SeatCompanionDeployment()
+    {
+        if (rules.Room.Mode != "campaign" || Board.Story is not { ResultId: null }
+            || state.Trigger.Timing != RuleTiming.MissionStart && !EffectRuntime.InOptionalDeployment(rules))
+            return (null, null, []);
+
+        var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == ArgText("unitDefId"));
+        if (unit is null || unit.Side is not null && unit.Side != Seat
+            || unit.Mode is not null && unit.Mode != rules.Room.Mode
+            || rules.Room.Package.Scenarios.Single(scenario => scenario.Id == rules.Room.ScenarioId)
+                .Script?.RosterExclusions?.GetValueOrDefault(Seat)?.Contains(unit.Id) == true)
+            return (null, null, []);
+        var previous = Board.Groups.Find(group => group.IsCompanion && group.UnitDefId == unit.Id);
+        if (previous is not null && (previous.Owner != Seat || !previous.SeatCompanion))
+            return (null, null, []);
+
+        // 重新部署确认前保留原棋子。计算新落点时把它视为已离场。
+        var label = ContentName.Display(unit.Name, unit.NameZh);
+        var prototype = new FigureView(previous?.FigureIds[0] ?? "", "", Seat, unit.Id, label, null, null,
+            unit.Size.W, unit.Size.H, 0, 0, [], [], false);
+        var window = Board.Story.DeploymentWindow;
+        var strict = window?.StrictRegion == true;
+        var origins = window?.RegionId is not null || strict
+            ? BoardActions.FreeDeploymentOrigins(rules) ?? []
+            : StoryDeploymentCells.ActivePoints(rules.Room, Board, Seat).ToArray();
+        var area = strict ? origins.ToHashSet() : null;
+        var placement = new StoryPlacementDef(Seat) { Origin = new("activeDeployment"), Nearest = true, StrictRegion = strict };
+        var points = origins
+            .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+            .Select(point => (Point: point, Cells: StoryPlacement.Candidates(rules.Room, Board, placement,
+                area, [point], prototype, deploy: true)))
+            .Where(item => item.Cells.Length > 0).ToArray();
+        return (unit, previous, points);
+    }
+
+    private void DeploySeatCompanion()
+    {
+        var (unit, previous, points) = SeatCompanionDeployment();
+        if (unit is null || PickCell("companionDeploymentPoint", points.Select(item => item.Point).ToArray(),
+            "选择同伴的部署点") is not { } point)
+            return;
+        var label = ContentName.Display(unit.Name, unit.NameZh);
+        if (PickCell("companionDeploymentCell", points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点")
+            is not { } cell)
+            return;
+
+        RemoveCompanion(previous);
+        var group = BoardActions.AddGroup(Board, unit, Seat, label) with { SeatCompanion = true };
+        Board.Groups[^1] = group;
+        var figure = Board.Figures[^1];
+        BoardActions.WriteStatusPlacement(Board, figure, cell);
+        GroupAttachments.Deployed(rules, group);
+        rules.Log("companion.deploy", $"部署 {label} 到{CellLabel.For(cell.X, cell.Y)}。", Audience);
+        state.Changed = true;
+    }
+
     private void PlaceGroupNearDeployment()
     {
         var groupId = Reference(ArgText("groupRef"));

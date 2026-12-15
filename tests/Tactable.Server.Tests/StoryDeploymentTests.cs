@@ -1348,6 +1348,130 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
+    [InlineData("required")]
+    [InlineData("optional")]
+    [InlineData("restricted")]
+    [InlineData("status")]
+    public async Task SeatCompanionReDeploysOnlyInOptionalDeployment(string deployment)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"west","name":"西门","cells":[[0,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"east","name":"东门","cells":[[10,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-2")!.DeepClone();
+        unit["id"] = "practice-rover";
+        unit["name"] = "练习无人车";
+        unit["figures"] = 1;
+        package["units"]!.AsArray().Add(unit);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"first-rover","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["mission.start"],
+              "operations":[{"type":"deploySeatCompanion","unitDefId":"practice-rover"}]},
+             {"id":"open-support-window","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["activation.groupEnd"],"operations":[{"type":"openDeploymentWindow"}]},
+             {"id":"replace-rover","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":0,"exhaust":true},
+              "operations":[{"type":"deploySeatCompanion","unitDefId":"practice-rover"}]}]
+            """);
+        var effects = package["effects"]!.AsArray();
+        var windowOperation = effects[1]!["operations"]![0]!;
+        windowOperation["optionalDeployment"] = deployment != "required";
+        if (deployment == "restricted")
+        {
+            windowOperation["regionId"] = "east";
+            windowOperation["strictRegion"] = true;
+        }
+        if (deployment == "status")
+        {
+            effects.RemoveAt(1);
+            script["regions"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"post","name":"岗亭","cells":[[3,1]]}"""));
+            var guard = script["setup"]!["groups"]![0]!;
+            guard["reserve"] = false;
+            guard["regionId"] = "post";
+            package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!["figures"] = 1;
+            effects.Add(JsonNode.Parse("""
+                {"id":"start-rover","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+                 "mode":"triggered","timing":["activation.start"],
+                 "operations":[{"type":"insertCompanionActivation","hostScope":"friendly","unitDefId":"practice-rover"}]}
+                """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"ready-rover","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+                 "mode":"activated","timing":["effect.activate"],
+                 "operations":[{"type":"readyGroup","groupRef":"source.companionGroup.practice-rover"}]}
+                """));
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var opening = await officer.Join(room, "指挥员", "p1", token);
+        Assert.Equal(new[] { "cell:0:0", "cell:10:0" }, opening.Action.Choice!.Options!.Select(item => item.Id));
+        var placed = await Resolve(opening, "cell:0:0");
+        var first = Assert.Single(placed.Groups, group => group.SeatCompanion);
+        Assert.Equal(0, Assert.Single(placed.Figures, figure => figure.GroupId == first.Id).X);
+        Assert.Null(first.CompanionOfFigureId);
+
+        var ready = await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        Assert.DoesNotContain(ready.Action.Available, item => item.Type == "effect.activate");
+        var heroGroup = placed.Groups.First(group => group.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        var afterHero = await hero.Apply(new { type = "activation.end" }, token);
+        var deploymentView = await officer.View(view => view.Seq == afterHero.Seq, token);
+        if (deployment == "status")
+        {
+            var guard = Assert.Single(placed.Groups, group => group.UnitDefId == "p1-unit-1");
+            Assert.DoesNotContain(deploymentView.Action.Available, option => option.Type == "activation.start" && option.Id == first.Id);
+            var roverTurn = await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
+            Assert.Equal(first.Id, roverTurn.Activation!.GroupId);
+            var resumed = await officer.Apply(new { type = "activation.end" }, token);
+            Assert.Equal(guard.Id, resumed.Activation!.GroupId);
+            Assert.True(resumed.Groups.Single(group => group.Id == first.Id).Activated);
+            var readyEffect = Assert.Single(resumed.Action.Available, option => option.Type == "effect.activate");
+            var reset = await officer.Apply(new { type = "effect.activate", effectId = readyEffect.Id }, token);
+            Assert.False(reset.Groups.Single(group => group.Id == first.Id).Activated);
+            deploymentView = await officer.Apply(new { type = "activation.end" }, token);
+            if (deploymentView.Action.Phase != "status")
+                deploymentView = await officer.Apply(new { type = "round.end" }, token);
+            Assert.Equal("status", deploymentView.Action.Phase);
+        }
+        else
+            Assert.Equal("p1", deploymentView.Action.DeploymentWindowSeat);
+        Assert.DoesNotContain(afterHero.Action.Available, item => item.Type == "effect.activate");
+
+        var act = deploymentView.Action.Available.SingleOrDefault(item => item.Type == "effect.activate");
+        if (deployment == "required")
+        {
+            Assert.Null(act);
+            Assert.False((await officer.Do(new { type = "effect.activate", effectId = "replace-rover" }, token)).Ok);
+            return;
+        }
+
+        var move = await officer.Apply(new { type = "effect.activate", effectId = Assert.IsType<ActionOptionView>(act).Id }, token);
+        var deployed = deployment == "restricted" ? move : await Resolve(move, "cell:10:0");
+        Assert.Null(deployed.Action.Choice);
+        var replacement = Assert.Single(deployed.Groups, group => group.SeatCompanion);
+        Assert.NotEqual(first.Id, replacement.Id);
+        Assert.DoesNotContain(deployed.Figures, figure => figure.GroupId == first.Id);
+        Assert.Equal(10, Assert.Single(deployed.Figures, figure => figure.GroupId == replacement.Id).X);
+        Assert.True(Assert.Single(deployed.Zones.Single(zone => zone.Id == "p1-play").Cards).Exhausted);
+        Assert.DoesNotContain(deployed.Action.Available, item => item.Type == "effect.activate");
+
+        Task<TableView> Resolve(TableView view, string optionId) => officer.Apply(
+            new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq,
+                requestId = Guid.NewGuid().ToString() }, token);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OptionalDeploymentResponseSelectsEnemyAfterMovement(bool optional)

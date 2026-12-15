@@ -565,6 +565,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）、`placement?`（`adjacent`）、`sharedActivationWith?`（共享激活的单位定义编号，非空数组）。部署组记录主人棋子编号 |
+| `deploySeatCompanion` | `unitDefId`（单棋子单位定义）。在战役开场部署一枚所属座位的同伴。也可作为公开场上牌的 `effect.activate` 首步，在指挥官方的可选部署期间重新部署。 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
 | `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?`、`storeAs?`（仅 `round.start`） |
@@ -624,6 +625,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
 - `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
 - 单位效果的 `source.companion` 引用首个在场的绑定同伴，或来源方允许与该单位定义共享激活的同伴。用 `source.companion.<unitDefId>` 按同伴定义定位。在场没有匹配同伴时引用为空。设置 `sharedActivationWith` 的同伴无独立激活标记。
+- `deploySeatCompanion` 由效果所属座位选择启用的部署点和最近的合法格。可选部署指允许部署的状态阶段，或标有 `optionalDeployment: true` 的剧本窗口。剧本窗口指定部署区时沿用该区和 `allowInactiveRegion`，`strictRegion` 要求整个底座都在区内。没有候选时略过效果并保留费用。重新部署在确认落点后用同定义的新棋子替换原棋子。该组在 `View.groups` 中带 `seatCompanion: true`。
+- 公开牌和附属牌可用 `source.companion.<unitDefId>` 引用本方在场的同定义座位同伴。用 `source.companionGroup.<unitDefId>` 引用其组，可交给 `readyGroup.groupRef`。沿用组首或组尾的 `insertCompanionActivation`，用 `hostScope: "friendly"` 和 `unitDefId` 调度。座位同伴有一枚独立激活标记，结束激活时用掉，重置后可再次插入。常规激活和威胁部署候选排除该组。
 - 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 可在 `round.start` 或 `activation.groupEnd` 运行。`round.start` 从本方公开、在场且可用的部署组中选择一组，所有轮初钩子跑完后立即开始其完整激活。`activation.groupEnd` 的棋子来源只在本组结束时执行。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。选中的组只有一枚可行动棋子时直接开始。多于一枚时，`activation.figureId` 为空，控制方从 `action.available` 的 `activation.figure` 候选中选择首枚。选定后沿用普通行动和组内切换流程，整组结束后消耗一个激活标记。轮初插入激活结束后按正常激活顺序继续，组末插入激活结束后再让下一方行动。
 - 轮初的 `insertGroupActivation` 填 `storeAs: "key"` 时，同一效果的后续操作等本次整组激活及组末响应和插入行动结算完再执行。读取 `key.groupId` 可得到所选部署组实例编号。未选组时该值为空，后续操作立即执行。读取 `key.status` 可区分 `completed`（整组结束）、`skipped`（未选、失效或被移除）和 `missionEnded`（等待期间任务结束）。任务提前结束时在奖励结算前执行后续操作。可接 `finishAgenda` 处理来源议程。等待跨操作保存，撤销回到该步之前。
@@ -717,7 +720,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `status.reinforce` | `groupId, cell?, regionId?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
-| `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
+| `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
 | `undo` | `undoTargetId?` | 任何一方都可以撤销最近一个未撤销的批次。确认时可传当前 `undoTarget.id`。栈顶变化时返回 `staleUndoTarget`。撤销本身也记日志，最多保存 50 个撤销快照 |
 

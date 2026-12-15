@@ -898,8 +898,10 @@ internal sealed partial class EffectExecution
             return;
         var sharedWith = Read<string[]>("sharedActivationWith");
         var previous = Board.Groups.Find(group =>
-            group.CompanionOfFigureId is not null && group.UnitDefId == unit.Id
+            group.IsCompanion && group.UnitDefId == unit.Id
             && (rules.Room.Mode == "campaign" || group.Owner == owner.Owner));
+        if (previous is { SeatCompanion: true })
+            return;
         var previousFigure = previous is null ? null : Board.Figures.Find(figure => figure.GroupId == previous.Id);
         if (previousFigure is not null && EffectRuntime.InPlay(previousFigure)
             && (previous!.Owner != owner.Owner
@@ -923,14 +925,7 @@ internal sealed partial class EffectExecution
                 return;
             cell = selected;
         }
-        if (previous is not null)
-        {
-            GroupAttachments.Return(Board, previous.Id);
-            Board.Groups.Remove(previous);
-            foreach (var oldFigure in Board.Figures.Where(figure => figure.GroupId == previous.Id).ToArray())
-                BoardActions.DropCarriedTokens(Board, oldFigure);
-            Board.Figures.RemoveAll(figure => figure.GroupId == previous.Id);
-        }
+        RemoveCompanion(previous);
         var group = BoardActions.AddGroup(Board, unit, owner.Owner, label, activationTokens: 0) with
         {
             CompanionOfFigureId = owner.Id,
@@ -944,6 +939,17 @@ internal sealed partial class EffectExecution
         Board.Figures[figureIndex] = figure;
         GroupAttachments.Deployed(rules, group);
         state.Changed = true;
+    }
+
+    private void RemoveCompanion(GroupView? previous)
+    {
+        if (previous is null)
+            return;
+        GroupAttachments.Return(Board, previous.Id);
+        Board.Groups.Remove(previous);
+        foreach (var oldFigure in Board.Figures.Where(figure => figure.GroupId == previous.Id).ToArray())
+            BoardActions.DropCarriedTokens(Board, oldFigure);
+        Board.Figures.RemoveAll(figure => figure.GroupId == previous.Id);
     }
 
     private void ReturnGroup()

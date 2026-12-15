@@ -69,10 +69,12 @@ internal static partial class EffectRuntime
 
     internal static IEnumerable<ActionOptionView> Options(RoomState room, string? seat, ActionContext action)
     {
-        if (seat is null || action.ActiveSeat != seat || action.Choice is not null || action.DeploymentWindowSeat is not null
-            || action.Phase != BoardState.ActivationPhase || room.Package.Effects is not { Length: > 0 })
+        if (seat is null || action.ActiveSeat != seat || action.Choice is not null
+            || action.Phase == "ended" || room.Package.Effects is not { Length: > 0 })
             return [];
         var rules = new RuleBatchContext(room, room.Board, seat, null, ProjectedHooks, new("view"));
+        if (!CanActivateNormally(rules) && !InOptionalDeployment(rules))
+            return [];
         var trigger = ActivationTrigger(rules, null);
         return Discover(rules, trigger, offerActivated: true)
             .Where(effect => CanActivate(rules, effect, trigger))
@@ -81,7 +83,7 @@ internal static partial class EffectRuntime
 
     private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id)
     {
-        var figure = ActionEngine.CurrentFigure(rules.Board);
+        var figure = CanActivateNormally(rules) ? ActionEngine.CurrentFigure(rules.Board) : null;
         var window = new EffectWindow(rules.Seat, figure?.Id, EffectId: id);
         if (figure is not null)
         {
@@ -97,6 +99,20 @@ internal static partial class EffectRuntime
             JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
     }
 
+    internal static bool InOptionalDeployment(RuleBatchContext rules)
+    {
+        if (rules.Seat != "p1" || rules.Room.Mode != "campaign"
+            || rules.Board.Story is not { ResultId: null } story)
+            return false;
+        return story.DeploymentWindowOpen
+            ? story.DeploymentWindow?.OptionalDeployment == true
+            : rules.Board.Phase == BoardState.StatusPhase && !story.BlockStatusDeployment;
+    }
+
+    private static bool CanActivateNormally(RuleBatchContext rules) =>
+        rules.Board.Phase == BoardState.ActivationPhase && rules.Board.Story?.DeploymentWindowOpen != true
+        && (rules.Board.Activation?.Seat ?? BoardActions.ActivationTurn(rules.Board)) == rules.Seat;
+
     private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger)
     {
         if (effect.Definition.Mode != "activated" || effect.Seat != rules.Seat
@@ -105,24 +121,27 @@ internal static partial class EffectRuntime
             || effect.Definition.Source.SecretAgenda && ActionEngine.CurrentFigure(rules.Board)?.Owner != rules.Seat
             || LimitReached(rules.Board, effect))
             return false;
+        var first = effect.Definition.Choices is not { Length: > 0 }
+            ? effect.Definition.Operations.FirstOrDefault() : null;
+        if (first?.Type == "deploySeatCompanion" ? !InOptionalDeployment(rules) : !CanActivateNormally(rules))
+            return false;
+
         var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));
-        if (effect.Definition.Choices is not { Length: > 0 } &&
-            effect.Definition.Operations.FirstOrDefault() is
+        if (first is
                 { Type: "place" or "move" or "chooseInteract" or "chooseDoorAction" or "closeDoor"
-                    or "searchSupplyCrate" or "exhaust" or "extraAttack" or "attachToGroup" } first)
+                    or "searchSupplyCrate" or "exhaust" or "extraAttack" or "attachToGroup" or "deploySeatCompanion" })
             state.Steps.Add(new(first, null));
         var execution = new EffectExecution(rules, state);
         return execution.CanPayPreviewCosts() && execution.HasRequiredMovementCandidate()
-            && execution.HasRequiredInteractionCandidate() && execution.HasRequiredAttachmentCandidate()
-            && execution.HasRequiredWeaponExhaustCandidate()
+            && execution.HasSeatCompanionDeploymentCandidate() && execution.HasRequiredInteractionCandidate()
+            && execution.HasRequiredAttachmentCandidate() && execution.HasRequiredWeaponExhaustCandidate()
             && execution.Matches(effect.Definition.Conditions)
             && execution.HasRequiredAttackCandidate();
     }
 
     internal static string Activate(RuleBatchContext rules, string id)
     {
-        if (rules.Board.Phase != BoardState.ActivationPhase ||
-            (rules.Board.Activation?.Seat ?? BoardActions.ActivationTurn(rules.Board)) != rules.Seat)
+        if (!CanActivateNormally(rules) && !InOptionalDeployment(rules))
             throw new OperationError("当前不能使用主动效果");
         var trigger = ActivationTrigger(rules, id);
         var available = Discover(rules, trigger).Where(effect => CanActivate(rules, effect, trigger)).Take(2).ToArray();

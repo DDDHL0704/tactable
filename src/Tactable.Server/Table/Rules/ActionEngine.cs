@@ -62,6 +62,7 @@ internal static class ActionEngine
         if (rules.Board.Story?.DeploymentWindowOpen == true
             && !(rules.Seat == "p1" && (operation is "status.deploy" or "status.deployDone" or "plan.apply"
                 || operation == "status.reinforce" && rules.Board.Story.DeploymentWindow?.AllowReinforcement == true
+                || operation == "effect.activate" && EffectRuntime.InOptionalDeployment(rules)
                 || operation == "group.create" && input.OptionalText("owner") == "p1")))
             throw new OperationError("请等待指挥官方完成剧本部署");
 
@@ -442,7 +443,7 @@ internal static class ActionEngine
     }
 
     internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
-        group.Owner == seat && !group.Activated && group.SharedActivationWith is null && board.Story?.ResultId is null
+        group.Owner == seat && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
         && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
         && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
         && StoryVisibility.CanSeeGroup(board, group.Id, null)

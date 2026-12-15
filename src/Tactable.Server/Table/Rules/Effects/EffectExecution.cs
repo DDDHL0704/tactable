@@ -465,7 +465,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
         if (!state.CostPaid && (OnlyChangesLockedAttackResults() || !HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
-            || !HasDefeatedFigureDeploymentCandidate()
+            || !HasDefeatedFigureDeploymentCandidate() || !HasSeatCompanionDeploymentCandidate()
             || !HasSecretAgendaOpenDeploymentCandidate() || !HasRequiredInteractionCandidate()
             || !HasRequiredWeaponExhaustCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
@@ -679,18 +679,23 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 ? JsonSerializer.SerializeToElement(damageSource.Damage)
                 : default;
         const string companionPrefix = "source.companion.";
-        if (key == "source.companion" || key.StartsWith(companionPrefix, StringComparison.Ordinal))
+        const string companionGroupPrefix = "source.companionGroup.";
+        var groupReference = key.StartsWith(companionGroupPrefix, StringComparison.Ordinal);
+        if (key == "source.companion" || key.StartsWith(companionPrefix, StringComparison.Ordinal) || groupReference)
         {
-            var unitDefId = key == "source.companion" ? null : key[companionPrefix.Length..];
-            var companion = Board.Figures.Find(figure => figure.Id == Source.FigureId) is { } owner
-                ? Board.Groups.Where(group => (unitDefId is null || group.UnitDefId == unitDefId)
-                        && (group.SharedActivationWith is null
-                            ? group.CompanionOfFigureId == owner.Id
-                            : group.Owner == owner.Owner && group.SharedActivationWith.Contains(owner.UnitDefId)))
-                    .SelectMany(group => group.FigureIds)
-                    .FirstOrDefault(id => Board.Figures.Any(figure => figure.Id == id && EffectRuntime.InPlay(figure)))
-                : null;
-            return JsonSerializer.SerializeToElement(companion);
+            var unitDefId = key == "source.companion" ? null
+                : key[(groupReference ? companionGroupPrefix.Length : companionPrefix.Length)..];
+            var owner = Board.Figures.Find(figure => figure.Id == Source.FigureId);
+            var groups = Board.Groups.Where(group => unitDefId is null || group.UnitDefId == unitDefId);
+            var bound = groups.Where(group => owner is not null && (group.SharedActivationWith is null
+                ? group.CompanionOfFigureId == owner.Id
+                : group.Owner == owner.Owner && group.SharedActivationWith.Contains(owner.UnitDefId)));
+            // 明确指定定义时，公开牌与附属牌都能引用己方的同伴。
+            var seatCompanions = groups.Where(group => unitDefId is not null && group.SeatCompanion && group.Owner == Seat);
+            var companion = bound.Concat(seatCompanions).SelectMany(group => group.FigureIds)
+                .Select(id => Board.Figures.Find(figure => figure.Id == id && EffectRuntime.InPlay(figure)))
+                .FirstOrDefault(figure => figure is not null);
+            return JsonSerializer.SerializeToElement(groupReference ? companion?.GroupId : companion?.Id);
         }
         if (key == "attack.sourceDistance" && Source.FigureId is { } sourceId
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.attacker")) is { } attackerId
