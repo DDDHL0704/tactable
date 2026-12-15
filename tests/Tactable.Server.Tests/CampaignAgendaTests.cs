@@ -492,7 +492,8 @@ public sealed class CampaignAgendaTests
                 """);
             script["events"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"falling-crate","name":"货箱滑落","mode":"manual","when":{"type":"manual"},
-                 "actions":[{"type":"figure.adjust","selector":{"unitDefId":"p2-unit-3","seat":"p2"},"damage":20}]}
+                 "hint":{"text":"结算货箱伤害"},
+                 "actions":[{"type":"figure.adjust","chooseSeat":"p1","selector":{"unitDefId":"p2-unit-3","seat":"p2"},"damage":20}]}
                 """));
             foreach (var definition in JsonNode.Parse("""
                 [
