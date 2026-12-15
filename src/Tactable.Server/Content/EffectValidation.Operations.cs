@@ -960,7 +960,7 @@ internal sealed partial class EffectValidation
         }));
     }
 
-    private static bool ValidAttackModifierOptions(JsonElement value)
+    private bool ValidAttackModifierOptions(JsonElement value)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         return ArrayOf(value, option => option.ValueKind == JsonValueKind.Object
@@ -971,9 +971,11 @@ internal sealed partial class EffectValidation
             && (!option.TryGetProperty("recoverStrain", out var strain) || Integer(strain, 0))
             && (!option.TryGetProperty("cleave", out var cleave) || Integer(cleave, 0))
             && (!option.TryGetProperty("pierce", out var pierce) || Integer(pierce, 0))
+            && (!option.TryGetProperty("conditionId", out var condition)
+                || String(condition) is { } conditionId && conditions.Contains(conditionId))
             && (option.TryGetProperty("reach", out _) || option.TryGetProperty("damage", out _)
                 || option.TryGetProperty("recoverStrain", out _) || option.TryGetProperty("cleave", out _)
-                || option.TryGetProperty("pierce", out _)));
+                || option.TryGetProperty("pierce", out _) || option.TryGetProperty("conditionId", out _)));
     }
 
     private static bool ArrayOf(JsonElement value, Func<JsonElement, bool> valid, int maximum = 32) =>
