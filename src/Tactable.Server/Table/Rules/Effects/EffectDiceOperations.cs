@@ -99,33 +99,57 @@ internal sealed partial class EffectExecution
         var automatic = pool is null ? unit.FixedAttributeSuccesses
             ?? throw new OperationError("棋子缺少效果所需的检定属性") : (int?)null;
         var difficulty = Number("difficulty", 1);
-        var strainBonus = Read<StoryCheckStrainBonus>("strainBonus");
+        var strainBonus = Arg("strainBonus");
+        var fixedCost = strainBonus.ValueKind == JsonValueKind.Object
+            && strainBonus.TryGetProperty("cost", out var fixedCostValue) ? fixedCostValue.GetInt32() : (int?)null;
+        var fixedSuccesses = strainBonus.ValueKind == JsonValueKind.Object
+            && strainBonus.TryGetProperty("successes", out var fixedSuccessesValue)
+            ? fixedSuccessesValue.GetInt32() : (int?)null;
+        var maxCost = strainBonus.ValueKind == JsonValueKind.Object
+            && strainBonus.TryGetProperty("maxCost", out var maxCostValue) ? maxCostValue.GetInt32() : (int?)null;
+        var successesPerCost = strainBonus.ValueKind == JsonValueKind.Object
+            && strainBonus.TryGetProperty("successesPerCost", out var successesPerCostValue)
+            ? successesPerCostValue.GetInt32() : (int?)null;
         if (rules.IsPreview)
         {
-            if (automatic is not { } fixedSuccesses)
+            if (automatic is not { } automaticSuccesses)
                 throw new OperationError("费用窗口需要掷骰");
-            if (strainBonus is not null)
+            if (fixedCost is not null || maxCost is not null)
                 throw new OperationError("费用窗口不能选择支付检定疲劳");
-            ApplyTestResult(figure.Id, fixedSuccesses, fixedSuccesses >= difficulty);
+            ApplyTestResult(figure.Id, automaticSuccesses, automaticSuccesses >= difficulty);
             return;
         }
 
         var paidSuccesses = 0;
-        if (strainBonus is { } bonus && FigureDamage.Endurance(rules.Room, Board, figure) is { } endurance
-            && bonus.Cost <= endurance - figure.Strain)
+        if ((fixedCost is not null || maxCost is not null)
+            && FigureDamage.Endurance(rules.Room, Board, figure) is { } endurance)
         {
-            // 先由检定者决定是否付费，再建骰记录，待选期间不会显示本次骰面。
-            var pay = Pick("testStrainBonus",
-                [new("pay", $"承受 {bonus.Cost} 点疲劳，增加 {bonus.Successes} 个成功")],
-                "是否在检定前承受疲劳以增加成功数？", optional: true, choosingSeat: figure.Owner);
-            if (rules.IsPaused)
-                return;
-            if (pay is not null)
+            var affordable = endurance - figure.Strain;
+            ChoiceOptionView[] available;
+            if (fixedCost is { } requiredCost)
+                available = requiredCost <= affordable
+                    ? [new("pay", $"承受 {requiredCost} 点疲劳，增加 {fixedSuccesses} 个成功")]
+                    : [];
+            else
+                available = Enumerable.Range(1, Math.Max(0, Math.Min(maxCost!.Value, affordable)))
+                    .Select(cost => new ChoiceOptionView(cost.ToString(CultureInfo.InvariantCulture),
+                        $"承受 {cost} 点疲劳，增加 {cost * successesPerCost!.Value} 个成功"))
+                    .ToArray();
+            if (available.Length > 0)
             {
-                FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, bonus.Cost);
-                paidSuccesses = bonus.Successes;
-                rules.Log("effect.test.strainBonus",
-                    $"{figure.Label} 承受 {bonus.Cost} 点疲劳，检定增加 {bonus.Successes} 个成功", Audience);
+                // 先由检定者决定支付数量，再建骰记录，待选期间不会显示本次骰面。
+                var selected = Pick("testStrainBonus", available,
+                    "是否在检定前承受疲劳以增加成功数？", optional: true, choosingSeat: figure.Owner);
+                if (rules.IsPaused)
+                    return;
+                if (selected is not null)
+                {
+                    var cost = fixedCost ?? int.Parse(selected, CultureInfo.InvariantCulture);
+                    paidSuccesses = fixedSuccesses ?? checked(cost * successesPerCost!.Value);
+                    FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, cost);
+                    rules.Log("effect.test.strainBonus",
+                        $"{figure.Label} 承受 {cost} 点疲劳，检定增加 {paidSuccesses} 个成功", Audience);
+                }
             }
         }
 

@@ -981,10 +981,22 @@ internal sealed partial class EffectValidation
                         args.String("attribute");
                     args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
-                    args.Check("strainBonus", value => value.ValueKind == JsonValueKind.Object
-                        && value.TryGetProperty("cost", out var cost) && Integer(cost, 1)
-                        && value.TryGetProperty("successes", out var successes) && Integer(successes, 1)
-                        && !scope.Timing.Contains(RuleTiming.DeployCost), optional: true);
+                    args.Check("strainBonus", value =>
+                    {
+                        if (value.ValueKind != JsonValueKind.Object || scope.Timing.Contains(RuleTiming.DeployCost)
+                            || value.EnumerateObject().Count() != 2)
+                            return false;
+                        var hasCost = value.TryGetProperty("cost", out var cost);
+                        var hasSuccesses = value.TryGetProperty("successes", out var successes);
+                        var hasMaxCost = value.TryGetProperty("maxCost", out var maxCost);
+                        var hasSuccessesPerCost = value.TryGetProperty("successesPerCost", out var successesPerCost);
+                        var fixedCost = hasCost && hasSuccesses && !hasMaxCost && !hasSuccessesPerCost
+                            && Integer(cost, 1) && Integer(successes, 1);
+                        var selectableCost = !hasCost && !hasSuccesses && hasMaxCost && hasSuccessesPerCost
+                            && Integer(maxCost, 1) && Integer(successesPerCost, 1)
+                            && (long)maxCost.GetInt32() * successesPerCost.GetInt32() <= int.MaxValue;
+                        return fixedCost || selectableCost;
+                    }, optional: true);
                     args.String("storeAs", optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     ValidateBranch(args, "onFailure", scope, depth, optional: true);
