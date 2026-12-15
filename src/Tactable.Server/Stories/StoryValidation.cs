@@ -538,6 +538,7 @@ internal static class StoryValidation
                         && condition.State is "present" or "faceUp" or "interacted" or "inside")
                 && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0
                 && (condition.Passed is null || condition.State == "checked")
+                && (condition.AdjacentToRefs is null || condition.State == "adjacent")
                 && (condition.DefId is null || tokenDefs.Contains(condition.DefId)
                     && (condition.State is "interacted" or "flipped" or "faceUp" or "present"
                         || condition.State == "inside" && condition.Refs is null))
@@ -546,6 +547,10 @@ internal static class StoryValidation
                     "inside" => Has(regions, condition.RegionId) && condition.Seat is null
                         && condition.Reason is null && condition.Selector is null
                         && condition.Nearby is null && condition.ByActor is null && condition.Within is null,
+                    "adjacent" => ValidTokenRefs(condition.AdjacentToRefs) && condition.Seat is null
+                        && condition.Reason is null && condition.Selector is null && condition.GroupRef is null
+                        && condition.Nearby is null && condition.ByActor is null && condition.RegionId is null
+                        && condition.Within is null && condition.Op is null && condition.Value.ValueKind == JsonValueKind.Undefined,
                     "controlled" => IsSeat(condition.Seat) && condition.DefId is null
                         && condition.Reason is null && condition.GroupRef is null && condition.Selector is null
                         && condition.Nearby is null && condition.ByActor is null && condition.RegionId is null
