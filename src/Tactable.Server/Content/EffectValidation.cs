@@ -118,6 +118,17 @@ internal sealed partial class EffectValidation
                 $"{label}的 source.attackScope 只用于单位、状态或卡牌来源");
             ValidateTarget(attackScope, $"{label}的 source.attackScope");
         }
+        if (effect.Source.AttackScopes is { } attackScopes)
+        {
+            Require(effect.Source.Kind is "unit" or "condition" or "card",
+                $"{label}的 source.attackScopes 只用于单位、状态或卡牌来源");
+            Require(effect.Source.AttackScope is null && attackScopes.Length is > 0 and <= 32
+                && attackScopes.All(candidate => candidate is not null),
+                $"{label}的 source.attackScopes 需要填写 1 到 32 项，且不能与 source.attackScope 同时填写");
+            for (var index = 0; index < attackScopes.Length; index++)
+                if (attackScopes[index] is { } scopedTarget)
+                    ValidateTarget(scopedTarget, $"{label}的 source.attackScopes[{index}]");
+        }
         if (effect.Source.WeaponScope is not null)
             Require(effect.Source is { Kind: "card", WeaponScope: "holderAttack" or "holderDefense", GroupAttachment: null, SecretAgenda: false }
                 && cards.TryGetValue(effect.Source.Ref, out var weaponCard)

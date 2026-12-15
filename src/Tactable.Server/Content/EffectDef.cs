@@ -46,6 +46,9 @@ public sealed record EffectSource(string Kind, string Ref)
     public TargetSpec? AttackScope { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TargetSpec[]? AttackScopes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WeaponScope { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
