@@ -27,6 +27,7 @@ internal sealed partial class EffectExecution
         ["sequence"] = effect => effect.Insert(effect.Read<EffectOp[]>("operations")!),
         ["resolveAbility"] = effect => effect.ResolveAbility(),
         ["choose"] = effect => effect.Choose(),
+        ["repeatChoice"] = effect => effect.RepeatChoice(),
         ["consumeChoice"] = effect => effect.ConsumeChoice(),
         ["chooseTargets"] = effect => effect.ChooseTargets(),
         ["forEachTarget"] = effect => effect.ForEach(),
@@ -238,6 +239,21 @@ internal sealed partial class EffectExecution
                     Board.Round, Board.Activation?.Id, state.Window.AttackId,
                     ArgText("remember") == "task") { PersistForRound = ArgText("remember") == "round" });
         }
+    }
+
+    private void RepeatChoice()
+    {
+        if (rules.Story?.AllowsHook(state.Trigger.Timing) == false || ResolveChoiceSeat() is not { } choosingSeat)
+            return;
+
+        var available = Read<RepeatChoiceOption[]>("options")!.Where(option => Matches(option.Condition)).ToArray();
+        var options = available.Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
+        var selected = Pick("repeatChoice", options, ArgText("prompt")!, optional: true, choosingSeat: choosingSeat);
+        if (selected is null)
+            return;
+
+        // 选中分支先完整结算。下一次经过此操作时按更新后的桌面重新算候选。
+        Insert([.. available.Single(option => option.Id == selected).Operations, Step.Operation]);
     }
 
     private void ConsumeChoice()

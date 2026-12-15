@@ -242,6 +242,8 @@ public sealed record EffectHint(string Text, string? TextZh = null);
 // 执行器接线时仍会复用 EffectOp 的统一校验，避免内容包携带可执行代码。
 public sealed record EffectSequence(EffectOp[] Operations);
 
+internal sealed record RepeatChoiceOption(string Id, string Label, ConditionExpr? Condition, EffectOp[] Operations);
+
 // 操作共用声明式 JSON 参数。已冻结操作的字段由导入校验检查。
 public sealed record EffectOp(string Type)
 {
