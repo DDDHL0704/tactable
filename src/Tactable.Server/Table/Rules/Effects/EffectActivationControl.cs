@@ -102,26 +102,47 @@ internal sealed partial class EffectExecution
     {
         if (Board.Phase != BoardState.ActivationPhase
             || Board.ActionState.QueuedCompanionActivation is not null
-            || Source.FigureId is not { } ownerId
-            || Board.Figures.Find(figure => figure.Id == ownerId && EffectRuntime.InPlay(figure)) is not { } owner
-            || Reference("source.companion") is not { } companionId
-            || Board.Figures.Find(figure => figure.Id == companionId && EffectRuntime.InPlay(figure)) is not { } companion
-            || Board.Groups.Find(group => group.Id == companion.GroupId
-                && group.Owner == owner.Owner && group.CompanionOfFigureId == owner.Id) is not { } group
-            || BoardActions.DeployedActivationFigures(Board, group.Id).Count() != 1)
+            || Reference("activation.groupId") is not { } activationGroupId
+            || Board.Groups.Find(group => group.Id == activationGroupId) is not { } hostGroup
+            || hostGroup.Owner != Seat || hostGroup.CompanionOfFigureId is not null)
             return;
 
-        var activationGroupId = Reference("activation.groupId");
         var isActivationStart = state.Trigger.Timing == RuleTiming.ActivationStart;
-        var isActivationGroupEnd = state.Trigger.Timing == RuleTiming.ActivationGroupEnd;
-        var hostGroup = activationGroupId is null ? null : Board.Groups.Find(item => item.Id == activationGroupId);
-        if (hostGroup?.Owner != Seat || hostGroup.Id != owner.GroupId
-            || isActivationStart && Board.Activation?.GroupId != hostGroup.Id
-            || isActivationGroupEnd && Board.ActionState.EndingSeat != Seat
-            || !isActivationStart && !isActivationGroupEnd)
+        if (isActivationStart
+            ? Board.Activation?.GroupId != hostGroup.Id
+            : state.Trigger.Timing != RuleTiming.ActivationGroupEnd || Board.ActionState.EndingSeat != Seat)
             return;
 
-        var limitOwnerId = Arg("oncePerHostActivation").ValueKind == JsonValueKind.True ? owner.Id : null;
+        var source = Board.Figures.Find(figure => figure.Id == Source.FigureId && EffectRuntime.InPlay(figure));
+        if (Source.FigureId is not null && source is null)
+            return;
+        var matchesHost = ArgText("hostScope") switch
+        {
+            "friendly" => true,
+            "otherFriendly" => source is not null && source.GroupId != hostGroup.Id,
+            _ => source?.GroupId == hostGroup.Id
+        };
+        if (!matchesHost)
+            return;
+
+        // 公共牌没有来源棋子，定义必须在己方唯一匹配。
+        var unitDefId = ArgText("unitDefId");
+        var companionId = unitDefId is null ? Reference("source.companion") : null;
+        var groups = unitDefId is not null
+            ? Board.Groups.Where(group => group.UnitDefId == unitDefId)
+            : Board.Groups.Where(group => group.FigureIds.Contains(companionId));
+        var candidates = groups.Where(group => group.Owner == Seat
+                && group.CompanionOfFigureId is { } ownerId
+                && (source is null || ownerId == source.Id)
+                && Board.Figures.Any(figure => figure.Id == ownerId && figure.Owner == Seat
+                    && EffectRuntime.InPlay(figure))
+                && BoardActions.DeployedActivationFigures(Board, group.Id).Count() == 1)
+            .Take(2).ToArray();
+        if (candidates is not [var companion])
+            return;
+
+        var limitOwnerId = Arg("oncePerHostActivation").ValueKind == JsonValueKind.True
+            ? companion.CompanionOfFigureId : null;
         if (limitOwnerId is not null && Board.ActionState.ActivatedCompanionOwnerIds.Contains(limitOwnerId))
             return;
         if (Arg("optional").ValueKind == JsonValueKind.True
@@ -130,7 +151,7 @@ internal sealed partial class EffectExecution
 
         Board.ActionState = Board.ActionState with
         {
-            QueuedCompanionActivation = new(group.Id, isActivationStart, limitOwnerId)
+            QueuedCompanionActivation = new(companion.Id, isActivationStart, limitOwnerId)
         };
         state.Changed = true;
     }

@@ -92,6 +92,85 @@ public sealed class InstanceMarkerTests
         }
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task CompanionCanActivateAtAnotherFriendlyGroupsBoundary(bool activateEarly, bool publicCard)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var companion = demo.Units.Single(unit => unit.Id == "p1-unit-1") with
+        {
+            Id = "practice-drone", Name = "练习无人机", Figures = 1
+        };
+        const string cardDefId = "p1-card-01";
+        var sourceKind = publicCard ? "card" : "unit";
+        var sourceRef = publicCard ? cardDefId : "p1-unit-1";
+        var hostScope = publicCard ? "friendly" : "otherFriendly";
+        var effects = new[]
+        {
+            Effect("deploy-companion", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                """[{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}}]"""),
+            Effect("insert-companion-early", sourceKind, sourceRef, RuleTiming.ActivationStart,
+                $$"""[{"type":"insertCompanionActivation","hostScope":"{{hostScope}}","unitDefId":"practice-drone","oncePerHostActivation":true,"optional":true}]"""),
+            Effect("insert-companion-late", sourceKind, sourceRef, RuleTiming.ActivationGroupEnd,
+                $$"""[{"type":"insertCompanionActivation","hostScope":"{{hostScope}}","unitDefId":"practice-drone","oncePerHostActivation":true}]""")
+        };
+
+        const string packageId = "companion-cross-group-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Units = [.. demo.Units, companion], Effects = effects }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var owner = await Place(red, "p1", 1, token);
+        var ally = await Place(red, "p1", 2, token, "p1-unit-3");
+        var enemy = await Place(blue, "p2", 5, token);
+        var started = await red.Apply(new { type = "activation.start", groupId = owner.Id }, token);
+        Assert.Null(started.Action.Choice);
+        var companionGroup = Assert.Single(started.Groups, group => group.CompanionOfFigureId == owner.FigureIds[0]);
+        var endedOwner = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Null(endedOwner.Activation);
+
+        if (publicCard)
+        {
+            var added = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = cardDefId }, token);
+            var card = Assert.Single(added.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+            await red.Apply(new { type = "card.move", cardId = card.Id, toZoneId = "p1-play", faceUp = true }, token);
+        }
+
+        var enemyStarted = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        Assert.Null(enemyStarted.Action.Choice);
+        Assert.Equal(enemy.Id, enemyStarted.Activation!.GroupId);
+        var enemyEnded = await blue.Apply(new { type = "activation.end" }, token);
+        Assert.Null(enemyEnded.Activation);
+
+        var allyStarted = await red.Apply(new { type = "activation.start", groupId = ally.Id }, token);
+        var resolved = await Resolve(red, allyStarted, activateEarly ? "activate" : "@skip", token);
+        if (activateEarly)
+        {
+            Assert.Equal(companionGroup.Id, resolved.Activation!.GroupId);
+            resolved = await red.Apply(new { type = "activation.end" }, token);
+        }
+        Assert.Equal(ally.Id, resolved.Activation!.GroupId);
+        Assert.Equal(2, resolved.Activation.ActionsLeft);
+        var endedAlly = await red.Apply(new { type = "activation.end" }, token);
+        if (!activateEarly)
+        {
+            Assert.Equal(companionGroup.Id, endedAlly.Activation!.GroupId);
+            endedAlly = await red.Apply(new { type = "activation.end" }, token);
+        }
+        Assert.Null(endedAlly.Activation);
+    }
+
     [Fact]
     public async Task OwnerActivationDeploysAndTargetsItsBoundCompanion()
     {
