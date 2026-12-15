@@ -35,8 +35,11 @@ internal sealed partial class EffectValidation
                         && String(args["pool"]) is "attack" or "defense" or "attackOrDefense",
                     _ => false
                 }, $"{args.Label}的 chooseSeat 需要显式选项、选择下一激活组或攻击掷骰时点的重掷待选");
-                args.Check("chooseSeat", value => String(value)
-                    is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner");
+                args.Check("chooseSeat", value => String(value) is { } selector
+                    && (selector is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner"
+                        || operation.Type is "choose" or "repeatChoice"
+                            && selector.StartsWith("choice.", StringComparison.Ordinal)
+                            && selector.EndsWith(".owner", StringComparison.Ordinal) && selector.Length > 13));
             }
             switch (operation.Type)
             {

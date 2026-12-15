@@ -427,6 +427,8 @@ internal sealed partial class EffectValidation
             $"{label}的 includeWithdrawn 需要不按位置筛选的 hero 目标");
         Require(target.HasDeploymentCard is null || target.ObjectKind == "figure",
             $"{label}的 hasDeploymentCard 需要 figure 目标");
+        Require(target.AttackableBy is null || target.ObjectKind is "figure" or "hero" && ValidStrings(target.AttackableBy),
+            $"{label}的 attackableBy 需要 figure 或 hero 目标及非空且不重复的攻击者引用");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");
         Require(target.ExcludeRef is null || Text(target.ExcludeRef), $"{label}的 excludeRef 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",
