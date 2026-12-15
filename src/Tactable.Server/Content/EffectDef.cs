@@ -142,6 +142,9 @@ public sealed record TargetSpec(string Kind)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UnitSize? BaseSize { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? EmptySpaceOnly { get; init; }
+
     public int? Range { get; init; }
     public string? Selector { get; init; }
 
