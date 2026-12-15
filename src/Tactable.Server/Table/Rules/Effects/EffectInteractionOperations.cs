@@ -48,6 +48,27 @@ internal sealed partial class EffectExecution
         new BoardActions(rules.Room, Board, Seat, default, rules).ChooseEffectInteraction(figureId, state);
     }
 
+    private void OpenAdjacentUnlockedDoor()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+
+        var doors = new BoardActions(rules.Room, Board, Seat, default, rules)
+            .AdjacentClosedDoors(figure)
+            .Where(door => Board.DoorObjects.GetValueOrDefault(door.Id)?.Locked != true
+                && DoorObjects.OpeningBlockReason(Board, door, Seat) is null)
+            .ToArray();
+        var choice = Pick("door.open", doors.Select(door => new ChoiceOptionView(door.Id, DoorLabel.For(Board.Map, door)))
+            .ToArray(), "选择要打开的相邻门");
+        if (choice is null)
+            return;
+
+        var selected = doors.Single(door => door.Id == choice);
+        DoorObjects.Open(Board, selected);
+        rules.Log("door.open", $"打开{DoorLabel.For(Board.Map, selected)}", Audience);
+        state.Changed = true;
+    }
+
     private void Interact()
     {
         if (InteractionFigure() is not { } figureId)

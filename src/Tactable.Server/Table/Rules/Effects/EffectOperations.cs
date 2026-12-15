@@ -59,6 +59,7 @@ internal sealed partial class EffectExecution
         ["interact"] = effect => effect.Interact(),
         ["chooseInteract"] = effect => effect.ChooseInteract(),
         ["chooseDoorAction"] = effect => effect.ChooseDoorAction(),
+        ["openAdjacentUnlockedDoor"] = effect => effect.OpenAdjacentUnlockedDoor(),
         ["pushToken"] = effect => effect.PushToken(),
         ["place"] = effect => effect.Place(),
         ["pushOutsideRegion"] = effect => effect.PushOutsideRegion(),
