@@ -4799,6 +4799,43 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task SingleTimingCardEffectsShareChoicesPerCardInstance()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "training-brief";
+        var select = Effect("select-route", "card", card, RuleTiming.ActivationStart, """
+            {"type":"choose","choiceId":"route","source":["north","south"],"required":true,
+             "remember":"card","prompt":"选择演习路线"}
+            """);
+        var exhaust = Effect("finish-north-route", "card", card, RuleTiming.ActivationEnd, """
+            {"type":"if","condition":{"type":"compare","ref":"source.cardChoice.route",
+              "operator":"eq","value":"north"},"then":[{"type":"exhaust","card":"source.card"}]}
+            """);
+        var room = await Create(http, token, [select, exhaust], package => package with
+        {
+            Cards = [.. package.Cards, new CardDef(card, "演习简报", "commanderClass", 0, null, null, null)]
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        await player.Apply(new { type = "card.add", zoneId = "p1-play", defId = card, count = 2 }, token);
+        var opening = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal("effect", opening.Action.Choice!.Kind);
+        var next = await player.Apply(Choose(opening, "north"), token);
+        Assert.Equal("effect", next.Action.Choice!.Kind);
+        var selected = await player.Apply(Choose(next, "south"), token);
+        Assert.Null(selected.Action.Choice);
+
+        var ended = await player.Apply(new { type = "activation.end" }, token);
+        var briefs = ended.Zones.Single(zone => zone.Id == "p1-play").Cards.Where(item => item.DefId == card).ToArray();
+        Assert.Equal(2, briefs.Length);
+        Assert.Single(briefs, item => item.Exhausted);
+    }
+
+    [Fact]
     public async Task DeploymentGroupChoiceHonorsCostLimitAndPersistsForTheTask()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
