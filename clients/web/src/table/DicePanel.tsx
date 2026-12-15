@@ -427,13 +427,27 @@ function suffered(r: Roll) {
   return r.automatic && r.applied && r.damageSuffered != null ? r.damageSuffered : undefined;
 }
 
+/** 命中要的精度：效果提高了门槛（#765）就按服务器给的 requiredAccuracy，否则就是目标距离。 */
+function neededAccuracy(r: Roll) {
+  return r.requiredAccuracy ?? r.measure?.distance ?? null;
+}
+
+/** 精度那一项的说明。门槛和距离不同时两个数都写：地图上量的仍是距离，多出来的是效果加的。 */
+function accuracyNote(r: Roll, accuracy: number) {
+  const d = r.measure?.distance;
+  const need = neededAccuracy(r);
+  if (need == null) return "距离未知";
+  const head = r.requiredAccuracy != null && r.requiredAccuracy !== d ? `${d == null ? "" : `目标 ${d} 格，`}要 ${need} 格` : `目标 ${need} 格`;
+  return accuracy >= need ? `${head}，够得到` : `${head}，差 ${need - accuracy} 格`;
+}
+
 /** 攻击的结论，一句话。 */
 function verdictText(r: Roll) {
   const t = r.tally!;
-  const d = r.measure?.distance;
+  const need = neededAccuracy(r);
   if (t.hit === false && r.missReason === "effect") return "未命中：效果使攻击失手";
   if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
-  if (t.hit === false) return d != null ? `未命中：精度差 ${d - t.accuracy} 格` : "未命中";
+  if (t.hit === false) return need != null ? `未命中：精度差 ${need - t.accuracy} 格` : "未命中";
   const real = suffered(r);
   // 实际承伤和净伤害不同（被效果替代）时直接写实际的数，0 也写。
   if (real !== undefined && real !== t.netDamage) return `造成 ${real} 点伤害`;
@@ -559,7 +573,7 @@ function RollCard(p: {
                 k="accuracy"
                 n={t.accuracy}
                 warn={t.hit === false && t.dodge === 0 && !r.missReason}
-                note={m?.distance == null ? "距离未知" : t.accuracy >= m.distance ? `目标 ${m.distance} 格，够得到` : `目标 ${m.distance} 格，差 ${m.distance - t.accuracy} 格`}
+                note={accuracyNote(r, t.accuracy)}
               />
             )}
           </div>
