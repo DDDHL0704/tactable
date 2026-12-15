@@ -1283,6 +1283,7 @@ type StoryResultDef = {
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figureDamage` | `selector, op, value`。比较棋子当前累计伤害与非负整数。
 | `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
@@ -1291,6 +1292,8 @@ type StoryResultDef = {
 | `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
 
 `figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}`、`{heroes: true}`、`{seat}` 或 `{carryingRef}`。可追加 `carryingRef` 筛选指定任务标记的携带者，追加 `onMap: true` 筛选当前在场者，追加 `wasDeployed: true` 筛选曾在场者，或用 `wounded: true | false` 筛选当前负伤状态。用 `mobile: true | false` 筛选棋子此时是否有机动，按实际移动规则读取棋子和组的效果。普通条件用 `match: "any" | "all"`，默认 `any`。`all` 要求集合非空。统计数量时省略 `match`。全体英雄负伤包含因伤退出的英雄。
+
+`figureDamage` 沿用上述棋子筛选与 `match`，支持 `eq`、`gte`、`lte`。无匹配棋子时条件不成立。可用在结算奖励条件中，以 `wasDeployed: true` 读取已撤离棋子的伤害，以 `onMap: true` 限定在场棋子。
 
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
 
