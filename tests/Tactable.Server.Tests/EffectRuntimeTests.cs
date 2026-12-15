@@ -7300,6 +7300,60 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("ranged", "aim")]
+    [InlineData("melee", "strike")]
+    [InlineData(null, null)]
+    public async Task ExtraAttackCanBorrowTheSelectedTargetsAttack(string? type, string? dieId)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("borrow-target-attack", "unit", Unit, RuleTiming.EffectActivate, """
+            {"type":"extraAttack","attacker":{"kind":"self"},"attackFrom":"target",
+             "target":{"kind":"playerChoice","objectKind":"figure","relation":"enemy","range":1}}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Figures = 1, Attack = new("ranged", ["aim", "aim"]) },
+                Enemy => unit with { Figures = 1, Attack = new(type ?? "ranged", dieId is null ? [] : [dieId]) },
+                "p2-unit-2" => unit with { Figures = 1, Attack = new("melee", []) },
+                _ => unit
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var attacker = Assert.Single(group.FigureIds);
+        var target = Assert.Single((await Place(blue, "p2", 1, 2, token)).FigureIds);
+        var created = await blue.Apply(new { type = "group.create", unitDefId = "p2-unit-2", owner = "p2" }, token);
+        var bystander = Assert.Single(created.Groups[^1].FigureIds);
+        await blue.Apply(new { type = "figure.move", figureId = bystander, x = 2, y = 1 }, token);
+
+        var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (dieId is null)
+        {
+            Assert.DoesNotContain(view.Action.Available, option => option.Type == "effect.activate");
+            Assert.Equal(2, view.Action.ActionsLeft);
+            return;
+        }
+
+        var action = Assert.Single(view.Action.Available, option => option.Type == "effect.activate");
+        view = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        Assert.Equal(target, Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await red.Apply(Choose(view, target), token);
+        var roll = Assert.Single(view.Rolls, item => item.AttackerFigureId == attacker);
+        Assert.Equal(target, roll.Target?.Id);
+        Assert.Equal(type == "ranged", roll.Measure!.Ranged);
+        Assert.Equal(dieId, Assert.Single(roll.Dice, die => die.Pool == "attack").DieId);
+        Assert.Equal(1, view.Action.ActionsLeft);
+    }
+
+    [Theory]
     [InlineData(null, false, null)]
     [InlineData("melee", false, null)]
     [InlineData("ranged", true, null)]
