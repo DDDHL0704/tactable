@@ -71,7 +71,7 @@ internal static class OpeningAllies
     {
         var figure = new FigureView("", "", Seat, unit.Id, "", null, null,
             unit.Size.W, unit.Size.H, 0, 0, [], [], false);
-        return NearestCells(rules, rules.Board, figure, origins, [], unit.Figures - 1).Length > 0;
+        return StoryPlacement.NearestDeploymentCells(rules.Room, rules.Board, figure, origins, [], unit.Figures - 1).Length > 0;
     }
 
     private static void ChooseCells(RuleBatchContext rules, Placement placement)
@@ -84,7 +84,7 @@ internal static class OpeningAllies
         {
             var figure = figures[selected.Length];
             var remaining = figures.Length - selected.Length - 1;
-            var cells = NearestCells(rules, board, figure, origins, selected, remaining);
+            var cells = StoryPlacement.NearestDeploymentCells(rules.Room, board, figure, origins, selected, remaining);
             if (cells.Length == 0)
                 throw new OperationError("没有足够的合法盟友部署格");
             if (cells.Length == 1)
@@ -107,28 +107,6 @@ internal static class OpeningAllies
             JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json));
     }
 
-    private static Cell[] NearestCells(RuleBatchContext rules, BoardState board, FigureView figure, Cell[] origins,
-        Cell[] selected, int remaining)
-    {
-        var distances = TableGeometry.For(board, rules.Room.Package, figure).CellsByDistance(origins)
-            .ToDictionary(item => item.Cell, item => item.Distance);
-        var candidates = StoryPlacement.Candidates(rules.Room, board, new(Seat), null, [], figure, deploy: true)
-            .Where(cell => selected.All(other => Math.Abs(cell.X - other.X) >= figure.W
-                || Math.Abs(cell.Y - other.Y) >= figure.H))
-            .Select(cell => (Cell: cell, Distance: StoryPlacement.Footprint(figure, cell)
-                .Min(point => distances.GetValueOrDefault(point, int.MaxValue))))
-            .Where(item => item.Distance < int.MaxValue).OrderBy(item => item.Distance).ToArray();
-        var spaces = candidates.Select(item => item.Cell).ToArray();
-        foreach (var range in candidates.GroupBy(item => item.Distance))
-        {
-            var viable = range.Where(item => BoardActions.CanFitRemaining(spaces, item.Cell, figure, remaining))
-                .Select(item => item.Cell).ToArray();
-            if (viable.Length > 0)
-                return viable;
-        }
-        return [];
-    }
-
     private static void FinishPlacement(RuleBatchContext rules, Placement placement)
     {
         var board = rules.Board;
@@ -139,7 +117,7 @@ internal static class OpeningAllies
         var origins = Origins(rules);
         for (var i = 0; i < figures.Length; i++)
         {
-            if (!NearestCells(rules, board, figures[i], origins, placement.Cells[..i], figures.Length - i - 1)
+            if (!StoryPlacement.NearestDeploymentCells(rules.Room, board, figures[i], origins, placement.Cells[..i], figures.Length - i - 1)
                     .Contains(placement.Cells[i]))
                 throw new OperationError("盟友部署格已变化");
         }

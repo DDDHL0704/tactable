@@ -45,6 +45,28 @@ public sealed record StoryPlacementOrigin(string Kind)
 
 internal static class StoryPlacement
 {
+    internal static Cell[] NearestDeploymentCells(RoomState room, BoardState board, FigureView figure, Cell[] origins,
+        Cell[] selected, int remaining)
+    {
+        var distances = TableGeometry.For(board, room.Package, figure).CellsByDistance(origins)
+            .ToDictionary(item => item.Cell, item => item.Distance);
+        var candidates = Candidates(room, board, new(figure.Owner), null, [], figure, deploy: true)
+            .Where(cell => selected.All(other => Math.Abs(cell.X - other.X) >= figure.W
+                || Math.Abs(cell.Y - other.Y) >= figure.H))
+            .Select(cell => (Cell: cell, Distance: Footprint(figure, cell)
+                .Min(point => distances.GetValueOrDefault(point, int.MaxValue))))
+            .Where(item => item.Distance < int.MaxValue).OrderBy(item => item.Distance).ToArray();
+        var spaces = candidates.Select(item => item.Cell).ToArray();
+        foreach (var range in candidates.GroupBy(item => item.Distance))
+        {
+            var viable = range.Where(item => BoardActions.CanFitRemaining(spaces, item.Cell, figure, remaining))
+                .Select(item => item.Cell).ToArray();
+            if (viable.Length > 0)
+                return viable;
+        }
+        return [];
+    }
+
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
         bool deploy = false, bool measureFootprint = false)

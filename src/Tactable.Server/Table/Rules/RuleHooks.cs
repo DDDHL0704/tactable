@@ -34,6 +34,7 @@ internal sealed class RuleHooks
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
         Stories.OpeningAllies.Register(this);
+        Stories.OpeningHeroPlacement.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
         continuations.Add(ModePreset.StatusReadyContinuation, ModePreset.ReadyAfterStatusThreat);
         continuations.Add(ResourceIncrease.Continuation, ResourceIncrease.Complete);
