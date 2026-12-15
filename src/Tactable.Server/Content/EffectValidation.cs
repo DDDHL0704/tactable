@@ -153,6 +153,10 @@ internal sealed partial class EffectValidation
             Require(effect.Source is { Kind: "card", GrantTo: not null, GroupAttachment: null }
                 && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate],
                 $"{label}的 source.grantToAnySeat 只用于场上牌以 grantTo 授予激活期间的主动效果");
+        if (effect.Source.ActivationActor)
+            Require(effect.Source.Kind is "scenario" or "mission" or "storybook"
+                && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate] && !manual,
+                $"{label}的 source.activationActor 只用于场景、任务或故事书在 effect.activate 的自动主动效果");
         if (effect.Source.RoundGrant)
             Require(effect.Source is { Kind: "card", GrantTo: not null, GrantToAnySeat: false,
                     GroupAttachment: null, SecretAgenda: false, WeaponScope: null }

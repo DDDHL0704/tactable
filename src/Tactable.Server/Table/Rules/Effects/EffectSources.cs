@@ -375,7 +375,14 @@ internal static partial class EffectRuntime
                     case "scenario" when source.Ref == rules.Room.ScenarioId:
                     case "mission" when source.Ref == (board.Story?.MissionId ?? rules.Room.MissionId):
                     case "storybook" when source.Ref == board.Story?.StorybookId:
-                        yield return Entry(source.Ref, "任务", window.Seat ?? rules.Seat, mission: true);
+                        if (!source.ActivationActor)
+                            yield return Entry(source.Ref, "任务", window.Seat ?? rules.Seat, mission: true);
+                        else if (ActionEngine.CurrentFigure(board) is { IsIncapacitated: false } actor
+                            && actor.Id == window.FigureId && actor.Owner == window.Seat)
+                        {
+                            // 仍按任务规则调度。发动、付款和次数沿用当前棋子实例。
+                            yield return Entry(actor.Id, "任务", actor.Owner, actor.Id, mission: true);
+                        }
                         break;
                 }
             }

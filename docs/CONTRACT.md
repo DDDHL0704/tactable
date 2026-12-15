@@ -199,7 +199,7 @@ type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
     face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
-    groupAttachmentSeat?: "source"; roundGrant?: true;
+    groupAttachmentSeat?: "source"; roundGrant?: true; activationActor?: true;
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.beforeStart" | "activation.start" | "action.after" | "attack.declare" |
@@ -323,6 +323,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
+- 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，`attack.damagedFigures` 列出本次攻击实际造成伤害的棋子 ID，包含爆破、顺劈和疲劳溢出，同一棋子只列一次，未造成伤害时为空数组。`attack.target.conditionsApplied` 列出本次攻击对主目标新施加的状态 ID。`attack.target.conditionApplied.<状态编号>` 可用于 `compare`，返回该状态是否在本次攻击中新施加到主目标。`attack.damagedFigures` 可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
