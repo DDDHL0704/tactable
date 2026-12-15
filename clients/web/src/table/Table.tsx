@@ -33,7 +33,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
+import { canActivate, faceOf, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
@@ -170,6 +170,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 英雄放门、开门（#768）：点了状态条上的“放门”或“开门”（有好几扇能开时），地图标出能放门的边或能开的门，点到了就提交。
   // 服务器不再给对应的候选（用过了、换了棋子、激活结束）就自动退出。
   const [doorPick, setDoorPick] = useState<"place" | "open" | null>(null);
+  // 一组不止一枚能动时先挑哪一枚：start 是开始激活这一组，switch 是行动中换下一枚。
+  // 状态条列出候选、地图上描出来，点哪边都行；Esc 或“取消”收起，激活开始或换了棋子就自动收起。
+  const [figurePick, setFigurePick] = useState<{ kind: "start"; groupId: string } | { kind: "switch" } | null>(null);
   const placement = view.you === "p2" && !view.action?.choice ? (live.story?.doorPlacement ?? null) : null;
   const doorMode = doorPick === "place" && placement?.edgeIds.length ? "place" : doorPick === "open" && placement?.doorIds.length ? "open" : null;
   useEffect(() => {
@@ -350,7 +353,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const onAgenda = live.campaignId ? agenda : undefined;
 
   useEffect(() => {
-    if (!targeting && !placing && !interacting && !ask && !benchPick && !doorPick) return;
+    if (!targeting && !placing && !interacting && !ask && !benchPick && !doorPick && !figurePick) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setTargeting(null);
@@ -359,10 +362,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       setAsk(null);
       setBenchPick(null);
       setDoorPick(null);
+      setFigurePick(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [targeting, placing, interacting, ask, benchPick, doorPick]);
+  }, [targeting, placing, interacting, ask, benchPick, doorPick, figurePick]);
   // 打开了门或标记物的详情、换了行动的棋子、或者这次激活结束了，互动提示就收起。
   // 只认“打开了”详情：点“互动”时会先关掉详情（select），那一下不能把刚进的互动又收掉（审计 TAU-075）。
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
@@ -646,6 +650,25 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const t = view.tokens.find((x) => x.id === id);
     return t ? [{ x: t.x, y: t.y, key: id, hot: id === hotTarget }] : [];
   });
+  // 挑先动的棋子：开始激活时是这一组在图上的棋子（这一组不能再开始就作废），换下一枚时是还没动的棋子。
+  useEffect(() => setFigurePick(null), [activationId, actingFigureId]);
+  const pickGroup = figurePick?.kind === "start" ? view.groups.find((g) => g.id === figurePick.groupId && startable(view, g)) : undefined;
+  const pickFigures = pickGroup ? firstFigures(view, pickGroup) : figurePick?.kind === "switch" && !view.action?.choice ? nextFigures(view) : [];
+  const pickMarks = pickFigures.flatMap((f) => figureCells(f).map((c, i) => ({ ...c, key: `${f.id}:${i}`, hot: f.id === hotTarget })));
+  const pickFigure = (f: Figure) => {
+    setFigurePick(null);
+    void run(pickGroup ? { type: "activation.start", groupId: pickGroup.id, figureId: f.id } : { type: "activation.figure", figureId: f.id });
+  };
+  // 状态条上点了某组：只有一枚能动就直接开始，不止一枚先挑；再点同一组收起。
+  const startGroup = (g: Group) => {
+    if (firstFigures(view, g).length < 2) return void run({ type: "activation.start", groupId: g.id });
+    setFigurePick(pickGroup?.id === g.id ? null : { kind: "start", groupId: g.id });
+  };
+  const switchNext = () => {
+    const next = nextFigures(view);
+    if (next.length > 1) setFigurePick({ kind: "switch" });
+    else if (next[0]) void run({ type: "activation.figure", figureId: next[0].id });
+  };
   // 部署栏里鼠标指着或键盘停在哪个部署区按钮上，地图上就描亮这个区的格子（审计 TAU-045）。
   const [hotRegion, setHotRegion] = useState<string | null>(null);
   const regionMarks = (p1Regions.find((r) => r.id === hotRegion)?.cells ?? []).map(([x, y]) => ({ x, y, key: `${hotRegion}:${x},${y}`, hot: true }));
@@ -653,7 +676,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     ? choiceMarks.map((m) => ({ ...m, hot: m.key === hoverOption }))
     : targetMarks.length
       ? targetMarks
-      : regionMarks.length
+      : pickMarks.length
+        ? pickMarks
+        : regionMarks.length
         ? regionMarks
         : undefined;
 
@@ -701,7 +726,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 正在选攻击目标、互动对象或落点时，状态条第一行就是这件事：可选的目标、武器和取消都在这里（审计第 23 条）。
   // Esc 也能取消（见上面的键盘处理）。
   const cancelPrompt = () =>
-    benchOn ? setBenchPick(null) : placing ? setPlacing(null) : doorMode ? setDoorPick(null) : targeting ? setTargeting(null) : setInteracting(null);
+    benchOn ? setBenchPick(null) : placing ? setPlacing(null) : doorMode ? setDoorPick(null) : targeting ? setTargeting(null) : interacting ? setInteracting(null) : setFigurePick(null);
   const hudPrompt = benchOn ? (
     <b>点要放 {figureName(benchOn, units)} 的格子</b>
   ) : doorMode ? (
@@ -760,6 +785,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         </span>
       )}
     </>
+  ) : pickFigures.length > 0 ? (
+    <>
+      <b>{pickGroup ? "点先行动的棋子" : "点接着行动的棋子"}</b>
+      <span className="hud-prompt-group" onMouseLeave={() => setHotTarget(null)}>
+        {pickFigures.map((f) => (
+          <button key={f.id} onMouseEnter={() => setHotTarget(f.id)} onFocus={() => setHotTarget(f.id)} onBlur={() => setHotTarget(null)} onClick={() => pickFigure(f)}>
+            {figureName(f, units)}
+          </button>
+        ))}
+      </span>
+    </>
   ) : null;
 
   return (
@@ -808,8 +844,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 ? null
                 : (walkCells ?? reach),
             marks,
-            // 待选要点的格子（落点、准星），没有待选时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
-            focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : fightCells,
+            // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
+            focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : fightCells,
             topInset: hudBottom,
             dock: { key: dock.key, measure: dock.measure },
             resetView,
@@ -847,6 +883,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                   ? (at && canStop(at) ? at : figureCells(f).find(canStop))
                   : undefined;
               if (picked) resolveChoice(picked);
+              else if (f && pickFigures.some((x) => x.id === f.id)) pickFigure(f);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
               else if (interacting && id && id !== interacting) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
@@ -868,10 +905,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
-              else if (targeting || interacting || doorMode) {
+              else if (targeting || interacting || doorMode || pickFigures.length) {
                 setTargeting(null);
                 setInteracting(null);
                 setDoorPick(null);
+                setFigurePick(null);
               } else if (movingId && walkCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
               else select(null);
             },
@@ -992,6 +1030,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
           onHudBottom={setHudBottom}
+          pickingGroup={pickGroup?.id ?? null}
+          onStartGroup={startGroup}
+          onSwitchNext={switchNext}
           prompt={hudPrompt && (
             <>
               {hudPrompt}
@@ -1454,6 +1495,9 @@ function StatusHud({
   onResolveChoice,
   onHoverChoice,
   onHudBottom,
+  pickingGroup,
+  onStartGroup,
+  onSwitchNext,
   prompt,
 }: {
   view: TableView;
@@ -1479,6 +1523,11 @@ function StatusHud({
   onHoverChoice: (optionId: string | null) => void;
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
+  /** 正在挑先动棋子的组；点组按钮交给 onStartGroup，组里不止一枚能动时先挑。 */
+  pickingGroup: string | null;
+  onStartGroup: (g: Group) => void;
+  /** 行动中换下一枚：剩一枚直接换，剩几枚先挑。 */
+  onSwitchNext: () => void;
   /** 正在选目标、互动对象或落点：放在状态条第一行。 */
   prompt?: ReactNode;
 }) {
@@ -1585,7 +1634,7 @@ function StatusHud({
         )}
       </span>}
       {view.activation ? (
-        <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} />
+        <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} onSwitchNext={onSwitchNext} />
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
         !status &&
@@ -1613,7 +1662,7 @@ function StatusHud({
                   .map((g) => {
                     const u = units.get(g.unitDefId);
                     return (
-                      <button key={g.id} className="hud-pick" onClick={() => void run({ type: "activation.start", groupId: g.id })}>
+                      <button key={g.id} className="hud-pick" aria-pressed={pickingGroup === g.id} onClick={() => onStartGroup(g)}>
                         {startLabels?.[g.id] ?? groupName(g, u)}
                       </button>
                     );
@@ -2188,6 +2237,7 @@ function ActivationStatus({
   onInteract,
   doorPick,
   onDoor,
+  onSwitchNext,
 }: {
   view: TableView;
   pkg: ContentPackage;
@@ -2198,6 +2248,7 @@ function ActivationStatus({
   onInteract: (f: Figure) => void;
   doorPick: "place" | "open" | null;
   onDoor: (mode: "place" | "open") => void;
+  onSwitchNext: () => void;
 }) {
   const act = view.activation!;
   // 替换激活（#199）：标记记在原组上，行动的是替代组；状态条写替代组，后面注明代谁。
@@ -2377,8 +2428,8 @@ function ActivationStatus({
             key={`${view.seq}:${nexts[0].id}`}
             view={view}
             className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
-            title={`${current ? figureName(current, units) : ""}到此为止，换 ${figureName(nexts[0], units)}；要换别的就在它的详情里点“换它行动”`}
-            onSwitch={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
+            title={`${current ? figureName(current, units) : ""}到此为止，${nexts.length > 1 ? "再挑下一枚" : `换 ${figureName(nexts[0], units)}`}`}
+            onSwitch={onSwitchNext}
           >
             换下一个
           </SwitchButton>

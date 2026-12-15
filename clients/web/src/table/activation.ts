@@ -11,6 +11,11 @@ export const usedOf = (g: Group) => g.activationsUsed ?? (g.activated ? 1 : 0);
 export const hasActivations = (view: TableView) => view.groups.some((g) => g.activationTokens !== undefined);
 
 /** 这一组在地图上还有没被击败的棋子（备战区里的、全被击败的不算能激活）。 */
+/** 一组开始激活时能先行动的棋子：组里在图上、没被击败的。规则让控制方任选先后，服务器收 activation.start 带的 figureId。 */
+export function firstFigures(view: TableView, g: Group): Figure[] {
+  return g.figureIds.flatMap((id) => view.figures.filter((f) => f.id === id && !f.defeated && f.x !== null));
+}
+
 export function groupOnMap(view: TableView, g: Group): boolean {
   return g.figureIds.some((id) => {
     const f = view.figures.find((x) => x.id === id);
