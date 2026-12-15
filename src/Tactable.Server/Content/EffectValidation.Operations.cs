@@ -590,9 +590,13 @@ internal sealed partial class EffectValidation
                         Require(args.Has("weapon"), args.Label + "的 attackType 需要同时配置 weapon");
                     if (args.Has("attackFrom"))
                     {
-                        args.Check("attackFrom", value => String(value) == "defeat.figure");
-                        Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated) && !args.Has("weapon"),
-                            args.Label + "的 attackFrom 仅用于 figure.defeated，且不能同时配置 weapon");
+                        args.Check("attackFrom", value => String(value) is "defeat.figure" or "target");
+                        Require(!args.Has("weapon"), args.Label + "的 attackFrom 不能同时配置 weapon");
+                        if (String(args["attackFrom"]) == "target")
+                            Require(args.Has("target"), args.Label + "的 attackFrom: target 需要配置 target");
+                        else
+                            Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated),
+                                args.Label + "的 attackFrom: defeat.figure 仅用于 figure.defeated");
                     }
                     if (args.Has("surges"))
                     {

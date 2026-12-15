@@ -979,7 +979,7 @@ internal sealed partial class EffectExecution
         if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
-        var borrowed = ArgText("attackFrom") == "defeat.figure";
+        var borrowed = ArgText("attackFrom") is not null;
         if (!borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
             && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
@@ -1035,10 +1035,34 @@ internal sealed partial class EffectExecution
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
                 excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers).Targets.Length > 0;
-        return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target
-            && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon,
-                weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId,
-                modifiers: modifiers).Targets.Length > 0);
+        return TargetCandidates(TargetSpecFor("target")).Any(item =>
+            CanTargetExtraAttack(actions, attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
+    }
+
+    private bool CanTargetExtraAttack(BoardActions actions, FigureView attacker, EffectTarget candidate, AttackDef? attack,
+        string? weapon, string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers)
+    {
+        if (ArgText("attackFrom") == "target")
+        {
+            attack = BorrowTargetAttack(candidate);
+            if (attack is null)
+                return false;
+        }
+
+        return AsAttackTarget(candidate) is { } target
+            && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon, weaponAttackType: weaponAttackType,
+                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers).Targets.Length > 0;
+    }
+
+    private AttackDef? BorrowTargetAttack(EffectTarget target)
+    {
+        if (target.Figure is not { IsWithdrawn: false } figure || !StatusDeployment.IsOnMap(figure))
+            return null;
+        var attack = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Attack;
+        // 只借攻击类型和骰池，长柄和重掷仍由本次攻击自己的配置决定。
+        return attack.Dice.Length > 0 || attack.DiceChoice is not null
+            ? new AttackDef(attack.Type, attack.Dice) { DiceChoice = attack.DiceChoice }
+            : null;
     }
 
     private string AttackControllerSeat(FigureView attacker, bool controlAttacker) =>
@@ -1071,10 +1095,8 @@ internal sealed partial class EffectExecution
         AttackTarget? target = null;
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
-            var candidate = Target(legal: item => AsAttackTarget(item) is { } required
-                && actions.AttackOptions(attacker, required, attack, weaponSelector: weapon,
-                    weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId,
-                    modifiers: modifiers).Targets.Length > 0);
+            var candidate = Target(legal: item =>
+                CanTargetExtraAttack(actions, attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
             if (rules.IsPaused)
                 return;
             if (candidate is null)
@@ -1083,6 +1105,8 @@ internal sealed partial class EffectExecution
                 return;
             }
             target = AsAttackTarget(candidate);
+            if (ArgText("attackFrom") == "target")
+                attack = BorrowTargetAttack(candidate);
         }
 
         if (Arg("optional").ValueKind == JsonValueKind.True

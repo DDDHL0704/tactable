@@ -783,6 +783,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 
+`extraAttack` 可填 `attackFrom: "target"`，并用 `target` 选一枚在场棋子。服务器按每枚候选棋子当前单位面的攻击类型和基础骰池分别检查合法性。没有攻击骰池的棋子不列入候选。所选棋子同时是本次攻击的目标。借用内容包含选骰规则，攻击仍由 `attacker` 发起。此写法省略 `attack` 和 `weapon`。作为付费效果的首个顶层操作时，无合法候选就不提供发动或收取费用。
+
 用 `storeAs` 保存子攻击战果，当前效果后续步骤可读取 `<前缀>.hit`、`<前缀>.netDamage`、`<前缀>.damageSuffered`、`<前缀>.defeated`、`<前缀>.target`、`<前缀>.targetCell`、`<前缀>.weaponCardId`、`<前缀>.chosenDice` 和 `<前缀>.performed`。`target` 是本次攻击在结算时的目标实例编号。`targetCell` 是本次攻击指定的目标格，目标移动、离场或攻击未命中时也保留。可用它作为后续范围筛选的 `anchor`。`weaponCardId` 是实际选用的武器牌实例编号，未命中也会保存。跳过攻击、没有对应战果或来源座位看不到战果时，目标、目标格和武器读到 `null`，其余战果字段分别读到 false 或 0。
 
 后续 `extraAttack` 可以用 `target: { kind: "context", selector: "first.target" }` 攻击同一对象。目标已离场或当前攻击不合法时跳过。需要选其他目标时，省略 `target` 并填 `excludeTargetRef: "first.target"`，由攻击方从剩余的合法普通攻击候选中选。若要改用另一件武器，可填 `excludeWeaponRef: "first.weaponCardId"`，排除前一次实际选择的武器牌实例。若显式填写 `target` 筛选条件，在筛选内用 `excludeRef`。排除引用为空时保留候选。
