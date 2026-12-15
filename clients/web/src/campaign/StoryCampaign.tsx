@@ -117,12 +117,13 @@ function StartCards({ ids, cards }: { ids: string[]; cards?: CardDef[] }) {
 const costOf = (c: CardDef | undefined) => Number(c?.cost ?? 0) || 0;
 
 /**
- * 选英雄时看的一位英雄：卡图（点开看原图）、名字、数值和属性骰、能力原文的中文、负伤面，
+ * 选英雄时看的一位英雄：卡图（有卡面牌用它的图，没有用单位头像；点开看原图）、名字、数值和属性骰、能力原文的中文、负伤面，
  * 再列这名英雄的整组职业牌：起始牌一排在前，其余按经验费用排在后一排。数据里没有的就不画。
  */
 function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackage; classDeck?: { cardIds: string[]; startingCardIds?: string[] | null } }) {
   // 原图按自己的像素宽放大，不拉伸发虚；屏幕窄就收进屏幕。
   const [zoom, setZoom] = usePinned<{ rect: DOMRect; width: number }>();
+  const art = (unit.cardId ? pkg.cards.find((c) => c.id === unit.cardId)?.image : null) ?? unit.image;
   const hurt = woundedFace(unit);
   const start = classDeck?.startingCardIds ?? [];
   const rest = (classDeck?.cardIds ?? [])
@@ -134,9 +135,9 @@ function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackag
   return (
     <article className="hero-sheet">
       <div className="hs-top">
-        {unit.image && (
+        {art && (
           <button className="hs-art" data-pin title="看原图" onClick={(e) => setZoom(zoom ? null : { rect: e.currentTarget.getBoundingClientRect(), width: e.currentTarget.querySelector("img")?.naturalWidth || 560 })}>
-            <img src={assetUrl(unit.image)} alt="" draggable={false} />
+            <img src={assetUrl(art)} alt="" draggable={false} />
           </button>
         )}
         <div className="hs-face">
@@ -159,10 +160,10 @@ function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackag
       )}
       {start.length > 0 && <StartCards ids={start} cards={pkg.cards} />}
       {rest.length > 0 && <StartCards ids={rest} cards={pkg.cards} />}
-      {zoom && unit.image && (
+      {zoom && art && (
         <Peek rect={zoom.rect} width={Math.min(zoom.width, 720, window.innerWidth - 16)} pinned>
           <div className="unit-peek p2">
-            <img src={assetUrl(unit.image)} alt="" />
+            <img src={assetUrl(art)} alt="" />
           </div>
         </Peek>
       )}
