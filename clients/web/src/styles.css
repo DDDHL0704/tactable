@@ -2334,6 +2334,60 @@ button.initiative:hover {
   display: grid;
   gap: 9px;
 }
+/* 左栏：头像下面是卡面牌小样，点开看原图。 */
+.inspector-art {
+  display: grid;
+  gap: 8px;
+}
+.inspector-card {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+}
+.inspector-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* 单位牌上的能力和涌动，详情里一直列着。 */
+.unit-text {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.unit-text p {
+  margin: 0;
+}
+.unit-surges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.unit-surges li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.unit-surges .s-surge {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  font: 700 12px var(--font-num);
+}
+.peek-zh .unit-surges {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
 .inspector header {
   display: flex;
   align-items: center;

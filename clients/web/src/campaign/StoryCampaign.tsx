@@ -1,13 +1,13 @@
 // 战役页上和故事书有关的两块：新建战役时选故事书，存档页上的战役星图。
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Seat, UnitDef } from "../api/types";
 import { woundedFace } from "../table/activation";
 import { CardPeek } from "../table/CardArea";
 import { origName, zhName } from "../table/labels";
-import { Peek } from "../table/Peek";
-import { AttributeDice, UnitStats } from "../table/UnitStats";
+import { usePinned, ZoomArt } from "../table/Peek";
+import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
@@ -56,35 +56,6 @@ export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]
 const HEROES_MIN = 2;
 const HEROES_MAX = 4;
 
-/**
- * 点开的大图：再点同一处、点别处或按 Esc 关掉。触屏没有悬停，靠点开看。
- * 触发元素带 data-pin，点它不算“点别处”，由它自己的点击来开关。
- * Esc 在捕获阶段先收下并拦住：外面建战役的弹层也按 Esc 关，不拦的话一下全关、选好的英雄就没了。
- */
-function usePinned<T>() {
-  const [pinned, setPinned] = useState<T | null>(null);
-  useEffect(() => {
-    if (pinned === null) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target instanceof Element ? e.target : null;
-      if (t?.closest(".peek.pinned, [data-pin]")) return;
-      setPinned(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      setPinned(null);
-    };
-    document.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [pinned]);
-  return [pinned, setPinned] as const;
-}
-
 /** 选人时看的牌：小卡图一排，鼠标悬停放大，点一下钉住大图（触屏也能看）；包里没有卡图的只写名字。 */
 function StartCards({ ids, cards }: { ids: string[]; cards?: CardDef[] }) {
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
@@ -121,9 +92,7 @@ const costOf = (c: CardDef | undefined) => Number(c?.cost ?? 0) || 0;
  * 再列这名英雄的整组职业牌：起始牌一排在前，其余按经验费用排在后一排。数据里没有的就不画。
  */
 function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackage; classDeck?: { cardIds: string[]; startingCardIds?: string[] | null } }) {
-  // 原图按自己的像素宽放大，不拉伸发虚；屏幕窄就收进屏幕。
-  const [zoom, setZoom] = usePinned<{ rect: DOMRect; width: number }>();
-  const art = (unit.cardId ? pkg.cards.find((c) => c.id === unit.cardId)?.image : null) ?? unit.image;
+  const art = cardImage(unit, pkg) ?? unit.image;
   const hurt = woundedFace(unit);
   const start = classDeck?.startingCardIds ?? [];
   const rest = (classDeck?.cardIds ?? [])
@@ -135,11 +104,7 @@ function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackag
   return (
     <article className="hero-sheet">
       <div className="hs-top">
-        {art && (
-          <button className="hs-art" data-pin title="看原图" onClick={(e) => setZoom(zoom ? null : { rect: e.currentTarget.getBoundingClientRect(), width: e.currentTarget.querySelector("img")?.naturalWidth || 560 })}>
-            <img src={assetUrl(art)} alt="" draggable={false} />
-          </button>
-        )}
+        {art && <ZoomArt src={art} className="hs-art" />}
         <div className="hs-face">
           <header>
             <strong>{zhName(unit)}</strong>
@@ -160,13 +125,6 @@ function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackag
       )}
       {start.length > 0 && <StartCards ids={start} cards={pkg.cards} />}
       {rest.length > 0 && <StartCards ids={rest} cards={pkg.cards} />}
-      {zoom && art && (
-        <Peek rect={zoom.rect} width={Math.min(zoom.width, 720, window.innerWidth - 16)} pinned>
-          <div className="unit-peek p2">
-            <img src={assetUrl(art)} alt="" />
-          </div>
-        </Peek>
-      )}
     </article>
   );
 }
