@@ -516,7 +516,7 @@ internal static class ActionEngine
             board.Effects.Marks.Add(new("insertGroupActivation:" + group.Owner, sharedKey, "round", period));
         if (queued.SuppressGroupKey is { } groupKey)
             board.Effects.Marks.Add(new("insertGroupActivation", groupKey, "round", period, group.Id));
-        if (activation.CompanionFigureIds is not null)
+        if (figures.Length > 1)
         {
             board.Activation = activation;
             rules.Log("activation.start", $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子");

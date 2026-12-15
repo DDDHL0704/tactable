@@ -1762,9 +1762,12 @@ public sealed class CampaignAgendaTests
                 resolved = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
                 break;
             default:
-                Assert.Equal(group.FigureIds[0], selected.Activation?.FigureId);
-                var next = await officer.Apply(new { type = "activation.figure", figureId = group.FigureIds[1] }, game.Token);
-                Assert.Equal(group.FigureIds[1], next.Activation?.FigureId);
+                Assert.Null(selected.Activation?.FigureId);
+                Assert.Contains(Cards(selected, "p1-play"), card => card.OwnedCardId == ownedId);
+                var first = await officer.Apply(new { type = "activation.figure", figureId = group.FigureIds[1] }, game.Token);
+                Assert.Equal(group.FigureIds[1], first.Activation?.FigureId);
+                var next = await officer.Apply(new { type = "activation.figure", figureId = group.FigureIds[0] }, game.Token);
+                Assert.Equal(group.FigureIds[0], next.Activation?.FigureId);
                 Assert.Contains(Cards(next, "p1-play"), card => card.OwnedCardId == ownedId);
                 var waiting = await officer.Apply(new { type = "activation.end" }, game.Token);
                 Assert.Contains(Cards(waiting, "p1-play"), card => card.OwnedCardId == ownedId);
@@ -1785,7 +1788,7 @@ public sealed class CampaignAgendaTests
                     Assert.DoesNotContain(Cards(resolved, "p1-play"), card => card.OwnedCardId == ownedId);
 
                     var undone = await restored.Apply(new { type = "undo" }, game.Token);
-                    Assert.Equal(group.FigureIds[1], undone.Activation?.FigureId);
+                    Assert.Equal(group.FigureIds[0], undone.Activation?.FigureId);
                     Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == ownedId);
                     var waitingAgain = await restored.Apply(new { type = "activation.end" }, game.Token);
                     resolved = await Pick(restored, waitingAgain, "confirm", game.Token);
