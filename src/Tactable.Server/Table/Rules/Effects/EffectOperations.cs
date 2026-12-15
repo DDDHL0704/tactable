@@ -148,6 +148,8 @@ internal sealed partial class EffectExecution
         ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
         ["defeat"] = effect => effect.Defeat(),
         ["addCleave"] = effect => effect.AddCleave(),
+        ["addBlast"] = effect => effect.AddBlast(),
+        ["reduceBlast"] = effect => effect.ReduceBlast(),
         ["cleave"] = effect => effect.AreaDamageOutput(),
         ["blast"] = effect => effect.AreaDamageOutput(),
         ["damageAroundAttackTarget"] = effect => effect.DamageAroundAttackTarget(),
@@ -1178,6 +1180,39 @@ internal sealed partial class EffectExecution
 
         // 用普通顺劈窗口，在最终攻击结果确定后再提供合法目标。
         Board.Attack = attack with { Cleave = checked(attack.Cleave + amount) };
+        state.Changed = true;
+    }
+
+    private void AddBlast()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            throw new OperationError("增加爆炸需要当前攻击");
+        Board.Attack = attack with { AddedBlast = checked(attack.AddedBlast + Number("amount", 1)) };
+        state.Changed = true;
+    }
+
+    private void ReduceBlast()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            throw new OperationError("扣减爆炸需要当前攻击");
+
+        var blast = attack.RemainingBlast ?? 0;
+        var amount = Math.Min(blast, Number("amount", 0, fallback: blast));
+        if (amount > 1 && ArgText("prompt") is { } prompt)
+        {
+            var options = Enumerable.Range(1, amount)
+                .Select(value => new ChoiceOptionView(value.ToString(), $"扣减 {value} 点爆炸")).ToArray();
+            if (Pick("reduceBlast", options, prompt) is not { } selected)
+                return;
+            amount = int.Parse(selected);
+        }
+
+        if (ArgText("storeAs") is { } key)
+            state.Values[key] = JsonSerializer.SerializeToElement(amount);
+        if (amount == 0)
+            return;
+        Board.Attack = attack with { RemainingBlast = blast - amount };
+        state.Details.Add($"本次攻击的爆炸减少 {amount}。");
         state.Changed = true;
     }
 

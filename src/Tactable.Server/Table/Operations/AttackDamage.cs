@@ -62,7 +62,8 @@ internal sealed partial class BoardActions
         // 击败替代可能暂停并在续跑时触发其他击败事件，先保存攻击的收尾数据。
         rules.Story?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat);
         var window = AttackWindow();
-        window.Values!.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
+        window.Values!.Add("attack.blast", JsonSerializer.SerializeToElement(outcome.Blast?.DamagePerTarget ?? 0));
+        window.Values.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
         window.Values.Add("attack.damagedFigures", JsonSerializer.SerializeToElement(damagedFigures));
         board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,
             outcome.Conditions.ToArray(), window, summary) };
