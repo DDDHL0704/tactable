@@ -130,6 +130,10 @@ internal static partial class EffectRuntime
                         .MatchesAttackScope(attackScope, participants))
                         continue;
                 }
+                else if (attackWindow && effect.Source.AttackScopes is { } attackScopes
+                    && !attackScopes.Any(attackScope => new EffectExecution(rules, new(source, trigger, window))
+                        .MatchesAttackScope(attackScope, participants)))
+                    continue;
                 else if (manual && attackWindow)
                 {
                     if (!MatchesManualAttackSource(source))
@@ -321,7 +325,8 @@ internal static partial class EffectRuntime
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if ((testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null)
+                            if ((testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null
+                                    || attackWindow && (source.AttackScope is not null || source.AttackScopes is not null))
                                 && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
                                 heroId ??= zone.Id[heroZonePrefix.Length..];
                             if (checkCard)
