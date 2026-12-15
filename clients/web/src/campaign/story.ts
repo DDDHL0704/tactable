@@ -317,6 +317,11 @@ export type StoryState = {
   deployRegions?: StoryRegion[] | null;
   /** 有地图阶段的任务才发：当前是哪个阶段，双方都有。 */
   mapStageId?: string | null;
+  /**
+   * 激活中的英雄这时能放门或开门才发，只给英雄方（#768）。edgeIds 是能放门的起始边，一扇门从起始边往右（h）或往下（v）
+   * 连 edgeCount 条边；doorIds 是能打开收回的已放置门（在 doors 里）。放门、开门各受 strainCost 点疲劳，每次激活限一次。
+   */
+  doorPlacement?: { edgeCount: number; strainCost: number; edgeIds: string[]; doorIds: string[] } | null;
 };
 
 export type CampaignHero = { id: string; unitDefId: string; name: string; nameZh?: string | null };
