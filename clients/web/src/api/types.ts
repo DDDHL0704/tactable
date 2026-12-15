@@ -397,6 +397,8 @@ export type Roll = {
   damageSuffered?: number | null;
   /** 效果让这次攻击失手（#718），这时 tally.hit 是 false；其他未命中不带这项。 */
   missReason?: "effect";
+  /** 效果提高了这次命中要的精度（#765）时，结算用的门槛；没提高就不发，门槛就是 measure.distance。 */
+  requiredAccuracy?: number;
   applied: boolean;
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
