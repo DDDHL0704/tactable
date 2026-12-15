@@ -306,7 +306,7 @@ internal static partial class EffectRuntime
 {
     private static void ExpireConditions(BoardState board)
     {
-        var expired = board.Effects.TimedConditions.Where(item => item.Period != Period(board, item.Scope)).ToArray();
+        var expired = board.Effects.TimedConditions.Where(item => !IsCurrentPeriod(board, item.Scope, item.Period)).ToArray();
         foreach (var item in expired)
         {
             if (board.Figures.Find(figure => figure.Id == item.FigureId) is { } figure)

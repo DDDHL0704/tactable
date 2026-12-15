@@ -112,7 +112,7 @@ internal sealed record EffectChoiceMemory(string EffectId, string Seat, string K
     public string? CardId { get; init; }
 
     public bool IsCurrent(BoardState board) => PersistForTask
-        || Round == board.Round && (PersistForRound || ActivationId == board.Activation?.Id);
+        || Round == board.Round && (PersistForRound || EffectRuntime.IsCurrentPeriod(board, "activation", ActivationId));
 }
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
     string? AttackId = null, string? Seat = null)

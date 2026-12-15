@@ -65,6 +65,8 @@ internal sealed record RuleBatch(string Id)
     public HashSet<AttackChainUse>? AttackChainUses { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<EffectMark>? SharedAttackMarks { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InsertedActionFrame? GeneralAction { get; set; }
     public bool InsertedAttack { get; set; }
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];

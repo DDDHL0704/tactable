@@ -1078,22 +1078,38 @@ internal static partial class EffectRuntime
             card.Id == cardId && card.AttachedToGroupId is not null && (groupId is null || card.AttachedToGroupId == groupId)
             && card.FaceUp && !card.Disabled));
 
+    internal static bool IsCurrentPeriod(BoardState board, string scope, string? period)
+    {
+        if (period == Period(board, scope))
+            return true;
+
+        // 插入行动期间保留外层激活的定时效果，恢复时再清理本次行动的效果。
+        if (scope == "activation")
+        {
+            for (var state = board.ActionState; state.IsInsertedAction && state.SuspendedActivation is { } suspended;
+                state = suspended.ActionState)
+                if (suspended.Activation?.Id == period)
+                    return true;
+        }
+        return false;
+    }
+
     internal static void Expire(RoomState room, BoardState board)
     {
         bool Ended(EffectStat stat) => stat.Scope == "attachment"
             ? !IsAttachmentActive(board, stat.Period)
-            : stat.Period != Period(board, stat.Scope);
+            : !IsCurrentPeriod(board, stat.Scope, stat.Period);
 
         ExpireStats(room, board, Ended);
         board.Effects.RoundActions.RemoveAll(item => item.Round != board.Round);
-        board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
-        board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
-        board.Effects.DeploymentRestrictions.RemoveAll(item => item.Period != Period(board, item.Scope));
+        board.Effects.TrackerModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
+        board.Effects.CostModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
+        board.Effects.DeploymentRestrictions.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
         board.Effects.SuppressedAbilities.RemoveAll(item => item.AttachmentCardId is { } cardId
             ? !IsAttachmentActive(board, cardId, item.GroupId) : item.Round != board.Round);
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.IsCurrent(board));
-        board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
+        board.Effects.Marks.RemoveAll(mark => !IsCurrentPeriod(board, mark.Scope, mark.Period));
     }
 
     internal static void ExpireAttachmentStats(RoomState room, BoardState board, string cardId) =>

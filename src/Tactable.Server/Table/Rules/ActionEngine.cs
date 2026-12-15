@@ -274,7 +274,8 @@ internal static class ActionEngine
     public static void Drain(RuleBatchContext rules, Func<bool> isPaused, string operation)
     {
         var board = rules.Board;
-        var previous = operation == "round.end" ? null : rules.Room.Board.Activation;
+        var previous = operation == "round.end" || rules.Room.Board.ActionState.IsInsertedAction
+            ? null : rules.Room.Board.Activation;
         if (operation == "activation.start" && board.Activation is { FigureId: not null } started)
             EnqueueActivation(rules, RuleTiming.ActivationStart, started);
 
@@ -290,15 +291,20 @@ internal static class ActionEngine
                 rules.Enqueue(RuleTiming.RoundStart, $"round-start:{round}");
             }
 
-            var active = board.Activation ?? previous;
+            var active = board.ActionState.IsInsertedAction ? null : board.Activation ?? previous;
             var forced = active is { FigureId: not null }
                 && (CurrentFigure(board) is not { } figure || BecameWounded(rules, figure));
             if (active is not null && (close || forced))
                 EndActivation(rules, active);
             close = false;
-            previous = board.Activation;
+            var wasInserted = board.ActionState.IsInsertedAction;
+            previous = wasInserted ? null : board.Activation;
 
             rules.Drain();
+            if (board.ActionState.IsInsertedAction)
+                return;
+            if (wasInserted)
+                previous = board.Activation;
             if (isPaused())
             {
                 // 击败或负伤可能发生在提出待选的同一个钩子里。

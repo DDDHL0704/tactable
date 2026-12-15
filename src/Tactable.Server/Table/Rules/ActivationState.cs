@@ -17,6 +17,8 @@ internal sealed record SuspendedActivation(ActivationView? Activation, Activatio
 
 internal sealed record ActivationState
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsInsertedAction { get; init; }
     public int MovementPoints { get; init; }
     public bool MovementStoppedByPush { get; init; }
     public int StrainMoveUses { get; init; }

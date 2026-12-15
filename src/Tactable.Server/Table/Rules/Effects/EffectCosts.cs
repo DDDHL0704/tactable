@@ -169,7 +169,7 @@ internal sealed partial class EffectExecution
         return payments.All(payment => Board.Trackers[payment.Key].Value >= payment.Value);
     }
 
-    private static int ActionCost(CostSpec? cost) => cost is null
+    internal static int ActionCost(CostSpec? cost) => cost is null
         ? 0 : checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
 
     private bool CanPayActionCost(int actions)
