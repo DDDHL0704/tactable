@@ -2692,6 +2692,64 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EmptySpaceTargetChecksTheFullBaseBeforeAnActionCanBePaid()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var emptyNeighbor = new TargetSpec("adjacent") { ObjectKind = "space", EmptySpaceOnly = true };
+        var effect = Effect("place-signal", "scenario", "supplies", RuleTiming.EffectActivate,
+            """
+            {"type":"placeToken","tokenDefId":"practice-beacon",
+             "destination":{"kind":"adjacent","objectKind":"space","emptySpaceOnly":true}}
+            """) with
+        {
+            Mode = "activated",
+            Source = new("scenario", "supplies") { ActivationActor = true },
+            Conditions = new("hasTargets") { Target = emptyNeighbor },
+            Cost = new("action", 1)
+        };
+        var package = demo with
+        {
+            Effects = [effect],
+            Tokens = [.. demo.Tokens, new("practice-beacon", "演习信标", null, null)],
+            Maps = [demo.Maps[0] with { Width = 4, Height = 1, Terrain = ["...."], Edges = [] }],
+            Scenarios = demo.Scenarios.Select(scenario => scenario with { Tokens = [], Zones = [] }).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var invalid = effect with { Conditions = new("hasTargets") { Target = emptyNeighbor with { ObjectKind = "figure" } } };
+        Assert.Contains("emptySpaceOnly",
+            Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with { Effects = [invalid] })).Message);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var board = room.Board;
+        var actor = NoticeFigure("actor", "actor-group", "p2", Enemy, 3, 0);
+        var blocker = NoticeFigure("blocker", "blocker-group", "p1", Unit, 1, 0) with { W = 2 };
+        board.Figures.AddRange([actor, blocker]);
+        board.Groups.Add(new(actor.GroupId, actor.Owner, actor.UnitDefId, actor.Label, false, [actor.Id]));
+        board.Activation = new(actor.GroupId, actor.Owner, actor.Id, 2, []) { Id = "place-signal-activation" };
+        board.Tokens.Add(new("existing-marker", "practice-beacon", "演习信标", null, 2, 0, true, null));
+
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p2",
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+        void Use(string id)
+        {
+            var rules = new RuleBatchContext(room, board, "p2", null, new RuleHooks(), new(RoomState.NewId()));
+            EffectRuntime.Activate(rules, id);
+            rules.Drain();
+        }
+
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(effect.Id));
+        Assert.Equal(2, board.Activation.ActionsLeft);
+
+        board.Figures[1] = blocker with { X = 0 };
+        Use(Assert.Single(Options()).Id);
+        Assert.Equal(1, board.Activation.ActionsLeft);
+        Assert.Equal(2, board.Tokens.Count(token => token is { DefId: "practice-beacon", X: 2, Y: 0 }));
+    }
+
+    [Fact]
     public async Task MissionAbilityUsesTheActivatingFiguresCostsAndLimit()
     {
         await using var app = new TactableApp();
