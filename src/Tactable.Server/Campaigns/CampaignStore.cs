@@ -555,6 +555,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             var resolved = room.Board.Story?.Resolution
                 ?? throw new CampaignException(StatusCodes.Status409Conflict, "任务结束后才能结算");
+            // 奖励预览和任务撤销不改永久名单，确认结算时与流程推进一起入账。
+            var earnedIds = story.EarnedVillains.Select(item => item.UnitDefId).ToHashSet();
+            var newUnits = (resolved.RewardPreview.EarnedVillainUnitDefIds ?? []).Where(earnedIds.Add).ToArray();
+            story = story with { EarnedVillains = [.. story.EarnedVillains,
+                .. newUnits.Select(id => new CampaignEarnedVillain(null, 0, id))] };
+            logs = [.. logs, .. story.Package.Units.Where(unit => newUnits.Contains(unit.Id))
+                .Select(unit => new StoryLog("campaign.reward",
+                    $"指挥官方永久取得单位「{ContentName.Display(unit.Name, unit.NameZh)}」。"))];
             task = task with
             {
                 Winner = resolved.Winner, ResultId = room.Board.Story!.ResultId,

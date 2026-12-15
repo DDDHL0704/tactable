@@ -1,14 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
 public sealed class CampaignEarnedDeploymentTests
 {
-    [Fact]
-    public async Task StartingAndPurchasedCardsEarnUnitsBeforeLaterMissionsSelectExtraGroups()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartingPurchasedAndRewardUnitsSharePermanentDeploymentRecords(bool missionReward)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -26,6 +29,20 @@ public sealed class CampaignEarnedDeploymentTests
         var script = package["scenarios"]![0]!["script"]!;
         script["setup"]!["groups"] = new JsonArray();
         script["results"]![0]!.AsObject().Remove("rewards");
+        if (missionReward)
+        {
+            var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-4")!.DeepClone();
+            unit["id"] = "p1-unit-5";
+            unit["name"] = "支援队";
+            package["units"]!.AsArray().Add(unit);
+            script["results"]![0]!["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"earnedVillain","name":"支援队","unitDefId":"p1-unit-5"},
+                 {"seat":"p1","kind":"earnedVillain","name":"支援队","unitDefId":"p1-unit-5","amount":1},
+                 {"seat":"p1","kind":"earnedVillain","name":"已有后援","unitDefId":"p1-unit-2"},
+                 {"seat":"p1","kind":"earnedVillain","name":"未获后援","unitDefId":"p1-unit-1",
+                  "when":{"type":"not","condition":{"type":"result","resultId":"done"}}}]
+                """);
+        }
         var cards = package["cards"]!.AsArray();
         cards.Single(card => (string?)card!["id"] == "class-start")!["preparation"] = JsonNode.Parse("""
             {"earnedVillainChoices":[
@@ -86,10 +103,29 @@ public sealed class CampaignEarnedDeploymentTests
         Assert.DoesNotContain(heroes.Groups, group => group.UnitDefId == "p1-unit-4");
 
         var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        if (missionReward)
+        {
+            Assert.Equal(new[] { "p1-unit-5", "p1-unit-2" }, ended.Story!.Result!.RewardPreview!.EarnedVillainUnitDefIds);
+            var heroPreview = (await hero.View(view => view.Seq == ended.Seq, token)).Story!.Result!.RewardPreview!;
+            Assert.Null(heroPreview.EarnedVillainUnitDefIds);
+            Assert.DoesNotContain(heroPreview.Calculations!, calculation => calculation.Text.Contains("永久取得单位"));
+            Assert.Equal(2, (await EarnedRecords()).Count);
+            await officer.Apply(new { type = "undo" }, token);
+            Assert.Equal(2, (await EarnedRecords()).Count);
+            ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        }
         var settled = await officer.Apply(new
         {
             type = "campaign.settle", sides = ended.Story!.Result!.RewardPreview!.Sides
         }, token);
+        if (missionReward)
+        {
+            var earnedRecords = await EarnedRecords();
+            Assert.Equal(3, earnedRecords.Count);
+            var rewardRecord = Assert.Single(earnedRecords, record => (string?)record!["unitDefId"] == "p1-unit-5");
+            Assert.Null(rewardRecord!["sourceCardId"]);
+            Assert.Contains(settled.Log, entry => entry.Text.Contains("永久取得单位「支援队」"));
+        }
         var heroFinished = await Change(heroHttp, "preparation/finish", new { version = settled.CampaignVersion });
         var bought = await Buy(heroFinished);
         Assert.True((bool)bought["preparation"]!["choiceRequired"]!);
@@ -105,8 +141,20 @@ public sealed class CampaignEarnedDeploymentTests
         var secondRoom = await RoomId("next");
         var next = await officer.Invoke<TableView>("JoinRoom", [secondRoom, officer.PlayerId, "守卫"], token);
         var nextExtra = await Resolve(next, "unit:p1-unit-1");
-        Assert.Equal(new[] { "p1-unit-2", "p1-unit-3", "p1-unit-4" },
-            nextExtra.Action.Choice!.Options!.Select(option => option.Id));
+        var expected = missionReward
+            ? new[] { "p1-unit-2", "p1-unit-3", "p1-unit-4", "p1-unit-5" }
+            : new[] { "p1-unit-2", "p1-unit-3", "p1-unit-4" };
+        Assert.Equal(expected, nextExtra.Action.Choice!.Options!.Select(option => option.Id));
+
+        async Task<JsonArray> EarnedRecords()
+        {
+            await using var connection = new SqliteConnection($"Data Source={Path.Combine(app.DataPath, "tactable.db")}");
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT json_extract(document, '$.story.earnedVillains') FROM campaigns WHERE id = $id";
+            command.Parameters.AddWithValue("$id", campaignId);
+            return JsonNode.Parse((string)(await command.ExecuteScalarAsync(token))!)!.AsArray();
+        }
 
         static IEnumerable<string?> Options(JsonObject saved) =>
             saved["story"]!["choice"]!["options"]!.AsArray().Select(option => (string?)option!["id"]);
@@ -149,4 +197,44 @@ public sealed class CampaignEarnedDeploymentTests
             return await officer.View(updated => updated.Seq == result.Seq && updated.Action.Choice?.Id != choiceId, token);
         }
     }
+
+    [Theory]
+    [InlineData("missingUnit")]
+    [InlineData("heroUnit")]
+    [InlineData("otherMode")]
+    [InlineData("wrongSeat")]
+    [InlineData("wrongKind")]
+    [InlineData("multiple")]
+    [InlineData("scaled")]
+    [InlineData("tracker")]
+    [InlineData("heroScoped")]
+    [InlineData("deferred")]
+    public async Task RejectsInvalidEarnedUnitRewards(string invalid)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await CampaignPreparationTests.PreparationPackage(http);
+        var reward = JsonNode.Parse("""
+            {"seat":"p1","kind":"earnedVillain","name":"支援队","unitDefId":"p1-unit-2"}
+            """)!;
+        switch (invalid)
+        {
+            case "missingUnit": reward["unitDefId"] = "absent"; break;
+            case "heroUnit": reward["unitDefId"] = "p2-unit-3"; break;
+            case "otherMode":
+                package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["mode"] = "skirmish";
+                break;
+            case "wrongSeat": reward["seat"] = "p2"; break;
+            case "wrongKind": reward["kind"] = "value"; reward["amount"] = 1; break;
+            case "multiple": reward["amount"] = 2; break;
+            case "scaled": reward["unit"] = "perHero"; break;
+            case "tracker": reward["trackerId"] = "threat-level"; break;
+            case "heroScoped": reward["heroUnitDefId"] = "p2-unit-3"; break;
+            case "deferred": reward["mayDefer"] = true; break;
+        }
+        package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray(reward);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
 }
