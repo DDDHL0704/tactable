@@ -432,8 +432,8 @@ internal sealed partial class EffectValidation
                     args.Value("amount", 1);
                     break;
                 case "forceAttackMiss":
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
-                        $"{position}的失手效果需要 attack.surgeSpend 或 attack.surgeResolve 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                        $"{position}的失手效果需要 attack.declare、attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;
                 case "replaceDamage":
                     args.Check("resource", value => String(value) is "strain" or "zero");
