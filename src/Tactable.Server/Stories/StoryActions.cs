@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
@@ -684,14 +685,22 @@ internal sealed partial class StoryEngine
         var cells = PositionCells(action.RegionId, null, 0);
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
             && IsAtPosition(figure, cells)).ToArray();
+        var nearby = action.ReduceByAdjacent is null ? [] : board.Figures
+            .Where(figure => IsDeployed(figure) && SelectsFigure(action.ReduceByAdjacent, figure)).ToArray();
+        var geometry = TableGeometry.For(board, room.Package);
+        // 先为全部棋子冻结额度，再交给玩家逐一选择，前一枚移动不会重算后一枚的额度。
         foreach (var figure in figures)
         {
-            if (board.Activation?.FigureId == figure.Id)
-                AddActiveMovementPoints(points);
+            var granted = Math.Max(0, points - nearby.Count(other => other.Id != figure.Id
+                && geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.ForFigure(other.Id))));
+            if (granted == 0)
+                continue;
+            if (board.Activation?.FigureId == figure.Id && action.ChooseSeat is null)
+                AddActiveMovementPoints(granted);
             else
-                batch!.InsertAction(new(figure.Id, "move", points, null));
+                batch!.InsertAction(new(figure.Id, "move", granted, null, ChooseSeat: action.ChooseSeat));
         }
-        return figures.Length == 0 ? null : new(action.Type, $"区域内 {figures.Length} 枚棋子各获得 {points} 点移动点");
+        return figures.Length == 0 ? null : new(action.Type, $"区域内 {figures.Length} 枚棋子获得至多 {points} 点移动点");
     }
 
     private void AddActiveMovementPoints(int points) =>
