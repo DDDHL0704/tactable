@@ -28,10 +28,10 @@ internal static partial class EffectRuntime
             && effect.Operations is [{ Type: "extendAttackReach" }]) == true;
 
     internal static bool HasPassiveAttackTargetRule(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string operation)
+        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string operation, string? sourceEffectId)
     {
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, weaponType, candidate, weapon,
-            RuleTiming.AttackTargetCheck);
+            RuleTiming.AttackTargetCheck, sourceEffectId);
         var candidateFigureId = candidate.Target.Kind == "figure" ? candidate.Target.Id : null;
         return Discover(rules, trigger).Any(effect => effect.Definition.Operations[0].Type == operation
             && (effect.FigureId == attacker.Id
@@ -40,19 +40,19 @@ internal static partial class EffectRuntime
     }
 
     internal static ActiveEffect[] PreviewAttackSightSources(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon)
+        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string? sourceEffectId)
     {
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, weaponType, candidate, weapon,
-            RuleTiming.AttackTargeting);
+            RuleTiming.AttackTargeting, sourceEffectId);
         return Discover(rules, trigger, offerActivated: true).Where(source => !LimitReached(board, source)
             && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()).ToArray();
     }
 
     internal static int PassiveAttackReach(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string seat, AttackTarget target, AttackWeapon? weapon, int reach)
+        FigureView attacker, string seat, AttackTarget target, AttackWeapon? weapon, int reach, string? sourceEffectId)
     {
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, "melee",
-            new(target, string.Empty, [], null), weapon, RuleTiming.AttackTargetCheck);
+            new(target, string.Empty, [], null), weapon, RuleTiming.AttackTargetCheck, sourceEffectId);
         foreach (var effect in Discover(rules, trigger))
         {
             if (effect.FigureId == attacker.Id && effect.Definition.Operations is [{ Type: "extendAttackReach" } operation]
@@ -63,10 +63,10 @@ internal static partial class EffectRuntime
     }
 
     internal static int? PreviewAttackReach(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon)
+        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string? sourceEffectId)
     {
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, weaponType, candidate, weapon,
-            RuleTiming.AttackTargeting);
+            RuleTiming.AttackTargeting, sourceEffectId);
         var reaches = Discover(rules, trigger, offerActivated: true)
             .Where(source => source.Definition.Operations is [{ Type: "modifyAttack", Arguments: not null }, ..]
                 && !LimitReached(board, source)
@@ -80,13 +80,13 @@ internal static partial class EffectRuntime
     }
 
     internal static AttackSight ApplyPassiveAttackSight(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight)
+        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight, string? sourceEffectId)
     {
         if (sight.IgnoreFigures)
             return sight;
 
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, weaponType, candidate, weapon,
-            RuleTiming.AttackTargetCheck);
+            RuleTiming.AttackTargetCheck, sourceEffectId);
         var ignored = new HashSet<string>(sight.IgnoredFigureIds ?? [], StringComparer.Ordinal);
         foreach (var effect in Discover(rules, trigger))
         {
@@ -112,20 +112,20 @@ internal static partial class EffectRuntime
     }
 
     internal static bool MatchesAttackSightPreview(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, ActiveEffect source)
+        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, ActiveEffect source, string? sourceEffectId)
     {
         if (source.Definition.Conditions is null && source.Definition.Source.AttackScope is null)
             return true;
 
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, weaponType, candidate, weapon,
-            RuleTiming.AttackTargeting);
+            RuleTiming.AttackTargeting, sourceEffectId);
         return Discover(rules, trigger, offerActivated: true).Any(effect => effect.Id == source.Id)
             && new EffectExecution(rules, new(source, trigger, window)).Matches(source.Definition.Conditions);
     }
 
     private static (RuleBatchContext Rules, RuleTrigger Trigger, EffectWindow Window) TargetPreview(RoomState room,
         BoardState board, BoardGeometry geometry, FigureView attacker, string seat, string weaponType, AttackCandidate candidate,
-        AttackWeapon? weapon, string timing)
+        AttackWeapon? weapon, string timing, string? sourceEffectId)
     {
         var position = candidate.Positions.Length == 1 ? candidate.Positions[0] : null;
         var targetFigure = candidate.Target.Kind == "figure"
@@ -147,6 +147,7 @@ internal static partial class EffectRuntime
             ("attack.targetCanSeeAttacker", targetCanSeeAttacker),
             ("attack.targetHasMelee", targetHasMelee),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
+            ("attack.sourceEffect", sourceEffectId),
             ("attack.weapon.traits", weapon?.Profile.Traits),
             ("attack.weapon.baseReach", weapon?.BaseMeleeReach),
             ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));

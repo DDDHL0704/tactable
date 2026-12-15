@@ -153,7 +153,7 @@ internal sealed partial class BoardActions
         }
         return !suppressAbilities && candidate.Positions.Length > 0 && EffectRuntime.HasPassiveAttackTargets(room)
             && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
-                candidate, weapon, "blockAttackTarget")
+                candidate, weapon, "blockAttackTarget", attackSourceEffectId)
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
             : candidate;
     }
@@ -164,7 +164,7 @@ internal sealed partial class BoardActions
         sight = sight with { IgnoreFigures = sight.IgnoreFigures || board.ActionState.IgnoreAttackFigureBlockers };
         return !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
             ? EffectRuntime.ApplyPassiveAttackSight(room, board, geometry, attacker, seat, attack.Type,
-                new(target, string.Empty, [], null), weapon, sight)
+                new(target, string.Empty, [], null), weapon, sight, attackSourceEffectId)
             : sight;
     }
 
@@ -199,7 +199,7 @@ internal sealed partial class BoardActions
             if (positions.Length < cells.Length && ranged && IsHostileAttackTarget(attacker, figure)
                 && !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
                 && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
-                    new(target, figureLabel, [], null), weapon, "attackTargetAdjacentToVisibleSpace"))
+                    new(target, figureLabel, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId))
             {
                 var indirect = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                     .Where(item => item.assessment is { Reason: "没有视线", Distance: not null }
@@ -243,7 +243,7 @@ internal sealed partial class BoardActions
     {
         var reach = attack.Reach ?? 1;
         return attack.Type == "melee" && !suppressAbilities && EffectRuntime.HasPassiveAttackReach(room)
-            ? EffectRuntime.PassiveAttackReach(room, board, geometry, attacker, seat, target, weapon, reach)
+            ? EffectRuntime.PassiveAttackReach(room, board, geometry, attacker, seat, target, weapon, reach, attackSourceEffectId)
             : reach;
     }
 

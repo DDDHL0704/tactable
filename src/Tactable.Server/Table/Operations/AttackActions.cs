@@ -28,6 +28,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackWeaponChoice[]? WeaponChoices { get; init; }
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
+    public string? SourceEffectId { get; init; }
     public AttackDiceChoice? DiceChoice { get; init; }
     public int? ModifiedReach { get; init; }
     public int RecoverStrain { get; init; }
@@ -159,7 +160,8 @@ internal sealed partial class BoardActions
     }
 
     internal static BoardActions ResumeAttack(RuleBatchContext rules) =>
-        new(rules.Room, rules.Board, rules.Board.Attack!.Seat, default);
+        new(rules.Room, rules.Board, rules.Board.Attack!.Seat, default,
+            attackSourceEffectId: rules.Board.Attack.SourceEffectId);
 
     private static BoardActions? ResumeAttack(RuleBatchContext rules, RuleTrigger trigger) =>
         rules.Board.Attack is { } attack &&
@@ -171,8 +173,9 @@ internal sealed partial class BoardActions
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
         string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, IReadOnlySet<string>? excludedTargetIds = null,
-        string? excludedWeaponCardId = null, string? controllerSeat = null, AttackActionCharge? actionCharge = null) =>
-        new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default)
+        string? excludedWeaponCardId = null, string? controllerSeat = null, AttackActionCharge? actionCharge = null,
+        string? sourceEffectId = null) =>
+        new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default, attackSourceEffectId: sourceEffectId)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
                 initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetIds: excludedTargetIds,
                 excludedWeaponCardId: excludedWeaponCardId, actionCharge: actionCharge);
@@ -212,6 +215,7 @@ internal sealed partial class BoardActions
             Sight = new(IgnoreFigures: initialModifiers?.IgnoreFigureBlockers == true),
             AttackOverride = profile,
             EffectAttack = effectAttack,
+            SourceEffectId = attackSourceEffectId,
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
             ActionCharge = actionCharge,
@@ -345,6 +349,7 @@ internal sealed partial class BoardActions
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
             ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type),
+            ("attack.sourceEffect", state.SourceEffectId),
             ("attack.weapon.traits", state.Weapon?.Profile.Traits),
             ("attack.weapon.baseReach", state.Weapon?.BaseMeleeReach),
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),
