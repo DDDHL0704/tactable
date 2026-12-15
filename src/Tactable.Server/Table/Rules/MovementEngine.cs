@@ -147,7 +147,7 @@ internal sealed class MovementEngine
     private bool CanPlaceCells(Cell[] cells) => cells.Length > 0 && CanOccupy(cells) && !cells.Any(_occupied.Contains);
 
     public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints, bool requireEnd = true,
-        bool countSpaces = false)
+        bool countSpaces = false, int[]? stepCosts = null)
     {
         if (_start is not { } from)
             return new(null, "棋子没有可用的起点");
@@ -155,11 +155,14 @@ internal sealed class MovementEngine
             return new(null, "移动点不能为负");
 
         long cost = 0;
-        foreach (var to in path)
+        for (var index = 0; index < path.Count; index++)
         {
+            var to = path[index];
             if (StepCost(from, to, countSpaces) is not { } stepCost)
                 return new(null, "路径中有无法通过的一步");
 
+            if (stepCosts is not null && stepCost <= movementPoints)
+                stepCosts[index] = (int)stepCost;
             cost += stepCost;
             from = to;
         }
