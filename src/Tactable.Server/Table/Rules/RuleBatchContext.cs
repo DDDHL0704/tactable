@@ -4,7 +4,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
-internal sealed class RuleBatchContext
+internal sealed partial class RuleBatchContext
 {
     private readonly RuleHooks hooks;
     private readonly RuleBatch batch;
@@ -327,7 +327,8 @@ internal sealed class RuleBatchContext
                 }
             }
             while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
-                || CompleteStatusDeployment() || ContinueInsertedActions() || ContinueAfterInsertedActions() || StartMission()
+                || ContinueMovement() || CompleteStatusDeployment() || ContinueInsertedActions()
+                || ContinueAfterInsertedActions() || StartMission()
                 || ContinueRoundStartActivation() || Story?.AfterRules() == true || EnqueueAfterAction()));
             Board.TrimRollHistory(this);
         }

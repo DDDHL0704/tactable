@@ -2254,6 +2254,95 @@ public sealed class EffectRuntimeTests
         Assert.Equal(("spotted", 2), (marker.Id, marker.Count));
     }
 
+    [Theory]
+    [InlineData("self", "cell:2:1", 3, 1, 3)]
+    [InlineData("self", "cell:2:2", 2, 2, 2)]
+    [InlineData("enemy", "cell:3:1", 2, 1, 2)]
+    public async Task PaidMovementResumesFromTheEnteredSpaceAfterRestart(string responseTarget,
+        string destination, int x, int y, int spent)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string room;
+        string figureId;
+        TableView ready;
+        TableView pending;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var reposition = Effect("reposition", "unit", Enemy, RuleTiming.FigureEnterSpace, $$"""
+                {"type":"place","target":{"kind":"{{responseTarget}}","objectKind":"figure"},
+                 "destination":{"kind":"playerChoice","objectKind":"space","anchor":"movement.toSpace","range":1}
+                 }
+                """) with
+            {
+                Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("cell:2:1") }
+            };
+            var crossed = Effect("crossed", "unit", Enemy, RuleTiming.FigureEnterSpace,
+                """{"type":"changeMarker","markerId":"crossed","delta":1,"target":{"kind":"self"}}""") with
+            {
+                Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("cell:3:1") }
+            };
+            room = await Create(http, token, [reposition, crossed], package =>
+            {
+                var map = package.Maps[0];
+                var terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray();
+                terrain[1] = "..~" + new string('.', map.Width - 3);
+                return package with
+                {
+                    Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray(),
+                    Maps = [map with { Edges = [], Terrain = terrain }, .. package.Maps.Skip(1)]
+                };
+            });
+            await using var red = new TableSession(app);
+            await using var blue = new TableSession(app, playerId);
+            await red.Join(room, "红方", "p1", token);
+            await blue.Join(room, "蓝方", "p2", token);
+            var other = await Place(red, "p1", 1, 3, token);
+            var mover = await Place(blue, "p2", 1, 1, token);
+            await red.Apply(new { type = "activation.start", groupId = other.Id }, token);
+            await red.Apply(new { type = "activation.end" }, token);
+            await blue.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+            ready = await blue.Apply(new { type = "action.move" }, token);
+            figureId = mover.FigureIds[0];
+
+            pending = await blue.Apply(new
+            {
+                type = "figure.move", figureId, x = 3, y = 1,
+                path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 } }
+            }, token);
+            Assert.NotNull(pending.Action.Choice);
+            Assert.Equal((2, 1), Position(pending));
+            Assert.Equal(ready.Action.MovementPoints - 2, pending.Action.MovementPoints);
+            Assert.Equal((2, 1), Position(await red.View(view => view.Seq == pending.Seq, token)));
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var choice = await restored.Connect(room, "蓝方", token);
+        Assert.Equal(pending.Action.Choice!.Id, choice.Action.Choice!.Id);
+        var complete = await restored.Apply(Choose(choice, destination), token);
+        Assert.Null(complete.Action.Choice);
+        Assert.Equal((x, y), Position(complete));
+        Assert.Equal(ready.Action.MovementPoints - spent, complete.Action.MovementPoints);
+        var moved = complete.Figures.Single(figure => figure.Id == figureId);
+        Assert.Equal(x == 3, moved.Markers?.Any(marker => marker.Id == "crossed") == true);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal((1, 1), Position(undone));
+        Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
+
+        (int?, int?) Position(TableView view)
+        {
+            var figure = view.Figures.Single(figure => figure.Id == figureId);
+            return (figure.X, figure.Y);
+        }
+    }
+
     [Fact]
     public async Task EnterSpaceCountsEachMatchingTokenInstanceOnce()
     {

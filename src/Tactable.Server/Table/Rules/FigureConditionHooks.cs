@@ -78,7 +78,7 @@ internal static class FigureConditionHooks
     }
 
     internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, IReadOnlyList<Cell> steps,
-        string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null)
+        string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null, string? pathId = null)
     {
         if (context is null)
             return;
@@ -92,7 +92,7 @@ internal static class FigureConditionHooks
             if (mode == "voluntary" && context.Board.Activation?.FigureId == figure.Id
                 && from.Except(to).Any(cell => action.StartingSpaces.Contains(SpaceId(cell))))
                 context.Board.ActionState = action with { LeftStartingSpace = true };
-            // 路线已在棋盘上落到终点。逐步保留真实底座及占格差异，供后续响应读取。
+            // 窗口记录本步的底座和占格差异。
             var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
                 ("movement.mode", mode), ("activation.figure", context.Board.Activation?.FigureId),
                 ("movement.fromX", previous.Cell.X), ("movement.fromY", previous.Cell.Y),
@@ -101,10 +101,11 @@ internal static class FigureConditionHooks
                 ("movement.fromSpaces", from.Select(SpaceId).ToArray()), ("movement.toSpaces", to.Select(SpaceId).ToArray()),
                 ("movement.leftSpaces", from.Except(to).Select(SpaceId).ToArray()),
                 ("movement.enteredSpaces", to.Except(from).Select(SpaceId).ToArray()));
+            var key = pathId ?? $"movement:{context.Sequence}:{figure.Id}:{step}";
             EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
-                $"movement:{context.Sequence}:{figure.Id}:{step}:leave", new(figure.Owner, figure.Id, Values: values));
+                key + ":leave", new(figure.Owner, figure.Id, Values: values));
             EffectRuntime.Enqueue(context, RuleTiming.FigureEnterSpace,
-                $"movement:{context.Sequence}:{figure.Id}:{step}:enter", new(figure.Owner, figure.Id, Values: values));
+                key + ":enter", new(figure.Owner, figure.Id, Values: values));
             previous = next;
         }
     }
