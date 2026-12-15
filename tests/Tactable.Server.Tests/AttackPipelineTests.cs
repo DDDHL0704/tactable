@@ -1171,6 +1171,70 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(3, true)]
+    [InlineData(0, false)]
+    public async Task PurchasedSurgeUsesRolledIconsAfterAttackEvenOnMiss(int accuracy, bool hit)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: accuracy, rerolls: 1, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var patrol = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            patrol["surges"] = new JsonArray();
+            patrol["health"] = 8;
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
+            strike["faces"]![0]!["surge"] = 3;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-die-face","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],
+                  "operations":[{"type":"chooseDieFace","pool":"attack","choose":"required"}]},
+                 {"id":"bonus-surge","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"surge","delta":1}]},
+                 {"id":"patrol-backlash","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.after"],
+                  "operations":[{"type":"damage","target":{"kind":"self"},"amount":2}]},
+                 {"id":"recover-from-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.surgeAfter"],"cost":{"type":"surge","amount":1},
+                  "conditions":{"type":"compare","ref":"attack.rolled.attack.surge","operator":"gte","value":2},
+                  "operations":[{"type":"recover","resource":"damage","target":{"kind":"self"},
+                                 "amount":{"ref":"attack.rolled.attack.surge"}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(player, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "figure.adjust", figureId = attacker.Id, damage = 2 }, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        var initialFace = Assert.Single(Assert.Single(view.Rolls).Dice, die => die.Pool == "attack").Face;
+        var newFace = initialFace == 0 ? "1" : "0";
+        var rolledSurges = initialFace == 0 ? 2 : 3;
+        Assert.Equal("effect", view.Action.Choice?.Kind);
+        Assert.Equal(6, view.Action.Choice!.Options!.Length);
+        view = await player.Apply(Choose(view, newFace), token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(Assert.Single(roll.Dice, die => die.Pool == "attack").Rerolled);
+        Assert.Equal(rolledSurges + 1, roll.Tally!.Surge);
+        Assert.Equal("surge", view.Action.Choice?.Kind);
+        view = await player.Apply(Choose(view, "0"), token);
+        if (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(hit, roll.Tally!.Hit);
+        Assert.Equal(1, roll.Modifiers.SurgeSpent);
+        Assert.Equal(4 - rolledSurges, view.Figures.Single(figure => figure.Id == attacker.Id).Damage);
+        Assert.Equal(hit ? 1 : 0, view.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(1, true)]
     [InlineData(2, true)]
