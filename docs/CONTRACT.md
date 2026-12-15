@@ -231,7 +231,7 @@ type EffectDef = {
 type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[];
   not?: ConditionExpr; ref?: string; operator?: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in";
   value?: unknown; tag?: string; phase?: string; round?: number; distance?: number;
-  lineOfSight?: boolean; state?: string; seat?: Seat; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
+  lineOfSight?: boolean; state?: string; seat?: Seat; targetRef?: string; controlAttacker?: boolean; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; selector?: string; anchor?: string;
@@ -367,7 +367,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的大小比较也可用 `{"ref":"..."}` 读取第二个整数。任一引用缺失或读到非整数时条件不成立。`compare` 的 `in` 可用同样的写法读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
 - `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 需要 `objectKind: "deploymentGroup"`，合计座位可见且符合筛选的所有部署组余额。没有符合的组时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
-- `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。攻击目标或视线候选预检中该条件返回 false。
+- `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。填 `controlAttacker: true` 时，按 `extraAttack.controlAttacker` 的临时操控规则由效果座位预检。默认使用棋子所属座位。`controlAttacker` 仅适用于 `canAttack`。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
 - `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。

@@ -990,7 +990,7 @@ internal sealed partial class EffectExecution
         if (candidate.Figure is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
             return false;
-        var actions = new BoardActions(rules.Room, Board, ExtraAttackSeat(attacker), default);
+        var actions = new BoardActions(rules.Room, Board, AttackControllerSeat(attacker, Read<bool>("controlAttacker")), default);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
@@ -1001,8 +1001,8 @@ internal sealed partial class EffectExecution
                 modifiers: modifiers).Targets.Length > 0);
     }
 
-    private string ExtraAttackSeat(FigureView attacker) => Read<bool>("controlAttacker")
-        && attacker.Owner is "p1" or "p2" ? Seat : attacker.Owner;
+    private string AttackControllerSeat(FigureView attacker, bool controlAttacker) =>
+        controlAttacker && attacker.Owner is "p1" or "p2" ? Seat : attacker.Owner;
 
     private void ExtraAttack()
     {
@@ -1026,7 +1026,8 @@ internal sealed partial class EffectExecution
             return;
         }
 
-        var actions = new BoardActions(rules.Room, Board, ExtraAttackSeat(attacker), default);
+        var controllerSeat = AttackControllerSeat(attacker, Read<bool>("controlAttacker"));
+        var actions = new BoardActions(rules.Room, Board, controllerSeat, default);
         AttackTarget? target = null;
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
@@ -1046,7 +1047,7 @@ internal sealed partial class EffectExecution
 
         if (Arg("optional").ValueKind == JsonValueKind.True
             && Pick("confirmAttack", [new("attack", "攻击")], "是否执行追加攻击？", optional: true,
-                choosingSeat: ExtraAttackSeat(attacker)) is null)
+                choosingSeat: controllerSeat) is null)
         {
             if (!rules.IsPaused)
                 EffectRuntime.StoreNestedAttackResult(state, storeAs);
@@ -1070,7 +1071,6 @@ internal sealed partial class EffectExecution
         RecordUse();
         var surges = Read<SurgeDef[]>("surges");
         var excludedTargetIds = ExcludedAttackTargets();
-        var controllerSeat = ExtraAttackSeat(attacker);
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
