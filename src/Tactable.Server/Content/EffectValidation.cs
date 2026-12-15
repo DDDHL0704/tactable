@@ -275,6 +275,19 @@ internal sealed partial class EffectValidation
                     effectTimings, effect.Source.GroupAttachment, null, false), 0);
             return;
         }
+        if (effectTimings.Any(timing => timing is RuleTiming.FigureDefeatCheck or RuleTiming.DamageRecoverCheck))
+        {
+            var operation = effectTimings is [RuleTiming.FigureDefeatCheck] ? "deferDefeatUntilActivation"
+                : effectTimings is [RuleTiming.DamageRecoverCheck] ? "blockDamageRecovery" : null;
+            Require(operation is not null && effect.Source.Kind == "unit" && effect is
+                {
+                    Mode: "passive", Fallback: null, Cost: null, Limits: null, Duration: null,
+                    Choices: null, Target: null, Completion: null,
+                    Operations: [{ Arguments: null or { Count: 0 } }]
+                } && effect.Operations[0].Type == operation,
+                $"{label}的击败与伤害恢复检查只接受单位来源的单个被动操作");
+            return;
+        }
         if (effectTimings.Contains(RuleTiming.ConditionApplyCheck))
         {
             Require(OnlyAt(effectTimings, RuleTiming.ConditionApplyCheck)
