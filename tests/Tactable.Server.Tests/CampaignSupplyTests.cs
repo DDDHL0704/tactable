@@ -289,6 +289,88 @@ public sealed class CampaignSupplyTests
     }
 
     [Fact]
+    public async Task BeforeDrawReplacementLetsTheHeroChooseFromTheTopCardsAndUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"travel-kit","name":"旅行包","deck":"补给","side":"p2"}"""));
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
+                JsonNode.Parse("""["field-kit","travel-kit","field-kit"]""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"replace-supply","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"triggered","timing":["interact.beforeSupplyDraw"],"operations":[
+                    {"type":"replaceSupplyDraw","count":3,"cardDefIds":["travel-kit"],"prompt":"选择补给牌"}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        var crate = start.Tokens[0];
+        var originalDeck = game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.ToArray();
+
+        await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面" }, token);
+        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var waiting = await game.Hero.Apply(new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } }, token);
+        var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Equal("effect", choice.Kind);
+        Assert.Equal(["travel-kit"], choice.Options!.Select(option => option.Id));
+        AssertHiddenDeck(waiting, 3);
+
+        var officer = await game.Officer.View(view => view.Action.Choice is not null, token);
+        Assert.Null(officer.Action.Choice!.Id);
+        Assert.Null(officer.Action.Choice.Options);
+        var restored = await game.ReconnectHero();
+        var result = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = "travel-kit",
+            seq = restored.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+
+        var selected = Assert.Single(HeroZone(result).Cards, card => card.Supply == true);
+        var expected = Assert.Single(originalDeck, card => card.DefId == "travel-kit");
+        Assert.Equal(expected.Id, selected.Id);
+        Assert.Equal("scout", selected.HeroId);
+        AssertHiddenDeck(result, 2);
+        Assert.Equal(originalDeck.Where(card => card.Id != selected.Id).Select(card => card.Id).Order().ToArray(),
+            game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(card => card.Id).Order().ToArray());
+        var publicResult = await game.Officer.View(view => view.Seq == result.Seq, token);
+        Assert.DoesNotContain(HeroZone(publicResult).Cards, card => card.Supply == true);
+        Assert.DoesNotContain(publicResult.Log, entry => entry.Text.Contains("旅行包"));
+        Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
+
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Tokens, item => item.Id == crate.Id);
+        Assert.DoesNotContain(HeroZone(undone).Cards, card => card.Supply == true);
+        Assert.Equal(originalDeck, game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards);
+    }
+
+    [Fact]
+    public async Task BeforeDrawReplacementWithoutMatchingCardUsesTheDefaultDraw()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"travel-kit","name":"旅行包","deck":"补给","side":"p2"}"""));
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"replace-supply","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"triggered","timing":["interact.beforeSupplyDraw"],"operations":[
+                    {"type":"replaceSupplyDraw","cardDefIds":["travel-kit"],"prompt":"选择补给牌"}]}]
+                """);
+        });
+        var crate = start.Tokens[0];
+        var scout = Hero(start, "scout");
+        var result = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = crate.Id, figureId = scout.Id }, token);
+
+        Assert.Null(result.Action.Choice);
+        Assert.Equal("field-kit", Assert.Single(HeroZone(result).Cards, card => card.Supply == true).DefId);
+        AssertHiddenDeck(result, 0);
+        Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
+    }
+
+    [Fact]
     public async Task SupplyDrawResponseAfterRestartDiscardsOnlyTheCurrentPrivateCard()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

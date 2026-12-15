@@ -16,13 +16,24 @@ internal static class CampaignSupply
             board.Zones.Add(CreateDeck(supply));
     }
 
-    public static CardView Draw(BoardState board, string heroId)
+    public static CardView Draw(BoardState board, string heroId, string? selectedCardId = null)
     {
         var deck = board.Zones.Find(zone => zone.Id == ZoneId) ?? throw new OperationError("此任务未配置补给牌堆");
         if (deck.Cards.Count == 0)
             throw new OperationError("补给牌已抽完");
         var target = board.Zones.Single(zone => zone.Id == $"p2-hero-{heroId}");
-        return Claim(deck, target, heroId, 0);
+        var index = selectedCardId is null ? 0 : deck.Cards.FindIndex(card => card.Id == selectedCardId);
+        if (index < 0)
+            throw new OperationError("所选补给牌已不可用");
+        var claimed = Claim(deck, target, heroId, index);
+        if (selectedCardId is not null)
+        {
+            var shuffled = deck.Cards.ToArray();
+            ReplayRandom.Shuffle(shuffled);
+            deck.Cards.Clear();
+            deck.Cards.AddRange(shuffled);
+        }
+        return claimed;
     }
 
     internal static CardView Claim(ZoneState deck, ZoneState target, string heroId, int index)
