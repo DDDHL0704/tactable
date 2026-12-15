@@ -2757,6 +2757,63 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ExactSpacesPicksTheWholeRouteBeforeMoving(bool stunned, bool hasLanding)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var move = Effect("advance", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"move","target":{"kind":"self"},"mode":"exactSpaces","points":2,
+             "destination":{"kind":"playerChoice","objectKind":"space","range":1,"anchor":"cell:4:1"}}
+            """);
+        var entered = Reward("step", "scenario", "supplies", "p1", "演习棋子进格")
+            with { Timing = [RuleTiming.FigureEnterSpace] };
+        var room = await Create(http, token, [move, entered], package =>
+        {
+            var map = package.Maps[0];
+            var terrain = Enumerable.Repeat(new string('x', map.Width), map.Height).ToArray();
+            terrain[1] = (hasLanding ? "x.~.." : "x.~x.") + terrain[1][5..];
+            return package with
+            {
+                Maps = [map with { Terrain = terrain, Edges = [] }, .. package.Maps.Skip(1)],
+                Conditions = [.. package.Conditions, new("stun", "眩晕", "#8866aa")],
+                Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray()
+            };
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "运输队", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var actor = group.FigureIds[0];
+        await Place(player, "p2", 2, 1, token);
+        if (stunned)
+            await player.Apply(new { type = "figure.adjust", figureId = actor, conditionsAdd = new[] { "stun" } }, token);
+
+        var view = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (stunned || !hasLanding)
+        {
+            Assert.Null(view.Action.Choice);
+            Assert.Equal(1, view.Figures.Single(figure => figure.Id == actor).X);
+            return;
+        }
+
+        Assert.Equal("cell:2:1", Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await player.Apply(Choose(view, "cell:2:1"), token);
+        Assert.Equal(1, view.Figures.Single(figure => figure.Id == actor).X);
+        Assert.Equal("cell:3:1", Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await player.Apply(Choose(view, "cell:3:1"), token);
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(3, view.Figures.Single(figure => figure.Id == actor).X);
+        Assert.Equal(2, view.Trackers.Single(item => item.Id == "vp-p1").Value);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Figures.Single(figure => figure.Id == actor).X);
+    }
+
+    [Theory]
     [InlineData("cell:3:1", false, false, true)]
     [InlineData("cell:3:1", false, true, false)]
     [InlineData("@skip", false, false, false)]
