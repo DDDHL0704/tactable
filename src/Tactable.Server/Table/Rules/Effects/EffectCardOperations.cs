@@ -24,7 +24,7 @@ internal sealed partial class EffectExecution
 
     private void ExhaustCard()
     {
-        if (ArgText("zone") is not null)
+        if (ArgText("zone") is not null || ArgText("weaponOf") is not null)
         {
             ChooseCardToChangeReadiness(exhausted: true);
             return;
@@ -65,8 +65,7 @@ internal sealed partial class EffectExecution
 
     private void ChooseCardToChangeReadiness(bool exhausted)
     {
-        var zoneId = CardZoneReference(ArgText("zone"));
-        var zone = Board.Zones.Find(item => item.Id == zoneId && !item.Disabled);
+        var zone = CardReadinessZone();
         if (zone is null)
             return;
 
@@ -87,17 +86,25 @@ internal sealed partial class EffectExecution
         if (index < 0)
             throw new OperationError("所选牌已不能更改状态");
         zone.Cards[index] = zone.Cards[index] with { Exhausted = exhausted };
+        if (ArgText("storeAs") is { } key)
+            state.Values[key] = JsonSerializer.SerializeToElement(selected);
         state.Changed = true;
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
+
+    internal bool HasRequiredWeaponExhaustCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "exhaust"
+        || ArgText("weaponOf") is null || Arg("optional").ValueKind == JsonValueKind.True
+        || CardReadinessOptions(exhausted: true).Length > 0;
 
     internal bool HasRequiredCardChoiceCandidates()
     {
         foreach (var operation in Definition.Operations ?? [])
         {
             if (operation.Type is not ("exhaust" or "readyCard")
-                || operation.Arguments?.GetValueOrDefault("zone") is not { ValueKind: JsonValueKind.String } zone
-                || operation.Arguments.GetValueOrDefault("optional") is { ValueKind: JsonValueKind.True })
+                || operation.Arguments is not { } arguments
+                || !(arguments.ContainsKey("zone") || arguments.ContainsKey("weaponOf"))
+                || arguments.GetValueOrDefault("optional") is { ValueKind: JsonValueKind.True })
                 continue;
 
             var preview = new EffectContinuation(Source, state.Trigger, state.Window);
@@ -109,10 +116,22 @@ internal sealed partial class EffectExecution
         return true;
     }
 
-    private ChoiceOptionView[] CardReadinessOptions(bool exhausted)
+    private ZoneState? CardReadinessZone()
     {
         var zoneId = CardZoneReference(ArgText("zone"));
-        var zone = Board.Zones.Find(item => item.Id == zoneId && !item.Disabled);
+        if (ArgText("weaponOf") is { } holder)
+        {
+            var holderId = Reference(holder);
+            var figure = Board.Figures.Find(item => item.Id == holderId);
+            zoneId = figure is not null && FigureDamage.IsHero(rules.Room, Board, figure)
+                ? HeroPlayZone(Board, figure.GroupId) : null;
+        }
+        return Board.Zones.Find(zone => zone.Id == zoneId && !zone.Disabled);
+    }
+
+    private ChoiceOptionView[] CardReadinessOptions(bool exhausted)
+    {
+        var zone = CardReadinessZone();
         if (zone is null)
             return [];
 
@@ -155,6 +174,10 @@ internal sealed partial class EffectExecution
         if (!IsCardIdentityVisible(zone, card, seat))
             return null;
         var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+        if (ArgText("weaponOf") is not null
+            && (!card.FaceUp || card.OwnedCardId is null || definition?.Weapon is not { } weapon
+                || ArgText("weaponType") is { } weaponType && weapon.Attack.Type != weaponType))
+            return null;
         var deck = ArgText("deck");
         var cost = Arg("cost");
         return definition is not null && (deck is null || definition.Deck == deck)

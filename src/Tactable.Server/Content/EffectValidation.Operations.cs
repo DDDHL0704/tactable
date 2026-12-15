@@ -826,20 +826,31 @@ internal sealed partial class EffectValidation
                     break;
                 case "exhaust":
                 case "readyCard":
-                    Require(args.Has("zone") != args.Has("card"), $"{args.Label}必须且只能填写 zone 或 card");
+                    var weaponChoice = args.Has("weaponOf");
+                    Require(new[] { "zone", "card", "weaponOf" }.Count(args.Has) == 1,
+                        $"{args.Label}必须且只能填写 zone、card 或 weaponOf");
+                    Require(!weaponChoice || operation.Type == "exhaust", $"{args.Label}的 weaponOf 只用于横置");
+                    Require(!args.Has("weaponType") || weaponChoice, $"{args.Label}的 weaponType 需要 weaponOf");
                     if (args.Has("card"))
                     {
-                        Require(!args.Has("deckKind") && !args.Has("optional") && !args.Has("onSuccess"),
-                            $"{args.Label}的 deckKind、optional 和 onSuccess 需要按牌区选择");
+                        Require(!args.Has("deckKind") && !args.Has("optional") && !args.Has("onSuccess") && !args.Has("storeAs"),
+                            $"{args.Label}的 deckKind、optional、onSuccess 和 storeAs 需要待选");
                         args.String("card");
                         if (operation.Type == "exhaust")
                             args.Check("forTask", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                                 optional: true);
                         break;
                     }
-                    args.String("zone");
+                    if (weaponChoice)
+                    {
+                        args.String("weaponOf");
+                        args.Check("weaponType", value => String(value) is "melee" or "ranged", optional: true);
+                    }
+                    else
+                        args.String("zone");
+                    args.String("storeAs", optional: true);
                     Require(operation.Type != "exhaust" || !args.Has("forTask"),
-                        "按牌区选择横置时不能填写 forTask");
+                        "待选横置时不能填写 forTask");
                     args.String("deck", optional: true);
                     args.Check("deckKind", value => String(value) is "commanderClass" or "heroClass" or "agenda" or "shop",
                         optional: true);

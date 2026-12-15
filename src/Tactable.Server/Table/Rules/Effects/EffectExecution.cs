@@ -259,7 +259,7 @@ internal static partial class EffectRuntime
                 };
             if (execution.OnlyChangesLockedAttackResults() || !execution.CanPayPreviewCosts()
                 || !execution.HasRequiredAttackCandidate() || !execution.HasRequiredMovementCandidate() || !execution.HasRequiredInteractionCandidate()
-                || !execution.HasSharedAttackMarkCapacity()
+                || !execution.HasRequiredWeaponExhaustCandidate() || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || !hasAttackTargetOption)
                 return;
@@ -467,6 +467,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (!state.CostPaid && (OnlyChangesLockedAttackResults() || !HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
             || !HasDefeatedFigureDeploymentCandidate()
             || !HasSecretAgendaOpenDeploymentCandidate() || !HasRequiredInteractionCandidate()
+            || !HasRequiredWeaponExhaustCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
                 && !HasRequiredAttackCandidate()))
             return;
