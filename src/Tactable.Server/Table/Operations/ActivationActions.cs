@@ -164,7 +164,8 @@ internal sealed partial class BoardActions
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
         return board.Groups.Where(group => group.Owner is "p1" or "p2"
-            && !group.Activated && group.SharedActivationWith is null && !UsesAnotherGroupsActivation(board, group.Id)
+            && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null
+            && !UsesAnotherGroupsActivation(board, group.Id)
             && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();

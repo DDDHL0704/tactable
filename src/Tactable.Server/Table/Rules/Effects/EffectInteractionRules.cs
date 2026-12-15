@@ -71,7 +71,7 @@ internal static partial class EffectRuntime
 
     internal static int? FigureCost(RoomState room, BoardState board, FigureView figure)
     {
-        if (board.Groups.Find(group => group.Id == figure.GroupId)?.CompanionOfFigureId is not null)
+        if (board.Groups.Find(group => group.Id == figure.GroupId)?.IsCompanion == true)
             return 0;
         var unit = room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId);
         return unit is { Figures: 1 } ? unit.Cost : unit?.ReinforceCost;

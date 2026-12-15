@@ -371,7 +371,7 @@ internal sealed partial class EffectExecution
     private bool HasDeploymentCard(FigureView figure) =>
         // 旧战役房间也可能用单位耐力识别英雄。
         !FigureDamage.IsHero(rules.Room, Board, figure)
-        && Board.Groups.Find(group => group.Id == figure.GroupId) is { HeroId: null, CompanionOfFigureId: null }
+        && Board.Groups.Find(group => group.Id == figure.GroupId) is { HeroId: null, IsCompanion: false }
         && ActionEngine.Unit(rules.Room, figure).HasDeploymentCard != false;
 
     private bool CanReceiveCardEffect(FigureView? figure) =>
