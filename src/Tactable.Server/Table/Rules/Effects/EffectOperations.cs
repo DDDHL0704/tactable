@@ -935,7 +935,7 @@ internal sealed partial class EffectExecution
         rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
             Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
             Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
-            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True));
+            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id));
         state.Changed = true;
     }
 
@@ -1018,7 +1018,8 @@ internal sealed partial class EffectExecution
         if (candidate.Figure is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
             return false;
-        var actions = new BoardActions(rules.Room, Board, AttackControllerSeat(attacker, Read<bool>("controlAttacker")), default);
+        var actions = new BoardActions(rules.Room, Board, AttackControllerSeat(attacker, Read<bool>("controlAttacker")),
+            default, attackSourceEffectId: Definition.Id);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
@@ -1055,7 +1056,7 @@ internal sealed partial class EffectExecution
         }
 
         var controllerSeat = AttackControllerSeat(attacker, Read<bool>("controlAttacker"));
-        var actions = new BoardActions(rules.Room, Board, controllerSeat, default);
+        var actions = new BoardActions(rules.Room, Board, controllerSeat, default, attackSourceEffectId: Definition.Id);
         AttackTarget? target = null;
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
@@ -1102,7 +1103,7 @@ internal sealed partial class EffectExecution
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
-            excludedTargetIds, excludedWeaponCardId, controllerSeat);
+            excludedTargetIds, excludedWeaponCardId, controllerSeat, sourceEffectId: Definition.Id);
         attackStarted = true;
     }
 

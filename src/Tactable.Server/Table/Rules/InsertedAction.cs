@@ -15,7 +15,7 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
     string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null,
-    bool CountsAsAttack = false)
+    bool CountsAsAttack = false, string? SourceEffectId = null)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -31,7 +31,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var canAttack = ActionKind != "move"
             && (!CountsAsAttack || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
             && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
-            && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
+            && new BoardActions(rules.Room, rules.Board, figure.Owner, default, attackSourceEffectId: SourceEffectId)
                 .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
                     weaponAttackType: WeaponAttackType, modifiers: Modifiers)
                 .Targets.Length > 0;
@@ -94,7 +94,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             charge = new(rules.Board.Activation!, Target?.Id, Inserted: true, LimitOnly: true);
         }
         BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon, WeaponAttackType,
-            Modifiers, actionCharge: charge);
+            Modifiers, actionCharge: charge, sourceEffectId: SourceEffectId);
         if (CountsAsAction)
             ActionEngine.CompleteInsertedAttack(rules, input, action);
         rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);

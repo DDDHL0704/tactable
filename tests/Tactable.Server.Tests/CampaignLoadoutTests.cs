@@ -682,6 +682,127 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task CarriedModificationRespondsOnlyToMeleeFromTheSpecifiedEffect(
+        bool inserted, bool attached, bool leaveRifleBehind)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            var effects = package["effects"]!.AsArray();
+            foreach (var id in new[] { "hero-start-attack", "guide-start-attack", "reward-attack" })
+                effects.Remove(effects.Single(effect => (string?)effect!["id"] == id));
+
+            effects.Add(JsonNode.Parse("""
+                {"id":"scout-probe-reach","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                 "mode":"passive","timing":["attack.targetCheck"],
+                 "conditions":{"type":"compare","ref":"attack.sourceEffect","operator":"eq","value":"scout-probe"},
+                 "operations":[{"type":"extendAttackReach","reach":2}]}
+                """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"probe-blade","schemaVersion":1,
+                 "source":{"kind":"card","ref":"reward","weaponScope":"holderAttack"},
+                 "mode":"triggered","timing":["attack.beforeSurges"],
+                 "conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"attack.sourceEffect","operator":"eq","value":"scout-probe"},
+                   {"type":"compare","ref":"attack.weaponType","operator":"eq","value":"melee"}]},
+                 "operations":[{"type":"modifyRoll","roll":"current","field":"damage","delta":3}]}
+                """));
+
+            effects.Add(JsonNode.Parse(inserted ? """
+                {"id":"scout-probe","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                 "mode":"triggered","timing":["activation.start"],
+                 "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack",
+                   "attack":{"type":"melee","dice":["strike"]}}]}
+                """ : """
+                {"id":"scout-probe","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                 "mode":"activated","timing":["effect.activate"],
+                 "operations":[{"type":"extraAttack","attacker":{"kind":"self"},"requireCandidate":true,
+                   "attack":{"type":"melee","dice":["strike"]}},
+                   {"type":"extraAttack","attacker":{"kind":"self"},"attack":{"type":"ranged","dice":["aim"]}}]}
+                """));
+        });
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;
+        var blade = (string)Owned(campaign, "reward", "scout")["id"]!;
+        using var saved = await Save(game, new
+        {
+            transfers = new[] { new { ownedCardId = staff, heroId = "scout" } },
+            weaponAttachments = attached ? new[] { new { modificationOwnedCardId = blade, weaponOwnedCardId = rifle } } : [],
+            leftBehindCardIds = leaveRifleBehind ? new[] { rifle } : []
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(game.Token));
+        game.Version++;
+
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var staffCard = Assert.Single(table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards,
+            card => card.OwnedCardId == staff);
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.Owner == "p1" && figure.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 3, y = 4, reason = "布置守卫" }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+        if (inserted)
+        {
+            Assert.Equal("action.inserted", table.Action.Choice?.Kind);
+            table = await hero.Apply(ResolveChoice(table, "attack"), game.Token);
+        }
+        else
+        {
+            var action = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+            table = await hero.Apply(new { type = "effect.activate", effectId = action.Id }, game.Token);
+        }
+
+        table = await FinishAttacks(table);
+        Assert.Equal(inserted ? 1 : 2, table.Rolls.Count);
+        var melee = table.Rolls[0];
+        Assert.Null(melee.WeaponCardId);
+        Assert.False(melee.Measure!.Ranged);
+        Assert.Equal(2, melee.Measure.Distance);
+        Assert.Equal(attached && !leaveRifleBehind ? 3 : 0, melee.Modifiers.Damage);
+        if (!inserted)
+        {
+            Assert.True(table.Rolls[1].Measure!.Ranged);
+            Assert.Equal(0, table.Rolls[1].Modifiers.Damage);
+        }
+
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置相邻守卫" }, game.Token);
+        table = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = scout.Id, target = new { kind = "figure", id = guard.Id }
+        }, game.Token);
+        if (table.Action.Choice?.Kind == "attack.weapon")
+            table = await hero.Apply(ResolveChoice(table, staffCard.Id), game.Token);
+        table = await FinishAttacks(table);
+        Assert.Equal(staffCard.Id, table.Rolls[^1].WeaponCardId);
+        Assert.Equal(0, table.Rolls[^1].Modifiers.Damage);
+
+        async Task<TableView> FinishAttacks(TableView current)
+        {
+            for (var step = 0; current.Action.Choice is { } choice && step < 8; step++)
+            {
+                var option = choice.Options!.FirstOrDefault(item => item.Id == "finish")
+                    ?? choice.Options!.Single(item => item.Id == guard.Id);
+                current = await hero.Apply(ResolveChoice(current, option.Id), game.Token);
+            }
+            Assert.Null(current.Action.Choice);
+            Assert.All(current.Rolls, roll => Assert.True(roll.Applied));
+            return current;
+        }
+    }
+
+    [Theory]
     [InlineData(1, "改装槽已满")]
     [InlineData(2, "特性相同")]
     public async Task RejectsExcessSlotsAndDuplicateTraits(int slots, string reason)
