@@ -1934,6 +1934,34 @@ button.initiative:hover {
 .door-hit:hover {
   stroke: rgba(255, 196, 92, 0.28);
 }
+
+/* 英雄放门、开门（#768）：能放门的起始边一段虚线，指着时整扇门的位置亮出来；能打开的门沿边亮一道。 */
+.door-slot-mark {
+  stroke: rgba(255, 196, 92, 0.7);
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+}
+.door-slot-hit {
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.door-slot-preview {
+  stroke: #ffc45c;
+  stroke-width: 9;
+  stroke-linecap: round;
+  opacity: 0;
+}
+.door-slot:hover .door-slot-preview {
+  opacity: 0.9;
+}
+.door-glow {
+  stroke: rgba(255, 196, 92, 0.45);
+  stroke-width: 16;
+  stroke-linecap: round;
+}
 .barrier {
   fill: url(#hazard);
   stroke: #0b0c0f;

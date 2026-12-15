@@ -76,12 +76,18 @@ export type MapViewProps = {
   onDoorClick?: (edgeId: string) => void;
   /** 桌面上的门（见 objects.ts）：锁着的标锁，可攻击的标剩余生命。 */
   doors?: DoorObject[];
+  /**
+   * 英雄放门、开门（#768）。slots 是能放门的起始边：标亮，指着时画出从它连 span 条边的整扇门（见 doorSpan），点了调 onDoorSlot。
+   * glow 是能打开的门的边：标亮，点击照常走 onDoorClick。
+   */
+  doorPick?: { slots: string[]; span: number; glow: string[] } | null;
+  onDoorSlot?: (edgeId: string) => void;
 };
 
 export type MapHint = { key: string; text: string; cells?: [number, number][]; edgeId?: string };
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string; rotate?: string }
+  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string; rotate?: string; slot?: string }
   | {
       kind: "figure" | "token";
       id: string;
@@ -347,12 +353,13 @@ export function MapView(props: MapViewProps) {
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    const target = (e.target as Element).closest("[data-figure],[data-token],[data-door],[data-rotate]");
+    const target = (e.target as Element).closest("[data-figure],[data-token],[data-door],[data-rotate],[data-slot]");
     const figureId = target?.getAttribute("data-figure");
     const tokenId = target?.getAttribute("data-token");
     // 按在门上也先当平移：拖开了照常平移，没拖动松手才算点门。
     const door = target?.getAttribute("data-door") ?? undefined;
     const rotate = target?.getAttribute("data-rotate") ?? undefined;
+    const slot = target?.getAttribute("data-slot") ?? undefined;
     if (figureId) {
       // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点。
       const f = figureId === props.routeFigureId ? props.figures.find((g) => g.id === figureId) : undefined;
@@ -360,7 +367,7 @@ export function MapView(props: MapViewProps) {
       drag.current = { kind: "figure", id: figureId, startX: e.clientX, startY: e.clientY, moved: false, cell: null, ...(from ? { from, route: [], firm: new Set<string>() } : {}) };
     }
     else if (tokenId) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
-    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door, rotate };
+    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door, rotate, slot };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
@@ -399,6 +406,7 @@ export function MapView(props: MapViewProps) {
     if (d.kind === "pan") {
       if (d.moved) return;
       const looking = lookingClick(mods, props.selectedId, props.figures);
+      if (!looking && d.slot && props.onDoorSlot) return props.onDoorSlot(d.slot);
       if (!looking && d.door && props.onDoorClick) return props.onDoorClick(d.door);
       if (!looking && d.rotate && props.onRotate) return props.onRotate(d.rotate);
       const cell = cellAt(e.clientX, e.clientY);
@@ -492,6 +500,8 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.doors && <DoorBadges doors={props.doors} />}
+          {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
+          {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.fallen?.map((m) => (
             <g key={m.key} className="fallen-mark" pointerEvents="none">
               <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
@@ -659,6 +669,17 @@ export function edgeSegment(id: string): [number, number, number, number] | null
   return m[1] === "h" ? [x, y, x + 1, y] : [x, y, x, y + 1];
 }
 
+/**
+ * 放门的起始边连成整扇门（#768）：h 往右、v 往下连 count 条边，和服务器摆门的方向一致。
+ * 返回整扇门的线段（格点坐标）；起始边认不出时是 null。
+ */
+export function doorSpan(start: string, count: number): [number, number, number, number] | null {
+  const s = edgeSegment(start);
+  if (!s) return null;
+  const [x1, y1, x2, y2] = s;
+  return [x1, y1, x1 + (x2 - x1) * count, y1 + (y2 - y1) * count];
+}
+
 export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
   const shadows: React.ReactNode[] = [];
   const bodies: React.ReactNode[] = [];
@@ -766,6 +787,36 @@ function DoorBadges({ doors }: { doors: DoorObject[] }) {
             </g>
           );
         })}
+    </g>
+  );
+}
+
+/**
+ * 放门、开门（#768）：能打开的门沿边亮一道；能放门的起始边画一段虚线，指着时整扇门的位置亮出来（纯 CSS 悬停），
+ * 点击区是起始边上的透明粗线（data-slot），松手时交给 onDoorSlot。
+ */
+function DoorPick({ pick }: { pick: NonNullable<MapViewProps["doorPick"]> }) {
+  const line = (s: [number, number, number, number] | null) => s && { x1: s[0] * CELL, y1: s[1] * CELL, x2: s[2] * CELL, y2: s[3] * CELL };
+  return (
+    <g className="door-pick">
+      {pick.glow.map((id) => {
+        const l = line(edgeSegment(id));
+        return l && <line key={id} className="door-glow" pointerEvents="none" {...l} />;
+      })}
+      {pick.slots.map((id) => {
+        const l = line(edgeSegment(id));
+        const whole = line(doorSpan(id, pick.span));
+        return (
+          l &&
+          whole && (
+            <g key={id} className="door-slot" data-slot={id}>
+              <line className="door-slot-preview" pointerEvents="none" {...whole} />
+              <line className="door-slot-mark" pointerEvents="none" {...l} />
+              <line className="door-slot-hit" {...l} />
+            </g>
+          )
+        );
+      })}
     </g>
   );
 }
