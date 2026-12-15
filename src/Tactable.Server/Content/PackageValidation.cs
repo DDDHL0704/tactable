@@ -107,7 +107,20 @@ internal static partial class PackageValidation
                     $"奖励牌「{ContentName.Display(card.Name, card.NameZh)}」的盟友部署定义无效");
         }
         foreach (var card in package.Cards)
+        {
             Require(PreparationEffect.IsValid(card), $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的整备效果无效");
+            if (card.Preparation?.EarnedVillainChoices is not { } choices)
+                continue;
+            var label = $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的战役单位选择无效";
+            Require(card.Side == "p1" && choices.Length > 0, label);
+            foreach (var choice in choices)
+                Require(choice is not null && !string.IsNullOrWhiteSpace(choice.Prompt)
+                    && (choice.Faction is null || !string.IsNullOrWhiteSpace(choice.Faction))
+                    && choice.UnitDefIds is { Length: > 0 } ids && ids.Distinct().Count() == ids.Length
+                    && ids.All(id => package.Units.Any(unit => unit.Id == id && unit.Side == "p1"
+                        && unit.Mode is null or "campaign" && (choice.Faction is null || unit.Faction == choice.Faction))),
+                    label);
+        }
         var tokens = Ids(package.Tokens, token => token.Id);
         Require(package.Tokens.All(token => token.Terrain is null or "~" or "x" or "#"), "标记物地形无效");
         Require(package.Tokens.All(token => token.Kind is null or "crate" or "objective"), "标记物 kind 无效");

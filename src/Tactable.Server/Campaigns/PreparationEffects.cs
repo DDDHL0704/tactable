@@ -26,6 +26,9 @@ internal static class PreparationEffects
 
     public static ChoiceView? Choice(Campaign campaign, string seat)
     {
+        if (seat == "p1" && PendingEarnedVillain(campaign) is { } earned)
+            return View(campaign, earned.Choice.Prompt, earned.Candidates.Select(unit =>
+                new ChoiceOptionView(unit.Id, ContentName.Display(unit.Name, unit.NameZh))));
         if (PreparationRules.VisibleRound(campaign) is not { } round || round.CurrentSeat != seat)
             return null;
 
@@ -45,8 +48,9 @@ internal static class PreparationEffects
 
     public static void RequireNoChoice(Campaign campaign, string seat)
     {
-        if (PreparationRules.VisibleRound(campaign) is { } round &&
-            (round.Start?.Seat == seat || round.Selection?.Seat == seat))
+        if (seat == "p1" && HasEarnedVillainChoice(campaign)
+            || PreparationRules.VisibleRound(campaign) is { } round
+                && (round.Start?.Seat == seat || round.Selection?.Seat == seat))
             throw PreparationRules.Conflict("请先处理当前整备待选");
     }
 
@@ -54,10 +58,23 @@ internal static class PreparationEffects
     {
         var round = PreparationRules.VisibleRound(campaign);
         var choice = Choice(campaign, seat);
-        if (round is null || choice?.Id != request.ChoiceId)
+        if (choice is null || choice.Id != request.ChoiceId)
             throw PreparationRules.Conflict("整备待选已过期，请刷新战役");
         if (!choice.Options!.Any(option => option.Id == request.OptionId))
             throw PreparationRules.BadRequest("整备待选没有这个选项");
+
+        if (seat == "p1" && PendingEarnedVillain(campaign) is { } earned)
+        {
+            var unit = earned.Candidates.Single(unit => unit.Id == request.OptionId);
+            PreparationRules.Note(campaign, "p1", $"战役取得单位「{ContentName.Display(unit.Name, unit.NameZh)}」", earned.Card);
+            var story = campaign.Story!;
+            return campaign with { Story = story with
+            {
+                EarnedVillains = [.. story.EarnedVillains, new(earned.Card.Id, earned.Index, unit.Id)]
+            } };
+        }
+        if (round is null)
+            throw PreparationRules.Conflict("整备待选已过期，请刷新战役");
 
         if (round.Start is { } start)
             return ChooseStart(campaign, round, start, request.OptionId!);
@@ -66,6 +83,32 @@ internal static class PreparationEffects
         if (request.OptionId == "skip")
             return WithRound(campaign, round with { SkippedEffects = [.. round.SkippedEffects, seat] });
         return WithRound(campaign, round with { Selection = new(seat, request.OptionId!) });
+    }
+
+    public static bool HasEarnedVillainChoice(Campaign campaign) => PendingEarnedVillain(campaign) is not null;
+
+    private static (OwnedCard Card, int Index, EarnedVillainChoice Choice, UnitDef[] Candidates)? PendingEarnedVillain(Campaign campaign)
+    {
+        if (campaign is not { Preparation: not null, ActiveRoomId: null, Story: { Finished: false } story })
+            return null;
+
+        var earnedIds = story.EarnedVillains.Select(item => item.UnitDefId).ToHashSet();
+        foreach (var card in campaign.OwnedCards.Where(card => card.Seat == "p1"))
+        {
+            var choices = story.Package.Cards.Single(definition => definition.Id == card.CardDefId)
+                .Preparation?.EarnedVillainChoices ?? [];
+            for (var i = 0; i < choices.Length; i++)
+            {
+                if (story.EarnedVillains.Any(item => item.SourceCardId == card.Id && item.ChoiceIndex == i))
+                    continue;
+                var choice = choices[i];
+                var candidates = story.Package.Units.Where(unit => choice.UnitDefIds.Contains(unit.Id)
+                    && !earnedIds.Contains(unit.Id)).ToArray();
+                if (candidates.Length > 0)
+                    return (card, i, choice, candidates);
+            }
+        }
+        return null;
     }
 
     public static Campaign BeginCommander(Campaign campaign)

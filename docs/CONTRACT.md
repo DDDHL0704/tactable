@@ -211,7 +211,7 @@ type EffectDef = {
     "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.defeatCheck" | "damage.recoverCheck" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
-    "move.action" | "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
+    "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
     "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
     "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.markerDiscarded")[];
   operations: EffectOp[];
@@ -306,7 +306,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 普通的 `figure.move` 先校验整条路线，然后逐步更新底座和扣除当步移动点。当前一步的响应和待选结算后，按当时的门、占格和移动点校验下一步。棋子被搬离当步底座、离场或不能继续移动时，取消余步及其费用。中途待选可在重启后继续，一次撤销恢复整条移动及响应。
 - `figure.beforeDisplacement` 在巨型棋子的 `figure.move` 最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点。窗口提供 `movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
 - 两个移动窗口都提供 `activation.figure`，记录发生移动时正在激活的棋子。两个窗口也提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
-- `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
+- `mission.start` 在任务布置完毕后发一次。其效果和待选全部完成后发 `mission.openDeployment`，使用同一组任务上下文。常规开放组在 `mission.start` 选，按战役取得记录补选的组在 `mission.openDeployment` 选。两个时点及其待选都结算后才进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind` 和 `deploy.baseCost`。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - `deploy.cost` 和 `deploy.after` 都提供 `deploy.unitDefId`，取部署组的单位定义编号。用 `compare` 的 `eq` 匹配一个编号，或用 `in` 匹配多个编号。
@@ -554,6 +554,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addOpenDeploymentGroup` | `unitDefIds`、`prompt`，可选 `optional`、`maxCopies`、`firstDeployDiscount`。在 `mission.start`、`round.start`、`round.end` 或 `activation.end` 由指挥官方从内容包单位定义中选一项，创建该组并秘密加入开放部署组。首次落位时公开。`firstDeployDiscount` 为可选非负整数，记录在所选组上，只对该组首次成功整组部署的威胁费用生效，之后失效。填 `shareFirstDeployDiscount: true` 时要求减费大于零。此时 `unitDefIds` 中的所有指挥官方组共享一次减费，含任务开场时已在手上的组。首个符合的整组落位即用掉优惠。费用待选和摆放失败不会消耗，撤销整组落位会恢复。候选排除任务阵容限制、模式不符和已在场的同名唯一单位。默认允许每个非唯一单位定义重复选取，按任务可用模型数量设置 `maxCopies`。 |
 | `deployOpenGroupFree` | `unitDefIds`、`prompt`。用于 `round.status`、`round.end`、`activation.beforeStart` 或 `activation.end`。指挥官方从手牌里能部署的指定组中选一组，按可用部署点和最近合法格完成落位。剧本允许任意空格时直接选格。整组落位后触发 `deploy.after`。花费为 0。作为效果首步时，若无组能完成部署，跳过费用确认和秘密议程的打出提示。 |
 | `redeployDefeatedFigure` | 只用于 `figure.defeated`。从效果座位的启用部署点中选择一个，再按完整底座选择最近的合法格。只有一个候选时自动选定。让被击败的同一枚本方棋子恢复并落位，保留原部署组。清除伤害、疲劳和状态。离场前正在进行的这枚棋子的激活结束。此次落位免付威胁。操作作为效果首步且无合法落点时，跳过费用和秘密议程待选。 |
+| `addEarnedVillainOpenGroup` | `prompt`、`factions?`。在 `mission.openDeployment` 从已取得且符合本关开放组资格的单位中为指挥官方秘密补一组。填 `factions` 时只列指定阵营。已有同定义组、同名唯一单位和无资格的候选会被排除。单一候选自动加入，无候选时跳过。首次落位才公开。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`，可选 `sharedSlotUnitDefIds`、`maxCopies`。在 `mission.start` 由 p1 私下选自选部署组。名单内的非唯一单位共占一个名额。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `reserveDeploymentBatches` | `reservationIds`（至少两项且互不重复）、`unitDefIds`、`minBatchCost`、`maxBatchCost`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 分批秘密预留部署组。 |
@@ -1702,6 +1703,7 @@ type OwnedCard = {
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。结算排入剧情强制任务时，先按第 11 节的队列与威胁等级完成全部强制任务，再开启原定整备。排队期间不显示整备轮次和商店。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
 - 配置议程牌库的故事书可用 `Reward.kind: "agendaDraw"` 补发下一次议程抽牌。座位填 `p1`，`amount` 填正整数，`unit` 可省略或填 `fixed`。可用 `when` 限制生效条件。任务确认结算时累加到存档，下一次开启整备抽议程时一次用完，期间若有强制任务先处理队列。已经发出候选的整备继续用原候选。结算预览沿用 `calculations` 显示奖励，议程候选继续沿用本席待选。
+- 指挥官方持有牌可加 `preparation.earnedVillainChoices: {unitDefIds: string[], prompt: string, faction?: string}[]`。每项给出可取得的战役单位定义。填 `faction` 时名单中的单位均须属该阵营。开局发牌或整备购牌后，由指挥官方按数组顺序选择，每项永久取得一个尚未取得的单位。候选为空时跳过。撤销购牌会撤回该牌带来的取得记录。
 - 持有的卡可加 `preparation.effect`。下列效果的费用与数量填正整数。
   - `{op: "payToDiscard", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。任务后整备开始时，英雄方可以支付 `cost` 团队信用点。跳过时，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。两种选择均弃置该持有实例。
   - `{op: "payToDiscardAtCommanderStart", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。英雄方完成本轮整备后，指挥官方查看和抽取议程前，由英雄方回应 `campaign.preparation` 待选。付 `cost` 团队信用点时弃置该牌。跳过时保留该牌，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。余额不足时只提供跳过。英雄方回应时，其整备状态仍为 `finished`，`choiceRequired` 为真。
@@ -1732,7 +1734,7 @@ type OwnedCard = {
 
 议程整备待选使用 `POST /api/campaigns/{id}/story/choice`，提交 `{version, choiceId, optionId}`，返回本席的最新存档。买入和完成都复用整备接口的校验。任务选择仍按第 11 节返回房间。
 
-整备牌效果沿用同一接口。本席的 `story.choice.kind` 为 `campaign.preparation`，按服务器给的 `options` 提交。可选效果支持本轮跳过。选中效果后可以按候选取消，抽牌前效果须处理才能继续。此时本席收到 `preparation.choiceRequired: true`，买卖、撤销和完成整备会返回 409。选择和候选随存档恢复。英雄方有尚可使用的物品折扣时，收到 `preparation.firstShopDiscount`。
+整备牌效果沿用同一接口。本席的 `story.choice.kind` 为 `campaign.preparation`，按服务器给的 `options` 提交。可选效果支持本轮跳过。选中效果后可以按候选取消，抽牌前效果须处理才能继续。此时本席收到 `preparation.choiceRequired: true`，买卖、撤销和完成整备会返回 409。选择和候选随存档恢复。英雄方有尚可使用的物品折扣时，收到 `preparation.firstShopDiscount`。战役单位取得也用 `campaign.preparation` 待选。开局设置后即使没有 `preparation.status` 也可能出现。单位候选只给指挥官方，双方的 `story.waitingFor` 都是 `p1`，处理完才能开任务。
 
 议程排序待选只向指挥官方提供 `story.choice.agendaReturnOrder`，格式为 `{cardDefId, label}[]`。数组按放回后的牌堆顺序排列，第一项在最上面。首次待选为空数组。`options` 列出剩余可选牌及完成选项。此字段只在排序期间出现。
 

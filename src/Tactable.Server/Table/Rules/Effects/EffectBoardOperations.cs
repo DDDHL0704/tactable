@@ -761,6 +761,25 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void AddEarnedVillainOpenGroup()
+    {
+        var story = rules.Story;
+        if (story?.TryActiveCampaign()?.Story is not { } campaign || story.IsEnded)
+            return;
+        var earned = campaign.EarnedVillains.Select(item => item.UnitDefId).ToHashSet();
+        var factions = Read<string[]>("factions");
+        var ids = rules.Room.Package.Units.Where(unit => earned.Contains(unit.Id)
+            && (factions is null || factions.Contains(unit.Faction))).Select(unit => unit.Id).ToArray();
+        var available = story.AvailableAdditionalOpenDeploymentUnits(ids, maxCopies: 1);
+        var options = available.Select(unit => new ChoiceOptionView(unit.Id,
+            $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
+        if (Pick("addEarnedVillainOpenGroup", options, ArgText("prompt")!, choosingSeat: "p1") is not { } choice)
+            return;
+        var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice), 0, null);
+        rules.Log(result.Type, result.Text, result.Audience);
+        state.Changed = true;
+    }
+
     private UnitDef[] AdditionalOpenDeploymentUnits(StoryEngine story) =>
         story.AvailableAdditionalOpenDeploymentUnits(Read<string[]>("unitDefIds")!,
             Number("maxCopies", minimum: 1, fallback: 256));
