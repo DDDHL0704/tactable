@@ -9766,6 +9766,68 @@ public sealed class EffectRuntimeTests
         Assert.True(completed.Action.Available.All(option => option.Type != RuleTiming.SkirmishSetupComplete));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SkirmishSetupAllowsAtMostOneGroupFromChosenFactionAndRejectsForbiddenPlayDeck(bool keepAllowedGroup)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("allow-allied-group", "unit", Unit, RuleTiming.SkirmishSetupComplete,
+            """
+            { "type": "validateRoster", "faction": "home", "allowedFaction": "allied",
+              "forbiddenPlayDecks": ["allied-upgrades"], "maxGroups": 1 }
+            """);
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Faction = "home", Figures = 1 },
+                "p1-unit-2" or "p1-unit-3" => unit with { Faction = "allied" },
+                "p1-unit-4" => unit with { Faction = "third" },
+                _ => unit
+            }).ToArray(),
+            Cards = [.. package.Cards, new("allied-kit", "附加装备", "allied-upgrades", 1, null, null, null)]
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        await Place(red, "p1", 1, 1, token);
+
+        var setup = new { type = RuleTiming.SkirmishSetupComplete };
+        var first = await AddGroup("p1-unit-2");
+        var second = await AddGroup("p1-unit-3");
+        var third = await AddGroup("p1-unit-4");
+        var rejected = await red.Do(setup, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("必须属于允许的阵营", rejected.Error);
+        await RemoveGroup(third);
+        rejected = await red.Do(setup, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("不能超过 1 组", rejected.Error);
+        await RemoveGroup(second);
+        if (!keepAllowedGroup)
+            await RemoveGroup(first);
+
+        await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "allied-kit" }, token);
+        var upgrade = await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "allied-kit" }, token);
+        var card = Assert.Single(upgrade.Zones.Single(zone => zone.Id == "p1-play").Cards);
+        rejected = await red.Do(setup, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("本方场上有阵容规则不允许的卡牌", rejected.Error);
+        await red.Apply(new { type = "card.removeInstance", cardId = card.Id }, token);
+        var completed = await red.Apply(setup, token);
+        Assert.DoesNotContain(completed.Action.Available, option => option.Type == RuleTiming.SkirmishSetupComplete);
+
+        async Task<string> AddGroup(string unitDefId) =>
+            (await red.Apply(new { type = "group.create", unitDefId, owner = "p1" }, token)).Groups[^1].Id;
+
+        Task<TableView> RemoveGroup(string groupId) => red.Apply(new { type = "group.remove", groupId }, token);
+    }
+
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
