@@ -357,12 +357,12 @@ internal static partial class EffectRuntime
                             {
                                 if (figure is null || card.AttachedToOwnedCardId is not { } attachedWeapon)
                                     return false;
-                                if (attackWindow)
+                                if (attackWindow && !holderWeapon)
                                     return participants.Any(participant => participant.Id == figure.Id)
                                         && (figure.Id != attackerId || attachedWeapon == weaponOwnedCardId);
 
-                                // 主动行动只由当前激活的持有者使用，武器须实际带进本关。
-                                return activeModification && figure.Id == window.FigureId
+                                // 跨武器响应和主动行动都要求改装所附武器实际带进本关。
+                                return (holderWeapon || activeModification && figure.Id == window.FigureId)
                                     && new BoardActions(rules.Room, board, seat, default).CarriedWeapons(figure)
                                         .Any(weapon => weapon.OwnedCardId == attachedWeapon);
                             }

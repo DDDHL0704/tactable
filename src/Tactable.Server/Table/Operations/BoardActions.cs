@@ -8,7 +8,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions(RoomState room, BoardState board, string seat, OperationInput input,
-    RuleBatchContext? rules = null)
+    RuleBatchContext? rules = null, string? attackSourceEffectId = null)
 {
     internal ActionContext? Action => rules is null ? null : ActionEngine.Context(rules);
 

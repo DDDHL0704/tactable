@@ -9327,11 +9327,11 @@ public sealed class EffectRuntimeTests
         var candidate = new AttackCandidate(new("figure", target.Id), target.Label,
             [new AttackPosition(new("figure", target.Id), new Cell(2, 0), 2)], null);
         var sources = EffectRuntime.PreviewAttackSightSources(room, room.Board, geometry, attacker, attacker.Owner,
-            "ranged", candidate, null);
+            "ranged", candidate, null, sourceEffectId: null);
 
         Assert.Single(sources);
         Assert.Equal(expectedSources == 1, EffectRuntime.MatchesAttackSightPreview(room, room.Board, geometry,
-            attacker, attacker.Owner, "ranged", candidate, null, sources[0]));
+            attacker, attacker.Owner, "ranged", candidate, null, sources[0], sourceEffectId: null));
     }
 
     [Fact]

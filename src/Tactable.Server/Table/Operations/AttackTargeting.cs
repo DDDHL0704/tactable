@@ -18,7 +18,8 @@ internal sealed partial class BoardActions
         if (candidate.Positions.Length == cellCount)
             return candidate;
 
-        var sources = EffectRuntime.PreviewAttackSightSources(room, board, geometry, attacker, seat, attack.Type, candidate, weapon);
+        var sources = EffectRuntime.PreviewAttackSightSources(room, board, geometry, attacker, seat, attack.Type, candidate, weapon,
+            attackSourceEffectId);
         if (sources.Length == 0)
             return candidate;
 
@@ -31,7 +32,7 @@ internal sealed partial class BoardActions
                 foreach (var position in revised.Positions)
                     if (positions.All(existing => existing.Cell != position.Cell)
                         && group.Any(source => EffectRuntime.MatchesAttackSightPreview(room, board, geometry, attacker,
-                            seat, attack.Type, revised with { Positions = [position] }, weapon, source)))
+                            seat, attack.Type, revised with { Positions = [position] }, weapon, source, attackSourceEffectId)))
                         positions.Add(position);
                 if (positions.Count == cellCount)
                     break;
@@ -49,7 +50,8 @@ internal sealed partial class BoardActions
     private AttackCandidate PreviewAttackReach(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight)
     {
-        var reach = EffectRuntime.PreviewAttackReach(room, board, geometry, attacker, seat, attack.Type, candidate, weapon);
+        var reach = EffectRuntime.PreviewAttackReach(room, board, geometry, attacker, seat, attack.Type, candidate, weapon,
+            attackSourceEffectId);
         if (reach is null || reach <= attack.Reach.GetValueOrDefault(1))
             return candidate;
 
