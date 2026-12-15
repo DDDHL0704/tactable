@@ -208,6 +208,23 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
+    public void ExactSpaceStepsRequireAFullRouteAndAllowPassingThroughOccupiedSpaces()
+    {
+        var start = new Cell(0, 0);
+        var occupied = new Cell(1, 0);
+        var end = new Cell(2, 0);
+        var engine = Engine([".~.."], [start], figures: [new("守卫", "p2", [occupied])]);
+
+        var route = engine.ExactSpaceSteps(2, [end]);
+        Assert.Equal(2, route.Count);
+        Assert.Equal(occupied, Assert.Single(route[0][start]));
+        Assert.Equal(end, Assert.Single(route[1][occupied]));
+        Assert.Empty(engine.ExactSpaceSteps(1, [occupied]));
+        Assert.Empty(engine.ExactSpaceSteps(1, [end]));
+        Assert.Equal(start, Assert.Single(engine.ExactSpaceSteps(2, [start])[1][occupied]));
+    }
+
+    [Fact]
     public void PlacementChecksTerrainFootprintAndOccupancyWithoutRequiringAPath()
     {
         var engine = Engine(["..x", ".~."], [new(0, 0)], figures: [new("友军", "p1", [new(1, 0)])]);

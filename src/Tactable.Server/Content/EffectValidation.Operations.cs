@@ -502,8 +502,18 @@ internal sealed partial class EffectValidation
                             || ArrayOf(value, Cell, 256) && value.GetArrayLength() > 0);
                     }
                     args.String("storeAs", optional: true);
-                    args.Value("points", 0, optional: true);
-                    args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push", optional: true);
+                    if (String(args["mode"]) == "exactSpaces")
+                    {
+                        Require(args["destination"] is { ValueKind: JsonValueKind.Object } routeChoice
+                            && routeChoice.TryGetProperty("kind", out var kind) && String(kind) == "playerChoice",
+                            args.Label + "的 exactSpaces 需要玩家逐步选格");
+                        Require(!args.Has("allowStay"), args.Label + "的 exactSpaces 不使用 allowStay");
+                        args.Check("points", value => Integer(value, 1) && value.GetInt32() <= 256);
+                    }
+                    else
+                        args.Value("points", 0, optional: true);
+                    args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push" or "exactSpaces",
+                        optional: true);
                     args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     ValidateBranch(args, "onMoved", scope, depth, optional: true);
