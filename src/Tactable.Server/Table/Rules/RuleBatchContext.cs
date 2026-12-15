@@ -130,6 +130,16 @@ internal sealed class RuleBatchContext
         batch.InsertedActions.Insert(next ? 0 : batch.InsertedActions.Count, action);
     }
 
+    internal bool HasPendingInsertedActions => batch.InsertedActions.Count > 0 || batch.InsertedAttack;
+
+    internal void DeferAfterInsertedActions(string handler, JsonElement data)
+    {
+        var waiting = batch.AfterInsertedActions ??= [];
+        if (waiting.Count >= MaxHooksPerBatch)
+            throw new OperationError("插入行动续跑次数超过上限");
+        waiting.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));
+    }
+
     public void DeferAfterAction(string triggerKey, JsonElement data, bool insertedAttack = false)
     {
         batch.DeferredAfterAction = new(RuleTiming.AfterAction, triggerKey, data);
@@ -317,7 +327,7 @@ internal sealed class RuleBatchContext
                 }
             }
             while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
-                || CompleteStatusDeployment() || ContinueInsertedActions() || StartMission()
+                || CompleteStatusDeployment() || ContinueInsertedActions() || ContinueAfterInsertedActions() || StartMission()
                 || ContinueRoundStartActivation() || Story?.AfterRules() == true || EnqueueAfterAction()));
             Board.TrimRollHistory(this);
         }
@@ -423,6 +433,21 @@ internal sealed class RuleBatchContext
         EffectExecution.StoreGroupActivationResult(continuation.Effect, continuation.StoreAs, continuation.GroupId, status);
         EnqueueContinuationNext(EffectExecution.RoundStartActivationContinuationId,
             JsonSerializer.SerializeToElement(continuation.Effect, Storage.Database.Json));
+        return true;
+    }
+
+    private bool ContinueAfterInsertedActions()
+    {
+        if (Board.Attack is not null || batch.AfterInsertedActions is not { Count: > 0 } waiting)
+            return false;
+        if (EnqueueAfterAction())
+            return true;
+
+        // 每次续跑后重新检查队列，后续步骤也可以排入新的插入行动。
+        batch.Queue.Add(waiting[0]);
+        waiting.RemoveAt(0);
+        if (waiting.Count == 0)
+            batch.AfterInsertedActions = null;
         return true;
     }
 

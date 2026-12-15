@@ -58,6 +58,9 @@ internal sealed partial class EffectValidation
                         effect is { Source: { Kind: "card", RoundGrant: true } source }
                         && source.Ref == scope.CardRef && effect.Id == id));
                     break;
+                case "waitForInsertedActions":
+                    Require(!scope.Timing.Contains(RuleTiming.CampaignSettle), $"{args.Label}只用于任务内");
+                    break;
                 case "drawCampaignAgenda":
                     Require(!scope.Timing.Contains(RuleTiming.CampaignSettle), $"{args.Label}只用于任务内");
                     break;

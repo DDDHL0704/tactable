@@ -74,6 +74,7 @@ internal sealed partial class EffectExecution
         ["incapacitate"] = effect => effect.SetActivationLimits(incapacitate: true),
         ["extraAction"] = effect => effect.ExtraAction(),
         ["insertAction"] = effect => effect.InsertAction(),
+        ["waitForInsertedActions"] = effect => effect.WaitForInsertedActions(),
         ["setRoundInitiative"] = effect => effect.SetRoundInitiative(),
         ["prioritizeNextActivation"] = effect => effect.PrioritizeNextActivation(),
         ["chooseNextActivationGroup"] = effect => effect.ChooseNextActivationGroup(),

@@ -9,11 +9,34 @@ namespace Tactable.Server.Stories;
 internal sealed partial class StoryEngine
 {
     internal const string TrackerAdjustmentContinuation = "story.tracker.adjust.continue";
-    private sealed record TrackerAdjustment(PlacementFrame[] Frames, ChoiceContinuation Signals);
+    internal const string InsertedActionsContinuation = "story.resumeAfterInsertedActions";
+    private sealed record ActionContinuation(PlacementFrame[] Frames, ChoiceContinuation Signals);
+
+    private StoryLog? WaitForInsertedActions(string? timing)
+    {
+        if (batch is null)
+            return null;
+        // 同批的任务事件效果可能还在规则队列里，等它们排入插入行动后再续跑。
+        var pending = new ActionContinuation([.. placementFrames], SaveChoiceSignals(timing));
+        batch.DeferAfterInsertedActions(InsertedActionsContinuation,
+            JsonSerializer.SerializeToElement(pending, Storage.Database.Json));
+        waitingForInsertedActions = true;
+        return null;
+    }
+
+    internal void ResumeAfterInsertedActions(JsonElement data)
+    {
+        if (IsEnded)
+            return;
+        var pending = data.Deserialize<ActionContinuation>(Storage.Database.Json)!;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        ResumeActionFrames(pending.Signals.Timing);
+    }
 
     internal void ResumeTrackerAdjustment(JsonElement data)
     {
-        var pending = data.Deserialize<TrackerAdjustment>(Storage.Database.Json)!;
+        var pending = data.Deserialize<ActionContinuation>(Storage.Database.Json)!;
         state.TrackerAdjustmentPending = false;
         RestoreChoiceSignals(pending.Signals);
         placementFrames.AddRange(pending.Frames);
@@ -49,6 +72,7 @@ internal sealed partial class StoryEngine
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
         "figure.grantMovement" => GrantRegionMovement(action),
+        "waitForInsertedActions" => WaitForInsertedActions(timing),
         "moveAction.reducePoints" => ReduceMoveActionPoints(action.Value.GetInt32(), timing),
         "figure.test" => TestFigure(action, timing, item),
         "figure.testTargets" => StartFigureTestTargets(action, timing),
@@ -543,7 +567,7 @@ internal sealed partial class StoryEngine
             ?? throw new OperationError("找不到剧本计数器");
         if (adjust && ResourceIncrease.CanRespond(batch, tracker, amount, "mission"))
         {
-            var pending = new TrackerAdjustment([.. placementFrames], SaveChoiceSignals(timing));
+            var pending = new ActionContinuation([.. placementFrames], SaveChoiceSignals(timing));
             state.TrackerAdjustmentPending = true;
             ResourceIncrease.Begin(batch!, tracker, amount, "mission", TrackerAdjustmentContinuation,
                 JsonSerializer.SerializeToElement(pending, Storage.Database.Json));
