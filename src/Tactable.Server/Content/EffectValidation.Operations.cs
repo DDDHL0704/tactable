@@ -744,6 +744,9 @@ internal sealed partial class EffectValidation
                         $"{args.Label}只能在 test.beforeRoll 替换检定属性");
                     args.String("attribute");
                     break;
+                case "searchSupplyCrate":
+                    args.String("figure", optional: true);
+                    break;
                 case "discardSupplyCrate":
                     Require(scope.Timing.All(timing => timing == RuleTiming.BeforeSupplyDraw),
                         $"{args.Label}只能在补给抽牌前弃置本次互动的箱子");

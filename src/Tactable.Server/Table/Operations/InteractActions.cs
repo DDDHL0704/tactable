@@ -13,6 +13,7 @@ namespace Tactable.Server.Table;
 internal sealed record InteractionState
 {
     public Dictionary<string, string> Carriers { get; init; } = [];
+    public HashSet<string> SearchedSupplyCrateIds { get; init; } = [];
     public HashSet<string> ExhaustedCardIds { get; init; } = [];
     public Dictionary<string, Dictionary<string, int>> RetainedSuccesses { get; init; } = [];
     // 沿用旧快照的字段名，保留已通过的互动记录。

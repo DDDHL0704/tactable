@@ -289,6 +289,84 @@ public sealed class CampaignSupplyTests
     }
 
     [Fact]
+    public async Task CompanionSearchGivesItsHeroSupplyAndRemembersEachCrateAcrossRestartAndUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var drone = units.Single(unit => (string?)unit!["id"] == "p2-unit-3")!.DeepClone();
+            drone["id"] = "practice-drone";
+            drone["name"] = "练习无人机";
+            drone["figures"] = 1;
+            units.Add(drone);
+            package["scenarios"]![0]!["tokens"]![1]!["x"] = 6;
+            package["scenarios"]![0]!["tokens"]![1]!["y"] = 2;
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
+                JsonNode.Parse("""["field-kit","field-kit"]""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"deploy-drone","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"triggered","timing":["activation.start"],
+                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                  "operations":[{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}},
+                                {"type":"insertCompanionActivation","unitDefId":"practice-drone"}]},
+                 {"id":"search-crate","schemaVersion":1,"source":{"kind":"unit","ref":"practice-drone"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "operations":[{"type":"searchSupplyCrate"}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        var firstCrate = start.Tokens[0];
+        var secondCrate = start.Tokens[1];
+        await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, firstCrate.X, firstCrate.Y, reason = "布置桌面" }, token);
+
+        var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        Assert.Equal("practice-drone", active.Figures.Single(figure => figure.Id == active.Activation!.FigureId).UnitDefId);
+        var action = Assert.Single(active.Action.Available, item => item.Type == "effect.activate" && item.Enabled);
+        var search = new { type = "effect.activate", effectId = action.Id };
+        var pending = await game.Hero.Apply(search, token);
+        var choice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+        Assert.Equal("effect", choice.Kind);
+        Assert.Equal([firstCrate.Id, secondCrate.Id], choice.Options!.Select(option => option.Id));
+
+        var reconnected = await game.ReconnectHero();
+        var searched = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = firstCrate.Id,
+            seq = reconnected.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        var drawn = Assert.Single(HeroZone(searched).Cards, card => card.Supply == true);
+        Assert.Equal(scout.Id, searched.Groups.Single(group => group.Id == searched.Activation!.GroupId).CompanionOfFigureId);
+        Assert.Equal("scout", drawn.HeroId);
+        Assert.DoesNotContain(searched.Zones.Single(zone => zone.Id == "p2-hero-hero-2").Cards, card => card.Supply == true);
+        Assert.Equal(1, searched.Activation!.ActionsLeft);
+        Assert.Equal(start.Tokens, searched.Tokens);
+        Assert.Equal(0, game.SavedBoard().ClaimedSupplyCrates);
+        Assert.Equal([firstCrate.Id], game.SavedBoard().Interaction.SearchedSupplyCrateIds);
+        Assert.DoesNotContain(HeroZone(await game.Officer.View(view => view.Seq == searched.Seq, token)).Cards,
+            card => card.Supply == true);
+
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, undone.Activation!.ActionsLeft);
+        AssertHiddenDeck(undone, 2);
+        Assert.Empty(game.SavedBoard().Interaction.SearchedSupplyCrateIds);
+        var moved = await game.Hero.Apply(new
+        {
+            type = "figure.move", figureId = undone.Activation.FigureId, x = firstCrate.X - 1, firstCrate.Y, reason = "布置桌面"
+        }, token);
+        Assert.Equal(2, moved.Activation!.ActionsLeft);
+
+        var replayed = await game.Hero.Apply(search, token);
+        Assert.Null(replayed.Action.Choice);
+        AssertHiddenDeck(replayed, 1);
+        Assert.DoesNotContain(replayed.Action.Available, item => item.Type == "effect.activate" && item.Enabled);
+        Assert.False((await game.Hero.Do(search, token)).Ok);
+        Assert.Equal(1, game.SavedBoard().Activation!.ActionsLeft);
+    }
+
+    [Fact]
     public async Task BeforeDrawReplacementLetsTheHeroChooseFromTheTopCardsAndUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
