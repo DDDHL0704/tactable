@@ -342,6 +342,34 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void ReplaceSupplyDraw()
+    {
+        if (state.Trigger.Timing != RuleTiming.BeforeSupplyDraw || Seat != "p2"
+            || Board.Story is null || state.Window.FigureId is not { } figureId
+            || Board.Figures.Find(figure => figure.Id == figureId && figure.Owner == Seat) is not { } figure
+            || Board.Groups.Find(group => group.Id == figure.GroupId)?.HeroId is null
+            || FindDeck(CampaignSupply.ZoneId) is not { } deck
+            || rules.EffectOutputs.Any(output => output.TriggerKey == state.Trigger.Key && output.Type == "replaceSupplyDraw"))
+            return;
+
+        var allowed = Read<string[]>("cardDefIds")!;
+        var topCards = deck.Cards.Take(Number("count", 1, fallback: 1))
+            .Where(card => card.Supply == true && !card.Disabled
+                && card.DefId is { } id && allowed.Contains(id))
+            .ToArray();
+        var availableIds = topCards.Select(card => card.DefId).ToHashSet();
+        var options = rules.Room.Package.Cards.Where(card => availableIds.Contains(card.Id))
+            .OrderBy(card => card.Id, StringComparer.Ordinal)
+            .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh)))
+            .ToArray();
+        var selected = Pick("replaceSupplyDraw", options, ArgText("prompt")!, always: true, choosingSeat: Seat);
+        if (rules.IsPaused || selected is null)
+            return;
+
+        var selectedCard = topCards.First(card => card.DefId == selected);
+        Output("replaceSupplyDraw", ("cardId", selectedCard.Id));
+    }
+
     private string SourceDeckId => $"{Seat}-deck";
 
     private ZoneState? FindDeck(string? id) =>

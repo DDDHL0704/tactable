@@ -487,7 +487,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         CheckOutsideBatch();
     }
 
-    public CardView ClaimSupplyCrate(string tokenId, string figureId, string seat, bool discardCrate)
+    public CardView ClaimSupplyCrate(string tokenId, string figureId, string seat, bool discardCrate,
+        string? selectedCardId = null)
     {
         if (seat != "p2")
             throw new OperationError("仅英雄方可领取补给箱");
@@ -501,7 +502,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (group?.HeroId is not { } heroId)
             throw new OperationError("请选择在场的英雄");
 
-        var card = CampaignSupply.Draw(board, heroId);
+        var card = CampaignSupply.Draw(board, heroId, selectedCardId);
         board.Tokens.Remove(token);
         if (!discardCrate)
             board.ClaimedSupplyCrates++;

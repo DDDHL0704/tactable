@@ -1015,7 +1015,9 @@ internal sealed partial class BoardActions
             return;
         var story = context.Story ?? throw new OperationError("当前没有战役任务");
         var discardCrate = outputs.Any(output => output.Type == "discardSupplyCrate");
-        var card = story.ClaimSupplyCrate(crate.Id, claim.FigureId, seat, discardCrate);
+        var replacement = outputs.FirstOrDefault(output => output.Type == "replaceSupplyDraw");
+        var selectedCardId = replacement is null ? null : replacement.Arguments["cardId"].GetString();
+        var card = story.ClaimSupplyCrate(crate.Id, claim.FigureId, seat, discardCrate, selectedCardId);
         context.MarkTokenRemovalRecorded(crate.Id);
         // 指挥官能看见剧本日志。牌名只通过英雄的牌区返回。
         var figure = board.Figures.Single(item => item.Id == claim.FigureId);
