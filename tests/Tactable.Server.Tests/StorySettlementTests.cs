@@ -10,6 +10,60 @@ namespace Tactable.Server.Tests;
 
 public sealed class StorySettlementTests
 {
+    [Theory]
+    [InlineData(8, 0)]
+    [InlineData(9, 50)]
+    public async Task RewardUsesSelectedFiguresDamageAfterEvacuation(int damage, int credits)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"},
+             {"ref":"reserve","unitDefId":"p1-unit-1","seat":"p1","reserve":true}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"exit","name":"守卫撤离","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"确认守卫由仓库离场"},
+              "actions":[{"type":"figure.evacuate","selector":{"groupRef":"guard"},"regionId":"depot"}]}]
+            """);
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p1","story":{"text":"守卫离开仓库"},
+              "when":{"type":"figure","selector":{"groupRef":"guard"},"state":"evacuated"},
+              "rewards":[
+                {"seat":"p2","kind":"value","name":"信用点","unit":"perHero","amount":25,
+                 "when":{"type":"figureDamage","selector":{"groupRef":"guard","wasDeployed":true},
+                         "op":"gte","value":9}},
+                {"seat":"p2","kind":"value","name":"信用点","amount":60,
+                 "when":{"type":"figureDamage","selector":{"groupRef":"guard","onMap":true},
+                         "op":"gte","value":9}},
+                {"seat":"p2","kind":"value","name":"信用点","amount":70,
+                 "when":{"type":"figureDamage","selector":{"groupRef":"reserve","wasDeployed":true,"match":"all"},
+                         "op":"eq","value":0}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var start = await officer.Join(room, "指挥官", "p1", token);
+        var guard = Assert.Single(start.Figures, figure => figure.Owner == "p1" && figure.X is not null);
+        var damaged = await officer.Apply(new { type = "figure.adjust", figureId = guard.Id, damage }, token);
+        Assert.Equal(damage, damaged.Figures.Single(figure => figure.Id == guard.Id).Damage);
+
+        var ended = await officer.Apply(new { type = "story.trigger", eventId = "exit" }, token);
+        var departed = ended.Figures.Single(figure => figure.Id == guard.Id);
+        Assert.True(departed.Evacuated);
+        Assert.Equal(damage, departed.Damage);
+        var preview = Assert.IsType<Campaigns.RewardPreview>(ended.Story!.Result!.RewardPreview);
+        Assert.Equal(credits, preview.Sides.P2.Values.Where(value => value.Name == "信用点").Sum(value => value.Value));
+    }
+
     [Fact]
     public async Task ConfirmedResultsRunForcedQueueBeforeOpeningChosenBranch()
     {

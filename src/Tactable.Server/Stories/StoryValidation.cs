@@ -582,6 +582,8 @@ internal static class StoryValidation
                 && condition.Left is { } left && ValidFigureCount(left)
                 && condition.Right is { } right && ValidFigureCount(right),
             "tracker" => Has(trackers, condition.Id) && condition.Op is "eq" or "gte" or "lte" && condition.Number is not null,
+            "figureDamage" => ValidSelector(condition.Selector)
+                && condition.Op is "eq" or "gte" or "lte" && condition.Number is >= 0,
             "objectDamage" => ValidObjectTarget(condition.Target, stages.Values)
                 && (condition.Number is >= 0 && condition.Op is "eq" or "gte" or "lte"
                     || condition.UsesHealth && condition.Op == "gte"),
