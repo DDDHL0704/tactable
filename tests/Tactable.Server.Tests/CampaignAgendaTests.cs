@@ -1125,6 +1125,95 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecretAgendaGrantsActionOnlyToTheCurrentFigureForItsActivation(bool useAction)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var patrol = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            patrol["figures"] = 2;
+            patrol["tags"] = new JsonArray("巡逻");
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+                 {"ref":"reserve","unitDefId":"p1-unit-2","seat":"p1","regionId":"depot"}]
+                """);
+            foreach (var effect in JsonNode.Parse("""
+                [{"id":"issue-signal-order","schemaVersion":1,
+                  "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                  "mode":"activated","timing":["effect.activate"],
+                  "conditions":{"type":"hasTargets","target":{"kind":"context","selector":"activation.figure",
+                                                             "objectKind":"figure","tagsAny":["巡逻","通讯"]}},
+                  "operations":[{"type":"grantActivationAction","effectId":"send-signal"}]},
+                 {"id":"send-signal","schemaVersion":1,"name":"发送信号",
+                  "source":{"kind":"card","ref":"secret-agenda","activationGrant":true},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "limits":{"perActivation":1},
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1},
+                                {"type":"finishAgenda","action":"discard"}]}]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(effect!.DeepClone());
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var ownedId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", token);
+        await hero.Join(room, "运输队", "p2", token);
+        var patrolGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-1");
+        var reserveGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-2");
+        Assert.DoesNotContain(initial.Action.Available, IsIssue);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "验证候选" }, token);
+        var ineligible = await officer.Apply(new { type = "activation.start", groupId = reserveGroup.Id }, token);
+        Assert.DoesNotContain(ineligible.Action.Available, IsIssue);
+        await officer.Apply(new { type = "activation.end" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "验证授权" }, token);
+        var first = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id,
+            figureId = patrolGroup.FigureIds[0] }, token);
+        Assert.DoesNotContain(first.Action.Available, IsSignal);
+        var issue = Assert.Single(first.Action.Available, IsIssue);
+        var granted = await officer.Apply(new { type = "effect.activate", effectId = issue.Id }, token);
+        Assert.Contains(Cards(granted, "p1-play"), card => card.OwnedCardId == ownedId);
+        Assert.Equal(first.Action.ActionsLeft, granted.Action.ActionsLeft);
+        Assert.DoesNotContain(granted.Action.Available, IsIssue);
+        var signal = Assert.Single(granted.Action.Available, IsSignal);
+
+        if (useAction)
+        {
+            var spent = await officer.Apply(new { type = "effect.activate", effectId = signal.Id }, token);
+            Assert.Equal(granted.Action.ActionsLeft - 1, spent.Action.ActionsLeft);
+            Assert.Equal(Threat(granted) + 1, Threat(spent));
+            Assert.DoesNotContain(spent.Action.Available, IsSignal);
+            Assert.DoesNotContain(Cards(spent, "p1-play"), card => card.OwnedCardId == ownedId);
+            Assert.DoesNotContain((await game.Read(game.OfficerHttp))["ownedCards"]!.AsArray(),
+                card => (string?)card!["id"] == ownedId);
+
+            var undone = await officer.Apply(new { type = "undo" }, token);
+            Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == ownedId);
+            Assert.Equal(signal.Id, Assert.Single(undone.Action.Available, IsSignal).Id);
+        }
+        var sibling = await officer.Apply(new { type = "activation.figure", figureId = patrolGroup.FigureIds[1] }, token);
+        Assert.DoesNotContain(sibling.Action.Available, IsSignal);
+        Assert.Contains(Cards(sibling, "p1-play"), card => card.OwnedCardId == ownedId);
+
+        static bool IsIssue(ActionOptionView option) =>
+            option.Type == "effect.activate" && option.Id!.Contains("issue-signal-order", StringComparison.Ordinal);
+        static bool IsSignal(ActionOptionView option) =>
+            option.Type == "effect.activate" && option.Id!.Contains("send-signal", StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("play", 1)]
     [InlineData("@skip", 0)]
     public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)

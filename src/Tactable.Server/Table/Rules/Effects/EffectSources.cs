@@ -189,7 +189,7 @@ internal static partial class EffectRuntime
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
                     case "card":
-                        if (source.RoundGrant)
+                        if (source.RoundGrant || source.ActivationGrant)
                         {
                             if (window.FigureId is not { } actorId
                                 || board.Figures.Find(item => item.Id == actorId && InPlay(item)
@@ -201,11 +201,23 @@ internal static partial class EffectRuntime
                             foreach (var grant in board.Effects.RoundActions.Where(item =>
                                          item.EffectId == effect.Id && item.Round == board.Round && item.Seat == actor.Owner))
                             {
-                                var holder = Entry(grant.CardId, cardLabel, grant.Seat, cardId: grant.CardId);
-                                if (new EffectExecution(rules, new(holder, trigger, window with { FigureId = null }))
-                                    .MatchesFigureScope(source.GrantTo!, actor.Id))
-                                    yield return Entry($"{grant.CardId}:{actor.Id}", cardLabel, grant.Seat, actor.Id, grant.CardId,
-                                        hidden: !StoryVisibility.CanSeeGroup(board, actor.GroupId, Opponent(actor.Owner)));
+                                if (source.ActivationGrant)
+                                {
+                                    if (grant.ActivationId is null || grant.ActivationId != board.Activation?.Id
+                                        || grant.FigureId != actor.Id)
+                                        continue;
+                                }
+                                else
+                                {
+                                    var holder = Entry(grant.CardId, cardLabel, grant.Seat, cardId: grant.CardId);
+                                    if (grant.ActivationId is not null
+                                        || !new EffectExecution(rules, new(holder, trigger, window with { FigureId = null }))
+                                            .MatchesFigureScope(source.GrantTo!, actor.Id))
+                                        continue;
+                                }
+
+                                yield return Entry($"{grant.CardId}:{actor.Id}", cardLabel, grant.Seat, actor.Id, grant.CardId,
+                                    hidden: !StoryVisibility.CanSeeGroup(board, actor.GroupId, Opponent(actor.Owner)));
                             }
                             break;
                         }
