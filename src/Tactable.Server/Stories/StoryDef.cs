@@ -529,6 +529,9 @@ public sealed record Reward(
     string? CardDefId, string? Group, StoryCondition? When, string? Text, string? TextZh)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnitDefId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Resource { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

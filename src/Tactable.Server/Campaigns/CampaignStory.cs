@@ -143,7 +143,7 @@ internal sealed record CampaignStory(
         Book.Missions.Any(mission => mission.Id == choice.MissionIds![0] && mission.Kind == "side");
 }
 
-internal sealed record CampaignEarnedVillain(string SourceCardId, int ChoiceIndex, string UnitDefId);
+internal sealed record CampaignEarnedVillain(string? SourceCardId, int ChoiceIndex, string UnitDefId);
 
 internal sealed record CampaignStoryView(
     string StorybookId, string? Active, CampaignPlayedMission[] Played, string[] Next,
