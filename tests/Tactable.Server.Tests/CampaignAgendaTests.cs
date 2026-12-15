@@ -469,6 +469,8 @@ public sealed class CampaignAgendaTests
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
+            var guideUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guideUnit["figures"] = 1;
             package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
                 """);
@@ -505,7 +507,10 @@ public sealed class CampaignAgendaTests
         var guide = Assert.Single(joined.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-1");
         var guard = Assert.Single(setup.Groups, group => group.Owner == "p1" && group.UnitDefId == "p1-unit-1");
         var reward = Assert.Single(Cards(setup, "p1-play"), card => card.OwnedCardId == ownedId);
-        Assert.Equal(2, setup.Action.Choice!.Options!.Length);
+        while (setup.Action.Choice is { Kind: "story.placeCell" } placement)
+            setup = await Pick(officer, setup, placement.Options![0].Id, game.Token);
+        Assert.Equal(new[] { guide.FigureIds[0], scout.FigureIds[0] }.Order(),
+            setup.Action.Choice!.Options!.Select(option => option.Id).Order());
         var placed = await Pick(officer, setup, scout.FigureIds[0], game.Token);
         Assert.Equal(reward.Id, Assert.Single(Cards(placed, "p2-hero-scout"), card => card.OwnedCardId == ownedId).Id);
 
