@@ -99,12 +99,34 @@ internal sealed partial class EffectExecution
         var automatic = pool is null ? unit.FixedAttributeSuccesses
             ?? throw new OperationError("棋子缺少效果所需的检定属性") : (int?)null;
         var difficulty = Number("difficulty", 1);
+        var strainBonus = Read<StoryCheckStrainBonus>("strainBonus");
         if (rules.IsPreview)
         {
             if (automatic is not { } fixedSuccesses)
                 throw new OperationError("费用窗口需要掷骰");
+            if (strainBonus is not null)
+                throw new OperationError("费用窗口不能选择支付检定疲劳");
             ApplyTestResult(figure.Id, fixedSuccesses, fixedSuccesses >= difficulty);
             return;
+        }
+
+        var paidSuccesses = 0;
+        if (strainBonus is { } bonus && FigureDamage.Endurance(rules.Room, Board, figure) is { } endurance
+            && bonus.Cost <= endurance - figure.Strain)
+        {
+            // 先由检定者决定是否付费，再建骰记录，待选期间不会显示本次骰面。
+            var pay = Pick("testStrainBonus",
+                [new("pay", $"承受 {bonus.Cost} 点疲劳，增加 {bonus.Successes} 个成功")],
+                "是否在检定前承受疲劳以增加成功数？", optional: true, choosingSeat: figure.Owner);
+            if (rules.IsPaused)
+                return;
+            if (pay is not null)
+            {
+                FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, bonus.Cost);
+                paidSuccesses = bonus.Successes;
+                rules.Log("effect.test.strainBonus",
+                    $"{figure.Label} 承受 {bonus.Cost} 点疲劳，检定增加 {bonus.Successes} 个成功", Audience);
+            }
         }
 
         RollDie[] dice = [];
@@ -121,14 +143,15 @@ internal sealed partial class EffectExecution
 
         var rollId = RoomState.NewId();
         var rolled = RolledSuccesses(rules, dice);
-        var successes = automatic ?? rolled;
+        var successes = checked((automatic ?? rolled) + paidSuccesses);
         Board.RecordRoll(new(rollId, rules.Sequence, Seat, "test", attribute, figure.Id, null, null,
             dice, new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
             TargetAudience = Seat,
             Test = new(Definition.Id, difficulty, rolled, successes, 0, successes >= difficulty)
             {
-                AutomaticSuccesses = automatic
+                AutomaticSuccesses = automatic,
+                SuccessModifier = paidSuccesses > 0 ? paidSuccesses : null
             }
         }, rules);
 
@@ -163,7 +186,7 @@ internal sealed partial class EffectExecution
         var index = rules.Board.Rolls.FindIndex(roll => roll.Id == test.AttackId);
         var roll = rules.Board.Rolls[index];
         var result = roll.Test!;
-        var modifier = BoardActions.TakeTestSuccessModifiers(rules, trigger.Key);
+        var modifier = checked((result.SuccessModifier ?? 0) + BoardActions.TakeTestSuccessModifiers(rules, trigger.Key));
         var rolled = RolledSuccesses(rules, roll.Dice);
         var successes = Math.Max(0, checked(rolled + (result.AutomaticSuccesses ?? 0) + modifier));
         var passed = successes >= result.Required;
