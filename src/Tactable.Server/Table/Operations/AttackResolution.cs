@@ -368,7 +368,7 @@ internal sealed partial class BoardActions
             abilities, purchases, measure.Distance!.Value, measure.Ranged,
             closedSurges: fundedSurges, additionalCleave: CurrentAttack.Cleave,
             suppressCleave: CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal),
-            forcedMiss: CurrentAttack.ForcedMiss);
+            forcedMiss: CurrentAttack.ForcedMiss, minimumAccuracy: CurrentAttack.MinimumAccuracy);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
         if (CurrentAttack.TargetStillLegal)
@@ -378,7 +378,7 @@ internal sealed partial class BoardActions
         {
             MissReason = AttackMissReason.InvalidTarget, Damage = 0, Conditions = [], Blast = null, Cleave = null
         };
-        return result with { Outcome = missed, SummaryZh = AttackResolver.Describe(missed, result.Surges, measure.Distance.Value) };
+        return result with { Outcome = missed, SummaryZh = AttackResolver.Describe(missed, result.Surges) };
     }
 
     private RollView WithAttackTally(RollView roll, AttackResolution resolution, SurgeAbility[] abilities)
@@ -411,10 +411,10 @@ internal sealed partial class BoardActions
                 ? "涌动能力" : SurgeLabel(state.Surges[index], index);
             details.Add($"花费 {ability.Cost} 点涌动，使用「{label}」。");
         }
-        if (roll.Measure is { Ranged: true } measure)
+        if (outcome.RequiredAccuracy is { } requiredAccuracy)
         {
             details.Add($"精度 {attack.Sum(face => face.Accuracy)}（骰面）{Signed(modifiers.Accuracy)}（修正）"
-                + $"{Signed(effects.Sum(effect => effect.Accuracy))}（涌动能力）= {outcome.Accuracy}，需要 {measure.Distance}。");
+                + $"{Signed(effects.Sum(effect => effect.Accuracy))}（涌动能力）= {outcome.Accuracy}，需要 {requiredAccuracy}。");
         }
         if (outcome.Hit)
         {
@@ -430,6 +430,9 @@ internal sealed partial class BoardActions
         {
             AttackDetails = [.. details],
             MissReason = outcome.MissReason == AttackMissReason.ForcedMiss ? "effect" : null,
+            RequiredAccuracy = state.MinimumAccuracy > 0
+                && (roll.Measure is not { Ranged: true } measure || state.MinimumAccuracy > measure.Distance)
+                    ? outcome.RequiredAccuracy : null,
             Modifiers = modifiers with { SurgeSpent = surges.Spent },
             Tally = new(checked(attack.Sum(face => face.Damage) + modifiers.Damage + effects.Sum(effect => effect.Damage)),
                 resolution.Surges.Total, outcome.Accuracy, checked(defense.Sum(face => face.Block) + modifiers.Block),

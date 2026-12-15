@@ -168,6 +168,7 @@ internal sealed partial class EffectExecution
         ["pierce"] = effect => effect.AttackOutput(),
         ["reducePierce"] = effect => effect.AttackOutput(),
         ["replaceDamage"] = effect => effect.ReplaceDamage(),
+        ["requireAttackAccuracy"] = effect => effect.RequireAttackAccuracy(),
         ["forceAttackMiss"] = effect => effect.ForceAttackMiss(),
         ["extraAttack"] = effect => effect.ExtraAttack()
     };
@@ -741,6 +742,19 @@ internal sealed partial class EffectExecution
             return;
 
         Output("replaceDamage", ("resource", resource));
+    }
+
+    private void RequireAttackAccuracy()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            throw new OperationError("此效果需要当前攻击");
+        var minimum = Number("amount", 1);
+        if (minimum <= attack.MinimumAccuracy)
+            return;
+
+        // 同次攻击有多项精度要求时，使用最高的一项。
+        Board.Attack = attack with { MinimumAccuracy = minimum };
+        state.Changed = true;
     }
 
     private void ForceAttackMiss()
