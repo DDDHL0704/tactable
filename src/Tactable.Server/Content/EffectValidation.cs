@@ -519,6 +519,7 @@ internal sealed partial class EffectValidation
                     && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
                     && Text(String(key))),
             "tag" => Text(expression.Tag),
+            "sharedTag" => Text(expression.Ref) && Text(expression.OtherRef),
             "phase" => expression.Phase is "setup" or "activation" or "resolution" or "status" or "ended",
             "round" => expression.Round.HasValue,
             "distance" => expression.Distance.HasValue,
@@ -539,6 +540,8 @@ internal sealed partial class EffectValidation
         Require(valid, $"{label}的「{expression.Type}」类型或必填字段无效");
         Require(expression.ControlAttacker is null || expression.Type == "canAttack",
             $"{label}的 controlAttacker 仅用于 canAttack");
+        Require(expression.OtherRef is null || expression.Type == "sharedTag",
+            $"{label}的 otherRef 仅用于 sharedTag");
         Require((expression.MarkerId is null && expression.Card is null) || expression.Type == "markerCount",
             $"{label}的 markerId 和 card 仅用于 markerCount");
         Require((expression.All is null || expression.Type == "all")
