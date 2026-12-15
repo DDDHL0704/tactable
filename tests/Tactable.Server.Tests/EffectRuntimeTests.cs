@@ -9720,6 +9720,79 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task CardAttackScopesCanCoverItsHolderAndBoundCompanion()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string cardId = "test-talent";
+        const string companionId = "practice-drone";
+        var talent = package.Cards[0] with { Id = cardId };
+        var companion = package.Units.Single(unit => unit.Id == Enemy) with
+        {
+            Id = companionId,
+            Name = "练习无人机",
+            NameZh = "练习无人机"
+        };
+        var attackDice = package.Dice.Where(die => die.Pool == "attack").Take(2).ToArray();
+        var effect = Effect("holder-and-companion-attack-dice", "card", cardId, RuleTiming.AttackDicePool,
+            JsonSerializer.Serialize(new
+            {
+                type = "replaceDie",
+                pool = "attack",
+                from = attackDice[0].Id,
+                to = attackDice[1].Id
+            })) with
+        {
+            Source = new("card", cardId)
+            {
+                AttackScopes =
+                [
+                    new("self"),
+                    new("context") { Selector = $"source.companion.{companionId}" }
+                ]
+            }
+        };
+        package = package with { Cards = [.. package.Cards, talent], Units = [.. package.Units, companion], Effects = [effect] };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        room.Board.Groups.Add(new("holder-group", "p2", Enemy, "演习英雄组", false, ["holder"])
+        {
+            HeroId = "holder-hero"
+        });
+        room.Board.Groups.Add(new("companion-group", "p2", companionId, "练习同伴组", false, ["companion"])
+        {
+            CompanionOfFigureId = "holder"
+        });
+        room.Board.Groups.Add(new("ally-group", "p2", Enemy, "友方组", false, ["ally"]));
+        room.Board.Groups.Add(new("enemy-group", "p1", Unit, "对方组", false, ["enemy"]));
+        room.Board.Figures.AddRange([
+            NoticeFigure("holder", "holder-group", "p2", Enemy, 1, 1),
+            NoticeFigure("companion", "companion-group", "p2", companionId, 2, 1),
+            NoticeFigure("ally", "ally-group", "p2", Enemy, 3, 1),
+            NoticeFigure("enemy", "enemy-group", "p1", Unit, 4, 1)
+        ]);
+        room.Board.Zones.Add(new("p2-hero-holder-hero", "p2", "play", "英雄牌区", "all",
+            [new CardView("talent-instance", cardId, true, false)]));
+
+        Assert.True(RunsFor("holder", "enemy"));
+        Assert.True(RunsFor("enemy", "holder"));
+        Assert.True(RunsFor("companion", "enemy"));
+        Assert.False(RunsFor("ally", "enemy"));
+
+        bool RunsFor(string attacker, string target)
+        {
+            var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new("attack-scopes"));
+            EffectRuntime.Enqueue(rules, RuleTiming.AttackDicePool, $"attack-{attacker}-{target}", new("p2", attacker,
+                AttackId: $"attack-{attacker}-{target}", Values: EffectRuntime.Fields(
+                    ("attack.attacker", attacker), ("attack.target", target), ("attack.targetKind", "figure"))));
+            rules.Drain();
+            return rules.EffectOutputs.Any(output => output.Type == "replaceDie");
+        }
+    }
+
+    [Fact]
     public async Task AttachedModificationCanRespondWhenItsHolderIsDefending()
     {
         await using var app = new TactableApp();

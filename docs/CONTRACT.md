@@ -201,7 +201,7 @@
 type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
-    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec; attackScopes?: TargetSpec[]; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
     groupAttachmentSeat?: "source"; roundGrant?: true; activationGrant?: true; activationActor?: true;
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
@@ -271,7 +271,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - `limits.perRoundPerGroup` 填正整数，只用于单位效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
-- 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
+- 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。卡牌可改填非空的 `source.attackScopes`，任一范围匹配参战棋子时即触发，且不能同时填写这两个字段。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
 
 **第二批时点**
 
