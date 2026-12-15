@@ -6108,6 +6108,99 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task PaidMoveOffersAnAttackOnlyWhileTheActivationHasAttackCapacity(bool attackedFirst, bool acceptAttack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("advance", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"move","target":{"kind":"self"},"mode":"voluntarySpaces","resolveMovementHooks":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """,
+            """
+            {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","countsAsAttack":true}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var attacker = group.FigureIds[0];
+        var defender = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (attackedFirst)
+            table = await red.Apply(new
+            {
+                type = "attack.roll", attackerFigureId = attacker, targetFigureId = defender,
+                attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+            }, token);
+
+        var option = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        table = await red.Apply(Choose(table, "cell:2:2"), token);
+        var moved = Assert.Single(table.Figures, figure => figure.Id == attacker);
+        Assert.Equal((2, 2), (moved.X, moved.Y));
+        if (!attackedFirst)
+        {
+            Assert.Equal("action.inserted", table.Action.Choice?.Kind);
+            table = await red.Apply(Choose(table, acceptAttack ? "attack" : "pass"), token);
+            while (table.Action.Choice is { } choice)
+            {
+                var response = choice.Options!.FirstOrDefault(candidate => candidate.Id == "finish") ?? choice.Options![0];
+                table = await red.Apply(Choose(table, response.Id), token);
+            }
+            Assert.Equal(1, table.Action.ActionsLeft);
+            Assert.Equal(!acceptAttack, Assert.Single(table.Action.Available, item => item.Type == "attack").Enabled);
+        }
+        else
+        {
+            Assert.Null(table.Action.Choice);
+            Assert.Equal(0, table.Action.ActionsLeft);
+        }
+        Assert.Equal(attackedFirst || acceptAttack ? 1 : 0, table.Rolls.Count(roll => roll.AttackerFigureId == attacker));
+    }
+
+    [Fact]
+    public async Task AdditionalAttackPermissionReadsCurrentDamage()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("assault", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"allowMultipleAttacks","target":{"kind":"self"},"minDamage":1}""");
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var attacker = group.FigureIds[0];
+        var defender = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var attack = new
+        {
+            type = "attack.roll", attackerFigureId = attacker, targetFigureId = defender,
+            attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+        };
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var first = await red.Apply(attack, token);
+        Assert.False(Assert.Single(first.Action.Available, item => item.Type == "attack").Enabled);
+        var damaged = await red.Apply(new { type = "figure.adjust", figureId = attacker, damage = 1 }, token);
+        Assert.True(Assert.Single(damaged.Action.Available, item => item.Type == "attack").Enabled);
+        var healed = await red.Apply(new { type = "figure.adjust", figureId = attacker, damage = -1 }, token);
+        Assert.False(Assert.Single(healed.Action.Available, item => item.Type == "attack").Enabled);
+        Assert.False((await red.Do(attack, token)).Ok);
+
+        await red.Apply(new { type = "figure.adjust", figureId = attacker, damage = 1 }, token);
+        var second = await red.Apply(attack, token);
+        Assert.Equal(0, second.Action.ActionsLeft);
+        Assert.Equal(2, second.Rolls.Count(roll => roll.AttackerFigureId == attacker));
+    }
+
+    [Theory]
     [InlineData("none")]
     [InlineData("normal")]
     [InlineData("inserted")]

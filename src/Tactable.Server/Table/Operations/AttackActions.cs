@@ -168,11 +168,11 @@ internal sealed partial class BoardActions
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
         string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, IReadOnlySet<string>? excludedTargetIds = null,
-        string? excludedWeaponCardId = null, string? controllerSeat = null) =>
+        string? excludedWeaponCardId = null, string? controllerSeat = null, AttackActionCharge? actionCharge = null) =>
         new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
                 initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetIds: excludedTargetIds,
-                excludedWeaponCardId: excludedWeaponCardId);
+                excludedWeaponCardId: excludedWeaponCardId, actionCharge: actionCharge);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -186,7 +186,7 @@ internal sealed partial class BoardActions
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
         string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null, string? weaponAttackType = null,
-        IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null)
+        IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null, AttackActionCharge? actionCharge = null)
     {
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
@@ -211,6 +211,7 @@ internal sealed partial class BoardActions
             EffectAttack = effectAttack,
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
+            ActionCharge = actionCharge,
             EffectModifiers = initialModifiers is null ? null
                 : new RollModifiers(initialModifiers.Damage, initialModifiers.Surge, initialModifiers.Accuracy,
                     0, 0, initialModifiers.Pierce, 0, []),
@@ -305,8 +306,14 @@ internal sealed partial class BoardActions
         board.Attack = CurrentAttack with { Position = position, Candidates = [] };
         if (EffectRuntime.HasAttackTargeting(room))
             EnqueueAttackWindow(rules, RuleTiming.AttackTargeting);
-        else if (!OfferAttackRedirect(rules))
-            BeginAttackDeclaration(rules);
+        else
+        {
+            // 特殊行动已扣行动数，仍要等攻击目标格选定才占用攻击额度。
+            ActionEngine.CompleteAttackDeclaration(rules, CurrentAttack.ActionCharge);
+            board.Attack = CurrentAttack with { ActionCharge = null };
+            if (!OfferAttackRedirect(rules))
+                BeginAttackDeclaration(rules);
+        }
     }
 
     private void BeginAttackDeclaration(RuleBatchContext rules)

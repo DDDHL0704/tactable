@@ -6,7 +6,7 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules;
 
-internal sealed record AttackActionCharge(ActivationView Activation, string? TargetId, bool Inserted);
+internal sealed record AttackActionCharge(ActivationView Activation, string? TargetId, bool Inserted, bool LimitOnly = false);
 internal sealed record MoveActionGrant(string? ActivationId, string FigureId, string Seat, int PreviousPoints, int Points);
 
 internal static class ActionEngine
@@ -129,9 +129,16 @@ internal static class ActionEngine
 
     internal static void CompleteAttackDeclaration(RuleBatchContext rules, AttackActionCharge? charge)
     {
-        if (charge is not null)
-            CompleteAction(rules, "attack.declare", "attack", charge.Activation, charge.TargetId,
-                emitAfterAction: !charge.Inserted);
+        if (charge is null)
+            return;
+        if (charge.LimitOnly)
+        {
+            if (rules.Board.Activation?.Id == charge.Activation.Id)
+                RecordAction(rules.Board, charge.Activation, "attack", rules.Board.Attack?.Position?.Target.Id);
+            return;
+        }
+        CompleteAction(rules, "attack.declare", "attack", charge.Activation, charge.TargetId,
+            emitAfterAction: !charge.Inserted);
     }
 
     internal static void CompleteEffectAttackAction(RuleBatchContext rules, ActivationView active, int actions) =>
@@ -151,13 +158,7 @@ internal static class ActionEngine
         if (board.Activation is { } current && current.Id == before.Id)
         {
             board.Activation = current with { ActionsLeft = remaining };
-            var counts = board.ActionState.ActionsByKind;
-            counts[kind!] = counts.GetValueOrDefault(kind!) + 1;
-            if (before.Id is { } activationId && before.FigureId is { } figureId)
-                board.Effects.ActionHistory.Add(new(board.Round, activationId, before.Seat, before.GroupId,
-                    figureId, kind!, target));
-            if (kind == "attack")
-                board.ActionState = board.ActionState with { AttackActionUsed = true };
+            RecordAction(board, before, kind!, target);
             var restricted = board.ActionState.RestrictedActions;
             var index = Array.IndexOf(restricted, kind);
             if (index >= 0)
@@ -189,6 +190,16 @@ internal static class ActionEngine
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
     }
 
+    private static void RecordAction(BoardState board, ActivationView active, string kind, string? target)
+    {
+        var counts = board.ActionState.ActionsByKind;
+        counts[kind] = counts.GetValueOrDefault(kind) + 1;
+        if (active.Id is { } activationId && active.FigureId is { } figureId)
+            board.Effects.ActionHistory.Add(new(board.Round, activationId, active.Seat, active.GroupId, figureId, kind, target));
+        if (kind == "attack")
+            board.ActionState = board.ActionState with { AttackActionUsed = true };
+    }
+
     private static string? ActionTarget(string operation, OperationInput input, string figureId) => operation switch
     {
         "attack.declare" or "attack.roll" => input.Property("target").ValueKind == System.Text.Json.JsonValueKind.Undefined
@@ -211,6 +222,18 @@ internal static class ActionEngine
             return "本次激活的行动已用完";
         if (UnrestrictedActions(board, active) <= 0 && !board.ActionState.RestrictedActions.Contains(kind))
             return "剩余行动不能用于此操作";
+        if (ActionKindLimitReason(board, figure, kind) is { } limit)
+            return limit;
+        if (kind == "attack" && AttackLimitReason(room, board, figure) is { } attackLimit)
+            return attackLimit;
+        if (kind == "rest" && RestCost(room, board) is { } cost
+            && !board.Trackers.Any(tracker => tracker.Id == cost.TrackerId && tracker.Value >= cost.Amount))
+            return "休息所需的计数器余额不足";
+        return null;
+    }
+
+    private static string? ActionKindLimitReason(BoardState board, FigureView figure, string kind)
+    {
         if (board.Effects.ActivationLimits.GetValueOrDefault(figure.Id) is { } limits)
         {
             if (limits.AllowedKinds is { } allowed && !allowed.Contains(kind))
@@ -219,13 +242,24 @@ internal static class ActionEngine
                 board.ActionState.ActionsByKind.GetValueOrDefault(kind) >= maximum)
                 return "本次激活中这种行动已达任务规定的次数上限";
         }
-        if (kind == "attack" && board.ActionState.AttackActionUsed && !FigureDamage.IsHero(room, board, figure)
-            && !board.ActionState.MultipleAttacksAllowed)
-            return "非英雄每次激活只能花一个行动攻击";
-        if (kind == "rest" && RestCost(room, board) is { } cost
-            && !board.Trackers.Any(tracker => tracker.Id == cost.TrackerId && tracker.Value >= cost.Amount))
-            return "休息所需的计数器余额不足";
         return null;
+    }
+
+    internal static string? PaidAttackReason(RoomState room, BoardState board, FigureView figure)
+    {
+        if (board.Activation is not { } active || active.FigureId != figure.Id || active.Seat != figure.Owner)
+            return "当前未激活这枚棋子";
+        if (board.ActionState.BlockedActions.Contains("attack"))
+            return "本次激活不能执行该行动";
+        return ActionKindLimitReason(board, figure, "attack") ?? AttackLimitReason(room, board, figure);
+    }
+
+    private static string? AttackLimitReason(RoomState room, BoardState board, FigureView figure)
+    {
+        var action = board.ActionState;
+        return action.AttackActionUsed && !FigureDamage.IsHero(room, board, figure) && !action.MultipleAttacksAllowed
+            && (action.MultipleAttacksMinDamage is not { } damage || figure.Damage < damage)
+            ? "非英雄每次激活只能花一个行动攻击" : null;
     }
 
     internal static StoryRestCost? RestCost(RoomState room, BoardState board) => board.Story is null ? null

@@ -563,6 +563,10 @@ internal sealed partial class EffectValidation
                     if (args.Has("countsAsAction"))
                         Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
                             args.Label + "配置 countsAsAction 时 actionKind 必须是 attack");
+                    args.Check("countsAsAttack", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    if (args.Has("countsAsAttack"))
+                        Require(String(args["actionKind"]) == "attack" && !args.Has("countsAsAction"),
+                            args.Label + "的 countsAsAttack 需要 actionKind 为 attack，且不能同时配置 countsAsAction");
                     if (args.Has("attackFrom"))
                     {
                         args.Check("attackFrom", value => String(value) == "defeat.figure");
