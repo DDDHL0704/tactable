@@ -239,7 +239,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; selector?: string; anchor?: string;
   tokenDefIds?: string[]; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
-  sameGroupAs?: string; limit?: number;
+  sameGroupAs?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   healthyOnly?: boolean; lowestBy?: "damage"; respectCardEffectImmunity?: boolean;
   deploymentState?: "ready" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
@@ -369,13 +369,14 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `cost.exhaust: true` 可让场上牌的主动或触发效果支付横置来源牌的费用。来源牌须正面朝上且可用。可以只填这项费用，也可以和疲劳等费用一起结算。用 `cost.optional: true` 让所属座位确认。首步若为带 `requireCandidate: true` 的 `extraAttack`，先检查追加攻击是否合法，再询问并横置。
 - `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。
-- `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner` 或 `attack.target.owner`。只用于显式列出的选项。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
+- `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner`、`attack.target.owner` 或 `choice.<id>.owner`（先前所选在场可见棋子的当前所属座位）。只用于显式列出的选项。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
 - 卡牌来源的 `choose.remember: "card"` 按来源卡牌实例保存所选编号，任务结束时清除。同一牌实例的其他效果可用 `source.cardChoice.<choiceId>` 读取，单时点效果也能保存和读取。当前效果仍可用 `choice.<choiceId>` 读取本次选项。
 - 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的大小比较也可用 `{"ref":"..."}` 读取第二个整数。任一引用缺失或读到非整数时条件不成立。`compare` 的 `in` 可用同样的写法读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
 - `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 的 `objectKind` 可填 `deploymentGroup`、`hero` 或 `figure`，合计座位可见且符合筛选的所有实例余额。没有符合的实例时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
+- 棋子目标可用 `attackableBy` 列出非空且不重复的攻击者引用，例如 `["source.figure", "choice.ally"]`。每个候选必须同时通过所有攻击者的当前合法攻击预检。适用于 `figure` 或 `hero`，可用于 `choose.source` 和 `hasTargets`。引用失效时没有候选，沿用 `canAttack` 的状态、射程、视线和递归检查。
 - `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。填 `controlAttacker: true` 时，按 `extraAttack.controlAttacker` 的临时操控规则由效果座位预检。默认使用棋子所属座位。`controlAttacker` 仅适用于 `canAttack`。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。

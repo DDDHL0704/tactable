@@ -870,6 +870,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             null => Seat,
             "p1" or "p2" => selector,
             "opponent" => EffectRuntime.Opponent(Seat),
+            { } reference when reference.StartsWith("choice.", StringComparison.Ordinal)
+                && reference.EndsWith(".owner", StringComparison.Ordinal) =>
+                Board.Figures.Find(figure => figure.Id == EffectRuntime.Text(Value(reference[..^6]))
+                    && EffectRuntime.InPlay(figure) && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat))?.Owner,
             _ => EffectRuntime.Text(Value(selector))
         };
         return seat is "p1" or "p2" && (seat == Seat || StoryVisibility.Allows(Audience, seat)) ? seat : null;
