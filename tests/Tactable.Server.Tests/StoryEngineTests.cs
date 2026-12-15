@@ -286,6 +286,93 @@ public sealed class StoryEngineTests
         Assert.Single(replayed.Groups, group => group.Owner == "p1");
     }
 
+    [Theory]
+    [InlineData("special")]
+    [InlineData("interact")]
+    [InlineData("attack")]
+    [InlineData("move")]
+    [InlineData("pass")]
+    public async Task RoundEndGeneralActionFinishesBeforeTheRoundAdvances(string action)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""
+            [{"id":"north","edgeIds":["v:6,4"],"locked":true,"openSeats":["p1"]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"patrol","name":"夜巡","when":{"type":"round","timing":"end","rounds":[1]}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"patrol","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"patrol"},
+              "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"general","points":1}]},
+             {"id":"double-strike","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["effect.activate"],"name":"连续射击",
+              "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+              "cost":{"type":"action","amount":1,"countsAsAttack":true},"limits":{"perActivation":1},
+              "operations":[{"type":"extraAttack","attacker":{"kind":"self"},"storeAs":"first","requireCandidate":true},
+                            {"type":"extraAttack","attacker":{"kind":"self"},"excludeTargetRef":"first.target"}]},
+             {"id":"two-action-cost","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["effect.activate"],
+              "cost":{"type":"action","amount":2},
+              "operations":[{"type":"extraAttack","attacker":{"kind":"self"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var enemies = initial.Figures.Where(figure => figure.Owner == "p2").Take(2).ToArray();
+        Assert.Equal(2, enemies.Length);
+        await hero.Apply(new { type = "figure.move", figureId = enemies[0].Id, x = 7, y = 3, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = enemies[1].Id, x = 6, y = 3, reason = "布置棋子" }, token);
+        var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = created.Groups[^1].FigureIds[0];
+        await guard.Apply(new { type = "figure.move", figureId, x = 6, y = 4, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var table = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(1, table.Round);
+        Assert.Equal("action.inserted", table.Action.Choice!.Kind);
+        Assert.Null(table.Activation);
+        var options = table.Action.Choice.Options!;
+        var special = Assert.Single(options, option => option.Id.StartsWith("effect:", StringComparison.Ordinal));
+        Assert.Contains("double-strike", special.Id);
+        Assert.Contains(options, option => option.Id == "interact");
+        var selected = action switch { "special" => special.Id, "move" => "cell:6:5", _ => action };
+        table = await Resolve(guard, table, selected);
+
+        for (var step = 0; table.Action.Choice is { } choice && step < 15; step++)
+        {
+            Assert.Equal(1, table.Round);
+            var choiceOption = choice.Options!.FirstOrDefault(item => item.Id == "finish") ?? choice.Options![0];
+            table = await Resolve(guard, table, choiceOption.Id);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(2, table.Round);
+        Assert.Null(table.Activation);
+        Assert.Equal(action == "special" ? 2 : action == "attack" ? 1 : 0, table.Rolls.Count);
+        if (action == "special")
+            Assert.Equal(2, table.Rolls.Select(roll => roll.Target!.Id).Distinct().Count());
+        Assert.Equal(action == "interact", Assert.Single(table.Map.Edges, edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(action == "move" ? 5 : 4, Assert.Single(table.Figures, figure => figure.Id == figureId).Y);
+        Assert.Equal(1, (await guard.Apply(new { type = "undo" }, token)).Round);
+
+        Task<TableView> Resolve(TableSession player, TableView view, string optionId) => player.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq,
+            requestId = Guid.NewGuid().ToString("N")
+        }, token);
+    }
+
     [Fact]
     public async Task RoundEndStoryEventOffersInsertedMovementBeforeAdvancing()
     {

@@ -12,6 +12,9 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
     bool RemoveAttackDie = false, bool SuppressAbilities = false, int Surge = 0, int Blast = 0,
     bool ClearDefenseDice = false, bool IgnoreFigureBlockers = false);
 
+internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivation, InsertedActionFrame? Parent,
+    InsertedAction[] FollowingActions, QueuedRuleHook[]? FollowingEffects);
+
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
     string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null,
@@ -19,6 +22,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
+    private const string EffectPrefix = "effect:";
+    private const string ConditionPrefix = "condition:";
 
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
@@ -27,6 +32,23 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     {
         if (FindFigure(rules) is not { } figure)
             return;
+        if (ActionKind == "general")
+        {
+            if (!figure.Defeated)
+            {
+                var previous = OpenAction(rules.Board, figure);
+                try
+                {
+                    Ask(rules, figure, GeneralOptions(rules, figure).ToList());
+                }
+                finally
+                {
+                    RestoreAction(rules.Board, previous);
+                }
+            }
+            return;
+        }
+
         var options = new List<ChoiceOptionView>();
         var canAttack = ActionKind != "move"
             && (!CountsAsAttack || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
@@ -45,6 +67,11 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             options.Add(new("attack", ActionKind == "moveThenAttack" ? "原地攻击" : "攻击"));
         options.AddRange(Reach(rules, figure).Select(move =>
             new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}")));
+        Ask(rules, figure, options);
+    }
+
+    private void Ask(RuleBatchContext rules, FigureView figure, List<ChoiceOptionView> options)
+    {
         if (options.Count == 0)
             return;
         options.Add(new(Pass, "跳过"));
@@ -58,10 +85,22 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         var order = data!.Value.Deserialize<InsertedAction>(Database.Json)!;
         var figure = order.FindFigure(rules) ?? throw new OperationError("插入行动的棋子已离场");
+        if (order.ActionKind == "general")
+        {
+            if (figure.Defeated)
+                throw new OperationError("插入行动的棋子已被击败");
+            rules.BeginGeneralAction(figure);
+            if (!order.GeneralOptions(rules, figure).Any(candidate => candidate.Id == option))
+                throw new OperationError("这项插入行动已不可用");
+            if (ResolveGeneral(rules, figure, option))
+                return;
+        }
+
         var triggerKey = $"inserted-action:{RoomState.NewId()}";
         if (option == "attack")
         {
-            order.StartAttack(rules, figure, triggerKey, ActionEvent(figure, "attack"));
+            var attack = order.ActionKind == "general" ? order with { CountsAsAction = true } : order;
+            attack.StartAttack(rules, figure, triggerKey, ActionEvent(figure, "attack"));
             return;
         }
 
@@ -73,10 +112,94 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), move.Path.ToArray());
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
         rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(move.Cell.X, move.Cell.Y)}", audience);
-        rules.Enqueue(RuleTiming.AfterAction, triggerKey, ActionEvent(figure, "move"));
+        if (order.ActionKind == "general")
+            ActionEngine.CompleteAction(rules, "action.move", default, board.Activation);
+        else
+            rules.Enqueue(RuleTiming.AfterAction, triggerKey, ActionEvent(figure, "move"));
         // 移动钩子可能改变攻击候选。等它们结算，再继续同一次插入行动。
         if (order.ActionKind == "moveThenAttack")
             rules.InsertAction(order with { ActionKind = "attack", FollowUpAttack = true }, next: true);
+    }
+
+    internal static SuspendedActivation OpenAction(BoardState board, FigureView figure)
+    {
+        var previous = new SuspendedActivation(board.Activation, board.ActionState);
+        board.Activation = new(figure.GroupId, figure.Owner, figure.Id, 1, []) { Id = RoomState.NewId() };
+        board.ActionState = new()
+        {
+            IsInsertedAction = true,
+            SuspendedActivation = previous,
+            BaseActions = 1,
+            StartingSpaces = MovementFootprint.Of(figure).Cells().Select(CellId).ToArray()
+        };
+        return previous;
+    }
+
+    internal static void RestoreAction(BoardState board, SuspendedActivation previous, bool missionEnded = false)
+    {
+        board.Activation = missionEnded && !previous.ActionState.IsInsertedAction ? null : previous.Activation;
+        board.ActionState = missionEnded && !previous.ActionState.IsInsertedAction ? new() : previous.ActionState;
+    }
+
+    private IEnumerable<ChoiceOptionView> GeneralOptions(RuleBatchContext rules, FigureView figure)
+    {
+        var board = rules.Board;
+        var room = rules.Room;
+        var active = board.Activation!;
+        var actions = new BoardActions(room, board, figure.Owner, default, attackSourceEffectId: SourceEffectId);
+        bool CanDo(string kind) => ActionEngine.ActionReason(room, board, active, figure, kind) is null;
+
+        if (CanDo("attack") && FigureConditionHooks.AttackBlocked(room.Package, figure) is null
+            && actions.AttackOptions(figure, Target, modifiers: Modifiers).Targets.Length > 0)
+            yield return new("attack", "攻击");
+        if (CanDo("move"))
+            foreach (var move in Reach(rules, figure))
+                yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}");
+        if (CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
+            && actions.InteractionTargetIds(figure).Length > 0)
+            yield return new("interact", "互动");
+        if (CanDo("rest") && FigureDamage.IsHero(room, board, figure) && ActionEngine.Endurance(room, board, figure) is not null)
+            yield return new("rest", "休息");
+        if (CanDo("special"))
+            foreach (var id in FigureConditionHooks.Discardable(room.Package, figure))
+                yield return new(ConditionPrefix + id, $"弃置{FigureConditionHooks.ConditionName(room.Package, id)}");
+        foreach (var effect in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
+            yield return new(EffectPrefix + effect.Id, effect.PromptLabel);
+    }
+
+    private static bool ResolveGeneral(RuleBatchContext rules, FigureView figure, string option)
+    {
+        if (option.StartsWith(EffectPrefix, StringComparison.Ordinal))
+        {
+            EffectRuntime.Activate(rules, option[EffectPrefix.Length..], inserted: true);
+            return true;
+        }
+
+        var operation = option switch
+        {
+            "interact" => "interact",
+            "rest" => "figure.rest",
+            _ when option.StartsWith(ConditionPrefix, StringComparison.Ordinal) => "figure.conditionDiscard",
+            _ => null
+        };
+        if (operation is null)
+            return false;
+
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new
+        {
+            type = operation,
+            figureId = figure.Id,
+            conditionId = operation == "figure.conditionDiscard" ? option[ConditionPrefix.Length..] : null
+        }, Database.Json));
+        var actions = new BoardActions(rules.Room, rules.Board, figure.Owner, input, rules);
+        var payOnSelection = actions.PaysInteractionOnSelection(operation);
+        var before = ActionEngine.BeginAction(rules, operation, input, payOnSelection);
+        var text = actions.Apply(operation);
+        if (!payOnSelection)
+            EffectRuntime.AfterOperation(rules, operation, input, before);
+        ActionEngine.CompleteAction(rules, operation, input, before);
+        rules.Log(HandlerId, text, actions.CardAudience ?? FigureDamage.Audience(rules.Board, figure.Id));
+        return true;
     }
 
     private void StartAttack(RuleBatchContext rules, FigureView figure, string triggerKey, JsonElement trigger)
