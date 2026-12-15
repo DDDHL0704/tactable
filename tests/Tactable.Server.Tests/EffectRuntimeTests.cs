@@ -10221,6 +10221,48 @@ public sealed class EffectRuntimeTests
         Task<TableView> RemoveGroup(string groupId) => red.Apply(new { type = "group.remove", groupId }, token);
     }
 
+    [Fact]
+    public async Task AttackEndsWithoutRerollOrDamageWhenAttackerLeavesDuringAttackRollWindow()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("lasting-strain", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"strain","amount":2,"target":{"kind":"self"}}""")
+        ], package =>
+        {
+            var configured = NestedAttackPackage(package, redHealth: 2);
+            return configured with
+            {
+                Units = configured.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Attack = unit.Attack with { Rerolls = 1 } }
+                    : unit).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var result = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+
+        Assert.Null(result.Action.Choice);
+        Assert.True(result.Figures.Single(figure => figure.Id == attacker.FigureIds[0]).Defeated);
+        Assert.Equal(0, result.Figures.Single(figure => figure.Id == defender.FigureIds[0]).Damage);
+        var roll = Assert.Single(result.Rolls);
+        Assert.Equal(0, roll.DamageSuffered);
+        Assert.Contains(roll.AttackDetails!, detail => detail.Contains("攻击棋子已离场"));
+    }
+
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });

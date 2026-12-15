@@ -82,6 +82,7 @@ internal sealed partial class BoardActions
     private const string OfferPowerMarkerContinuation = "attack.pipeline.offerPowerMarker";
     private const string PowerMarkerContinuation = "attack.pipeline.afterPowerMarker";
     private const string RollAttackAfterDefeat = "attack.pipeline.rollAfterDefeat";
+    private const string ContinueAfterRollAfterDefeat = "attack.pipeline.continueAfterRollAfterDefeat";
     internal const string RevalidateAttackContinuation = "attack.pipeline.revalidateAfterInterrupt";
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
@@ -109,6 +110,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterPowerMarker(rules, trigger));
         hooks.RegisterContinuation(RollAttackAfterDefeat,
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
+        hooks.RegisterContinuation(ContinueAfterRollAfterDefeat,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
         hooks.RegisterContinuation(RevalidateAttackContinuation,
             (rules, trigger) => ResumeAttack(rules, trigger)?.RevalidateInterruptedAttack(rules));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
