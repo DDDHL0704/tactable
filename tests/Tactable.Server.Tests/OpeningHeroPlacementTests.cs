@@ -73,6 +73,47 @@ public sealed class OpeningHeroPlacementTests
         Assert.Equal(placedFigures.Length, placedFigures.Select(figure => $"{figure.X},{figure.Y}").Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FixedHeroDeploysBeforeTheOthers(bool choosePlacement)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var guide = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guide["figures"] = 1;
+            var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
+            scenario["zones"]!.AsArray().Single(zone => (string?)zone!["seat"] == "p2")!["cells"] =
+                JsonNode.Parse("[[5,4]]");
+            scenario["script"]!["chooseOpeningHeroPlacement"] = choosePlacement;
+            scenario["script"]!["setup"]!["fixedHeroPlacements"] =
+                JsonNode.Parse("""[{"unitDefId":"p2-unit-3","cell":[1,1]}]""");
+        });
+        await game.JoinHero();
+
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guideFigure = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-1");
+        Assert.Equal((1, 1), (scout.X, scout.Y));
+
+        if (choosePlacement)
+        {
+            Assert.Null(guideFigure.X);
+            var choice = Assert.IsType<ChoiceView>(table.Action.Choice);
+            Assert.Equal("story.chooseOpeningHero", choice.Kind);
+            Assert.Equal(guideFigure.GroupId, Assert.Single(choice.Options!).Id);
+            table = await Pick(hero, table, guideFigure.GroupId, game.Token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal("1,1", Assert.Single(FigureCells(table, scout.GroupId)));
+        Assert.Equal("5,4", Assert.Single(FigureCells(table, guideFigure.GroupId)));
+    }
+
     private static async Task<TableView> PlaceRemaining(TableSession player, TableView table, CancellationToken token)
     {
         while (table.Action.Choice is { Kind: "story.placeCell" } choice)

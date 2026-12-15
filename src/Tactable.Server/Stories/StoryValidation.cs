@@ -180,6 +180,13 @@ internal static class StoryValidation
                 Require(setup.RoundByHeroCount is not { } rounds || rounds.All(entry =>
                     entry.Key is >= 2 and <= 4 && entry.Value is > 0 and < int.MaxValue),
                     $"场景 {scenario.Id} 的按英雄人数设置开局轮次无效");
+                Require(setup.FixedHeroPlacements is not { } fixedHeroes || fixedHeroes.All(placement =>
+                        placement is { UnitDefId: not null, Cell.Length: 2 }
+                        && units.TryGetValue(placement.UnitDefId, out var unit) && unit is { Figures: 1, Side: null or "" or "p2" }
+                        && IsPlayableCell(initialMap, placement.Cell[0], placement.Cell[1]))
+                    && fixedHeroes.Select(placement => placement.UnitDefId).Distinct().Count() == fixedHeroes.Length
+                    && fixedHeroes.Select(placement => (placement.Cell[0], placement.Cell[1])).Distinct().Count() == fixedHeroes.Length,
+                    $"场景 {scenario.Id} 的英雄固定开局部署无效");
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
                 Require(setup.Groups.All(group => group.Stats is not { } stats ||
