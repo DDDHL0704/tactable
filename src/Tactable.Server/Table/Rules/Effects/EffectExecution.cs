@@ -753,6 +753,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(SourceDeckId);
         if (key == "source.drawableCards")
             return JsonSerializer.SerializeToElement(FindDeck(SourceDeckId)?.Cards.TakeWhile(card => !card.Disabled).Count() ?? 0);
+        const string cardChoicePrefix = "source.cardChoice.";
+        if (key.StartsWith(cardChoicePrefix, StringComparison.Ordinal) && Source.CardId is { } choiceCardId
+            && CardChoice(choiceCardId, "choice." + key[cardChoicePrefix.Length..]) is { } cardChoice)
+            return JsonSerializer.SerializeToElement(cardChoice.Value);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
             return JsonSerializer.SerializeToElement(choice);
         var dicePool = key switch

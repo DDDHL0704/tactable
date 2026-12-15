@@ -220,10 +220,12 @@ internal sealed partial class EffectExecution
             && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
             prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
         var key = "choice." + ArgText("choiceId");
-        var previous = PreviousChoice(key);
+        var remember = ArgText("remember");
+        var cardId = remember == "card" ? Source.CardId : null;
+        var previous = cardId is null ? PreviousChoice(key) : CardChoice(cardId, key)?.Value;
         // 轮初选择只在本轮首次匹配的激活中消费。消费后后续激活应跳过选择，
         // 否则必选项会再次弹出并错误地要求重新选择。
-        if (previous is null && ArgText("remember") == "round"
+        if (previous is null && remember == "round"
             && state.Trigger.Timing != Definition.Timing[0])
             return;
         var choice = previous is not null && options.Any(option => option.Id == previous)
@@ -237,13 +239,19 @@ internal sealed partial class EffectExecution
             state.Values[key] = JsonSerializer.SerializeToElement(choice);
             state.Changed = true;
         }
-        if (Definition.Timing.Length > 1 && (previous is null || choice != previous))
+        if ((cardId is not null || Definition.Timing.Length > 1) && (previous is null || choice != previous))
         {
-            Board.Effects.Choices.RemoveAll(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key);
+            Board.Effects.Choices.RemoveAll(item => item.Key == key && (cardId is null
+                ? item.CardId is null && item.EffectId == Source.Id && item.Seat == Seat
+                : item.CardId == cardId));
             if (choice is not null)
                 Board.Effects.Choices.Add(new(Source.Id, Seat, key, choice, state.Trigger.Timing,
                     Board.Round, Board.Activation?.Id, state.Window.AttackId,
-                    ArgText("remember") == "task") { PersistForRound = ArgText("remember") == "round" });
+                    PersistForTask: remember is "task" or "card")
+                {
+                    PersistForRound = remember == "round",
+                    CardId = cardId
+                });
         }
     }
 
@@ -333,11 +341,14 @@ internal sealed partial class EffectExecution
 
     // 同一实例在不同窗口可引用已完成的选择。目标型待选仍用当前候选重新校验。
     private string? PreviousChoice(string key) => Definition.Timing.Length > 1
-        ? Board.Effects.Choices.Find(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key
+        ? Board.Effects.Choices.Find(item => item.CardId is null && item.EffectId == Source.Id && item.Seat == Seat && item.Key == key
             && item.IsCurrent(Board)
             && (item.PersistForTask || item.PersistForRound
                 || item.Timing != state.Trigger.Timing && item.AttackId == state.Window.AttackId))?.Value
         : null;
+
+    private EffectChoiceMemory? CardChoice(string cardId, string key) =>
+        Board.Effects.Choices.Find(item => item.CardId == cardId && item.Key == key);
 
     private void ForEach()
     {
