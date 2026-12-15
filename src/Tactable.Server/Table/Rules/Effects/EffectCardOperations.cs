@@ -206,6 +206,16 @@ internal sealed partial class EffectExecution
 
         var destinationReference = ArgText("destination");
         var destinationId = CardZoneReference(destinationReference) ?? Reference(destinationReference) ?? destinationReference;
+        if (Arg("destinationHero").ValueKind != JsonValueKind.Undefined)
+        {
+            string? HeroZone(FigureView figure) => HeroPlayZone(Board, figure.GroupId);
+            var hero = Target("destinationHero", item => item.Figure is { } figure
+                && HeroZone(figure) is { } zoneId && zoneId != entry.Zone.Id)?.Figure;
+            if (hero is null)
+                return;
+            destinationId = HeroZone(hero);
+        }
+
         var destination = Board.Zones.Find(zone => zone.Id == destinationId && !zone.Disabled)
             ?? throw new OperationError("找不到效果的目标牌区");
         if (destination == entry.Zone)
@@ -231,6 +241,13 @@ internal sealed partial class EffectExecution
         if (destination.Kind == "discard")
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, moved, entry.Zone.Id);
         state.Changed = true;
+    }
+
+    private static string? HeroPlayZone(BoardState board, string groupId)
+    {
+        var heroId = board.Groups.Find(group => group.Id == groupId)?.HeroId
+            ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(groupId);
+        return heroId is null ? null : board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}" && !zone.Disabled)?.Id;
     }
 
     private ZoneState? OwnedCardZone(string key)

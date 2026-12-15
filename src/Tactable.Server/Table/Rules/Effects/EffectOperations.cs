@@ -68,6 +68,7 @@ internal sealed partial class EffectExecution
         ["redeployDefeatedFigure"] = effect => effect.RedeployDefeatedFigure(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["setActivationLimits"] = effect => effect.SetActivationLimits(incapacitate: false),
+        ["limitActivationActions"] = effect => effect.LimitActivationActions(),
         ["setActivationActionAvailability"] = effect => effect.SetActivationActionAvailability(),
         ["suppressAbilities"] = effect => effect.SuppressAbilities(),
         ["allowMultipleAttacks"] = effect => effect.AllowMultipleAttacks(),

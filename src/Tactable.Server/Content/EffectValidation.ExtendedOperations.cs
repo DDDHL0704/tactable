@@ -68,6 +68,10 @@ internal sealed partial class EffectValidation
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
                     value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
                 break;
+            case "limitActivationActions":
+                Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart), $"{args.Label}只用于 activation.start");
+                args.Check("actions", value => Integer(value, 0) && value.GetInt32() <= 3);
+                break;
             case "setActivationActionAvailability":
                 args.Target("target", scope.Target);
                 args.Check("actions", value => ArrayOf(value, item => IsActionKind(String(item))));

@@ -462,6 +462,103 @@ public sealed class CampaignAgendaTests
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "supply-token"));
     }
 
+    [Fact]
+    public async Task CampaignRewardMovesToChosenHeroAndLimitsOnlyTheirFirstActivation()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var guideUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guideUnit["figures"] = 1;
+            var guardUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            guardUnit["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"false-orders","name":"假指令","deck":"奖励","cost":0,"side":"p1"}""")!);
+            foreach (var definition in JsonNode.Parse("""
+                [
+                  {"id":"plant-orders","schemaVersion":1,"source":{"kind":"card","ref":"false-orders"},
+                   "mode":"triggered","timing":["mission.start"],"operations":[
+                     {"type":"card.move","card":"source.card","destinationHero":{"kind":"playerChoice","objectKind":"hero"}}]},
+                  {"id":"read-orders","schemaVersion":1,"source":{"kind":"card","ref":"false-orders"},
+                   "mode":"triggered","timing":["activation.start"],
+                   "conditions":{"type":"compare","ref":"source.cardZone","operator":"eq","value":{"ref":"activation.heroPlayZone"}},
+                   "operations":[{"type":"limitActivationActions","actions":1},
+                     {"type":"card.move","card":"source.card","destination":"p1-play"}]}
+                ]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(definition!.DeepClone());
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记奖励牌",
+            addCards = new[] { new { cardDefId = "false-orders" } }
+        });
+        var ownedId = OwnedId(adjusted, "false-orders");
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var setup = await officer.Connect(room, "守卫", game.Token);
+        var joined = await hero.Connect(room, "运输队", game.Token);
+        Assert.Equal("p2", joined.You);
+        var scout = Assert.Single(joined.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-3");
+        var guide = Assert.Single(joined.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-1");
+        var guard = Assert.Single(setup.Groups, group => group.Owner == "p1" && group.UnitDefId == "p1-unit-1");
+        var reward = Assert.Single(Cards(setup, "p1-play"), card => card.OwnedCardId == ownedId);
+        while (setup.Action.Choice is { Kind: "story.placeCell" } placement)
+            setup = await ResolveOpeningChoice(setup, placement.Options![0].Id);
+        Assert.Equal("effect", setup.Action.Choice!.Kind);
+        Assert.Equal(new[] { guide.FigureIds[0], scout.FigureIds[0] }.Order(),
+            setup.Action.Choice.Options!.Select(option => option.Id).Order());
+        var placed = await ResolveOpeningChoice(setup, scout.FigureIds[0]);
+        Assert.Null(placed.Action.Choice);
+        var rewardZone = Assert.Single(placed.Zones, zone => zone.Cards.Any(card => card.Id == reward.Id));
+        Assert.Equal("p2-hero-scout", rewardZone.Id);
+        Assert.Contains(rewardZone.Cards, card => card.Id == reward.Id && card.OwnedCardId == ownedId);
+
+        var other = await hero.Apply(new { type = "activation.start", groupId = guide.Id }, game.Token);
+        Assert.Equal(2, other.Action.ActionsLeft);
+        Assert.Contains(Cards(other, "p2-hero-scout"), card => card.Id == reward.Id);
+        await hero.Apply(new { type = "activation.end" }, game.Token);
+        await officer.Apply(new { type = "activation.start", groupId = guard.Id, figureId = guard.FigureIds[0] }, game.Token);
+        await officer.Apply(new { type = "activation.end" }, game.Token);
+
+        var limited = await hero.Apply(new { type = "activation.start", groupId = scout.Id }, game.Token);
+        Assert.Equal(1, limited.Action.BaseActions);
+        Assert.Equal(1, limited.Action.ActionsLeft);
+        Assert.Contains(Cards(limited, "p1-play"), card => card.Id == reward.Id);
+        var undone = await hero.Apply(new { type = "undo" }, game.Token);
+        Assert.Contains(Cards(undone, "p2-hero-scout"), card => card.Id == reward.Id);
+        var repeated = await hero.Apply(new { type = "activation.start", groupId = scout.Id }, game.Token);
+        Assert.Equal(1, repeated.Action.ActionsLeft);
+        var moved = await hero.Apply(new { type = "action.move" }, game.Token);
+        Assert.Equal(0, moved.Action.ActionsLeft);
+        Assert.Equal("本次激活的行动已用完", (await hero.Do(new { type = "action.move" }, game.Token)).Error);
+        var ended = await hero.Apply(new { type = "activation.end" }, game.Token);
+        Assert.Equal("status", ended.Action.Phase);
+        await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        var nextRound = await hero.Apply(new { type = "activation.start", groupId = scout.Id }, game.Token);
+        Assert.Equal(2, nextRound.Action.ActionsLeft);
+        Assert.Contains(Cards(nextRound, "p1-play"), card => card.Id == reward.Id);
+        Assert.Equal(ownedId, OwnedId(await game.Read(game.OfficerHttp), "false-orders"));
+
+        async Task<TableView> ResolveOpeningChoice(TableView view, string optionId)
+        {
+            var choiceId = view.Action.Choice!.Id;
+            var result = await officer.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
+            }, game.Token);
+            Assert.True(result.Ok, result.Error);
+            // 开场连续待选共用 seq，连接时收到的旧桌面也可能有同一个 seq。
+            return await officer.View(table => table.Seq == result.Seq && table.Action.Choice?.Id != choiceId, game.Token);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
