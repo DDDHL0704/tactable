@@ -238,7 +238,8 @@ internal sealed class MovementEngine
     public Cell[] ClosestPushCells() => ClosestPushPaths().Select(move => move.Cell).ToArray();
 
     // 推离不花移动点。排除的格子只限制落点，地形和阻挡边仍限制整条路线。
-    public MovementReach[] ClosestPushPaths(HashSet<Cell>? excluded = null)
+    public MovementReach[] ClosestPushPaths(HashSet<Cell>? excluded = null,
+        Func<Cell[], bool>? canLand = null)
     {
         if (_start is not { } start)
             return [];
@@ -248,7 +249,8 @@ internal sealed class MovementEngine
         while (frontier.Count > 0)
         {
             var free = frontier.Where(cell => CanEnd(cell)
-                    && (excluded is null || !Footprint(cell).Any(excluded.Contains)))
+                    && (excluded is null || !Footprint(cell).Any(excluded.Contains))
+                    && (canLand is null || canLand(Footprint(cell))))
                 .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                 .Select(cell => new MovementReach(cell, reached[cell].Cost, true, BuildPath(cell, reached))).ToArray();
             if (free.Length > 0)

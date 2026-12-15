@@ -427,6 +427,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `interact` | `target`（棋子、标记物或门）、`figure?`（棋子引用）。复用互动候选、检定、费用和 `interact.after` 响应，完成后继续当前效果序列。互动作为当前效果的一部分执行，不另扣行动，但仍按互动规则扣除 `movementPointCost`。
 | `openAdjacentUnlockedDoor` | `target`（作为位置基准的在场棋子）。从该棋子底座贴着的关闭门中排除已锁门，并应用效果座位的开门权限。单扇自动打开，多扇由效果座位选择一扇。直接改变门状态，触发剧情开门条件。可写在 `move.onMoved` 中，结合 `move.storeAs` 引用推动过的棋子，并以 `relation: "enemy"` 限定敌方棋子。 |
 | `chooseDoorAction` | `figure?`（默认来源棋子或时点棋子）、`interact?`（默认 `true`）、`damage?`（正整数或数值表达式）。从底座贴着的关闭门中选择一扇及一项操作。互动走完整的免费互动流程，保留剧情条件、检定及响应。直接伤害只选有生命且仍可受伤的门，伤害足够时走正常的门摧毁流程。作为首步时先查候选，再提供效果和收取费用。使用现有 `effect` 待选。 |
+| `closeDoor` | `target` 必须筛选 `objectKind: "door"`。只列出在场且已打开的门，关闭所选门的所有地图边。作为首步时先查候选，再提供效果和收取费用。跨门底座按合法推移路线寻找最近空位，若有并列则由棋子控制方通过现有 `effect` 待选决定。没有合法空位时该批次报错。 |
 | `chooseInteract` | `figure?`（棋子引用，默认来源棋子或时点棋子）。可以在与 `interact` 相同的时点使用。从发起棋子当前可用的门、标记物及棋子互动中选择。单一候选直接执行，多项用现有 `interact.choose` 待选。互动及其响应完成后，继续当前效果序列。费用规则与 `interact` 相同。作为首步时，没有候选就不提供主动效果或支付效果费用。 |
 | `waiveInteractionAction` | 只用于 `interact.before`。免除当前互动的行动费用，无参数。 |
 | `replaceTestAttribute` | `attribute` 指替换后的属性。只用于 `test.beforeRoll` 的单属性检定。先按新属性重建骰池，再加状态及效果提供的骰子。多个替换取第一个。 |
