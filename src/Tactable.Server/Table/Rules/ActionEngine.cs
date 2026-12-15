@@ -699,9 +699,7 @@ internal static class ActionEngine
         room.Package.Units.First(unit => unit.Id == figure.UnitDefId);
 
     internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
-        FigureRules.Endurance(figure, Unit(room, figure), room.Mode == "campaign" && figure.Owner == "p2"
-            && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId))) is { } endurance
-            ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance) : null;
+        FigureDamage.Endurance(room, board, figure);
 
     internal static int Speed(RoomState room, BoardState board, FigureView figure) =>
         Speed(room, board, figure, Unit(room, figure));

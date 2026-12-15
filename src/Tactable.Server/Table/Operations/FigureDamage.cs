@@ -158,10 +158,9 @@ internal static class FigureDamage
 
     internal static FigureView Rest(RoomState room, BoardState board, FigureView figure, bool recoverDamage)
     {
-        var unit = Unit(room.Package, figure);
         try
         {
-            return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure),
+            return Store(board, FigureRules.Rest(figure, Endurance(room, board, figure),
                 recoverDamage && AllowsDamageRecovery(room, board, figure)));
         }
         catch (InvalidOperationException error)
@@ -216,7 +215,9 @@ internal static class FigureDamage
         && (board.Story?.HeroGroups.Contains(figure.GroupId) ?? Unit(room.Package, figure).Strain is not null);
 
     internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
-        FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure));
+        FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure)) is { } endurance
+            ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance)
+            : null;
 
     internal static string? Audience(BoardState board, string figureId) =>
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
