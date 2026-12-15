@@ -1,6 +1,6 @@
 // 单位数值的几块小件：棋子详情、部署组卡和建战役选英雄共用。
 
-import type { ContentPackage, UnitDef } from "../api/types";
+import type { ContentPackage, SurgeOption, UnitDef } from "../api/types";
 import { ATTRIBUTE_NAMES, zhName } from "./labels";
 
 const ATTRIBUTE_ORDER = Object.keys(ATTRIBUTE_NAMES);
@@ -71,6 +71,54 @@ export function UnitStats({ unit, pkg, health = true, hp, speed }: { unit: UnitD
         <small>防御骰</small>
         <DiceRow pkg={pkg} ids={unit.defense} />
       </span>
+    </div>
+  );
+}
+
+/** 单位的卡面牌图（部署卡、英雄面板）：填了 cardId、包里有这张牌的图才有。 */
+export function cardImage(unit: UnitDef, pkg: ContentPackage): string | null {
+  return (unit.cardId ? pkg.cards.find((c) => c.id === unit.cardId)?.image : null) ?? null;
+}
+
+/** 涌动符号，骰卡和单位能力共用。 */
+export function SurgeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+      <path d="M9.5 1 3 9h4l-1 6 6.5-8h-4z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** 一项涌动做什么：有中文说明用中文，没有用原文，都没有就按数值拼。 */
+const surgeText = (s: SurgeOption) =>
+  s.textZh?.trim() || s.text || [s.damage ? `+${s.damage} 伤害` : "", s.pierce ? `穿透 ${s.pierce}` : ""].filter(Boolean).join(" ");
+
+/** 单位的涌动一项项排开：花几个涌动、做什么；有中文时原文放悬停提示。 */
+export function UnitSurges({ surges }: { surges?: SurgeOption[] | null }) {
+  if (!surges?.length) return null;
+  return (
+    <ul className="unit-surges">
+      {surges.map((s, i) => (
+        <li key={i} title={s.textZh?.trim() && s.text ? s.text : undefined}>
+          <b className="s-surge">
+            <SurgeIcon />
+            {s.cost}
+          </b>
+          {surgeText(s)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 单位牌上的能力（按行分段）和涌动：棋子详情里一直列着，不用等掷骰才看到涌动。 */
+export function UnitAbilities({ unit }: { unit: UnitDef }) {
+  const text = unit.textZh?.trim();
+  if (!text && !unit.surges?.length) return null;
+  return (
+    <div className="unit-text">
+      {text?.split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}
+      <UnitSurges surges={unit.surges} />
     </div>
   );
 }

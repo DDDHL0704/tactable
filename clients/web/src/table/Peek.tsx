@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
-import type { Owner, UnitDef } from "../api/types";
+import type { ContentPackage, Owner, UnitDef } from "../api/types";
+import { cardImage, UnitSurges } from "./UnitStats";
 
 /**
  * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出。
@@ -26,11 +27,11 @@ export function Peek({ rect, width, pinned, children }: { rect: DOMRect; width: 
   );
 }
 
-/** 放大层下面的中文译文：中文名（原名小字）和中文说明。都没有就不画。 */
-export function ZhNote({ name, nameZh, text }: { name: string; nameZh?: string | null; text?: string | null }) {
+/** 放大层下面的中文译文：中文名（原名小字）和中文说明，extra 接在说明后面（单位的涌动）。都没有就不画。 */
+export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: string | null; text?: string | null; extra?: ReactNode }) {
   const zh = nameZh?.trim();
   const body = text?.trim();
-  if (!zh && !body) return null;
+  if (!zh && !body && !extra) return null;
   return (
     <div className="peek-zh">
       {zh && (
@@ -40,30 +41,86 @@ export function ZhNote({ name, nameZh, text }: { name: string; nameZh?: string |
         </header>
       )}
       {body && <p>{body}</p>}
+      {extra}
     </div>
   );
 }
 
-/** 单位放大层：单位卡图（玩家导入的部署卡）加中文译文。没图也没中文时不弹。 */
-export function UnitPeek({ unit, seat, rect }: { unit: UnitDef; seat: Owner; rect: DOMRect }) {
-  if (!unit.image && !unit.nameZh?.trim() && !unit.textZh?.trim()) return null;
+/** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动。什么都没有时不弹。 */
+export function UnitPeek({ unit, seat, rect, art }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null }) {
+  const img = art ?? unit.image;
+  if (!img && !unit.nameZh?.trim() && !unit.textZh?.trim() && !unit.surges?.length) return null;
   return (
     <Peek rect={rect} width={300}>
-      {unit.image && (
+      {img && (
         <div className={`unit-peek ${seat}`}>
-          <img src={assetUrl(unit.image)} alt="" />
+          <img src={assetUrl(img)} alt="" />
         </div>
       )}
-      <ZhNote name={unit.name} nameZh={unit.nameZh} text={unit.textZh} />
+      <ZhNote name={unit.name} nameZh={unit.nameZh} text={unit.textZh} extra={unit.surges?.length ? <UnitSurges surges={unit.surges} /> : null} />
     </Peek>
   );
 }
 
-/** 放大层画出来的几项（卡图、名字、中文说明）一样，就算同一面。 */
-const sameFace = (a: UnitDef, b: UnitDef) => a.image === b.image && a.name === b.name && a.nameZh === b.nameZh && a.textZh === b.textZh;
+/** 放大层画出来的几项（卡图、名字、中文说明、涌动）一样，就算同一面。 */
+const sameFace = (a: UnitDef, b: UnitDef) =>
+  a.image === b.image && a.cardId === b.cardId && a.name === b.name && a.nameZh === b.nameZh && a.textZh === b.textZh && a.surges === b.surges;
 
-/** 悬停哪个单位就放大哪个：返回放大层状态和要挂到触发元素上的事件。 */
-export function useUnitPeek() {
+/**
+ * 点开的大图：再点同一处、点别处或按 Esc 关掉。触屏没有悬停，靠点开看。
+ * 触发元素带 data-pin，点它不算“点别处”，由它自己的点击来开关。
+ * Esc 在捕获阶段先收下并拦住：外面的弹层（建战役、桌面上的选目标）也按 Esc 关，不拦的话一下全关。
+ */
+export function usePinned<T>() {
+  const [pinned, setPinned] = useState<T | null>(null);
+  useEffect(() => {
+    if (pinned === null) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest(".peek.pinned, [data-pin]")) return;
+      setPinned(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setPinned(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [pinned]);
+  return [pinned, setPinned] as const;
+}
+
+/** 卡图小样：点开按原图的像素宽放大（不拉伸发虚，屏幕窄就收进屏幕），再点、点别处或 Esc 收起。 */
+export function ZoomArt({ src, className, seat = "p2" }: { src: string; className: string; seat?: Owner }) {
+  const [zoom, setZoom] = usePinned<{ rect: DOMRect; width: number }>();
+  return (
+    <>
+      <button
+        className={className}
+        data-pin
+        title="看原图"
+        onClick={(e) => setZoom(zoom ? null : { rect: e.currentTarget.getBoundingClientRect(), width: e.currentTarget.querySelector("img")?.naturalWidth || 560 })}
+      >
+        <img src={assetUrl(src)} alt="" draggable={false} />
+      </button>
+      {zoom && (
+        <Peek rect={zoom.rect} width={Math.min(zoom.width, 720, window.innerWidth - 16)} pinned>
+          <div className={`unit-peek ${seat}`}>
+            <img src={assetUrl(src)} alt="" />
+          </div>
+        </Peek>
+      )}
+    </>
+  );
+}
+
+/** 悬停哪个单位就放大哪个：返回放大层状态和要挂到触发元素上的事件。给了内容包就按 cardId 放卡面牌的图。 */
+export function useUnitPeek(pkg?: ContentPackage) {
   const [peek, setPeek] = useState<{ key: string; unit: UnitDef; seat: Owner; rect: DOMRect } | null>(null);
   // 每次渲染时触发元素按当前这一面登记（负伤的英雄是负伤面）。
   const latest = useRef(new Map<string, UnitDef>());
@@ -82,6 +139,6 @@ export function useUnitPeek() {
     const now = peek && latest.current.get(peek.key);
     if (peek && now && !sameFace(now, peek.unit)) setPeek({ ...peek, unit: now });
   });
-  const layer = peek && <UnitPeek unit={peek.unit} seat={peek.seat} rect={peek.rect} />;
+  const layer = peek && <UnitPeek unit={peek.unit} seat={peek.seat} rect={peek.rect} art={pkg && cardImage(peek.unit, pkg)} />;
   return { bind, layer };
 }

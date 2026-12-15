@@ -5,6 +5,7 @@ import { faceOf } from "./activation";
 import { hintsFor } from "./conditionHints";
 import { attributeName, figureName, zhName } from "./labels";
 import { targetName } from "./objects";
+import { SurgeIcon } from "./UnitStats";
 
 type Props = {
   view: TableView;
@@ -24,11 +25,7 @@ const sym = {
       <path d="M8 1l1.6 4 4.2-1.4-2.6 3.6L15 9l-4.2.5.8 4.3L8 11.4 4.4 13.8l.8-4.3L1 9l3.8-1.8L2.2 3.6 6.4 5z" fill="currentColor" />
     </svg>
   ),
-  surge: (
-    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
-      <path d="M9.5 1 3 9h4l-1 6 6.5-8h-4z" fill="currentColor" />
-    </svg>
-  ),
+  surge: <SurgeIcon />,
   block: <IconShield size={12} />,
   evade: (
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden>
