@@ -25,6 +25,10 @@ internal sealed partial class EffectValidation
                 var referenced = effects.FirstOrDefault(effect => effect.Id == String(args["effectId"]));
                 if (args.Has("times"))
                     args.Check("times", value => Integer(value, 1) && value.GetInt32() <= 8);
+                args.Check("perActivation", value => Integer(value, 1), optional: true);
+                if (args.Has("perActivation"))
+                    Require(referenced?.Source.Kind == "unit",
+                        $"{args.Label}的 perActivation 只能覆盖单位效果");
                 if (args.Has("range"))
                     args.Check("range", value => Integer(value, 0) && (args.Has("target") || referenced?.Target is not null));
                 if (args.Has("target"))

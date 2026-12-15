@@ -108,7 +108,10 @@ internal static class CampaignLoadout
             transfers.TryGetValue(card.Id, out var heroId) && heroId != card.HeroId
                 ? card with { HeroId = heroId, AcquiredForHeroId = card.AcquiredForHeroId ?? card.HeroId }
                 : card).ToArray();
-        owned = AttachWeapons(story.Package, owned, plan?.WeaponAttachments);
+        var modificationSlotBonuses = ModificationSlotBonuses(story.Package, owned.Where(card =>
+            !leftBehind.Contains(card.Id)
+            && (card.AttachedToOwnedCardId is not { } weaponId || !leftBehind.Contains(weaponId))));
+        owned = AttachWeapons(story.Package, owned, plan?.WeaponAttachments, modificationSlotBonuses);
         var carried = owned.Where(card => !leftBehind.Contains(card.Id)
             && (card.AttachedToOwnedCardId is not { } weapon || !leftBehind.Contains(weapon))).ToArray();
         if (items.Values.Any(item => item.RequiredForMission && carried.All(card => card.Id != item.OwnedCardId)))
@@ -140,35 +143,50 @@ internal static class CampaignLoadout
         if (modifications.Length == 0)
             return null;
 
-        var heroItems = campaign.OwnedCards.Where(card => card.Seat == "p2" && card.HeroId is not null).ToArray();
+        var carried = Resolve(campaign, campaign.Loadout).Carried;
+        var heroItems = carried.Where(card => card.Seat == "p2" && card.HeroId is not null).ToArray();
+        var modificationSlotBonuses = ModificationSlotBonuses(campaign.Story.Package, heroItems);
         var attached = heroItems.Where(card => card.AttachedToOwnedCardId is not null)
             .ToLookup(card => card.AttachedToOwnedCardId!);
         var weapons = heroItems.Where(card => definitions[card.CardDefId].Weapon is not null)
             .Select(card => (Card: card, Profile: definitions[card.CardDefId].Weapon!, Installed: attached[card.Id]
                 .Where(item => item.HeroId == card.HeroId)
-                .Select(item => definitions[item.CardDefId].Modification).OfType<WeaponModificationDef>().ToArray()))
+                .Select(item => definitions[item.CardDefId].Modification).OfType<WeaponModificationDef>().ToArray(),
+                ExtraSlots: modificationSlotBonuses.GetValueOrDefault(card.HeroId!)))
             .ToArray();
 
         return modifications.ToDictionary(card => card.Id, card => weapons
-            .Where(weapon => ModificationConflict(card.Modification!, weapon.Profile, weapon.Installed) is null)
+            .Where(weapon => ModificationConflict(card.Modification!, weapon.Profile, weapon.Installed,
+                weapon.ExtraSlots) is null)
             .GroupBy(weapon => weapon.Card.HeroId!)
             .Select(hero => new ShopModificationTarget(hero.Key, hero.Select(weapon => weapon.Card.Id).ToArray()))
             .ToArray());
     }
 
     private static string? ModificationConflict(WeaponModificationDef modification, CardWeaponDef profile,
-        IReadOnlyCollection<WeaponModificationDef> installed)
+        IReadOnlyCollection<WeaponModificationDef> installed, int extraSlots = 0)
     {
         if (modification.WeaponType != profile.Attack.Type)
             return "改装的近战或远程类型与武器不符";
-        if (installed.Count >= profile.ModificationSlots)
+        if (installed.Count >= profile.ModificationSlots + extraSlots)
             return "武器的改装槽已满";
         if (installed.Any(item => item.Traits.Intersect(modification.Traits).Any()))
             return "一件武器不能安装特性相同的改装";
         return null;
     }
 
-    private static OwnedCard[] AttachWeapons(PackageDef package, OwnedCard[] owned, WeaponAttachment[]? requested)
+    private static Dictionary<string, int> ModificationSlotBonuses(PackageDef package, IEnumerable<OwnedCard> cards)
+    {
+        var definitions = package.Cards.ToDictionary(card => card.Id);
+        return cards.Where(card => card.HeroId is not null)
+            .Select(card => (card.HeroId!, Slots: definitions[card.CardDefId].Preparation?.HeroMods?.ModificationSlots ?? 0))
+            .Where(item => item.Slots > 0)
+            .GroupBy(item => item.Item1)
+            .ToDictionary(group => group.Key, group => group.Sum(item => item.Slots));
+    }
+
+    private static OwnedCard[] AttachWeapons(PackageDef package, OwnedCard[] owned, WeaponAttachment[]? requested,
+        IReadOnlyDictionary<string, int> modificationSlotBonuses)
     {
         var definitions = package.Cards.ToDictionary(card => card.Id);
         var heroItems = owned.Where(card => card.Seat == "p2" && card.HeroId is not null)
@@ -193,7 +211,8 @@ internal static class CampaignLoadout
             }
             if (!installed.TryGetValue(weapon.Id, out var modifications))
                 installed[weapon.Id] = modifications = [];
-            if (ModificationConflict(modification, profile, modifications) is { } conflict)
+            if (ModificationConflict(modification, profile, modifications,
+                    modificationSlotBonuses.GetValueOrDefault(weapon.HeroId!)) is { } conflict)
                 throw PreparationRules.Conflict(conflict);
             if (!attachments.TryAdd(mod.Id, weapon.Id))
                 throw PreparationRules.BadRequest("同一件改装只能装到一件武器上");

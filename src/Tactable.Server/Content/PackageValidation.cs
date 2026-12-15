@@ -93,8 +93,12 @@ internal static partial class PackageValidation
                     && modification.Traits.Distinct().Count() == modification.Traits.Length,
                     $"物品牌「{ContentName.Display(card.Name, card.NameZh)}」的武器改装定义无效");
         }
-        Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
-            "英雄激活标记补偿无效");
+        Require(package.Cards.All(card =>
+        {
+            var mods = card.Preparation?.HeroMods;
+            return (mods?.Activation is null or "extra" or "rotatingExtra")
+                && (mods?.ModificationSlots is null or >= 0);
+        }), "英雄修正无效");
         var allyUnits = package.Units.Where(unit => unit.Side == "p2" && unit.Mode is null or "campaign")
             .Select(unit => unit.Id).ToHashSet();
         foreach (var card in package.Cards)

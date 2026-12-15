@@ -36,6 +36,9 @@ internal static partial class EffectRuntime
 {
     internal const string IdPrefix = "content:";
 
+    internal static string InstanceId(string packageId, string effectId, string instance) =>
+        IdPrefix + JsonSerializer.Serialize(new[] { packageId, effectId, instance });
+
     internal static bool OffersOnDeclaration(EffectDef effect, string timing) =>
         timing == RuleTiming.AttackDeclare && effect.Source.Kind == "card" && effect.Mode == "activated"
         && effect.Fallback != "manual" && effect.Cost?.Type != "surge";
@@ -412,7 +415,7 @@ internal static partial class EffectRuntime
             {
                 if (attackWindow && controlled && figureId is not null && figureId == attackerId && attackSeat is not null)
                     seat = attackSeat;
-                return new(IdPrefix + JsonSerializer.Serialize(new[] { package.Id, effect.Id, instance }),
+                return new(InstanceId(package.Id, effect.Id, instance),
                     mission ? RuleHookScope.Mission : seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
                     order, effect, label, seat, figureId, cardId, hidden);
             }

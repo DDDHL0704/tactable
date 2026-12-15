@@ -1220,6 +1220,81 @@ public sealed class CampaignLoadoutTests
         Assert.Contains(reason, (string?)error!["error"]);
     }
 
+    [Fact]
+    public async Task CarriedHeroModificationAddsASlotToTheHoldersWeapons()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            Card(package, "hero-start")["preparation"]!["heroMods"] = new JsonObject
+            {
+                ["modificationSlots"] = 1
+            };
+            Card(package, "hero-advance")["modification"] = JsonNode.Parse(
+                """{"weaponType":"ranged","traits":["stability"]}""");
+            package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!
+                .AsArray().Add("hero-advance");
+        });
+        var campaign = await JoinHeroes(game);
+        var weapon = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var firstModification = (string)Owned(campaign, "reward", "scout")["id"]!;
+        var secondModification = (string)Owned(campaign, "hero-advance", "scout")["id"]!;
+
+        using var equipped = await Save(game, new
+        {
+            weaponAttachments = new[]
+            {
+                new { modificationOwnedCardId = firstModification, weaponOwnedCardId = weapon },
+                new { modificationOwnedCardId = secondModification, weaponOwnedCardId = weapon }
+            }
+        });
+
+        Assert.True(equipped.IsSuccessStatusCode, await equipped.Content.ReadAsStringAsync(game.Token));
+    }
+
+    [Fact]
+    public async Task ShopRecognizesAnAdditionalSlotFromACarriedHeroCard()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            var bonusCard = Card(package, "hero-advance");
+            bonusCard["preparation"] ??= new JsonObject();
+            bonusCard["preparation"]!["heroMods"] = new JsonObject
+            {
+                ["modificationSlots"] = 1
+            };
+            package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!
+                .AsArray().Add("hero-advance");
+            Card(package, "shop-item")["modification"] = JsonNode.Parse(
+                """{"weaponType":"ranged","traits":["stability"]}""");
+        });
+        var campaign = await JoinHeroes(game);
+        var weapon = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var installed = (string)Owned(campaign, "reward", "scout")["id"]!;
+        using var equipped = await Save(game, new
+        {
+            weaponAttachments = new[] { new { modificationOwnedCardId = installed, weaponOwnedCardId = weapon } }
+        });
+        Assert.True(equipped.IsSuccessStatusCode, await equipped.Content.ReadAsStringAsync(game.Token));
+
+        game.Version++;
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+
+        var view = await game.Read(game.HeroHttp);
+        var target = Assert.Single(view["preparation"]!["shopModificationTargets"]!["shop-item"]!.AsArray())!;
+        Assert.Equal("scout", (string?)target["heroId"]);
+        Assert.Contains(weapon, target["weaponOwnedCardIds"]!.AsArray()
+            .Select(card => (string?)card).OfType<string>());
+    }
+
     [Theory]
     [InlineData(1, "stability")]
     [InlineData(2, "sight")]
