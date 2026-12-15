@@ -359,8 +359,8 @@ internal sealed partial class EffectValidation
                 }
                 break;
             case "insertCompanionActivation":
-                Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.ActivationGroupEnd),
-                    $"{args.Label}只能用于 activation.start 或 activation.groupEnd");
+                Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.ActivationEnd, RuleTiming.ActivationGroupEnd),
+                    $"{args.Label}只能用于 activation.start、activation.end 或 activation.groupEnd");
                 args.Check("hostScope",
                     value => String(value) is "owner" or "otherFriendly" or "friendly", optional: true);
                 args.Check("unitDefId", value => String(value) is { } id

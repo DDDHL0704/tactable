@@ -335,7 +335,7 @@ internal static class ActionEngine
             }
 
             if (board.ActionState.QueuedCompanionActivation is { ResumeActivation: true } queuedCompanion
-                && board.Activation is { FigureId: not null })
+                && board.Activation is not null)
             {
                 previous = StartQueuedCompanion(rules, queuedCompanion) ?? board.Activation;
                 continue;
@@ -540,7 +540,7 @@ internal static class ActionEngine
             || BoardActions.DeployedActivationFigures(board, group.Id).FirstOrDefault() is not { } figure)
             return null;
 
-        // 组首保存当前棋子，组尾保存待继续的交棒及整组激活。
+        // 保存当前棋子、组内换棋子或整组交棒的进度。
         var limits = board.ActionState.UsedCompanionLimits;
         if (queued.LimitOwnerId is { } ownerId)
             limits = [.. limits, $"{ownerId}:{group.UnitDefId}"];
