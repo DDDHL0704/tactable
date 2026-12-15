@@ -4671,6 +4671,12 @@ button:disabled .deploy-cost {
   color: var(--accent-ink);
   box-shadow: inset 0 -2px 0 var(--accent-edge);
 }
+/* 正在挑这一组先动哪一枚：组按钮保持按下的样子。 */
+.hud-pick[aria-pressed="true"] {
+  border-color: var(--seat);
+  box-shadow: inset 0 0 0 1px var(--seat);
+  background: var(--seat-soft);
+}
 .hud-values b {
   font: 700 18px var(--font-num);
 }
