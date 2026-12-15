@@ -269,6 +269,8 @@ internal sealed partial class EffectExecution
 
         var maximumFigureCost = spec.MaxFigureCost.ValueKind == JsonValueKind.Undefined
             ? (long?)null : NumberValue(spec.MaxFigureCost, 0);
+        var minimumFigureCost = spec.MinFigureCost.ValueKind == JsonValueKind.Undefined
+            ? (long?)null : NumberValue(spec.MinFigureCost, 0);
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
@@ -329,8 +331,10 @@ internal sealed partial class EffectExecution
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
                 (spec.MinStrain is null || item.Figure is { } strained && strained.Strain >= spec.MinStrain) &&
-                (maximumFigureCost is null || item.Figure is { } pricedFigure
-                    && EffectRuntime.FigureCost(rules.Room, Board, pricedFigure) is { } figureCost && figureCost <= maximumFigureCost) &&
+                (maximumFigureCost is null && minimumFigureCost is null || item.Figure is { } pricedFigure
+                    && EffectRuntime.FigureCost(rules.Room, Board, pricedFigure) is { } figureCost
+                    && (maximumFigureCost is null || figureCost <= maximumFigureCost)
+                    && (minimumFigureCost is null || figureCost >= minimumFigureCost)) &&
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&

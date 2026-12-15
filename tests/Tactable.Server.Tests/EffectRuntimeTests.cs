@@ -3407,6 +3407,68 @@ public sealed class EffectRuntimeTests
         Assert.False(new EffectExecution(rules, state).Matches(condition));
     }
 
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 0)]
+    public async Task NearbyFigureMinimumCostUsesCurrentThreatLevelAndCountsEachTargetOnce(
+        int threatModifier, int expectedMarkers)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("flag-nearby-targets", "unit", Unit, RuleTiming.ActivationEnd, """
+            {"type":"forEachTarget","limit":8,
+             "target":{"kind":"enemy","objectKind":"figure","nearFigure":{"kind":"adjacent",
+                       "objectKind":"figure","seat":"p1","minFigureCost":{"ref":"threat-level"}}},
+             "operations":[{"type":"changeMarker","markerId":"flagged",
+                            "delta":{"ref":"iteration.target.activationTokens"}}]}
+            """);
+        var package = demo with
+        {
+            Effects = [effect],
+            Units = demo.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Figures = 1, Cost = 3 },
+                "p1-unit-2" => unit with { Figures = 2, Cost = 6, ReinforceCost = 1 },
+                _ => unit
+            }).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var board = room.Board;
+        board.Map = new("training-ground", "训练场", 7, 3, [".......", ".......", "......."], [], null);
+        var first = NoticeFigure("first", "first-group", "p1", Unit, 0, 1);
+        var second = NoticeFigure("second", "second-group", "p1", Unit, 1, 0);
+        var patrol = NoticeFigure("patrol", "patrol-group", "p1", "p1-unit-2", 4, 1);
+        var covered = NoticeFigure("covered", "covered-group", "p2", Enemy, 1, 1);
+        var nearPatrol = NoticeFigure("near-patrol", "near-patrol-group", "p2", Enemy, 5, 1);
+        var isolated = NoticeFigure("isolated", "isolated-group", "p2", Enemy, 3, 0);
+        var figures = new[] { first, second, patrol, covered, nearPatrol, isolated };
+        board.Figures.AddRange(figures);
+        board.Groups.AddRange(figures.Select(figure =>
+            new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "演习小组", false, [figure.Id])
+            { ActivationTokens = 2, ActivationsUsed = 1 }));
+        ModePreset.EnsureTrackers(room);
+        var levelIndex = board.Trackers.FindIndex(tracker => tracker.Id == "threat-level");
+        board.Trackers[levelIndex] = board.Trackers[levelIndex] with { Value = 3 };
+        board.Effects.TrackerModifiers.Add(new("threat-level", threatModifier, "round", "1"));
+
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("flag-nearby-targets"));
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", first.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationEnd, "activation", null),
+            new(FigureId: first.Id, Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.Equal(expectedMarkers, MarkerCount(covered));
+        Assert.Equal(0, MarkerCount(nearPatrol));
+        Assert.Equal(0, MarkerCount(isolated));
+
+        int MarkerCount(FigureView figure) => board.Figures.Single(item => item.Id == figure.Id).Markers?
+            .Single(marker => marker.Id == "flagged").Count ?? 0;
+    }
+
     [Fact]
     public async Task AttackTargetGroupCountsExposeCurrentAndInitialFigures()
     {
