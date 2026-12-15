@@ -67,11 +67,15 @@ internal static class DoorObjects
     public static string[]? OpeningSeats(BoardState board, StoryDoor door) =>
         door.OpenSeats ?? board.Map.Edges.FirstOrDefault(edge => edge.Id == door.EdgeIds[0])?.OpenSeats;
 
-    public static string? OpeningBlockReason(BoardState board, StoryDoor door, string seat)
+    public static string? OpeningBlockReason(RoomState room, BoardState board, StoryDoor door, string seat, FigureView actor) =>
+        OpeningBlockReason(board, door, board.Story is not null && MissionAffiliation.Seat(room.Package, actor) is null
+            ? null : seat);
+
+    private static string? OpeningBlockReason(BoardState board, StoryDoor door, string? seat)
     {
         // 逐座位的开门规则优先。旧门继续沿用全局锁定状态。
         if (OpeningSeats(board, door) is { } seats)
-            return seats.Contains(seat) ? null : "本方不能打开这扇门";
+            return seat is not null && seats.Contains(seat) ? null : "本方不能打开这扇门";
         return board.DoorObjects.GetValueOrDefault(door.Id)?.Locked == true
             ? "门已锁，须按剧本效果解锁" : null;
     }

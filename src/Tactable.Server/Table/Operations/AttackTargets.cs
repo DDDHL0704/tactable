@@ -220,7 +220,7 @@ internal sealed partial class BoardActions
         var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
         if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
             return new(target, label, [], ObjectIncapacitated);
-        if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker.Owner))
+        if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker))
             return new(target, label, [], ObjectAttackerBlocked);
 
         if (token is not null)

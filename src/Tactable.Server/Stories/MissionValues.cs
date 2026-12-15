@@ -24,11 +24,12 @@ internal static class MissionValues
         var carrierBonus = CarrierStats(board, story, figure.Id).Sum(item => (long)item.SpeedBonus);
         var regions = StoryDeploymentCells.CurrentStage(room, board)?.Regions ?? [];
         var occupied = BoardActions.OccupiedCells(board, figure);
+        var missionSeat = MissionAffiliation.Seat(room.Package, figure);
         // 每个区域只叠加一次，底座有任一格在区域内即满足。
-        var regionBonus = regions.Where(region => region.SpeedBonusBySeat?.ContainsKey(figure.Owner) == true
+        var regionBonus = missionSeat is null ? 0 : regions.Where(region => region.SpeedBonusBySeat?.ContainsKey(missionSeat) == true
                 && StoryMapReveal.IsVisible(region, story)
                 && region.Cells.Any(cell => occupied.Any(point => point.X == cell[0] && point.Y == cell[1])))
-            .Sum(region => (long)region.SpeedBonusBySeat![figure.Owner]);
+            .Sum(region => (long)region.SpeedBonusBySeat![missionSeat]);
         return (int)Math.Clamp((decimal)value + groupBonus + carrierBonus + regionBonus, 0, int.MaxValue);
     }
 

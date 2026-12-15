@@ -40,7 +40,7 @@ internal static class MissionInteractions
 
     public static bool Matches(BoardState board, PackageDef package, FigureView figure, StoryInteractionFigure? selector,
         bool allowHero = false) => selector is null
-        || (selector.Seat is null || selector.Seat == figure.Owner)
+        || (selector.Seat is null || selector.Seat == MissionAffiliation.Seat(package, figure))
         && (selector.GroupRef is null || board.Story?.Groups.GetValueOrDefault(selector.GroupRef) == figure.GroupId)
         && (selector.ReservationIds is null || board.Story is { } story && selector.ReservationIds.Any(id =>
             story.DeploymentReservations.GetValueOrDefault(id)?.Contains(figure.GroupId) == true))
