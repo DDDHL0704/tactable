@@ -157,7 +157,7 @@ internal sealed partial class StoryEngine
 
     public StoryLog OpenDeploymentWindow(string? regionId, string[]? unitDefIds, string[]? excludeUnitDefIds,
         int? maxGroups, bool allowInactiveRegion, bool allowReinforcement, bool exhaustGroups, bool strictRegion,
-        int? maxTotalCost = null, bool optionalDeployment = false)
+        int? maxTotalCost = null, bool optionalDeployment = false, StoryDeploymentDiscount? deploymentDiscount = null)
     {
         if (state.DeploymentWindowOpen)
             return new("deploy.openWindow", "剧本部署窗口已打开");
@@ -168,7 +168,7 @@ internal sealed partial class StoryEngine
 
         // 临时部署点只存进窗口，其他规则仍按地图的启用状态判断。
         state.DeploymentWindow = new(regionId, unitDefIds, excludeUnitDefIds, maxGroups, allowInactiveRegion,
-            allowReinforcement, exhaustGroups, strictRegion, maxTotalCost, optionalDeployment);
+            allowReinforcement, exhaustGroups, strictRegion, maxTotalCost, optionalDeployment, deploymentDiscount);
         state.DeploymentWindowOpen = true;
         return new("deploy.openWindow", allowReinforcement
             ? "指挥官方可以花费威胁部署或增援" : "指挥官方可以花费威胁部署");

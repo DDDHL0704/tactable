@@ -799,7 +799,8 @@ internal sealed partial class EffectExecution
             Arg("exhaustGroups").ValueKind == JsonValueKind.True,
             Arg("strictRegion").ValueKind == JsonValueKind.True,
             Arg("maxTotalCost").ValueKind == JsonValueKind.Undefined ? null : Number("maxTotalCost"),
-            Arg("optionalDeployment").ValueKind == JsonValueKind.True);
+            Arg("optionalDeployment").ValueKind == JsonValueKind.True,
+            Read<StoryDeploymentDiscount>("deploymentDiscount"));
         rules.Log(result.Type, result.Text, "p1");
         state.Changed = true;
     }
