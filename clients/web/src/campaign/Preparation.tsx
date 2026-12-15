@@ -3,7 +3,7 @@
 
 import { useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
-import type { CampaignSide, CardDef, ItemCategory, Resource, Seat } from "../api/types";
+import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
@@ -184,6 +184,8 @@ export function PrepRound(props: {
   owned: OwnedCard[];
   heroes: CampaignHero[];
   cards: CardIndex;
+  /** 内容包的单位：取得单位的待选（#826）按选项编号找部署卡。 */
+  units: UnitDef[];
   you: Seat;
   busy: boolean;
   /** 指挥官方的议程待选（story.choice，kind 为 campaign.agenda），只在轮到指挥官方时有。 */
@@ -201,7 +203,7 @@ export function PrepRound(props: {
   onUndo: () => void;
   onFinish: () => void;
 }) {
-  const { book, prep, side, owned, heroes, cards, you, busy, agenda, effect, discounted, sellBlock, onEffect, onBuy, onSell, onAgenda, onUndo, onFinish } = props;
+  const { book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, discounted, sellBlock, onEffect, onBuy, onSell, onAgenda, onUndo, onFinish } = props;
   const { armed, press } = useArm();
   const [receiver, setReceiver] = useState<string | null>(heroes.length === 1 ? heroes[0].id : null);
   // 指着（或用键盘选中）的那张牌；买下后牌变成“已有”，预览自然不再显示。
@@ -379,7 +381,7 @@ export function PrepRound(props: {
           ))}
         </ol>
       </header>
-      {effect && <EffectChoice effect={effect} owned={owned} cards={cards} busy={busy} onPick={onEffect} />}
+      {effect && <EffectChoice effect={effect} owned={owned} cards={cards} units={units} busy={busy} onPick={onEffect} />}
       {mine !== "finished" && rows.map(row)}
       {acting && (
         <footer>
@@ -481,23 +483,31 @@ export function PrepRound(props: {
  * 摆成牌，别的（支付、选牌堆、完成、跳过、取消）摆成一排按钮，跳过和取消用淡一档的样子。选项 ID 的写法见契约第 12 节：
  * 持有实例 ID 是挑整备牌，keep:、card: 后面是牌的 ID。
  * 议程排序时（#338）提示下面先写已放回的顺序，从牌堆顶往下；还没选时不写。
+ * 战役取得单位（#826）的选项 ID 是单位定义编号：摆这个单位的部署卡，没有部署卡用头像。
+ * 开局发的牌带的待选没有整备轮可放，战役页把它单独摆在星图上面，也用这个组件。
  */
-function EffectChoice(props: {
+export function EffectChoice(props: {
   effect: { prompt: string; options: { id: string; label: string }[]; order: { cardDefId: string; label: string }[] };
   owned: OwnedCard[];
   cards: CardIndex;
+  units: UnitDef[];
   busy: boolean;
   onPick: (optionId: string) => void;
 }) {
-  const { effect, owned, cards, busy, onPick } = props;
+  const { effect, owned, cards, units, busy, onPick } = props;
   const cardOf = (id: string) =>
     id.startsWith("keep:") ? id.slice(5) : id.startsWith("card:") ? id.slice(5) : owned.find((o) => o.id === id)?.cardDefId;
   const verb = (id: string) => (id.startsWith("keep:") ? "放回" : id.startsWith("card:") ? "选这张" : "使用");
-  const picks = effect.options.flatMap((o) => {
+  const tiles = effect.options.flatMap((o) => {
     const cardDefId = cardOf(o.id);
-    return cardDefId ? [{ ...o, cardDefId }] : [];
+    if (cardDefId) {
+      const card = cards.get(cardDefId);
+      return [{ ...o, image: card?.image, cost: card?.cost, tip: cardTip(cards, cardDefId), verb: verb(o.id) }];
+    }
+    const unit = units.find((u) => u.id === o.id);
+    return unit ? [{ ...o, image: (unit.cardId ? cards.get(unit.cardId)?.image : null) ?? unit.image, cost: undefined, tip: origName(unit), verb: "取得" }] : [];
   });
-  const plain = effect.options.filter((o) => !cardOf(o.id));
+  const plain = effect.options.filter((o) => !tiles.some((t) => t.id === o.id));
   return (
     <section className="prep-effect">
       <h4>{effect.prompt}</h4>
@@ -509,23 +519,20 @@ function EffectChoice(props: {
           ))}
         </p>
       )}
-      {picks.length > 0 && (
+      {tiles.length > 0 && (
         <ul className="prep-cards">
-          {picks.map((o) => {
-            const card = cards.get(o.cardDefId);
-            return (
-              <li key={o.id} className="open">
-                <figure className="prep-art" title={cardTip(cards, o.cardDefId)}>
-                  {card?.image ? <img src={assetUrl(card.image)} alt="" loading="lazy" draggable={false} /> : <span>{o.label}</span>}
-                  {card?.cost != null && <b className="prep-cost">{card.cost}</b>}
-                </figure>
-                <span className="prep-name">{o.label}</span>
-                <button disabled={busy} onClick={() => onPick(o.id)}>
-                  {verb(o.id)}
-                </button>
-              </li>
-            );
-          })}
+          {tiles.map((o) => (
+            <li key={o.id} className="open">
+              <figure className="prep-art" title={o.tip}>
+                {o.image ? <img src={assetUrl(o.image)} alt="" loading="lazy" draggable={false} /> : <span>{o.label}</span>}
+                {o.cost != null && <b className="prep-cost">{o.cost}</b>}
+              </figure>
+              <span className="prep-name">{o.label}</span>
+              <button disabled={busy} onClick={() => onPick(o.id)}>
+                {o.verb}
+              </button>
+            </li>
+          ))}
         </ul>
       )}
       {plain.length > 0 && (
