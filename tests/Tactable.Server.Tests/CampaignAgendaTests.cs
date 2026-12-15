@@ -560,9 +560,11 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OngoingAgendaGrantsInfluenceAtCurrentThreatLevelAndUndoRestoresBoth(bool endsMission)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task OngoingAgendaUsesCurrentThreatLevelAndUndoRestoresTheResource(bool endsMission, bool adjustsThreat)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -589,6 +591,10 @@ public sealed class CampaignAgendaTests
                  "operations":[{"type":"grantCampaignResource","resource":"influence",
                                 "amount":{"ref":"threat-level","multiplier":2}}]}
                 """)!;
+            if (adjustsThreat)
+                grant["operations"] = JsonNode.Parse("""
+                    [{"type":"resource","target":"p1","resourceId":"threat","delta":{"ref":"threat-level"}}]
+                    """);
             grant["recordDefeatAtMissionEnd"] = endsMission;
             package["effects"]!.AsArray().Add(grant);
             var script = package["scenarios"]![0]!["script"]!;
@@ -615,33 +621,36 @@ public sealed class CampaignAgendaTests
         var initial = await hero.Join(room, "运输队", "p2", game.Token);
         var scoutGroup = Assert.Single(initial.Groups, group => group.UnitDefId == "p2-unit-3");
         var scoutId = Assert.Single(scoutGroup.FigureIds);
-        await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
-        var before = await Influence();
+        var levelSet = await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
+        var before = await ResourceValue(levelSet);
+        var expected = before + (adjustsThreat ? 3 : 6);
 
         var first = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
         Assert.True(Assert.Single(first.Figures, figure => figure.Id == scoutId).IsWounded);
         Assert.Equal(endsMission, first.Story!.Result is not null);
-        Assert.Equal(before + 6, await Influence());
-        // 任务结束会清除本关耗尽状态，影响力仍留在战役存档中。
+        Assert.Equal(expected, await ResourceValue(first));
+        // 任务结束会清除本关耗尽状态，结局同批的资源变化仍须结算。
         Assert.Equal(!endsMission, Assert.Single(Cards(first, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
 
         var undone = await officer.Apply(new { type = "undo" }, game.Token);
         Assert.Null(undone.Story!.Result);
-        Assert.Equal(before, await Influence());
+        Assert.Equal(before, await ResourceValue(undone));
         Assert.False(Assert.Single(Cards(undone, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
         var repeated = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
         Assert.Equal(endsMission, repeated.Story!.Result is not null);
-        Assert.Equal(before + 6, await Influence());
+        Assert.Equal(expected, await ResourceValue(repeated));
 
         if (!endsMission)
         {
             var second = await officer.Apply(new { type = "story.trigger", eventId = "second-hazard" }, game.Token);
             Assert.True(Assert.Single(second.Figures, figure => figure.Id == scoutId).IsWithdrawn);
-            Assert.Equal(before + 6, await Influence());
+            Assert.Equal(expected, await ResourceValue(second));
         }
 
-        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
-            .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
+        async Task<double> ResourceValue(TableView view) => adjustsThreat
+            ? view.Trackers.Single(item => item.Id == "threat").Value
+            : (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+                .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
 
         static JsonNode? Hazard(string id, string name) => JsonNode.Parse($$"""
             {"id":"{{id}}","name":"{{name}}","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算地形伤害"},
