@@ -3841,6 +3841,113 @@ public sealed class AttackPipelineTests
         Assert.Equal(wounded, settled.Figures.Single(figure => figure.Id == target.Id).Conditions.Contains("stun"));
     }
 
+    [Theory]
+    [InlineData("power.block", false, false)]
+    [InlineData("power.damage", false, true)]
+    [InlineData("power.surge", true, true)]
+    public async Task DeclarationUsesOnlyMarkedOpenDeploymentGroupsForBaseDice(
+        string markerId, bool sourceChoosesDice, bool canReplace)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, chooseDice: true, mode: "campaign", customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var replacement = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+            replacement["attack"] = JsonNode.Parse("""{"type":"melee","dice":["aim","green"]}""");
+            if (sourceChoosesDice)
+                replacement["attack"]!["diceChoice"] = JsonNode.Parse("""{"count":1,"limits":{"aim":1,"green":1}}""");
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 30;
+            package["effects"] = JsonNode.Parse($$"""
+                [
+                  {"id":"stock","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                   "mode":"triggered","timing":["round.status"],"operations":[
+                     {"type":"changeMarker","markerId":"{{markerId}}","delta":1,
+                      "target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"open"} }
+                   ]},
+                  {"id":"use-stock","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+                   "mode":"activated","timing":["attack.declare"],"cost":{"exhaust":true},"operations":[
+                     {"type":"replaceAttackDiceFromOpenGroup"}
+                   ]},
+                  {"id":"add-die","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                   "mode":"triggered","timing":["attack.dicePool"],"operations":[
+                     {"type":"addDie","pool":"attack","die":"strike","count":1}
+                   ]}
+                ]
+                """);
+        });
+
+        await using var commander = new TableSession(app);
+        await using var heroes = new TableSession(app);
+        await commander.Join(room, "红方", "p1", token);
+        await heroes.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(heroes, "p2-unit-1", "p2", 2, 1, token);
+        var createGroup = new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" };
+        var marked = (await commander.Apply(createGroup, token)).Groups[^1];
+        await commander.Apply(createGroup, token);
+        var stock = await commander.Apply(new { type = "round.end" }, token);
+        await commander.Apply(Choose(stock, marked.Id), token);
+        await commander.Apply(new { type = "round.statusDone" }, token);
+        await commander.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
+        await heroes.Apply(new { type = "activation.end" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var declaration = Attack(attacker.Id, defender.Id);
+        var view = await commander.Apply(declaration, token);
+        Assert.False(SourceCard(view).Exhausted);
+        if (!canReplace)
+        {
+            Assert.Equal("attack.dice", view.Action.Choice!.Kind);
+            return;
+        }
+
+        Assert.Equal(["pay", "@skip"], view.Action.Choice!.Options!.Select(option => option.Id));
+        var choosing = await commander.Apply(Choose(view, "pay"), token);
+        Assert.True(SourceCard(choosing).Exhausted);
+        Assert.Equal(marked.Id, Assert.Single(choosing.Action.Choice!.Options!).Id);
+        var waiting = await heroes.View(item => item.Seq == choosing.Seq, token);
+        Assert.Equal("p1", waiting.Action.WaitingFor);
+        Assert.Null(waiting.Action.Choice?.Options);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        var resumed = await restored.Connect(room, "红方", token);
+        Assert.Equal(choosing.Action.Choice.Id, resumed.Action.Choice!.Id);
+        var result = await restored.Apply(Choose(resumed, marked.Id), token);
+        if (sourceChoosesDice)
+        {
+            Assert.Equal("attack.dice", result.Action.Choice!.Kind);
+            Assert.Equal(["aim", "green"], result.Action.Choice.Options!.Select(option => option.Id));
+            result = await restored.Apply(Choose(result, "aim"), token);
+        }
+        if (result.Action.Choice is { Kind: "surge" })
+            result = await restored.Apply(Choose(result, "finish"), token);
+
+        var roll = Assert.Single(result.Rolls);
+        Assert.True(roll.Applied);
+        string[] expectedAttackDice = sourceChoosesDice ? ["aim", "strike"] : ["aim", "green", "strike"];
+        Assert.Equal(expectedAttackDice, roll.Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+        Assert.Equal("guard", Assert.Single(roll.Dice, die => die.Pool == "defense").DieId);
+        Assert.Equal(markerId, Assert.Single(result.Groups.Single(group => group.Id == marked.Id).Markers!).Id);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.False(SourceCard(undone).Exhausted);
+        var retried = await restored.Apply(declaration, token);
+        var originalDice = await restored.Apply(Choose(retried, "@skip"), token);
+        Assert.Equal("attack.dice", originalDice.Action.Choice!.Kind);
+        Assert.Equal(["strike", "green"], originalDice.Action.Choice.Options!.Select(option => option.Id));
+        Assert.False(SourceCard(originalDice).Exhausted);
+
+        static CardView SourceCard(TableView table) =>
+            Assert.Single(table.Zones.Single(zone => zone.Id == "p1-play").Cards);
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 
