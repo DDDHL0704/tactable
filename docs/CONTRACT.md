@@ -346,7 +346,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
 - `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或涌动购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。
 - `figure.strain.<棋子引用>` 读取在场可见棋子的当前疲劳。例如 `{"ref":"figure.strain.choice.neighbor"}` 读取 `choose` 保存的 `neighbor`，可作为另一枚棋子的效果数值。没有选到棋子时，可用 `hasTargets` 配合 `kind: "context"` 跳过依赖该引用的操作。
-- `hand.p1.commandCount` 和 `hand.p2.commandCount` 只提供双方手上可用指令牌的数量。`threat-level` 可由双方读取。
+- `hand.p1.commandCount` 和 `hand.p2.commandCount` 只提供双方手上可用指令牌的数量。`threat-level` 可由双方读取。`mission.influence` 读取本任务累计获得的影响力，按当前战役存档余额减去任务开始余额，再加上当前桌面尚未确认的影响力奖励和本批次尚未同步的持续议程收益计算。
 - 攻击窗口可用 `attack.target.strain` 读取目标棋子的当前疲劳数。目标是门或标记物时引用缺失。可用 `hasTargets` 和 `objectKind: "hero"` 限定英雄，用 `if` 给疲劳换算的加值设上限。
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置，也支持事件字段里的 `{ "x": 数字, "y": 数字 }` 格坐标，例如 `attack.targetCell`。按格坐标作为中心时，以该格计算距离和视线，可用于按本次选中的目标占格判断相邻。`defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
