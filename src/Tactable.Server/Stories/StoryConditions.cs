@@ -222,9 +222,10 @@ internal sealed partial class StoryEngine
         var target = TableGeometry.TokenEndpoint(room, board, token);
         var nearby = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
             && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1
-            && !EffectRuntime.ControlBlocked(room, board, figure)).ToArray();
-        return nearby.Any(figure => figure.Owner == seat)
-            && !nearby.Any(figure => figure.Owner != seat);
+            && !EffectRuntime.ControlBlocked(room, board, figure))
+            .Select(figure => MissionAffiliation.Seat(room.Package, figure))
+            .Where(owner => owner is not null).ToHashSet();
+        return nearby.Count == 1 && nearby.Contains(seat);
     }
 
     private bool MatchFigures(StoryCondition condition, string? timing, bool includeSignals)
@@ -302,7 +303,7 @@ internal sealed partial class StoryEngine
             return false;
         var carrier = board.Figures.Find(figure => figure.Id == carrierId);
         if (carrier is null || !IsDeployed(carrier)
-            || condition.Seat is not null && condition.Seat != carrier.Owner
+            || condition.Seat is not null && condition.Seat != MissionAffiliation.Seat(room.Package, carrier)
             || condition.ByActor == true && carrierId != interactingFigureId
             || condition.Selector is { } selector && !SelectsFigure(selector, carrier))
             return false;
@@ -341,7 +342,7 @@ internal sealed partial class StoryEngine
                     ?.FigureIds.ElementAtOrDefault(selector.Index.Value - 1) == figure.Id),
             { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
             _ => (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
-                && (selector.Seat is null || selector.Seat == figure.Owner)
+                && (selector.Seat is null || selector.Seat == MissionAffiliation.Seat(room.Package, figure))
         };
     }
 

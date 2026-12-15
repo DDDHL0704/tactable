@@ -48,7 +48,7 @@ internal sealed partial class BoardActions
                 var (token, door, state) = RequireObject(target, closedDoor: true);
                 if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
                     throw new OperationError(ObjectIncapacitated);
-                if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker.Owner))
+                if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker))
                     throw new OperationError(ObjectAttackerBlocked);
                 instanceId = state?.InstanceId;
                 audience = ObjectAudience(board, target);
@@ -181,8 +181,8 @@ internal sealed partial class BoardActions
                 throw new OperationError("攻击目标已被替换");
             if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
                 throw new OperationError(ObjectIncapacitated);
-            if ((token?.AttackRules ?? state?.AttackRules)?.AttackerSeats is { } attackers
-                && !attackers.Contains(board.Figures.Find(figure => figure.Id == roll.AttackerFigureId)?.Owner))
+            if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules,
+                    board.Figures.Find(figure => figure.Id == roll.AttackerFigureId)))
                 throw new OperationError(ObjectAttackerBlocked);
             label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
             if (rules is null)

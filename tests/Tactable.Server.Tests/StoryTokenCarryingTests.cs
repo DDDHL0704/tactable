@@ -45,6 +45,52 @@ public sealed class StoryTokenCarryingTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissionAffiliationOnlyCountsUnitsThatQualifyForTheSeat(bool ignored)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        unit["ignoreMissionAffiliation"] = ignored;
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"guard-nearby","name":"守卫抵达","when":{"type":"figure","state":"adjacent",
+                "selector":{"seat":"p1"},"refs":["crate"]}},
+              {"id":"unit-nearby","name":"指定单位抵达","when":{"type":"figure","state":"adjacent",
+                "selector":{"unitDefId":"p1-unit-1"},"refs":["crate"]}},
+              {"id":"guard-controls","name":"守卫控制补给点","when":{"type":"token","state":"controlled",
+                "seat":"p1","refs":["crate"]}},
+              {"id":"hero-controls","name":"运输队控制补给点","when":{"type":"token","state":"controlled",
+                "seat":"p2","refs":["crate"]}}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        await guard.Join(roomId, "守卫", "p1", token);
+        var created = await guard.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-1" }, token);
+        var opponent = created.Figures.Last(figure => figure.Owner == "p1");
+
+        var moved = await guard.Apply(new { type = "figure.move", figureId = opponent.Id, x = 5, y = 1, reason = "守住补给点" }, token);
+        Assert.Equal("p1", moved.Figures.Single(figure => figure.Id == opponent.Id).Owner);
+        Assert.Contains(moved.Story!.Events, item => item.Id == "unit-nearby");
+        Assert.Equal(!ignored, moved.Story.Events.Any(item => item.Id == "guard-nearby"));
+        Assert.Equal(!ignored, moved.Story.Events.Any(item => item.Id == "guard-controls"));
+
+        moved = await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 2, reason = "抵达补给点" }, token);
+        Assert.Equal(ignored, moved.Story!.Events.Any(item => item.Id == "hero-controls"));
+    }
+
+    [Theory]
     [InlineData("enemy", true)]
     [InlineData("none", false)]
     [InlineData("self", false)]

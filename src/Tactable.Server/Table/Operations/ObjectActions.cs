@@ -39,8 +39,12 @@ internal sealed partial class BoardActions
     private const string ObjectIncapacitated = "物件已失去行动能力";
     private const string AttackObjectDefenseChoice = "attack.objectDefense";
 
-    private static bool CanAttackObject(ObjectAttackRules? rules, string attackerSeat) =>
-        rules?.AttackerSeats?.Contains(attackerSeat) != false;
+    private bool CanAttackObject(ObjectAttackRules? rules, FigureView? attacker) =>
+        rules?.AttackerSeats is not { } seats || attacker is not null
+        && ObjectRuleSeat(attacker) is { } seat && seats.Contains(seat);
+
+    private string? ObjectRuleSeat(FigureView figure) =>
+        board.Story is null ? figure.Owner : MissionAffiliation.Seat(room.Package, figure);
 
     private void OfferObjectDefense(RuleBatchContext rules)
     {
@@ -101,7 +105,7 @@ internal sealed partial class BoardActions
         if (defense.AdjacentBlock is { } bonus)
         {
             var doorCells = door is null ? [] : DoorObjects.Cells(board, door);
-            var guards = board.Figures.Where(figure => figure.Owner == bonus.Seat && IsAttackFigure(figure)
+            var guards = board.Figures.Where(figure => ObjectRuleSeat(figure) == bonus.Seat && IsAttackFigure(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && (token is not null
                     ? geometry.IsAdjacent(MeasureTarget.At(new(token.X, token.Y)), MeasureTarget.ForFigure(figure.Id))

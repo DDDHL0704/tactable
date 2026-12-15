@@ -49,6 +49,9 @@ public sealed record UnitDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Faction { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IgnoreMissionAffiliation { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Tags { get; init; }
 
