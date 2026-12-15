@@ -565,6 +565,50 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task ClosingGroupedDoorOffersOnlyOpenDoorsAndLetsTheDisplacedFiguresControllerChoose()
+    {
+        var room = await Create("""
+            {
+              "id":"secure-yard","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "operations":[{"type":"closeDoor","target":{"kind":"range","range":3,"anchor":"source.figure","objectKind":"door"}}]
+            }
+            """, edges: [new("v:2,0", "wall", false), new("v:2,1", "door", true), new("v:2,2", "door", true),
+                new("v:4,1", "door", false)], doors: [new("yard-door", ["v:2,1", "v:2,2"])]);
+        var board = room.Board;
+        var guard = Figure("guard", 3, 0) with { GroupId = "guards" };
+        board.Figures.AddRange([guard, Figure("cart", 1, 1, "p2", "p2-unit-1") with { W = 2 }]);
+        board.Groups.Add(new(guard.GroupId, guard.Owner, guard.UnitDefId, guard.Label, false, [guard.Id]));
+        board.Activation = new(guard.GroupId, guard.Owner, guard.Id, 2, []) { Id = "guard-turn" };
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+
+        var action = Assert.Single(Options());
+        var batch = new RuleBatch("close-yard");
+        var rules = Batch(room, batch);
+        EffectRuntime.Activate(rules, action.Id);
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Equal([new Cell(0, 1), new Cell(2, 1)], choice.Options.Select(option => option.Cell!.Value));
+        Assert.Equal(2, board.Map.Edges.Count(edge => edge.Open));
+        Assert.Equal(1, board.Activation.ActionsLeft);
+
+        batch = RoundTrip(batch);
+        rules = Batch(room, batch);
+        rules.Resolve("cell:0:1");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        Assert.All(board.Map.Edges, edge => Assert.False(edge.Open));
+        var cart = board.Figures.Single(figure => figure.Id == "cart");
+        Assert.Equal((0, 1, 2, 1), (cart.X, cart.Y, cart.W, cart.H));
+        Assert.Equal(1, board.Activation.ActionsLeft);
+        Assert.Empty(Options());
+    }
+
+    [Fact]
     public async Task ChosenHeroesRecoverUsingTheirOwnCurrentEndurance()
     {
         var room = await Create("""
@@ -766,7 +810,7 @@ public sealed class SpatialEffectTests
         new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
 
     private static async Task<RoomState> Create(string json, bool door = false, StoryRegion[]? regions = null,
-        StoryEventDef[]? events = null, TokenDef[]? tokenDefs = null)
+        StoryEventDef[]? events = null, TokenDef[]? tokenDefs = null, EdgeDef[]? edges = null, StoryDoor[]? doors = null)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -776,8 +820,8 @@ public sealed class SpatialEffectTests
             Name = "演习步兵", Attributes = new() { ["training"] = ["training"] }
         };
         var map = new MapDef("spatial-effect-yard", "练习场", 7, 3, Enumerable.Repeat(".......", 3).ToArray(),
-            door ? [new("v:2,1", "door", false)] : [], null);
-        var script = new MissionScript(new("物资演习", null), [], regions, null, null,
+            edges ?? (door ? [new("v:2,1", "door", false)] : []), null);
+        var script = new MissionScript(new("物资演习", null), [], regions, doors, null,
             [new("delivery", "送达物资", null, new("manual"), null, "manual", "p2", null, null, null), .. events ?? []], [], null);
         var scenario = new ScenarioDef("supplies", "物资演习", map.Id, [], [], null) { Script = script };
         var effect = JsonSerializer.Deserialize<EffectDef>(json, Database.Json)!;

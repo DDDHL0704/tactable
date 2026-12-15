@@ -478,6 +478,11 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.String("regionId");
                     break;
+                case "closeDoor":
+                    args.Target("target");
+                    Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "door",
+                        args.Label + "的 target 必须筛选门");
+                    break;
                 case "pushToken":
                     args.Target("target");
                     Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "token",

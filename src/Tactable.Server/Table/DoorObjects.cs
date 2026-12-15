@@ -44,11 +44,17 @@ internal static class DoorObjects
     public static Cell[] Cells(BoardState board, StoryDoor door) =>
         door.EdgeIds.SelectMany(id =>
         {
-            var pair = id[2..].Split(',');
-            var x = int.Parse(pair[0]);
-            var y = int.Parse(pair[1]);
-            return new[] { new Cell(x, y), id[0] == 'v' ? new Cell(x - 1, y) : new Cell(x, y - 1) };
+            var (first, second) = EdgeCells(id);
+            return new[] { first, second };
         }).Distinct().Where(cell => PackageValidation.IsPlayableCell(board.Map, cell.X, cell.Y)).ToArray();
+
+    public static (Cell First, Cell Second) EdgeCells(string id)
+    {
+        var pair = id[2..].Split(',');
+        var x = int.Parse(pair[0]);
+        var y = int.Parse(pair[1]);
+        return (new(x, y), id[0] == 'v' ? new(x - 1, y) : new(x, y - 1));
+    }
 
     public static bool IsOpen(BoardState board, StoryDoor door) =>
         board.Map.Edges.Where(edge => door.EdgeIds.Contains(edge.Id)).All(edge => edge.Open);
