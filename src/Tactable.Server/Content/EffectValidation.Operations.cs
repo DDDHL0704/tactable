@@ -46,6 +46,10 @@ internal sealed partial class EffectValidation
                     var choice = ReadObject<AttackDiceChoice>(args["choice"], args.Label + "的 choice");
                     Require(ValidAttackDiceChoice(choice, dice), $"{args.Label}的攻击骰选择规则无效");
                     break;
+                case "replaceAttackDiceFromOpenGroup":
+                    Require(scope.CardRef is not null && OnlyAt(scope.Timing, RuleTiming.AttackDeclare),
+                        $"{position}需要卡牌来源和 attack.declare 时点");
+                    break;
                 case "finishAgenda":
                     args.Check("action", value => String(value) is "discard" or "shuffle" or "choose");
                     Require(scope.AgendaKind is "secret" or "ongoing" && !scope.Timing.Contains(RuleTiming.CampaignSettle),

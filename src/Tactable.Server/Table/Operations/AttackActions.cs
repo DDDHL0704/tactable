@@ -29,6 +29,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
     public string? SourceEffectId { get; init; }
+    public string[]? BaseAttackDice { get; init; }
     public AttackDiceChoice? DiceChoice { get; init; }
     public int? ModifiedReach { get; init; }
     public int RecoverStrain { get; init; }
@@ -364,10 +365,17 @@ internal sealed partial class BoardActions
 
     private void PrepareDeclaredAttack(RuleBatchContext rules)
     {
-        var diceChoice = TakeAttackOutputs(rules, "setAttackDiceChoice")
-            .LastOrDefault()?.Arguments["choice"].Deserialize<AttackDiceChoice>(Database.Json);
-        if (diceChoice is not null)
-            board.Attack = CurrentAttack with { DiceChoice = diceChoice };
+        var diceProfile = TakeAttackOutputs(rules, "setAttackDiceChoice", "replaceAttackDiceFromOpenGroup").LastOrDefault();
+        if (diceProfile is not null)
+        {
+            var args = diceProfile.Arguments;
+            board.Attack = CurrentAttack with
+            {
+                DiceChoice = args.GetValueOrDefault("choice").ValueKind == JsonValueKind.Object
+                    ? args["choice"].Deserialize<AttackDiceChoice>(Database.Json) : null,
+                BaseAttackDice = args.TryGetValue("dice", out var dice) ? dice.Deserialize<string[]>(Database.Json) : null
+            };
+        }
         if (!FinishIfParticipantLeft(rules, PrepareAttackAfterDefeat))
             OfferObjectDefense(rules);
     }
