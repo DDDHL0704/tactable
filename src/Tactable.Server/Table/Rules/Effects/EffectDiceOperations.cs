@@ -265,7 +265,8 @@ internal sealed partial class EffectExecution
                 if (!StoryVisibility.CanSeeRoll(Board, roll, choosingSeat))
                     return;
             }
-            var count = Number("count", 1);
+            var count = Read<TargetSpec>("countTargets") is { } contributors
+                ? Candidates(contributors).Length : Number("count", 1);
             var selected = new List<int>();
             while (selected.Count < count && options.Count > 0)
             {

@@ -398,6 +398,8 @@ internal sealed partial class EffectValidation
             $"{label}缺少 tags 或 tagsAny");
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
+        Require(target.LineOfSightTo is null || (target.ObjectKind is "figure" or "hero") && Text(target.LineOfSightTo),
+            $"{label}的 lineOfSightTo 需要棋子目标及非空目的地引用");
         Require(target.HasDeploymentCard is null || target.ObjectKind == "figure",
             $"{label}的 hasDeploymentCard 需要 figure 目标");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");

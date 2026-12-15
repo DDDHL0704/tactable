@@ -6,6 +6,86 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDeploymentTests
 {
     [Fact]
+    public async Task MissionTestCanRetryAndCountsOnlyOtherHeroesWhoSeeTheMarker()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["tokens"]![0]!["faceUp"] = true;
+        var map = package["maps"]![0]!;
+        map["terrain"] = new JsonArray(Enumerable.Repeat("............", 10)
+            .Select(row => (JsonNode?)JsonValue.Create(row)).ToArray());
+        map["edges"] = new JsonArray(Enumerable.Range(0, 10)
+            .Select(y => (JsonNode?)new JsonObject { ["id"] = $"v:6,{y}", ["kind"] = "wall" }).ToArray());
+        var heroUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        heroUnit["attributes"] = JsonNode.Parse("""{"insight":["blank","blank","blank"]}""");
+        package["dice"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"blank","name":"练习骰","color":"#555555","pool":"attack","faces":[{},{},{},{},{},{}]}
+            """));
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"inspect-marker","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "conditions":{"type":"hasTargets","target":{"kind":"self","objectKind":"hero","lineOfSightTo":"mission.token.crate"}},
+              "operations":[{"type":"test","target":{"kind":"self"},"attribute":"insight","difficulty":1}]},
+             {"id":"help-inspect","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["test.roll"],
+              "conditions":{"type":"compare","ref":"test.source","operator":"eq","value":"inspect-marker"},
+              "operations":[{"type":"rerollDie","pool":"test","choose":"optional",
+                "countTargets":{"kind":"ally","objectKind":"hero","excludeRef":"test.figure","lineOfSightTo":"mission.token.crate"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var heroes = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, heroes.PlayerId, token, heroCount: 3);
+        var initial = await heroes.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var figures = initial.Figures.Where(figure => figure.Owner == "p2").ToArray();
+        Assert.Equal(3, figures.Length);
+        var tester = figures[0];
+        await Position(tester.Id, 8, 2);
+        await Position(figures[1].Id, 5, 0);
+        await Position(figures[2].Id, 8, 4);
+        var blocked = await heroes.Apply(new { type = "activation.start", groupId = tester.GroupId }, token);
+        Assert.DoesNotContain(blocked.Action.Available, IsInspect);
+
+        var visible = await Position(tester.Id, 2, 2);
+        var effect = Assert.Single(visible.Action.Available, IsInspect);
+        var inspect = new { type = "effect.activate", effectId = effect.Id };
+        var first = await heroes.Apply(inspect, token);
+        var reroll = Assert.IsType<ChoiceView>(first.Action.Choice);
+        Assert.Equal(Assert.Single(first.Rolls).Id, reroll.RollId);
+        Assert.Equal(3, reroll.Options!.Count(option => option.Id != "@skip"));
+        var failed = await heroes.Apply(new { type = "choice.resolve", choiceId = reroll.Id, optionId = "1" }, token);
+        Assert.Null(failed.Action.Choice);
+        Assert.Equal(1, failed.Activation!.ActionsLeft);
+        var firstRoll = Assert.Single(failed.Rolls);
+        Assert.Equal(firstRoll.Dice[1], Assert.Single(firstRoll.Dice, die => die.Rerolled));
+        Assert.False(firstRoll.Test!.Passed);
+        Assert.Contains(failed.Action.Available, IsInspect);
+
+        var second = await heroes.Apply(inspect, token);
+        var skipped = await heroes.Apply(new
+        {
+            type = "choice.resolve", choiceId = second.Action.Choice!.Id, optionId = "@skip"
+        }, token);
+        Assert.Equal(blocked.Action.ActivationId, skipped.Action.ActivationId);
+        Assert.Equal(0, skipped.Activation!.ActionsLeft);
+        Assert.DoesNotContain(skipped.Action.Available, IsInspect);
+        Assert.All(skipped.Rolls, roll => Assert.False(roll.Test!.Passed));
+        Assert.DoesNotContain(Assert.Single(skipped.Rolls, roll => roll.Id != firstRoll.Id).Dice, die => die.Rerolled);
+
+        Task<TableView> Position(string figureId, int x, int y) =>
+            heroes.Apply(new { type = "figure.move", figureId, x, y, reason = "演练就位" }, token);
+    }
+
+    private static bool IsInspect(ActionOptionView option) =>
+        option.Type == "effect.activate" && option.Id.Contains("\"inspect-marker\"", StringComparison.Ordinal);
+
+    [Fact]
     public async Task OpeningDeploymentEligibilityEffectCanIgnoreRosterAndTagLimits()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
