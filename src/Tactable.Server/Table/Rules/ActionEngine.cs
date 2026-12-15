@@ -825,7 +825,8 @@ internal static class ActionEngine
         !IsMassive(room, figure);
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
-        bool allowMassivePush = true, bool allowMovementLinks = true, bool voluntary = true)
+        bool allowMassivePush = true, bool allowMovementLinks = true, bool voluntary = true,
+        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null)
     {
         var canPush = allowMassivePush && IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
@@ -835,11 +836,12 @@ internal static class ActionEngine
             { Incapacitated = other.IsIncapacitated }).ToArray();
         var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, other))
             .Select(other => other.Id).ToHashSet() : [];
-        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks, voluntary);
+        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks, voluntary, extraTraversal);
     }
 
     internal static MovementEngine MovementFor(RoomState room, BoardState board, FigureView figure, Figure[] figures,
-        HashSet<string>? pushableIds = null, bool allowMovementLinks = true, bool voluntary = true)
+        HashSet<string>? pushableIds = null, bool allowMovementLinks = true, bool voluntary = true,
+        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null)
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
@@ -859,13 +861,16 @@ internal static class ActionEngine
                        .Select(step => new Cell(step[0], step[1])).ToHashSet())).ToArray()
             : [];
 
+        var traversal = TableGeometry.TraversalOverride(board, figure);
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
                 settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
             difficultTerrainCost: IgnoresCost("difficultTerrain") ? 1 : 2,
-            ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds,
+            ignoreEdge: extraTraversal is null ? traversal
+                : (id, footprint) => extraTraversal(id, footprint) || traversal?.Invoke(id, footprint) == true,
+            pushableIds: pushableIds,
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: EffectRuntime.IsMobile(board, figure),
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,

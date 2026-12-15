@@ -12,6 +12,7 @@ internal sealed partial class EffectExecution
         "chooseDoorAction" => InteractionFigure() is { } figureId
             && new BoardActions(rules.Room, Board, Seat, default, rules)
                 .EffectDoorActions(figureId, AllowsDoorInteraction(), DoorDamage()).Any(),
+        "closeDoor" => TargetCandidates(TargetSpecFor("target"), CanCloseDoor).Length > 0,
         _ => true
     };
 
