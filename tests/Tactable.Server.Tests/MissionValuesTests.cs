@@ -175,7 +175,8 @@ public sealed class MissionValuesTests
         await hero.Apply(new { type = "figure.move", figureId = defender.Id, x = 3, y = 1, reason = "布置演习棋子" }, token);
         await hero.Apply(new { type = "group.setActivationTokens", groupId = defender.GroupId, tokens = 2 }, token);
         await hero.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
-        await hero.Apply(new { type = "token.pickup", tokenId = crate.Id, figureId = defender.Id }, token);
+        var carrying = await hero.Apply(new { type = "token.pickup", tokenId = crate.Id, figureId = defender.Id }, token);
+        Assert.Equal(3, carrying.Figures.Single(figure => figure.Id == defender.Id).Speed);
         var moving = await hero.Apply(new { type = "action.move" }, token);
         Assert.Equal(3, moving.Action.MovementPoints);
         await hero.Apply(new { type = "activation.end" }, token);
@@ -246,6 +247,8 @@ public sealed class MissionValuesTests
         await officer.Join(room, "守卫", "p1", token);
         var traveler = Assert.Single(initial.Figures, figure => figure.Owner == "p2" && figure.X == 5 && figure.Y == 1);
         var inspector = Assert.Single(initial.Figures, figure => figure.Owner == "p1");
+        Assert.Equal(4, traveler.Speed);
+        Assert.Equal(8, inspector.Speed);
         await hero.Apply(new { type = "activation.start", groupId = traveler.GroupId }, token);
         var heroMove = await hero.Apply(new { type = "action.move" }, token);
         Assert.Equal(4, heroMove.Action.MovementPoints);
@@ -258,6 +261,7 @@ public sealed class MissionValuesTests
             ? await officer.Apply(new { type = "story.trigger", eventId = "shift" }, token)
             : await officer.Apply(new { type = "figure.move", figureId = inspector.Id, x = 1, y = 2 }, token);
         Assert.Equal(switchMap ? 8 : 7, changed.Action.MovementPoints);
+        Assert.Equal(switchMap ? 9 : 5, changed.Figures.Single(figure => figure.Id == inspector.Id).Speed);
         var secondMove = await officer.Apply(new { type = "action.move" }, token);
         Assert.Equal(switchMap ? 17 : 12, secondMove.Action.MovementPoints);
     }

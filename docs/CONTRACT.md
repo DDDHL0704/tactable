@@ -844,7 +844,7 @@ type TableView = {
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
-             health?: number; damage: number; strain: number; conditions: string[];
+             health?: number; speed?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number;
              markers?: { id: string; label: string; count: number }[] }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
@@ -965,6 +965,8 @@ type Roll = {
 遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activation.passTurn` 记录让过和其他规则允许的修正。让过条件由玩家判断。
 
 `figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
+
+`figures[].speed` 在场且有单位定义的棋子会提供此字段，与移动行动发点使用的当前速度一致。
 
 规则伤害达到生命上限时，服务器在同一个批次里立即结算击败，写日志并派发击败事件。整批撤销会一起回退伤害、击败和后续效果。手动修正和旧房间的满伤仍通过 `pendingDefeat` 提示。每个座位只收到可见的第一项。玩家可用 `figure.defeatConfirm` 确认，或把伤害修正到上限以下。
 

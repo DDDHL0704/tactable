@@ -703,9 +703,12 @@ internal static class ActionEngine
             && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId))) is { } endurance
             ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance) : null;
 
-    internal static int Speed(RoomState room, BoardState board, FigureView figure)
+    internal static int Speed(RoomState room, BoardState board, FigureView figure) =>
+        Speed(room, board, figure, Unit(room, figure));
+
+    internal static int Speed(RoomState room, BoardState board, FigureView figure, UnitDef unit)
     {
-        var printed = FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed;
+        var printed = FigureRules.CurrentFace(unit, figure.IsWounded).Speed;
         return EffectRuntime.AdjustStat(board, figure.Id, "speed", MissionValues.Speed(room, board, figure, printed));
     }
 
