@@ -3038,13 +3038,22 @@ public sealed class EffectRuntimeTests
         var resumed = await reconnected.Connect(room, "红方", token);
         var inserted = await reconnected.Apply(Choose(resumed, patrol.Id), token);
         Assert.Equal(patrol.Id, inserted.Activation?.GroupId);
-        Assert.Equal(patrol.FigureIds[0], inserted.Activation?.FigureId);
-        Assert.Equal(2, inserted.Action.ActionsLeft);
+        Assert.Null(inserted.Activation?.FigureId);
+        Assert.Equal(0, inserted.Action.ActionsLeft);
+        Assert.Equal(patrol.FigureIds.Order(),
+            Assert.Single(inserted.Action.Available, option => option.Type == "activation.figure").TargetIds!.Order());
+        Assert.False((await blue.Do(new { type = "activation.figure", figureId = patrol.FigureIds[1] }, token)).Ok);
+        Assert.False((await reconnected.Do(new { type = "activation.figure", figureId = guard.FigureIds[0] }, token)).Ok);
         Assert.True(inserted.Groups.Single(group => group.Id == source.Id).Activated);
         Assert.False(inserted.Groups.Single(group => group.Id == patrol.Id).Activated);
 
-        var next = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[1] }, token);
-        Assert.Equal(patrol.FigureIds[1], next.Activation?.FigureId);
+        var started = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[1] }, token);
+        Assert.Equal(patrol.FigureIds[1], started.Activation?.FigureId);
+        Assert.Equal(2, started.Action.ActionsLeft);
+        var waiting = await reconnected.Apply(new { type = "activation.end" }, token);
+        Assert.Equal([patrol.FigureIds[1]], waiting.Activation!.DoneFigureIds);
+        var next = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[0] }, token);
+        Assert.Equal(patrol.FigureIds[0], next.Activation?.FigureId);
         Assert.Equal(2, next.Action.ActionsLeft);
         var finished = await reconnected.Apply(new { type = "activation.end" }, token);
         Assert.Null(finished.Action.Choice);
