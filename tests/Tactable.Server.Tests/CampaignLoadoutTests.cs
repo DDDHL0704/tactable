@@ -781,6 +781,211 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
+    [InlineData(2, 3)]
+    [InlineData(4, 5)]
+    public async Task CarriedEnduranceModifierAppliesToStrainCostsSufferingAndRest(int startingStrain, int restDamage)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!
+                .AsArray().Add("hero-advance");
+            var scout = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+            scout["strain"] = 2;
+            scout["health"] = 10;
+            var effects = package["effects"]!.AsArray();
+            effects.Add(JsonNode.Parse($$$"""
+                {"id":"drill-endurance","schemaVersion":1,"source":{"kind":"card","ref":"hero-advance"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[
+                   {"type":"modifyStat","stat":"strain","delta":1,"target":{"kind":"self"},"duration":{"type":"task"}},
+                   {"type":"damage","amount":4,"target":{"kind":"self"}},
+                   {"type":"strain","amount":{{{startingStrain}}},"target":{"kind":"self"}}
+                 ]}
+                """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"drill-effort","schemaVersion":1,"source":{"kind":"card","ref":"hero-advance"},
+                 "mode":"activated","timing":["effect.activate"],"cost":{"strain":1},"operations":[
+                   {"type":"recover","resource":"damage","amount":1,"target":{"kind":"self"}}
+                 ]}
+                """));
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        Assert.Equal(Math.Min(3, startingStrain), scout.Strain);
+        Assert.Equal(4 + Math.Max(0, startingStrain - 3), scout.Damage);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队先手" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+        if (startingStrain == 2)
+        {
+            var action = Assert.Single(table.Action.Available, option => option.Type == "effect.activate" && option.Enabled);
+            table = await hero.Apply(new { type = "effect.activate", effectId = action.Id }, game.Token);
+            Assert.Equal(3, CurrentScout().Strain);
+        }
+        Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate" && option.Enabled);
+        table = await hero.Apply(new { type = "figure.rest", figureId = scout.Id }, game.Token);
+        Assert.Equal(0, CurrentScout().Strain);
+        Assert.Equal(restDamage, CurrentScout().Damage);
+
+        FigureView CurrentScout() => table.Figures.Single(figure => figure.Id == scout.Id);
+    }
+
+    [Theory]
+    [InlineData("holder", "guard", true)]
+    [InlineData("holder", "guard", false, "ranged")]
+    [InlineData("guard", "holder", true)]
+    [InlineData("holder companion", "guard", true)]
+    [InlineData("ally", "guard", false)]
+    [InlineData("guard", "ally", false)]
+    [InlineData("ally companion", "guard", false)]
+    public async Task CarriedCardOffersDiceReplacementForHolderAndBoundCompanion(
+        string attackerRole, string targetRole, bool offersReplacement, string holderWeaponType = "melee")
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!
+                .AsArray().Add("hero-advance");
+            var units = package["units"]!.AsArray();
+            var guide = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guide["figures"] = 1;
+            guide["strain"] = 4;
+            var guard = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            guard["attack"] = JsonNode.Parse("""{"type":"melee","dice":["strike"]}""");
+            var companion = units.Single(unit => (string?)unit!["id"] == "p2-unit-2")!;
+            companion["figures"] = 1;
+            companion["attack"] = JsonNode.Parse("""{"type":"melee","dice":["strike"]}""");
+            Card(package, "hero-start")["weapon"]!["attack"]!["type"] = holderWeaponType;
+
+            var effects = package["effects"]!.AsArray();
+            foreach (var unitId in new[] { "p2-unit-3", "p2-unit-1" })
+                effects.Add(JsonNode.Parse($$"""
+                    {"id":"companion-for-{{unitId}}","schemaVersion":1,"source":{"kind":"unit","ref":"{{unitId}}"},
+                     "mode":"triggered","timing":["mission.start"],
+                     "operations":[{"type":"deployCompanion","unitDefId":"p2-unit-2","owner":{"kind":"self"} }]}
+                    """));
+            if (attackerRole.EndsWith("companion", StringComparison.Ordinal))
+                effects.Add(JsonNode.Parse($$"""
+                    {"id":"companion-practice","schemaVersion":1,
+                     "source":{"kind":"unit","ref":"{{(attackerRole == "holder companion" ? "p2-unit-3" : "p2-unit-1")}}"},
+                     "mode":"triggered","timing":["activation.start"],"operations":[
+                       {"type":"extraAttack","attacker":{"kind":"context","selector":"source.companion"} }]}
+                    """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"reaction-drill","schemaVersion":1,"nameZh":"反应训练",
+                 "source":{"kind":"card","ref":"hero-advance","attackScope":{"kind":"attacker"}},
+                 "mode":"activated","timing":["attack.dicePool"],"cost":{"exhaust":true},
+                 "conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"attack.dicePool.attack","operator":"gt","value":0},
+                   {"type":"any","any":[
+                     {"type":"all","all":[
+                       {"type":"compare","ref":"attack.attacker","operator":"eq","value":{"ref":"source.figure"}},
+                       {"type":"compare","ref":"attack.weaponType","operator":"eq","value":"melee"}]},
+                     {"type":"compare","ref":"attack.attacker","operator":"eq","value":{"ref":"source.companion"}},
+                     {"type":"compare","ref":"attack.target","operator":"eq","value":{"ref":"source.figure"}}
+                   ]}
+                 ]},
+                 "operations":[{"type":"replaceDie","pool":"attack","chooseFrom":"required",
+                   "chooseTo":true,"differentFrom":true}]}
+                """));
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var initial = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+
+        var holder = Assert.Single(initial.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var ally = Assert.Single(initial.Figures, figure => figure.UnitDefId == "p2-unit-1");
+        var guard = initial.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        var holderCompanion = CompanionOf(holder);
+        var allyCompanion = CompanionOf(ally);
+        var actor = Figure(attackerRole);
+        var target = Figure(targetRole);
+        var activating = attackerRole switch
+        {
+            "holder companion" => holder,
+            "ally companion" => ally,
+            _ => actor
+        };
+        var attackingPlayer = actor.Owner == "p1" ? officer : hero;
+        await MoveTo(actor, 5, 4);
+        await MoveTo(target, 4, 4);
+        await attackingPlayer.Apply(new { type = "activation.passTurn", seat = actor.Owner, reason = "设置出手方" }, game.Token);
+        var table = await attackingPlayer.Apply(new { type = "activation.start", groupId = activating.GroupId }, game.Token);
+        if (attackerRole.EndsWith("companion", StringComparison.Ordinal))
+        {
+            if (table.Action.Choice?.Kind == "attack.target")
+                table = await attackingPlayer.Apply(ResolveChoice(table, target.Id), game.Token);
+        }
+        else
+            table = await attackingPlayer.Apply(new
+            {
+                type = "attack.declare", attackerFigureId = actor.Id, target = new { kind = "figure", id = target.Id }
+            }, game.Token);
+
+        if (table.Action.Choice?.Kind == "attack.cell")
+            table = await attackingPlayer.Apply(ResolveChoice(table, table.Action.Choice.Options![0].Id), game.Token);
+
+        if (offersReplacement)
+        {
+            if (attackingPlayer == officer)
+            {
+                Assert.Equal("p2", table.Action.WaitingFor);
+                Assert.Null(table.Action.Choice?.Options);
+                table = await hero.View(view => view.Seq == table.Seq, game.Token);
+            }
+            Assert.Equal("effect", table.Action.Choice?.Kind);
+            table = await hero.Apply(ResolveChoice(table, "activate"), game.Token);
+            var original = Assert.Single(table.Action.Choice!.Options!).Id;
+            table = await hero.Apply(ResolveChoice(table, original), game.Token);
+            var replacement = table.Action.Choice!.Options!.First().Id;
+            Assert.NotEqual(original, replacement);
+            table = await hero.Apply(ResolveChoice(table, replacement), game.Token);
+            Assert.Contains(Assert.Single(table.Rolls).Dice, die => die.DieId == replacement);
+            Assert.True(CardExhausted(table));
+        }
+        else
+        {
+            Assert.NotEqual("effect", table.Action.Choice?.Kind);
+            Assert.Single(table.Rolls);
+            if (attackingPlayer == officer)
+                table = await hero.View(view => view.Seq == table.Seq, game.Token);
+            Assert.False(CardExhausted(table));
+        }
+
+        FigureView CompanionOf(FigureView owner)
+        {
+            var group = Assert.Single(initial.Groups, item => item.CompanionOfFigureId == owner.Id);
+            return Assert.Single(initial.Figures, figure => figure.GroupId == group.Id);
+        }
+
+        FigureView Figure(string role) => role switch
+        {
+            "holder" => holder,
+            "ally" => ally,
+            "holder companion" => holderCompanion,
+            "ally companion" => allyCompanion,
+            _ => guard
+        };
+
+        async Task MoveTo(FigureView figure, int x, int y)
+        {
+            var player = figure.Owner == "p1" ? officer : hero;
+            await player.Apply(new { type = "figure.move", figureId = figure.Id, x, y, reason = "布置棋子" }, game.Token);
+        }
+
+        bool CardExhausted(TableView view) => Assert.Single(
+            view.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards, card => card.DefId == "hero-advance").Exhausted;
+    }
+
+    [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]
     [InlineData(false, false, false)]
