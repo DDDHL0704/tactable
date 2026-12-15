@@ -161,7 +161,11 @@ internal sealed record RoomState(
                 EffectHealthDelta = 0,
                 EffectHealthInherited = false,
                 Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true,
-                Mobile = EffectRuntime.IsMobile(Board, figure)
+                Mobile = EffectRuntime.IsMobile(Board, figure),
+                // 旧存档可能留有缺少单位定义的在场棋子。
+                Speed = MissionInteractions.IsOnBoard(figure)
+                    && Package.Units.FirstOrDefault(definition => definition.Id == figure.UnitDefId) is { } unit
+                    ? ActionEngine.Speed(this, Board, figure, unit) : null
             };
         }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
