@@ -494,6 +494,8 @@ internal sealed partial class EffectValidation
             _ => false
         };
         Require(valid, $"{label}的「{expression.Type}」类型或必填字段无效");
+        Require(expression.ControlAttacker is null || expression.Type == "canAttack",
+            $"{label}的 controlAttacker 仅用于 canAttack");
         Require((expression.MarkerId is null && expression.Card is null) || expression.Type == "markerCount",
             $"{label}的 markerId 和 card 仅用于 markerCount");
         Require((expression.All is null || expression.Type == "all")

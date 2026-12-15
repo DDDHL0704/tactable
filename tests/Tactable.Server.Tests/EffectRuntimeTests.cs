@@ -5938,6 +5938,77 @@ public sealed class EffectRuntimeTests
         Assert.Equal(caller.Id, board.Rolls[^1].AttackerFigureId);
     }
 
+    [Theory]
+    [InlineData(false, 1, false)]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 3, false)]
+    public async Task ControlledAttackMenuRequiresALegalTarget(
+        bool controlAttacker, int defenderX, bool canAttack)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("direct-patrol", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"choose","choiceId":"directed","prompt":"选择巡逻棋子","required":true,
+             "source":{"kind":"playerChoice","objectKind":"figure","relation":"enemy","tags":["patrol"]}}
+            """,
+            $$"""
+            {"type":"choose","choiceId":"action","prompt":"选择行动","required":true,"source":[
+              {"id":"move","label":"移动"},
+              {"id":"attack","label":"攻击","condition":{
+                "type":"canAttack","ref":"choice.directed","controlAttacker":{{(controlAttacker ? "true" : "false")}} } }]}
+            """,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"choice.action","operator":"eq","value":"attack"},
+             "then":[{"type":"extraAttack","controlAttacker":true,
+                      "attacker":{"kind":"context","selector":"choice.directed"}}]}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var configured = NestedAttackPackage(demo, blueHealth: 20);
+        var package = configured with
+        {
+            Effects = [effect],
+            Units = configured.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Attack = new("melee", ["strike"]), Tags = ["patrol"] }
+                : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var board = room.Board;
+        var caller = NoticeFigure("caller", "caller-group", "p1", Unit, 4, 1);
+        var patrol = NoticeFigure("patrol", "patrol-group", "p2", Enemy, 1, 1);
+        var defender = NoticeFigure("defender", "defender-group", "p2", "p2-unit-2", defenderX, 2);
+        board.Figures.AddRange([caller, patrol, defender]);
+        board.Groups.AddRange(new[] { caller, patrol, defender }.Select(figure =>
+            new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "演习小组", false, [figure.Id])));
+        board.Map = new("training-ground", "训练场", 5, 4, [".....", ".....", ".....", "....."], [], null);
+        board.Activation = new(caller.GroupId, "p1", caller.Id, 2, []);
+
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        var batch = new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p1", null, hooks, batch);
+        var action = Assert.Single(EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)));
+        EffectRuntime.Activate(rules, action.Id);
+        rules.Drain();
+        Assert.Equal(patrol.Id, Assert.Single(batch.Choice!.Options).Id);
+        rules.Resolve(patrol.Id);
+        rules.Drain();
+
+        Assert.Equal("p1", batch.Choice!.Seat);
+        Assert.Equal(canAttack ? ["move", "attack"] : new[] { "move" },
+            batch.Choice.Options.Select(option => option.Id).ToArray());
+        if (canAttack)
+        {
+            rules.Resolve("attack");
+            rules.Drain();
+            var roll = Assert.Single(board.Rolls);
+            Assert.Equal(patrol.Id, roll.AttackerFigureId);
+            Assert.Equal(defender.Id, roll.Target?.Id);
+        }
+    }
+
     [Fact]
     public async Task ControlledAttackUsesTheControllerAndKeepsTheDefenderSeat()
     {
