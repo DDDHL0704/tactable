@@ -189,6 +189,7 @@ public sealed class CampaignReplayTests
         Assert.Equal("activation", view.Action.Phase);
         Assert.Equal("p1", view.Action.ActiveSeat);
         Assert.Equal(0, view.Action.MovementPoints);
+        Assert.Null(Assert.Single(view.Figures).Speed);
         Assert.Null(view.Action.Choice);
         Assert.Empty(view.Action.Notices);
         Assert.Null(Assert.Single(view.Log).BatchId);
