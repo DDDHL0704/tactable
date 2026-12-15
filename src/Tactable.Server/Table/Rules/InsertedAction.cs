@@ -109,8 +109,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     {
         if (ActionKind == "attack" || FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is not null)
             return [];
-        var points = Points ?? EffectRuntime.AdjustStat(rules.Board, figure.Id, "speed",
-            FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Speed);
+        var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
         return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points)
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
     }

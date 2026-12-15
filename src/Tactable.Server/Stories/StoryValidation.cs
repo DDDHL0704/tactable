@@ -426,6 +426,8 @@ internal static class StoryValidation
                     || region.Cells is { Length: 0 } && region.TokenDefId is not null)
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))
                 && (!region.PreventMovementExit || region.TokenDefId is null)
+                && (region.SpeedBonusBySeat is null || region.TokenDefId is null
+                    && region.SpeedBonusBySeat is { Count: > 0 } bonuses && bonuses.Keys.All(IsSeat))
                 && (region.TokenDefId is null || region.Deployment is not null && tokenDefs.Contains(region.TokenDefId))
                 && (region.DeploymentUnitDefIds is null || region.TokenDefId is null
                     && region.DeploymentUnitDefIds is { Length: > 0 } unitIds

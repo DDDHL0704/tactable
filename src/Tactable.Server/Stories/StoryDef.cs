@@ -114,6 +114,9 @@ public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][]
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PreventMovementExit { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? SpeedBonusBySeat { get; init; }
 }
 public sealed record StoryDeployment(string Seat, bool Active);
 public sealed record StoryDoor(string Id, string[] EdgeIds,
