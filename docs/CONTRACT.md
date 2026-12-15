@@ -1370,6 +1370,8 @@ type StoryResultDef = {
 
 剧本各地图阶段的静态区域可设 `preventMovementExit: true`。平移、转向、移动连线和推动逐步检查底座。若一步开始时有任一占格在该区内，走完这一步仍须有至少一格留在区内。`QueryReach` 和插入移动按相同规则筛选。带理由的手动修正以及剧本指定的换图迁移沿用其原有校验。
 
+静态区域可用 `voluntaryMovementDirections` 按控制座位限制主动平移。例如 `{"p1":[[-1,-1],[0,-1],[1,-1]]}` 允许向西北、北、东北走。每项是一步的 `[dx,dy]`，坐标增大为向右、向下。每步出发时底座任一格在区域内，就按该区的方向校验。重叠区域须同时满足。可达格查询、普通移动、插入移动和自愿效果移动共用校验。转向、推动、摆放及手动修正沿用各自的校验。
+
 剧本的静态区域可用 `deploymentUnitDefIds` 填有效单位定义 ID。同一地图阶段中，名单里的单位只可部署或增援到列出它的区域，完整底座都须在这些区域的并集内。区域无需写 `deployment`，启用状态只控制它能否充当部署点。剧本部署、状态阶段部署和从备战区直接摆上地图都执行此限制。地图上正常移动和带理由的手动修正不受限制。
 
 `placement` 可填 `{seat, regionId?, strictRegion?, activeDeployment?, origin?, within?, minDistance?, nearest?, visibleFromSeat?, allowOccupied?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域默认筛锚格。指定 `strictRegion: true` 时必须填写 `regionId`，并且底座每格都要落在该区。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。标记物使用 `allowOccupied: true` 时也可放在棋子占格。仅 `token.move` 的 `placement` 可填 `ignoreTerrain: true`。计距和落点均忽略格子地形、标记物地形和阻挡地形边。墙、关闭的门和地图空白仍阻挡计距。要允许留在原地，可把移动的标记物填为 `origin`，使 `minDistance` 为 0，并用 `allowOccupied: true`。

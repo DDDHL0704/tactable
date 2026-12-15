@@ -93,7 +93,7 @@ internal sealed partial class EffectExecution
     {
         var allowStay = Read<bool>("allowStay");
         return ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
-                allowMovementLinks: mode != "push")
+                allowMovementLinks: mode != "push", voluntary: mode != "push")
             .Reach(MovementPoints(figure), countSpaces: mode is "push" or "voluntarySpaces")
             .Where(item => item.CanEnd && (item.Path.Count > 0 || allowStay))
             .ToDictionary(item => item.Cell);
@@ -143,7 +143,7 @@ internal sealed partial class EffectExecution
             var points = MovementPoints(figure);
             // 效果移动一次只更新目标棋子，落点须能容纳完整底座。
             var movement = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
-                allowMovementLinks: !push);
+                allowMovementLinks: !push, voluntary: !push);
             if (raw.ValueKind == JsonValueKind.Array)
             {
                 path = raw.EnumerateArray().Select(ReadCell).ToArray();
