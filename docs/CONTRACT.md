@@ -470,7 +470,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `replaceSupplyDraw` | `count?`（正整数，默认 1）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。只用于 `interact.beforeSupplyDraw`。英雄方从牌堆顶 `count` 张中筛选匹配牌定义，选一张代替默认抽牌并放入本次领取者的英雄牌区，然后洗匀剩余牌。没有匹配项时不待选，默认抽牌照常完成。候选只发给英雄方。 |
-| `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
+| `exhaust` | `card`（卡牌引用）、`zone`（牌区引用）、`weaponOf`（英雄棋子引用）三选一。待选参数同 `readyCard`。`weaponOf` 可加 `weaponType?: "melee" \| "ranged"`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
 | `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
@@ -613,7 +613,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
 - `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
-- `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`forTask` 只用于直接牌引用。
+- `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`weaponOf` 只列出指定英雄实际带入任务、可见且当前可横置的武器。可用 `weaponType` 筛选近战或远程。`forTask` 只用于直接牌引用。
+- `exhaust` 和 `readyCard` 待选可用 `storeAs` 保存实际横置或重置的卡牌实例编号，可交给 `completion.targetRef`。跳过待选时不写入，也不执行 `onSuccess`。
 - 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。
 - `deploymentState: "spent"` 在 `used` 候选中加入至少用过一枚激活标记的公开在场英雄组。正在激活的组不进入候选。选中英雄时，`readyGroup` 只恢复一枚已用标记，组的标记总数不变。选中非英雄部署组时，重置整组。
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
