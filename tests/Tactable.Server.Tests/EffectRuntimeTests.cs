@@ -3206,6 +3206,99 @@ public sealed class EffectRuntimeTests
         Assert.Equal(patrolUsed, room.Board.Groups.Single(group => group.Id == "patrol").ActivationsUsed);
     }
 
+    [Fact]
+    public async Task CommandPlayTracksFirstPlayBySeatAndRound()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("read-signals", "unit", Unit, RuleTiming.CommandCardPlay,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                {"type":"all","all":[
+                    {"type":"compare","ref":"card.playSeat","operator":"neq","value":{"ref":"source.seat"}},
+                    {"type":"compare","ref":"card.firstPlayThisRound","operator":"eq","value":true}]}
+                """, Database.Json)
+        };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        await Place(red, "p1", 1, 1, token);
+        var ownHand = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01" }, token);
+        var blueHand = await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-01", count = 4 }, token);
+        var ownCard = Assert.Single(ownHand.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+        var cards = blueHand.Zones.Single(zone => zone.Id == "p2-hand").Cards;
+        Assert.Equal(0, Score(await red.Apply(new { type = "card.move", cardId = ownCard.Id, toZoneId = "p1-play" }, token)));
+        Assert.Equal(0, Score(await blue.Apply(new { type = "card.move", cardId = cards[0].Id, toZoneId = "p2-discard" }, token)));
+        Assert.Equal(1, Score(await Play(1)));
+        Assert.Equal(0, Score(await blue.Apply(new { type = "undo" }, token)));
+        Assert.Equal(1, Score(await Play(1)));
+        Assert.Equal(1, Score(await Play(2)));
+
+        var between = await red.Apply(new { type = "round.end" }, token);
+        if (between.Phase == "status")
+        {
+            var initiative = between.Initiative == "p1" ? red : blue;
+            await initiative.Apply(new { type = "round.statusDone" }, token);
+        }
+        var next = await Play(3);
+        Assert.Equal(blueHand.Round + 1, next.Round);
+        Assert.Equal(2, Score(next));
+
+        Task<TableView> Play(int index) => blue.Apply(new { type = "card.move", cardId = cards[index].Id, toZoneId = "p2-play" }, token);
+        static int Score(TableView table) => table.Trackers.Single(tracker => tracker.Id == "vp-p1").Value;
+    }
+
+    [Fact]
+    public async Task ExchangeCommandDiscardsKeepsOpponentHandPrivateAndUsesMinimumCost()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("compare-orders", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"exchangeCommandDiscards","prompt":"查看对方手牌","paymentPrompt":"选择支付"}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01" }, token);
+        var redReady = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-02" }, token);
+        var pay = Card(redReady, "p1-hand", "p1-card-02");
+        await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-01" }, token);
+        var blueReady = await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
+        var target = Card(blueReady, "p2-hand", "p2-card-02");
+        var start = new { type = "activation.start", groupId = group.Id };
+        var look = await red.Apply(start, token);
+        Assert.Equal(2, look.Action.Choice!.Options!.Length);
+        var waiting = await blue.View(view => view.Seq == look.Seq && view.Action.Choice is not null, token);
+        Assert.Null(waiting.Action.Choice!.Options);
+        Assert.DoesNotContain(look.Zones.Single(zone => zone.Id == "p2-hand").Cards, card => card.DefId is not null);
+
+        var payment = await red.Apply(Choose(look, target.Id), token);
+        Assert.Equal(new[] { pay.Id, "@skip" }, payment.Action.Choice!.Options!.Select(option => option.Id));
+        var skipped = await red.Apply(Choose(payment, "@skip"), token);
+        Assert.Empty(skipped.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        await red.Apply(new { type = "undo" }, token);
+
+        look = await red.Apply(start, token);
+        payment = await red.Apply(Choose(look, target.Id), token);
+        var discarded = await red.Apply(Choose(payment, pay.Id), token);
+        Assert.Equal(pay.Id, Card(discarded, "p1-discard", "p1-card-02").Id);
+        Assert.Equal(target.Id, Card(discarded, "p2-discard", "p2-card-02").Id);
+        Assert.Single(discarded.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+
+        static CardView Card(TableView table, string zone, string definition) =>
+            Assert.Single(table.Zones.Single(item => item.Id == zone).Cards, card => card.DefId == definition);
+    }
+
     [Theory]
     [InlineData("hand", "discard", "p1-card-01")]
     [InlineData("discard", "deck", "p1-card-02")]
