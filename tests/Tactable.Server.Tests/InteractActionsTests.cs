@@ -2218,6 +2218,38 @@ public sealed class InteractActionsTests
         }
     }
 
+    [Theory]
+    [InlineData(0, 1, 1, 2, false)]
+    [InlineData(0, 1, 2, 2, false)]
+    [InlineData(1, 1, 1, 1, false)]
+    [InlineData(1, 1, 1, 2, true)]
+    public void TokenInteractionChecksSameSpaceSmallFigureAndMovementPoints(int y, int width, int height,
+        int movementPoints, bool allowed)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("use-console", new("token", "controls"), new(null, null, null, null, null) { Small = true }, null, null)
+            {
+                RequireSameSpace = true,
+                MovementPointCost = 2
+            });
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { Y = y, W = width, H = height };
+        var token = Assert.Single(board.Tokens);
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 1, []);
+        board.ActionState = new() { BaseActions = 2, MovementPoints = movementPoints };
+
+        var option = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+        Assert.Equal(allowed, option.TargetIds!.Contains(token.Id));
+
+        var request = new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = token.Id } };
+        if (allowed)
+            Apply(room, request.type, request);
+        else
+            Assert.Throws<OperationError>(() => Apply(room, request.type, request));
+        Assert.Equal(allowed ? 0 : movementPoints, board.ActionState.MovementPoints);
+        Assert.Equal(1, board.Activation.ActionsLeft);
+    }
+
     [Fact]
     public void LegacyPickupRequiresMovementPointsAndAllowsAFreeInteractionAfterTheyRunOut()
     {
