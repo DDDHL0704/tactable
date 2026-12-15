@@ -424,6 +424,13 @@ internal sealed partial class EffectExecution
                 .Where(item => item.Figure?.GroupId == group);
 
         var value = Value(key);
+        if (kind == "space" && value.ValueKind != JsonValueKind.Array)
+        {
+            var target = Single(Reference(key)).FirstOrDefault();
+            if (target?.Figure is { X: { } x, Y: { } y })
+                return [Space(x, y)];
+            return target is { Kind: "space" } ? [target] : [];
+        }
         if (kind == "deploymentGroup")
         {
             var ids = value.ValueKind == JsonValueKind.Array
