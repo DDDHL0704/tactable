@@ -200,9 +200,12 @@ internal sealed partial class EffectExecution
         if (FigureTarget() is not { IsIncapacitated: false } figure)
             return;
         var id = ArgText("conditionId")!;
-        if (state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
-            && Read<bool?>("requiresAttackDamage") != false
-            && figure.Id == Reference("attack.target") && Reference("attack.targetKind") == "figure")
+        var requiresAttackDamage = Read<bool?>("requiresAttackDamage");
+        var targetIsDefender = figure.Id == Reference("attack.target") && Reference("attack.targetKind") == "figure";
+        if (requiresAttackDamage == true && !targetIsDefender)
+            return;
+        if (targetIsDefender && (requiresAttackDamage == true || requiresAttackDamage is null
+                && state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve))
         {
             var attackDuration = Read<DurationSpec>("duration");
             Output("attackCondition", ("targetId", figure.Id), ("conditionId", id),

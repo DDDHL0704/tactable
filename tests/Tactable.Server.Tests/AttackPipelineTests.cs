@@ -1239,6 +1239,58 @@ public sealed class AttackPipelineTests
         Assert.Equal(purchase ? 1 : 0, resolved.Figures.Single(figure => figure.Id == attacker.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(3, 1)]
+    [InlineData(0, 0)]
+    public async Task AttackResultLockReplacesIconsAndSkipsLaterResultChanges(int accuracy, int expectedDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: accuracy, rerolls: 0, customize: package =>
+        {
+            var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 10;
+            var guard = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!;
+            SetFaces(guard, block: 2, evade: 1, dodge: 1);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"set-result","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"lockAttackResults","results":{"damage":1,"surge":0,"block":0,"evade":0,"dodge":0}},
+                    {"type":"applyCondition","conditionId":"stun","target":{"kind":"target"},"requiresAttackDamage":true}]},
+                 {"id":"late-defense","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"activated","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"modifyRoll","roll":"current","field":"block","delta":2}]},
+                 {"id":"late-reroll","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["defense.resolve"],"operations":[
+                    {"type":"rerollDie","pool":"defense","count":1,"choose":"required"}]},
+                 {"id":"late-conversion","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.resolve"],"operations":[
+                    {"type":"convertRoll","pool":"attack","from":"damage","to":"accuracy","count":1}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var resolved = await attacker.Apply(Attack(source.Id, target.Id), token);
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Null(resolved.Action.Choice);
+        Assert.All(roll.Dice, die => Assert.False(die.Rerolled));
+        Assert.Equal((1, 0, accuracy, 0, 0, 0), (roll.Tally!.Damage, roll.Tally.Surge, roll.Tally.Accuracy,
+            roll.Tally.Block, roll.Tally.Evade, roll.Tally.Dodge));
+        var hit = resolved.Figures.Single(figure => figure.Id == target.Id);
+        Assert.Equal(expectedDamage, hit.Damage);
+        Assert.Equal(expectedDamage > 0, hit.Conditions.Contains("stun"));
+    }
+
     [Fact]
     public async Task AttackRollConvertsCurrentSymbolsInSequence()
     {
