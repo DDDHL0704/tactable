@@ -51,6 +51,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public SurgeDef[] Surges { get; init; } = [];
     public int SurgeUseBonus { get; init; }
     public string[] Purchases { get; init; } = [];
+    public Dictionary<string, JsonElement>? SurgePurchaseIcons { get; init; }
     public string[] SuppressedKeywords { get; init; } = [];
     public AttackFlag[] Flags { get; init; } = [];
     public Dictionary<string, int> PowerMarkerPayments { get; init; } = [];
