@@ -504,6 +504,18 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             new(Seat, state.Window.FigureId, AttackId: state.Window.AttackId, Values: values));
     }
 
+    internal const string InsertedActionsContinuationId = "content.effect.resumeAfterInsertedActions";
+
+    private void WaitForInsertedActions()
+    {
+        if (!rules.HasPendingInsertedActions)
+            return;
+        RecordUse();
+        CompleteStep();
+        waitingForHooks = true;
+        rules.DeferAfterInsertedActions(InsertedActionsContinuationId, JsonSerializer.SerializeToElement(state, Database.Json));
+    }
+
     private void WaitForAppendedHooks(int start, string continuation)
     {
         if (rules.AppendedHookIndex == start)

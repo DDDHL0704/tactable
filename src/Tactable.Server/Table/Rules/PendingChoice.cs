@@ -53,6 +53,8 @@ internal sealed record RuleBatch(string Id)
     public List<EffectOutput> EffectOutputs { get; init; } = [];
     public List<InsertedAction> InsertedActions { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<QueuedRuleHook>? AfterInsertedActions { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PendingGroupActivation? PendingRoundStartGroupActivation { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SuspendedAttack[]? SuspendedAttacks { get; set; }
@@ -73,6 +75,7 @@ internal sealed record RuleBatch(string Id)
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
         PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers),
+        AfterInsertedActions = AfterInsertedActions is null ? null : [.. AfterInsertedActions],
         AttackChainUses = AttackChainUses is null ? null : [.. AttackChainUses],
         SharedAttackMarks = SharedAttackMarks is null ? null : [.. SharedAttackMarks]
     };

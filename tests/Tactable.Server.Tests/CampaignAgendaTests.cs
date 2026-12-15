@@ -1557,6 +1557,71 @@ public sealed class CampaignAgendaTests
         Assert.Equal(ownedId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
     }
 
+    [Fact]
+    public async Task AgendaFinishesAfterInsertedMovesAndKeepsItsContinuationAcrossRestart()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 1;
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"field-drill","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["round.end"],"conditions":{"type":"round","round":1},
+                 "operations":[{"type":"forEachTarget","target":{"kind":"enemy","objectKind":"hero"},"limit":8,
+                                 "operations":[{"type":"insertAction","actionKind":"move","points":1}]},
+                               {"type":"waitForInsertedActions"},{"type":"finishAgenda","action":"choose"}]}
+                """));
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var cardId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+        await hero.Apply(new { type = "round.end" }, game.Token);
+        var offered = await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        var played = await Pick(officer, offered, "play", game.Token);
+        Assert.Equal("p2", played.Action.WaitingFor);
+        Assert.Contains(Cards(played, "p1-play"), card => card.OwnedCardId == cardId);
+
+        var firstMove = await hero.View(view => view.Seq == played.Seq && view.Action.Choice?.Kind == "action.inserted", game.Token);
+        var destination = firstMove.Action.Choice!.Options!.First(option => option.Id.StartsWith("cell:"));
+        var secondMove = await Pick(hero, firstMove, destination.Id, game.Token);
+        Assert.Equal("action.inserted", secondMove.Action.Choice!.Kind);
+        Assert.NotEqual(firstMove.Action.Choice.Id, secondMove.Action.Choice.Id);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var rejoinedHero = new TableSession(restarted, game.HeroId);
+        await using var rejoinedOfficer = new TableSession(restarted, game.OfficerId);
+        var restored = await rejoinedHero.Connect(room, "运输队", game.Token);
+        Assert.Equal(secondMove.Action.Choice.Id, restored.Action.Choice!.Id);
+        await rejoinedOfficer.Connect(room, "守卫", game.Token);
+
+        var passed = await rejoinedHero.Do(new
+        {
+            type = "choice.resolve", choiceId = restored.Action.Choice.Id, optionId = "pass",
+            restored.Seq, requestId = Guid.NewGuid()
+        }, game.Token);
+        Assert.True(passed.Ok, passed.Error);
+        Assert.Equal(restored.Seq, passed.Seq);
+        var finish = await rejoinedOfficer.View(view => view.Seq == passed.Seq, game.Token);
+        Assert.Equal(1, finish.Round);
+        Assert.Equal("p1", finish.Action.ActiveSeat);
+        Assert.NotNull(finish.Action.Choice?.Options);
+        Assert.Contains(finish.Action.Choice.Options, option => option.Id == "discard");
+        Assert.Contains(Cards(finish, "p1-play"), card => card.OwnedCardId == cardId);
+        var done = await Pick(rejoinedOfficer, finish, "discard", game.Token);
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(2, done.Round);
+        Assert.DoesNotContain(Cards(done, "p1-play"), card => card.OwnedCardId == cardId);
+    }
+
     [Theory]
     [InlineData("@skip")]
     [InlineData("discard")]

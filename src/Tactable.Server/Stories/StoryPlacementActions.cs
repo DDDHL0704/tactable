@@ -49,8 +49,10 @@ internal sealed partial class StoryEngine
             placementFrames.RemoveAt(placementFrames.Count - 1);
             RunActions(frame);
         }
+        var paused = StoryActionsPaused;
         placementFrames.Clear();
-        if (StoryActionsPaused || state.OpeningRulesPending)
+        waitingForInsertedActions = false;
+        if (paused || state.OpeningRulesPending)
             return;
         if (originalTiming is { } timing)
             RunStoryTiming(timing);
