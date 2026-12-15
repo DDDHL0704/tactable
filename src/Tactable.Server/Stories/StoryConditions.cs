@@ -149,6 +149,19 @@ internal sealed partial class StoryEngine
             return count >= (condition.MinCount ?? 1);
         }
 
+        if (condition.State == "adjacent")
+        {
+            var geometry = TableGeometry.For(board, room.Package);
+            var targets = GroundTokens(condition.AdjacentToRefs!)
+                .Select(token => TableGeometry.TokenEndpoint(room, board, token)).ToArray();
+            var count = GroundTokens(condition.Refs!).Count(token =>
+            {
+                var source = TableGeometry.TokenEndpoint(room, board, token);
+                return targets.Any(target => geometry.IsAdjacent(source, target));
+            });
+            return count >= (condition.MinCount ?? 1);
+        }
+
         if (condition.State == "checked")
             return includeSignals && tokenCheck is { } check
                 && condition.Refs!.Contains(state.Tokens.GetValueOrDefault(check.TokenId)?.Ref)

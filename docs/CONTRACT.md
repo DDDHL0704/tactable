@@ -1299,7 +1299,7 @@ type StoryResultDef = {
 | `moveAction` | 在 `action.move` 发放移动点后的 `action.after` 匹配。可填 `seat` 限定发起座位。花点走格、疲劳换点和插入移动均略过此条件。 |
 | `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
-| `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled" \| "adjacent"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `figureDamage` | `selector, op, value`。比较棋子当前累计伤害与非负整数。 |
 | `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
@@ -1318,6 +1318,8 @@ type StoryResultDef = {
 `figure` 的 `inside` 可加 `byActor: true`，只检查本批次的发起棋子是否符合 `selector` 并占据目标范围。适用于移动行动及互动，也包括标记物互动检定失败。剧情待选续跑时沿用同一发起棋子。此用法不能组合人数比较或 `match: "all"`，也不能用作互动入口的 `when`。
 
 `lineOfSight` 用 `refs` 指定观察标记。按当前地图的视线规则检查这些未被携带的在场标记所在格到棋子占格的视线。任一标记能看到在场棋子即匹配，多枚标记看到同一棋子也只计一次。没有可用标记时匹配零枚。
+
+`token` 的 `adjacent` 比较两组地面标记物。`refs` 是要计数的标记，`adjacentToRefs` 是目标。两组都必须引用剧本标记。按当前地图判定相邻，每个标记与任一目标距离为 1 即计一次。被携带或已移除的标记不参与。用 `minCount` 指定所需数量，默认 1。
 
 `adjacent` 用 `refs` 指定一组未被携带的在场标记。按当前地图的相邻规则检查棋子。到任一标记格的距离为 1 即匹配。一个棋子只计一次。
 

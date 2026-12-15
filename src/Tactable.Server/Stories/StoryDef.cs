@@ -303,6 +303,8 @@ public sealed record StoryCondition(string Type)
     public int? Count { get; init; }
     public string[]? Refs { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AdjacentToRefs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DefId { get; init; }
     public string? Reason { get; init; }
     public string? Seat { get; init; }
