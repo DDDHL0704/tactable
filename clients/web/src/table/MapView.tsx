@@ -24,8 +24,9 @@ export type MapViewProps = {
   /**
    * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
    * 带 tokenId 的（剧情检定选目标标记，#666）同格叠着几枚时，准星只框那一枚。
+   * 带 cell 的是站着棋子的待选落点（#833、#851），框成可落格的颜色，不是攻击准星。
    */
-  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string }[];
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean }[];
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
   focus?: { x: number; y: number }[];
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
@@ -588,7 +589,7 @@ export function MapView(props: MapViewProps) {
                 const half = place ? (CELL / 2 - 4) * place.s : CELL / 2 - 2;
                 const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
                 const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
-                return <rect key={m.key} className={m.hot ? "choice-mark hot" : "choice-mark"} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
+                return <rect key={m.key} className={`choice-mark${m.cell ? " cell" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
               })}
             </g>
           )}
