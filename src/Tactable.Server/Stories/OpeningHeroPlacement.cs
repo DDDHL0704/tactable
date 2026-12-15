@@ -33,14 +33,37 @@ internal static class OpeningHeroPlacement
         });
     }
 
-    internal static bool Begin(RuleBatchContext rules)
+    internal static string[] PlaceFixed(RuleBatchContext rules, StoryFixedHeroPlacement[]? placements)
+    {
+        var remaining = rules.Board.Story!.HeroGroups.ToList();
+        foreach (var placement in placements ?? [])
+        {
+            var group = rules.Board.Groups.FirstOrDefault(group =>
+                group.UnitDefId == placement.UnitDefId && remaining.Contains(group.Id));
+            if (group is null)
+                continue;
+
+            var index = rules.Board.Figures.FindIndex(figure => figure.GroupId == group.Id);
+            var figure = rules.Board.Figures[index];
+            var cell = new Cell(placement.Cell[0], placement.Cell[1]);
+            var legal = StoryPlacement.Candidates(rules.Room, rules.Board, new(Seat), [cell], [], figure, deploy: true);
+            if (legal.Length == 0)
+                throw new OperationError($"英雄 {group.Label} 的固定开局部署格不可用");
+            rules.Board.Figures[index] = figure with { X = cell.X, Y = cell.Y };
+            remaining.Remove(group.Id);
+            rules.Log("deploy", $"部署英雄 {group.Label}。");
+        }
+        return [.. remaining];
+    }
+
+    internal static bool Begin(RuleBatchContext rules, string[] remaining)
     {
         var scenario = rules.Room.Package.Scenarios.Single(item => item.Id == rules.Room.ScenarioId);
         if (scenario.Script?.ChooseOpeningHeroPlacement != true ||
-            rules.Board.Story!.HeroGroups.Count == 0 || Origins(rules).Length == 0)
+            remaining.Length == 0 || Origins(rules).Length == 0)
             return false;
 
-        OfferNext(rules, [.. rules.Board.Story.HeroGroups]);
+        OfferNext(rules, remaining);
         return true;
     }
 
