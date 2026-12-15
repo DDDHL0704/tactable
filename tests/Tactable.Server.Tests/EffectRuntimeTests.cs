@@ -4733,6 +4733,55 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public async Task AttackCanDesignateDefendingGroupForItsOwnersNextActivation(
+        bool alreadyActivated, bool defeated, bool exhaustAfterAttack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("mark-patrol", "unit", Unit, RuleTiming.AttackAfter,
+            """{"type":"setNextActivationGroup","target":{"kind":"target"}}""");
+        var room = await Create(http, token, [effect],
+            package => NestedAttackPackage(package, blueHealth: defeated ? 2 : 20));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(blue, "p2", 2, 1, token);
+        var alternative = await Place(blue, "p2", 3, 1, token);
+        if (alreadyActivated)
+            await blue.Apply(new { type = "group.setActivated", groupId = defender.Id, activated = true }, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var attacked = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        Assert.True(Assert.Single(attacked.Rolls).Applied);
+        Assert.Null(attacked.Action.Choice);
+        if (exhaustAfterAttack)
+            await blue.Apply(new { type = "group.setActivated", groupId = defender.Id, activated = true }, token);
+        var ended = await red.Apply(new { type = "activation.end" }, token);
+        var view = await blue.View(item => item.Seq == ended.Seq, token);
+        var expected = alreadyActivated || defeated || exhaustAfterAttack ? alternative.Id : defender.Id;
+        Assert.Equal(new[] { expected },
+            Assert.Single(view.Action.Available, item => item.Type == "activation.start").TargetIds);
+        if (expected == defender.Id)
+            Assert.False((await blue.Do(new { type = "activation.start", groupId = alternative.Id }, token)).Ok);
+        var started = await blue.Apply(new { type = "activation.start", groupId = expected }, token);
+        Assert.Equal(expected, started.Activation!.GroupId);
+        var undone = await blue.Apply(new { type = "undo" }, token);
+        Assert.Equal(new[] { expected },
+            Assert.Single(undone.Action.Available, item => item.Type == "activation.start").TargetIds);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OpponentChoosesTheirNextRegularActivationAndCanProceedIfGroupIsUnavailable(bool exhaustChosen)
