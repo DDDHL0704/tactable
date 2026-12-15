@@ -221,7 +221,8 @@ internal sealed partial class StoryEngine
     {
         var target = TableGeometry.TokenEndpoint(room, board, token);
         var nearby = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
-            && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1).ToArray();
+            && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1
+            && !EffectRuntime.ControlBlocked(room, board, figure)).ToArray();
         return nearby.Any(figure => figure.Owner == seat)
             && !nearby.Any(figure => figure.Owner != seat);
     }

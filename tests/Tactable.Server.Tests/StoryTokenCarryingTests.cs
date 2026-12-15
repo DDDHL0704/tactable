@@ -45,6 +45,50 @@ public sealed class StoryTokenCarryingTests
     }
 
     [Theory]
+    [InlineData("enemy", true)]
+    [InlineData("none", false)]
+    [InlineData("self", false)]
+    public async Task TokenControlExcludesFiguresBlockedByPassiveEffects(string scope, bool expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"controlled","name":"补给点已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"control-limit","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+              "mode":"passive","timing":["control.check"],"operations":[{"type":"blockControl"}]}]
+            """);
+        if (scope == "enemy")
+            package["effects"]![0]!["operations"]![0]!["target"] = JsonNode.Parse("""
+                {"kind":"context","selector":"control.figure","objectKind":"figure","relation":"enemy","range":3}
+                """);
+        else if (scope == "none")
+            package.Remove("effects");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        if (scope != "self")
+        {
+            await guard.Join(roomId, "守卫", "p1", token);
+            var created = await guard.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-1" }, token);
+            var opponent = created.Figures.Last(figure => figure.Owner == "p1");
+            await guard.Apply(new { type = "figure.move", figureId = opponent.Id, x = 5, y = 1, reason = "守住补给点" }, token);
+        }
+
+        var moved = await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 2, reason = "抵达补给点" }, token);
+        Assert.Equal(expected, moved.Story!.Events.Any(item => item.Id == "controlled"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BlockingTerrainEndpointAppliesToControlAdjacencyAndInteraction(bool enabled)
