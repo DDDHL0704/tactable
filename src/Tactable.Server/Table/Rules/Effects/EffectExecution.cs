@@ -612,6 +612,24 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         throw new OperationError("效果数值表达式缺少有效数值");
     }
 
+    private int TaskInfluenceGained()
+    {
+        var campaign = rules.Story?.TryActiveCampaign();
+        if (campaign?.Preparation is null)
+            return 0;
+
+        var current = campaign.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? 0;
+        var start = campaign.TaskStart?.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? current;
+        var unsynced = Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount)
+            .Where(change => change.Action == "grantInfluence")
+            .Sum(change => -change.Influence);
+        var pending = Board.Story?.EffectRewards
+            .Where(reward => reward.Seat == "p1" && reward.Resource == "influence")
+            .Sum(reward => reward.Amount ?? 0) ?? 0;
+        var gained = current - start + unsynced + pending;
+        return gained is >= int.MinValue and <= int.MaxValue ? (int)gained : throw new OperationError("任务期影响力累计值超出整数范围");
+    }
+
     private static int? IntegerValue(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
@@ -631,6 +649,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (key == "room.mode")
             return JsonSerializer.SerializeToElement(rules.Room.Mode);
+        if (key == "mission.influence")
+            return JsonSerializer.SerializeToElement(TaskInfluenceGained());
         if (key == "attack.blast" && state.Trigger.Timing == RuleTiming.AttackDamage
             && Board.Attack is { RemainingBlast: { } blast } current && current.Id == state.Window.AttackId)
             return JsonSerializer.SerializeToElement(blast);

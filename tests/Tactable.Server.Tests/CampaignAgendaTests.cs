@@ -913,6 +913,41 @@ public sealed class CampaignAgendaTests
             .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
     }
 
+    [Fact]
+    public async Task MissionInfluenceReferenceIncludesPendingEffectRewards()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"influence-ledger","name":"影响力账本","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}""")!);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"ledger-reward","schemaVersion":1,"source":{"kind":"card","ref":"influence-ledger"},
+                 "mode":"triggered","timing":["mission.end"],"operations":[
+                   {"type":"grantCampaignResource","resource":"influence","amount":2},
+                   {"type":"if","condition":{"type":"compare","ref":"mission.influence","operator":"lt","value":3},
+                    "then":[{"type":"grantCampaignResource","resource":"influence","amount":1}] }]}
+                """)!);
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记影响力账本",
+            addCards = new[] { new { cardDefId = "influence-ledger" } }
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(3, (preview.ResourceGrants ?? [])
+            .Where(grant => grant.Seat == "p1" && grant.Resource == "influence")
+            .Sum(grant => grant.Amount));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
