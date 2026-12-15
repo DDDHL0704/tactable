@@ -331,13 +331,17 @@ internal sealed partial class EffectExecution
 
     private void PushToken()
     {
+        var spaces = Number("spaces");
+        if (spaces == 0)
+            return;
+
         var target = Target(legal: item => item.Kind == "token" && !Board.Interaction.Carriers.ContainsKey(item.Id));
         if (target is null)
             return;
         var token = Board.Tokens.Single(item => item.Id == target.Id);
         var placement = new StoryPlacementDef(Seat)
         {
-            PushSpaces = Number("spaces", 1),
+            PushSpaces = spaces,
             AllowOccupied = Read<bool>("allowOccupied")
         };
         // 与剧情推动共用通行规则。跳过表示保持原格，后续效果照常结算。

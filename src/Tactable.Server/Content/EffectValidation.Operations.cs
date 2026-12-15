@@ -521,7 +521,7 @@ internal sealed partial class EffectValidation
                     args.Target("target");
                     Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "token",
                         args.Label + "的 target 必须筛选标记物");
-                    args.Check("spaces", value => Integer(value, 1));
+                    args.Value("spaces", 0);
                     args.Check("allowOccupied", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     break;
