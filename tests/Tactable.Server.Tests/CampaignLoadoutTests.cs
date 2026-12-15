@@ -518,6 +518,87 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
+    [InlineData(false, true, true, 0)]
+    [InlineData(true, true, true, 1)]
+    [InlineData(false, false, false, 0)]
+    [InlineData(true, false, true, 0)]
+    public async Task WeaponModificationUsesNativeReachForTargetingAndPierce(
+        bool nativeReach, bool attached, bool canAttack, int pierce)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            Card(package, "hero-start")["weapon"]!["attack"] = new JsonObject
+            {
+                ["type"] = "melee", ["dice"] = new JsonArray("strike")
+            };
+            if (nativeReach)
+                Card(package, "hero-start")["weapon"]!["attack"]!["reach"] = 2;
+            Card(package, "reward")["modification"]!["weaponType"] = "melee";
+            foreach (var effect in JsonNode.Parse("""
+                [{"id":"practice-extension","schemaVersion":1,"source":{"kind":"card","ref":"reward"},
+                  "mode":"passive","timing":["attack.targetCheck"],
+                  "conditions":{"type":"compare","ref":"attack.weapon.baseReach","operator":"eq","value":1},
+                  "operations":[{"type":"extendAttackReach","reach":2}]},
+                 {"id":"practice-penetration","schemaVersion":1,"source":{"kind":"card","ref":"reward"},
+                  "mode":"triggered","timing":["attack.resolve"],
+                  "conditions":{"type":"compare","ref":"attack.weapon.baseReach","operator":"gte","value":2},
+                  "operations":[{"type":"pierce","roll":"current","amount":1}]}]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(effect!.DeepClone());
+        });
+        var campaign = await JoinHeroes(game);
+        var weapon = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var otherWeapon = (string)Owned(campaign, "guide-start", "guide")["id"]!;
+        var modification = (string)Owned(campaign, "reward", "scout")["id"]!;
+        using var saved = await Save(game, new
+        {
+            transfers = new[] { new { ownedCardId = otherWeapon, heroId = "scout" } },
+            weaponAttachments = attached
+                ? new[] { new { modificationOwnedCardId = modification, weaponOwnedCardId = weapon } } : []
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(game.Token));
+        game.Version++;
+
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var cards = table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards;
+        var weaponId = Assert.Single(cards, card => card.OwnedCardId == weapon).Id;
+        var otherWeaponId = Assert.Single(cards, card => card.OwnedCardId == otherWeapon).Id;
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.Owner == "p1" && figure.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 3, y = 4, reason = "布置守卫" }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+
+        var weapons = table.Action.Available.SingleOrDefault(option => option.Type == "attack")?.Weapons ?? [];
+        Assert.Equal(canAttack, weapons.Any(option => option.CardId == weaponId && option.TargetIds.Contains(guard.Id)));
+        Assert.DoesNotContain(weapons, option => option.CardId == otherWeaponId && option.TargetIds.Contains(guard.Id));
+        var attack = new { type = "attack.declare", attackerFigureId = scout.Id,
+            target = new { kind = "figure", id = guard.Id }, weaponCardId = weaponId };
+        if (!canAttack)
+        {
+            Assert.False((await hero.Do(attack, game.Token)).Ok);
+            return;
+        }
+
+        table = await hero.Apply(attack, game.Token);
+        Assert.Equal("surge", table.Action.Choice?.Kind);
+        table = await hero.Apply(new { type = "choice.resolve", choiceId = table.Action.Choice!.Id,
+            optionId = "finish", table.Seq, requestId = Guid.NewGuid() }, game.Token);
+        var roll = Assert.Single(table.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(2, roll.Measure!.Distance);
+        Assert.Equal(pierce, roll.Modifiers.Pierce);
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]

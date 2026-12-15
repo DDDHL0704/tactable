@@ -10,6 +10,8 @@ internal sealed record AttackWeapon(string CardId, string OwnedCardId, string La
 {
     private const string TraitPrefix = "trait:";
 
+    internal int? BaseMeleeReach => Profile.Attack.Type == "melee" ? Profile.Attack.Reach ?? 1 : null;
+
     public static bool IsTraitSelector(string? selector) => selector?.StartsWith(TraitPrefix, StringComparison.Ordinal) == true;
 
     public bool Matches(string? selector) => selector is not null && IsTraitSelector(selector)
@@ -172,7 +174,7 @@ internal sealed partial class BoardActions
     {
         var from = new Figure(attacker.Id, attacker.Owner, []);
         var ranged = attack.Type == "ranged";
-        var reach = attack.Reach ?? 1;
+        var reach = MeleeReachForTarget(geometry, attacker, attack, target, weapon, suppressAbilities);
         if (target.Kind == "figure")
         {
             var figure = Find(board.Figures.Where(figure => StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)),
@@ -234,6 +236,15 @@ internal sealed partial class BoardActions
         if (!ranged && distance > reach)
             return new(target, label, [], reach == 1 ? "目标不相邻" : "目标超出近战范围");
         return new(target, label, [new(target, null, distance, state!.InstanceId)], null);
+    }
+
+    private int MeleeReachForTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack,
+        AttackTarget target, AttackWeapon? weapon, bool suppressAbilities = false)
+    {
+        var reach = attack.Reach ?? 1;
+        return attack.Type == "melee" && !suppressAbilities && EffectRuntime.HasPassiveAttackReach(room)
+            ? EffectRuntime.PassiveAttackReach(room, board, geometry, attacker, seat, target, weapon, reach)
+            : reach;
     }
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,
