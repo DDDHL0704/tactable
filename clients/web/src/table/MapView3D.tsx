@@ -7,13 +7,13 @@ import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitD
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
+import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
  * 3D 桌面：板块图平铺成桌面，单位和标记物用内容包里的 glTF 模型立在上面，没有模型的贴图代替。
  * 坐标：一格 = 1 个世界单位，格子 (x, y) 占 X∈[x, x+1]、Z∈[y, y+1]，Y 朝上。
- * 操作：左键拖空白处平移，按住 Shift（或 Ctrl、⌘）左键拖旋转，滚轮缩放；顶栏另有转 45° 的按钮。右键拖也能旋转，只当备用：
+ * 操作：左键拖空白处或按住 W、A、S、D 平移，按住 Shift（或 Ctrl、⌘）左键拖旋转，滚轮缩放；顶栏另有转 45° 的按钮。右键拖也能旋转，只当备用：
  * 按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签，网页拦不住，所以平时的操作都不靠右键。左键点棋子选中，按住拖到别的格子就是移动；点门交给桌面（开关、详情或攻击）。
  * 模型约定见 docs/CONTRACT.md 第 6 节（1 单位 = 1 格，最低点在 y=0，正面朝 +Z）。
  */
@@ -653,6 +653,21 @@ class Board3D {
   turn(cw: boolean) {
     this.controls.rotateLeft(cw ? -Math.PI / 4 : Math.PI / 4);
     // 程序转动不发 start 事件，手动记下，免得窗口一变又自动复位。
+    this.viewTouched = true;
+  }
+
+  /**
+   * WASD 平移：镜头和看的点一起沿地面挪，方向按屏幕的上下左右投到地面上算，转过视角也是按 W 往屏幕上方走。
+   * 速度和镜头离看的点的距离成正比：拉近时慢、拉远时快，屏幕上看着差不多快。
+   */
+  pan(x: number, y: number, dt: number) {
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).setY(0).normalize();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).setY(0).normalize();
+    const speed = this.camera.position.distanceTo(this.controls.target) * 0.6 * dt;
+    const shift = right.multiplyScalar(x * speed).addScaledVector(up, -y * speed);
+    this.camera.position.add(shift);
+    this.controls.target.add(shift);
+    this.controls.update();
     this.viewTouched = true;
   }
 
@@ -1595,6 +1610,9 @@ export function MapView3D(props: MapViewProps) {
       ref.current = null;
     };
   }, [props.resetView]);
+
+  // WASD 平移。
+  useWasdPan((x, y, dt) => boardRef.current?.pan(x, y, dt));
 
   // 转动视角（顶栏按钮）。
   useEffect(() => {

@@ -1249,7 +1249,7 @@ function TopBar(p: {
           </button>
         </>
       )}
-      <button className="icon" title={p.threeD ? "复位视角（拖动空白处平移，按住 Shift 拖动旋转，滚轮缩放）" : "复位视角（拖动空白处平移，滚轮缩放）"} onClick={p.onResetView}>
+      <button className="icon" title={p.threeD ? "复位视角（拖动空白处或按 WASD 平移，按住 Shift 拖动旋转，滚轮缩放）" : "复位视角（拖动空白处或按 WASD 平移，滚轮缩放）"} onClick={p.onResetView}>
         <IconRecenter size={16} />
       </button>
       {p.artMode && (
