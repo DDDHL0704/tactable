@@ -132,9 +132,8 @@ internal static partial class EffectRuntime
             ? board.Figures.Find(figure => figure.Id == candidate.Target.Id) : null;
         var targetHasMelee = targetFigure is not null
             && new BoardActions(room, board, seat, default).TargetHasMelee(targetFigure);
-        bool? targetCanSeeAttacker = targetFigure is null ? null : geometry.HasSight(
-            MeasureTarget.ForFigure(targetFigure.Id), MeasureTarget.ForFigure(attacker.Id),
-            ignoreFigures: false);
+        bool? targetCanSeeAttacker = targetFigure is null ? null
+            : CanFigureSee(room, board, targetFigure, attacker);
         var distance = position?.Distance ?? (targetFigure is not null
             ? geometry.Distance(MeasureTarget.ForFigure(attacker.Id), MeasureTarget.ForFigure(targetFigure.Id))
             : candidate.Positions.Length == 0 ? null : candidate.Positions.Min(item => item.Distance));

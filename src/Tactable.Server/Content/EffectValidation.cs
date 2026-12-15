@@ -263,6 +263,18 @@ internal sealed partial class EffectValidation
             Require(effect.Source.Kind == "card" && effect.Cost?.Type == "surge"
                 && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                 $"{label}的 source.allowExhausted 只用于场上牌的付涌动效果");
+        if (effectTimings.Contains(RuleTiming.VisibilityCheck))
+        {
+            var figureSource = effect.Source.Kind is "unit" or "condition"
+                || effect.Source is { Kind: "card", SecretAgenda: false, GroupAttachment: "attached" };
+            Require(OnlyAt(effectTimings, RuleTiming.VisibilityCheck) && figureSource && effect is
+                {
+                    Mode: "passive", Fallback: null, Cost: null, Limits: null, Duration: null,
+                    Choices: null, Target: null, Completion: null,
+                    Operations: [{ Type: "blockFigureSight", Arguments: null or { Count: 0 } }]
+                }, $"{label}的 visibility.check 只接受单位、状态或附属牌来源的单个 blockFigureSight 被动操作");
+            return;
+        }
         if (effectTimings.Contains(RuleTiming.AttackTargetCheck))
         {
             var sightOperation = effect.Operations is [{ Type: "modifyAttackSight" }];
