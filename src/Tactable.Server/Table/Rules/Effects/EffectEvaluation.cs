@@ -287,16 +287,18 @@ internal sealed partial class EffectExecution
         var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == spec.Selector);
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
         var excludedId = spec.ExcludeRef is null ? null : Reference(spec.ExcludeRef);
+        var includeWithdrawn = spec.IncludeWithdrawn == true;
         var pool = spec.Kind switch
         {
             "self" => Single(Source.FigureId ?? state.Window.FigureId),
             "attacker" => Single(Reference("attack.attacker")),
             "target" => Single(Reference("attack.target")),
-            "context" => contextTarget is null ? ContextTargets(spec.Selector, spec.ObjectKind) : [contextTarget],
-            "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector, spec.ObjectKind),
+            "context" when contextTarget is not null => [contextTarget],
+            "context" or "playerChoice" when spec.Selector is not null =>
+                ContextTargets(spec.Selector, spec.ObjectKind, includeWithdrawn),
             _ => spec.ObjectKind == "deploymentGroup"
                 ? DeploymentGroupTargets(spec.DeploymentState ?? "ready")
-                : BoardTargets(spec.ObjectKind)
+                : BoardTargets(spec.ObjectKind, includeWithdrawn)
         };
         var result = pool.Where(item =>
                 item.Id != excludedId && item.Id != excludedCandidateId &&
@@ -381,19 +383,21 @@ internal sealed partial class EffectExecution
         ? cell[0] >= figure.X && cell[0] < figure.X + figure.W && cell[1] >= figure.Y && cell[1] < figure.Y + figure.H
         : item.Point.Cell == new Cell(cell[0], cell[1]);
 
-    private IEnumerable<EffectTarget> Single(string? id, string? kind = null)
+    private IEnumerable<EffectTarget> Single(string? id, string? kind = null, bool includeWithdrawn = false)
     {
         // 显式选择标记物时保留标记物定义和坐标，即使它也可以受到伤害。
-        var target = kind == "token" && id is not null ? SpatialObject(id) : FindTarget(id);
+        var target = includeWithdrawn ? BoardTargets("hero", includeWithdrawn).FirstOrDefault(item => item.Id == id)
+            : kind == "token" && id is not null ? SpatialObject(id) : FindTarget(id);
         if (target is not null)
             yield return target;
     }
 
-    private IEnumerable<EffectTarget> ContextTargets(string? key, string? kind = null)
+    private IEnumerable<EffectTarget> ContextTargets(string? key, string? kind = null, bool includeWithdrawn = false)
     {
         if (kind != "deploymentGroup" && key?.StartsWith("mission.group.", StringComparison.Ordinal) == true
             && Board.Story?.Groups.GetValueOrDefault(key["mission.group.".Length..]) is { } group)
-            return BoardTargets("figure").Where(item => item.Figure?.GroupId == group);
+            return BoardTargets(kind == "hero" ? "hero" : "figure", includeWithdrawn)
+                .Where(item => item.Figure?.GroupId == group);
 
         var value = Value(key);
         if (kind == "deploymentGroup")
@@ -406,8 +410,9 @@ internal sealed partial class EffectExecution
                 .Select(group => DeploymentGroupTarget(group, GroupDisplay.Group(Board, group)));
         }
         if (value.ValueKind != JsonValueKind.Array)
-            return Single(Reference(key), kind);
-        return value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item), kind)).DistinctBy(item => item.Id);
+            return Single(Reference(key), kind, includeWithdrawn);
+        return value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item), kind, includeWithdrawn))
+            .DistinctBy(item => item.Id);
     }
 
     private EffectTarget? FindTarget(string? id)
@@ -439,7 +444,7 @@ internal sealed partial class EffectExecution
         return null;
     }
 
-    private IEnumerable<EffectTarget> BoardTargets(string? kind)
+    private IEnumerable<EffectTarget> BoardTargets(string? kind, bool includeWithdrawn = false)
     {
         if (kind == "deploymentGroup")
         {
@@ -464,13 +469,15 @@ internal sealed partial class EffectExecution
             yield break;
         }
 
-        foreach (var figure in Board.Figures.Where(item => EffectRuntime.InPlay(item) &&
-            StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)))
+        foreach (var figure in Board.Figures.Where(item =>
+            (EffectRuntime.InPlay(item) || includeWithdrawn && item.IsWithdrawn && FigureDamage.IsHero(rules.Room, Board, item))
+            && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)))
         {
             var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
                 rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
             yield return new(figure.Id, GroupDisplay.Figure(Board, figure), hero ? "hero" : "figure", figure.Owner,
-                MeasureTarget.ForFigure(figure.Id), UnitTags(figure.UnitDefId), figure, UnitDefId: figure.UnitDefId);
+                figure.IsWithdrawn ? default : MeasureTarget.ForFigure(figure.Id),
+                UnitTags(figure.UnitDefId), figure, UnitDefId: figure.UnitDefId);
         }
         if (kind == "damageable")
             foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&

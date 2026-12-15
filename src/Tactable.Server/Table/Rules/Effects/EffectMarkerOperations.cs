@@ -48,10 +48,11 @@ internal sealed partial class EffectExecution
         public bool IsFigure => Zone is null && !IsDeploymentGroup && !IsToken;
     }
 
-    private MarkerHolder? FindMarkerFigure(string? id)
+    private MarkerHolder? FindMarkerFigure(string? id, bool includeWithdrawn = false)
     {
         var index = Board.Figures.FindIndex(figure => figure.Id == id
-            && EffectRuntime.InPlay(figure) && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat));
+            && (EffectRuntime.InPlay(figure) || includeWithdrawn && figure.IsWithdrawn)
+            && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat));
         if (index < 0)
             return null;
         var figure = Board.Figures[index];
@@ -114,8 +115,9 @@ internal sealed partial class EffectExecution
             var holder = FindMarkerCard(card);
             return holder is not null && (legal?.Invoke(holder) ?? true) ? holder : null;
         }
+        var targetSpec = TargetSpecFor(targetKey);
         if (allowDefeatedSource
-            && TargetSpecFor(targetKey) is { Kind: "context", Selector: "defeat.figure" } spec
+            && targetSpec is { Kind: "context", Selector: "defeat.figure" } spec
             && FindDefeatedMarkers(Reference("defeat.figure")) is { } defeated)
         {
             if (legal?.Invoke(defeated) == false)
@@ -133,7 +135,7 @@ internal sealed partial class EffectExecution
         MarkerHolder? Holder(EffectTarget item) => item.Kind == "deploymentGroup"
             ? FindMarkerGroup(item.Id)
             : item.Kind == "token" ? FindMarkerToken(item.Id)
-            : FindMarkerFigure(item.Figure?.Id);
+            : FindMarkerFigure(item.Figure?.Id, targetSpec?.IncludeWithdrawn == true);
     }
 
     private MarkerHolder? MarkerPayer(MarkerCostSpec marker) => marker.Card is { } card
@@ -143,11 +145,12 @@ internal sealed partial class EffectExecution
     {
         if (expression.Target is { } target)
         {
-            // 条件统计全部符合筛选的组，待选数量上限不影响余额。
-            var total = Candidates(target, limit: false).Select(candidate => candidate.Id).Distinct()
-                .Sum(id =>
+            // 待选数量上限不影响余额。
+            var total = Candidates(target, limit: false).DistinctBy(candidate => candidate.Id)
+                .Sum(candidate =>
                 {
-                    var markers = FindMarkerGroup(id)?.Markers;
+                    var markers = candidate.Figure?.Markers ?? (candidate.Kind == "deploymentGroup"
+                        ? FindMarkerGroup(candidate.Id)?.Markers : null);
                     return expression.MarkerId == "power"
                         ? InstanceMarkers.Power.Sum(marker => (long)InstanceMarkers.Count(markers, marker.Id))
                         : InstanceMarkers.Count(markers, expression.MarkerId!);
