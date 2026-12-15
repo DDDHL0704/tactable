@@ -648,6 +648,10 @@ internal sealed partial class EffectValidation
                     args.Check("required", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                     args.Check("remember", value => String(value) is "round" or "task"
                         || String(value) == "card" && scope.CardRef is not null, optional: true);
+                    args.Check("oncePerOption", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    Require(args["oncePerOption"].ValueKind != JsonValueKind.True || !args.Has("remember"),
+                        $"{args.Label}的 oncePerOption 只用于本次效果，不能设置 remember");
                     args.Value("maxCost", 0, optional: true);
                     args.String("prompt");
                     break;

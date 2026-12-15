@@ -14,6 +14,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public List<EffectStep> Steps { get; init; } = [];
     public Dictionary<string, JsonElement> Values { get; init; } = [];
     public Dictionary<string, string> Selections { get; init; } = [];
+    public Dictionary<string, HashSet<string>> UsedChoiceOptions { get; init; } = [];
     public string? Awaiting { get; set; }
     public string? SkipOption { get; set; }
     public List<string> Details { get; init; } = [];
@@ -438,8 +439,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var previewState = state with { Window = state.Window with { Values = values }, Steps = [new(operation, null)] };
         // 落位校验只看购入后的余额，已付费用继续抵扣部署费用。
         var preview = new EffectExecution(rules, previewState, surgeDeploymentBudget: remainingSurges - cost);
+        var excluded = preview.ExcludedChoiceOption();
         return preview.ResolveChoiceSeat() is not null
-            && preview.ChooseTargetOptions(target, preview.ExcludedChoiceOption()).Length > 0;
+            && preview.ChooseTargetOptions(target, id => id != excluded).Length > 0;
     }
 
     private string? Audience => Stories.StoryVisibility.Intersect(

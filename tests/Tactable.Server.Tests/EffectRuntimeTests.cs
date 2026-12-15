@@ -7525,6 +7525,57 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, untouched.Damage);
     }
 
+    [Fact]
+    public async Task SelectedTargetsResolveInPlayerOrderWithEachOptionAvailableOnce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await Create(http, token,
+        [
+            Effect("training-sequence", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"sequence","operations":[
+                    {"type":"chooseTargets","target":{"kind":"enemy","anchor":"source.figure","range":1},
+                     "maxCount":3,"storeAs":"selected","prompt":"选择演习目标"},
+                    {"type":"forEachTarget","target":{"kind":"context","selector":"selected"},
+                     "limit":3,"order":"selection","operations":[
+                        {"type":"choose","choiceId":"drill","oncePerOption":true,"required":false,
+                         "prompt":"选择演习项目","source":[{"id":"light","label":"轻击"},{"id":"heavy","label":"重击"}]},
+                        {"type":"if","condition":{"type":"compare","ref":"choice.drill","operator":"eq","value":"light"},
+                         "then":[{"type":"damage","amount":1}]},
+                        {"type":"if","condition":{"type":"compare","ref":"choice.drill","operator":"eq","value":"heavy"},
+                         "then":[{"type":"damage","amount":2}]}
+                     ]}
+                ]}
+                """)
+        ], package => NestedAttackPackage(package));
+        await using var player = new TableSession(app);
+        await player.Join(roomId, "红方", "p1", token);
+        var mover = await Place(player, "p1", 1, 1, token);
+        var first = (await Place(player, "p2", 2, 1, token)).FigureIds[0];
+        var second = (await Place(player, "p2", 1, 2, token)).FigureIds[0];
+        var third = (await Place(player, "p2", 0, 1, token)).FigureIds[0];
+        var selected = new[] { first, second, third }.OrderDescending(StringComparer.Ordinal).ToArray();
+        var view = await player.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        foreach (var id in selected)
+            view = await player.Apply(Choose(view, id), token);
+
+        Assert.Equal(new[] { "light", "heavy", "@skip" }, view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await player.Apply(Choose(view, "light"), token);
+        Assert.Equal(new[] { "heavy", "@skip" }, view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await player.Apply(Choose(view, "@skip"), token);
+        Assert.Equal(new[] { "heavy", "@skip" }, view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await player.Apply(Choose(view, "heavy"), token);
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(1, view.Figures.Single(figure => figure.Id == selected[0]).Damage);
+        Assert.Equal(0, view.Figures.Single(figure => figure.Id == selected[1]).Damage);
+        Assert.Equal(2, view.Figures.Single(figure => figure.Id == selected[2]).Damage);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.All(undone.Figures, figure => Assert.Equal(0, figure.Damage));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

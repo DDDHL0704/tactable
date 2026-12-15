@@ -204,6 +204,10 @@ internal sealed partial class EffectExecution
             return;
         var value = Arg("source");
         var excluded = ExcludedChoiceOption();
+        var key = "choice." + ArgText("choiceId");
+        var oncePerOption = Arg("oncePerOption").ValueKind == JsonValueKind.True;
+        var used = oncePerOption ? state.UsedChoiceOptions.GetValueOrDefault(key) : null;
+        bool IsAvailable(string id) => id != excluded && used?.Contains(id) != true;
         var options = value.ValueKind == JsonValueKind.Array
             ? value.EnumerateArray()
                 .Where(item => item.ValueKind == JsonValueKind.String ||
@@ -211,18 +215,19 @@ internal sealed partial class EffectExecution
                 .Select(item => item.ValueKind == JsonValueKind.String
                     ? new ChoiceOptionView(item.GetString()!, item.GetString()!)
                     : new ChoiceOptionView(item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!))
-                .Where(option => option.Id != excluded).ToArray()
-            : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, excluded);
+                .Where(option => IsAvailable(option.Id)).ToArray()
+            : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, IsAvailable);
+
         var prompt = ArgText("prompt")!;
         if (DefaultTarget is { } targetId
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, Seat)
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, choosingSeat)
             && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
             prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
-        var key = "choice." + ArgText("choiceId");
         var remember = ArgText("remember");
         var cardId = remember == "card" ? Source.CardId : null;
-        var previous = cardId is null ? PreviousChoice(key) : CardChoice(cardId, key)?.Value;
+        var previous = cardId is not null ? CardChoice(cardId, key)?.Value
+            : oncePerOption ? null : PreviousChoice(key);
         // 轮初选择只在本轮首次匹配的激活中消费。消费后后续激活应跳过选择，
         // 否则必选项会再次弹出并错误地要求重新选择。
         if (previous is null && remember == "round"
@@ -234,6 +239,18 @@ internal sealed partial class EffectExecution
                 choosingSeat: choosingSeat);
         if (rules.IsPaused)
             return;
+        if (oncePerOption)
+        {
+            // 跳过一枚棋子时，后续分支不能沿用上一枚棋子的选择。
+            state.Values[key] = JsonSerializer.SerializeToElement(choice);
+            if (choice is not null)
+            {
+                used ??= state.UsedChoiceOptions[key] = [];
+                used.Add(choice);
+                state.Changed = true;
+            }
+            return;
+        }
         if (choice is not null)
         {
             state.Values[key] = JsonSerializer.SerializeToElement(choice);
@@ -304,9 +321,9 @@ internal sealed partial class EffectExecution
     private string? ExcludedChoiceOption() => ArgText("excludeChoiceId") is { } choiceId
         ? EffectRuntime.Text(Value("choice." + choiceId)) : null;
 
-    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, string? excluded)
+    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, Func<string, bool> isAvailable)
     {
-        var candidates = Candidates(source, limit: false).Where(item => item.Id != excluded);
+        var candidates = Candidates(source, limit: false).Where(item => isAvailable(item.Id));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
             var limit = Number("maxCost");
@@ -354,11 +371,22 @@ internal sealed partial class EffectExecution
     {
         var spec = Read<TargetSpec>("target") ?? (DefaultTarget is null
             ? Definition.Target! : new("context") { Selector = "iteration.target" });
-        var targets = Candidates(spec, limit: true);
+        var targets = ArgText("order") == "selection"
+            ? OrderedSelection(spec) : Candidates(spec, limit: true);
         if (targets.Length > Number("limit", 1))
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
         state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation => new EffectStep(operation, target.Id))));
+    }
+
+    private EffectTarget[] OrderedSelection(TargetSpec spec)
+    {
+        if (Value(spec.Selector) is not { ValueKind: JsonValueKind.Array } selection)
+            return [];
+        var candidates = Candidates(spec, limit: false).ToDictionary(target => target.Id, StringComparer.Ordinal);
+        return selection.EnumerateArray().Select(EffectRuntime.Text).OfType<string>().Distinct(StringComparer.Ordinal)
+            .Select(id => candidates.GetValueOrDefault(id)).OfType<EffectTarget>()
+            .Take(spec.Limit ?? int.MaxValue).ToArray();
     }
 
     private void EmitStorySignal()
