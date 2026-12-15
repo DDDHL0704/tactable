@@ -20,18 +20,37 @@ internal sealed partial class StoryEngine
         return new("deploy.reserve", $"预留部署组 {group.Label}", "p1");
     }
 
-    internal List<UnitDef> AvailableOpeningDeploymentUnits(string[] unitIds)
+    internal List<UnitDef> AvailableOpeningDeploymentUnits(string[] unitIds,
+        IReadOnlyDictionary<string, int>? remainingCopies = null)
     {
-        var unavailable = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
+        var assigned = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
             .Concat(board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)).ToHashSet();
-        if (!state.IgnoreOpenDeploymentRosterExclusions)
-            unavailable.UnionWith(script.RosterExclusions?.GetValueOrDefault("p1") ?? []);
-        var occupiedUniqueNames = room.Package.Units.Where(unit => unit.Unique && unavailable.Contains(unit.Id))
+        var excluded = state.IgnoreOpenDeploymentRosterExclusions
+            ? [] : script.RosterExclusions?.GetValueOrDefault("p1") ?? [];
+        var occupiedUniqueNames = room.Package.Units
+            .Where(unit => unit.Unique && (assigned.Contains(unit.Id) || excluded.Contains(unit.Id)))
             .Select(unit => unit.Name).ToHashSet();
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
-        return unitIds.Select(id => units[id]).Where(unit => !unavailable.Contains(unit.Id)
+        return unitIds.Select(id => units[id]).Where(unit => !excluded.Contains(unit.Id)
+            && (remainingCopies is not null && remainingCopies.TryGetValue(unit.Id, out var copies)
+                ? copies > 0 : !assigned.Contains(unit.Id))
             && MeetsOpenDeploymentEligibility(unit)
             && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).ToList();
+    }
+
+    internal Dictionary<string, int> RemainingOpeningDeploymentCopies(Dictionary<string, int> limits)
+    {
+        if (limits.Count == 0)
+            return [];
+        var existingGroups = board.Groups.Where(group => group.Owner == "p1").ToArray();
+        var existingIds = existingGroups.Select(group => group.Id).ToHashSet();
+        // 已建立的剧本组与只在布置中预留的组各占一份。
+        var assigned = (script.Setup?.Groups ?? [])
+            .Where(group => group.Seat == "p1" && !existingIds.Contains(state.Groups.GetValueOrDefault(group.Ref) ?? ""))
+            .Select(group => group.UnitDefId)
+            .Concat(existingGroups.Select(group => group.UnitDefId)).CountBy(id => id).ToDictionary();
+        return limits.ToDictionary(pair => pair.Key,
+            pair => Math.Max(0, pair.Value - assigned.GetValueOrDefault(pair.Key)));
     }
 
     internal StoryLog[] ReserveDeploymentGroups(string id, IReadOnlyList<UnitDef> units, bool noReinforce, bool noRedeploy)

@@ -1010,6 +1010,81 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task SharedOpeningDeploymentSlotDeductsAssignedCopiesByUnitDefinition()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => unit!["id"]!.GetValue<string>() == "p1-unit-1")!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[2,0]]},
+             {"ref":"north-patrol","unitDefId":"p1-unit-2","seat":"p1","reserve":true},
+             {"ref":"south-patrol","unitDefId":"p1-unit-2","seat":"p1","reserve":true},
+             {"ref":"support","unitDefId":"p1-unit-4","seat":"p1","reserve":true}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-roster","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"selectOpenDeploymentGroups","prompt":"选自选组",
+                "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4"],"count":2,
+                "sharedSlotUnitDefIds":["p1-unit-1","p1-unit-2","p1-unit-4"],"maxCopies":1,
+                "maxCopiesByUnitDefId":{"p1-unit-1":2,"p1-unit-2":4,"p1-unit-4":1}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var waiting = await officer.Join(room, "指挥员", "p1", token);
+        Assert.Equal(new[] { "unit:p1-unit-1", "unit:p1-unit-2", "unit:p1-unit-3" },
+            waiting.Action.Choice!.Options!.Select(option => option.Id));
+
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-3"), token);
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-1"), token);
+        Assert.DoesNotContain(waiting.Action.Choice!.Options!, option => option.Id == "unit:p1-unit-1");
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-2"), token);
+        Assert.Contains(waiting.Action.Choice!.Options!, option => option.Id == "unit:p1-unit-2");
+        var staged = await officer.Apply(Resolve(waiting, "unit:p1-unit-2"), token);
+        Assert.Null(staged.Action.Choice);
+        Assert.Equal(2, staged.Groups.Count(group => group.UnitDefId == "p1-unit-1"));
+        Assert.Equal(2, staged.Groups.Count(group => group.UnitDefId == "p1-unit-2"));
+        Assert.Single(staged.Groups, group => group.UnitDefId == "p1-unit-3");
+        Assert.DoesNotContain(staged.Groups, group => group.UnitDefId == "p1-unit-4");
+
+        static object Resolve(TableView view, string optionId) => new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
+            seq = view.Seq, requestId = $"opening-{view.Action.Choice.Id}-{optionId}"
+        };
+    }
+
+    [Theory]
+    [InlineData("p1-unit-2", 0)]
+    [InlineData("p1-unit-3", 1)]
+    public async Task OpeningDeploymentRejectsInvalidCopyLimits(string unitId, int copies)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-roster","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"selectOpenDeploymentGroups","prompt":"选自选组","count":1,
+                "unitDefIds":["p1-unit-2","p1-unit-3"],"sharedSlotUnitDefIds":["p1-unit-2"]}]}]
+            """);
+        package["effects"]![0]!["operations"]![0]!["maxCopiesByUnitDefId"] = new JsonObject { [unitId] = copies };
+
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.False(imported.IsSuccessStatusCode);
+        Assert.Contains("maxCopiesByUnitDefId", await imported.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
