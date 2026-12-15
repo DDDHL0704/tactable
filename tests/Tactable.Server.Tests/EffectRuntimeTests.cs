@@ -164,6 +164,59 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EffectConditionCanMatchAUnitTagSharedByTwoReferences()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var firstUnit = package.Units.Single(unit => unit.Id == Unit) with { Tags = ["shared", "first-only"] };
+        var secondUnit = package.Units.Single(unit => unit.Id == Enemy) with { Tags = ["shared", "second-only"] };
+        var unrelatedUnit = secondUnit with { Id = "unrelated-unit", Tags = ["unrelated"] };
+        package = package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => firstUnit,
+                Enemy => secondUnit,
+                _ => unit
+            }).Append(unrelatedUnit).ToArray()
+        };
+        var condition = JsonSerializer.Deserialize<ConditionExpr>(
+            """{"type":"sharedTag","ref":"attack.attacker","otherRef":"attack.target"}""", Database.Json)!;
+        var effect = Effect("shared-tag-condition", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+            with { Conditions = condition };
+        PackageValidation.Validate(package with { Effects = [effect] });
+
+        var room = TestRoom(package);
+        var first = NoticeFigure("first", "first-group", "p1", Unit, 1, 1);
+        var second = NoticeFigure("second", "second-group", "p2", Enemy, 2, 1);
+        var unrelated = NoticeFigure("unrelated", "unrelated-group", "p2", unrelatedUnit.Id, 3, 1);
+        room.Board.Figures.AddRange([first, second, unrelated]);
+        room.Board.Groups.AddRange([
+            new(first.GroupId, first.Owner, Unit, "第一组", false, [first.Id]),
+            new(second.GroupId, second.Owner, Enemy, "第二组", false, [second.Id]),
+            new(unrelated.GroupId, unrelated.Owner, unrelatedUnit.Id, "其他组", false, [unrelated.Id])
+        ]);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", null);
+        var trigger = new RuleTrigger(RuleTiming.ActivationStart, "activation", null);
+        var state = new EffectContinuation(source, trigger, new("p1", Values: []))
+        {
+            Values = EffectRuntime.Fields(("attack.attacker", first.Id), ("attack.target", second.Id))
+        };
+        var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new(effect.Id));
+        var execution = new EffectExecution(context, state);
+
+        Assert.True(execution.Matches(condition));
+        Assert.False(execution.Matches(condition with { OtherRef = "unrelated" }));
+        Assert.False(execution.Matches(condition with { Ref = "missing" }));
+        Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with
+        {
+            Effects = [effect with { Conditions = condition with { OtherRef = null } }]
+        }));
+    }
+
+    [Fact]
     public async Task TargetSpecFiltersCurrentConditionCategoryAndAdjustedEndurance()
     {
         await using var app = new TactableApp();

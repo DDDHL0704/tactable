@@ -232,7 +232,7 @@ type EffectDef = {
 };
 type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[];
   not?: ConditionExpr; ref?: string; operator?: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in";
-  value?: unknown; tag?: string; phase?: string; round?: number; distance?: number;
+  value?: unknown; tag?: string; otherRef?: string; phase?: string; round?: number; distance?: number;
   lineOfSight?: boolean; state?: string; seat?: Seat; targetRef?: string; controlAttacker?: boolean; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
@@ -381,7 +381,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
 - `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。
-- `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
+- `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`sharedTag` 需要 `ref` 和 `otherRef`，两者都需能解析到可见棋子；至少有一个单位特性同时存在于两项引用时成立。`otherRef` 仅用于 `sharedTag`。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
 **冻结的操作参数**
 

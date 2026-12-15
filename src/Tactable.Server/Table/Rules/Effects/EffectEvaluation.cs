@@ -27,6 +27,7 @@ internal sealed partial class EffectExecution
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => HasTag(expression.Ref, expression.Tag!),
+            "sharedTag" => SharesTag(expression.Ref, expression.OtherRef),
             "phase" => expression.Phase == (Board.Story?.ResultId is not null ? "ended" : Board.Phase),
             "round" => Board.Round == expression.Round,
             "distance" => DistanceTo(expression.Ref) is { } distance && distance <= expression.Distance,
@@ -161,6 +162,14 @@ internal sealed partial class EffectExecution
         return state.Trigger.Timing == RuleTiming.FigureDefeated && id == Reference("defeat.figure")
             && Board.Figures.Find(item => item.Id == id && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } figure
             && UnitTags(figure.UnitDefId).Contains(tag);
+    }
+
+    private bool SharesTag(string? reference, string? otherReference)
+    {
+        var target = FindTarget(Reference(reference));
+        var otherTarget = FindTarget(Reference(otherReference));
+        return target is not null && otherTarget is not null
+            && target.Tags.Any(otherTarget.Tags.Contains);
     }
 
     private bool FigureHasState(string? reference, string status)

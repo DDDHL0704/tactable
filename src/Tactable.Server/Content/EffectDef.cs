@@ -98,6 +98,7 @@ public sealed record ConditionExpr(string Type)
     public string? Operator { get; init; }
     public JsonElement? Value { get; init; }
     public string? Tag { get; init; }
+    public string? OtherRef { get; init; }
     public string? Phase { get; init; }
     public int? Round { get; init; }
     public int? Distance { get; init; }
