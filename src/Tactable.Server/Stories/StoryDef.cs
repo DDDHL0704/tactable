@@ -455,6 +455,8 @@ public sealed record StoryAction(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ChooseSeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FigureSelector? ReduceByAdjacent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DropAudience { get; init; }
     public string? DefId { get; init; }
     public int? X { get; init; }
