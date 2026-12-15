@@ -285,6 +285,11 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.InteractCheck), $"{position}需要 interact.check 时点");
                     args.Target("target", optional: true);
                     break;
+                case "allowHeroInteraction":
+                    Require(OnlyAt(scope.Timing, RuleTiming.InteractCheck), $"{position}需要 interact.check 时点");
+                    args.Check("attributes", value => ArrayOf(value, item => String(item) is not null)
+                        && ValidStrings(value.EnumerateArray().Select(item => String(item)!).ToArray()));
+                    break;
                 case "blockControl":
                     Require(OnlyAt(scope.Timing, RuleTiming.ControlCheck), $"{position}需要 control.check 时点");
                     args.Target("target", optional: true);
@@ -459,6 +464,12 @@ internal sealed partial class EffectValidation
                         args.Value("damage", 1, optional: true);
                         Require(args["interact"].ValueKind != JsonValueKind.False || args.Has("damage"),
                             $"{position}至少需要一种门操作");
+                    }
+                    if (operation.Type is "interact" or "chooseInteract")
+                    {
+                        args.Check("asHero", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                            optional: true);
+                        args.Value("bonusSuccesses", 1, optional: true);
                     }
                     if (operation.Type == "interact")
                         args.Target("target", scope.Target);

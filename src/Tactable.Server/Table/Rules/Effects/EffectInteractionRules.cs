@@ -32,10 +32,19 @@ internal static partial class EffectRuntime
         });
     }
 
-    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor)
+    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor) =>
+        InteractionChecks(room, board, actor, "blockInteraction").Any() ? "该棋子当前不能互动" : null;
+
+    internal static bool CanUseHeroInteraction(RoomState room, BoardState board, FigureView actor, string attribute) =>
+        InteractionChecks(room, board, actor, "allowHeroInteraction").Any(operation =>
+            operation.Arguments!["attributes"].EnumerateArray().Any(value => value.GetString() == attribute));
+
+    private static IEnumerable<EffectOp> InteractionChecks(RoomState room, BoardState board, FigureView actor,
+        string operationType)
     {
-        if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractCheck)) != true)
-            return null;
+        if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractCheck)
+                && effect.Operations[0].Type == operationType) != true)
+            yield break;
 
         var window = new EffectWindow(actor.Owner, actor.Id, Values: Fields(
             ("interact.figure", actor.Id), ("interact.figureCost", FigureCost(room, board, actor))));
@@ -49,14 +58,15 @@ internal static partial class EffectRuntime
         foreach (var source in Discover(rules, trigger))
         {
             var operation = source.Definition.Operations[0];
+            if (operation.Type != operationType)
+                continue;
             var execution = new EffectExecution(rules, new(source, trigger, window));
             var applies = operation.Arguments?.TryGetValue("target", out var value) == true
                 ? execution.MatchesFigureScope(value.Deserialize<TargetSpec>(Database.Json)!, actor.Id)
                 : source.FigureId == actor.Id;
             if (applies && execution.Matches(source.Definition.Conditions))
-                return "该棋子当前不能互动";
+                yield return operation;
         }
-        return null;
     }
 
     internal static int? FigureCost(RoomState room, BoardState board, FigureView figure)

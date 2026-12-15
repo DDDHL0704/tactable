@@ -42,7 +42,7 @@ internal sealed partial class BoardActions
 
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId,
         string? Operation = null, bool? PayStrainBonus = null, EffectContinuation? Continuation = null,
-        bool CheckedActionResponse = false, bool WaiveAction = false);
+        bool CheckedActionResponse = false, bool WaiveAction = false, bool AsHero = false, int BonusSuccesses = 0);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label,
         int PaidSuccesses = 0);
     private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
@@ -158,40 +158,42 @@ internal sealed partial class BoardActions
     internal string InteractWithMissionToken(string tokenId, string figureId) =>
         StartInteraction(RequireInteractingFigure(figureId), [new("token", tokenId)], requested: true);
 
-    internal void BeginEffectInteraction(string figureId, AttackTarget target, EffectContinuation continuation)
+    internal void BeginEffectInteraction(string figureId, AttackTarget target, EffectContinuation continuation,
+        bool asHero = false, int bonusSuccesses = 0)
     {
         var figure = RequireInteractingFigure(figureId);
-        var legal = InteractionOptions(figure, [target], strict: true).ToArray();
+        var legal = InteractionOptions(figure, [target], strict: true, asHero).ToArray();
         if (legal.Length == 0)
             throw new OperationError("目标当前不能互动");
         var candidates = legal.Where(candidate => EffectInteractionCostReason(candidate.Rule) is null).ToArray();
         if (candidates.Length == 0)
             throw new OperationError(EffectInteractionCostReason(legal[0].Rule)!);
-        SelectEffectInteraction(figure, candidates, continuation);
+        SelectEffectInteraction(figure, candidates, continuation, asHero, bonusSuccesses);
     }
 
-    internal bool HasEffectInteractionCandidate(string figureId) =>
-        FindInteractingFigure(figureId) is { } figure && EffectInteractionCandidates(figure).Any();
+    internal bool HasEffectInteractionCandidate(string figureId, bool asHero) =>
+        FindInteractingFigure(figureId) is { } figure && EffectInteractionCandidates(figure, asHero).Any();
 
-    internal void ChooseEffectInteraction(string figureId, EffectContinuation continuation)
+    internal void ChooseEffectInteraction(string figureId, EffectContinuation continuation, bool asHero, int bonusSuccesses)
     {
         var figure = RequireInteractingFigure(figureId);
-        var candidates = EffectInteractionCandidates(figure).ToArray();
+        var candidates = EffectInteractionCandidates(figure, asHero).ToArray();
         if (candidates.Length == 0)
             throw new OperationError("附近没有可互动的目标");
-        SelectEffectInteraction(figure, candidates, continuation);
+        SelectEffectInteraction(figure, candidates, continuation, asHero, bonusSuccesses);
     }
 
-    private IEnumerable<InteractionCandidate> EffectInteractionCandidates(FigureView figure) =>
+    private IEnumerable<InteractionCandidate> EffectInteractionCandidates(FigureView figure, bool asHero) =>
         EffectRuntime.InteractionBlocked(room, board, figure) is null
-            ? InteractionOptions(figure, InteractionTargets(), strict: false)
+            ? InteractionOptions(figure, InteractionTargets(), strict: false, asHero)
                 .Where(candidate => EffectInteractionCostReason(candidate.Rule) is null)
             : [];
 
-    private void SelectEffectInteraction(FigureView figure, InteractionCandidate[] candidates, EffectContinuation continuation)
+    private void SelectEffectInteraction(FigureView figure, InteractionCandidate[] candidates, EffectContinuation continuation,
+        bool asHero, int bonusSuccesses)
     {
         var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target,
-            candidate.Rule.Id, Continuation: continuation)).ToArray();
+            candidate.Rule.Id, Continuation: continuation, AsHero: asHero, BonusSuccesses: bonusSuccesses)).ToArray();
         if (choices.Length == 1)
         {
             ResolveInteraction(choices[0]);
@@ -286,10 +288,10 @@ internal sealed partial class BoardActions
         rule.MovementPointCost is { } points && points > board.ActionState.MovementPoints
             ? "没有足够的移动点进行互动" : null;
 
-    private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict)
+    private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict, bool asHero = false)
     {
         var geometry = TableGeometry.For(board, room.Package);
-        return targets.SelectMany(target => InteractionOptions(geometry, figure, target, strict));
+        return targets.SelectMany(target => InteractionOptions(geometry, figure, target, strict, asHero));
     }
 
     private FigureView? FindInteractingFigure(string figureId) => board.Figures.Find(item =>
@@ -337,7 +339,8 @@ internal sealed partial class BoardActions
                 .Select(figure => new AttackTarget("figure", figure.Id))
         ];
 
-    private IEnumerable<InteractionCandidate> InteractionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target, bool strict)
+    private IEnumerable<InteractionCandidate> InteractionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target, bool strict,
+        bool asHero = false)
     {
         if (target.Kind == "door")
         {
@@ -353,7 +356,7 @@ internal sealed partial class BoardActions
             var doorLabel = DoorLabel.For(board.Map, door);
             var label = $"打开{doorLabel}";
             if (MissionOptions(geometry, actor, target, doorTarget, door.Id, OpenDoor, label, strict,
-                    closedDoorLabel: $"互动：{doorLabel}") is { } options)
+                    closedDoorLabel: $"互动：{doorLabel}", asHero: asHero) is { } options)
                 return options;
             if (DoorObjects.OpeningBlockReason(board, door, seat) is { } reason)
             {
@@ -367,6 +370,8 @@ internal sealed partial class BoardActions
 
         if (target.Kind == "figure")
         {
+            if (asHero)
+                return [];
             var other = board.Figures.Find(figure => figure.Id == target.Id && figure.Id != actor.Id
                 && MissionInteractions.IsOnBoard(figure) && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat));
             if (other is null)
@@ -402,14 +407,14 @@ internal sealed partial class BoardActions
                 _ => InteractWithToken
             };
             return MissionOptions(geometry, actor, target, tokenTarget, MissionInteractions.TokenRef(board, token.Id),
-                result, $"互动：{TokenLabel(token)}", strict)!;
+                result, $"互动：{TokenLabel(token)}", strict, asHero: asHero)!;
         }
         return LegalOptions(geometry, actor, target, tokenTarget, TokenInteractionRules(actor, token, kind, strict));
     }
 
     private InteractionCandidate[]? MissionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget position, string? reference, string result, string label, bool strict,
-        FigureView? targetFigure = null, string? closedDoorLabel = null)
+        FigureView? targetFigure = null, string? closedDoorLabel = null, bool asHero = false)
     {
         var definitions = (targetFigure is null
             ? MissionInteractions.For(room, board, target.Kind, reference, target.Id)
@@ -420,7 +425,8 @@ internal sealed partial class BoardActions
         var choices = new List<(InteractionRule Rule, string Label)>();
         foreach (var definition in definitions)
         {
-            if (!MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition))
+            var normallyAllowed = MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition);
+            if (!normallyAllowed && !MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition, allowHero: true))
                 continue;
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
@@ -431,7 +437,8 @@ internal sealed partial class BoardActions
                     && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId));
             if (definition.Check is not { } check)
             {
-                choices.Add((rule, actionLabel));
+                if (normallyAllowed || asHero)
+                    choices.Add((rule, actionLabel));
                 continue;
             }
             if ((check.OncePassed || check.OncePerTarget) && board.Interaction.UsedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
@@ -443,6 +450,11 @@ internal sealed partial class BoardActions
                 continue;
             var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
             var face = FigureRules.CurrentFace(unit, actor.IsWounded);
+            // 有些门和标记可选多种属性。逐项检查放行资格，并沿用原规则的检定进度。
+            bool CanUseAttribute(string attribute) => FigureRules.CanTestAttribute(face, attribute)
+                && (normallyAllowed || asHero || target.Kind != "figure"
+                    && EffectRuntime.CanUseHeroInteraction(room, board, actor, attribute));
+
             var penalty = check.Penalty is { } modifier && board.Figures.Any(figure =>
                 figure.Id != actor.Id && MissionInteractions.IsOnBoard(figure)
                 && MissionInteractions.Matches(board, room.Package, figure, modifier.Figure)
@@ -465,8 +477,8 @@ internal sealed partial class BoardActions
                 // 候选和待选标题不能通过属性或候选数量泄露暗面。
                 var canSeeFace = StoryVisibility.CanSeeTokenFace(board.Story!, token, actor.Owner);
                 if (token.DefId is { } defId && cases.TryGetValue(defId, out var test)
-                    && FigureRules.CanTestAttribute(face, test.Attribute)
-                    && (canSeeFace || cases.Values.All(item => FigureRules.CanTestAttribute(face, item.Attribute))))
+                    && CanUseAttribute(test.Attribute)
+                    && (canSeeFace || cases.Values.All(item => CanUseAttribute(item.Attribute))))
                     choices.Add((rule with { Check = Test(test.Attribute, test.RequiredSuccesses) }, label));
                 continue;
             }
@@ -477,7 +489,7 @@ internal sealed partial class BoardActions
             var attributes = check.Attributes!;
             if (check.CombineAttributes)
             {
-                if (attributes.All(attribute => FigureRules.CanTestAttribute(face, attribute)))
+                if (attributes.All(CanUseAttribute))
                 {
                     var combined = string.Join(" + ", attributes);
                     choices.Add((rule with { Check = Test(combined, required) with { CombinedAttributes = attributes } },
@@ -485,7 +497,7 @@ internal sealed partial class BoardActions
                 }
                 continue;
             }
-            foreach (var attribute in attributes.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
+            foreach (var attribute in attributes.Where(CanUseAttribute))
             {
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
                     $"{actionLabel}（{attribute}检定）"));
@@ -570,7 +582,7 @@ internal sealed partial class BoardActions
         if (EffectRuntime.InteractionBlocked(room, board, figure) is { } blocked)
             throw new OperationError(blocked);
         var geometry = TableGeometry.For(board, room.Package);
-        var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true)
+        var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true, selected.AsHero)
             .SingleOrDefault(item => item.Rule.Id == selected.RuleId)
             ?? throw new OperationError("这个互动选项已不可用");
         if (selected.Operation is not null)
@@ -643,11 +655,12 @@ internal sealed partial class BoardActions
                 action = board.Activation;
         }
 
+        candidate = candidate with { PaidSuccesses = selected.BonusSuccesses };
         if (selected.PayStrainBonus == true && strainBonus is { } paid)
         {
             // 掷骰前才付款。续跑威胁待选时保留决定，之后只扣一次。
             figure = FigureDamage.ChangeStrain(context, figure.Id, StrainMode.Pay, paid.Cost);
-            candidate = candidate with { PaidSuccesses = paid.Successes };
+            candidate = candidate with { PaidSuccesses = checked(candidate.PaidSuccesses + paid.Successes) };
             context.Log(CheckStrainBonusChoice, $"{figure.Label} 承受 {paid.Cost} 点疲劳，检定增加 {paid.Successes} 个成功", seat);
         }
         ApplyInteraction(context, figure, selected, candidate, action);

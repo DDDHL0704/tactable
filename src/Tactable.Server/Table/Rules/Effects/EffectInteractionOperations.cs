@@ -11,7 +11,7 @@ internal sealed partial class EffectExecution
     internal bool HasRequiredInteractionCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
     {
         "chooseInteract" => InteractionFigure() is { } figureId
-            && new BoardActions(rules.Room, Board, Seat, default, rules).HasEffectInteractionCandidate(figureId),
+            && new BoardActions(rules.Room, Board, Seat, default, rules).HasEffectInteractionCandidate(figureId, InteractsAsHero()),
         "chooseDoorAction" => InteractionFigure() is { } figureId
             && new BoardActions(rules.Room, Board, Seat, default, rules)
                 .EffectDoorActions(figureId, AllowsDoorInteraction(), DoorDamage()).Any(),
@@ -89,11 +89,16 @@ internal sealed partial class EffectExecution
             state.Changed |= actions.DamageEffectDoor(candidate.Target, damage, Audience) > 0;
     }
 
+    private bool InteractsAsHero() => Arg("asHero").ValueKind == System.Text.Json.JsonValueKind.True;
+
     private void ChooseInteract()
     {
         var figureId = InteractionFigure() ?? throw new OperationError("请选择本方在场的棋子");
+        var asHero = InteractsAsHero();
+        var bonusSuccesses = Number("bonusSuccesses", 0, fallback: 0);
         BeginInteractionStep();
-        new BoardActions(rules.Room, Board, Seat, default, rules).ChooseEffectInteraction(figureId, state);
+        new BoardActions(rules.Room, Board, Seat, default, rules)
+            .ChooseEffectInteraction(figureId, state, asHero, bonusSuccesses);
     }
 
     private void OpenAdjacentUnlockedDoor()
@@ -129,9 +134,11 @@ internal sealed partial class EffectExecution
             _ => throw new OperationError("互动目标必须是棋子、标记物或门")
         };
 
+        var asHero = InteractsAsHero();
+        var bonusSuccesses = Number("bonusSuccesses", 0, fallback: 0);
         BeginInteractionStep();
         new BoardActions(rules.Room, Board, Seat, default, rules)
-            .BeginEffectInteraction(figureId, interactionTarget, state);
+            .BeginEffectInteraction(figureId, interactionTarget, state, asHero, bonusSuccesses);
     }
 
     private void BeginInteractionStep()
