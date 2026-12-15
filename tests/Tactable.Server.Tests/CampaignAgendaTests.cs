@@ -471,6 +471,8 @@ public sealed class CampaignAgendaTests
         {
             var guideUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
             guideUnit["figures"] = 1;
+            var guardUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            guardUnit["figures"] = 1;
             package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
                 """);
@@ -535,9 +537,9 @@ public sealed class CampaignAgendaTests
         Assert.Equal(1, repeated.Action.ActionsLeft);
         var moved = await hero.Apply(new { type = "action.move" }, game.Token);
         Assert.Equal(0, moved.Action.ActionsLeft);
-        Assert.False((await hero.Do(new { type = "action.move" }, game.Token)).Ok);
-        await hero.Apply(new { type = "activation.end" }, game.Token);
-        await officer.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal("本次激活的行动已用完", (await hero.Do(new { type = "action.move" }, game.Token)).Error);
+        var ended = await hero.Apply(new { type = "activation.end" }, game.Token);
+        Assert.Equal("status", ended.Action.Phase);
         await officer.Apply(new { type = "round.statusDone" }, game.Token);
         var nextRound = await hero.Apply(new { type = "activation.start", groupId = scout.Id }, game.Token);
         Assert.Equal(2, nextRound.Action.ActionsLeft);
