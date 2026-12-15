@@ -37,6 +37,8 @@ export type MapViewProps = {
   dock?: { key: string; measure: () => { left: number; top: number } | null };
   /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
   resetView?: MutableRefObject<(() => void) | null>;
+  /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
+  turnView?: MutableRefObject<((cw: boolean) => void) | null>;
   /** 逐枚放置时已经选好的格子（#251），按选取顺序写序号。只画不接点击。 */
   picked?: { x: number; y: number; n: number }[];
   /**
@@ -175,6 +177,62 @@ export function lookingClick(e: { altKey: boolean; shiftKey: boolean }, selected
   return e.altKey || (e.shiftKey && figures.some((f) => f.id === selectedId && f.x !== null));
 }
 
+/** W、A、S、D 各往哪边挪镜头（x 向右、y 向下为正）。按物理键位认，换了键盘布局也是左手那四个键。 */
+const WASD: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
+
+/** 在输入框、聊天框里打字，或焦点在弹层里：这时的按键不是给地图的。 */
+function keysElsewhere(e: KeyboardEvent) {
+  const el = e.target instanceof Element ? e.target : null;
+  return Boolean(el?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], .modal-backdrop, .story-veil, .peek'));
+}
+
+/**
+ * 按住 W、A、S、D 平移地图（2D、3D 共用）：按住一直挪，松开就停，两个键一起按斜着挪。
+ * step 拿到这一帧镜头往哪边挪（x 向右、y 向下为正，斜着时已归一）和经过的秒数。
+ * 带 Ctrl、⌘、Alt 的按键留给快捷键；按下修饰键时把按住的全放掉，因为 Mac 上按着 ⌘ 松开字母键不发 keyup，不放掉会一直挪。
+ */
+export function useWasdPan(step: (x: number, y: number, dt: number) => void) {
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    const held = new Set<string>();
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      let x = 0;
+      let y = 0;
+      for (const k of held) {
+        x += WASD[k][0];
+        y += WASD[k][1];
+      }
+      // 第一帧没有上一帧的时间，按 1/60 秒算；切走再回来时一帧最多算 0.1 秒，免得一下跳很远。
+      const dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
+      last = now;
+      const len = Math.hypot(x, y);
+      if (len > 0) stepRef.current(x / len, y / len, dt);
+      raf = held.size ? requestAnimationFrame(tick) : 0;
+      if (!raf) last = 0;
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return held.clear();
+      if (!(e.code in WASD) || keysElsewhere(e)) return;
+      held.add(e.code);
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    const up = (e: KeyboardEvent) => held.delete(e.code);
+    const blur = () => held.clear();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+}
+
 export function nudge(lo: number, hi: number, min: number, max: number) {
   if (hi - lo > max - min) return 0;
   if (lo < min) return min - lo;
@@ -242,9 +300,17 @@ export function MapView(props: MapViewProps) {
   // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
   const moveView = (v: { k: number; tx: number; ty: number }) => {
     userMoved.current = true;
+    // 先同步改 ref：WASD 每帧在上一帧的基础上接着挪，等不到重新渲染。
+    viewRef.current = v;
     setView(v);
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
   };
+
+  // WASD 平移：屏幕上每秒挪 600 像素，和缩放无关。
+  useWasdPan((x, y, dt) => {
+    const v = viewRef.current;
+    moveView({ ...v, tx: v.tx - x * 600 * dt, ty: v.ty - y * 600 * dt });
+  });
 
   // 换地图或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。存过视角的（刷新前拖动、缩放过）照存的来。
   useLayoutEffect(() => {
@@ -444,6 +510,8 @@ export function MapView(props: MapViewProps) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
+      onContextMenu={(e) => e.preventDefault()}
       // 从侧栏备战区把棋子拖进地图（HTML 拖放，和地图内的指针拖动分开）。
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("text/x-figure")) return;
