@@ -36,8 +36,9 @@ import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook 
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
+import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
+import { AttributeDice, UnitStats } from "./UnitStats";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
@@ -2453,78 +2454,6 @@ function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: 
 }
 
 type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
-
-/** 一组骰子：每颗一个色块加颜色字（内容包里叫“蓝骰”，这里写“蓝”），新手不用认颜色。 */
-const ATTRIBUTE_ORDER = Object.keys(ATTRIBUTE_NAMES);
-
-/** 英雄的属性检定骰（棋子详情里看）；负伤后传进来的是负伤面的。 */
-function AttributeDice({ attributes, pkg }: { attributes: Record<string, string[]>; pkg: ContentPackage }) {
-  const keys = Object.keys(attributes).sort((a, b) => (ATTRIBUTE_ORDER.indexOf(a) + 1 || 99) - (ATTRIBUTE_ORDER.indexOf(b) + 1 || 99));
-  return (
-    <div className="unit-stats" title="属性检定掷的骰">
-      {keys.map((k) => (
-        <span key={k}>
-          <small>{ATTRIBUTE_NAMES[k] ?? k}</small>
-          <DiceRow pkg={pkg} ids={attributes[k]} />
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
-  if (ids.length === 0) return <span className="dice-row">无</span>;
-  return (
-    <span className="dice-row">
-      {ids.map((id, i) => {
-        const d = pkg.dice.find((x) => x.id === id);
-        return (
-          <i key={i} className="die" title={d ? zhName(d) : id}>
-            <b style={{ background: d?.color ?? "#888" }} />
-            {d ? zhName(d).replace(/骰$/, "") : id}
-          </i>
-        );
-      })}
-    </span>
-  );
-}
-
-/**
- * 单位的基本数值，每项前面写上名字（生命 5、速度 4、攻击骰 蓝 蓝）：只有图标和数字时新手看不懂。
- * health=false 时不显示生命和耐力：详情里另有可增减的计数。
- * speed 是在场棋子的当前速度（服务器已算好加成），没有就用牌面值。
- */
-function UnitStats({ unit, pkg, health = true, hp, speed }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number }) {
-  const changed = speed != null && speed !== unit.speed;
-  return (
-    <div className="unit-stats">
-      {health && (
-        <span>
-          <small>生命</small>
-          {hp ?? unit.health}
-        </span>
-      )}
-      {health && unit.strain != null && (
-        <span title="能承受的疲劳上限">
-          <small>耐力</small>
-          {unit.strain}
-        </span>
-      )}
-      <span title={changed ? `每次移动行动能走的格数（牌面 ${unit.speed}，已算上当前加成）` : "每次移动行动能走的格数"}>
-        <small>速度</small>
-        {speed ?? unit.speed}
-      </span>
-      <span>
-        <small>{unit.attack.type === "melee" ? "近战攻击骰" : "远程攻击骰"}</small>
-        <DiceRow pkg={pkg} ids={unit.attack.dice} />
-      </span>
-      <span>
-        <small>防御骰</small>
-        <DiceRow pkg={pkg} ids={unit.defense} />
-      </span>
-    </div>
-  );
-}
 
 /**
  * 一方的桌面区：自己在下方（近侧），对手在上方（远侧），像面对面坐着打牌。

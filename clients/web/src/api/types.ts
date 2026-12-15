@@ -81,6 +81,8 @@ export type UnitDef = {
   /** 中文出处名（基础盒、某个扩展），和故事书的 source 用同一个字符串。 */
   source?: string | null;
   image?: string | null;
+  /** 这名单位的卡面牌（比如英雄面板）的编号：选英雄时放它的卡图看原图；没有就用 image。 */
+  cardId?: string | null;
   /** 3D 模型（.glb 资源编号），3D 桌面用；没有就在底座上贴单位图。 */
   model?: string | null;
   figures: number;

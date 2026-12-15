@@ -1549,6 +1549,129 @@
 .bs-more {
   justify-self: start;
 }
+/* 选满了的英雄照样能指着看卡面，只是点了不再选上。 */
+.bs-heroes button[aria-disabled="true"]:not([aria-pressed="true"]) {
+  opacity: 0.55;
+  cursor: default;
+}
+/* 正在看的那位：底色提亮一档，和选上的描边分开。 */
+.bs-heroes button[aria-current="true"] {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--sk-text);
+}
+/* 选英雄：左边名单，右边正在看的那位的卡面，两边各自滚动；窄屏上下排。 */
+.bs-pick {
+  display: grid;
+  grid-template-columns: minmax(170px, 210px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.bs-list {
+  max-height: 58vh;
+  overflow: auto;
+  padding: 2px;
+}
+.bs-pick .bs-heroes {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+}
+.hero-sheet {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  max-height: 58vh;
+  overflow: auto;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--sk-panel-2);
+  box-shadow: inset 0 0 0 1px var(--sk-line);
+}
+.hs-top {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.hs-top:not(:has(.hs-art)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hs-art {
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+}
+.hs-art img {
+  display: block;
+  width: 100%;
+}
+.hs-face {
+  display: grid;
+  gap: 6px;
+}
+.hs-face header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.hs-face strong {
+  font: 600 16px/1.3 var(--font-ui);
+  color: var(--sk-text);
+}
+.hs-face small {
+  font-size: 12px;
+  color: var(--sk-text-2);
+}
+.hs-text p {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--sk-text);
+  white-space: pre-line;
+}
+/* 负伤面：压一条细线和健康面分开，小标题是唯一的字。 */
+.hs-hurt {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--sk-line);
+}
+.hs-hurt h5 {
+  margin: 0;
+  font: 600 12px/1 var(--font-ui);
+  letter-spacing: 0.2em;
+  color: var(--sk-text-2);
+}
+.hero-sheet .bs-card {
+  cursor: zoom-in;
+}
+@media (max-width: 620px) {
+  .bs-pick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bs-list {
+    max-height: 34vh;
+  }
+  .bs-pick .bs-heroes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero-sheet {
+    max-height: none;
+  }
+  /* 手机上卡图在上、数值在下，数值一行放得下名字和骰子。 */
+  .hs-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hs-art {
+    justify-self: start;
+    width: min(220px, 100%);
+  }
+}
 
 /* 起始牌（审计 TAU-014）：默认收着，展开后和上面的英雄按钮同样分列，每位已选英雄一格，名字在上、小卡图在下；
    补偿牌全员一样，排在最后一格只列一次。 */
