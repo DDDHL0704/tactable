@@ -37,8 +37,8 @@ import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHeal
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
-import { useUnitPeek } from "./Peek";
-import { AttributeDice, UnitStats } from "./UnitStats";
+import { useUnitPeek, ZoomArt } from "./Peek";
+import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
@@ -2502,7 +2502,7 @@ function SeatPanel(p: {
   const roster = rosterFor(pkg, seat, view.mode === "campaign");
   // 任务规定这一方不能自己加的单位（#215）：留在列表里但按不动，悬停写原因；服务器只发自己座位的。
   const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
-  const unitPeek = useUnitPeek();
+  const unitPeek = useUnitPeek(pkg);
   return (
     <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
@@ -3133,7 +3133,7 @@ function Inspector(p: {
   const strain = (mode: "pay" | "suffer" | "recover") => void p.run({ type: "figure.strain", figureId: figure.id, amount: strainN, mode });
   const wounded = Boolean(figure.flags.wounded);
   const withdrawn = Boolean(figure.flags.withdrawn);
-  const unitPeek = useUnitPeek();
+  const unitPeek = useUnitPeek(pkg);
   // 有待选时服务器只收选择和撤销（choicePending）：手动修正的按钮先收起，选完自动回来。
   const paused = Boolean(view.action?.choice);
   const [manualOn, setManual] = useState(false);
@@ -3149,10 +3149,15 @@ function Inspector(p: {
   const [cardsOn, setCardsOn] = useState(false);
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const name = unit ? zhName(unit) : "?";
+  const card = unit ? cardImage(unit, pkg) : null;
   return (
     <section className={`inspector ${figure.owner}${manual ? " manual" : ""}`}>
       {unitPeek.layer}
-      <UnitArt unit={unit} seat={figure.owner} size="l" peek={unitPeek.bind} />
+      {/* 头像下面是卡面牌（部署卡）小样，点开看原图；没填 cardId 就只有头像。 */}
+      <div className="inspector-art">
+        <UnitArt unit={unit} seat={figure.owner} size="l" peek={unitPeek.bind} />
+        {card && <ZoomArt src={card} seat={figure.owner} className="inspector-card" />}
+      </div>
       <div className="inspector-body">
         <header>
           <strong title={origName(unit)}>
@@ -3252,6 +3257,7 @@ function Inspector(p: {
         )}
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} />}
         {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
+        {unit && <UnitAbilities unit={unit} />}
         {manual && own && !withdrawn && (
           <div className="act-tokens" title="这一组每回合能激活几次">
             <small>激活标记</small>
