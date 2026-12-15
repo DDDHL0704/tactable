@@ -73,7 +73,8 @@ internal sealed partial class EffectExecution
                 return false;
             target = new("figure", targetId);
         }
-        return new BoardActions(rules.Room, Board, attacker.Owner, default).AttackOptions(attacker, target).Targets.Length > 0;
+        var attackSeat = AttackControllerSeat(attacker, expression.ControlAttacker == true);
+        return new BoardActions(rules.Room, Board, attackSeat, default).AttackOptions(attacker, target).Targets.Length > 0;
     }
 
     private bool HasActionHistory(ConditionExpr expression)
