@@ -39,6 +39,20 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SetNextActivationGroup()
+    {
+        var ready = BoardActions.ReadyRegularActivationGroups(Board)
+            .Where(group => group.Id != Board.Activation?.GroupId).ToDictionary(group => group.Id);
+        var target = Target(legal: item => ready.ContainsKey(item.Figure?.GroupId ?? item.Id));
+        if (target is null)
+            return;
+
+        var group = ready[target.Figure?.GroupId ?? target.Id];
+        Board.Effects.NextActivationGroups[group.Owner] = group.Id;
+        state.Details.Add($"下次优先激活「{GroupDisplay.Group(Board, group)}」。");
+        state.Changed = true;
+    }
+
     internal const string RoundStartActivationContinuationId = "content.effect.resumeAfterRoundStartActivation";
 
     internal static void StoreGroupActivationResult(EffectContinuation effect, string storeAs, string? groupId, string status)

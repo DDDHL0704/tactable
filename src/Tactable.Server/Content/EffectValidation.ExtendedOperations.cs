@@ -308,6 +308,9 @@ internal sealed partial class EffectValidation
                     $"{args.Label}只能用于 activation.start 或 activation.groupEnd");
                 args.String("prompt");
                 break;
+            case "setNextActivationGroup":
+                args.Target("target", scope.Target);
+                break;
             case "prioritizeNextActivation":
                 args.String("groupRef");
                 break;
