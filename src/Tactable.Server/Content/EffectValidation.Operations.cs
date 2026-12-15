@@ -856,6 +856,10 @@ internal sealed partial class EffectValidation
                         args.String("attribute");
                     args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
+                    args.Check("strainBonus", value => value.ValueKind == JsonValueKind.Object
+                        && value.TryGetProperty("cost", out var cost) && Integer(cost, 1)
+                        && value.TryGetProperty("successes", out var successes) && Integer(successes, 1)
+                        && !scope.Timing.Contains(RuleTiming.DeployCost), optional: true);
                     args.String("storeAs", optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     ValidateBranch(args, "onFailure", scope, depth, optional: true);
