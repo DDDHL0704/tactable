@@ -1,0 +1,165 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
+
+namespace Tactable.Server.Tests;
+
+public sealed class NeutralFigureProtectionTests
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void MissionExceptionsIndependentlyPermitAttackTargetsAndDamage(bool targeting, bool damage)
+    {
+        var room = NewRoom();
+        var actor = room.Board.Figures[0];
+        var neutral = room.Board.Figures[1];
+        room.Board.Story!.GroupStats[neutral.GroupId] = new()
+        {
+            AllowNeutralTargeting = targeting, AllowNeutralDamage = damage
+        };
+        // 按实际存档格式恢复，例外由组实例保存。
+        room = room with { Board = room.Board with { Story = Restore(room.Board.Story) } };
+        var rules = Context(room);
+        var actions = new BoardActions(room, room.Board, "p2", default, rules);
+        Assert.Equal(targeting, actions.AttackOptions(actor).Targets.Contains(neutral.Id));
+        Assert.Contains(room.Board.Figures[2].Id, actions.AttackOptions(actor).Targets);
+        Assert.Equal(damage ? 2 : 0, FigureDamage.ApplyDamage(rules, neutral.Id, 2).Damage);
+        Assert.Equal(2, FigureDamage.ApplyDamage(rules, room.Board.Figures[2].Id, 2).Damage);
+    }
+
+    [Fact]
+    public void ProtectedNeutralCannotBeSubmittedAsAnAttackTarget()
+    {
+        var room = NewRoom();
+        var actor = room.Board.Figures[0];
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        room.Board.ActionState = new() { BaseActions = 2 };
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new
+        {
+            attackerFigureId = actor.Id,
+            target = new { kind = "figure", id = room.Board.Figures[1].Id }
+        }, Database.Json));
+        var error = Assert.Throws<OperationError>(() =>
+            new BoardActions(room, room.Board, "p2", input, Context(room)).Apply("attack.declare"));
+        Assert.Contains("中立棋子", error.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DamageProtectionCoversInteractionStoryAndStrainOverflow(bool allowed)
+    {
+        var room = NewRoom();
+        var neutral = room.Board.Figures[1];
+        room.Board.Story!.GroupStats[neutral.GroupId] = new() { AllowNeutralDamage = allowed };
+        var rules = Context(room);
+        FigureDamage.ApplyDamage(rules, neutral.Id, 1, fromInteractionCheck: true);
+        FigureDamage.AdjustFromStory(rules, FigureDamage.RequireFigure(room.Board, neutral.Id), 1, 0, [], [], null);
+        FigureDamage.ChangeStrain(rules, neutral.Id, StrainMode.Suffer, 4);
+        Assert.Equal(allowed ? 6 : 0, FigureDamage.RequireFigure(room.Board, neutral.Id).Damage);
+    }
+
+    [Fact]
+    public void ExistingSaveWithoutExceptionsDefaultsToProtection()
+    {
+        var room = NewRoom();
+        var neutral = room.Board.Figures[1];
+        room.Board.Story!.GroupStats[neutral.GroupId] = JsonSerializer.Deserialize<StoryGroupStats>("{}", Database.Json)!;
+        room = room with { Board = room.Board with { Story = Restore(room.Board.Story) } };
+        Assert.False(FigureRules.CanBeTargeted(room.Board, neutral));
+        Assert.Equal(0, FigureDamage.SufferedDamage(room.Board, neutral, room.Package, 8));
+        // 裁定修正过的伤害值不会使一次被保护的剧情伤害触发击败。
+        room.Board.Figures[1] = neutral with { Damage = 10 };
+        FigureDamage.AdjustFromStory(Context(room), room.Board.Figures[1], 1, 0, [], [], null);
+        Assert.False(room.Board.Figures[1].Defeated);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EffectSelectionAndDirectContextRespectTargetProtection(bool allowed)
+    {
+        var room = NewRoom();
+        var neutral = room.Board.Figures[1];
+        room.Board.Story!.GroupStats[neutral.GroupId] = new() { AllowNeutralTargeting = allowed };
+        var direct = Execution(room, """
+            {"type":"changeMarker","markerId":"focus","delta":1}
+            """, neutral.Id);
+        direct.Continue();
+        Assert.Equal(allowed ? 1 : 0, InstanceMarkers.Count(room.Board.Figures[1].Markers, "focus"));
+
+        var batch = new RuleBatch("保护测试");
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
+        Execution(room, """
+            {"type":"chooseTargets","target":{"kind":"playerChoice","objectKind":"figure","seat":"neutral"},
+            "prompt":"选择棋子","maxCount":1,"storeAs":"selected"}
+            """, rules: rules).Continue();
+        Assert.Equal(allowed, batch.Choice is not null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EffectIterationFiltersProtectedNeutralWhileQueriesStillSeeIt(bool allowed)
+    {
+        var room = NewRoom();
+        var neutral = room.Board.Figures[1];
+        room.Board.Story!.GroupStats[neutral.GroupId] = new() { AllowNeutralTargeting = allowed };
+        var execution = Execution(room, """
+            {"type":"forEachTarget","limit":8,
+             "target":{"kind":"playerChoice","objectKind":"figure","limit":8},
+             "operations":[{"type":"changeMarker","markerId":"focus","delta":1}]}
+            """);
+        Assert.True(execution.Matches(new ConditionExpr("hasTargets")
+        {
+            Target = new("adjacent") { ObjectKind = "figure", Seat = "neutral", MinCount = 1 }
+        }));
+        execution.Continue();
+        Assert.Equal(allowed ? 1 : 0, InstanceMarkers.Count(room.Board.Figures[1].Markers, "focus"));
+        Assert.Equal(1, InstanceMarkers.Count(room.Board.Figures[2].Markers, "focus"));
+    }
+
+    private static EffectExecution Execution(RoomState room, string json, string? target = null,
+        RuleBatchContext? rules = null)
+    {
+        var actor = room.Board.Figures[0];
+        var operation = JsonSerializer.Deserialize<EffectOp>(json, Database.Json)!;
+        var effect = new EffectDef("training", 1, new("unit", actor.UnitDefId), "triggered",
+            [RuleTiming.ActivationStart], [operation]);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P2, 0, effect, "演习效果", "p2", actor.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "training", null),
+            new(FigureId: actor.Id, Values: []));
+        state.Steps.Add(new(operation, target));
+        return new(rules ?? Context(room), state);
+    }
+
+    private static RuleBatchContext Context(RoomState room) =>
+        new(room, room.Board, "p2", null, new RuleHooks(), new RuleBatch("保护测试"));
+
+    private static T Restore<T>(T value) => JsonSerializer.Deserialize<T>(
+        JsonSerializer.SerializeToUtf8Bytes(value, Database.Json), Database.Json)!;
+
+    private static RoomState NewRoom()
+    {
+        var unit = new UnitDef("soldier", "步兵", null, null, 1, new(1, 1), 10, 3, 3,
+            [], new("melee", []), [], 0, null);
+        var map = new MapDef("workshop", "工坊", 4, 2, ["....", "...."], [], null);
+        var scene = new ScenarioDef("training", "演习", map.Id, [], [], null);
+        var package = new PackageDef("workshop", "工坊", 1, null, [], [], [unit], [], [], [map], [scene]);
+        var room = RoomState.Create(new("工坊", "campaign", package.Id, scene.Id), package, scene, "ABC", null);
+        room = room with { Board = room.Board with { Story = new("training", "training", 1) } };
+        foreach (var owner in new[] { "p2", "neutral", "p1" })
+            BoardActions.AddGroup(room.Board, unit, owner, "步兵");
+        room.Board.Figures[0] = room.Board.Figures[0] with { X = 1, Y = 0 };
+        room.Board.Figures[1] = room.Board.Figures[1] with { X = 0, Y = 0 };
+        room.Board.Figures[2] = room.Board.Figures[2] with { X = 2, Y = 0 };
+        return room;
+    }
+}
