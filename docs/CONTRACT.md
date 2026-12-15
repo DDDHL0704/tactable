@@ -201,7 +201,7 @@ type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
     face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
-    groupAttachmentSeat?: "source"; roundGrant?: true; activationActor?: true;
+    groupAttachmentSeat?: "source"; roundGrant?: true; activationGrant?: true; activationActor?: true;
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.beforeStart" | "activation.start" | "action.after" | "attack.declare" |
@@ -291,6 +291,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
 - 对公开场上牌的 `effect.activate` 可再填 `source.grantToAnySeat: true`。双方当前激活的在场棋子都能按 `grantTo` 条件获得主动入口。筛选关系以持牌方为准，发动和付款归当前棋子所属座位。暗面牌和私有牌区的牌只向持牌方提供能力。
 - 秘密议程可用 `source.roundGrant: true` 定义一个只在本轮授予后出现的 `effect.activate`。用 `source.grantTo` 筛选持牌方当前激活的在场棋子，费用须包含正数行动，且不能依赖来源牌。议程离场后，行动仍可在本轮使用。
+- 秘密议程可在己方棋子的激活期间主动公开，并用 `grantActivationAction` 向这枚棋子授予本次激活专用的行动。目标效果使用同一牌定义、`source.activationGrant: true`、`mode: "activated"` 和 `timing: ["effect.activate"]`。效果须消耗正数行动，费用不能依赖来源牌。换到组内下一枚棋子或再次激活原棋子时，原授权不再可用。
 - 公开的跨座位附属牌用 `groupAttachment: "attached"` 提供 `effect.activate` 时，由实际激活的附属组棋子发动并支付行动。附属牌仍属于原持牌方。
 - `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
@@ -491,6 +492,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `chooseGroupAttachment` | `cardDefIds`（非空且不重复的牌定义编号数组）。仅用于无费用的单位触发效果，时点可填 `deploy.after`、`round.start`。通过 `choice.resolve` 提交牌定义编号或跳过选项。确认后建立正面朝上的场上牌实例，标记 `supplyAttachment: true`、`attachedToGroupId`，再触发 `group.attached`。换牌时归还旧牌并清除它的附属期修正。小组无在场棋子或被移除时归还供应牌 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
 | `grantRoundAction` | `effectId`（同一秘密议程中设置 `source.roundGrant: true` 的效果编号）。在 `round.start` 公开议程后执行。特殊行动保留到本轮结束，议程可继续弃置或洗回。 |
+| `grantActivationAction` | `effectId`（同一秘密议程中设置 `source.activationGrant: true` 的效果编号）。由 `secretAgenda: true` 的主动效果在 `effect.activate` 公开议程后执行。可用 `hasTargets` 按 `activation.figure` 的特性筛选可打出议程的时机。行动由这枚棋子支付，原议程可在授予时离场，也可在行动结算后用 `finishAgenda` 处理。 |
 | `drawCampaignAgenda` | 无参数。指挥官方在启用整备的战役任务中免费取得议程牌堆的顶牌。秘密牌进己方手牌，持续议程进公开场上区，任务型议程按类型登记。强制任务在当前任务结算后进入队列。牌堆空时跳过。撤销后恢复牌堆顶和原持有状态。 |
 | `validateRoster` | `faction`（单位阵营编号）、`tags`（非空且不重复的允许标签）、`maxGroups`（非负整数）。用于无费用的单位触发效果，时点为 `skirmish.setupComplete`。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。同阵营组照常使用。异阵营组须匹配至少一个允许标签，合计不得超过上限。校验失败会退回开场确认，改好阵容后可重试 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
