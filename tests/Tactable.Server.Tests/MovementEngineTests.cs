@@ -233,6 +233,21 @@ public sealed class MovementEngineTests
         Assert.DoesNotContain(new Cell(0, 0), pushes);
     }
 
+    [Fact]
+    public void VoluntaryDirectionUsesTheWholeFootprintAndAllowsForcedPush()
+    {
+        var mover = new Figure("巡逻车", "p1", [new(0, 1), new(1, 1)]);
+        var blocker = new Figure("重装车", "p2", [new(0, 1)]);
+        var region = new HashSet<Cell> { new(1, 1) };
+        var steps = new HashSet<Cell> { new(0, -1) };
+        var engine = new MovementEngine(4, 3, ["....", "....", "...."], [], mover, [mover, blocker],
+            directionRegions: [(region, steps)]);
+
+        Assert.False(engine.ValidatePath([new(0, 2)], 1).IsLegal);
+        Assert.True(engine.ValidatePath([new(0, 0)], 1).IsLegal);
+        Assert.Contains(new Cell(0, 2), engine.ClosestPushCells());
+    }
+
     private static MovementEngine Engine(string[] terrain, Cell[] start, MapEdge[]? edges = null,
         Figure[]? figures = null, GeometrySettings? settings = null, int difficultTerrainCost = 2,
         bool ignoreHostileMovementCost = false)
