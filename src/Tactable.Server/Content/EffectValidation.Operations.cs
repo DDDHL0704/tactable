@@ -293,6 +293,11 @@ internal sealed partial class EffectValidation
                     args.Check("ignoreSourceFigure", value => value.ValueKind == JsonValueKind.True, optional: true);
                     args.Check("forActivation", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
+                case "extendAttackReach":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackTargetCheck),
+                        $"{position}需要 attack.targetCheck 时点");
+                    args.Check("reach", value => Integer(value, 2));
+                    break;
                 case "modifyAttack":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackTargeting),
                         $"{position}需要 attack.targeting 时点");
