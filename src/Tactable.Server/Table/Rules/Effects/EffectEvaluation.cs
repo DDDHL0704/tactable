@@ -316,8 +316,10 @@ internal sealed partial class EffectExecution
                 ? DeploymentGroupTargets(spec.DeploymentState ?? "ready")
                 : BoardTargets(spec.ObjectKind, includeWithdrawn)
         };
+        var occupiedCells = spec.EmptySpaceOnly == true ? OccupiedFigureCells() : null;
         var result = pool.Where(item =>
                 (!targetable || CanTarget(item)) &&
+                (occupiedCells is null || !occupiedCells.Contains(item.Point.Cell)) &&
                 item.Id != excludedId && item.Id != excludedCandidateId &&
                 (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&

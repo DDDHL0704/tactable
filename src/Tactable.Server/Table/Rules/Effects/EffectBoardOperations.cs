@@ -442,6 +442,10 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    // 空格按在场棋子的完整底座判断。标记物可以共格。
+    private HashSet<Cell> OccupiedFigureCells() => Board.Figures.Where(EffectRuntime.InPlay)
+        .SelectMany(figure => MovementFootprint.Of(figure).Cells()).ToHashSet();
+
     private void PlaceToken()
     {
         var definition = rules.Room.Package.Tokens.Single(token => token.Id == ArgText("tokenDefId"));
@@ -450,7 +454,7 @@ internal sealed partial class EffectExecution
         var count = Number("count", 1, 1);
         var optional = Read<bool>("optional");
         var occupied = Read<bool?>("allowOccupied") == false
-            ? Board.Figures.Where(EffectRuntime.InPlay).SelectMany(figure => MovementFootprint.Of(figure).Cells()).ToHashSet()
+            ? OccupiedFigureCells()
             : new HashSet<Cell>();
         var selected = Read<TargetSpec>("source") is { } source
             ? TokenPlacementFromSources(source, destination, count, optional, occupied, label)
