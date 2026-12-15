@@ -568,7 +568,8 @@ function RollCard(p: {
           <div className="tally">
             <Stat k="damage" n={t.damage} />
             <Stat k="surge" n={t.surge} note={t.evade > 0 || r.modifiers.surgeSpent > 0 ? `可用 ${t.netSurge}` : undefined} />
-            {ranged && (
+            {/* 近战本来不看精度；效果给近战加了门槛（#765）时也列出来。 */}
+            {(ranged || r.requiredAccuracy != null) && (
               <Stat
                 k="accuracy"
                 n={t.accuracy}
