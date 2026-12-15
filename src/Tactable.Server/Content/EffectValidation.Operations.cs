@@ -189,7 +189,14 @@ internal sealed partial class EffectValidation
                     if (String(args["pool"]) == "free")
                         Require(OnlyAt(scope.Timing, RuleTiming.DiceRoll),
                             $"{args.Label}的 free 骰池重掷需要 dice.roll 时点");
-                    if (operation.Type != "replaceDie")
+                    if (args.Has("countTargets"))
+                    {
+                        Require(operation.Type == "rerollDie" && String(args["pool"]) == "test"
+                            && OnlyAt(scope.Timing, RuleTiming.TestRoll) && args.Has("choose") && !args.Has("count"),
+                            $"{args.Label}的 countTargets 只用于 test.roll 的重掷待选，与 count 二选一");
+                        args.Target("countTargets");
+                    }
+                    else if (operation.Type != "replaceDie")
                         args.Value("count", 1);
                     if (operation.Type == "addDie")
                     {

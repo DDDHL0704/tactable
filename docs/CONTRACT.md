@@ -248,7 +248,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   minFigureCost?: number | { ref: string } | { sum: unknown[] };
   maxFigureCost?: number | { ref: string } | { sum: unknown[] };
   minStrain?: number;
-  includeSelf?: boolean; lineOfSight?: boolean; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
+  includeSelf?: boolean; lineOfSight?: boolean; lineOfSightTo?: string; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
   includeIncapacitated?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
@@ -354,6 +354,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
 - 棋子目标可用 `hasDeploymentCard` 筛选是否有对应部署牌。填 `true` 只选有部署牌的棋子。填 `false` 可选英雄、同伴和单位定义标为无部署牌的棋子。可用于 `source.grantTo`。
+- 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
@@ -410,6 +411,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce` 或状态定义编号 `conditionId` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
 | `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
+| `rerollDie` 按检定协助者计数 | 在 `test.roll` 用 `pool: "test"` 和 `choose` 时，可用 `countTargets: TargetSpec` 代替 `count`。每名匹配的棋子提供一次重掷额度，零名时跳过。由检定者从可重掷的骰子中选择。用 `excludeRef: "test.figure"` 排除检定者。 |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
