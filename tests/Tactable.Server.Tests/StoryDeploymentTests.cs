@@ -98,17 +98,20 @@ public sealed class StoryDeploymentTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
-        script["rosterExclusions"] = JsonNode.Parse("""{"p1":["p1-unit-2"]}""");
+        script["rosterExclusions"] = JsonNode.Parse("""{"p1":["p1-unit-4"]}""");
         script["openDeploymentExcludedTags"] = new JsonArray("support");
+        script["openDeploymentExcludedFactions"] = new JsonArray("mercenary", "rebel");
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["faction"] = "mercenary";
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-4")!["faction"] = "rebel";
         package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-3")!["tags"] =
             new JsonArray("support");
         package["effects"] = JsonNode.Parse("""
             [{"id":"opening-roster","schemaVersion":1,
               "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner",
               "timing":["mission.start"],"operations":[
-                {"type":"setOpenDeploymentEligibility","ignoreRosterExclusions":true,"ignoreTags":["support"]},
+                {"type":"setOpenDeploymentEligibility","ignoreFactions":["mercenary"],"ignoreTags":["support"]},
                 {"type":"selectOpenDeploymentGroups","prompt":"选自选组",
-                 "unitDefIds":["p1-unit-2","p1-unit-3"],"count":1}]}]
+                 "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4"],"count":1}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));

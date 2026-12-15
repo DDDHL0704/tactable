@@ -44,6 +44,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         set => state.IgnoreOpenDeploymentRosterExclusions = value;
     }
     internal HashSet<string> OpenDeploymentIgnoredTags => state.OpenDeploymentIgnoredTags;
+    internal HashSet<string> OpenDeploymentIgnoredFactions => state.OpenDeploymentIgnoredFactions;
 
     private bool waitingForInsertedActions;
     private bool StoryActionsPaused => state.TrackerAdjustmentPending || batch?.IsPaused == true || waitingForInsertedActions;

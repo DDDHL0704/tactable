@@ -810,6 +810,8 @@ internal sealed partial class EffectExecution
             story.IgnoreOpenDeploymentRosterExclusions = true;
         foreach (var tag in Read<string[]>("ignoreTags") ?? [])
             story.OpenDeploymentIgnoredTags.Add(tag);
+        foreach (var faction in Read<string[]>("ignoreFactions") ?? [])
+            story.OpenDeploymentIgnoredFactions.Add(faction);
         state.Changed = true;
     }
 
