@@ -420,6 +420,11 @@ internal sealed partial class EffectValidation
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
         Require(target.LineOfSightTo is null || (target.ObjectKind is "figure" or "hero") && Text(target.LineOfSightTo),
             $"{label}的 lineOfSightTo 需要棋子目标及非空目的地引用");
+        Require(target.IncludeWithdrawn != true || target is
+            { ObjectKind: "hero", Range: null, LineOfSight: null, LineOfSightTo: null, NearToken: null, NearFigure: null,
+                Kind: "ally" or "enemy" or "tag" or "random" or "playerChoice" or "context" }
+            && target.AttackReplacement != true,
+            $"{label}的 includeWithdrawn 需要不按位置筛选的 hero 目标");
         Require(target.HasDeploymentCard is null || target.ObjectKind == "figure",
             $"{label}的 hasDeploymentCard 需要 figure 目标");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");
@@ -485,7 +490,8 @@ internal sealed partial class EffectValidation
             "canAttack" => Text(expression.Ref) && (expression.TargetRef is null || Text(expression.TargetRef)),
             "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
                 && (expression.Target is { } markerTarget
-                    ? markerTarget.ObjectKind == "deploymentGroup" && expression.Ref is null && expression.Card is null
+                    ? markerTarget.ObjectKind is "deploymentGroup" or "hero" or "figure"
+                        && expression.Ref is null && expression.Card is null
                         && (MarkerId(expression.MarkerId) || expression.MarkerId == "power")
                     : MarkerId(expression.MarkerId)
                         && (Text(expression.Ref) && expression.Card is null || expression.Ref is null && Text(expression.Card))),
