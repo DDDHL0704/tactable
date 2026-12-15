@@ -202,6 +202,19 @@ internal sealed partial class EffectExecution
         var times = Number("times", minimum: 1, fallback: 1);
         if (times > 8)
             throw new OperationError("能力引用的重复次数超过上限");
+        if (Arg("perActivation") is { ValueKind: JsonValueKind.Number } limit
+            && Board.Activation?.Id is { } activationId)
+        {
+            var figureId = Step.DefaultTarget ?? Source.FigureId
+                ?? throw new OperationError("单位能力的激活限次覆盖需要棋子来源");
+            var useId = EffectRuntime.InstanceId(rules.Room.Package.Id, ability.Id, figureId);
+            var uses = Board.Effects.Uses.Count(use => use.EffectId == useId && use.Activation == activationId);
+            times = Math.Min(times, limit.GetInt32() - uses);
+            if (times <= 0)
+                return;
+            for (var use = 0; use < times; use++)
+                Board.Effects.Uses.Add(new(useId, Board.Round, activationId));
+        }
         var steps = Enumerable.Range(0, times)
             .SelectMany(_ => ability.Operations.Select(operation => new EffectStep(operation,
                 Step.DefaultTarget, target, Step.AbilityDepth + 1))).ToArray();
