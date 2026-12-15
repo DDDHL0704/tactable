@@ -2269,6 +2269,88 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MissionAbilityUsesTheActivatingFiguresCostsAndLimit()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("light-signal", "scenario", "supplies", RuleTiming.EffectActivate,
+            """{"type":"changeMarker","markerId":"lit","delta":1,"target":{"kind":"context","selector":"source.figure"}}""") with
+        {
+            Mode = "activated",
+            Source = new("scenario", "supplies") { ActivationActor = true },
+            Cost = new("marker", 1) { Marker = new("charge", Figure: "source.figure"), Strain = 1 },
+            Limits = new(PerActivation: 1)
+        };
+        var package = demo with
+        {
+            Effects = [effect],
+            Units = demo.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var illegal = effect with { Mode = "triggered", Timing = [RuleTiming.ActivationStart] };
+        Assert.Contains("source.activationActor",
+            Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with { Effects = [illegal] })).Message);
+        illegal = effect with { Source = new("unit", Enemy) { ActivationActor = true } };
+        Assert.Contains("source.activationActor",
+            Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with { Effects = [illegal] })).Message);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var board = room.Board;
+        var first = NoticeFigure("signaler", "signaler-group", "p2", Enemy, 0, 0);
+        var second = NoticeFigure("partner", "partner-group", "p2", Enemy, 1, 0);
+        board.Figures.AddRange([first, second with { Markers = [new("charge", "充能", 2)] }]);
+        foreach (var figure in board.Figures)
+            board.Groups.Add(new(figure.GroupId, figure.Owner, figure.UnitDefId, figure.Label, false, [figure.Id]));
+
+        FigureView Read(string id) => board.Figures.Single(figure => figure.Id == id);
+        void Put(FigureView figure) => board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+        void Begin(FigureView figure, string activationId) =>
+            board.Activation = new(figure.GroupId, figure.Owner, figure.Id, 2, []) { Id = activationId };
+        ActionOptionView[] Options(string seat = "p2") => EffectRuntime.Options(room, seat,
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+        void Use(string id)
+        {
+            var rules = new RuleBatchContext(room, board, "p2", null, new RuleHooks(), new(RoomState.NewId()));
+            EffectRuntime.Activate(rules, id);
+            rules.Drain();
+        }
+
+        Assert.Empty(Options());
+        Begin(first, "first-signal");
+        Assert.Empty(Options()); // 另一枚棋子的充能不能替当前棋子付款。
+        Assert.Throws<OperationError>(() => Use(effect.Id));
+        Put(first with { Markers = [new("charge", "充能", 2)], Strain = 4 });
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(effect.Id));
+        Put(Read(first.Id) with { Strain = 0 });
+        Read(first.Id).Flags["incapacitated"] = true;
+        Assert.Empty(Options());
+        Read(first.Id).Flags.Remove("incapacitated");
+        Assert.Empty(Options("p1"));
+
+        var firstOption = Assert.Single(Options());
+        Use(firstOption.Id);
+        Assert.Equal(1, Read(first.Id).Strain);
+        Assert.Equal(1, Read(first.Id).Markers!.Single(marker => marker.Id == "charge").Count);
+        Assert.Equal(1, Read(first.Id).Markers!.Single(marker => marker.Id == "lit").Count);
+        Assert.Equal(2, Read(second.Id).Markers!.Single().Count);
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(firstOption.Id));
+
+        Begin(second, "partner-signal");
+        var secondOption = Assert.Single(Options());
+        Assert.NotEqual(firstOption.Id, secondOption.Id);
+        Assert.Throws<OperationError>(() => Use(firstOption.Id));
+        Use(secondOption.Id);
+        Assert.Equal(1, Read(second.Id).Strain);
+
+        Begin(first, "next-signal");
+        Assert.Equal(firstOption.Id, Assert.Single(Options()).Id);
+    }
+
+    [Fact]
     public async Task ActivatedEffectRequiresAnAdjacentFaceUpTokenOfAnAllowedDefinition()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
