@@ -235,8 +235,10 @@ internal sealed partial class EffectExecution
         return legal is null ? candidates : candidates.Where(legal).ToArray();
     }
 
-    private bool CanTarget(EffectTarget target) =>
-        target.Figure is null || FigureRules.CanBeTargeted(Board, target.Figure);
+    private bool CanTarget(EffectTarget target) => target.Figure is null
+        || FigureRules.CanBeTargeted(Board, target.Figure)
+        // Mission-authored effects may implement explicit neutral-figure rules such as evacuation.
+        || Source.Definition.Source.Kind is "scenario" or "mission" or "storybook";
 
     internal bool MatchesAttackScope(TargetSpec scope, FigureView[] participants) =>
         Candidates(scope, limit: false).Any(target => target.Figure is not null
