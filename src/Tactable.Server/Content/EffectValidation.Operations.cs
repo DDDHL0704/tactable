@@ -805,6 +805,10 @@ internal sealed partial class EffectValidation
                         optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
+                case "exchangeCommandDiscards":
+                    args.String("prompt");
+                    args.String("paymentPrompt");
+                    break;
                 case "chooseSupplyCard":
                     args.Target("target", scope.Target);
                     args.String("prompt");

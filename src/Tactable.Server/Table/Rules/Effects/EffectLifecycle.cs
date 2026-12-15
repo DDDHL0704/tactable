@@ -42,10 +42,11 @@ internal static partial class EffectRuntime
                     EnqueueDraw(rules, $"draw:{rules.Sequence}:{i}", to.Owner ?? rules.Seat, card.Id, from.Id);
                 }
                 break;
-            case "card.move" when rules.Board.Zones.Find(zone => zone.Id == input.Text("toZoneId")) is { Kind: "discard" } discard:
+            case "card.move":
                 var cardId = input.Text("cardId");
-                var previousZone = rules.Room.Board.Zones.FirstOrDefault(zone => zone.Cards.Any(card => card.Id == cardId));
-                EnqueueDiscard(rules, discard.Owner ?? rules.Seat, discard.Cards.Single(card => card.Id == cardId), previousZone?.Id);
+                var previousZone = rules.Room.Board.Zones.Single(zone => zone.Cards.Any(card => card.Id == cardId));
+                var destination = rules.Board.Zones.Single(zone => zone.Id == input.Text("toZoneId"));
+                EnqueueCardMove(rules, previousZone, destination, destination.Cards.Single(card => card.Id == cardId));
                 break;
         }
     }
@@ -55,6 +56,24 @@ internal static partial class EffectRuntime
         // 同一次抽牌及其替代抽牌中，同一张牌实例只触发一次。
         Enqueue(rules, RuleTiming.CardDraw, $"{drawEvent}:{cardId}",
             new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent));
+    }
+
+    internal static void EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card)
+    {
+        if (to.Kind == "discard")
+            EnqueueDiscard(rules, to.Owner ?? rules.Seat, card, from.Id);
+        if (rules.Room.Mode != "skirmish" || from.Kind != "hand" || to.Kind != "play"
+            || from.Owner is not { } seat || to.Owner != seat || to.Visibility != "all"
+            || !card.FaceUp || card.SecretOwner is not null || card.Disabled
+            || !rules.Room.Package.Cards.Any(definition => definition.Id == card.DefId && definition.Deck == "command"))
+            return;
+
+        var lastPlay = rules.Board.Effects.LastCommandPlayRound;
+        var first = !lastPlay.TryGetValue(seat, out var round) || round != rules.Board.Round;
+        lastPlay[seat] = rules.Board.Round;
+        Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}",
+            new(seat, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
+                ("card.firstPlayThisRound", first))));
     }
 
     internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId)
