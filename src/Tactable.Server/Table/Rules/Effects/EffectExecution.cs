@@ -456,7 +456,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
             or "chooseDieFace" or "lockAttackResults";
 
-    private bool OnlyChangesLockedAttackResults() =>
+    internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
 
     internal void Continue()

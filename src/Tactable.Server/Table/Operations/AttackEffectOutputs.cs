@@ -348,14 +348,14 @@ internal sealed partial class BoardActions
                 if (args.TryGetValue("results", out var results))
                     foreach (var result in results.EnumerateObject())
                     {
-                        var field = result.Name;
-                        var total = roll.Dice.Sum(die => IconCount(Face(die), field));
+                        var icon = result.Name;
+                        var total = roll.Dice.Sum(die => IconCount(Face(die), icon));
                         var modifier = checked(result.Value.GetInt32() - total);
-                        modifiers = ModifyRollField(modifiers, field, checked(modifier - IconModifier(modifiers, field)));
+                        modifiers = ModifyRollField(modifiers, icon, checked(modifier - IconModifier(modifiers, icon)));
                         // 显式设定的结果按图标原属骰池记账，两池的原始骰面保留。
                         foreach (var pool in new[] { "attack", "defense" })
-                            conversions[$"{pool}.{field}"] = -roll.Dice.Where(die => die.Pool == pool)
-                                .Sum(die => IconCount(Face(die), field));
+                            conversions[$"{pool}.{icon}"] = -roll.Dice.Where(die => die.Pool == pool)
+                                .Sum(die => IconCount(Face(die), icon));
                     }
                 locked = true;
                 rules.Log("attack.resultsLocked", "本次攻击的骰面结果已锁定。", roll.TargetAudience);
