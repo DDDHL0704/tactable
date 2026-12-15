@@ -4927,6 +4927,15 @@ button:disabled .deploy-cost {
   stroke-width: 3.5;
   stroke-dasharray: none;
 }
+/* 站着棋子的待选落点（#833、#851）：用可落格的颜色框在棋子上面，和攻击准星区分开。 */
+.choice-mark.cell {
+  fill: rgba(var(--reach), 0.08);
+  stroke: rgba(var(--reach), 0.9);
+  stroke-dasharray: none;
+}
+.choice-mark.cell.hot {
+  fill: rgba(var(--reach), 0.22);
+}
 /* 逐枚放置已选的格子（#251）：实线框加选取序号，和还没选的准星区分开。 */
 .picked-marks rect {
   fill: rgba(255, 79, 69, 0.22);

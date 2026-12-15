@@ -673,8 +673,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 部署栏里鼠标指着或键盘停在哪个部署区按钮上，地图上就描亮这个区的格子（审计 TAU-045）。
   const [hotRegion, setHotRegion] = useState<string | null>(null);
   const regionMarks = (p1Regions.find((r) => r.id === hotRegion)?.cells ?? []).map(([x, y]) => ({ x, y, key: `${hotRegion}:${x},${y}`, hot: true }));
-  const marks = choiceMarks.length
-    ? choiceMarks.map((m) => ({ ...m, hot: m.key === hoverOption }))
+  // 待选落点上站着棋子（效果逐格移动经过占格 #833、进入别的棋子占格 #851）：可落格画在棋子底下几乎看不见，
+  // 再在棋子上面框一下。点棋子本身照常按点中的那一格提交（choiceOnFigure）。
+  const occupiedChoice = choiceCells.filter((c) => view.figures.some((f) => !f.defeated && figureCells(f).some((p) => p.x === c.x && p.y === c.y)));
+  const marks = choiceMarks.length || occupiedChoice.length
+    ? [...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption }))
     : targetMarks.length
       ? targetMarks
       : pickMarks.length
