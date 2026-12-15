@@ -139,6 +139,44 @@ internal sealed class MovementEngine
             .ToArray();
     }
 
+    public IReadOnlyList<Dictionary<Cell, Cell[]>> ExactSpaceSteps(int steps, HashSet<Cell> destinations)
+    {
+        if (_start is not { } start || steps <= 0 || destinations.Count == 0)
+            return [];
+
+        // 同一格可在不同步数到达。先记录每步的通路，再倒推哪些通路能走满并合法停下。
+        var route = new List<Dictionary<Cell, Cell[]>>(steps);
+        var neighbors = new Dictionary<Cell, Cell[]>();
+        HashSet<Cell> reached = [start];
+        for (var step = 0; step < steps && reached.Count > 0; step++)
+        {
+            var layer = new Dictionary<Cell, Cell[]>();
+            foreach (var from in reached)
+            {
+                if (!neighbors.TryGetValue(from, out var next))
+                {
+                    next = MovementNeighbors(from, Footprint(from))
+                        .Where(to => StepCost(from, to, countSpaces: true) is not null).ToArray();
+                    neighbors.Add(from, next);
+                }
+                layer.Add(from, next);
+            }
+            route.Add(layer);
+            reached = layer.Values.SelectMany(next => next).ToHashSet();
+        }
+        reached.IntersectWith(destinations);
+        reached.RemoveWhere(cell => !CanEnd(cell));
+        for (var step = route.Count - 1; step >= 0 && reached.Count > 0; step--)
+        {
+            route[step] = route[step]
+                .Select(entry => (entry.Key, Next: entry.Value.Where(reached.Contains).ToArray()))
+                .Where(entry => entry.Next.Length > 0)
+                .ToDictionary(entry => entry.Key, entry => entry.Next);
+            reached = route[step].Keys.ToHashSet();
+        }
+        return reached.Contains(start) ? route : [];
+    }
+
     // Placement effects skip route costs but still respect map terrain and occupied footprints.
     public bool CanPlaceAt(Cell cell) => CanPlaceCells(Footprint(cell));
 

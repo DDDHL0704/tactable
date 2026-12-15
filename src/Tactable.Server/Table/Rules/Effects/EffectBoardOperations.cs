@@ -69,6 +69,8 @@ internal sealed partial class EffectExecution
         var mode = ArgText("mode");
         if (target.Figure is not { X: not null, Y: not null } figure || MovementBlock(figure, mode) is not null)
             return false;
+        if (mode == "exactSpaces")
+            return ExactSpaceSteps(figure).Count > 0;
         var reachable = MovementDestinations(figure, mode);
         return TargetCandidates(TargetSpecFor("destination"),
             item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell)).Length > 0;
@@ -78,7 +80,7 @@ internal sealed partial class EffectExecution
     {
         if (Board.Activation?.FigureId == figure.Id && mode != "push")
         {
-            if (mode == "voluntarySpaces")
+            if (mode is "voluntarySpaces" or "exactSpaces")
                 return ActionEngine.MoveBlocked(rules.Room, Board, figure);
             if (Read<bool>("requireCandidate") && Board.ActionState.BlockedActions.Contains("move"))
                 return "本次激活不能执行移动";
@@ -99,6 +101,36 @@ internal sealed partial class EffectExecution
             .ToDictionary(item => item.Cell);
     }
 
+    private IReadOnlyList<Dictionary<Cell, Cell[]>> ExactSpaceSteps(FigureView figure)
+    {
+        var destinations = TargetCandidates(TargetSpecFor("destination"))
+            .Select(target => target.Point.Cell).ToHashSet();
+        return ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false)
+            .ExactSpaceSteps(Number("points"), destinations);
+    }
+
+    private Cell[]? PickExactSpacePath(FigureView figure, bool optional)
+    {
+        var steps = ExactSpaceSteps(figure);
+        if (steps.Count == 0)
+            return null;
+        var path = new Cell[steps.Count];
+        var from = new Cell(figure.X!.Value, figure.Y!.Value);
+        for (var i = 0; i < path.Length; i++)
+        {
+            var options = steps[i][from].OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+                .ToDictionary(cell => $"cell:{cell.X}:{cell.Y}");
+            var selected = Pick($"destination:{i}", options.Select(item =>
+                    new ChoiceOptionView(item.Key, CellLabel.For(item.Value.X, item.Value.Y))).ToArray(),
+                $"选择 {GroupDisplay.Figure(Board, figure)} 第 {i + 1} 步的格子（共 {path.Length} 步）",
+                always: true, optional: optional && i == 0);
+            if (selected is null)
+                return null;
+            from = path[i] = options[selected];
+        }
+        return path;
+    }
+
     private void Move()
     {
         var storeAs = ArgText("storeAs");
@@ -109,14 +141,15 @@ internal sealed partial class EffectExecution
             return;
         var mode = ArgText("mode");
         var push = mode == "push";
+        var exactSpaces = mode == "exactSpaces";
         var voluntarySpaces = mode == "voluntarySpaces";
         var countSpaces = push || voluntarySpaces;
         var optional = Arg("optional").ValueKind == JsonValueKind.True;
         var blocked = MovementBlock(figure, mode);
         if (blocked is not null)
         {
-            // 允许移动零格时，受限也继续结算后续操作。
-            if (voluntarySpaces || optional)
+            // 按格移动受限时跳过这个棋子，继续结算剩余效果。
+            if (voluntarySpaces || exactSpaces || optional)
                 return;
             throw new OperationError(blocked);
         }
@@ -128,7 +161,13 @@ internal sealed partial class EffectExecution
             raw = value.ValueKind != JsonValueKind.Undefined ? value : raw;
         }
         Cell[] path;
-        if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
+        if (exactSpaces)
+        {
+            if (PickExactSpacePath(figure, optional) is not { } exactPath)
+                return;
+            path = exactPath;
+        }
+        else if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
         {
             var reachable = MovementDestinations(figure, mode);
             var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
@@ -169,7 +208,7 @@ internal sealed partial class EffectExecution
         var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
         var start = resolveHooks ? rules.AppendedHookIndex : 0;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
-        MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || push);
+        MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || exactSpaces || push);
         if (Read<EffectOp[]>("onMoved") is { } onMoved)
             Insert(onMoved);
         if (resolveHooks && state.Steps.Count > 1)
