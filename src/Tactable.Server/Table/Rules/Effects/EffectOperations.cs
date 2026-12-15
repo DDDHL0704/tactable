@@ -147,6 +147,7 @@ internal sealed partial class EffectExecution
         ["damageAroundAttackTarget"] = effect => effect.DamageAroundAttackTarget(),
         ["addDie"] = effect => effect.AttackOutput(),
         ["setAttackDiceChoice"] = effect => effect.AttackOutput(),
+        ["replaceAttackDiceFromOpenGroup"] = effect => effect.ReplaceAttackDiceFromOpenGroup(),
         ["setDiceFromAttribute"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.RemoveAttackDice(),
         ["rerollDie"] = effect => effect.RerollDice(),
@@ -953,12 +954,18 @@ internal sealed partial class EffectExecution
     private AttackDef? DefeatedAttack() =>
         state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
 
-    private bool RequiresAttackCandidate => state.Steps.FirstOrDefault()?.Operation.Type == "extraAttack"
-        && Arg("requireCandidate").ValueKind == JsonValueKind.True;
+    private bool RequiresAttackCandidate => state.Steps.FirstOrDefault()?.Operation.Type switch
+    {
+        "extraAttack" => Arg("requireCandidate").ValueKind == JsonValueKind.True,
+        "replaceAttackDiceFromOpenGroup" => true,
+        _ => false
+    };
 
     internal bool HasRequiredAttackCandidate()
     {
         var operation = state.Steps.FirstOrDefault()?.Operation.Type;
+        if (operation == "replaceAttackDiceFromOpenGroup")
+            return AttackDiceSourceGroups().Any();
         if (operation == "replaceAttackTarget")
         {
             var ignoreRange = Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True;

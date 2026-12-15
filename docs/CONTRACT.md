@@ -403,6 +403,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
+| `replaceAttackDiceFromOpenGroup` | 无参数。战役卡牌可在 `attack.declare` 让所属座位选择一张备战区部署牌。候选沿用 `deploymentState: "open"`，牌上须有至少一枚伤害或涌动强化标记，单位须有攻击骰池。作为首步时，没有候选便跳过费用和效果。可用 `cost.exhaust` 横置来源牌。所选单位的固定骰池或选骰规则用作本次基本攻击骰池。攻击类型、防御骰及其他改骰效果照常结算，强化标记留在备战组上。与 `setAttackDiceChoice` 同时使用时，采用最后结算的宣告骰池效果 |
 | `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换本次攻击骰池 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
