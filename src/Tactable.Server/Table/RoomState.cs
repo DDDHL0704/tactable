@@ -151,7 +151,7 @@ internal sealed record RoomState(
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
-            && BoardActions.CanConfirmDefeat(figure, Package));
+            && FigureDamage.CanConfirmDefeat(this, Board, figure));
         var projectedFigures = figures.Select(figure =>
         {
             var display = GroupDisplay.Figure(Board, figure);

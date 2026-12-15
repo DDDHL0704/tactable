@@ -11,6 +11,8 @@ internal sealed record MoveActionGrant(string? ActivationId, string FigureId, st
 
 internal static class ActionEngine
 {
+    internal const string CompleteFigureActivation = "activation.completeFigure";
+
     public static ActionContext Context(RuleBatchContext rules) =>
         ActionProjection.Create(rules.Room with { Board = rules.Board, PendingBatch = null }, rules.Seat);
 
@@ -48,7 +50,10 @@ internal static class ActionEngine
             ActionsLeft = actions
         };
         board.Activation = started;
-        board.Effects.Activations.Add(new(board.Round, started.Id!, started.Seat, started.GroupId, figure.Id));
+        board.Effects.Activations.Add(new(board.Round, started.Id!, started.Seat, started.GroupId, figure.Id)
+        {
+            Completed = false
+        });
         return started;
     }
 
@@ -617,10 +622,28 @@ internal static class ActionEngine
             };
     }
 
-    private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active, bool? hasAttacked = null) =>
-        rules.Enqueue(timing, $"{timing}:{active.Id ?? active.GroupId}", JsonSerializer.SerializeToElement(
+    private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active, bool? hasAttacked = null)
+    {
+        var key = $"{timing}:{active.Id ?? active.GroupId}";
+        var data = JsonSerializer.SerializeToElement(
             new { active.Id, active.Seat, active.GroupId, active.FigureId, active.ActingGroupId,
-                FirstFigure = active.DoneFigureIds.Length == 0, HasAttacked = hasAttacked }, Storage.Database.Json));
+                FirstFigure = active.DoneFigureIds.Length == 0, HasAttacked = hasAttacked }, Storage.Database.Json);
+        var continuation = timing == RuleTiming.ActivationEnd ? CompleteFigureActivation : null;
+        if (!rules.Enqueue(timing, key, data, continuation) && continuation is not null)
+            FinishFigureActivation(rules, new(timing, key, data));
+    }
+
+    internal static void FinishFigureActivation(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var activationId = EffectRuntime.Text(EffectRuntime.Field(trigger.Data, "id"));
+        var activations = rules.Board.Effects.Activations;
+        var index = activations.FindIndex(item => item.ActivationId == activationId && item.Completed != true);
+        if (index < 0)
+            return;
+        var activation = activations[index];
+        activations[index] = activation with { Completed = true };
+        FigureDamage.RecheckDeferredDefeat(rules, activation.FigureId);
+    }
 
     public static string StartStatus(RuleBatchContext rules)
     {

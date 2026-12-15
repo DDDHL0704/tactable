@@ -1,4 +1,3 @@
-using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 
@@ -6,15 +5,12 @@ namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
-    internal static bool CanConfirmDefeat(FigureView figure, PackageDef package) =>
-        FigureDamage.CanConfirmDefeat(figure, package);
-
     private string ConfirmDefeat()
     {
         var figureId = input.Text("figureId");
         var index = Index(board.Figures, figureId, figure => figure.Id, "棋子");
         var figure = board.Figures[index];
-        if (!StoryVisibility.CanSeeFigure(board, figure.Id, seat) || !CanConfirmDefeat(figure, room.Package))
+        if (!StoryVisibility.CanSeeFigure(board, figure.Id, seat) || !FigureDamage.CanConfirmDefeat(room, board, figure))
             throw new OperationError("这个棋子没有待确认的击败");
 
         var result = FigureDamage.ResolveDefeat(room, board, figure, board.Story?.HeroGroups.Contains(figure.GroupId) == true);
@@ -33,7 +29,7 @@ internal sealed partial class BoardActions
         var figure = board.Figures[index];
         if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
             throw new OperationError("英雄已退出任务");
-        if (defeated && CanConfirmDefeat(figure, room.Package))
+        if (defeated && FigureDamage.CanConfirmDefeat(room, board, figure))
             return ConfirmDefeat();
         FigureDamage.SetDefeated(room, board, figure, defeated);
         if (defeated)

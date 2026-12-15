@@ -66,6 +66,9 @@ internal sealed record PerformedAction(int Round, string ActivationId, string Se
 }
 internal sealed record RecordedActivation(int Round, string ActivationId, string Seat, string GroupId, string FigureId)
 {
+    // 旧存档未记录结束状态，读取时用当前和暂停的激活 ID 补判。
+    public bool? Completed { get; init; }
+
     public bool ScopeMatches(string scope, RecordedActivation other) => scope switch
     {
         "figure" => FigureId == other.FigureId,
@@ -74,6 +77,7 @@ internal sealed record RecordedActivation(int Round, string ActivationId, string
         _ => false
     };
 }
+internal sealed record DeferredDefeat(string? Audience, string? SourceFigureId);
 internal sealed record EffectMark(string? EffectId, string Key, string Scope, string Period,
     string? GroupId = null, string? TargetId = null);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period)
@@ -120,6 +124,7 @@ internal sealed record EffectRoomState
     public List<EffectUse> Uses { get; init; } = [];
     public List<PerformedAction> ActionHistory { get; init; } = [];
     public List<RecordedActivation> Activations { get; init; } = [];
+    public Dictionary<string, DeferredDefeat> DeferredDefeats { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
     public List<EffectChoiceMemory> Choices { get; init; } = [];
     public Dictionary<string, string> NextActivationGroups { get; init; } = [];
