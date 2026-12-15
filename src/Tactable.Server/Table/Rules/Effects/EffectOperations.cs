@@ -159,6 +159,7 @@ internal sealed partial class EffectExecution
         ["modifyAttack"] = effect => effect.ModifyAttack(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
         ["convertRoll"] = effect => effect.AttackOutput(),
+        ["lockAttackResults"] = effect => effect.AttackOutput(),
         ["allowPowerMarker"] = effect => effect.PowerMarkerPermission(),
         ["convertPowerMarker"] = effect => effect.PowerMarkerPermission(),
         ["suppressAttackKeyword"] = effect => effect.SuppressAttackKeyword(),

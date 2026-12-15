@@ -329,8 +329,8 @@ internal sealed partial class BoardActions
 
     private void ApplyAttackResultModifiers(RuleBatchContext rules)
     {
-        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce", "reducePierce", "convertRoll");
-        if (outputs.Length == 0)
+        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce", "reducePierce", "convertRoll", "lockAttackResults");
+        if (outputs.Length == 0 || CurrentAttack.ResultsLocked)
             return;
 
         var roll = CurrentAttackRoll;
@@ -339,9 +339,28 @@ internal sealed partial class BoardActions
         // 转换修正随攻击存档，后续窗口只能消费仍然存在的骰面图标。
         var conversions = new Dictionary<string, int>(CurrentAttack.RollConversions);
         int? purchasedPierce = null;
+        var locked = false;
         foreach (var output in outputs)
         {
             var args = output.Arguments;
+            if (output.Type == "lockAttackResults")
+            {
+                if (args.TryGetValue("results", out var results))
+                    foreach (var result in results.EnumerateObject())
+                    {
+                        var field = result.Name;
+                        var total = roll.Dice.Sum(die => IconCount(Face(die), field));
+                        var modifier = checked(result.Value.GetInt32() - total);
+                        modifiers = ModifyRollField(modifiers, field, checked(modifier - IconModifier(modifiers, field)));
+                        // 显式设定的结果按图标原属骰池记账，两池的原始骰面保留。
+                        foreach (var pool in new[] { "attack", "defense" })
+                            conversions[$"{pool}.{field}"] = -roll.Dice.Where(die => die.Pool == pool)
+                                .Sum(die => IconCount(Face(die), field));
+                    }
+                locked = true;
+                rules.Log("attack.resultsLocked", "本次攻击的骰面结果已锁定。", roll.TargetAudience);
+                break;
+            }
             if (output.Type == "reducePierce")
             {
                 // 已买的涌动仍保留。用修正抵消它提供的穿透，避免改动其他结算结果。
@@ -391,7 +410,7 @@ internal sealed partial class BoardActions
             modifiers = ModifyRollField(modifiers, field, delta);
             effects = ModifyRollField(effects, field, delta);
         }
-        board.Attack = CurrentAttack with { EffectModifiers = effects, RollConversions = conversions };
+        board.Attack = CurrentAttack with { EffectModifiers = effects, RollConversions = conversions, ResultsLocked = locked };
         UpdateAttackRoll(roll with { Modifiers = modifiers });
     }
 

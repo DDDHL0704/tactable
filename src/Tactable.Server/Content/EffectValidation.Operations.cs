@@ -147,10 +147,13 @@ internal sealed partial class EffectValidation
                 case "applyCondition":
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
                     args.Target("target", scope.Target);
-                    args.Check("requiresAttackDamage", value => value.ValueKind == JsonValueKind.False, optional: true);
-                    Require(!args.Has("requiresAttackDamage") ||
-                        OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
-                        $"{position}的 requiresAttackDamage 需要 attack.surgeSpend 或 attack.surgeResolve 时点");
+                    args.Check("requiresAttackDamage",
+                        value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    Require(!args.Has("requiresAttackDamage")
+                        || OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve)
+                        || args["requiresAttackDamage"].ValueKind == JsonValueKind.True
+                            && OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{position}的 requiresAttackDamage 需要 attack.beforeSurges、attack.surgeSpend 或 attack.surgeResolve 时点");
                     if (args.Has("duration"))
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
@@ -326,6 +329,15 @@ internal sealed partial class EffectValidation
                     args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge" or "successes");
                     args.Value("delta", int.MinValue);
                     args.String("roll");
+                    break;
+                case "lockAttackResults":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{position}需要 attack.beforeSurges 时点");
+                    args.Check("results", value => value.ValueKind == JsonValueKind.Object
+                        && value.EnumerateObject().Any()
+                        && value.EnumerateObject().All(field => RollIcon(field.Name)
+                            && field.Value.ValueKind == JsonValueKind.Number
+                            && field.Value.TryGetInt32(out var total) && total >= 0), optional: true);
                     break;
                 case "convertRoll":
                     args.Check("pool", value => String(value) is "attack" or "defense");
