@@ -245,7 +245,9 @@ internal sealed partial class EffectValidation
                 args.Check("ignoreRosterExclusions", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                     optional: true);
                 args.Check("ignoreTags", value => ArrayOf(value, item => Text(String(item))), optional: true);
-                Require(args.Has("ignoreRosterExclusions") || args.Has("ignoreTags"),
+                args.Check("ignoreFactions", value => ArrayOf(value, item => Text(String(item)))
+                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!), optional: true);
+                Require(args.Has("ignoreRosterExclusions") || args.Has("ignoreTags") || args.Has("ignoreFactions"),
                     $"{args.Label}至少需要一种开放部署组资格豁免");
                 break;
             case "createDeploymentGroup":
