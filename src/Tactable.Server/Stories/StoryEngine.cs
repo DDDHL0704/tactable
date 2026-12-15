@@ -633,6 +633,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             "token" => "标记物满足条件",
             "tracker" => "计数器满足条件",
             "objectDamage" => "物件伤害满足条件",
+            "figureDamage" => "棋子伤害满足条件",
             _ => "满足剧情条件"
         }
     };

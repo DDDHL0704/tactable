@@ -31,6 +31,7 @@ internal sealed partial class StoryEngine
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
             && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
+        "figureDamage" => MatchFigureDamage(condition),
         "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!, timing)
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
         "result" => state.ResultId == condition.ResultId,
@@ -75,6 +76,16 @@ internal sealed partial class StoryEngine
             "removed" => doors.Any(door => !DoorExists(door, board)),
             _ => false
         };
+    }
+
+    private bool MatchFigureDamage(StoryCondition condition)
+    {
+        var selector = condition.Selector!;
+        var figures = board.Figures.Where(figure => SelectsFigure(selector, figure));
+        bool MatchesDamage(FigureView figure) => Compare(figure.Damage, condition.Op, condition.Number);
+        return selector.Match == "all"
+            ? figures.Any() && figures.All(MatchesDamage)
+            : figures.Any(MatchesDamage);
     }
 
     private bool MatchObjectDamage(StoryCondition condition)
