@@ -855,7 +855,8 @@ internal sealed partial class EffectExecution
             && countsAsActionValue.GetBoolean();
         rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
             Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
-            Modifiers: Read<InsertedAttackModifiers>("attackModifiers")));
+            Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
+            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True));
         state.Changed = true;
     }
 
