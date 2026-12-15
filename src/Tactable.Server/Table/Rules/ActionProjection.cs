@@ -83,7 +83,8 @@ internal static class ActionProjection
         var figure = ActionEngine.CurrentFigure(board);
         var nextFigures = BoardActions.RemainingActivationFigures(board, active)
             .Where(candidate => StoryVisibility.CanSeeFigure(board, candidate.Id, seat)).Select(candidate => candidate.Id).ToArray();
-        var select = Option("activation.figure", "选择下一枚棋子", turnReason, nextFigures);
+        var first = active.FigureId is null && active.DoneFigureIds.Length == 0;
+        var select = Option("activation.figure", first ? "选择先行动的棋子" : "选择下一枚棋子", turnReason, nextFigures);
         if (active.FigureId is null)
             return [select];
 
