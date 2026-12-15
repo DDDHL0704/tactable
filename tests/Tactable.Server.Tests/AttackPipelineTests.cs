@@ -55,6 +55,51 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task MeleeModifierHidesExtendedReachWhenAdjacentTargetHasNoSight()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            package["settings"] = JsonNode.Parse("""{"geometry":{"allowLosGrazing":false}}""");
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-attack-modifier","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                  "timing":["attack.targeting"],
+                  "operations":[{"type":"modifyAttack","options":[
+                    {"id":"reach","label":"延伸攻击","reach":2},
+                    {"id":"damage","label":"额外伤害","damage":1}]}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 2, token);
+        await Deploy(player, "p1-unit-2", "p1", 1, 2, token);
+        await Deploy(player, "p1-unit-2", "p1", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var measure = await player.Invoke<MeasureResult>("QueryMeasure",
+            [new { figureId = attacker.Id }, new { figureId = target.Id }], token);
+        Assert.True(measure.Adjacent);
+        Assert.False(measure.Los);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        view = await player.Apply(Choose(view, "activate"), token);
+        Assert.Equal("damage", Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await player.Apply(Choose(view, "damage"), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        Assert.Equal(1, Assert.Single(view.Rolls).Measure!.Distance);
+    }
+
+    [Fact]
     public async Task AttackModifierChoiceCanAddPierceToTheCurrentAttack()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
