@@ -59,7 +59,10 @@ public sealed class StoryDeploymentTests
         var reroll = Assert.IsType<ChoiceView>(first.Action.Choice);
         Assert.Equal(Assert.Single(first.Rolls).Id, reroll.RollId);
         Assert.Equal(3, reroll.Options!.Count(option => option.Id != "@skip"));
-        var failed = await heroes.Apply(new { type = "choice.resolve", choiceId = reroll.Id, optionId = "1", seq = first.Seq }, token);
+        var failed = await heroes.Apply(new
+        {
+            type = "choice.resolve", choiceId = reroll.Id, optionId = "1", seq = first.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
         Assert.Null(failed.Action.Choice);
         Assert.Equal(1, failed.Activation!.ActionsLeft);
         var firstRoll = Assert.Single(failed.Rolls);
@@ -70,7 +73,8 @@ public sealed class StoryDeploymentTests
         var second = await heroes.Apply(inspect, token);
         var skipped = await heroes.Apply(new
         {
-            type = "choice.resolve", choiceId = second.Action.Choice!.Id, optionId = "@skip", seq = second.Seq
+            type = "choice.resolve", choiceId = second.Action.Choice!.Id, optionId = "@skip", seq = second.Seq,
+            requestId = Guid.NewGuid().ToString()
         }, token);
         Assert.Equal(blocked.Action.ActivationId, skipped.Action.ActivationId);
         Assert.Equal(0, skipped.Activation!.ActionsLeft);
