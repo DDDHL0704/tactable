@@ -533,6 +533,50 @@ public sealed class SpatialEffectTests
         Assert.Equal(damage, Assert.Single(board.Figures).Damage);
     }
 
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(2, 4)]
+    public async Task TokenPushUsesStoredTestSuccesses(int successes, int finalX)
+    {
+        var room = await Create("""
+            {
+              "id":"shift-supplies","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["activation.start"],
+              "operations":[
+                {"type":"test","attribute":"training","difficulty":1,"target":{"kind":"self"},
+                 "storeAs":"successes"},
+                {"type":"pushToken","spaces":{"ref":"successes"},
+                 "target":{"kind":"range","anchor":"source.figure","range":1,"objectKind":"token"}},
+                {"type":"damage","amount":1,"target":{"kind":"self"}}
+              ]
+            }
+            """, trainingSuccesses: successes);
+        var board = room.Board;
+        board.Figures.Add(Figure("actor", 1, 1));
+        board.Tokens.Add(new("box", null, "物资箱", null, 2, 1, true, null));
+        var batch = new RuleBatch("shift-supplies");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "actor", new(FigureId: "actor"));
+        rules.Drain();
+
+        if (successes > 0)
+        {
+            var choice = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Contains(choice.Options, option => option.Id == "cell:4:1");
+            Assert.DoesNotContain(choice.Options, option => option.Id == "cell:5:1");
+            Assert.Equal(0, Assert.Single(board.Figures).Damage);
+            batch = RoundTrip(batch);
+            rules = Batch(room, batch);
+            rules.Resolve("cell:4:1");
+            rules.Drain();
+        }
+
+        Assert.Null(batch.Choice);
+        Assert.Single(board.Rolls);
+        Assert.Equal(finalX, Assert.Single(board.Tokens).X);
+        Assert.Equal(1, Assert.Single(board.Figures).Damage);
+    }
+
     [Fact]
     public async Task RegionPushOffersOnlyTheNearestLandingsToTheFigureController()
     {
@@ -810,7 +854,8 @@ public sealed class SpatialEffectTests
         new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
 
     private static async Task<RoomState> Create(string json, bool door = false, StoryRegion[]? regions = null,
-        StoryEventDef[]? events = null, TokenDef[]? tokenDefs = null, EdgeDef[]? edges = null, StoryDoor[]? doors = null)
+        StoryEventDef[]? events = null, TokenDef[]? tokenDefs = null, EdgeDef[]? edges = null, StoryDoor[]? doors = null,
+        int trainingSuccesses = 1)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -825,7 +870,7 @@ public sealed class SpatialEffectTests
             [new("delivery", "送达物资", null, new("manual"), null, "manual", "p2", null, null, null), .. events ?? []], [], null);
         var scenario = new ScenarioDef("supplies", "物资演习", map.Id, [], [], null) { Script = script };
         var effect = JsonSerializer.Deserialize<EffectDef>(json, Database.Json)!;
-        var training = new DieDef("training", "训练骰", "#008844", "attack", [new(2, 1, 0, 0, 0, 0, null)]);
+        var training = new DieDef("training", "训练骰", "#008844", "attack", [new(2, trainingSuccesses, 0, 0, 0, 0, null)]);
         var package = demo with
         {
             Dice = [.. demo.Dice, training],
