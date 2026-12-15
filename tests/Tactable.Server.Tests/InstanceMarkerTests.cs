@@ -171,6 +171,70 @@ public sealed class InstanceMarkerTests
         Assert.Null(endedAlly.Activation);
     }
 
+    [Fact]
+    public async Task CompanionCanActivateBetweenFiguresAndResumeTheSelectedNextFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var ownerUnit = demo.Units.Single(unit => unit.Id == "p1-unit-1") with { Figures = 1 };
+        var companionUnit = ownerUnit with { Id = "practice-drone", Name = "练习无人机" };
+        var hostUnit = ownerUnit with { Id = "practice-patrol", Name = "练习巡逻队", Figures = 2 };
+        const string cardDefId = "p1-card-01";
+        var effects = new[]
+        {
+            Effect("deploy-companion", "unit", ownerUnit.Id, RuleTiming.ActivationStart,
+                """[{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}}]"""),
+            Effect("companion-between-figures", "card", cardDefId, RuleTiming.ActivationEnd,
+                """
+                [{"type":"insertCompanionActivation","hostScope":"friendly","unitDefId":"practice-drone",
+                  "oncePerHostActivation":true,"optional":true}]
+                """)
+        };
+        const string packageId = "companion-figure-end-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", demo with
+        {
+            Id = packageId,
+            Units = [.. demo.Units.Select(unit => unit.Id == ownerUnit.Id ? ownerUnit : unit), companionUnit, hostUnit],
+            Effects = effects
+        }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var owner = await Place(red, "p1", 1, token);
+        var host = await Place(red, "p1", 2, token, hostUnit.Id);
+        var second = host.FigureIds[1];
+        await red.Apply(new { type = "figure.move", figureId = second, x = 3, y = 1 }, token);
+        var opponent = await Place(blue, "p2", 5, token);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = owner.Id }, token);
+        var companion = Assert.Single(started.Groups, group => group.CompanionOfFigureId == owner.FigureIds[0]);
+        await red.Apply(new { type = "activation.end" }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = cardDefId }, token);
+        await blue.Apply(new { type = "activation.start", groupId = opponent.Id }, token);
+        await blue.Apply(new { type = "activation.end" }, token);
+
+        await red.Apply(new { type = "activation.start", groupId = host.Id, figureId = host.FigureIds[0] }, token);
+        var choice = await red.Apply(new { type = "activation.figure", figureId = second }, token);
+        Assert.NotNull(choice.Action.Choice);
+        var inserted = await Resolve(red, choice, "activate", token);
+        Assert.Equal(companion.Id, inserted.Activation!.GroupId);
+        var resumed = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Equal(host.Id, resumed.Activation!.GroupId);
+        Assert.Equal(second, resumed.Activation.FigureId);
+        Assert.Equal(host.FigureIds[..1], resumed.Activation.DoneFigureIds);
+        Assert.Equal(2, resumed.Activation.ActionsLeft);
+        var finished = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Null(finished.Activation);
+        Assert.True(finished.Groups.Single(group => group.Id == host.Id).Activated);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
