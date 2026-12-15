@@ -330,8 +330,8 @@ internal sealed partial class EffectValidation
                 {
                     Mode: "passive", Fallback: null, Cost: null, Limits: null,
                     Duration: null, Choices: null, Target: null,
-                    Operations: [{ Type: "blockInteraction" }]
-                }, $"{label}的 interact.check 只接受单位或状态来源的单个被动互动限制");
+                    Operations: [{ Type: "blockInteraction" or "allowHeroInteraction" }]
+                } && (effect.Operations[0].Type == "blockInteraction" || effect.Source.Kind == "unit"), $"{label}的 interact.check 只接受单个被动互动操作，放行操作限单位来源");
         }
         if (effectTimings.Contains(RuleTiming.ControlCheck))
         {

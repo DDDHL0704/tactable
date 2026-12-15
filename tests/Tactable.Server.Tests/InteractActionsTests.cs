@@ -1555,6 +1555,78 @@ public sealed class InteractActionsTests
         Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(helper));
     }
 
+    [Theory]
+    [InlineData("skill", true)]
+    [InlineData("nerve", false)]
+    public void HeroInteractionPermissionRespectsAttributeAndKeepsProgress(string attribute, bool allowed)
+    {
+        var rule = new StoryInteraction("inspect", new("token", "controls"),
+            new("p2", null, null, true, false), null, new([attribute], 2) { OncePassed = true });
+        var room = WithMissionRules(NewRoom(surge: 1), rule);
+        var board = room.Board;
+        var unit = room.Package.Units[0] with { Attributes = null, FixedAttributeSuccesses = 1 };
+        var permission = new EffectDef("field-access", 1, new("unit", unit.Id), "passive",
+            [RuleTiming.InteractCheck], [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"allowHeroInteraction","attributes":["skill"]}""", Database.Json)!]);
+        room = room with { Package = room.Package with { Units = [unit], Effects = [permission] } };
+        EffectValidation.Validate(room.Package, room.Package.Dice.ToDictionary(die => die.Id));
+        var actor = board.Figures[0];
+        var tokenId = Assert.Single(board.Tokens).Id;
+        var target = new { kind = "token", id = tokenId };
+        var request = new { figureId = actor.Id, target };
+        var actions = new BoardActions(room, board, "p2", default);
+
+        board.Story!.HeroGroups.Add(actor.GroupId);
+        InteractInStory(room, request);
+        Assert.Equal(1, Assert.Single(board.Rolls).Test!.Retained);
+        board.Story.HeroGroups.Clear();
+
+        Assert.Equal(allowed, actions.InteractionTargetIds(actor).Contains(tokenId));
+        Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(actor with { Flags = new() { ["wounded"] = true } }));
+        if (!allowed)
+        {
+            Assert.Throws<OperationError>(() => InteractInStory(room, request));
+            return;
+        }
+        InteractInStory(room, request);
+        Assert.True(board.Rolls[^1].Test!.Passed);
+        Assert.Equal(1, board.Rolls[^1].Test!.AutomaticSuccesses);
+        Assert.Empty(board.Interaction.RetainedSuccesses);
+    }
+
+    [Fact]
+    public void EffectInteractionHeroPermissionAndBonusSurviveTheTargetChoice()
+    {
+        var rule = new StoryInteraction("inspect", new("token", "controls"),
+            new("p2", null, null, true, null), null, new(["skill"], 2));
+        var room = WithMissionRules(NewRoom(surge: 1), rule);
+        var actor = room.Board.Figures[0];
+        var tokenId = Assert.Single(room.Board.Tokens).Id;
+        var effect = new EffectDef("field-inspection", 1, new("unit", actor.UnitDefId), "activated",
+            [RuleTiming.EffectActivate], [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"chooseInteract","asHero":true,"bonusSuccesses":1}""", Database.Json)!]);
+        EffectValidation.Validate(room.Package with { Effects = [effect] }, room.Package.Dice.ToDictionary(die => die.Id));
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p2", actor.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.EffectActivate, "field-inspection", null),
+            new("p2", actor.Id, Values: EffectRuntime.Fields(("activation.figure", actor.Id))));
+        state.Steps.Add(new(effect.Operations[0], null));
+        var batch = new RuleBatch("field-inspection");
+        var context = Context(room, batch);
+        Assert.DoesNotContain(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
+
+        new EffectExecution(context, state).Continue();
+        Assert.Equal("interact.choose", batch.Choice!.Kind);
+        var option = Assert.Single(batch.Choice.Options, choice => choice.Label.Contains("终端"));
+        var resumed = Context(room, Restore(batch));
+        resumed.Resolve(option.Id);
+        resumed.Drain();
+
+        var check = Assert.Single(room.Board.Rolls).Test!;
+        Assert.True(check.Passed);
+        Assert.Equal(2, check.Total);
+        Assert.DoesNotContain(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
+    }
+
     [Fact]
     public void MissionCheckUsesCurrentTrackerThresholdAndKeepsProgress()
     {
