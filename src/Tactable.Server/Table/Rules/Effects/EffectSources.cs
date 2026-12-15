@@ -302,8 +302,10 @@ internal static partial class EffectRuntime
                             var holderWeapon = source.WeaponScope is not null;
                             var activeModification = def?.Modification is not null
                                 && effect.Mode == "activated" && trigger.Timing == RuleTiming.EffectActivate;
+                            var grantAttackDice = source.GrantTo is not null && trigger.Timing == RuleTiming.AttackDicePool;
                             var checkCard = activeModification || holderWeapon || manual || selectingSight || checkingTarget
-                                || onDeclaration || effect.Cost?.Type == "surge" || interactionBefore && effect.Mode == "activated";
+                                || grantAttackDice || onDeclaration || effect.Cost?.Type == "surge"
+                                || interactionBefore && effect.Mode == "activated";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
@@ -327,6 +329,7 @@ internal static partial class EffectRuntime
                             if (source.GrantTo is { } grant)
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.SecretOwner is not null
+                                    || grantAttackDice && (attackSeat != seat || attackerId != window.FigureId)
                                     || window.FigureId is not { } recipientId || heroId is not null && figure is null
                                     || board.Figures.Find(item => item.Id == recipientId && InPlay(item)
                                         && (item.Owner == seat || source.GrantToAnySeat && !hidden && item.Owner == window.Seat)

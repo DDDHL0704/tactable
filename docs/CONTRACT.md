@@ -287,6 +287,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。该只读查询由故事条件接线调用，不支付费用或写入状态。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
+- 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
 - 对公开场上牌的 `effect.activate` 可再填 `source.grantToAnySeat: true`。双方当前激活的在场棋子都能按 `grantTo` 条件获得主动入口。筛选关系以持牌方为准，发动和付款归当前棋子所属座位。暗面牌和私有牌区的牌只向持牌方提供能力。
 - 秘密议程可用 `source.roundGrant: true` 定义一个只在本轮授予后出现的 `effect.activate`。用 `source.grantTo` 筛选持牌方当前激活的在场棋子，费用须包含正数行动，且不能依赖来源牌。议程离场后，行动仍可在本轮使用。
 - 公开的跨座位附属牌用 `groupAttachment: "attached"` 提供 `effect.activate` 时，由实际激活的附属组棋子发动并支付行动。附属牌仍属于原持牌方。
@@ -415,7 +416,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `rerollDie` 按检定协助者计数 | 在 `test.roll` 用 `pool: "test"` 和 `choose` 时，可用 `countTargets: TargetSpec` 代替 `count`。每名匹配的棋子提供一次重掷额度，零名时跳过。由检定者从可重掷的骰子中选择。用 `excludeRef: "test.figure"` 排除检定者。 |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
-| `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值） |
+| `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值）、`differentFrom?`（仅 `true`） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `addSurgesFromCarriedWeapons` | `cardDefIds` 为武器定义编号数组，只能在 `attack.beforeSurges` 使用。战役英雄本次攻击选用的武器以外，列出的已携带、公开且未停用武器所带涌动能力会加入本次攻击。 |
 | `addSurgeFromFigure` | `target` 限定有范围的友方棋子。`attack.powerMarker` 时选择该范围内的另一枚友方棋子及其当前面的一项涌动能力，加入本次攻击。 |
@@ -500,7 +501,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
-`replaceDie` 可用 `chooseFrom` 让效果所属座位先从当前攻击骰池选择一颗匹配 `from` 的骰子，省略 `from` 时可选任意骰子。`optional` 允许跳过替换。`chooseTo: true` 再让该座位从包内攻击骰定义选择替换骰，此时可省略 `to`。这两项只用于 `attack.dicePool`，没有新增字段时沿用按骰子编号替换的旧行为。
+`replaceDie` 可用 `chooseFrom` 让效果所属座位先从当前攻击骰池选择一颗匹配 `from` 的骰子，省略 `from` 时可选任意骰子。`optional` 允许跳过替换。`chooseTo: true` 再让该座位从包内攻击骰定义选择替换骰，此时可省略 `to`。同时使用 `chooseFrom` 和 `chooseTo: true` 时可填 `differentFrom: true`，替换候选排除原骰的编号，内容包须有至少两种攻击骰。骰子待选只用于 `attack.dicePool`。
 
 棋子、牌、部署组和标记物的标记按房间实例记录，可用 `source.card` 引用来源牌。标记物的实例标记随标记物投影提供。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
 

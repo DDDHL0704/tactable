@@ -214,6 +214,11 @@ internal sealed partial class EffectValidation
                         args.Check("chooseFrom", value => String(value) is "optional" or "required", optional: true);
                         args.Check("chooseTo", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                             optional: true);
+                        args.Check("differentFrom", value => value.ValueKind == JsonValueKind.True, optional: true);
+                        if (args.Has("differentFrom"))
+                            Require(chooseFrom && args["chooseTo"].ValueKind == JsonValueKind.True
+                                && dice.Values.Count(die => die.Pool == "attack") >= 2,
+                                $"{args.Label}的 differentFrom 需要选择原骰与替换骰，且包内至少要有两种攻击骰");
                         Require(args.Has("from") || chooseFrom, $"{args.Label}需要 from 或 chooseFrom");
                         Require(args.Has("to") || chooseTo && args["chooseTo"].ValueKind == JsonValueKind.True,
                             $"{args.Label}需要 to 或 chooseTo");
