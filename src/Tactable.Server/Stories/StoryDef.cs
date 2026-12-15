@@ -161,6 +161,8 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
     public string? ActorRegionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool KeepDoorClosed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireSameSpace { get; init; }
 }
 public sealed record StoryInteractionTarget(string Kind, string? Ref)
 {
@@ -171,6 +173,8 @@ public sealed record StoryInteractionTarget(string Kind, string? Ref)
 }
 public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Small { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ReservationIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

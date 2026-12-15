@@ -47,6 +47,7 @@ internal static class MissionInteractions
         && (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
         && (selector.Hero is null || selector.Hero == IsHero(board, figure.GroupId) || allowHero && selector.Hero == true)
         && (selector.Wounded is null || selector.Wounded == figure.IsWounded)
+        && (selector.Small is null || selector.Small == (figure.W == 1 && figure.H == 1))
         && (selector.Incapacitated is null || selector.Incapacitated == figure.IsIncapacitated)
         && (selector.Carries is null || CarriesAny(board, figure, selector.Carries))
         && (selector.CarriesNoneOf is null || !CarriesAny(board, figure, selector.CarriesNoneOf))
@@ -85,6 +86,7 @@ internal static class MissionInteractions
             ? actors.Any(selector => Matches(board, room.Package, actor, selector, allowHero))
             : Matches(board, room.Package, actor, rule.Actor, allowHero);
         if (!actorAllowed
+            || rule.RequireSameSpace && !BoardActions.OccupiedCells(board, actor).Any(cells.Contains)
             || rule.When is { } when && !StoryEngine.MatchesBoard(room, board, when))
             return false;
         if (rule.NoNearby is not { } nearby)
