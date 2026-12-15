@@ -191,9 +191,11 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 ("agenda.cardDefId", agenda.CardDefId));
         batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
             JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
-        if (!OpeningHeroPlacement.Begin(rules))
+        // 固定部署格先占位，其他英雄再按入口规则选格或自动落位。
+        var remainingHeroes = OpeningHeroPlacement.PlaceFixed(rules, engine.script.Setup?.FixedHeroPlacements);
+        if (!OpeningHeroPlacement.Begin(rules, remainingHeroes))
         {
-            engine.PlaceOpeningHeroesFallback();
+            engine.PlaceOpeningHeroesFallback(remainingHeroes);
             engine.RunOpeningSetupActions();
         }
         ActionEngine.Drain(rules, () => batch.Choice is not null, "mission.start");
@@ -282,14 +284,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     internal void RunOpeningSetupActions() => RunActions(new(null, 0, null, false));
 
-    internal void PlaceOpeningHeroesFallback()
+    private void PlaceOpeningHeroesFallback(string[] remainingHeroes)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         var cells = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
             .SelectMany(region => region.Cells).ToArray();
         if (cells.Length == 0)
             cells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
-        foreach (var groupId in state.HeroGroups)
+        foreach (var groupId in remainingHeroes)
         {
             var group = board.Groups.Single(item => item.Id == groupId);
             RecordLog(PlaceGroup(group, cells, "英雄方部署区"));
