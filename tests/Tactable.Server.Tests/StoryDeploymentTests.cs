@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Table;
 
@@ -371,6 +372,88 @@ public sealed class StoryDeploymentTests
         var reopened = await officer.Apply(new { type = "undo" }, token);
         Assert.Contains(reopened.Story!.DeployRegions!, region => region.Id == "landing");
         Assert.DoesNotContain("landing", reopened.Story.ActiveRegions!);
+    }
+
+    [Fact]
+    public async Task DeploymentWindowDiscountMatchesEitherTagOnceAndEndsWithWindow()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        script["setup"]!["groups"]![0]!["regionId"] = "depot";
+        script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
+        var units = package["units"]!.AsArray();
+        var guardUnit = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        guardUnit["figures"] = 1;
+        AddReserve("scout", "侦察员", ["侦察"]);
+        AddReserve("sentry", "哨兵", ["守卫"]);
+        AddReserve("patrol", "巡逻员", ["侦察", "守卫"]);
+        AddReserve("porter", "搬运员", ["运输"]);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"call-reserves","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "operations":[{"type":"openDeploymentWindow","optionalDeployment":true,
+                "deploymentDiscount":{"amount":1,"tagsAny":["侦察","守卫"]}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var groupIds = new List<string>();
+        foreach (var id in new[] { "scout", "sentry", "porter", "patrol", "sentry" })
+        {
+            var created = await officer.Apply(new { type = "group.create", unitDefId = id, owner = "p1" }, token);
+            groupIds.Add(Assert.Single(created.Groups, group => group.UnitDefId == id && !groupIds.Contains(group.Id)).Id);
+        }
+
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat", value = 9 }, token);
+        await hero.Apply(new { type = "activation.start", groupId = initial.Groups.First(group => group.Owner == "p2").Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var active = await officer.Apply(new { type = "activation.start",
+            groupId = Assert.Single(initial.Groups, group => group.Owner == "p1").Id }, token);
+        var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate");
+        var opened = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        Assert.Equal(active.Activation!.ActionsLeft - 1, opened.Activation!.ActionsLeft);
+
+        Assert.Equal(7, Threat(await Deploy(0, 0)));
+        Assert.Equal(5, Threat(await Deploy(1, 1)));
+        var afterPorter = await Deploy(2, 2);
+        Assert.Equal(2, Threat(afterPorter));
+        Assert.Contains(groupIds[3], Assert.Single(afterPorter.Action.Available, option => option.Type == "status.deploy").TargetIds!);
+        Assert.Equal(0, Threat(await Deploy(3, 3)));
+
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.Equal(active.Action.ActivationId, closed.Action.ActivationId);
+        var ended = await officer.Apply(new { type = "activation.end" }, token);
+        if (ended.Phase != "status")
+            await officer.Apply(new { type = "round.end" }, token);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 }, token);
+        Assert.Equal(0, Threat(await Deploy(4, 4)));
+
+        Task<TableView> Deploy(int group, int x) => officer.Apply(new
+        {
+            type = "status.deploy", groupId = groupIds[group], cells = new[] { new { x, y = 0 } }
+        }, token);
+
+        void AddReserve(string id, string name, string[] tags)
+        {
+            var reserve = guardUnit.DeepClone();
+            reserve["id"] = id;
+            reserve["name"] = name;
+            reserve["cost"] = 3;
+            reserve["tags"] = JsonSerializer.SerializeToNode(tags);
+            units.Add(reserve);
+        }
     }
 
     [Fact]

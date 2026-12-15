@@ -118,6 +118,10 @@ internal sealed partial class BoardActions
 
         var price = surgeFunded ? new DeploymentCost(baseCost, 0, [])
             : DeploymentCost.Resolve(board, finish ? rules : null, group, targetId, order.CostKind, baseCost);
+        // 保留费用时点的基础费用，开窗减费与其他费用修正一起结算。
+        if (!surgeFunded && !reinforce && window?.DeploymentDiscount is { } discount
+            && unit.Tags?.Any(discount.TagsAny.Contains) == true)
+            price = price with { Delta = price.Delta - discount.Amount };
         var cost = price.Total;
         var additionalSurges = surgeFunded ? baseCost - surgeAlreadyPaid!.Value : 0;
         if (surgeFunded && (additionalSurges < 0 || (remainingSurges ?? FinalAttackResolution().Surges.Remaining) < additionalSurges))
