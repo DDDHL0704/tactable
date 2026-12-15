@@ -1436,6 +1436,64 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("melee", 0, false, 1, false)]
+    [InlineData("melee", 0, true, 1, true)]
+    [InlineData("melee", 0, false, null, true)]
+    [InlineData("ranged", 2, false, null, true)]
+    [InlineData("ranged", 1, false, null, false)]
+    public async Task MinimumAccuracyUsesFinalAccuracyAndKeepsTheRangedDistance(
+        string weaponType, int accuracy, bool buySurge, int? requiredAccuracy, bool hit)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var distance = weaponType == "ranged" ? 2 : 1;
+        var useEffect = requiredAccuracy.HasValue || weaponType == "ranged";
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var striker = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            striker["attack"] = JsonNode.Parse($$"""
+                {"type":"{{weaponType}}","dice":["strike"],"rerolls":0}
+                """);
+            striker["surges"] = JsonNode.Parse("""[{"cost":1,"accuracy":1}]""");
+            var target = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            target["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            var dice = package["dice"]!.AsArray();
+            SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!,
+                damage: 2, surge: 1, accuracy: accuracy);
+            SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!);
+            if (useEffect)
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"accuracy-floor","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                      "mode":"triggered","timing":["attack.resolve"],
+                      "operations":[{"type":"requireAttackAccuracy","amount":1}]}]
+                    """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 1 + distance, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var resolved = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        if (buySurge)
+            resolved = await attacker.Apply(Choose(resolved, "0"), token);
+        if (resolved.Action.Choice?.Kind == "surge")
+            resolved = await attacker.Apply(Choose(resolved, "finish"), token);
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(requiredAccuracy, roll.RequiredAccuracy);
+        Assert.Equal(hit, roll.Tally!.Hit);
+        Assert.Equal(accuracy + (buySurge ? 1 : 0), roll.Tally.Accuracy);
+        Assert.Equal(hit ? 2 : 0, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(false, 2, false, 0, 0, 1)]
     [InlineData(true, 1, false, 0, 0, 3)]
     [InlineData(true, 2, true, -2, 1, 2)]

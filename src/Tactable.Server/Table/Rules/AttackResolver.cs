@@ -35,6 +35,7 @@ internal sealed record AttackOutcome(AttackMissReason? MissReason, int Accuracy,
     AttackAreaDamage? Blast, AttackAreaDamage? Cleave)
 {
     public bool Hit => MissReason is null;
+    public int? RequiredAccuracy { get; init; }
 }
 
 // 选择被拒绝时没有可应用的结果，选项仍可用于重新选择。
@@ -46,7 +47,7 @@ internal static class AttackResolver
     public static AttackResolution Resolve(IReadOnlyList<DieFace> attackFaces, IReadOnlyList<DieFace> defenseFaces,
         AttackModifiers modifiers, IReadOnlyList<SurgeAbility> abilities, IReadOnlyList<string> selectedAbilityIds,
         int distance, bool ranged, int? blastTargetCount = null, SurgeTally? closedSurges = null,
-        int additionalCleave = 0, bool suppressCleave = false, bool forcedMiss = false)
+        int additionalCleave = 0, bool suppressCleave = false, bool forcedMiss = false, int minimumAccuracy = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(distance);
         if (blastTargetCount is { } count)
@@ -75,9 +76,11 @@ internal static class AttackResolver
 
         var accuracy = checked(attackFaces.Sum(face => face.Accuracy) + modifiers.Accuracy
             + purchased.Sum(effect => effect.Accuracy));
+        int? requiredAccuracy = ranged ? Math.Max(distance, minimumAccuracy)
+            : minimumAccuracy > 0 ? minimumAccuracy : null;
         AttackMissReason? miss = forcedMiss ? AttackMissReason.ForcedMiss
             : dodge > 0 ? AttackMissReason.Dodge
-            : ranged && accuracy < distance ? AttackMissReason.InsufficientAccuracy : null;
+            : accuracy < requiredAccuracy ? AttackMissReason.InsufficientAccuracy : null;
 
         // 规则参考手册第 21 页。
         var damage = 0;
@@ -101,8 +104,8 @@ internal static class AttackResolver
             purchased.Sum(effect => effect.RecoverDamage),
             purchased.Sum(effect => effect.RecoverStrain),
             blast > 0 ? new(blast, blastTargetCount) : null,
-            cleave > 0 ? new(cleave, 1) : null);
-        return new(outcome, surges, Options(uses, surges.Remaining), null, Describe(outcome, surges, distance));
+            cleave > 0 ? new(cleave, 1) : null) { RequiredAccuracy = requiredAccuracy };
+        return new(outcome, surges, Options(uses, surges.Remaining), null, Describe(outcome, surges));
 
         SurgeOption[] Options(Dictionary<string, int> selected, int remaining) =>
             abilities.Select(ability => new SurgeOption(ability,
@@ -125,14 +128,14 @@ internal static class AttackResolver
         return ability.Cost > remaining ? "涌动不足" : null;
     }
 
-    internal static string Describe(AttackOutcome outcome, SurgeTally surges, int distance)
+    internal static string Describe(AttackOutcome outcome, SurgeTally surges)
     {
         var result = outcome.MissReason switch
         {
             AttackMissReason.InvalidTarget => "未命中（目标已不合法）",
             AttackMissReason.ForcedMiss => "未命中（效果使攻击失手）",
             AttackMissReason.Dodge => "未命中（闪避成功）",
-            AttackMissReason.InsufficientAccuracy => $"未命中（精度 {outcome.Accuracy}，需要 {distance}）",
+            AttackMissReason.InsufficientAccuracy => $"未命中（精度 {outcome.Accuracy}，需要 {outcome.RequiredAccuracy}）",
             _ => $"命中，造成 {outcome.Damage} 点伤害"
         };
         var details = new List<string>
