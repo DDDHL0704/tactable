@@ -508,11 +508,15 @@ public sealed class CampaignAgendaTests
         var guard = Assert.Single(setup.Groups, group => group.Owner == "p1" && group.UnitDefId == "p1-unit-1");
         var reward = Assert.Single(Cards(setup, "p1-play"), card => card.OwnedCardId == ownedId);
         while (setup.Action.Choice is { Kind: "story.placeCell" } placement)
-            setup = await Pick(officer, setup, placement.Options![0].Id, game.Token);
+            setup = await ResolveOpeningChoice(setup, placement.Options![0].Id);
+        Assert.Equal("effect", setup.Action.Choice!.Kind);
         Assert.Equal(new[] { guide.FigureIds[0], scout.FigureIds[0] }.Order(),
-            setup.Action.Choice!.Options!.Select(option => option.Id).Order());
-        var placed = await Pick(officer, setup, scout.FigureIds[0], game.Token);
-        Assert.Equal(reward.Id, Assert.Single(Cards(placed, "p2-hero-scout"), card => card.OwnedCardId == ownedId).Id);
+            setup.Action.Choice.Options!.Select(option => option.Id).Order());
+        var placed = await ResolveOpeningChoice(setup, scout.FigureIds[0]);
+        Assert.Null(placed.Action.Choice);
+        var rewardZone = Assert.Single(placed.Zones, zone => zone.Cards.Any(card => card.Id == reward.Id));
+        Assert.Equal("p2-hero-scout", rewardZone.Id);
+        Assert.Contains(rewardZone.Cards, card => card.Id == reward.Id && card.OwnedCardId == ownedId);
 
         var other = await hero.Apply(new { type = "activation.start", groupId = guide.Id }, game.Token);
         Assert.Equal(2, other.Action.ActionsLeft);
@@ -529,6 +533,9 @@ public sealed class CampaignAgendaTests
         Assert.Contains(Cards(undone, "p2-hero-scout"), card => card.Id == reward.Id);
         var repeated = await hero.Apply(new { type = "activation.start", groupId = scout.Id }, game.Token);
         Assert.Equal(1, repeated.Action.ActionsLeft);
+        var moved = await hero.Apply(new { type = "action.move" }, game.Token);
+        Assert.Equal(0, moved.Action.ActionsLeft);
+        Assert.False((await hero.Do(new { type = "action.move" }, game.Token)).Ok);
         await hero.Apply(new { type = "activation.end" }, game.Token);
         await officer.Apply(new { type = "round.end" }, game.Token);
         await officer.Apply(new { type = "round.statusDone" }, game.Token);
@@ -536,6 +543,18 @@ public sealed class CampaignAgendaTests
         Assert.Equal(2, nextRound.Action.ActionsLeft);
         Assert.Contains(Cards(nextRound, "p1-play"), card => card.Id == reward.Id);
         Assert.Equal(ownedId, OwnedId(await game.Read(game.OfficerHttp), "false-orders"));
+
+        async Task<TableView> ResolveOpeningChoice(TableView view, string optionId)
+        {
+            var choiceId = view.Action.Choice!.Id;
+            var result = await officer.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
+            }, game.Token);
+            Assert.True(result.Ok, result.Error);
+            // 开场连续待选共用 seq，连接时收到的旧桌面也可能有同一个 seq。
+            return await officer.View(table => table.Seq == result.Seq && table.Action.Choice?.Id != choiceId, game.Token);
+        }
     }
 
     [Theory]
