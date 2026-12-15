@@ -463,6 +463,65 @@ public sealed class CampaignAgendaTests
     }
 
     [Fact]
+    public async Task SecretAgendaRemembersTheSelectedHeroUntilMissionEnd()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 1;
+            foreach (var definition in JsonNode.Parse("""
+                [
+                  {"id":"assign-sensor","schemaVersion":1,
+                   "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                   "mode":"triggered","timing":["mission.start"],"operations":[
+                     {"type":"choose","choiceId":"tracked","source":{"kind":"playerChoice","objectKind":"hero"},
+                      "required":true,"remember":"card","prompt":"选择观察目标"}]},
+                  {"id":"finish-sensor","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                   "mode":"triggered","timing":["mission.end"],
+                   "conditions":{"type":"compare","ref":"source.cardChoice.tracked","operator":"neq","value":"unassigned"},
+                   "operations":[{"type":"finishAgenda","action":"discard"}]}
+                ]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(definition!.DeepClone());
+        });
+        var ownedId = await HoldSecretAgenda(game);
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var pending = await officer.Connect(room, "守卫", game.Token);
+        var opponent = await hero.Connect(room, "运输队", game.Token);
+        while (pending.Action.Choice is { Kind: "story.placeCell" } placement)
+            pending = await ResolveOpeningChoice(pending, placement.Options![0].Id);
+
+        Assert.Contains(Cards(pending, "p1-hand"), card => card.OwnedCardId == ownedId && !card.FaceUp);
+        Assert.DoesNotContain(Cards(opponent, "p1-hand"), card => card.OwnedCardId == ownedId);
+        pending = await ResolveOpeningChoice(pending, "play");
+        var tracked = Assert.Single(pending.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-3");
+        var publicCard = Assert.Single(Cards(pending, "p1-play"), card => card.OwnedCardId == ownedId);
+        Assert.True(publicCard.FaceUp);
+        Assert.Equal(2, pending.Action.Choice!.Options!.Length);
+        var ready = await ResolveOpeningChoice(pending, Assert.Single(tracked.FigureIds));
+        Assert.Null(ready.Action.Choice);
+        Assert.Contains(Cards(ready, "p1-play"), card => card.Id == publicCard.Id);
+
+        await game.Settle(officer);
+        Assert.DoesNotContain(ownedId, (await game.Read(game.OfficerHttp))["ownedCards"]!.ToJsonString());
+
+        async Task<TableView> ResolveOpeningChoice(TableView view, string optionId)
+        {
+            var choiceId = view.Action.Choice!.Id;
+            var result = await officer.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
+            }, game.Token);
+            Assert.True(result.Ok, result.Error);
+            return await officer.View(table => table.Seq == result.Seq && table.Action.Choice?.Id != choiceId, game.Token);
+        }
+    }
+
+    [Fact]
     public async Task CampaignRewardMovesToChosenHeroAndLimitsOnlyTheirFirstActivation()
     {
         await using var app = new TactableApp();
