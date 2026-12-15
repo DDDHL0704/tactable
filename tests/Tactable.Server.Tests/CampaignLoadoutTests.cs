@@ -860,14 +860,18 @@ public sealed class CampaignLoadoutTests
             var companion = units.Single(unit => (string?)unit!["id"] == "p2-unit-2")!;
             companion["figures"] = 1;
             companion["attack"] = JsonNode.Parse("""{"type":"melee","dice":["strike"]}""");
+            var allyCompanion = companion.DeepClone();
+            allyCompanion["id"] = "practice-rover";
+            allyCompanion["name"] = "练习漫游车";
+            units.Add(allyCompanion);
             Card(package, "hero-start")["weapon"]!["attack"]!["type"] = holderWeaponType;
 
             var effects = package["effects"]!.AsArray();
-            foreach (var unitId in new[] { "p2-unit-3", "p2-unit-1" })
+            foreach (var (unitId, companionId) in new[] { ("p2-unit-3", "p2-unit-2"), ("p2-unit-1", "practice-rover") })
                 effects.Add(JsonNode.Parse($$"""
                     {"id":"companion-for-{{unitId}}","schemaVersion":1,"source":{"kind":"unit","ref":"{{unitId}}"},
                      "mode":"triggered","timing":["mission.start"],
-                     "operations":[{"type":"deployCompanion","unitDefId":"p2-unit-2","owner":{"kind":"self"} }]}
+                     "operations":[{"type":"deployCompanion","unitDefId":"{{companionId}}","owner":{"kind":"self"} }]}
                     """));
             if (attackerRole.EndsWith("companion", StringComparison.Ordinal))
                 effects.Add(JsonNode.Parse($$"""

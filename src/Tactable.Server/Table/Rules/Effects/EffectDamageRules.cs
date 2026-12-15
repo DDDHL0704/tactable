@@ -12,7 +12,7 @@ internal static partial class EffectRuntime
         HasDamageRule(room, board, figure, RuleTiming.FigureDefeatCheck)
         && !board.Effects.Activations.Any(item => item.Round == board.Round && item.FigureId == figure.Id
             && (item.Completed ?? (item.ActivationId != board.Activation?.Id
-                && item.ActivationId != board.ActionState.SuspendedActivation?.Activation.Id)));
+                && item.ActivationId != board.ActionState.SuspendedActivation?.Activation?.Id)));
 
     private static bool HasDamageRule(RoomState room, BoardState board, FigureView figure, string timing)
     {

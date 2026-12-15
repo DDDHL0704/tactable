@@ -171,6 +171,80 @@ public sealed class InstanceMarkerTests
         Assert.Null(endedAlly.Activation);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DifferentBoundCompanionsCanBothActivateAtTheSameHostBoundary(bool atStart)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var prototype = demo.Units.Single(unit => unit.Id == "p1-unit-1");
+        var drone = prototype with { Id = "practice-drone", Name = "练习无人机", Figures = 1 };
+        var rover = prototype with { Id = "practice-rover", Name = "练习漫游车", Figures = 1 };
+        const string insert = """
+            [{"type":"insertCompanionActivation","unitDefId":"practice-drone","oncePerHostActivation":true},
+             {"type":"insertCompanionActivation","unitDefId":"practice-rover","oncePerHostActivation":true}]
+            """;
+        var effects = new List<EffectDef>
+        {
+            Effect("deploy", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+                [{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}},
+                 {"type":"deployCompanion","unitDefId":"practice-rover","owner":{"kind":"self"}},
+                 {"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}},
+                 {"type":"changeMarker","markerId":"charge","delta":1,
+                  "target":{"kind":"context","selector":"source.companion.practice-rover"}}]
+                """) with
+            {
+                Conditions = new("compare")
+                {
+                    Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" })
+                }
+            }
+        };
+        if (atStart)
+            effects.Add(Effect("start-companions", "unit", "p1-unit-1", RuleTiming.ActivationStart, insert));
+        effects.Add(Effect("end-companions", "unit", "p1-unit-1", RuleTiming.ActivationGroupEnd, insert));
+        const string packageId = "two-companion-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Units = [.. demo.Units, drone, rover], Effects = [.. effects] }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var host = await Place(red, "p1", 1, token);
+        var enemy = await Place(blue, "p2", 4, token);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = host.Id }, token);
+        var companions = started.Groups.Where(group => group.CompanionOfFigureId == host.FigureIds[0]).ToArray();
+        Assert.Equal(2, companions.Length);
+        var droneGroup = Assert.Single(companions, group => group.UnitDefId == drone.Id);
+        var roverGroup = Assert.Single(companions, group => group.UnitDefId == rover.Id);
+        Assert.Equal(1, Assert.Single(started.Figures.Single(figure => figure.GroupId == roverGroup.Id).Markers!).Count);
+        Assert.Empty(started.Figures.Single(figure => figure.GroupId == droneGroup.Id).Markers ?? []);
+        var end = new { type = "activation.end" };
+        var droneTurn = atStart ? started : await red.Apply(end, token);
+        Assert.Equal(droneGroup.Id, droneTurn.Activation!.GroupId);
+        var roverTurn = await red.Apply(end, token);
+        Assert.Equal(roverGroup.Id, roverTurn.Activation!.GroupId);
+        var after = await red.Apply(end, token);
+        if (atStart)
+        {
+            Assert.Equal(host.FigureIds[0], after.Activation!.FigureId);
+            Assert.Equal(2, after.Activation.ActionsLeft);
+            after = await red.Apply(end, token);
+        }
+        Assert.Null(after.Activation);
+        var next = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        Assert.Equal(enemy.Id, next.Activation!.GroupId);
+    }
+
     [Fact]
     public async Task OwnerActivationDeploysAndTargetsItsBoundCompanion()
     {
