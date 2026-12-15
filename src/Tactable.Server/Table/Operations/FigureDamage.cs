@@ -29,7 +29,8 @@ internal static class FigureDamage
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        if (amount == 0 || figure.IsIncapacitated || context.Board.FigureConditions.DamageImmuneFigureIds.Contains(figureId)
+        if (amount == 0 || figure.IsIncapacitated || !AllowsNeutralDamage(context.Board, figure)
+            || context.Board.FigureConditions.DamageImmuneFigureIds.Contains(figureId)
             || !fromInteractionCheck && !AllowsOrdinaryDamage(context.Board, figure))
             return figure;
 
@@ -42,13 +43,18 @@ internal static class FigureDamage
         bool fromInteractionCheck = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return figure.IsIncapacitated || board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
+        return figure.IsIncapacitated || !AllowsNeutralDamage(board, figure)
+            || board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
             || !fromInteractionCheck && !AllowsOrdinaryDamage(board, figure)
             ? 0 : Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
     }
 
     internal static bool AllowsOrdinaryDamage(BoardState board, FigureView figure) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.InteractionDamageOnly != true;
+
+    internal static bool AllowsNeutralDamage(BoardState board, FigureView figure) =>
+        figure.Owner != "neutral"
+        || board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.AllowNeutralDamage == true;
 
     private static bool AllowsDamageRecovery(RoomState room, BoardState board, FigureView figure) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NoDamageRecovery != true
@@ -110,7 +116,8 @@ internal static class FigureDamage
             foreach (var id in added.Where(id => !ConditionBlocked(room, board, figure, id)))
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
-        if (figure.Damage > before.Damage || damage > 0 && AllowsOrdinaryDamage(board, figure)
+        if (figure.Damage > before.Damage || damage > 0 && AllowsNeutralDamage(board, figure)
+            && AllowsOrdinaryDamage(board, figure)
             && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id))
             ResolveDamage(context, before, figure, audience);
     }

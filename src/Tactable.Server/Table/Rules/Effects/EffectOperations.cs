@@ -305,7 +305,7 @@ internal sealed partial class EffectExecution
 
     private void ChooseTargets()
     {
-        var candidates = Candidates(Read<TargetSpec>("target")!, limit: true);
+        var candidates = Candidates(Read<TargetSpec>("target")!, limit: true, targetable: true);
         var selected = new List<string>();
         var maxCount = Math.Min(Number("maxCount", 1), candidates.Length);
         for (var index = 0; index < maxCount; index++)
@@ -330,7 +330,7 @@ internal sealed partial class EffectExecution
 
     private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, Func<string, bool> isAvailable)
     {
-        var candidates = Candidates(source, limit: false).Where(item => isAvailable(item.Id));
+        var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
             var limit = Number("maxCost");
@@ -379,7 +379,7 @@ internal sealed partial class EffectExecution
         var spec = Read<TargetSpec>("target") ?? (DefaultTarget is null
             ? Definition.Target! : new("context") { Selector = "iteration.target" });
         var targets = ArgText("order") == "selection"
-            ? OrderedSelection(spec) : Candidates(spec, limit: true);
+            ? OrderedSelection(spec) : Candidates(spec, limit: true, targetable: true);
         if (targets.Length > Number("limit", 1))
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
@@ -390,7 +390,7 @@ internal sealed partial class EffectExecution
     {
         if (Value(spec.Selector) is not { ValueKind: JsonValueKind.Array } selection)
             return [];
-        var candidates = Candidates(spec, limit: false).ToDictionary(target => target.Id, StringComparer.Ordinal);
+        var candidates = Candidates(spec, limit: false, targetable: true).ToDictionary(target => target.Id, StringComparer.Ordinal);
         return selection.EnumerateArray().Select(EffectRuntime.Text).OfType<string>().Distinct(StringComparer.Ordinal)
             .Select(id => candidates.GetValueOrDefault(id)).OfType<EffectTarget>()
             .Take(spec.Limit ?? int.MaxValue).ToArray();
@@ -546,7 +546,7 @@ internal sealed partial class EffectExecution
     private void TransferScore()
     {
         var target = Target() ?? FindTarget(Source.FigureId);
-        if (target?.Figure is not { } figure)
+        if (target?.Figure is not { } figure || !CanTarget(target))
             return;
         var amount = Number("amount", minimum: 1);
         var fromId = figure.Owner == "p1" ? "vp-p2" : "vp-p1";
@@ -733,7 +733,7 @@ internal sealed partial class EffectExecution
             throw new OperationError("引用友方涌动能力需要 attack.powerMarker 时点");
 
         var spec = Read<TargetSpec>("target") ?? throw new OperationError("引用涌动能力需要指定棋子范围");
-        var figures = Candidates(spec with { IncludeSelf = true }, limit: false)
+        var figures = Candidates(spec with { IncludeSelf = true }, limit: false, targetable: true)
             .Where(candidate => candidate.Figure is not null && candidate.Id != state.Window.FigureId
                 && FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, candidate.Figure), candidate.Figure.IsWounded)
                     .Surges.Length > 0)
@@ -760,7 +760,7 @@ internal sealed partial class EffectExecution
     private void ShareFigureSurges()
     {
         var target = Read<TargetSpec>("target")!;
-        if (Candidates(target, limit: false).Length == 0
+        if (Candidates(target, limit: false, targetable: true).Length == 0
             || Board.Figures.Find(figure => figure.Id == Source.FigureId) is not { } source)
             return;
 

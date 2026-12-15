@@ -229,10 +229,14 @@ internal sealed partial class EffectExecution
 
     private EffectTarget[] TargetCandidates(TargetSpec? spec, Func<EffectTarget, bool>? legal = null)
     {
-        var candidates = spec is not null ? Candidates(spec, limit: false)
-            : FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true ? [target] : [];
+        var candidates = spec is not null ? Candidates(spec, limit: false, targetable: true)
+            : FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
+                && CanTarget(target) ? [target] : [];
         return legal is null ? candidates : candidates.Where(legal).ToArray();
     }
+
+    private bool CanTarget(EffectTarget target) =>
+        target.Figure is null || FigureRules.CanBeTargeted(Board, target.Figure);
 
     internal bool MatchesAttackScope(TargetSpec scope, FigureView[] participants) =>
         Candidates(scope, limit: false).Any(target => target.Figure is not null
@@ -242,7 +246,7 @@ internal sealed partial class EffectExecution
         Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == figureId);
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null,
-        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null)
+        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null, bool targetable = false)
     {
         if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
             return [];
@@ -301,6 +305,7 @@ internal sealed partial class EffectExecution
                 : BoardTargets(spec.ObjectKind, includeWithdrawn)
         };
         var result = pool.Where(item =>
+                (!targetable || CanTarget(item)) &&
                 item.Id != excludedId && item.Id != excludedCandidateId &&
                 (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
