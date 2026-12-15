@@ -428,6 +428,11 @@ internal static class StoryValidation
                 && (!region.PreventMovementExit || region.TokenDefId is null)
                 && (region.SpeedBonusBySeat is null || region.TokenDefId is null
                     && region.SpeedBonusBySeat is { Count: > 0 } bonuses && bonuses.Keys.All(IsSeat))
+                && (region.VoluntaryMovementDirections is null || region.TokenDefId is null
+                    && region.VoluntaryMovementDirections is { Count: > 0 } directionsBySeat
+                    && directionsBySeat.All(entry => IsSeat(entry.Key) && entry.Value is { Length: > 0 }
+                        && entry.Value.All(direction => direction is [>= -1 and <= 1, >= -1 and <= 1]
+                            && direction is not [0, 0])))
                 && (region.TokenDefId is null || region.Deployment is not null && tokenDefs.Contains(region.TokenDefId))
                 && (region.DeploymentUnitDefIds is null || region.TokenDefId is null
                     && region.DeploymentUnitDefIds is { Length: > 0 } unitIds

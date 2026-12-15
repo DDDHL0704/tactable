@@ -797,7 +797,7 @@ internal static class ActionEngine
         !IsMassive(room, figure);
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
-        bool allowMassivePush = true, bool allowMovementLinks = true)
+        bool allowMassivePush = true, bool allowMovementLinks = true, bool voluntary = true)
     {
         var canPush = allowMassivePush && IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
@@ -807,11 +807,11 @@ internal static class ActionEngine
             { Incapacitated = other.IsIncapacitated }).ToArray();
         var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, other))
             .Select(other => other.Id).ToHashSet() : [];
-        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks);
+        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks, voluntary);
     }
 
     internal static MovementEngine MovementFor(RoomState room, BoardState board, FigureView figure, Figure[] figures,
-        HashSet<string>? pushableIds = null, bool allowMovementLinks = true)
+        HashSet<string>? pushableIds = null, bool allowMovementLinks = true, bool voluntary = true)
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
@@ -819,9 +819,17 @@ internal static class ActionEngine
         bool IgnoresCost(string cost) => exemptions?.Contains(cost) == true
             || EffectRuntime.HasModifier(board, figure.Id, $"ignoreMovementCost:{cost}");
 
-        var noExitRegions = StoryDeploymentCells.CurrentStage(room, board)?.Regions?
+        var regions = StoryDeploymentCells.CurrentStage(room, board)?.Regions ?? [];
+        var noExitRegions = regions
             .Where(region => region.PreventMovementExit)
             .Select(region => region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet()).ToArray();
+        var directionRegions = voluntary
+            ? (from region in regions
+               where region.VoluntaryMovementDirections?.GetValueOrDefault(figure.Owner) is not null
+               select (Cells: region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet(),
+                   Steps: region.VoluntaryMovementDirections![figure.Owner]
+                       .Select(step => new Cell(step[0], step[1])).ToHashSet())).ToArray()
+            : [];
 
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
@@ -833,6 +841,6 @@ internal static class ActionEngine
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: EffectRuntime.IsMobile(board, figure),
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
-            noExitRegions: noExitRegions);
+            noExitRegions: noExitRegions, directionRegions: directionRegions);
     }
 }

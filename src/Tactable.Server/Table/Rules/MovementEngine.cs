@@ -44,12 +44,14 @@ internal sealed class MovementEngine
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
     private readonly ILookup<Cell, Cell>? _movementLinks;
     private readonly IReadOnlyList<HashSet<Cell>> _noExitRegions;
+    private readonly IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)> _directionRegions;
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
         Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
         Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null,
         bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null,
-        IReadOnlyList<HashSet<Cell>>? noExitRegions = null)
+        IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
+        IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -60,6 +62,7 @@ internal sealed class MovementEngine
         _mobile = mobile;
         _ignoreEdge = ignoreEdge;
         _noExitRegions = noExitRegions ?? [];
+        _directionRegions = directionRegions ?? [];
 
         var mapEdges = edges.ToArray();
         var terrainEdges = mapEdges.Where(edge => edge.Kind is "blocking" or "impassable").ToArray();
@@ -254,7 +257,7 @@ internal sealed class MovementEngine
             {
                 if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
                     continue;
-                if (!reached.ContainsKey(to) && StepCost(from, to) is not null)
+                if (!reached.ContainsKey(to) && StepCost(from, to, voluntary: false) is not null)
                 {
                     reached.Add(to, new(reached[from].Cost + 1, from, false));
                     next.Add(to);
@@ -267,13 +270,17 @@ internal sealed class MovementEngine
         return [];
     }
 
-    private long? StepCost(Cell from, Cell to, bool countSpaces = false)
+    private long? StepCost(Cell from, Cell to, bool countSpaces = false, bool voluntary = true)
     {
         // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
         if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
             return null;
         var before = Footprint(from);
         var after = Footprint(to);
+        // 按每一步出发时的底座判定。跨进区域后，限制从下一步开始生效。
+        var delta = new Cell(to.X - from.X, to.Y - from.Y);
+        if (voluntary && _directionRegions.Any(region => region.Cells.Overlaps(before) && !region.Steps.Contains(delta)))
+            return null;
         if (!StaysInRequiredRegions(before, after)
             || before.Zip(after).Any(pair => !MovementNeighbors(pair.First, before).Contains(pair.Second))
             || (_offsets.Length > 1 && !CanOccupy(after, leavingOrigin: true)))

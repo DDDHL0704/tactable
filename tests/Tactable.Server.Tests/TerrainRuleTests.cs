@@ -372,6 +372,46 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
+    public async Task StoryRegionRestrictsEachVoluntaryStepFromInsideForTheConfiguredSeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[5,4]],"voluntaryMovementDirections":{"p2":[[-1,-1],[0,-1],[1,-1]]}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "布置起点" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        var move = await hero.Apply(new { type = "action.move" }, token);
+
+        Task<ReachView> Reach() => hero.Invoke<ReachView>("QueryReach", [mover.Id, 1], token);
+        Assert.Contains((await Reach()).Cells, item => item is { X: 5, Y: 4, CanEnd: true });
+        var refused = await hero.Do(new
+        {
+            type = "figure.move", figureId = mover.Id, x = 4, y = 5,
+            path = new[] { new { x = 5, y = 4 }, new { x = 4, y = 5 } }
+        }, token);
+        Assert.False(refused.Ok);
+
+        view = await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 5, y = 4 }, token);
+        Assert.Equal(move.Action.MovementPoints - 1, view.Action.MovementPoints);
+        Assert.DoesNotContain((await Reach()).Cells, item => item is { Y: >= 4, Cost: > 0 });
+        Assert.Contains((await Reach()).Cells, item => item is { X: 5, Y: 3, CanEnd: true });
+        view = await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 5, y = 3 }, token);
+        Assert.Equal(move.Action.MovementPoints - 2, view.Action.MovementPoints);
+        Assert.Contains((await Reach()).Cells, item => item is { X: 5, Y: 4, CanEnd: true });
+    }
+
+    [Fact]
     public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers()
     {
         await using var app = new TactableApp();
