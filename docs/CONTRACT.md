@@ -259,6 +259,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，带发动者和能力名，说明优先使用 `logZh`。能力名优先读 `nameZh`，其次读 `name`。旧效果可沿用 `textZh` 或 `text` 里唯一的「能力名：说明」标题。取不到标题时，单位效果用效果编号，其余效果用来源名。同批费用和数值明细也用这个名称。费用、攻击数值修正、计数和棋子状态变化按实际结算追加明细，沿用来源、对象和计数器的可见范围。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
 
+- `TargetSpec` 使用 `kind: "context"`、`objectKind: "space"` 引用单枚棋子时，目标是该棋子的锚点格。此引用直接读取棋子位置，不要求锚点格可作为普通空间候选。
+
 - 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
 - 武器牌的单项效果可用 `source.weaponScope: "holderAttack"` 响应持牌棋子的攻击。来源牌须正面朝上、位于英雄的场上牌区且可用。持牌棋子用任意武器攻击时都能检查这项效果的条件，可用 `attack.weaponType` 限定攻击类型。省略时，攻击窗口只从本次使用的武器牌发现武器效果。填 `holderDefense` 时，持有者作为本次攻击的目标棋子才响应，沿用同样的牌状态校验。
 - 武器改装也可用 `source.weaponScope: "holderAttack"` 响应持有者的攻击。改装牌须可用，且所附武器须由该棋子带进本关。可搭配 `attack.sourceEffect` 和 `attack.weaponType` 限定某项效果发起的临时攻击。

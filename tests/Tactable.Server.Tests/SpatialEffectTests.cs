@@ -384,6 +384,34 @@ public sealed class SpatialEffectTests
         Assert.Equal(2, room.Board.Tokens.Single(token => token.Id == "nearby-crate").Damage);
     }
 
+    [Fact]
+    public async Task BlastCanUseSourceFigureSpaceWithoutSearchingPlayableSpaces()
+    {
+        var room = await Create("""
+            {
+              "id":"source-space-burst","schemaVersion":1,
+              "source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["round.end"],
+              "operations":[
+                {"type":"blast","target":{"kind":"context","selector":"source.figure","objectKind":"space"},
+                 "radius":1,"amount":2,"excludeRef":"source.figure"}
+              ]
+            }
+            """);
+        room.Board.Figures.AddRange([
+            Figure("source", 0, 0),
+            Figure("adjacent", 1, 0, "p2"),
+            Figure("far", 3, 0, "p2")
+        ]);
+        var rules = Batch(room, new RuleBatch("source-space-burst"));
+
+        EffectRuntime.Enqueue(rules, RuleTiming.RoundEnd, "round-end", new(Seat: "p1", FigureId: "source"));
+        rules.Drain();
+
+        Assert.Equal(2, room.Board.Figures.Single(figure => figure.Id == "adjacent").Damage);
+        Assert.Equal(0, room.Board.Figures.Single(figure => figure.Id == "far").Damage);
+    }
+
     [Theory]
     [InlineData("second", 1)]
     [InlineData("@skip", 3)]
