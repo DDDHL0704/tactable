@@ -74,7 +74,8 @@ internal sealed class MovementEngine
         _blockedEnd = pushableIds is { Count: > 0 }
             ? others.Where(figure => !pushableIds.Contains(figure.Id)).SelectMany(figure => figure.Cells).ToHashSet()
             : _occupied;
-        _hostile = others.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner)
+        _hostile = others.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner
+                && figure.Owner != "neutral" && mover.Owner != "neutral")
             .SelectMany(figure => figure.Cells).ToHashSet();
         var cells = mover.Cells.ToArray();
         _startingCells = cells.ToHashSet();

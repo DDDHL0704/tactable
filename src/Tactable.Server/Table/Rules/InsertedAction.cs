@@ -18,7 +18,7 @@ internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivatio
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
     string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null,
-    bool CountsAsAttack = false, string? SourceEffectId = null)
+    bool CountsAsAttack = false, string? SourceEffectId = null, string? ChooseSeat = null)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -75,7 +75,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (options.Count == 0)
             return;
         options.Add(new(Pass, "跳过"));
-        rules.Ask(figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)} 可以插入行动", options.ToArray(),
+        rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)} 可以插入行动", options.ToArray(),
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json));
     }
 

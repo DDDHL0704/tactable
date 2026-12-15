@@ -1,0 +1,98 @@
+using System.Text.Json.Nodes;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StoryNeutralMovementTests
+{
+    [Theory]
+    [InlineData("\"chooseSeat\":\"neutral\"")]
+    [InlineData("\"reduceByAdjacent\":{\"seat\":\"missing\"}")]
+    [InlineData("\"reduceByAdjacent\":{\"seat\":\"p1\",\"match\":\"all\"}")]
+    public async Task InvalidMovementSelectionIsRejected(string property)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["setup"]!["actions"] = JsonNode.Parse($$$"""
+            [{"type":"figure.grantMovement","selector":{"seat":"p1"},"regionId":"depot",
+              "movementPoints":5,{{{property}}}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    [InlineData(1, false)]
+    public async Task StatusMovementFreezesEachFiguresBudgetAndUsesChosenSeat(int points, bool skip)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-3")!.DeepClone();
+        unit["id"] = "courier";
+        unit["name"] = "信使";
+        unit["side"] = null;
+        package["units"]!.AsArray().Add(unit);
+        var map = package["maps"]![0]!;
+        map["terrain"] = new JsonArray(Enumerable.Range(0, 10).Select(_ => (JsonNode?)JsonValue.Create("............")).ToArray());
+        map["edges"] = new JsonArray();
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[5,4],[5,6]]");
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"first","unitDefId":"courier","seat":"neutral","cells":[[5,4]]},
+             {"ref":"second","unitDefId":"courier","seat":"neutral","cells":[[5,6]]},
+             {"ref":"guard","unitDefId":"p1-unit-3","seat":"p1","cells":[[4,5]]},
+             {"ref":"sentry","unitDefId":"p1-unit-3","seat":"p1","cells":[[4,4]]}]
+            """);
+        script["events"] = JsonNode.Parse($$$"""
+            [{"id":"escort","name":"护送信使","when":{"type":"timing","timing":"round.status"},
+              "repeat":"perRound","actions":[
+                {"type":"figure.grantMovement","selector":{"unitDefId":"courier"},"regionId":"depot",
+                 "movementPoints":{{{points}}},"chooseSeat":"p2","reduceByAdjacent":{"seat":"p1"}},
+                {"type":"group.setOwner","groupRef":"guard","owner":"p2"},
+                {"type":"group.setOwner","groupRef":"sentry","owner":"p2"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var neutrals = initial.Figures.Where(figure => figure.Owner == "neutral").ToArray();
+        Assert.Equal(2, neutrals.Length);
+        Assert.DoesNotContain(initial.Action.Available.Where(action => action.Type == "activation.start")
+            .SelectMany(action => action.TargetIds ?? []), id => neutrals.Any(figure => figure.GroupId == id));
+        var pending = await hero.Apply(new { type = "round.end" }, token);
+        if (points == 1)
+        {
+            Assert.Null(pending.Action.Choice);
+            Assert.All(pending.Figures.Where(figure => figure.Owner == "neutral"), figure => Assert.Equal(5, figure.X));
+            return;
+        }
+
+        var hidden = await officer.View(view => view.Seq == pending.Seq, token);
+        Assert.Null(hidden.Action.Choice?.Options);
+        var first = Assert.IsType<ChoiceView>(pending.Action.Choice);
+        Assert.Contains(first.Options!, option => option.Id == "cell:7:4");
+        Assert.DoesNotContain(first.Options!, option => option.Id == "cell:8:4");
+        var next = await hero.Apply(new { type = "choice.resolve", choiceId = first.Id,
+            optionId = skip ? "pass" : "cell:7:4", seq = pending.Seq, requestId = "first-courier" }, token);
+        var second = Assert.IsType<ChoiceView>(next.Action.Choice);
+        Assert.Contains(second.Options!, option => option.Id == "cell:8:6");
+        Assert.DoesNotContain(second.Options!, option => option.Id == "cell:9:6");
+        var resolved = await hero.Apply(new { type = "choice.resolve", choiceId = second.Id,
+            optionId = skip ? "pass" : "cell:8:6", seq = next.Seq, requestId = "second-courier" }, token);
+        Assert.Null(resolved.Action.Choice);
+        Assert.All(resolved.Figures.Where(figure => neutrals.Any(neutral => neutral.Id == figure.Id)),
+            figure => Assert.Equal("neutral", figure.Owner));
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.All(undone.Figures.Where(figure => figure.Owner == "neutral"), figure => Assert.Equal(5, figure.X));
+        Assert.Equal(2, undone.Figures.Count(figure => figure.Owner == "p1"));
+    }
+}

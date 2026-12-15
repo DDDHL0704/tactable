@@ -735,7 +735,10 @@ internal static class StoryValidation
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.grantMovement" => ValidSelector(action.Selector) && action.Selector!.Match is null
                 && Has(regions, action.RegionId) && action.MovementPoints.ValueKind != JsonValueKind.Undefined
-                && ValidMovementPoints(action.MovementPoints),
+                && ValidMovementPoints(action.MovementPoints)
+                && (action.ChooseSeat is null || IsSeat(action.ChooseSeat))
+                && (action.ReduceByAdjacent is null || action.ReduceByAdjacent.Match is null
+                    && ValidSelector(action.ReduceByAdjacent)),
             "moveAction.reducePoints" => action.Value.ValueKind == JsonValueKind.Number
                 && action.Value.TryGetInt32(out var reduction) && reduction > 0,
             "figure.adjust" => action.ByActor ? ValidActorAdjustment(action) : action.ChooseSeat is not null
