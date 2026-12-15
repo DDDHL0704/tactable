@@ -95,12 +95,12 @@ public sealed class FigureRulesTests
     {
         var figure = Figure() with { Strain = 2, Damage = 4, Flags = new() { ["wounded"] = true } };
         var unit = Unit() with { Wounded = Wounded() };
-        var result = FigureRules.Rest(figure, unit, true);
+        var result = FigureRules.Rest(figure, FigureRules.Endurance(figure, unit, true));
         Assert.Equal(0, result.Strain);
         Assert.Equal(3, result.Damage);
         var noStrain = figure with { Strain = 0 };
-        Assert.Equal(noStrain, FigureRules.Rest(noStrain, unit with { Wounded = Wounded() with { Strain = 0 } }, true));
-        Assert.Throws<InvalidOperationException>(() => FigureRules.Rest(figure, unit, false));
+        Assert.Equal(noStrain, FigureRules.Rest(noStrain, 0));
+        Assert.Throws<InvalidOperationException>(() => FigureRules.Rest(figure, null));
         Assert.Throws<InvalidOperationException>(() => FigureRules.ChangeStrain(figure, null, StrainMode.Recover, 1));
     }
 
@@ -110,7 +110,7 @@ public sealed class FigureRulesTests
         var figure = Figure() with { Strain = 5, Damage = 4, Flags = new() { ["wounded"] = true } };
         var unit = Unit() with { Wounded = Wounded() };
         var recovered = FigureRules.ChangeStrain(figure, 3, StrainMode.Recover, 4);
-        var rested = FigureRules.Rest(figure, unit, true);
+        var rested = FigureRules.Rest(figure, FigureRules.Endurance(figure, unit, true));
 
         Assert.Equal(0, recovered.Strain);
         Assert.Equal(3, recovered.Damage);
