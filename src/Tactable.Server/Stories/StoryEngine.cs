@@ -191,6 +191,11 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 ("agenda.cardDefId", agenda.CardDefId));
         batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
             JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
+        if (!OpeningHeroPlacement.Begin(rules))
+        {
+            engine.PlaceOpeningHeroesFallback();
+            engine.RunOpeningSetupActions();
+        }
         ActionEngine.Drain(rules, () => batch.Choice is not null, "mission.start");
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();
@@ -244,10 +249,6 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var level = story.Forced.FirstOrDefault()?.ThreatLevel ?? story.Step?.ThreatLevel;
         if (level is { } threatLevel)
             SetTracker("threat-level", threatLevel, false);
-        var heroCells = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
-            .SelectMany(region => region.Cells).ToArray();
-        if (heroCells.Length == 0)
-            heroCells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
         var modifiers = (from owned in campaign.OwnedCards
                          join card in room.Package.Cards on owned.CardDefId equals card.Id
                          where owned.HeroId is not null && card.Preparation?.HeroMods is not null
@@ -264,7 +265,6 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             if (story.Book.Preparation?.Supply is not null)
                 board.Groups[^1] = group with { HeroId = hero.Id };
             state.HeroIdsByGroup.Add(group.Id, hero.Id);
-            logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
         }
 
         if (rotating)
@@ -278,7 +278,22 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             }
         }
 
-        RunActions(new(null, 0, null, false));
+    }
+
+    internal void RunOpeningSetupActions() => RunActions(new(null, 0, null, false));
+
+    internal void PlaceOpeningHeroesFallback()
+    {
+        var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        var cells = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
+            .SelectMany(region => region.Cells).ToArray();
+        if (cells.Length == 0)
+            cells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
+        foreach (var groupId in state.HeroGroups)
+        {
+            var group = board.Groups.Single(item => item.Id == groupId);
+            RecordLog(PlaceGroup(group, cells, "英雄方部署区"));
+        }
     }
 
     private HeroMods OpeningHeroMods(OwnedCard owned, CardDef card)
