@@ -134,6 +134,47 @@ public sealed class StoryTokenCarryingTests
     }
 
     [Fact]
+    public async Task MarkerAdjacencyEndsMissionWhenBothSuppliesReachAnOpenDropPoint()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var markers = scenario["tokens"]!.AsArray();
+        markers[0]!["faceUp"] = true;
+        markers[1]!["ref"] = "spare";
+        markers[1]!["faceUp"] = true;
+        markers.Add(JsonNode.Parse("""{"defId":"beacon","ref":"north-drop","x":5,"y":4,"faceUp":true}"""));
+        markers.Add(JsonNode.Parse("""{"defId":"beacon","ref":"south-drop","x":5,"y":8,"faceUp":true}"""));
+        var script = scenario["script"]!;
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p2","story":{"text":"补给已送达"},
+              "when":{"type":"token","state":"adjacent","refs":["crate","crate","spare"],
+                      "adjacentToRefs":["north-drop","south-drop"],"minCount":2}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var first = Assert.Single(initial.Tokens, item => item.X == 5 && item.Y == 2);
+        var second = Assert.Single(initial.Tokens, item => item.X == 7 && item.Y == 6);
+
+        var firstArrived = await hero.Apply(new { type = "token.move", tokenId = first.Id, x = 4, y = 4 }, token);
+        Assert.Null(firstArrived.Story!.Result);
+        var behindDoor = await hero.Apply(new { type = "token.move", tokenId = second.Id, x = 6, y = 4 }, token);
+        Assert.Null(behindDoor.Story!.Result);
+        var onDropPoint = await hero.Apply(new { type = "token.move", tokenId = second.Id, x = 5, y = 8 }, token);
+        Assert.Null(onDropPoint.Story!.Result);
+        var bothArrived = await hero.Apply(new { type = "token.move", tokenId = second.Id, x = 5, y = 9 }, token);
+        Assert.Equal("done", bothArrived.Story!.Result?.Id);
+        Assert.Equal("p2", bothArrived.Story.Result?.Winner);
+    }
+
+    [Fact]
     public async Task RegionConditionCountsOnlyUncarriedInstancesOfTheDefinition()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
