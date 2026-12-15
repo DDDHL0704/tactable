@@ -219,6 +219,10 @@ internal sealed partial class EffectValidation
                 args.Check("exhaustGroups", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("optionalDeployment", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Value("maxTotalCost", 0, optional: true);
+                args.Check("deploymentDiscount", value => value.ValueKind == JsonValueKind.Object
+                    && value.TryGetProperty("amount", out var amount) && Integer(amount, 1)
+                    && value.TryGetProperty("tagsAny", out var tags) && ArrayOf(tags, tag => Text(String(tag))),
+                    optional: true);
                 args.String("regionId", optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,
                     item => String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
