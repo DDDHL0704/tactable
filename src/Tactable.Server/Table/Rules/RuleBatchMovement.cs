@@ -1,0 +1,98 @@
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules;
+
+internal sealed partial class RuleBatchContext
+{
+    internal void StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost)
+    {
+        var audience = StoryVisibility.CanSeeFigure(Board, figure.Id, null) ? null : figure.Owner;
+        var movement = new PendingMovement(Board.Map.Id, Board.Activation?.Id, figure.Id, Seat, audience,
+            MovementFootprint.Of(figure), footprints);
+        ApplyMovementStep(movement, figure, firstCost);
+    }
+
+    private bool ContinueMovement()
+    {
+        if (batch.Movement is not { } movement)
+            return false;
+        batch.Movement = null;
+
+        var figure = ActionEngine.CurrentFigure(Board);
+        var previousStep = movement.Footprints[movement.NextStep - 1];
+        if (Story?.IsEnded == true || Board.Map.Id != movement.MapId || Board.Activation?.Id != movement.ActivationId
+            || figure is null || figure.Id != movement.FigureId || MovementFootprint.Of(figure) != previousStep
+            || (figure.IsWounded && Room.Board.Figures.Find(original => original.Id == figure.Id) is { IsWounded: false })
+            || Board.ActionState.BlockedActions.Contains("move") || ActionEngine.MoveBlocked(Room, Board, figure) is not null
+            || ResumeMovementCost(movement, figure, previousStep) is not { } cost)
+        {
+            Log("figure.move", "移动中止，保留未走步骤的移动点", movement.Audience);
+            return false;
+        }
+
+        Seat = movement.Seat;
+        var previous = Story?.CaptureHookState();
+        ApplyMovementStep(movement, figure, cost);
+        BoardActions.FollowObjectiveTokens(Board);
+        if (previous is not null)
+        {
+            var step = movement.Footprints[movement.NextStep];
+            var reveal = new RegionMovement(movement.MapId, figure.Id, previousStep.Cell, [step.Cell])
+            {
+                StartFootprint = previousStep,
+                Footprints = [step]
+            };
+            Story!.AfterOperation(BeforeUnrecordedChanges(previous), Seat, movement: reveal);
+            if (Story.CheckState(canRunEvents: !IsPaused))
+                batch.Choice = null;
+        }
+        return true;
+    }
+
+    private int? ResumeMovementCost(PendingMovement movement, FigureView figure, MovementFootprint previous)
+    {
+        var next = movement.Footprints[movement.NextStep];
+        var last = movement.NextStep == movement.Footprints.Length - 1;
+        var points = Board.ActionState.MovementPoints;
+        // 响应可能改变门、占格或费用。扣费前用当前棋盘重新校验。
+        var engine = ActionEngine.Movement(Room, Board, figure, allowMassivePush: false);
+        if (next.W != previous.W || next.H != previous.H)
+        {
+            var rotation = engine.ValidateRotation(next.Cells(), points);
+            return rotation.Reason is null ? (int?)rotation.Cost : null;
+        }
+        var move = engine.ValidatePath([next.Cell], points, requireEnd: last);
+        return move.Reason is null ? (int?)move.Cost : null;
+    }
+
+    private void ApplyMovementStep(PendingMovement movement, FigureView figure, int cost)
+    {
+        var step = movement.NextStep;
+        var next = movement.Footprints[step];
+        var spent = movement.Spent + cost;
+        var cell = next.Cell;
+
+        Board.ActionState = Board.ActionState with { MovementPoints = Board.ActionState.MovementPoints - cost };
+        Board.Figures[Board.Figures.FindIndex(item => item.Id == figure.Id)] =
+            figure with { X = cell.X, Y = cell.Y, W = next.W, H = next.H };
+        if (Story is not null)
+        {
+            // 剧情只看到已经走过的格子，待选存档也保留实际底座。
+            var visited = movement.Footprints[..(step + 1)];
+            RegionMovement = new(movement.MapId, figure.Id, movement.Origin.Cell,
+                visited.Select(footprint => footprint.Cell).ToArray())
+            {
+                StartFootprint = movement.Origin,
+                Footprints = visited
+            };
+        }
+        FigureConditionHooks.NotifyMovementPath(this, figure, [cell], footprints: [next],
+            pathId: $"movement:{batch.Id}:{figure.Id}:{step}");
+
+        if (step + 1 < movement.Footprints.Length)
+            batch.Movement = movement with { NextStep = step + 1, Spent = spent };
+        else if (step > 0)
+            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)} 到 {CellLabel.For(cell.X, cell.Y)}，花费 {spent} 点",
+                movement.Audience);
+    }
+}

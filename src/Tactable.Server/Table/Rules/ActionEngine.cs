@@ -745,8 +745,8 @@ internal static class ActionEngine
         : figure.Strain >= limit ? "疲劳已达上限"
         : null);
 
-    public static (int Cost, IReadOnlyList<Cell> Path, MovementFootprint[]? Footprints) SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
-        Cell destination, JsonElement path)
+    public static (int[] Costs, IReadOnlyList<Cell> Path, MovementFootprint[]? Footprints) PlanMovement(
+        RoomState room, BoardState board, string seat, FigureView figure, Cell destination, JsonElement path)
     {
         RequireFigure(board, seat, figure.Id);
         if (MoveBlocked(room, board, figure) is { } blocked)
@@ -758,7 +758,7 @@ internal static class ActionEngine
             var reachable = movement.Reach(points).FirstOrDefault(cell => cell.Cell == destination && cell.CanEnd);
             if (reachable is null)
                 throw new OperationError("移动点不足或无法到达目标格");
-            return Deduct(reachable.Cost, reachable.Path);
+            return PlanPath(reachable.Path);
         }
 
         var route = OperationInput.Elements(path, "path").Select(element =>
@@ -771,18 +771,17 @@ internal static class ActionEngine
         var steps = route.Select(step => step.Cell).ToArray();
         if (!route.Any(step => step.Rotate))
         {
-            var result = movement.ValidatePath(steps, points);
-            if (result.Reason is { } reason)
-                throw new OperationError(reason);
-            return Deduct((int)result.Cost!.Value, steps);
+            return PlanPath(steps);
         }
 
         var current = MovementFootprint.Of(figure);
         var footprints = new MovementFootprint[route.Length];
+        var costs = new int[route.Length];
         var remaining = points;
         for (var index = 0; index < route.Length; index++)
         {
             var (cell, rotate) = route[index];
+            var pointsBeforeStep = remaining;
             var engine = Movement(room, board, figure with { X = current.Cell.X, Y = current.Cell.Y, W = current.W, H = current.H });
             if (rotate)
             {
@@ -804,15 +803,18 @@ internal static class ActionEngine
             }
 
             footprints[index] = current;
+            costs[index] = pointsBeforeStep - remaining;
         }
 
-        return Deduct(points - remaining, steps, footprints);
+        return (costs, steps, footprints);
 
-        (int, IReadOnlyList<Cell>, MovementFootprint[]?) Deduct(int cost, IReadOnlyList<Cell> positions,
-            MovementFootprint[]? footprints = null)
+        (int[], IReadOnlyList<Cell>, MovementFootprint[]?) PlanPath(IReadOnlyList<Cell> positions)
         {
-            board.ActionState = board.ActionState with { MovementPoints = points - cost };
-            return (cost, positions, footprints);
+            var stepCosts = new int[positions.Count];
+            var result = movement.ValidatePath(positions, points, stepCosts: stepCosts);
+            if (result.Reason is { } reason)
+                throw new OperationError(reason);
+            return (stepCosts, positions, null);
         }
     }
 

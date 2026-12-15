@@ -37,6 +37,9 @@ internal sealed record RegionMovement(string MapId, string FigureId, Cell Start,
     public MovementFootprint[]? Footprints { get; init; }
 }
 
+internal sealed record PendingMovement(string MapId, string? ActivationId, string FigureId, string Seat, string? Audience,
+    MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0);
+
 internal sealed record RuleBatch(string Id)
 {
     public PendingChoice? Choice { get; set; }
@@ -68,6 +71,8 @@ internal sealed record RuleBatch(string Id)
     public bool RoundEndPending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RegionMovement? RegionMovement { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PendingMovement? Movement { get; set; }
 
     // 续跑仍在房间锁内从副本执行。处理器报错时保留之前的待选和队列。
     public RuleBatch Copy() => this with

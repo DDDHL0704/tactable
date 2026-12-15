@@ -33,7 +33,7 @@ internal sealed partial class BoardActions
     }
 
     private bool StartMassivePush(FigureView mover, MovementFootprint destination, IReadOnlyList<Cell> path,
-        MovementFootprint[]? footprints, int cost)
+        MovementFootprint[]? footprints)
     {
         if (!ActionEngine.IsMassive(room, mover))
             return false;
@@ -45,7 +45,6 @@ internal sealed partial class BoardActions
             return false;
 
         // 待选期间保留原棋盘及移动点。所有落点确认后一起写入。
-        board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + cost };
         var move = new PushMovement(mover.Id, destination, [.. path], footprints, displaced, []);
         var data = JsonSerializer.SerializeToElement(new
         {
