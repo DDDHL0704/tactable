@@ -315,6 +315,7 @@ internal static class StoryValidation
                     _ => false
                 };
                 Require(validTarget && (item.Target.Kind == "door" || item.ActorRegionId is null && !item.KeepDoorClosed)
+                    && (!item.RequireSameSpace || item.Target.Kind == "token")
                     && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
                         && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
@@ -377,7 +378,7 @@ internal static class StoryValidation
         private static bool HasInteractionFigureSelector(StoryInteractionFigure figure) =>
             figure.Seat is not null || figure.GroupRef is not null || figure.ReservationIds is not null
             || figure.UnitDefId is not null || figure.Hero is not null || figure.Wounded is not null
-            || figure.Incapacitated is not null
+            || figure.Incapacitated is not null || figure.Small is not null
             || figure.Carries is not null || figure.CarriesNoneOf is not null || figure.MarkerCount is not null
             || figure.Tags is not null || figure.TagsAny is not null;
 
