@@ -100,6 +100,7 @@ internal sealed partial class EffectExecution
         ["createDeploymentGroup"] = effect => effect.CreateDeploymentGroup(),
         ["deployWithSurge"] = effect => effect.DeployWithSurge(),
         ["deployCompanion"] = effect => effect.DeployCompanion(),
+        ["deploySeatCompanion"] = effect => effect.DeploySeatCompanion(),
         ["returnGroup"] = effect => effect.ReturnGroup(),
         ["exhaustGroup"] = effect => effect.ExhaustGroup(),
         ["setGroupController"] = effect => effect.SetGroupController(),
@@ -355,7 +356,7 @@ internal sealed partial class EffectExecution
     {
         if (target.Figure is not { } figure)
             return null;
-        if (Board.Groups.Find(group => group.Id == figure.GroupId)?.CompanionOfFigureId is not null)
+        if (Board.Groups.Find(group => group.Id == figure.GroupId)?.IsCompanion == true)
             return 0;
         var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == figure.UnitDefId);
         return unit is { Figures: 1 } ? unit.Cost : unit?.ReinforceCost;

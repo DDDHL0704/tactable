@@ -103,7 +103,7 @@ internal sealed partial class EffectExecution
         if (Board.Phase != BoardState.ActivationPhase
             || Reference("activation.groupId") is not { } activationGroupId
             || Board.Groups.Find(group => group.Id == activationGroupId) is not { } hostGroup
-            || hostGroup.Owner != Seat || hostGroup.CompanionOfFigureId is not null)
+            || hostGroup.Owner != Seat || hostGroup.IsCompanion)
             return;
 
         var isActivationStart = state.Trigger.Timing == RuleTiming.ActivationStart;
@@ -131,10 +131,10 @@ internal sealed partial class EffectExecution
             ? Board.Groups.Where(group => group.UnitDefId == unitDefId)
             : Board.Groups.Where(group => group.FigureIds.Contains(companionId));
         var candidates = groups.Where(group => group.Owner == Seat
-                && group.CompanionOfFigureId is { } ownerId
-                && (source is null || ownerId == source.Id)
-                && Board.Figures.Any(figure => figure.Id == ownerId && figure.Owner == Seat
-                    && EffectRuntime.InPlay(figure))
+                && (group.SeatCompanion ? !group.Activated
+                    : group.CompanionOfFigureId is { } ownerId && (source is null || ownerId == source.Id)
+                    && Board.Figures.Any(figure => figure.Id == ownerId && figure.Owner == Seat
+                        && EffectRuntime.InPlay(figure)))
                 && BoardActions.DeployedActivationFigures(Board, group.Id).Count() == 1)
             .Take(2).ToArray();
         if (candidates is not [var companion])
@@ -144,7 +144,7 @@ internal sealed partial class EffectExecution
         if (queue?.GroupId == companion.Id || queue?.Following.Any(item => item.GroupId == companion.Id) == true)
             return;
         var limitOwnerId = Arg("oncePerHostActivation").ValueKind == JsonValueKind.True
-            ? companion.CompanionOfFigureId : null;
+            ? companion.CompanionOfFigureId ?? companion.Id : null;
         // 旧快照可能只记了主人编号，此次宿主激活仍沿用原额度。
         if (limitOwnerId is not null && Board.ActionState.UsedCompanionLimits
             .Any(key => key == limitOwnerId || key == $"{limitOwnerId}:{companion.UnitDefId}"))

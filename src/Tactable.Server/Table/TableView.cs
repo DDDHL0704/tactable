@@ -56,6 +56,11 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CompanionOfFigureId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SeatCompanion { get; init; }
+
+    internal bool IsCompanion => CompanionOfFigureId is not null || SeatCompanion;
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SharedActivationWith { get; init; }
 

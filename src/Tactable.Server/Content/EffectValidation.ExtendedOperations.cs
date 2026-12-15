@@ -271,6 +271,12 @@ internal sealed partial class EffectValidation
                 Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                     $"{args.Label}只能用于攻击涌动窗口");
                 break;
+            case "deploySeatCompanion":
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart, RuleTiming.EffectActivate),
+                    $"{args.Label}只能用于 mission.start 或 effect.activate");
+                args.Check("unitDefId", value => String(value) is { } unitId
+                    && units.Any(unit => unit.Id == unitId && unit.Figures == 1));
+                break;
             case "deployCompanion":
                 args.Check("unitDefId", value => String(value) is { } unitId
                     && units.Any(unit => unit.Id == unitId && unit.Figures == 1));
