@@ -29,6 +29,7 @@ internal sealed partial class EffectValidation
                 Require(operation.Type switch
                 {
                     "choose" => args["source"].ValueKind == JsonValueKind.Array,
+                    "repeatChoice" => true,
                     "chooseNextActivationGroup" => String(args["chooseSeat"]) is "p1" or "p2" or "opponent",
                     "rerollDie" => args.Has("choose") && OnlyAt(scope.Timing, RuleTiming.AttackRoll)
                         && String(args["pool"]) is "attack" or "defense" or "attackOrDefense",
@@ -607,6 +608,21 @@ internal sealed partial class EffectValidation
                     args.Check("remember", value => String(value) is "round" or "task", optional: true);
                     args.Value("maxCost", 0, optional: true);
                     args.String("prompt");
+                    break;
+                case "repeatChoice":
+                    args.String("prompt");
+                    var options = ReadArray<RepeatChoiceOption>(args["options"], args.Label + "的 options");
+                    Require(options.Length is >= 1 and <= 32 && options.All(option => option is not null
+                        && Text(option.Id) && Text(option.Label) && option.Operations is not null)
+                        && options.Select(option => option.Id).Distinct(StringComparer.Ordinal).Count() == options.Length,
+                        $"{args.Label}需有 1 到 32 个编号互异的选项，每项需有编号、名称及操作");
+                    foreach (var option in options)
+                    {
+                        var optionLabel = $"{args.Label}的选项「{option.Id}」";
+                        if (option.Condition is not null)
+                            ValidateCondition(option.Condition, optionLabel, 0);
+                        ValidateOperations(option.Operations, optionLabel, scope, depth + 1);
+                    }
                     break;
                 case "consumeChoice":
                     args.String("choiceId");

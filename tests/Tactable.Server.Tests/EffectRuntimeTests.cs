@@ -4071,6 +4071,75 @@ public sealed class EffectRuntimeTests
         Assert.All(undone.Log.Where(entry => entry.Seq == paused.Seq), entry => Assert.True(entry.Undone));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RepeatChoiceRechecksAffordabilityAfterEachBranchAndFinishesTheRound(bool skip)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string prompt = "分配补给";
+        var effect = Effect("distribute-supplies", "scenario", "supplies", RuleTiming.RoundEnd,
+            """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":3}""",
+            """
+            {"type":"repeatChoice","chooseSeat":"p1","prompt":"分配补给","options":[
+              {"id":"spare","label":"分出一份","condition":{"type":"compare","ref":"vp-p1","operator":"gte","value":1},
+               "operations":[
+                 {"type":"resource","resourceId":"vp-p1","target":"p1","delta":-1},
+                 {"type":"choose","choiceId":"receiver","required":true,"prompt":"确认送达","source":["confirm"]}
+               ]},
+              {"id":"all","label":"分出三份","condition":{"type":"compare","ref":"vp-p1","operator":"gte","value":3},
+               "operations":[{"type":"resource","resourceId":"vp-p1","target":"p1","delta":-3}]}
+            ]}
+            """,
+            """{"type":"resource","resourceId":"vp-p2","target":"p2","delta":1}""");
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "补给员", "p1", token);
+        await blue.Join(room, "哨兵", "p2", token);
+        var view = await red.Apply(new { type = "round.end" }, token);
+        var batchSeq = view.Seq;
+        Assert.Equal(1, view.Round);
+        Assert.Equal(prompt, view.Action.Choice!.Prompt);
+        Assert.Equal(["spare", "all", EffectRuntime.Skip], view.Action.Choice.Options!.Select(option => option.Id));
+        var otherSeat = await blue.View(snapshot => snapshot.Seq == batchSeq, token);
+        Assert.Equal("p1", otherSeat.Action.WaitingFor);
+        Assert.Null(otherSeat.Action.Choice!.Options);
+
+        for (var index = 0; index < (skip ? 1 : 3); index++)
+        {
+            view = await Resolve(view, "spare");
+            Assert.Equal("确认送达", view.Action.Choice!.Prompt);
+            Assert.Equal(2 - index, Score(view, "vp-p1"));
+            view = await Resolve(view, "confirm");
+            if (index < 2)
+                Assert.Equal(["spare", EffectRuntime.Skip], view.Action.Choice!.Options!.Select(option => option.Id));
+        }
+        if (skip)
+            view = await Resolve(view, EffectRuntime.Skip);
+
+        Assert.Equal(batchSeq, view.Seq);
+        Assert.Equal(2, view.Round);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(skip ? 2 : 0, Score(view, "vp-p1"));
+        Assert.Equal(1, Score(view, "vp-p2"));
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal(0, Score(undone, "vp-p1"));
+        Assert.Equal(0, Score(undone, "vp-p2"));
+
+        Task<TableView> Resolve(TableView paused, string option) => red.Apply(new
+        {
+            type = "choice.resolve", choiceId = paused.Action.Choice!.Id, optionId = option,
+            seq = paused.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+
+        static int Score(TableView snapshot, string id) => snapshot.Trackers.Single(tracker => tracker.Id == id).Value;
+    }
+
     [Fact]
     public async Task RoundEndChoiceFinishesBeforeNextRoundStarts()
     {
