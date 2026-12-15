@@ -109,7 +109,7 @@ internal sealed partial class EffectExecution
         var doors = new BoardActions(rules.Room, Board, Seat, default, rules)
             .AdjacentClosedDoors(figure)
             .Where(door => Board.DoorObjects.GetValueOrDefault(door.Id)?.Locked != true
-                && DoorObjects.OpeningBlockReason(Board, door, Seat) is null)
+                && DoorObjects.OpeningBlockReason(rules.Room, Board, door, Seat, figure) is null)
             .ToArray();
         var choice = Pick("door.open", doors.Select(door => new ChoiceOptionView(door.Id, DoorLabel.For(Board.Map, door)))
             .ToArray(), "选择要打开的相邻门");

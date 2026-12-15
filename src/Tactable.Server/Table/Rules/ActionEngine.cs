@@ -847,11 +847,11 @@ internal static class ActionEngine
         var noExitRegions = regions
             .Where(region => region.PreventMovementExit)
             .Select(region => region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet()).ToArray();
-        var directionRegions = voluntary
+        var directionRegions = voluntary && MissionAffiliation.Seat(room.Package, figure) is { } missionSeat
             ? (from region in regions
-               where region.VoluntaryMovementDirections?.GetValueOrDefault(figure.Owner) is not null
+               where region.VoluntaryMovementDirections?.GetValueOrDefault(missionSeat) is not null
                select (Cells: region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet(),
-                   Steps: region.VoluntaryMovementDirections![figure.Owner]
+                   Steps: region.VoluntaryMovementDirections![missionSeat]
                        .Select(step => new Cell(step[0], step[1])).ToHashSet())).ToArray()
             : [];
 

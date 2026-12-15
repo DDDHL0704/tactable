@@ -66,7 +66,8 @@ internal static class StoryPlacement
             ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= (placement.Within ?? int.MaxValue))
                 .ToDictionary(item => item.Cell, item => item.Distance)
             : null;
-        var observers = board.Figures.Where(other => other.Owner == placement.VisibleFromSeat
+        var observers = board.Figures.Where(other => placement.VisibleFromSeat is not null
+                && MissionAffiliation.Seat(room.Package, other) == placement.VisibleFromSeat
                 && StatusDeployment.IsOnMap(other) && StoryVisibility.CanSeeGroup(board, other.GroupId, placement.Seat))
             .Select(other => (Target: MeasureTarget.ForFigure(other.Id), Geometry: TableGeometry.For(board, room.Package, other)))
             .ToArray();

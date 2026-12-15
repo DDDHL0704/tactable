@@ -163,6 +163,7 @@
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位可带 `cardId?: string`，填写同一内容包中已有的卡牌定义编号，用于显示完整卡面。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位可填 `ignoreMissionAffiliation: true`，让该单位跳过剧本按控制座位或阵营筛棋子的规则。标记控制也跳过该单位，可以用单位定义或小组编号直接指定。战斗、卡牌效果和操控权限仍用棋子的正常归属。
 - 单位可填 `faction?: string` 记录部署牌阵营，和控制座位 `side` 各自独立。`tags?: string[]` 记录单位特性编号。效果匹配标签时合并 `tags` 和原有的 `notes` 标签，按原值匹配。
 - 单位可填 `mode: "skirmish" | "campaign"`，限制玩家在哪种房间通过 `group.create` 或 `plan.apply` 加入该单位。缺省或填 `null` 时两种房间均可使用。剧本按自己的开局与部署规则布置棋子。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。

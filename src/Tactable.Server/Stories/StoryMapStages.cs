@@ -147,9 +147,10 @@ internal sealed partial class StoryEngine
         StoryFactionAdjustment? AdjustForDeparture(FigureView figure)
         {
             if (action.OwnerAdjustments is not null)
-                return action.OwnerAdjustments.GetValueOrDefault(figure.Owner);
-            var faction = room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.Faction;
-            return faction is null ? null : action.FactionAdjustments?.GetValueOrDefault(faction);
+                return MissionAffiliation.Seat(room.Package, figure) is { } seat
+                    ? action.OwnerAdjustments.GetValueOrDefault(seat) : null;
+            return MissionAffiliation.Faction(room.Package, figure) is { } faction
+                ? action.FactionAdjustments?.GetValueOrDefault(faction) : null;
         }
 
         // 先保留原地和平移落点，再检查手动落点，最后逐枚找最近空位。

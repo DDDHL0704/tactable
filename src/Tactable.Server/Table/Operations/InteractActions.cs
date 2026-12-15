@@ -358,7 +358,7 @@ internal sealed partial class BoardActions
             if (MissionOptions(geometry, actor, target, doorTarget, door.Id, OpenDoor, label, strict,
                     closedDoorLabel: $"互动：{doorLabel}", asHero: asHero) is { } options)
                 return options;
-            if (DoorObjects.OpeningBlockReason(board, door, seat) is { } reason)
+            if (DoorObjects.OpeningBlockReason(room, board, door, seat, actor) is { } reason)
             {
                 if (strict)
                     throw new OperationError(reason);
