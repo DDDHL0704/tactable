@@ -1,10 +1,13 @@
 // 战役页上和故事书有关的两块：新建战役时选故事书，存档页上的战役星图。
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Seat, UnitDef } from "../api/types";
+import { woundedFace } from "../table/activation";
 import { CardPeek } from "../table/CardArea";
 import { origName, zhName } from "../table/labels";
+import { Peek } from "../table/Peek";
+import { AttributeDice, UnitStats } from "../table/UnitStats";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
@@ -53,27 +56,117 @@ export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]
 const HEROES_MIN = 2;
 const HEROES_MAX = 4;
 
-/** 选人时看的起始牌：小卡图一排，悬停放大看牌面和译文；包里没有卡图的只写名字。 */
+/**
+ * 点开的大图：再点同一处、点别处或按 Esc 关掉。触屏没有悬停，靠点开看。
+ * 触发元素带 data-pin，点它不算“点别处”，由它自己的点击来开关。
+ * Esc 在捕获阶段先收下并拦住：外面建战役的弹层也按 Esc 关，不拦的话一下全关、选好的英雄就没了。
+ */
+function usePinned<T>() {
+  const [pinned, setPinned] = useState<T | null>(null);
+  useEffect(() => {
+    if (pinned === null) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest(".peek.pinned, [data-pin]")) return;
+      setPinned(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setPinned(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [pinned]);
+  return [pinned, setPinned] as const;
+}
+
+/** 选人时看的牌：小卡图一排，鼠标悬停放大，点一下钉住大图（触屏也能看）；包里没有卡图的只写名字。 */
 function StartCards({ ids, cards }: { ids: string[]; cards?: CardDef[] }) {
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
+  const [pinned, setPinned] = usePinned<{ key: string; def: CardDef; rect: DOMRect }>();
   return (
     <span className="bs-card-row">
       {ids.map((id, i) => {
         const def = cards?.find((c) => c.id === id);
+        const key = `${id}-${i}`;
         return (
           <figure
-            key={`${id}-${i}`}
+            key={key}
             className="bs-card"
+            data-pin
             title={def && !def.image ? def.textZh?.trim() || def.text?.trim() || undefined : undefined}
-            onPointerEnter={(e) => def?.image && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+            onPointerEnter={(e) => e.pointerType === "mouse" && def?.image && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
             onPointerLeave={() => setPeek(null)}
+            onClick={(e) => def?.image && setPinned(pinned?.key === key ? null : { key, def, rect: e.currentTarget.getBoundingClientRect() })}
           >
             {def?.image ? <img src={assetUrl(def.image)} alt={zhName(def)} loading="lazy" draggable={false} /> : <figcaption>{def ? zhName(def) : id}</figcaption>}
           </figure>
         );
       })}
-      {peek && <CardPeek def={peek.def} rect={peek.rect} seat="p2" />}
+      {pinned ? <CardPeek def={pinned.def} rect={pinned.rect} seat="p2" tools={null} /> : peek && <CardPeek def={peek.def} rect={peek.rect} seat="p2" />}
     </span>
+  );
+}
+
+/** 卡牌的费用按数字排；内容包里有的写成字符串，没写的排最前。 */
+const costOf = (c: CardDef | undefined) => Number(c?.cost ?? 0) || 0;
+
+/**
+ * 选英雄时看的一位英雄：卡图（点开看原图）、名字、数值和属性骰、能力原文的中文、负伤面，
+ * 再列这名英雄的整组职业牌：起始牌一排在前，其余按经验费用排在后一排。数据里没有的就不画。
+ */
+function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackage; classDeck?: { cardIds: string[]; startingCardIds?: string[] | null } }) {
+  // 原图按自己的像素宽放大，不拉伸发虚；屏幕窄就收进屏幕。
+  const [zoom, setZoom] = usePinned<{ rect: DOMRect; width: number }>();
+  const hurt = woundedFace(unit);
+  const start = classDeck?.startingCardIds ?? [];
+  const rest = (classDeck?.cardIds ?? [])
+    .filter((id) => !start.includes(id))
+    .map((id) => pkg.cards.find((c) => c.id === id))
+    .filter((c): c is CardDef => Boolean(c))
+    .sort((a, b) => costOf(a) - costOf(b))
+    .map((c) => c.id);
+  return (
+    <article className="hero-sheet">
+      <div className="hs-top">
+        {unit.image && (
+          <button className="hs-art" data-pin title="看原图" onClick={(e) => setZoom(zoom ? null : { rect: e.currentTarget.getBoundingClientRect(), width: e.currentTarget.querySelector("img")?.naturalWidth || 560 })}>
+            <img src={assetUrl(unit.image)} alt="" draggable={false} />
+          </button>
+        )}
+        <div className="hs-face">
+          <header>
+            <strong>{zhName(unit)}</strong>
+            {origName(unit) && <small>{origName(unit)}</small>}
+          </header>
+          <UnitStats unit={unit} pkg={pkg} />
+          {unit.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
+        </div>
+      </div>
+      {unit.textZh?.trim() && <Paras text={unit.textZh} className="hs-text" />}
+      {hurt && (
+        <section className="hs-hurt">
+          <h5>负伤</h5>
+          <UnitStats unit={hurt} pkg={pkg} />
+          {hurt.attributes && <AttributeDice attributes={hurt.attributes} pkg={pkg} />}
+          {hurt.textZh?.trim() && hurt.textZh !== unit.textZh && <Paras text={hurt.textZh} className="hs-text" />}
+        </section>
+      )}
+      {start.length > 0 && <StartCards ids={start} cards={pkg.cards} />}
+      {rest.length > 0 && <StartCards ids={rest} cards={pkg.cards} />}
+      {zoom && unit.image && (
+        <Peek rect={zoom.rect} width={Math.min(zoom.width, 720, window.innerWidth - 16)} pinned>
+          <div className="unit-peek p2">
+            <img src={assetUrl(unit.image)} alt="" />
+          </div>
+        </Peek>
+      )}
+    </article>
   );
 }
 
@@ -83,9 +176,12 @@ function StartCards({ ids, cards }: { ids: string[]; cards?: CardDef[] }) {
  * 存进存档后每个任务开局按场景的部署区自动摆上。
  * 启用整备的书由指挥官方建档，英雄只能选书里配了职业组的单位（契约第 12 节）。
  * 战役按规则带 2～4 名英雄（两人、三人时服务器开任务会发补偿），人数不对时不能建，按钮旁写原因。
+ * 英雄名单旁边是正在看的那位的卡面：鼠标指着、键盘停着就看，点一下选上或取消；
+ * 触屏没有悬停，第一下只看，再点同一位才选上或取消（和待选按钮的触屏做法一样）。
  */
-export function BookSetup(props: { book: Storybook; units: UnitDef[]; cards?: CardDef[]; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
-  const { book, units, cards, busy, onBack, onCreate } = props;
+export function BookSetup(props: { book: Storybook; pkg: ContentPackage; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
+  const { book, pkg, busy, onBack, onCreate } = props;
+  const { units, cards } = pkg;
   const classes = book.preparation ? new Set(book.preparation.decks.filter((d) => d.kind === "heroClass").map((d) => d.unitDefId)) : null;
   const [seat, setSeat] = useState<Seat>(classes ? "p1" : "p2");
   const [picked, setPicked] = useState<string[]>([]);
@@ -103,7 +199,18 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; cards?: Ca
   }
   const rank = (source: string | null) => (source === null ? 2 : source === book.source?.trim() ? 0 : 1);
   groups.sort((a, b) => rank(a.source) - rank(b.source));
-  const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= HEROES_MAX ? cur : [...cur, id]));
+  // 正在看的英雄：没指过谁时先看已选的第一位，都没选就看名单最上面那位（按分组后的顺序）。
+  const [look, setLook] = useState<string | null>(null);
+  const listed = groups.flatMap((g) => g.units);
+  const shown = listed.find((u) => u.id === look) ?? listed.find((u) => picked.includes(u.id)) ?? listed[0];
+  const touch = useRef(false);
+  const [armed, setArmed] = useState<string | null>(null);
+  const press = (id: string) => {
+    setLook(id);
+    if (touch.current && armed !== id) return setArmed(id);
+    toggle(id);
+  };
   // 收回到只看英雄时，隐藏的单位也要移出阵容，免得建档时一起送出。
   const togglePool = () => {
     if (everyone) setPicked((cur) => cur.filter((id) => heroes.some((h) => h.id === id)));
@@ -149,22 +256,37 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; cards?: Ca
         ))}
       </div>
       <h3>英雄</h3>
-      {groups.map((g) => (
-        <section key={g.source ?? ""} className="bs-group">
-          {/* 只有一组时不写出处，和以前一样。 */}
-          {groups.length > 1 && <h4>{g.source ?? "其他"}</h4>}
-          <ul className="bs-heroes">
-            {g.units.map((u) => (
-              <li key={u.id}>
-                <button aria-pressed={picked.includes(u.id)} disabled={picked.length >= HEROES_MAX && !picked.includes(u.id)} title={origName(u)} onClick={() => toggle(u.id)}>
-                  {u.image ? <img src={assetUrl(u.image)} alt="" draggable={false} /> : <i />}
-                  <span>{zhName(u)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div className="bs-pick">
+        <div className="bs-list">
+          {groups.map((g) => (
+            <section key={g.source ?? ""} className="bs-group">
+              {/* 只有一组时不写出处，和以前一样。 */}
+              {groups.length > 1 && <h4>{g.source ?? "其他"}</h4>}
+              <ul className="bs-heroes">
+                {g.units.map((u) => (
+                  <li key={u.id}>
+                    {/* 选满了也能指着看，所以不用 disabled（禁用的按钮收不到悬停）。 */}
+                    <button
+                      aria-pressed={picked.includes(u.id)}
+                      aria-disabled={picked.length >= HEROES_MAX && !picked.includes(u.id)}
+                      aria-current={shown?.id === u.id}
+                      title={origName(u)}
+                      onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
+                      onMouseEnter={() => setLook(u.id)}
+                      onFocus={() => setLook(u.id)}
+                      onClick={() => press(u.id)}
+                    >
+                      {u.image ? <img src={assetUrl(u.image)} alt="" draggable={false} /> : <i />}
+                      <span>{zhName(u)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        {shown && <HeroSheet key={shown.id} unit={shown} pkg={pkg} classDeck={prep?.decks.find((d) => d.kind === "heroClass" && d.unitDefId === shown.id)} />}
+      </div>
       {(startRows.length > 0 || award.length > 0) && (
         <details className="bs-cards">
           <summary>起始牌</summary>
