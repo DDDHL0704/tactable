@@ -383,7 +383,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addCleave` | `amount` 为非负整数或数值引用。在 `attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈，最终按普通顺劈规则提供目标选择。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未退出、身上没有伤害的负伤英雄。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，让英雄在翻面后承受健康面总生命超过该值的部分。 |
-| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。该参数只用于 `attack.surgeSpend` 或 `attack.surgeResolve` |
+| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项，可用 `category` 筛选类别。默认由效果座位选择。填 `chooser: "targetOwner"` 时，由能看到效果和棋子的目标座位选择。填 `optional: true` 可跳过，即使只有一项也提问。必选且只有一项时直接弃置，没有候选时跳过。 |
 | `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |
 | `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子获得该类别的状态 |
@@ -413,6 +413,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `shareFigureSurges` | 在 `attack.beforeSurges` 用单位来源的无费用触发效果，将来源棋子当前面 `surges[]` 加入本次攻击。必填 `target`，使用 `kind: "attacker"`、`relation: "ally"` 和 `range` 筛选另一枚友方攻击者，可加 `tagsAny` 限定标签。购买沿用原费用和 `maxUses`，效果作用于当前攻击及其参战棋子。 |
 | `modifyRoll` | `field`（攻击时为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，检定时为 `successes`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
 | `convertRoll` | `pool`（`attack` 或 `defense`）、`from`、`to`（骰面图标或图标数组）、`count`（正整数或数值引用）。单个图标不能与 `from` 相同，数组可包含 `from` 以保留该图标。每个来源图标会生成 `to` 中的全部图标。配合 `choose` 的数值选项引用，可由玩家决定转换数量。 |
+| `lockAttackResults` | 用于 `attack.beforeSurges`。可填 `results`，键为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，值为该图标最终的非负整数总数。未列出的图标沿用当前总数。 |
 | `allowPowerMarker` | `target` 筛选可借出强化的友军棋子，`markerIds?` 限定可借用的强化类别。只在 `attack.beforePowerMarker` 生效。 |
 | `convertPowerMarker` | `markerId?` 限定原强化类别，`as` 是支付时视作的强化编号。只在 `attack.beforePowerMarker` 生效。 |
 | `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare` 给本次攻击的每项涌动能力增加可购买次数。 |
@@ -807,6 +808,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 `attack.rolled.attack.<图标>` 和 `attack.rolled.defense.<图标>` 在 `attack.beforeSurges`、`attack.surgeSpend` 和 `attack.surgeResolve` 按骰池统计重掷后的当前骰面。图标名同上。只计骰面上的图标，排除强化、状态、固定修正和结果转换。
 
 在该时点执行的 `modifyRoll` 和 `convertRoll` 即时生效，后续条件和数值引用读取更新后的结果。可以先用 `compare` 检查图标数量，再提供 `choose` 或可选发动。检查某一骰池可转换的数量时，用 `attack.result.attack.<图标>` 或 `attack.result.defense.<图标>`。数量采用与 `convertRoll` 相同的骰池归属规则。该时点处理完后按新结果计算可花的涌动。
+
+`lockAttackResults` 保留原骰和骰面，修改汇总后锁住本次结果。后续重掷、翻面、加减或转换图标和穿透修正不再影响本次攻击。涌动能力的伤害、精度和穿透修正同样不生效。只剩这些修正的涌动能力不会列为选项。
 
 ### 攻击汇总规则
 

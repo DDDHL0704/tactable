@@ -256,8 +256,8 @@ internal static partial class EffectRuntime
                         effect.Operations[0]).Length > 0,
                     _ => false
                 };
-            if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
-                || !execution.HasRequiredMovementCandidate() || !execution.HasRequiredInteractionCandidate()
+            if (execution.OnlyChangesLockedAttackResults() || !execution.CanPayPreviewCosts()
+                || !execution.HasRequiredAttackCandidate() || !execution.HasRequiredMovementCandidate() || !execution.HasRequiredInteractionCandidate()
                 || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || !hasAttackTargetOption)
@@ -356,7 +356,8 @@ internal static partial class EffectRuntime
                 continue;
 
             var execution = new EffectExecution(rules, new(source, trigger, window));
-            if (execution.Matches(source.Definition.Conditions) && execution.HasRequiredCardChoiceCandidates())
+            if (execution.Matches(source.Definition.Conditions) && !execution.OnlyChangesLockedAttackResults()
+                && execution.HasRequiredCardChoiceCandidates())
                 yield return (source, execution.HasRequiredSurgeDeploymentCandidate(remainingSurges));
         }
     }
@@ -450,10 +451,18 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             _ => null
         });
 
+    private bool AttackResultChangeBlocked(string operation) =>
+        Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
+        && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
+            or "chooseDieFace" or "lockAttackResults";
+
+    internal bool OnlyChangesLockedAttackResults() =>
+        state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
+
     internal void Continue()
     {
         // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
-        if (!state.CostPaid && (!HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
+        if (!state.CostPaid && (OnlyChangesLockedAttackResults() || !HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
             || !HasDefeatedFigureDeploymentCandidate()
             || !HasSecretAgendaOpenDeploymentCandidate() || !HasRequiredInteractionCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
@@ -468,7 +477,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             var step = Step;
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
-            execute(this);
+            if (!AttackResultChangeBlocked(step.Operation.Type))
+                execute(this);
             if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
             CompleteStep();

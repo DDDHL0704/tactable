@@ -98,6 +98,9 @@ internal sealed partial class BoardActions
 
     private RollView RefreshResultConditions(RuleBatchContext rules, RollView roll)
     {
+        if (CurrentAttack.ResultsLocked)
+            return roll;
+
         // 重掷结束后按当前状态汇总，掷骰时已经确定的骰池照常保留。
         var offense = AttackResultModifier(rules, roll.AttackerFigureId, ConditionRollRole.Attack);
         var defense = AttackResultModifier(rules, roll.TargetFigureId, ConditionRollRole.Defense);
@@ -322,6 +325,9 @@ internal sealed partial class BoardActions
                     ? new(condition, definition.ConditionOnAttacker ? AttackConditionTarget.Attacker : AttackConditionTarget.Defender) : null,
                 definition.RecoverDamage, definition.RecoverStrain, definition.Blast, definition.Cleave),
             checked(definition.MaxUses + CurrentAttack.SurgeUseBonus)))
+            .Select(ability => CurrentAttack.ResultsLocked
+                ? ability with { Effects = ability.Effects with { Damage = 0, Accuracy = 0, Pierce = 0 } }
+                : ability)
             .Where(ability => ability.Effects != new SurgeEffects()
                 || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true)
             // 关键词被取消后保留原能力和费用，已购买的涌动仍能正常结算。

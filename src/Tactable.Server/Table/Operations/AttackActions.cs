@@ -53,6 +53,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public string[] SuppressedKeywords { get; init; } = [];
     public AttackFlag[] Flags { get; init; } = [];
     public Dictionary<string, int> PowerMarkerPayments { get; init; } = [];
+    public bool ResultsLocked { get; init; }
     public RollModifiers? EffectModifiers { get; init; }
     public Dictionary<string, int> RollConversions { get; init; } = [];
     public Dictionary<string, string>? ContentSurges { get; init; }
