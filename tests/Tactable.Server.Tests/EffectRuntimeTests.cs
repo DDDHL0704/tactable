@@ -1100,6 +1100,64 @@ public sealed class EffectRuntimeTests
         Assert.Equal(successes == 2, roll.Test.Passed);
     }
 
+    [Theory]
+    [InlineData(0, "@skip", 0, 0, 2)]
+    [InlineData(0, "1", 1, 1, 2)]
+    [InlineData(0, "2", 2, 2, 2)]
+    [InlineData(3, "1", 4, 1, 1)]
+    [InlineData(4, null, 4, 0, 0)]
+    public async Task EffectTestOffersSelectableStrainBeforeCreatingRoll(int strain, string? selection,
+        int expectedStrain, int expectedBonus, int affordableCosts)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("training", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"test","attribute":"strength","target":{"kind":"enemy"},"difficulty":2,
+             "strainBonus":{"maxCost":2,"successesPerCost":1}}
+            """);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Dice = [.. package.Dice, new("training", "检定骰", "#555555", "attack", [new(0, 1, 0, 0, 0, 0, null)])],
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with
+            {
+                Strain = 4,
+                Attributes = new() { ["strength"] = ["training"] }
+            } : unit).ToArray()
+        }) with { Mode = "campaign" };
+        var source = NoticeFigure("trainer", "trainers", "p1", Unit, 1, 1);
+        var tester = NoticeFigure("tester", "testers", "p2", Enemy, 2, 1) with { Strain = strain };
+        room.Board.Figures.AddRange([source, tester]);
+        room.Board.Activation = new(source.GroupId, source.Owner, source.Id, 2, []);
+        var batch = new RuleBatch("training");
+        var rules = new RuleBatchContext(room, room.Board, source.Owner, null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, source.Id, new(source.Owner, source.Id));
+
+        rules.Drain();
+
+        if (affordableCosts > 0)
+        {
+            Assert.Equal(tester.Owner, Assert.IsType<PendingChoice>(batch.Choice).Seat);
+            Assert.Equal(Enumerable.Range(1, affordableCosts).Select(cost => cost.ToString()).Append("@skip"),
+                batch.Choice!.Options!.Select(option => option.Id));
+            Assert.Empty(room.Board.Rolls);
+            Assert.Equal(strain, room.Board.Figures.Single(figure => figure.Id == tester.Id).Strain);
+            rules.Resolve(selection!);
+            rules.Drain();
+        }
+        else
+            Assert.Null(batch.Choice);
+
+        Assert.Null(batch.Choice);
+        Assert.Equal(expectedStrain, room.Board.Figures.Single(figure => figure.Id == tester.Id).Strain);
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1 + expectedBonus, roll.Test!.Total);
+        Assert.Equal(expectedBonus, roll.Test.SuccessModifier);
+        Assert.Equal(expectedBonus > 0, roll.Test.Passed);
+    }
+
     [Fact]
     public async Task EffectTestUsesFocusAppliedDuringThePreRollWindow()
     {
