@@ -106,10 +106,16 @@ internal sealed partial class EffectExecution
             || hostGroup.Owner != Seat || hostGroup.IsCompanion)
             return;
 
-        var isActivationStart = state.Trigger.Timing == RuleTiming.ActivationStart;
-        if (isActivationStart
-            ? Board.Activation?.GroupId != hostGroup.Id
-            : state.Trigger.Timing != RuleTiming.ActivationGroupEnd || Board.ActionState.EndingSeat != Seat)
+        var resume = state.Trigger.Timing switch
+        {
+            RuleTiming.ActivationStart when Board.Activation?.GroupId == hostGroup.Id => true,
+            // 组内单枚结束时，先保存已完成棋子和待选的下一枚。
+            RuleTiming.ActivationEnd when Board.Activation is { FigureId: null } active
+                && active.GroupId == hostGroup.Id => true,
+            RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd when Board.ActionState.EndingSeat == Seat => false,
+            _ => (bool?)null
+        };
+        if (resume is null)
             return;
 
         var source = Board.Figures.Find(figure => figure.Id == Source.FigureId && EffectRuntime.InPlay(figure));
@@ -153,7 +159,7 @@ internal sealed partial class EffectExecution
             && Pick("activate", [new("activate", "激活同伴")], "是否激活同伴？", optional: true) is null)
             return;
 
-        var inserted = new QueuedCompanionActivation(companion.Id, isActivationStart, limitOwnerId);
+        var inserted = new QueuedCompanionActivation(companion.Id, resume.Value, limitOwnerId);
         Board.ActionState = Board.ActionState with
         {
             QueuedCompanionActivation = queue is null ? inserted : queue with { Following = [.. queue.Following, inserted] }
