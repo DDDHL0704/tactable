@@ -275,6 +275,10 @@ internal sealed partial class EffectExecution
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
+        var sightDestination = spec.LineOfSightTo is null ? null : SpatialAnchor(spec.LineOfSightTo);
+        if (spec.LineOfSightTo is not null && sightDestination is not
+            ({ Point.FigureId: not null } or { Kind: "space" or "token" or "door" or "damageable" }))
+            return [];
         var geometry = needsGeometry || spec.NearToken is not null ? Geometry(anchor?.Figure) : null;
         var nearbyTokens = spec.NearToken is { DefIds: { } tokenIds }
             ? SpatialObjects("token").Where(token => token.TokenDefId is { } id && tokenIds.Contains(id)).ToArray()
@@ -342,6 +346,8 @@ internal sealed partial class EffectExecution
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
                 (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
+                (sightDestination is null || item.Figure is { } observer
+                    && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&
                 (spec.NearFigure is not { } nearby || item.Figure is not null
                     && Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length
                         >= (nearby.MinCount ?? 1)))
