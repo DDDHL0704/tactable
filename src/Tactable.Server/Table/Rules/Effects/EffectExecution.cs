@@ -631,6 +631,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (key == "room.mode")
             return JsonSerializer.SerializeToElement(rules.Room.Mode);
+        if (key == "attack.blast" && state.Trigger.Timing == RuleTiming.AttackDamage
+            && Board.Attack is { RemainingBlast: { } blast } current && current.Id == state.Window.AttackId)
+            return JsonSerializer.SerializeToElement(blast);
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
         if (key == "source.card" && Source.CardId is { } cardId)

@@ -37,6 +37,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public SurgeDef[]? EffectSurges { get; init; }
     public SurgeDef[]? AddedSurges { get; init; }
     public int AddedBlast { get; init; }
+    public int? RemainingBlast { get; init; }
     public string? WeaponAttackType { get; init; }
     public string[] DefenseDice { get; init; } = [];
     public string[] AttackDice { get; init; } = [];
@@ -456,6 +457,7 @@ internal sealed partial class BoardActions
         var window = AttackWindow();
         window.Values!["attack.hit"] = JsonSerializer.SerializeToElement(false);
         window.Values["attack.netDamage"] = JsonSerializer.SerializeToElement(0);
+        window.Values["attack.blast"] = JsonSerializer.SerializeToElement(0);
         window.Values["attack.damageSuffered"] = JsonSerializer.SerializeToElement(0);
         window.Values["attack.damagedFigures"] = JsonSerializer.SerializeToElement(Array.Empty<string>());
         rules.RemoveAttackHooks(state.Id);
