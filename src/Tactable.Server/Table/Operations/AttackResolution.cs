@@ -204,12 +204,15 @@ internal sealed partial class BoardActions
         }
 
         var surges = FinalAttackResolution().Surges;
-        var definition = CurrentAttack.Surges[ChoiceIndex(option)];
-        var effectId = CurrentAttack.ContentSurges?.GetValueOrDefault(option);
+        var attack = CurrentAttack;
+        var definition = attack.Surges[ChoiceIndex(option)];
+        var effectId = attack.ContentSurges?.GetValueOrDefault(option);
         // 效果可以暂停。先保存本次花费，后续窗口沿用确认时的涌动预算。
-        board.Attack = CurrentAttack with
+        board.Attack = attack with
         {
-            Purchases = [.. CurrentAttack.Purchases, option],
+            Purchases = [.. attack.Purchases, option],
+            // 花费期间骰面已定。后置效果仍用购买时的数据，即使原骰已离开历史。
+            SurgePurchaseIcons = attack.SurgePurchaseIcons ?? (effectId is null ? null : SnapshotAttackDieIcons()),
             ClosedSurges = surges with { Spent = 0 }
         };
         var window = AttackWindow() with { PurchasedEffectId = effectId };
@@ -218,6 +221,19 @@ internal sealed partial class BoardActions
             .Where(item => item.Target.Kind == "figure").Select(item => item.Target.Id).ToArray()));
         EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeSpend,
             $"{CurrentAttack.Id}:surge:{CurrentAttack.Purchases.Length}:{option}", window);
+    }
+
+    private Dictionary<string, JsonElement> SnapshotAttackDieIcons()
+    {
+        var values = new Dictionary<string, JsonElement>();
+        var dice = CurrentAttackRoll.Dice;
+        foreach (var pool in new[] { "attack", "defense" })
+        {
+            var faces = dice.Where(die => die.Pool == pool).Select(Face).ToArray();
+            foreach (var icon in new[] { "accuracy", "damage", "surge", "block", "evade", "dodge" })
+                values.Add($"attack.rolled.{pool}.{icon}", JsonSerializer.SerializeToElement(faces.Sum(face => IconCount(face, icon))));
+        }
+        return values;
     }
 
     private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules, int remainingSurges,

@@ -120,6 +120,10 @@ internal sealed partial class BoardActions
         // 后置窗口和子攻击可以各自暂停，随本次攻击保存标记。
         window = window with { AttackFlags = state.Flags };
         EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, attackId, window);
+        var purchaseIcons = state.SurgePurchaseIcons;
+        // 旧存档可能在花费后暂停。原攻击仍在时可以从已定骰面补齐。
+        if (purchaseIcons is null && state.Purchases.Any(option => state.ContentSurges?.ContainsKey(option) == true))
+            purchaseIcons = SnapshotAttackDieIcons();
         board.Attack = null;
 
         // 从已保存的购买顺序恢复，每次购买使用独立的队列键。
@@ -132,6 +136,8 @@ internal sealed partial class BoardActions
             {
                 ["attack.surgeCost"] = JsonSerializer.SerializeToElement(state.Surges[ChoiceIndex(option)].Cost)
             };
+            foreach (var (key, value) in purchaseIcons!)
+                values.Add(key, value);
             EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeAfter, $"{attackId}:surgeAfter:{index + 1}",
                 window with { PurchasedEffectId = effectId, Values = values });
         }
