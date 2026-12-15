@@ -3,7 +3,7 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
-import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
+import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
@@ -277,6 +277,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           ? you === "p2"
             ? "先挑支线"
             : `等${seatName("p2")}${joined ? "" : "入席并"}挑支线`
+          : // 开局发的牌带的待选（#826 取得单位）：没有整备轮，选项摆在星图上面，选完才能开任务；站点上不再写一遍。
+            !prep.status && prep.choiceRequired
+            ? true
+            : // 英雄方看不到对方选什么，只知道在等谁；选下一关的分支待选由星图自己写。
+              !prep.status && campaign.story?.waitingFor === foe && campaign.story.nextKind !== "choice"
+              ? `等${seatName(foe)}选择`
           : prep.status
           ? // 在等对方整备：整备区的标题已经写了在等谁，星图上只锁住不再重复（审计第 23 条）；对方没入席时整备区不说，这里照旧写。
             prep.status[you] !== "inProgress"
@@ -504,6 +510,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2" && (
         <SideDeckChoice deck={deck} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
+      {/* 整备轮里的待选摆在整备台里；没有整备轮时（开局发的牌带的待选，#826）单独摆在这里。 */}
+      {prep?.setupComplete && !prep.status && effectChoice && (
+        <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} busy={busy} onPick={choose} />
+      )}
       {paused && (
         <section className="prep-panel prep-paused">
           <p className="prep-wait">整备暂停，打完强制任务接着整备</p>
@@ -525,6 +535,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           owned={owned}
           heroes={heroes}
           cards={cards}
+          units={pkg?.units ?? []}
           you={you}
           busy={busy}
           agenda={agendaChoice}

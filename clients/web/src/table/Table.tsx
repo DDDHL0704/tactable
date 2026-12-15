@@ -1792,19 +1792,24 @@ function StatusDeploy({
   const sd = windowDeploy
     ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: option(view, "status.reinforce")?.targetIds ?? [] }
     : view.statusDeployment;
-  if (!sd || view.you !== "p1" || (!windowDeploy && !inStatusPhase(view)) || view.story?.result) return null;
+  if (view.you !== "p1" || view.story?.result) return null;
+  const open = sd && (windowDeploy || inStatusPhase(view)) ? sd : null;
+  const effects = deployRowEffects(view);
+  if (!open && !effects.length) return null;
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? 0;
   // 服务器的候选只按默认落点算：没有默认部署区（自由开的任务、场景没画区）或默认区摆不下时两栏都空，
   // 以前整行不显示，连手选落点的入口也没了（审计 TAU-060）。这时本地列出能手选的组，点了直接去地图上点落点。
   // 剧本房间有自己的部署区和留给剧情的组，不走这条。
   const manual =
-    !windowDeploy && !view.story && !regions.length && !sd.deployableGroupIds.length && !sd.reinforceableGroupIds.length ? manualDeploy(view, units, threat) : null;
-  // 没有候选的一栏不显示，两栏都空就整行不显示。
-  const lists = [
-    { kind: "deploy" as const, title: "部署", ids: manual?.deploy ?? sd.deployableGroupIds },
-    { kind: "reinforce" as const, title: "增援", ids: manual?.reinforce ?? sd.reinforceableGroupIds },
-  ].filter((l) => l.ids.length > 0);
-  if (!lists.length) return null;
+    open && !windowDeploy && !view.story && !regions.length && !open.deployableGroupIds.length && !open.reinforceableGroupIds.length ? manualDeploy(view, units, threat) : null;
+  // 没有候选的一栏不显示，两栏都空、也没有同伴部署效果就整行不显示。
+  const lists = open
+    ? [
+        { kind: "deploy" as const, title: "部署", ids: manual?.deploy ?? open.deployableGroupIds },
+        { kind: "reinforce" as const, title: "增援", ids: manual?.reinforce ?? open.reinforceableGroupIds },
+      ].filter((l) => l.ids.length > 0)
+    : [];
+  if (!lists.length && !effects.length) return null;
   // 选中的组不在候选里了（威胁花掉了、撤销了），就当没选。
   const picked = pick && lists.some((l) => l.kind === pick.kind && l.ids.includes(pick.groupId)) ? pick : null;
   const chosen = picked ? view.groups.find((g) => g.id === picked.groupId) : undefined;
@@ -1844,6 +1849,25 @@ function StatusDeploy({
           })}
         </span>
       ))}
+      {effects.length > 0 && (
+        <span className="deploy-list">
+          {effects.map((o) => (
+            <button
+              key={o.id}
+              disabled={!o.enabled}
+              title={o.enabled ? undefined : (o.reason ?? "")}
+              onClick={() => {
+                // 落点走效果自己的待选（先选部署点、再选格），手上正选着的组先放下，免得点格时放错。
+                if (placing) onPlace(null);
+                setPick(null);
+                void run({ type: "effect.activate", effectId: o.id, requestId: crypto.randomUUID(), seq: view.seq });
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </span>
+      )}
       {picked && chosen && (
         <DeployWhere
           regions={regions}
@@ -2084,12 +2108,21 @@ function ReasonAsk({ label, onSubmit, onCancel }: { label: string; onSubmit: (re
 }
 
 /**
+ * 状态阶段和剧本部署窗口里指挥官方的主动效果（#829）：这时服务器只列同伴部署这类效果（比如重新部署座位同伴），
+ * 摆进部署、增援那一行，状态条上的通用效果按钮不再重复。效果的落点照常走地图上的待选，选完回到这一行接着部署。
+ */
+function deployRowEffects(view: TableView) {
+  if (view.you !== "p1" || view.story?.result || !(inStatusPhase(view) || storyDeployWindow(view))) return [];
+  return (view.action?.available ?? []).filter((o) => o.type === "effect.activate");
+}
+
+/**
  * 玩家自己触发的效果（卡牌的“使用此能力”这类）：服务器在 available 里给 effect.activate 项，id 就是效果编号。
  * 每项一个按钮，禁用时悬停写服务器原因；提交带新 requestId 和当前 seq。
  */
 function EffectButtons({ view, run }: { view: TableView; run: Run }) {
   const effects = (view.action?.available ?? []).filter((o) => o.type === "effect.activate");
-  if (view.you === null || effects.length === 0) return null;
+  if (view.you === null || effects.length === 0 || deployRowEffects(view).length > 0) return null;
   return (
     <span className="hud-effects">
       {effects.map((o) => (
