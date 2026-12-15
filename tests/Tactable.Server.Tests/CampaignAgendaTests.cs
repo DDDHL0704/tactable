@@ -469,6 +469,9 @@ public sealed class CampaignAgendaTests
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
             package["cards"]!.AsArray().Add(JsonNode.Parse(
                 """{"id":"false-orders","name":"假指令","deck":"奖励","cost":0,"side":"p1"}""")!);
             foreach (var definition in JsonNode.Parse("""
@@ -510,7 +513,7 @@ public sealed class CampaignAgendaTests
         Assert.Equal(2, other.Action.ActionsLeft);
         Assert.Contains(Cards(other, "p2-hero-scout"), card => card.Id == reward.Id);
         await hero.Apply(new { type = "activation.end" }, game.Token);
-        await officer.Apply(new { type = "activation.start", groupId = guard.Id }, game.Token);
+        await officer.Apply(new { type = "activation.start", groupId = guard.Id, figureId = guard.FigureIds[0] }, game.Token);
         await officer.Apply(new { type = "activation.end" }, game.Token);
 
         var limited = await hero.Apply(new { type = "activation.start", groupId = scout.Id }, game.Token);
