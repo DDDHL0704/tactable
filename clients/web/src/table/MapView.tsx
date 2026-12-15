@@ -37,6 +37,8 @@ export type MapViewProps = {
   dock?: { key: string; measure: () => { left: number; top: number } | null };
   /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
   resetView?: MutableRefObject<(() => void) | null>;
+  /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
+  turnView?: MutableRefObject<((cw: boolean) => void) | null>;
   /** 逐枚放置时已经选好的格子（#251），按选取顺序写序号。只画不接点击。 */
   picked?: { x: number; y: number; n: number }[];
   /**
@@ -444,6 +446,8 @@ export function MapView(props: MapViewProps) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
+      onContextMenu={(e) => e.preventDefault()}
       // 从侧栏备战区把棋子拖进地图（HTML 拖放，和地图内的指针拖动分开）。
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("text/x-figure")) return;

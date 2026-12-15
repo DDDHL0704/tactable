@@ -70,6 +70,19 @@ export const IconShuffle = ({ size }: P) => (
 );
 
 /** 复位视角：一个准星。 */
+/** 转动视角的弧形箭头；cw 为顺时针。 */
+export const IconTurn = ({ size, cw }: P & { cw?: boolean }) => (
+  <svg {...box(size)}>
+    <path
+      d={cw ? "M3.5 8A4.5 4.5 0 1 1 8 12.5M9.7 10.8 8 12.5l1.7 1.7" : "M12.5 8A4.5 4.5 0 1 0 8 12.5M6.3 10.8 8 12.5l-1.7 1.7"}
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const IconRecenter = ({ size }: P) => (
   <svg {...box(size)}>
     <circle cx="8" cy="8" r="4.2" stroke="currentColor" strokeWidth="1.5" />
