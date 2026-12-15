@@ -26,7 +26,7 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { hintsFor, type HintMoment } from "./conditionHints";
-import { IconLayers, IconLock, IconRecenter } from "../ui/icons";
+import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
 import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
@@ -146,6 +146,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const dock = useDock();
   // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
   const resetView = useRef<(() => void) | null>(null);
+  const turnView = useRef<((cw: boolean) => void) | null>(null);
   // 新的掷骰一出来，详情先收起，地图右侧留给骰卡（审计第 6 条）；之后再点棋子、标记物或门就照常打开。
   // 记下最后一次打开详情时最新掷骰的序号，有更新的掷骰就收起；进房间时已有的不算，撤销掉掷骰也不收。
   // 在渲染里算而不是事后改状态：骰卡出来的同一次画面里详情就收了，地图量到的就是收好以后的那块。
@@ -822,6 +823,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         threeD={threeD}
         onThreeD={toggle3d}
         onResetView={() => resetView.current?.()}
+        onTurnView={(cw) => turnView.current?.(cw)}
         mission={hasMission ? mission : null}
       />
       <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
@@ -849,6 +851,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             topInset: hudBottom,
             dock: { key: dock.key, measure: dock.measure },
             resetView,
+            turnView,
             // 已选格子带序号：手选整组部署时是本地点过的，效果待选时是服务器记下的。
             picked: (placing?.cells.length ? placing.cells : myChoice?.placement?.selectedCells)?.map((c, i) => ({ ...c, n: i + 1 })),
             rotations,
@@ -1201,6 +1204,8 @@ function TopBar(p: {
   threeD: boolean;
   onThreeD: () => void;
   onResetView: () => void;
+  /** 3D 时转动视角，cw 为顺时针。给不方便按 Shift 拖动的人一个一点就转的办法。 */
+  onTurnView: (cw: boolean) => void;
   /** 战役任务房间里入座的玩家才有：打开结算弹窗。 */
   onSettle?: () => void;
   /** 战役任务房间，或写了备注的遭遇战场景才有：重新打开简报。 */
@@ -1234,7 +1239,17 @@ function TopBar(p: {
           3D
         </button>
       )}
-      <button className="icon" title={p.threeD ? "复位视角（右键拖动旋转，滚轮缩放）" : "复位视角（拖动空白处平移，滚轮缩放）"} onClick={p.onResetView}>
+      {p.threeD && (
+        <>
+          <button className="icon" title="逆时针转 45°" onClick={() => p.onTurnView(false)}>
+            <IconTurn size={16} />
+          </button>
+          <button className="icon" title="顺时针转 45°" onClick={() => p.onTurnView(true)}>
+            <IconTurn size={16} cw />
+          </button>
+        </>
+      )}
+      <button className="icon" title={p.threeD ? "复位视角（拖动空白处或按 WASD 平移，按住 Shift 拖动旋转，滚轮缩放）" : "复位视角（拖动空白处或按 WASD 平移，滚轮缩放）"} onClick={p.onResetView}>
         <IconRecenter size={16} />
       </button>
       {p.artMode && (
