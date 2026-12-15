@@ -396,6 +396,8 @@ internal sealed partial class EffectValidation
             $"{label}缺少 tags 或 tagsAny");
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
+        Require(target.HasDeploymentCard is null || target.ObjectKind == "figure",
+            $"{label}的 hasDeploymentCard 需要 figure 目标");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");
         Require(target.ExcludeRef is null || Text(target.ExcludeRef), $"{label}的 excludeRef 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",

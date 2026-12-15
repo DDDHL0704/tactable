@@ -313,6 +313,8 @@ internal sealed partial class EffectExecution
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
                 (spec.Faction is null || item.Figure is { } factionFigure
                     && ActionEngine.Unit(rules.Room, factionFigure).Faction == spec.Faction) &&
+                (spec.HasDeploymentCard is null || item.Figure is { } deploymentFigure
+                    && HasDeploymentCard(deploymentFigure) == spec.HasDeploymentCard) &&
                 (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId
                     && unit.Rank == spec.UnitRank)) &&
                 (spec.SurgeDeployment is null
@@ -352,6 +354,12 @@ internal sealed partial class EffectExecution
              from destination in Points(target)
              select geometry!.Distance(origin, destination)).Min();
     }
+
+    private bool HasDeploymentCard(FigureView figure) =>
+        // 旧战役房间也可能用单位耐力识别英雄。
+        !FigureDamage.IsHero(rules.Room, Board, figure)
+        && Board.Groups.Find(group => group.Id == figure.GroupId) is { HeroId: null, CompanionOfFigureId: null }
+        && ActionEngine.Unit(rules.Room, figure).HasDeploymentCard != false;
 
     private bool CanReceiveCardEffect(FigureView? figure) =>
         figure is null || Definition.Source.Kind != "card"
