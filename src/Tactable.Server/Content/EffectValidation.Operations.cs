@@ -752,6 +752,16 @@ internal sealed partial class EffectValidation
                     Require(scope.Timing.All(timing => timing == RuleTiming.SupplyDraw),
                         $"{args.Label}只能拦截本次领取抽出的补给牌");
                     break;
+                case "replaceSupplyDraw":
+                    Require(OnlyAt(scope.Timing, RuleTiming.BeforeSupplyDraw),
+                        $"{args.Label}只能在补给抽牌前替换本次抽牌");
+                    args.Value("count", 1, optional: true);
+                    args.String("prompt");
+                    args.Check("cardDefIds", value => ArrayOf(value, item =>
+                            String(item) is { } id && cards.ContainsKey(id))
+                        && value.GetArrayLength() > 0 && value.EnumerateArray().Select(String).Distinct().Count()
+                        == value.GetArrayLength());
+                    break;
                 case "discard":
                     args.String("card");
                     args.String("destination", optional: true);
