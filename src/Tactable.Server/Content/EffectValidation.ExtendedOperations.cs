@@ -189,6 +189,12 @@ internal sealed partial class EffectValidation
                         && value.GetArrayLength() > 0
                         && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()), optional: true);
                     args.Check("maxCopies", value => args.Has("sharedSlotUnitDefIds") && Integer(value, 1), optional: true);
+                    args.Check("maxCopiesByUnitDefId", value => value.ValueKind == JsonValueKind.Object
+                        && args.Has("sharedSlotUnitDefIds")
+                        && ValidStrings(value.EnumerateObject().Select(item => item.Name).ToArray())
+                        && value.EnumerateObject().All(item => Integer(item.Value, 1)
+                            && args["sharedSlotUnitDefIds"].EnumerateArray().Any(id => String(id) == item.Name)),
+                        optional: true);
                     break;
                 }
                 if (type == "reserveDeploymentBatches")

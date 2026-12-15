@@ -686,17 +686,23 @@ internal sealed partial class EffectExecution
     private void SelectOpenDeploymentGroups()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
-        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!);
+        var maxCopies = Number("maxCopies", minimum: 1, fallback: 256);
+        var sharedSlot = (Read<string[]>("sharedSlotUnitDefIds") ?? [])
+            .ToDictionary(id => id, _ => maxCopies);
+        var remainingCopies = story.RemainingOpeningDeploymentCopies(
+            Read<Dictionary<string, int>>("maxCopiesByUnitDefId") ?? []);
+        foreach (var (id, copies) in remainingCopies)
+            sharedSlot[id] = copies;
+
+        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!, remainingCopies);
         var count = Number("count", minimum: 1);
-        var sharedSlot = (Read<string[]>("sharedSlotUnitDefIds") ?? []).ToHashSet();
-        var distinct = available.Count(unit => !unit.Unique && !sharedSlot.Contains(unit.Id))
+        var distinct = available.Count(unit => !unit.Unique && !sharedSlot.ContainsKey(unit.Id))
             + available.Where(unit => unit.Unique).Select(unit => unit.Name).Distinct().Count();
-        if (available.Any(unit => sharedSlot.Contains(unit.Id)))
+        if (available.Any(unit => sharedSlot.ContainsKey(unit.Id)))
             distinct++;
         if (distinct < count)
             throw new OperationError("自选部署组的可用候选不足");
-        var selected = ChooseOpeningDeploymentGroups(available, budget: null, count,
-            sharedSlot, Number("maxCopies", minimum: 1, fallback: 256));
+        var selected = ChooseOpeningDeploymentGroups(available, budget: null, count, sharedSlot);
         if (rules.IsPaused)
             return;
         foreach (var entry in story.RegisterOpenDeploymentGroups(selected))
@@ -705,14 +711,14 @@ internal sealed partial class EffectExecution
     }
 
     private List<UnitDef> ChooseOpeningDeploymentGroups(List<UnitDef> available, int? budget, int? count = null,
-        HashSet<string>? sharedSlot = null, int maxCopies = 256)
+        IReadOnlyDictionary<string, int>? sharedSlot = null)
     {
         var selected = new List<UnitDef>();
         var sharedSlotTaken = false;
         while (true)
         {
             var options = available.Where(unit => (budget is null || unit.Cost <= budget)
-                    && (count != 0 || sharedSlotTaken && sharedSlot?.Contains(unit.Id) == true))
+                    && (count != 0 || sharedSlotTaken && sharedSlot?.ContainsKey(unit.Id) == true))
                 .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
                     $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
             // 保留预留待选的键，旧房间可以恢复尚未完成的选择。
@@ -724,7 +730,7 @@ internal sealed partial class EffectExecution
             var unit = available.Single(item => item.Id == choice[5..]);
             selected.Add(unit);
             budget -= unit.Cost;
-            if (sharedSlot?.Contains(unit.Id) == true)
+            if (sharedSlot is not null && sharedSlot.TryGetValue(unit.Id, out var maxCopies))
             {
                 if (!sharedSlotTaken)
                     count--;
