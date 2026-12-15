@@ -3708,6 +3708,11 @@ a.button.primary {
   background: var(--panel-2);
   box-shadow: var(--plate), inset 3px 0 0 var(--accent);
 }
+/* 星图上面的当前一步（开局设置、整备台、没有整备轮时单独摆的待选）和星图之间留出和“现在”那行一样的空。 */
+.journey > .prep-panel,
+.journey > .prep-effect {
+  margin-bottom: 12px;
+}
 .prep-effect h4 {
   margin: 0;
   font-size: 14px;
