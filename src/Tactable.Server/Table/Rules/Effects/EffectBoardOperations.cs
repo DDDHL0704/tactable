@@ -71,6 +71,8 @@ internal sealed partial class EffectExecution
             return false;
         if (mode == "exactSpaces")
             return ExactSpaceSteps(figure).Count > 0;
+        if (TargetSpecFor("occupiedTarget") is not null)
+            return OccupiedTargetCandidates().Any(occupant => OccupiedTargetDestinations(figure, occupant, mode).Count > 0);
         var reachable = MovementDestinations(figure, mode);
         return TargetCandidates(TargetSpecFor("destination"),
             item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell)).Length > 0;
@@ -91,14 +93,29 @@ internal sealed partial class EffectExecution
     private int MovementPoints(FigureView figure) => Number("points",
         fallback: ActionEngine.Speed(rules.Room, Board, figure));
 
-    private Dictionary<Cell, MovementReach> MovementDestinations(FigureView figure, string? mode)
+    private Dictionary<Cell, MovementReach> MovementDestinations(FigureView figure, string? mode,
+        HashSet<string>? allowEndOnFigureIds = null)
     {
         var allowStay = Read<bool>("allowStay");
         return ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
-                allowMovementLinks: mode != "push", voluntary: mode != "push")
+                allowMovementLinks: mode != "push", voluntary: mode != "push",
+                allowEndOnFigureIds: allowEndOnFigureIds)
             .Reach(MovementPoints(figure), countSpaces: mode is "push" or "voluntarySpaces")
             .Where(item => item.CanEnd && (item.Path.Count > 0 || allowStay))
             .ToDictionary(item => item.Cell);
+    }
+
+    private EffectTarget[] OccupiedTargetCandidates() => TargetCandidates(TargetSpecFor("occupiedTarget"))
+        .Where(item => item.Figure is { X: not null, Y: not null }).ToArray();
+
+    private Dictionary<Cell, MovementReach> OccupiedTargetDestinations(FigureView mover, EffectTarget occupant, string? mode)
+    {
+        var occupiedCells = MovementFootprint.Of(occupant.Figure!).Cells().ToHashSet();
+        return MovementDestinations(mover, mode, [occupant.Id])
+            .Where(item => item.Value.Path.Count > 0
+                && MovementFootprint.Of(mover with { X = item.Key.X, Y = item.Key.Y })
+                    .Cells().Any(occupiedCells.Contains))
+            .ToDictionary(item => item.Key, item => item.Value);
     }
 
     private IReadOnlyList<Dictionary<Cell, Cell[]>> ExactSpaceSteps(FigureView figure)
@@ -136,6 +153,9 @@ internal sealed partial class EffectExecution
         var storeAs = ArgText("storeAs");
         if (storeAs is not null)
             state.Values[storeAs] = JsonSerializer.SerializeToElement<string?>(null);
+        var storeOccupiedAs = ArgText("storeOccupiedAs");
+        if (storeOccupiedAs is not null)
+            state.Values[storeOccupiedAs] = JsonSerializer.SerializeToElement<string?>(null);
         if (Target(legal: RequiresMovementCandidate ? CanMoveFigure : null)
             is not { Figure: { X: not null, Y: not null } figure })
             return;
@@ -144,6 +164,7 @@ internal sealed partial class EffectExecution
         var exactSpaces = mode == "exactSpaces";
         var voluntarySpaces = mode == "voluntarySpaces";
         var countSpaces = push || voluntarySpaces;
+        Cell[] path;
         var optional = Arg("optional").ValueKind == JsonValueKind.True;
         var blocked = MovementBlock(figure, mode);
         if (blocked is not null)
@@ -153,51 +174,72 @@ internal sealed partial class EffectExecution
                 return;
             throw new OperationError(blocked);
         }
-        var raw = Arg("destination");
-        if (raw.ValueKind == JsonValueKind.String)
+        if (TargetSpecFor("occupiedTarget") is not null)
         {
-            var reference = raw.GetString()!;
-            var value = Value(reference);
-            raw = value.ValueKind != JsonValueKind.Undefined ? value : raw;
-        }
-        Cell[] path;
-        if (exactSpaces)
-        {
-            if (PickExactSpacePath(figure, optional) is not { } exactPath)
+            var occupant = Target("occupiedTarget", item => item.Figure is not null
+                    && OccupiedTargetDestinations(figure, item, mode).Count > 0,
+                $"选择要进入其占格的棋子", optional: optional);
+            if (occupant?.Figure is not { } occupiedFigure)
                 return;
-            path = exactPath;
-        }
-        else if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
-        {
-            var reachable = MovementDestinations(figure, mode);
-            var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
-                $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
-                optional: optional || voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
-            if (destination is null)
+            var destinations = OccupiedTargetDestinations(figure, occupant, mode);
+            var options = destinations.Select(item => new ChoiceOptionView(
+                $"cell:{item.Key.X}:{item.Key.Y}", CellLabel.For(item.Key.X, item.Key.Y))).ToArray();
+            var selected = Pick("occupiedDestination", options,
+                $"选择进入 {occupant.Label} 占据的哪一格");
+            if (selected is null)
                 return;
-            path = [.. reachable[destination.Point.Cell].Path];
+            var destination = destinations.First(item => $"cell:{item.Key.X}:{item.Key.Y}" == selected).Value;
+            if (storeOccupiedAs is not null)
+                state.Values[storeOccupiedAs] = JsonSerializer.SerializeToElement(occupiedFigure.Id);
+            path = [.. destination.Path];
         }
         else
         {
-            var points = MovementPoints(figure);
-            // 效果移动一次只更新目标棋子，落点须能容纳完整底座。
-            var movement = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
-                allowMovementLinks: !push, voluntary: !push);
-            if (raw.ValueKind == JsonValueKind.Array)
+            var raw = Arg("destination");
+            if (raw.ValueKind == JsonValueKind.String)
             {
-                path = raw.EnumerateArray().Select(ReadCell).ToArray();
-                var validation = movement.ValidatePath(path, points, countSpaces: countSpaces);
-                if (validation.Reason is { } reason)
-                    throw new OperationError(reason);
+                var reference = raw.GetString()!;
+                var value = Value(reference);
+                raw = value.ValueKind != JsonValueKind.Undefined ? value : raw;
+            }
+            if (exactSpaces)
+            {
+                if (PickExactSpacePath(figure, optional) is not { } exactPath)
+                    return;
+                path = exactPath;
+            }
+            else if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
+            {
+                var reachable = MovementDestinations(figure, mode);
+                var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
+                    $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
+                    optional: optional || voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
+                if (destination is null)
+                    return;
+                path = [.. reachable[destination.Point.Cell].Path];
             }
             else
             {
-                var destination = ReadCell(raw);
-                var reachable = movement.Reach(points, countSpaces: countSpaces)
-                    .FirstOrDefault(item => item.Cell == destination && item.CanEnd);
-                if (reachable is null)
-                    throw new OperationError("效果移动无法到达目标格");
-                path = [.. reachable.Path];
+                var points = MovementPoints(figure);
+                // 效果移动一次只更新目标棋子，落点须能容纳完整底座。
+                var movement = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
+                    allowMovementLinks: !push, voluntary: !push);
+                if (raw.ValueKind == JsonValueKind.Array)
+                {
+                    path = raw.EnumerateArray().Select(ReadCell).ToArray();
+                    var validation = movement.ValidatePath(path, points, countSpaces: countSpaces);
+                    if (validation.Reason is { } reason)
+                        throw new OperationError(reason);
+                }
+                else
+                {
+                    var destination = ReadCell(raw);
+                    var reachable = movement.Reach(points, countSpaces: countSpaces)
+                        .FirstOrDefault(item => item.Cell == destination && item.CanEnd);
+                    if (reachable is null)
+                        throw new OperationError("效果移动无法到达目标格");
+                    path = [.. reachable.Path];
+                }
             }
         }
         if (storeAs is not null)

@@ -500,7 +500,21 @@ internal sealed partial class EffectValidation
                     break;
                 case "move":
                     args.Target("target", scope.Target);
-                    if (args["destination"] is { ValueKind: JsonValueKind.Object } destination &&
+                    Require(args.Has("occupiedTarget") || !args.Has("storeOccupiedAs"),
+                        args.Label + "的 storeOccupiedAs 需要使用 occupiedTarget");
+                    if (args.Has("occupiedTarget"))
+                    {
+                        Require(!args.Has("destination"), args.Label + "的 occupiedTarget 不能和 destination 同时使用");
+                        args.Target("occupiedTarget");
+                        Require(ReadObject<TargetSpec>(args["occupiedTarget"], args.Label + "的 occupiedTarget").ObjectKind
+                            is "figure" or "hero", args.Label + "的 occupiedTarget 必须筛选棋子");
+                        args.String("storeOccupiedAs", optional: true);
+                        foreach (var option in new[] { "optional", "requireCandidate" })
+                            args.Check(option, value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                                optional: true);
+                        Require(!args.Has("allowStay"), args.Label + "的 occupiedTarget 不使用 allowStay");
+                    }
+                    else if (args["destination"] is { ValueKind: JsonValueKind.Object } destination &&
                         destination.TryGetProperty("kind", out _))
                     {
                         args.Target("destination");
@@ -530,6 +544,8 @@ internal sealed partial class EffectValidation
                         args.Value("points", 0, optional: true);
                     args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push" or "exactSpaces",
                         optional: true);
+                    Require(!args.Has("occupiedTarget") || String(args["mode"]) != "exactSpaces",
+                        args.Label + "的 occupiedTarget 不能用于 exactSpaces");
                     args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     ValidateBranch(args, "onMoved", scope, depth, optional: true);

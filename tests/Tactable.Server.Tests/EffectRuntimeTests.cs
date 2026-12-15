@@ -2181,6 +2181,99 @@ public sealed class EffectRuntimeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task MoveCanEnterAFilteredOccupiedSpaceAndContinueUsingTheSavedFigure(bool includeSmallTargets)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("occupied-move", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"move","target":{"kind":"self"},"points":3,
+             "occupiedTarget":{"kind":"range","objectKind":"figure","relation":"enemy","range":3,
+                               "anchor":"source.figure","baseSize":{"w":1,"h":1}},
+             "storeOccupiedAs":"entered","requireCandidate":true}
+            """,
+            """
+            {"type":"move","target":{"kind":"context","selector":"entered"},"mode":"push","points":1,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},
+             "target":{"kind":"context","selector":"entered"},"weapon":"melee"}
+            """) with { Mode = "activated", Cost = new("action", 1) { CountsAsAttack = true } };
+        var room = await Create(http, token, [effect], package =>
+        {
+            var configured = NestedAttackPackage(package, blueHealth: 20);
+            var largeEnemy = configured.Units.Single(unit => unit.Id == Enemy) with
+            {
+                Id = "large-enemy",
+                Name = "重装兵",
+                Size = new(2, 1)
+            };
+            var map = configured.Maps[0];
+            return configured with
+            {
+                Units = [.. configured.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Attack = new("melee", ["strike"]) }
+                    : unit), largeEnemy],
+                Maps = [map with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() },
+                    .. configured.Maps.Skip(1)]
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var largeGroup = await red.Apply(new { type = "group.create", unitDefId = "large-enemy", owner = "p2" }, token);
+        var largeFigureId = largeGroup.Groups[^1].FigureIds[0];
+        await red.Apply(new { type = "figure.move", figureId = largeFigureId,
+            x = includeSmallTargets ? 4 : 2, y = 1 }, token);
+        GroupView? firstTarget = null;
+        GroupView? secondTarget = null;
+        if (includeSmallTargets)
+        {
+            firstTarget = await Place(red, "p2", 2, 1, token);
+            secondTarget = await Place(red, "p2", 1, 2, token);
+        }
+
+        var table = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var effectOption = table.Action.Available.SingleOrDefault(option => option.Type == "effect.activate");
+        if (!includeSmallTargets)
+        {
+            Assert.Null(effectOption);
+            return;
+        }
+
+        Assert.NotNull(effectOption);
+        table = await red.Apply(new { type = "effect.activate", effectId = effectOption.Id }, token);
+        Assert.Equal("effect", table.Action.Choice!.Kind);
+        Assert.Contains(table.Action.Choice.Options!, option => option.Id == firstTarget!.FigureIds[0]);
+        Assert.Contains(table.Action.Choice.Options!, option => option.Id == secondTarget!.FigureIds[0]);
+        Assert.DoesNotContain(table.Action.Choice.Options!, option => option.Id == largeFigureId);
+
+        table = await red.Apply(Choose(table, firstTarget!.FigureIds[0]), token);
+        Assert.Equal((2, 1), (table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).X,
+            table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).Y));
+        Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:3:1");
+        table = await red.Apply(Choose(table, "cell:3:1"), token);
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var response = choice.Options!.FirstOrDefault(option => option.Id == "finish") ?? choice.Options![0];
+            table = await red.Apply(Choose(table, response.Id), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal((2, 1), (table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).X,
+            table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).Y));
+        Assert.Equal((3, 1), (table.Figures.Single(figure => figure.Id == firstTarget.FigureIds[0]).X,
+            table.Figures.Single(figure => figure.Id == firstTarget.FigureIds[0]).Y));
+        Assert.Single(table.Rolls, roll => roll.Target?.Id == firstTarget.FigureIds[0]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task EnterSpacePushUsesTheEnteredCellAndIsOptionalOncePerActivation(bool skipFirst)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
