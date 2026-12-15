@@ -34,6 +34,8 @@ internal static class RuleTiming
     public const string AttackResolve = "attack.resolve";
     public const string AttackDamage = "attack.damage";
     public const string DefenseResolve = "defense.resolve";
+    public const string FigureDefeatCheck = "figure.defeatCheck";
+    public const string DamageRecoverCheck = "damage.recoverCheck";
     public const string FigureBeforeDefeat = "figure.beforeDefeat";
     public const string InteractCheck = "interact.check";
     public const string ControlCheck = "control.check";
@@ -69,7 +71,7 @@ internal static class RuleTiming
         SkirmishSetupComplete, RoundStart, ActivationBeforeStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
-        DefenseResolve, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,
+        DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,
         EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
         FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
 

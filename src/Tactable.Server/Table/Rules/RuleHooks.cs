@@ -38,6 +38,7 @@ internal sealed class RuleHooks
         continuations.Add(ResourceIncrease.Continuation, ResourceIncrease.Complete);
         continuations.Add(EffectExecution.ResourceContinuation, EffectExecution.ContinueAfterResource);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
+        continuations.Add(ActionEngine.CompleteFigureActivation, ActionEngine.FinishFigureActivation);
         continuations.Add(GroupAttachments.ReturnContinuation, GroupAttachments.ReturnAfterDefeat);
         continuations.Add(BoardActions.DamageDropContinuation, BoardActions.ResolveDamageDrop);
     }

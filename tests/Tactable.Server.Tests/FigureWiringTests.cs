@@ -13,6 +13,73 @@ namespace Tactable.Server.Tests;
 public sealed class FigureWiringTests
 {
     [Fact]
+    public async Task LethalDamageWaitsForTheFiguresActivationEndAndKeepsItsSource()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var unit = demo.Units.Single(item => item.Id == "p1-unit-1");
+        var source = new EffectSource("unit", unit.Id);
+        var package = demo with
+        {
+            Id = "deferred-defeat",
+            Effects =
+            [
+                new("stay-in-play", 1, source, "passive", [RuleTiming.FigureDefeatCheck], [new("deferDefeatUntilActivation")]),
+                new("no-recovery", 1, source, "passive", [RuleTiming.DamageRecoverCheck], [new("blockDamageRecovery")])
+            ]
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/deferred-defeat", package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+
+        var figure = new FigureView("infantry", "patrol", "p1", unit.Id, "巡线员", 1, 2, 1, 1, 0, 0, [], [], false);
+        var ally = figure with { Id = "ally", X = 3 };
+        var board = new BoardState(package.Maps[0], 1, "p1")
+        {
+            Figures = [figure, ally],
+            Groups = [new GroupView("patrol", "p1", unit.Id, "巡线组", false, [figure.Id, ally.Id]).WithActivations(1, 0)]
+        };
+        var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        var hooks = new RuleHooks();
+        var defeats = new List<FigureDefeatEvent>();
+        hooks.Register(RuleTiming.ActivationEnd, RuleHookScope.Mission, 0, "test.activationEnd", (rules, _) =>
+        {
+            var current = rules.Board.Figures.Single(item => item.Id == figure.Id);
+            Assert.False(current.Defeated);
+            Assert.True(EffectRuntime.DefeatDeferred(room, rules.Board, current));
+        });
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat",
+            (_, trigger) => defeats.Add(trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!));
+        var rules = new RuleBatchContext(room, board, "p1", null, hooks, new("伤害"));
+
+        ActionEngine.StartFigure(board, new("patrol", "p1", null, 0, []), ally);
+        var allyActivation = board.Activation!;
+        Assert.False(FigureDamage.ApplyDamage(rules, figure.Id, unit.Health, sourceFigureId: ally.Id).Defeated);
+        ActionEngine.EndActivation(rules, allyActivation);
+        rules.Drain();
+        Assert.Empty(defeats);
+
+        var active = ActionEngine.StartFigure(board, board.Activation!, figure);
+        Assert.False(FigureDamage.CanConfirmDefeat(room, board, board.Figures[0]));
+        Assert.Equal(unit.Health, FigureDamage.RecoverDamage(rules, figure.Id, unit.Health).Damage);
+        rules.Drain();
+        Assert.Empty(defeats);
+
+        board = JsonSerializer.Deserialize<BoardState>(JsonSerializer.Serialize(board, Database.Json), Database.Json)!;
+        room = room with { Board = board };
+        rules = new RuleBatchContext(room, board, "p1", null, hooks, new("激活结束"));
+        ActionEngine.EndActivation(rules, active);
+        Assert.False(board.Figures[0].Defeated);
+        rules.Drain();
+
+        Assert.True(board.Figures[0].Defeated);
+        Assert.Equal(ally.Id, Assert.Single(defeats).SourceFigureId);
+        Assert.Empty(board.Effects.DeferredDefeats);
+        Assert.False(EffectRuntime.DefeatDeferred(room, board, ally));
+        Assert.True(EffectRuntime.DefeatDeferred(room, board with { Round = 2 }, ally));
+    }
+
+    [Fact]
     public async Task EffectAttributeTestAddsAndConsumesFocusInItsBatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

@@ -50,14 +50,15 @@ internal static class FigureDamage
     internal static bool AllowsOrdinaryDamage(BoardState board, FigureView figure) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.InteractionDamageOnly != true;
 
-    private static bool AllowsDamageRecovery(BoardState board, FigureView figure) =>
-        board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NoDamageRecovery != true;
+    private static bool AllowsDamageRecovery(RoomState room, BoardState board, FigureView figure) =>
+        board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NoDamageRecovery != true
+        && !EffectRuntime.DamageRecoveryBlocked(room, board, figure);
 
     internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        return AllowsDamageRecovery(context.Board, figure)
+        return AllowsDamageRecovery(context.Room, context.Board, figure)
             ? Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) }) : figure;
     }
 
@@ -93,7 +94,7 @@ internal static class FigureDamage
             var damageImmune = board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id);
             // 同一次剧本调整的伤害与溢出疲劳在同一面结算，只检查一次击败。
             var adjustment = damage < 0
-                ? (AllowsDamageRecovery(board, figure) ? damage : 0)
+                ? (AllowsDamageRecovery(room, board, figure) ? damage : 0)
                 : SufferedDamage(board, figure, room.Package, damage);
             figure = figure with { Damage = Math.Max(0, figure.Damage + adjustment) };
             if (strain > 0)
@@ -145,7 +146,7 @@ internal static class FigureDamage
         try
         {
             var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount, damageCapacity);
-            if (!AllowsDamageRecovery(board, figure) && changed.Damage < figure.Damage)
+            if (changed.Damage < figure.Damage && !AllowsDamageRecovery(room, board, figure))
                 changed = changed with { Damage = figure.Damage };
             return endurance is null ? changed with { Strain = 0 } : changed;
         }
@@ -161,7 +162,7 @@ internal static class FigureDamage
         try
         {
             return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure),
-                recoverDamage && AllowsDamageRecovery(board, figure)));
+                recoverDamage && AllowsDamageRecovery(room, board, figure)));
         }
         catch (InvalidOperationException error)
         {
@@ -192,9 +193,23 @@ internal static class FigureDamage
             .Where(condition => condition.Id != conditionId).ToArray());
     }
 
-    internal static bool CanConfirmDefeat(FigureView figure, PackageDef package) =>
+    private static bool HasLethalDamage(FigureView figure, PackageDef package) =>
         !figure.IsIncapacitated && package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) is { } unit
         && DamageEngine.IsDefeatPending(figure, unit);
+
+    internal static bool CanConfirmDefeat(RoomState room, BoardState board, FigureView figure) =>
+        HasLethalDamage(figure, room.Package) && !DefeatDeferred(room, board, figure);
+
+    private static bool DefeatDeferred(RoomState room, BoardState board, FigureView figure) =>
+        (figure.IsWounded || !IsHero(room, board, figure)) && EffectRuntime.DefeatDeferred(room, board, figure);
+
+    internal static void RecheckDeferredDefeat(RuleBatchContext context, string figureId)
+    {
+        if (context.Board.Effects.DeferredDefeats.Remove(figureId, out var deferred)
+            && context.Board.Figures.Find(item => item.Id == figureId) is { X: not null, Y: not null } figure
+            && HasLethalDamage(figure, context.Room.Package))
+            ResolveDamage(context, figure, figure, deferred.Audience, deferred.SourceFigureId);
+    }
 
     internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>
         room.Mode == "campaign" && figure.Owner == "p2"
@@ -210,10 +225,21 @@ internal static class FigureDamage
         string? audience = null, string? sourceFigureId = null)
     {
         BoardActions.QueueDamageDrop(context, before, after.Damage - before.Damage);
-        if (!CanConfirmDefeat(after, context.Room.Package) ||
-            context.PendingDefeats.Contains(after.Id))
-            return Store(context.Board, after);
+        Store(context.Board, after);
+        if (!HasLethalDamage(after, context.Room.Package) || context.PendingDefeats.Contains(after.Id))
+            return after;
 
+        var deferred = context.Board.Effects.DeferredDefeats;
+        if (DefeatDeferred(context.Room, context.Board, after))
+        {
+            // 记住致命伤害的来源，激活结束时沿用同一次击败的归属。
+            if (after.Damage > before.Damage)
+                deferred[after.Id] = new(audience, sourceFigureId);
+            else
+                deferred.TryAdd(after.Id, new(audience, sourceFigureId));
+            return after;
+        }
+        deferred.Remove(after.Id);
         // 第一次负伤只翻面。击败和退出才在移除前开放替代窗口。
         if (after.IsWounded || !IsHero(context.Room, context.Board, after))
         {
@@ -225,7 +251,7 @@ internal static class FigureDamage
                 JsonSerializer.SerializeToElement(window, Database.Json), DefeatContinuation))
             {
                 context.PendingDefeats.Add(after.Id);
-                return Store(context.Board, after);
+                return after;
             }
         }
         return Defeat(context, after, audience, sourceFigureId);
@@ -243,7 +269,7 @@ internal static class FigureDamage
 
         var figure = context.Board.Figures.Find(item => item.Id == id);
         var values = window.Values!;
-        if (figure is not null && CanConfirmDefeat(figure, context.Room.Package))
+        if (figure is not null && CanConfirmDefeat(context.Room, context.Board, figure))
             Defeat(context, figure, EffectRuntime.Text(values["defeat.audience"]),
                 EffectRuntime.Text(values.GetValueOrDefault("defeat.source")));
     }
@@ -394,7 +420,10 @@ internal static class FigureDamage
 
     private static FigureView Store(BoardState board, FigureView figure)
     {
-        board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+        var index = board.Figures.FindIndex(item => item.Id == figure.Id);
+        if (figure.Defeated || figure.Damage < board.Figures[index].Damage)
+            board.Effects.DeferredDefeats.Remove(figure.Id);
+        board.Figures[index] = figure;
         return figure;
     }
 }
