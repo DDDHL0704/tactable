@@ -165,9 +165,13 @@ internal sealed partial class EffectValidation
                     $"{args.Label}需要遭遇战开场完成时点的无费用单位触发效果");
                 args.Check("faction", value => String(value) is { } faction
                     && units.Any(unit => unit.Faction == faction));
+                args.Check("allowedFaction", value => String(value) is { } allowed
+                    && allowed != String(args["faction"]) && units.Any(unit => unit.Faction == allowed), optional: true);
                 args.Check("tags", value => ArrayOf(value, item => Text(String(item)))
-                    && value.GetArrayLength() > 0
-                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!));
+                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!), optional: args.Has("allowedFaction"));
+                args.Check("forbiddenPlayDecks", value => ArrayOf(value, item => String(item) is { } deck
+                        && cards.Values.Any(card => card.Deck == deck))
+                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!), optional: true);
                 args.Check("maxGroups", value => Integer(value, 0));
                 break;
             case "reserveDeploymentBatches":
