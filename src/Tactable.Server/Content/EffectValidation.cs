@@ -238,16 +238,19 @@ internal sealed partial class EffectValidation
                 && operations.All(operation => operation is { Type: "changeMarker", Arguments: { } arguments }
                     && arguments.TryGetValue("card", out var sourceCard) && String(sourceCard) == "source.card"
                     && arguments.TryGetValue("markerId", out var marker) && String(marker) != "power");
-            var grantsInfluence = agendaKind == "ongoing"
+            var depletesAgenda = agendaKind == "ongoing"
                 && effect.Cost is { Type: null, ExhaustForTask: true, Actions: null, Strain: null,
-                    Damage: null, Resource: null, Optional: not true }
-                && effect.Operations is [{ Type: "grantCampaignResource", Arguments: { } grantArguments }]
+                    Damage: null, Resource: null, Optional: not true };
+            var grantsInfluence = effect.Operations is [{ Type: "grantCampaignResource", Arguments: { } grantArguments }]
                 && grantArguments.TryGetValue("resource", out var resource) && String(resource) == "influence";
+            var adjustsThreat = effect.Operations is [{ Type: "resource", Arguments: { } resourceArguments }]
+                && resourceArguments.TryGetValue("resourceId", out var tracker) && String(tracker) == ModePreset.Threat
+                && resourceArguments.TryGetValue("target", out var targetSeat) && String(targetSeat) is "owner" or "p1";
             Require(effect.Mode == "triggered" && OnlyAt(effectTimings, RuleTiming.FigureDefeated)
                 && effect.Source is { Kind: "card", SecretAgenda: false }
                 && effect.Fallback is null && effect.Choices is null or { Length: 0 }
-                && (recordsMarkers || grantsInfluence),
-                $"{label}的 recordDefeatAtMissionEnd 只用于无费用调整来源牌标记，或持续议程耗尽自身并增加影响力的击败响应");
+                && (recordsMarkers || depletesAgenda && (grantsInfluence || adjustsThreat)),
+                $"{label}的 recordDefeatAtMissionEnd 只用于无费用调整来源牌标记，或持续议程耗尽自身并增加影响力或调整威胁的击败响应");
         }
         if (effect.Source.AllowExhausted)
             Require(effect.Source.Kind == "card" && effect.Cost?.Type == "surge"

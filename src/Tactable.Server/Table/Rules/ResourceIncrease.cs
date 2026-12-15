@@ -14,7 +14,8 @@ internal static class ResourceIncrease
 
     internal static bool CanRespond(RuleBatchContext? rules, TrackerView tracker, long delta, string source)
     {
-        if (rules is null || tracker.Id != ModePreset.Threat || delta <= 0 || tracker.Value >= 20
+        // 任务结局同批的威胁变更直接入账，此时普通响应已关闭。
+        if (rules is null || rules.Story?.IsEnded == true || tracker.Id != ModePreset.Threat || delta <= 0 || tracker.Value >= 20
             || rules.Board.Story?.TrackersWithIncreaseBlocked.Contains(tracker.Id) == true
             || rules.Room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.ResourceBeforeIncrease)) != true)
             return false;
