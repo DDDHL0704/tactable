@@ -57,6 +57,8 @@ internal static class AttackableOptions
         var updated = definition with
         {
             RetainOnDefeat = value.TryGetProperty("retainOnDefeat", out _) ? definition.RetainOnDefeat : rules?.RetainOnDefeat == true,
+            IgnoreFigureBlockers = value.TryGetProperty("ignoreFigureBlockers", out _)
+                ? definition.IgnoreFigureBlockers : rules?.IgnoreFigureBlockers == true,
             AttackerSeats = value.TryGetProperty("attackerSeats", out _) ? definition.AttackerSeats : rules?.AttackerSeats,
             Defense = value.TryGetProperty("defense", out _) ? definition.Defense : rules?.Defense
         };
@@ -66,6 +68,7 @@ internal static class AttackableOptions
     public static bool Same(AttackableDef? first, AttackableDef? second) =>
         first?.Health == second?.Health
         && (first?.RetainOnDefeat == true) == (second?.RetainOnDefeat == true)
+        && (first?.IgnoreFigureBlockers == true) == (second?.IgnoreFigureBlockers == true)
         && (first?.AttackerSeats is { } seats
             ? second?.AttackerSeats is { } other && seats.ToHashSet().SetEquals(other)
             : second?.AttackerSeats is null)
@@ -75,8 +78,9 @@ internal static class AttackableOptions
         && first?.Defense?.ThreatResponse == second?.Defense?.ThreatResponse;
 
     public static ObjectAttackRules? Rules(ObjectAttackRules? definition) =>
-        definition is null or { AttackerSeats: null, Defense: null, RetainOnDefeat: false } ? null
-            : new() { AttackerSeats = definition.AttackerSeats, Defense = definition.Defense, RetainOnDefeat = definition.RetainOnDefeat };
+        definition is null or { AttackerSeats: null, Defense: null, RetainOnDefeat: false, IgnoreFigureBlockers: false } ? null
+            : new() { AttackerSeats = definition.AttackerSeats, Defense = definition.Defense,
+                RetainOnDefeat = definition.RetainOnDefeat, IgnoreFigureBlockers = definition.IgnoreFigureBlockers };
 
     public static bool IsIncapacitated(ObjectAttackRules? rules, int? health, int damage) =>
         rules?.RetainOnDefeat == true && damage >= health;
