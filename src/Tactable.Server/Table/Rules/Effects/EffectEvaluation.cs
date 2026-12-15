@@ -60,20 +60,21 @@ internal sealed partial class EffectExecution
 
     private bool CanAttack(ConditionExpr expression)
     {
+        var targetId = expression.TargetRef is null ? null : Reference(expression.TargetRef);
+        return (expression.TargetRef is null || targetId is not null)
+            && CanAttack(Reference(expression.Ref), targetId, expression.ControlAttacker == true);
+    }
+
+    private bool CanAttack(string? attackerId, string? targetId, bool controlAttacker = false)
+    {
         // 攻击候选本身会发现被动规则和视线能力，避免候选检查再次发起攻击预检。
         if (state.Trigger.Timing is RuleTiming.AttackTargetCheck or RuleTiming.AttackTargeting or RuleTiming.VisibilityCheck
-            || Board.Figures.Find(figure => figure.Id == Reference(expression.Ref)) is not { IsIncapacitated: false } attacker
+            || Board.Figures.Find(figure => figure.Id == attackerId) is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
             return false;
 
-        AttackTarget? target = null;
-        if (expression.TargetRef is { } targetRef)
-        {
-            if (Reference(targetRef) is not { } targetId)
-                return false;
-            target = new("figure", targetId);
-        }
-        var attackSeat = AttackControllerSeat(attacker, expression.ControlAttacker == true);
+        var attackSeat = AttackControllerSeat(attacker, controlAttacker);
+        var target = targetId is null ? null : new AttackTarget("figure", targetId);
         return new BoardActions(rules.Room, Board, attackSeat, default).AttackOptions(attacker, target).Targets.Length > 0;
     }
 
@@ -363,6 +364,8 @@ internal sealed partial class EffectExecution
                 (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
                 (sightDestination is null || item.Figure is { } observer
                     && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&
+                (spec.AttackableBy is null || item.Figure is not null
+                    && spec.AttackableBy.All(reference => CanAttack(Reference(reference), item.Id))) &&
                 (spec.NearFigure is not { } nearby || item.Figure is not null
                     && Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length
                         >= (nearby.MinCount ?? 1)))

@@ -6079,6 +6079,88 @@ public sealed class EffectRuntimeTests
             Assert.Equal(allyGroup.FigureIds[0], table.Rolls[1].AttackerFigureId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SharedAttackTargetOwnerChoosesOrder(bool skipFirst)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("joint-strike", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"choose","choiceId":"ally","source":{"kind":"ally","objectKind":"figure"},
+             "required":true,"prompt":"选择另一位攻击者"}
+            """,
+            """
+            {"type":"choose","choiceId":"target","source":{"kind":"enemy","objectKind":"figure",
+                "attackableBy":["source.figure","choice.ally"]},"required":true,"prompt":"选择共同目标"}
+            """,
+            """
+            {"type":"choose","choiceId":"order","chooseSeat":"choice.target.owner","required":true,
+             "prompt":"选择攻击顺序","source":["来源先攻","友军先攻"]}
+            """,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"choice.order","operator":"eq","value":"友军先攻"},
+             "then":[
+                {"type":"extraAttack","attacker":{"kind":"context","selector":"choice.ally"},
+                 "target":{"kind":"context","selector":"choice.target"},"optional":true,"storeAs":"first"},
+                {"type":"if","condition":{"type":"compare","ref":"first.performed","operator":"eq","value":true},
+                 "then":[{"type":"extraAttack","attacker":{"kind":"self"},"optional":true,
+                          "target":{"kind":"context","selector":"choice.target"},
+                          "attackModifiers":{"clearDefenseDice":true}}],
+                 "else":[{"type":"extraAttack","attacker":{"kind":"self"},"optional":true,
+                          "target":{"kind":"context","selector":"choice.target"}}]}
+             ]}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var room = await Create(http, token, [effect], package =>
+        {
+            var configured = NestedAttackPackage(package, blueHealth: 20);
+            return configured with
+            {
+                Units = configured.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Attack = unit.Attack with { Type = "melee" } } : unit).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        await blue.Join(room, "守备队", "p2", token);
+        var source = await Place(red, "p1", 1, 1, token);
+        var ally = await Place(red, "p1", 3, 1, token);
+        var target = await Place(blue, "p2", 2, 1, token);
+        await Place(blue, "p2", 1, 2, token);
+
+        var view = await red.Apply(new { type = "activation.start", groupId = source.Id }, token);
+        var option = Assert.Single(view.Action.Available, item => item.Type == "effect.activate"
+            && item.Id.Contains(source.FigureIds[0], StringComparison.Ordinal));
+        view = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        view = await red.Apply(Choose(view, ally.FigureIds[0]), token);
+        Assert.Equal(target.FigureIds[0], Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await red.Apply(Choose(view, target.FigureIds[0]), token);
+        Assert.Equal("p2", view.Action.WaitingFor);
+        Assert.Null(view.Action.Choice!.Options);
+        var order = await blue.View(item => item.Seq == view.Seq
+            && item.Action.Choice?.Prompt == "选择攻击顺序", token);
+        Assert.Equal("choiceSeat", (await red.Do(Choose(order, "友军先攻"), token)).Code);
+        order = await blue.Apply(Choose(order, "友军先攻"), token);
+        view = await red.View(item => item.Seq == order.Seq
+            && item.Action.Choice?.Prompt == "是否执行追加攻击？", token);
+        view = await red.Apply(Choose(view, skipFirst ? "@skip" : "attack"), token);
+        view = await red.Apply(Choose(view, "attack"), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(skipFirst ? 1 : 2, view.Rolls.Count);
+        Assert.All(view.Rolls, roll => Assert.Equal(target.FigureIds[0], roll.Target?.Id));
+        Assert.Equal(skipFirst ? source.FigureIds[0] : ally.FigureIds[0], view.Rolls[0].AttackerFigureId);
+        Assert.Contains(view.Rolls[0].Dice, die => die.Pool == "defense");
+        if (!skipFirst)
+        {
+            Assert.Equal(source.FigureIds[0], view.Rolls[1].AttackerFigureId);
+            Assert.DoesNotContain(view.Rolls[1].Dice, die => die.Pool == "defense");
+        }
+    }
+
     [Fact]
     public async Task GroupRoundLimitChecksBothAttackCandidatesBeforeCharging()
     {
