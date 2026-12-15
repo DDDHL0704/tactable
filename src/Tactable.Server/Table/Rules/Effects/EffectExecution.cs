@@ -677,15 +677,19 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 && Board.Figures.Find(figure => figure.Id == damageSourceId) is { } damageSource
                 ? JsonSerializer.SerializeToElement(damageSource.Damage)
                 : default;
-        if (key == "source.companion" && Board.Figures.Find(figure => figure.Id == Source.FigureId) is { } owner)
+        const string companionPrefix = "source.companion.";
+        if (key == "source.companion" || key.StartsWith(companionPrefix, StringComparison.Ordinal))
         {
-            var companion = Board.Groups.Where(group => group.SharedActivationWith is null
-                    ? group.CompanionOfFigureId == owner.Id
-                    : group.Owner == owner.Owner && group.SharedActivationWith.Contains(owner.UnitDefId))
-                .SelectMany(group => group.FigureIds)
-                .FirstOrDefault(id => Board.Figures.Any(figure => figure.Id == id && EffectRuntime.InPlay(figure)));
-            if (companion is not null)
-                return JsonSerializer.SerializeToElement(companion);
+            var unitDefId = key == "source.companion" ? null : key[companionPrefix.Length..];
+            var companion = Board.Figures.Find(figure => figure.Id == Source.FigureId) is { } owner
+                ? Board.Groups.Where(group => (unitDefId is null || group.UnitDefId == unitDefId)
+                        && (group.SharedActivationWith is null
+                            ? group.CompanionOfFigureId == owner.Id
+                            : group.Owner == owner.Owner && group.SharedActivationWith.Contains(owner.UnitDefId)))
+                    .SelectMany(group => group.FigureIds)
+                    .FirstOrDefault(id => Board.Figures.Any(figure => figure.Id == id && EffectRuntime.InPlay(figure)))
+                : null;
+            return JsonSerializer.SerializeToElement(companion);
         }
         if (key == "attack.sourceDistance" && Source.FigureId is { } sourceId
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.attacker")) is { } attackerId
@@ -843,7 +847,6 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         return EffectRuntime.Text(value) ?? (key switch
         {
             "self" or "source" or "source.figure" => Source.FigureId,
-            "source.companion" => EffectRuntime.Text(Value("source.companion")),
             "source.card" => Source.CardId,
             "iteration.target" => DefaultTarget,
             _ => key

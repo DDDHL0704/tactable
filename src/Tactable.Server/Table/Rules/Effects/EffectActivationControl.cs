@@ -101,7 +101,6 @@ internal sealed partial class EffectExecution
     private void InsertCompanionActivation()
     {
         if (Board.Phase != BoardState.ActivationPhase
-            || Board.ActionState.QueuedCompanionActivation is not null
             || Reference("activation.groupId") is not { } activationGroupId
             || Board.Groups.Find(group => group.Id == activationGroupId) is not { } hostGroup
             || hostGroup.Owner != Seat || hostGroup.CompanionOfFigureId is not null)
@@ -141,17 +140,23 @@ internal sealed partial class EffectExecution
         if (candidates is not [var companion])
             return;
 
+        var queue = Board.ActionState.QueuedCompanionActivation;
+        if (queue?.GroupId == companion.Id || queue?.Following.Any(item => item.GroupId == companion.Id) == true)
+            return;
         var limitOwnerId = Arg("oncePerHostActivation").ValueKind == JsonValueKind.True
             ? companion.CompanionOfFigureId : null;
-        if (limitOwnerId is not null && Board.ActionState.ActivatedCompanionOwnerIds.Contains(limitOwnerId))
+        // 旧快照可能只记了主人编号，此次宿主激活仍沿用原额度。
+        if (limitOwnerId is not null && Board.ActionState.UsedCompanionLimits
+            .Any(key => key == limitOwnerId || key == $"{limitOwnerId}:{companion.UnitDefId}"))
             return;
         if (Arg("optional").ValueKind == JsonValueKind.True
             && Pick("activate", [new("activate", "激活同伴")], "是否激活同伴？", optional: true) is null)
             return;
 
+        var inserted = new QueuedCompanionActivation(companion.Id, isActivationStart, limitOwnerId);
         Board.ActionState = Board.ActionState with
         {
-            QueuedCompanionActivation = new(companion.Id, isActivationStart, limitOwnerId)
+            QueuedCompanionActivation = queue is null ? inserted : queue with { Following = [.. queue.Following, inserted] }
         };
         state.Changed = true;
     }

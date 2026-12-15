@@ -466,6 +466,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `emitStorySignal` | `id` 为剧情信号名，`figure?` 为发起棋子实例的上下文引用，例如 `attack.attacker`。省略 `figure` 时发出无发起棋子的信号。效果操作完成后按队列顺序处理。指定棋子但找不到实例，或任务已结束时跳过。 |
 | `revealStoryEvent` | 可填 `prompt`。任务结束前由指挥官方从带 `earlyReveal` 且尚未触发、跳过或提前公开的事件中选择一项。候选为空时直接继续。选中后通过 `story.revealedEvents` 公开说明，事件照常等待自己的触发条件。 |
 | `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。`ignoreRange?: true` 跳过原攻击射程检查，仍检查目标状态和视线。多个合法占格时由效果所属座位选择。 |
+| `searchSupplyCrate` | `figure?`（棋子引用，默认来源棋子或时点棋子）。战役中让英雄方的绑定同伴从相邻或同格的可见补给箱中选择一箱，再从牌堆顶抽一张补给给携带该同伴的英雄。单一候选直接搜寻，多项走通用 `effect` 待选。每个箱子实例每场任务只能搜寻一次。箱子保留在地图上，仍可正常领取。搜寻无领取记录及信用点。作为主动效果首步时，找不到携带者、可搜箱子或补给牌就不提供该效果。 |
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `replaceSupplyDraw` | `count?`（正整数，默认 1）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。只用于 `interact.beforeSupplyDraw`。英雄方从牌堆顶 `count` 张中筛选匹配牌定义，选一张代替默认抽牌并放入本次领取者的英雄牌区，然后洗匀剩余牌。没有匹配项时不待选，默认抽牌照常完成。候选只发给英雄方。 |
@@ -617,13 +618,13 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `deploymentState: "spent"` 在 `used` 候选中加入至少用过一枚激活标记的公开在场英雄组。正在激活的组不进入候选。选中英雄时，`readyGroup` 只恢复一枚已用标记，组的标记总数不变。选中非英雄部署组时，重置整组。
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
-- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。未设 `sharedActivationWith` 时，一个主人保留一个在场的绑定同伴。单位效果的 `source.companion` 引用绑定给来源棋子的同伴，或来源方允许与该单位定义共享激活的同伴。
-- 设置 `sharedActivationWith` 的同伴无独立激活标记。战役每种共享同伴全场最多一枚，遭遇战每方每种最多一枚。重新部署时，选定合法落点后移除本方原实例，按新实例放入地图。同一格可重新选作落点。
+- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
+- 单位效果的 `source.companion` 引用首个在场的绑定同伴，或来源方允许与该单位定义共享激活的同伴。用 `source.companion.<unitDefId>` 按同伴定义定位。在场没有匹配同伴时引用为空。设置 `sharedActivationWith` 的同伴无独立激活标记。
 - 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 可在 `round.start` 或 `activation.groupEnd` 运行。`round.start` 从本方公开、在场且可用的部署组中选择一组，所有轮初钩子跑完后立即开始其完整激活。`activation.groupEnd` 的棋子来源只在本组结束时执行。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。选中的组最先激活其第一枚可行动棋子，用正常行动和组内切换流程，结束后消耗该组一个激活标记。轮初插入激活结束后按正常激活顺序继续，组末插入激活结束后再让下一方行动。
 - 轮初的 `insertGroupActivation` 填 `storeAs: "key"` 时，同一效果的后续操作等本次整组激活及组末响应和插入行动结算完再执行。读取 `key.groupId` 可得到所选部署组实例编号。未选组时该值为空，后续操作立即执行。读取 `key.status` 可区分 `completed`（整组结束）、`skipped`（未选、失效或被移除）和 `missionEnded`（等待期间任务结束）。任务提前结束时在奖励结算前执行后续操作。可接 `finishAgenda` 处理来源议程。等待跨操作保存，撤销回到该步之前。
 - `insertCompanionActivation` 默认在来源棋子所属部署组的激活首尾运行。用 `hostScope: "otherFriendly"` 限定为同座位的其他组，用 `"friendly"` 匹配同座位任一组。可用激活窗口条件进一步限定宿主组。只在整组开始时询问可检查 `activation.firstFigure`。同伴组的激活跳过此操作。指定 `unitDefId` 时，有来源棋子就按该棋子和同伴定义匹配。公共场上牌没有来源棋子，可用 `hostScope: "friendly"` 和 `unitDefId` 匹配同座位唯一可行动的绑定同伴。省略 `unitDefId` 时沿用 `source.companion`。
-- 同伴在组首开始激活时先暂停当前棋子，结束后恢复原激活和行动状态。在组尾插入时，同伴完成后正常交棒。独立同伴激活不消耗部署组激活标记。开始和结束的操作都填 `oncePerHostActivation: true` 时，同一同伴主人在宿主组的本次激活期间只能成功插入一次。填 `optional: true` 时，有可行动的同伴且额度可用才由效果所属座位决定是否激活。可在开始时询问，结束时自动补上未发生的激活。
+- 同伴在组首开始激活时先暂停当前棋子，结束后恢复原激活和行动状态。在组尾插入时，同伴完成后正常交棒。独立同伴激活不消耗部署组激活标记。开始和结束的操作都填 `oncePerHostActivation: true` 时，同一主人绑定的每种同伴在宿主组的本次激活期间只能成功插入一次。同一首尾时点接受多个不同的同伴，按登记顺序依次激活。填 `optional: true` 时，有可行动的同伴且额度可用才由效果所属座位决定是否激活。可在开始时询问，结束时自动补上未发生的激活。
 - 同一座位的 `insertGroupActivation` 共享 `oncePerRoundKey` 时，每轮至多成功插入一次。若填写 `suppressGroupKey`，被选组在本轮结束其激活时跳过使用同一键的插入操作。两项都在所选组实际开始时生效。
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。

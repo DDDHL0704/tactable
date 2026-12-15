@@ -878,16 +878,13 @@ internal sealed partial class EffectExecution
                 .Script?.RosterExclusions?.GetValueOrDefault(owner.Owner)?.Contains(unit.Id) == true)
             return;
         var sharedWith = Read<string[]>("sharedActivationWith");
-        var previous = sharedWith is null ? null : Board.Groups.Find(group =>
+        var previous = Board.Groups.Find(group =>
             group.CompanionOfFigureId is not null && group.UnitDefId == unit.Id
             && (rules.Room.Mode == "campaign" || group.Owner == owner.Owner));
         var previousFigure = previous is null ? null : Board.Figures.Find(figure => figure.GroupId == previous.Id);
-        if (previous is not null && previous.Owner != owner.Owner
-            && previousFigure is not null && EffectRuntime.InPlay(previousFigure))
-            return;
-        if (sharedWith is null && Board.Groups.Any(group => group.CompanionOfFigureId == owner.Id
-            && group.SharedActivationWith is null
-            && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))))
+        if (previousFigure is not null && EffectRuntime.InPlay(previousFigure)
+            && (previous!.Owner != owner.Owner
+                || sharedWith is null && previous.SharedActivationWith is null && previous.CompanionOfFigureId == owner.Id))
             return;
 
         var label = ContentName.Display(unit.Name, unit.NameZh);

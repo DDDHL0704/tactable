@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -8,8 +9,11 @@ internal enum RoundStartActivationStage { Queued, Active, Completed, Skipped }
 internal sealed record RoundStartActivationContinuation(string GroupId, string StoreAs, EffectContinuation Effect,
     RoundStartActivationStage Stage = RoundStartActivationStage.Queued);
 
-internal sealed record QueuedCompanionActivation(string GroupId, bool ResumeActivation, string? LimitOwnerId = null);
-internal sealed record SuspendedActivation(ActivationView Activation, ActivationState ActionState);
+internal sealed record QueuedCompanionActivation(string GroupId, bool ResumeActivation, string? LimitOwnerId = null)
+{
+    public QueuedCompanionActivation[] Following { get; init; } = [];
+}
+internal sealed record SuspendedActivation(ActivationView? Activation, ActivationState ActionState);
 
 internal sealed record ActivationState
 {
@@ -34,5 +38,6 @@ internal sealed record ActivationState
     public QueuedGroupActivation? QueuedGroupActivation { get; init; }
     public SuspendedActivation? SuspendedActivation { get; init; }
     public QueuedCompanionActivation? QueuedCompanionActivation { get; init; }
-    public string[] ActivatedCompanionOwnerIds { get; init; } = [];
+    [JsonPropertyName("activatedCompanionOwnerIds")]
+    public string[] UsedCompanionLimits { get; init; } = [];
 }

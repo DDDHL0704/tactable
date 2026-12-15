@@ -1,3 +1,6 @@
+using Tactable.Geometry;
+using Tactable.Server.Stories;
+
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
@@ -13,8 +16,52 @@ internal sealed partial class EffectExecution
             && new BoardActions(rules.Room, Board, Seat, default, rules)
                 .EffectDoorActions(figureId, AllowsDoorInteraction(), DoorDamage()).Any(),
         "closeDoor" => TargetCandidates(TargetSpecFor("target"), CanCloseDoor).Length > 0,
+        "searchSupplyCrate" => CompanionSupplyRecipient() is { } recipient && SearchableSupplyCrates(recipient.Companion).Any(),
         _ => true
     };
+
+    private (FigureView Companion, string HeroId)? CompanionSupplyRecipient()
+    {
+        var figureId = InteractionFigure();
+        if (Seat != "p2" || Board.Story is null
+            || Board.Zones.Find(zone => zone.Id == CampaignSupply.ZoneId) is not { Cards.Count: > 0 }
+            || Board.Figures.Find(figure => figure.Id == figureId && figure.Owner == Seat
+                && EffectRuntime.InPlay(figure)) is not { } companion
+            || Board.Groups.Find(group => group.Id == companion.GroupId)?.CompanionOfFigureId is not { } ownerId
+            || Board.Figures.Find(figure => figure.Id == ownerId && figure.Owner == Seat) is not { } owner
+            || Board.Groups.Find(group => group.Id == owner.GroupId)?.HeroId is not { } heroId
+            || !Board.Zones.Any(zone => zone.Id == $"p2-hero-{heroId}"))
+            return null;
+        return (companion, heroId);
+    }
+
+    private IEnumerable<TokenView> SearchableSupplyCrates(FigureView companion)
+    {
+        var geometry = Geometry(companion);
+        var source = MeasureTarget.ForFigure(companion.Id);
+        // 同伴与同格物件也相邻。搜寻按箱子实例限次，领取箱子的流程独立结算。
+        return Board.Tokens.Where(crate => StoryVisibility.CanSeeToken(Board.Story!, crate.Id, Seat)
+            && CampaignSupply.IsCrate(rules.Room.Package, crate)
+            && !Board.Interaction.SearchedSupplyCrateIds.Contains(crate.Id)
+            && geometry.Distance(source, TableGeometry.TokenEndpoint(rules.Room, Board, crate)) is <= 1);
+    }
+
+    private void SearchSupplyCrate()
+    {
+        if (CompanionSupplyRecipient() is not { } recipient)
+            return;
+        var crates = SearchableSupplyCrates(recipient.Companion)
+            .Select(crate => new ChoiceOptionView(crate.Id,
+                StoryVisibility.CanSeeTokenFace(Board.Story!, crate, Seat) ? crate.Label : "补给箱"))
+            .ToArray();
+        if (Pick("supplyCrate", crates, "选择要搜寻的补给箱") is not { } selected)
+            return;
+
+        CampaignSupply.Draw(Board, recipient.HeroId);
+        Board.Interaction.SearchedSupplyCrateIds.Add(selected);
+        rules.Log("supply.search", $"{recipient.Companion.Label} 搜寻补给箱并为所属英雄抽取一张补给", Audience);
+        state.Changed = true;
+    }
 
     private bool AllowsDoorInteraction() => Step.Operation.Arguments?.GetValueOrDefault("interact").ValueKind
         != System.Text.Json.JsonValueKind.False;

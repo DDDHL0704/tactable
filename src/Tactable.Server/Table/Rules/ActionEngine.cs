@@ -33,11 +33,11 @@ internal static class ActionEngine
         var movementPoints = board.StoredMovementPoints.GetValueOrDefault(figure.Id);
         board.StoredMovementPoints.Remove(figure.Id);
         // 只在同组切换棋子时保留已完成的同伴激活。
-        var activatedCompanionOwners = board.Activation?.GroupId == activation.GroupId
-            ? board.ActionState.ActivatedCompanionOwnerIds : [];
+        var usedCompanionLimits = board.Activation?.GroupId == activation.GroupId
+            ? board.ActionState.UsedCompanionLimits : [];
         board.ActionState = new()
         {
-            ActivatedCompanionOwnerIds = activatedCompanionOwners,
+            UsedCompanionLimits = usedCompanionLimits,
             BaseActions = actions,
             MovementPoints = movementPoints,
             StartingSpaces = MovementFootprint.Of(figure).Cells()
@@ -333,10 +333,10 @@ internal static class ActionEngine
                 continue;
             }
 
-            if (board.ActionState.QueuedCompanionActivation is { } queuedCompanion
-                && StartQueuedCompanion(rules, queuedCompanion) is { } startedCompanion)
+            if (board.ActionState.QueuedCompanionActivation is { ResumeActivation: true } queuedCompanion
+                && board.Activation is { FigureId: not null })
             {
-                previous = startedCompanion;
+                previous = StartQueuedCompanion(rules, queuedCompanion) ?? board.Activation;
                 continue;
             }
 
@@ -384,7 +384,7 @@ internal static class ActionEngine
                 var nextFigureId = board.ActionState.NextFigureId;
                 board.ActionState = new()
                 {
-                    ActivatedCompanionOwnerIds = board.ActionState.ActivatedCompanionOwnerIds
+                    UsedCompanionLimits = board.ActionState.UsedCompanionLimits
                 };
                 if (remainingFigures.FirstOrDefault(figure => figure.Id == nextFigureId) is not { } nextFigure)
                     return;
@@ -408,17 +408,16 @@ internal static class ActionEngine
                 continue;
             }
 
-            var endingQueuedCompanion = board.ActionState.QueuedCompanionActivation;
+            if (board.Story?.ResultId is null
+                && board.ActionState.QueuedCompanionActivation is { } endingQueuedCompanion)
+            {
+                previous = StartQueuedCompanion(rules, endingQueuedCompanion);
+                continue;
+            }
             var queued = board.ActionState.QueuedGroupActivation;
             board.ActionState = new();
             if (board.Story?.ResultId is not null)
                 return;
-            if (endingQueuedCompanion is not null
-                && StartQueuedCompanion(rules, endingQueuedCompanion) is { } endingCompanion)
-            {
-                previous = endingCompanion;
-                continue;
-            }
             if (queued is not null && board.Groups.Find(group => group.Id == queued.GroupId) is { } queuedGroup
                 && CanInsertGroup(board, queuedGroup, endedSeat))
             {
@@ -532,34 +531,24 @@ internal static class ActionEngine
     private static ActivationView? StartQueuedCompanion(RuleBatchContext rules, QueuedCompanionActivation queued)
     {
         var board = rules.Board;
-        board.ActionState = board.ActionState with { QueuedCompanionActivation = null };
+        board.ActionState = board.ActionState with
+        {
+            QueuedCompanionActivation = queued.Following is [var next, .. var rest] ? next with { Following = rest } : null
+        };
         if (board.Groups.Find(group => group.Id == queued.GroupId) is not { } group
             || BoardActions.DeployedActivationFigures(board, group.Id).FirstOrDefault() is not { } figure)
             return null;
 
-        if (queued.ResumeActivation && board.Activation is { FigureId: not null } suspended)
-        {
-            board.ActionState = board.ActionState with
-            {
-                QueuedCompanionActivation = null,
-                SuspendedActivation = new(suspended, board.ActionState with
-                {
-                    QueuedCompanionActivation = null,
-                    SuspendedActivation = null,
-                    ActivatedCompanionOwnerIds = queued.LimitOwnerId is { } ownerId
-                        ? [.. board.ActionState.ActivatedCompanionOwnerIds, ownerId]
-                        : board.ActionState.ActivatedCompanionOwnerIds
-                })
-            };
-        }
-        else
-            board.ActionState = new();
+        // 组首保存当前棋子，组尾保存待继续的交棒及整组激活。
+        var limits = board.ActionState.UsedCompanionLimits;
+        if (queued.LimitOwnerId is { } ownerId)
+            limits = [.. limits, $"{ownerId}:{group.UnitDefId}"];
+        var suspended = new SuspendedActivation(board.Activation,
+            board.ActionState with { UsedCompanionLimits = limits });
 
-        var suspendedActivation = board.ActionState.SuspendedActivation;
         var activation = new ActivationView(group.Id, group.Owner, null, 0, []);
         var started = StartFigure(board, activation, figure);
-        if (suspendedActivation is not null)
-            board.ActionState = board.ActionState with { SuspendedActivation = suspendedActivation };
+        board.ActionState = board.ActionState with { SuspendedActivation = suspended };
         rules.Log("activation.start", $"{GroupDisplay.Group(board, group)} 开始独立激活");
         EnqueueActivation(rules, RuleTiming.ActivationStart, started);
         return started;
@@ -592,7 +581,7 @@ internal static class ActionEngine
                 board.ActionState = new()
                 {
                     NextFigureId = board.ActionState.NextFigureId,
-                    ActivatedCompanionOwnerIds = board.ActionState.ActivatedCompanionOwnerIds
+                    UsedCompanionLimits = board.ActionState.UsedCompanionLimits
                 };
                 EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
                 rules.Log("activation.figure.end", "当前棋子的激活结束");
@@ -606,7 +595,7 @@ internal static class ActionEngine
         board.ActionState = new()
         {
             EndingSeat = active.Seat,
-            ActivatedCompanionOwnerIds = board.ActionState.ActivatedCompanionOwnerIds,
+            UsedCompanionLimits = board.ActionState.UsedCompanionLimits,
             SuspendedActivation = board.ActionState.SuspendedActivation
         };
         if (active.FigureId is not null)
