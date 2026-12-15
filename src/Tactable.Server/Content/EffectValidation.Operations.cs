@@ -9,7 +9,7 @@ internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
-        string? CardRef = null);
+        string? CardRef = null, bool SecretAgenda = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -60,6 +60,14 @@ internal sealed partial class EffectValidation
                         $"{args.Label}需要在 round.start 由秘密议程授予行动");
                     args.Check("effectId", value => String(value) is { } id && effects.Any(effect =>
                         effect is { Source: { Kind: "card", RoundGrant: true } source }
+                        && source.Ref == scope.CardRef && effect.Id == id));
+                    break;
+                case "grantActivationAction":
+                    Require(scope.AgendaKind == "secret" && !scope.Manual
+                        && scope.SecretAgenda && OnlyAt(scope.Timing, RuleTiming.EffectActivate),
+                        $"{args.Label}需要在 effect.activate 公开秘密议程后授予行动");
+                    args.Check("effectId", value => String(value) is { } id && effects.Any(effect =>
+                        effect is { Source: { Kind: "card", ActivationGrant: true } source }
                         && source.Ref == scope.CardRef && effect.Id == id));
                     break;
                 case "waitForInsertedActions":

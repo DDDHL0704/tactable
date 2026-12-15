@@ -174,17 +174,26 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private void GrantRoundAction()
+    private void GrantAction(bool activationOnly = false)
     {
         if (Source.CardId is not { } cardId)
             return;
 
-        // 议程可在同一效果中离场，授予的行动跟随轮次。
-        var action = new RoundGrantedAction(ArgText("effectId")!, cardId, Seat, Board.Round);
+        var activation = Board.Activation;
+        if (activationOnly && (activation is not { Id: not null, FigureId: not null }
+                || activation.Seat != Seat || activation.FigureId != state.Window.FigureId))
+            return;
+
+        // 议程可在同一效果中离场，授予的行动仍保留到指定时限。
+        var action = new GrantedAction(ArgText("effectId")!, cardId, Seat, Board.Round,
+            activationOnly ? activation!.Id : null, activationOnly ? activation!.FigureId : null);
         if (Board.Effects.RoundActions.Contains(action))
             return;
+
         Board.Effects.RoundActions.Add(action);
-        rules.Log("agenda.grantRoundAction", $"「{Source.Label}」为本轮授予特殊行动。", Audience);
+        var operation = activationOnly ? "agenda.grantActivationAction" : "agenda.grantRoundAction";
+        var duration = activationOnly ? "当前棋子的本次激活" : "本轮";
+        rules.Log(operation, $"「{Source.Label}」为{duration}授予特殊行动。", Audience);
         state.Changed = true;
     }
 
