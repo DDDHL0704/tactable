@@ -682,6 +682,105 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CardGrantsPaidDieReplacementToTheActualAttacker(bool useSetup, bool replaceDie)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!
+                .AsArray().Add("hero-advance");
+            var guide = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guide["figures"] = 1;
+            guide["strain"] = 4;
+            var effects = package["effects"]!.AsArray();
+            foreach (var effect in JsonNode.Parse("""
+                [
+                  {"id":"grant-signal","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                   "mode":"triggered","timing":["activation.start"],
+                   "operations":[{"type":"changeMarker","target":{"kind":"self"},"markerId":"signal","delta":1}]},
+                  {"id":"signal-attack","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                   "mode":"triggered","timing":["attack.declare"],"completion":{},
+                   "conditions":{"type":"compare","ref":"attack.attacker.owner","operator":"eq","value":{"ref":"source.seat"}},
+                   "cost":{"type":"marker","amount":1,"optional":true,"marker":{"id":"signal","figure":"attack.attacker"}},
+                   "operations":[{"type":"modifyRoll","roll":"attack","field":"surge","delta":1}]},
+                  {"id":"record-signal","schemaVersion":1,"source":{"kind":"card","ref":"hero-advance"},
+                   "mode":"triggered","timing":["effect.after"],
+                   "conditions":{"type":"compare","ref":"effect.id","operator":"eq","value":"signal-attack"},
+                   "operations":[{"type":"recordAttackFlag","key":"signal-used"}]},
+                  {"id":"adjust-die","schemaVersion":1,"nameZh":"调整骰池",
+                   "source":{"kind":"card","ref":"hero-advance",
+                     "grantTo":{"kind":"context","selector":"attack.attacker"}},
+                   "mode":"activated","timing":["attack.dicePool"],"cost":{"strain":1},
+                   "conditions":{"type":"all","all":[
+                     {"type":"compare","ref":"attack.flag.signal-used","operator":"eq","value":true},
+                     {"type":"compare","ref":"attack.dicePool.attack","operator":"gt","value":0}]},
+                   "operations":[{"type":"replaceDie","pool":"attack","chooseFrom":"required",
+                     "chooseTo":true,"differentFrom":true}]}
+                ]
+                """)!.AsArray())
+                effects.Add(effect!.DeepClone());
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guide = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-1");
+        var guard = table.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = guide.Id, x = 5, y = 4, reason = "布置引路人" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        await hero.Apply(new { type = "activation.start", groupId = guide.GroupId }, game.Token);
+        var attack = new
+        {
+            type = "attack.declare", attackerFigureId = guide.Id, target = new { kind = "figure", id = guard.Id }
+        };
+
+        table = await hero.Apply(attack, game.Token);
+        Assert.Equal("effect", table.Action.Choice?.Kind);
+        table = await hero.Apply(ResolveChoice(table, useSetup ? "pay" : "@skip"), game.Token);
+        if (useSetup)
+        {
+            Assert.Equal("effect", table.Action.Choice?.Kind);
+            table = await hero.Apply(ResolveChoice(table, replaceDie ? "activate" : "@skip"), game.Token);
+        }
+        if (replaceDie)
+        {
+            Assert.Equal("strike", Assert.Single(table.Action.Choice!.Options!).Id);
+            table = await hero.Apply(ResolveChoice(table, "strike"), game.Token);
+            Assert.DoesNotContain(table.Action.Choice!.Options!, option => option.Id == "strike");
+            Assert.Contains(table.Action.Choice.Options!, option => option.Id == "aim");
+            table = await hero.Apply(ResolveChoice(table, "aim"), game.Token);
+        }
+
+        Assert.Equal("surge", table.Action.Choice?.Kind);
+        table = await hero.Apply(ResolveChoice(table, "finish"), game.Token);
+        Assert.Null(table.Action.Choice);
+        var roll = Assert.Single(table.Rolls);
+        Assert.Contains(roll.Dice, die => die.DieId == (replaceDie ? "aim" : "strike"));
+        Assert.DoesNotContain(roll.Dice, die => die.DieId == (replaceDie ? "strike" : "aim"));
+        Assert.Equal(replaceDie ? 1 : 0, table.Figures.Single(figure => figure.Id == guide.Id).Strain);
+        Assert.Equal(0, table.Figures.Single(figure => figure.Id == scout.Id).Strain);
+
+        if (useSetup)
+        {
+            // 下一击没有支付标记，前一次完成的效果不能再次开启换骰。
+            table = await hero.Apply(attack, game.Token);
+            Assert.Equal("surge", table.Action.Choice?.Kind);
+            Assert.Contains(table.Rolls.Last().Dice, die => die.DieId == "strike");
+            table = await hero.Apply(ResolveChoice(table, "finish"), game.Token);
+            Assert.Null(table.Action.Choice);
+        }
+    }
+
+    [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]
     [InlineData(false, false, false)]
