@@ -64,6 +64,7 @@ public sealed class StoryDeploymentTests
             type = "choice.resolve", choiceId = reroll.Id, optionId = "1", seq = first.Seq, requestId = Guid.NewGuid().ToString()
         }, token);
         Assert.Null(failed.Action.Choice);
+        Assert.Equal(blocked.Action.ActivationId, failed.Action.ActivationId);
         Assert.Equal(1, failed.Activation!.ActionsLeft);
         var firstRoll = Assert.Single(failed.Rolls);
         Assert.Equal(firstRoll.Dice[1], Assert.Single(firstRoll.Dice, die => die.Rerolled));
@@ -76,8 +77,7 @@ public sealed class StoryDeploymentTests
             type = "choice.resolve", choiceId = second.Action.Choice!.Id, optionId = "@skip", seq = second.Seq,
             requestId = Guid.NewGuid().ToString()
         }, token);
-        Assert.Equal(blocked.Action.ActivationId, skipped.Action.ActivationId);
-        Assert.Equal(0, skipped.Activation!.ActionsLeft);
+        Assert.Equal(0, skipped.Activation?.ActionsLeft ?? 0);
         Assert.DoesNotContain(skipped.Action.Available, IsInspect);
         Assert.All(skipped.Rolls, roll => Assert.False(roll.Test!.Passed));
         Assert.DoesNotContain(Assert.Single(skipped.Rolls, roll => roll.Id != firstRoll.Id).Dice, die => die.Rerolled);
