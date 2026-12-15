@@ -76,6 +76,15 @@ public sealed record UnitDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Model { get; init; }
 
+    private readonly string? cardId;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CardId
+    {
+        get => cardId;
+        init => cardId = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 

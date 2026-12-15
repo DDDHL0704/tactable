@@ -88,6 +88,41 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
     }
 
     [Fact]
+    public async Task ImportPreservesUnitCardIdAndOmitsUnsetValues()
+    {
+        using var client = app.CreateClient();
+        var package = (await client.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "unit-card-id";
+        var units = package["units"]!.AsArray();
+        var cardId = (string)package["cards"]![0]!["id"]!;
+        units[0]!["cardId"] = cardId;
+        units[1]!["cardId"] = " ";
+        units[2]!["cardId"] = null;
+
+        using var imported = await StoryDataTests.Import(client, package);
+        imported.EnsureSuccessStatusCode();
+        var loaded = (await client.GetFromJsonAsync<JsonObject>("/api/packages/unit-card-id"))!;
+        var loadedUnits = loaded["units"]!.AsArray();
+        Assert.Equal(cardId, (string?)loadedUnits[0]!["cardId"]);
+        Assert.All(loadedUnits.Skip(1), unit => Assert.False(unit!.AsObject().ContainsKey("cardId")));
+    }
+
+    [Fact]
+    public async Task ImportRejectsUnitCardIdMissingFromThePackage()
+    {
+        using var client = app.CreateClient();
+        var package = (await client.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "unit-card-id-missing";
+        var unit = package["units"]![0]!;
+        unit["cardId"] = "missing-card";
+
+        using var rejected = await StoryDataTests.Import(client, package);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        var error = await rejected.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal($"单位 {(string?)unit["id"]} 找不到卡牌定义 missing-card", (string?)error?["error"]);
+    }
+
+    [Fact]
     public async Task PackageEditRejectsStaleRevisionAfterAnotherEditOrZipImport()
     {
         using var client = app.CreateClient();

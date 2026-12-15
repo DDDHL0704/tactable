@@ -142,6 +142,8 @@ internal static partial class PackageValidation
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
             Require(unit.Mode is null or "skirmish" or "campaign", $"单位 {unit.Id} 的可用模式无效");
             Require(unit.Faction is null || !string.IsNullOrWhiteSpace(unit.Faction), $"单位 {unit.Id} 的阵营编号无效");
+            Require(unit.CardId is null || cards.Contains(unit.CardId),
+                $"单位 {unit.Id} 找不到卡牌定义 {unit.CardId}");
             Require(unit.Tags is null || unit.Tags.All(tag => !string.IsNullOrWhiteSpace(tag)),
                 $"单位 {unit.Id} 的特性标签无效");
             Require(unit.ImmuneToCardEffects is null || unit.ImmuneToCardEffects is { Length: > 0 } immuneCards
