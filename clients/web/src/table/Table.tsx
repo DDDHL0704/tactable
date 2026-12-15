@@ -460,7 +460,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setReach(null);
   };
   const askReach = (f: Figure) =>
-    query("reach", f.id, () => actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0), (r) => setReach(r.cells));
+    query("reach", f.id, () => actions.queryReach(f.id, f.speed ?? faceOf(units.get(f.unitDefId), f)?.speed ?? 0), (r) => setReach(r.cells));
 
   const measureTo = (to: MeasureTarget, label: string) => {
     if (!selected) return;
@@ -2492,8 +2492,10 @@ function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
 /**
  * 单位的基本数值，每项前面写上名字（生命 5、速度 4、攻击骰 蓝 蓝）：只有图标和数字时新手看不懂。
  * health=false 时不显示生命和耐力：详情里另有可增减的计数。
+ * speed 是在场棋子的当前速度（服务器已算好加成），没有就用牌面值。
  */
-function UnitStats({ unit, pkg, health = true, hp }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number }) {
+function UnitStats({ unit, pkg, health = true, hp, speed }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number }) {
+  const changed = speed != null && speed !== unit.speed;
   return (
     <div className="unit-stats">
       {health && (
@@ -2508,9 +2510,9 @@ function UnitStats({ unit, pkg, health = true, hp }: { unit: UnitDef; pkg: Conte
           {unit.strain}
         </span>
       )}
-      <span title="每次移动行动能走的格数">
+      <span title={changed ? `每次移动行动能走的格数（牌面 ${unit.speed}，已算上当前加成）` : "每次移动行动能走的格数"}>
         <small>速度</small>
-        {unit.speed}
+        {speed ?? unit.speed}
       </span>
       <span>
         <small>{unit.attack.type === "melee" ? "近战攻击骰" : "远程攻击骰"}</small>
@@ -3319,7 +3321,7 @@ function Inspector(p: {
             )}
           </div>
         )}
-        {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
+        {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} />}
         {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
         {manual && own && !withdrawn && (
           <div className="act-tokens" title="这一组每回合能激活几次">

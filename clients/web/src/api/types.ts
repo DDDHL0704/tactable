@@ -249,6 +249,8 @@ export type Figure = {
   h: number;
   /** 补偿后的生命上限（两人、三人战役的英雄会加）；缺省用单位定义的 health。 */
   health?: number;
+  /** 在场棋子的当前速度（#780）：已算上地图区域、部署组和标记物加成及效果修正，和移动行动发点一致。不在场时没有，用牌面值。 */
+  speed?: number;
   damage: number;
   strain: number;
   conditions: string[];
