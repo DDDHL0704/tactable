@@ -110,6 +110,7 @@ internal sealed record PreparationView(bool SetupComplete)
 
         var view = new PreparationView(true)
         {
+            ChoiceRequired = seat == "p1" && PreparationEffects.HasEarnedVillainChoice(campaign),
             CanUndo = PreparationRules.CanUndo(campaign, seat),
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Loadout = seat == "p2" ? CampaignLoadout.View(campaign) : null,
@@ -118,7 +119,7 @@ internal sealed record PreparationView(bool SetupComplete)
         };
         if (PreparationRules.VisibleRound(campaign) is not { InProgress: true } round)
             return view;
-        var choiceRequired = round.Start?.Seat == seat || round.Selection?.Seat == seat;
+        var choiceRequired = view.ChoiceRequired || round.Start?.Seat == seat || round.Selection?.Seat == seat;
         var offers = round.ShopOffers.Select(offer => offer with
         {
             CardDefIds = offer.CardDefIds.Where(id => !PreparationRules.UnavailableInShop(campaign, id)).ToArray()
@@ -247,6 +248,8 @@ internal static class PreparationRules
             return null;
         if (campaign.Preparation is null)
             return "请先完成战役开局设置";
+        if (PreparationEffects.HasEarnedVillainChoice(campaign))
+            return "请先选择战役取得的单位";
         if (campaign.Story.Book.Preparation.SideDeck is not null && campaign.Preparation.SideDeck is null)
             return "等英雄方挑支线";
         return VisibleRound(campaign) is { InProgress: true } ? "请等待双方完成整备" : null;
@@ -471,6 +474,11 @@ internal static class PreparationRules
         if (trade.RemovedFromShop)
             prep.SoldShopCards.Remove(card.CardDefId);
         var cards = trade.Bought ? campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() : [.. campaign.OwnedCards, card];
+        if (trade.Bought && campaign.Story!.EarnedVillains.Any(item => item.SourceCardId == card.Id))
+            campaign = campaign with { Story = campaign.Story with
+            {
+                EarnedVillains = campaign.Story.EarnedVillains.Where(item => item.SourceCardId != card.Id).ToArray()
+            } };
         if (trade.Bought && prep.ResolvedAgendaCards.Remove(card.Id))
             campaign = campaign with { Story = campaign.Story!.RemoveAgendaMission(card.Id) };
         var definition = campaign.Story!.Package.Cards.Single(item => item.Id == card.CardDefId);

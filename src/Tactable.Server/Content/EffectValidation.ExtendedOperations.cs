@@ -143,6 +143,14 @@ internal sealed partial class EffectValidation
                 args.Check("shareFirstDeployDiscount", value => value.ValueKind == JsonValueKind.False
                     || value.ValueKind == JsonValueKind.True && Integer(args["firstDeployDiscount"], 1), optional: true);
                 break;
+            case "addEarnedVillainOpenGroup":
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionOpenDeployment),
+                    $"{args.Label}只能用于 mission.openDeployment");
+                args.String("prompt");
+                args.Check("factions", value => ArrayOf(value,
+                    faction => units.Any(unit => unit.Faction == String(faction)), maximum: units.Length)
+                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!), optional: true);
+                break;
             case "deployOpenGroupFree":
                 Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus, RuleTiming.RoundEnd,
                     RuleTiming.ActivationEnd, RuleTiming.ActivationBeforeStart),

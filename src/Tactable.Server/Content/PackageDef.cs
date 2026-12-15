@@ -227,7 +227,12 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationEffect? Effect { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EarnedVillainChoice[]? EarnedVillainChoices { get; init; }
 }
+
+public sealed record EarnedVillainChoice(string[] UnitDefIds, string Prompt, string? Faction = null);
 
 public sealed record PreparationEffect(string Op, int? Cost, int? Amount, string? Resource,
     int? CreditsPerHero)

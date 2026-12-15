@@ -26,6 +26,7 @@ internal sealed record CampaignStory(
     public StoryText? PendingEpilogue { get; init; }
     public CardGrant[] DeferredCards { get; init; } = [];
     public ResourceGrant[] DeferredResources { get; init; } = [];
+    public CampaignEarnedVillain[] EarnedVillains { get; init; } = [];
 
     [JsonIgnore]
     public Storybook Book => Package.Storybooks.Single(book => book.Id == StorybookId);
@@ -142,6 +143,8 @@ internal sealed record CampaignStory(
         Book.Missions.Any(mission => mission.Id == choice.MissionIds![0] && mission.Kind == "side");
 }
 
+internal sealed record CampaignEarnedVillain(string SourceCardId, int ChoiceIndex, string UnitDefId);
+
 internal sealed record CampaignStoryView(
     string StorybookId, string? Active, CampaignPlayedMission[] Played, string[] Next,
     string? ChoicesBy, string? CampaignWinner, Dictionary<string, bool> Seats, string You, int PackageVersion,
@@ -188,7 +191,8 @@ internal sealed record CampaignStoryView(
         {
             SideChoices = story.SideChoices,
             Choice = PreparationEffects.Choice(campaign, seat) ?? PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
-            WaitingFor = PreparationRules.VisibleRound(campaign)?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
+            WaitingFor = PreparationEffects.HasEarnedVillainChoice(campaign) ? "p1"
+                : PreparationRules.VisibleRound(campaign)?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
             ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
             NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"
