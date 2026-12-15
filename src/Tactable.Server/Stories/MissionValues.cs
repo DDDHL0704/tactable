@@ -14,7 +14,25 @@ internal static class MissionValues
             _ => (long)trackerValue(value.GetProperty("trackerId").GetString()!) * value.GetProperty("multiplier").GetInt32()
         };
 
-    internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
+    internal static int Speed(RoomState room, BoardState board, FigureView figure, int value)
+    {
+        if (board.Story is not { } story)
+            return value;
+
+        var stats = story.GroupStats.GetValueOrDefault(figure.GroupId);
+        var groupBonus = Amount(stats?.SpeedBonus ?? default, id => EffectRuntime.TrackerValue(board, id));
+        var carrierBonus = CarrierStats(board, story, figure.Id).Sum(item => (long)item.SpeedBonus);
+        var regions = StoryDeploymentCells.CurrentStage(room, board)?.Regions ?? [];
+        var occupied = BoardActions.OccupiedCells(board, figure);
+        // 每个区域只叠加一次，底座有任一格在区域内即满足。
+        var regionBonus = regions.Where(region => region.SpeedBonusBySeat?.ContainsKey(figure.Owner) == true
+                && StoryMapReveal.IsVisible(region, story)
+                && region.Cells.Any(cell => occupied.Any(point => point.X == cell[0] && point.Y == cell[1])))
+            .Sum(region => (long)region.SpeedBonusBySeat![figure.Owner]);
+        return (int)Math.Clamp((decimal)value + groupBonus + carrierBonus + regionBonus, 0, int.MaxValue);
+    }
+
+    internal static int Health(BoardState board, string figureId, int value)
     {
         if (board.Story is not { } story)
             return value;
@@ -22,10 +40,7 @@ internal static class MissionValues
         var groupId = board.Figures.Find(figure => figure.Id == figureId)?.GroupId;
         var stats = groupId is null ? null : story.GroupStats.GetValueOrDefault(groupId);
         int TrackerValue(string id) => EffectRuntime.TrackerValue(board, id);
-        if (stat == "speed")
-            return (int)Math.Clamp(value + Amount(stats?.SpeedBonus ?? default, TrackerValue)
-                + CarrierStats(board, story, figureId).Sum(item => (long)item.SpeedBonus), 0, int.MaxValue);
-        if (stat != "health" || stats is null || (stats.Health.ValueKind == JsonValueKind.Undefined
+        if (stats is null || (stats.Health.ValueKind == JsonValueKind.Undefined
             && stats.HealthBonus.ValueKind == JsonValueKind.Undefined))
             return value;
 

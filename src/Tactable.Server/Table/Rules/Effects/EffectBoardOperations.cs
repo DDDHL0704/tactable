@@ -87,8 +87,7 @@ internal sealed partial class EffectExecution
     }
 
     private int MovementPoints(FigureView figure) => Number("points",
-        fallback: EffectRuntime.AdjustStat(Board, figure.Id, "speed",
-            FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Speed));
+        fallback: ActionEngine.Speed(rules.Room, Board, figure));
 
     private Dictionary<Cell, MovementReach> MovementDestinations(FigureView figure, string? mode)
     {
@@ -949,7 +948,7 @@ internal static partial class EffectRuntime
 
     internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
     {
-        var basis = MissionValues.AdjustStat(board, figureId, stat, value);
+        var basis = stat == "health" ? MissionValues.Health(board, figureId, value) : value;
         var adjusted = (long)basis + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
             .Sum(item => (long)item.Delta);
         return stat == "accuracy" ? (int)Math.Clamp(adjusted, int.MinValue, int.MaxValue)

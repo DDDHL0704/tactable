@@ -680,11 +680,16 @@ internal static class ActionEngine
             && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId))) is { } endurance
             ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance) : null;
 
+    internal static int Speed(RoomState room, BoardState board, FigureView figure)
+    {
+        var printed = FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed;
+        return EffectRuntime.AdjustStat(board, figure.Id, "speed", MissionValues.Speed(room, board, figure, printed));
+    }
+
     public static string GrantMovement(RoomState room, BoardState board, string seat)
     {
         var figure = RequireFigure(board, seat);
-        var speed = EffectRuntime.AdjustStat(board, figure.Id, "speed",
-            FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed);
+        var speed = Speed(room, board, figure);
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + speed };
         return $"{figure.Label} 获得 {speed} 点移动";
     }

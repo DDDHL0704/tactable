@@ -192,6 +192,76 @@ public sealed class MissionValuesTests
         Assert.False(retracted.Figures.Single(figure => figure.Id == defender.Id).IsWounded);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegionSpeedUsesSeatAndCurrentFootprintAfterMoveOrMapSwitch(bool switchMap)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var map = package["maps"]!.AsArray().Single(item => (string?)item!["id"] == (string?)scenario["mapId"])!;
+        map["terrain"] = new JsonArray(Enumerable.Repeat(new string('.', (int)map["width"]!), (int)map["height"]!)
+            .Select(row => (JsonNode?)JsonValue.Create(row)).ToArray());
+        map["edges"] = new JsonArray();
+        scenario["zones"] = JsonNode.Parse("""[{"seat":"p2","name":"入口","cells":[[5,1],[5,2]]}]""");
+        Unit(package, "p2-unit-3")["speed"] = 4;
+        var guard = Unit(package, "p1-unit-1");
+        guard["figures"] = 1;
+        guard["speed"] = 4;
+        guard["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+
+        var script = scenario["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [
+              {"id":"yard","name":"院子","cells":[[1,1],[2,1],[5,1]],"speedBonusBySeat":{"p1":1}},
+              {"id":"ramp","name":"坡道","cells":[[2,1]],"speedBonusBySeat":{"p1":2}}
+            ]
+            """);
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1]],"stats":{"speedBonus":1}}]
+            """);
+        var nextMap = map.DeepClone();
+        nextMap["id"] = "east-yard";
+        script["mapStages"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "east-yard", ["map"] = nextMap,
+            ["regions"] = JsonNode.Parse("""
+                [{"id":"yard","name":"院子","cells":[[2,1]],"speedBonusBySeat":{"p1":4}}]
+                """)
+        });
+        script["events"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"shift","name":"换区","mode":"manual","when":{"type":"manual"},
+             "hint":{"text":"换到东区"},"actions":[{"type":"map.switch","stageId":"east-yard"}]}
+            """));
+        await Import(http, package, token);
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var traveler = Assert.Single(initial.Figures, figure => figure.Owner == "p2" && figure.X == 5 && figure.Y == 1);
+        var inspector = Assert.Single(initial.Figures, figure => figure.Owner == "p1");
+        await hero.Apply(new { type = "activation.start", groupId = traveler.GroupId }, token);
+        var heroMove = await hero.Apply(new { type = "action.move" }, token);
+        Assert.Equal(4, heroMove.Action.MovementPoints);
+        await hero.Apply(new { type = "activation.end" }, token);
+
+        await officer.Apply(new { type = "activation.start", groupId = inspector.GroupId }, token);
+        var firstMove = await officer.Apply(new { type = "action.move" }, token);
+        Assert.Equal(8, firstMove.Action.MovementPoints);
+        var changed = switchMap
+            ? await officer.Apply(new { type = "story.trigger", eventId = "shift" }, token)
+            : await officer.Apply(new { type = "figure.move", figureId = inspector.Id, x = 1, y = 2 }, token);
+        Assert.Equal(switchMap ? 8 : 7, changed.Action.MovementPoints);
+        var secondMove = await officer.Apply(new { type = "action.move" }, token);
+        Assert.Equal(switchMap ? 17 : 12, secondMove.Action.MovementPoints);
+    }
+
     private static int Threat(TableView view) => view.Trackers.Single(tracker => tracker.Id == "threat").Value;
 
     private static JsonNode Unit(JsonObject package, string id) =>
