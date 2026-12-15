@@ -94,15 +94,26 @@ internal static partial class EffectRuntime
         var rules = new RuleBatchContext(room, room.Board, seat, null, ProjectedHooks, new("view"));
         if (!CanActivateNormally(rules) && !InOptionalDeployment(rules))
             return [];
-        var trigger = ActivationTrigger(rules, null);
-        return Discover(rules, trigger, offerActivated: true)
-            .Where(effect => CanActivate(rules, effect, trigger))
+        return AvailableActivations(rules)
             .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true));
     }
 
-    private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id)
+    internal static IEnumerable<ActiveEffect> AvailableInsertedActivations(RuleBatchContext rules, string seat)
     {
-        var figure = CanActivateNormally(rules) ? ActionEngine.CurrentFigure(rules.Board) : null;
+        var preview = new RuleBatchContext(rules.Room, rules.Board, seat, null, ProjectedHooks, new("inserted-action"));
+        return AvailableActivations(preview, inserted: true);
+    }
+
+    private static IEnumerable<ActiveEffect> AvailableActivations(RuleBatchContext rules, bool inserted = false)
+    {
+        var trigger = ActivationTrigger(rules, null, inserted);
+        return Discover(rules, trigger, offerActivated: true)
+            .Where(effect => CanActivate(rules, effect, trigger, inserted));
+    }
+
+    private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id, bool inserted = false)
+    {
+        var figure = inserted || CanActivateNormally(rules) ? ActionEngine.CurrentFigure(rules.Board) : null;
         var window = new EffectWindow(rules.Seat, figure?.Id, EffectId: id);
         if (figure is not null)
         {
@@ -132,7 +143,7 @@ internal static partial class EffectRuntime
         rules.Board.Phase == BoardState.ActivationPhase && rules.Board.Story?.DeploymentWindowOpen != true
         && (rules.Board.Activation?.Seat ?? BoardActions.ActivationTurn(rules.Board)) == rules.Seat;
 
-    private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger)
+    private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger, bool inserted)
     {
         if (effect.Definition.Mode != "activated" || effect.Seat != rules.Seat
             || effect.Scope == RuleHookScope.Mission && (effect.Definition.Fallback == "manual"
@@ -142,7 +153,14 @@ internal static partial class EffectRuntime
             return false;
         var first = effect.Definition.Choices is not { Length: > 0 }
             ? effect.Definition.Operations.FirstOrDefault() : null;
-        if (first?.Type == "deploySeatCompanion" ? !InOptionalDeployment(rules) : !CanActivateNormally(rules))
+        if (inserted)
+        {
+            // 只列出由行动棋子支付一个行动的特殊行动。
+            if (effect.FigureId != rules.Board.Activation?.FigureId
+                || EffectExecution.ActionCost(effect.Definition.Cost) != 1 || first?.Type == "deploySeatCompanion")
+                return false;
+        }
+        else if (first?.Type == "deploySeatCompanion" ? !InOptionalDeployment(rules) : !CanActivateNormally(rules))
             return false;
 
         var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));
@@ -158,12 +176,12 @@ internal static partial class EffectRuntime
             && execution.HasRequiredAttackCandidate();
     }
 
-    internal static string Activate(RuleBatchContext rules, string id)
+    internal static string Activate(RuleBatchContext rules, string id, bool inserted = false)
     {
-        if (!CanActivateNormally(rules) && !InOptionalDeployment(rules))
+        if (!inserted && !CanActivateNormally(rules) && !InOptionalDeployment(rules))
             throw new OperationError("当前不能使用主动效果");
-        var trigger = ActivationTrigger(rules, id);
-        var available = Discover(rules, trigger).Where(effect => CanActivate(rules, effect, trigger)).Take(2).ToArray();
+        var trigger = ActivationTrigger(rules, id, inserted);
+        var available = Discover(rules, trigger).Where(effect => CanActivate(rules, effect, trigger, inserted)).Take(2).ToArray();
         if (available.Length != 1)
             throw new OperationError("找不到可用的主动效果，请指定场上实例");
 

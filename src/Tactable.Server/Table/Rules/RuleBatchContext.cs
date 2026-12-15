@@ -328,7 +328,7 @@ internal sealed partial class RuleBatchContext
             }
             while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
                 || ContinueMovement() || CompleteStatusDeployment() || ContinueInsertedActions()
-                || ContinueAfterInsertedActions() || StartMission()
+                || ContinueAfterInsertedActions() || CompleteGeneralAction() || StartMission()
                 || ContinueRoundStartActivation() || Story?.AfterRules() == true || EnqueueAfterAction()));
             Board.TrimRollHistory(this);
         }
@@ -399,6 +399,30 @@ internal sealed partial class RuleBatchContext
         BoardActions.FinishStatusDeployment(this, order);
         if (previous is not null)
             Story!.AfterHook(previous, timing: null, canRunEvents: true);
+        return true;
+    }
+
+    internal void BeginGeneralAction(FigureView figure)
+    {
+        // 特殊行动可能排入自己的攻击或后续效果。先结清它们，再恢复外层队列。
+        batch.GeneralAction = new(InsertedAction.OpenAction(Board, figure), batch.GeneralAction,
+            [.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray());
+        batch.InsertedActions.Clear();
+        batch.AfterInsertedActions = null;
+    }
+
+    private bool CompleteGeneralAction()
+    {
+        if (Board.Attack is not null || batch.GeneralAction is not { } action)
+            return false;
+        if (EnqueueAfterAction())
+            return true;
+
+        InsertedAction.RestoreAction(Board, action.PreviousActivation, Story?.IsEnded == true);
+        batch.GeneralAction = action.Parent;
+        batch.InsertedActions.AddRange(action.FollowingActions);
+        batch.AfterInsertedActions = action.FollowingEffects?.ToList();
+        EffectRuntime.Expire(Room, Board);
         return true;
     }
 
