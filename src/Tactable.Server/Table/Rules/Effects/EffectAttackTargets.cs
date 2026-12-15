@@ -23,6 +23,10 @@ internal static partial class EffectRuntime
     internal static bool HasPassiveAttackTargets(RoomState room) =>
         room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackTargetCheck)) == true;
 
+    internal static bool HasPassiveAttackReach(RoomState room) =>
+        room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackTargetCheck)
+            && effect.Operations is [{ Type: "extendAttackReach" }]) == true;
+
     internal static bool HasPassiveAttackTargetRule(RoomState room, BoardState board, BoardGeometry geometry,
         FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string operation)
     {
@@ -42,6 +46,20 @@ internal static partial class EffectRuntime
             RuleTiming.AttackTargeting);
         return Discover(rules, trigger, offerActivated: true).Where(source => !LimitReached(board, source)
             && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()).ToArray();
+    }
+
+    internal static int PassiveAttackReach(RoomState room, BoardState board, BoardGeometry geometry,
+        FigureView attacker, string seat, AttackTarget target, AttackWeapon? weapon, int reach)
+    {
+        var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, seat, "melee",
+            new(target, string.Empty, [], null), weapon, RuleTiming.AttackTargetCheck);
+        foreach (var effect in Discover(rules, trigger))
+        {
+            if (effect.FigureId == attacker.Id && effect.Definition.Operations is [{ Type: "extendAttackReach" } operation]
+                && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions))
+                reach = Math.Max(reach, operation.Arguments!["reach"].GetInt32());
+        }
+        return reach;
     }
 
     internal static int? PreviewAttackReach(RoomState room, BoardState board, BoardGeometry geometry,
@@ -130,6 +148,7 @@ internal static partial class EffectRuntime
             ("attack.targetHasMelee", targetHasMelee),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
             ("attack.weapon.traits", weapon?.Profile.Traits),
+            ("attack.weapon.baseReach", weapon?.BaseMeleeReach),
             ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));
         var trigger = new RuleTrigger(timing, candidate.Target.Id,
             JsonSerializer.SerializeToElement(window, Database.Json), seat);

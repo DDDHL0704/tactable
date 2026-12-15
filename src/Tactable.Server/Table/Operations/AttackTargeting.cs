@@ -130,8 +130,9 @@ internal sealed partial class BoardActions
         if (attack.Type == "ranged")
             return options;
 
-        var currentReach = attack.Reach ?? 1;
         var geometry = TableGeometry.For(rules.Board, rules.Room.Package, attacker);
+        var currentReach = actions.MeleeReachForTarget(geometry, attacker, attack, position.Target, state.Weapon,
+            state.SuppressAbilities);
         return options.Where(option =>
         {
             var reach = Math.Max(currentReach, option.Reach ?? currentReach);
@@ -139,7 +140,8 @@ internal sealed partial class BoardActions
                 return false;
             // 相邻目标可用普通近战攻击，改用延伸近战后还需通过视线复核。
             return reach == currentReach || actions.AssessTarget(geometry, attacker, attack with { Reach = reach },
-                    position.Target, weapon: state.Weapon, sight: state.Sight)
+                    position.Target, weapon: state.Weapon, sight: state.Sight,
+                    suppressAbilities: state.SuppressAbilities)
                 .Positions.Any(candidate => SameAttackCell(candidate, position));
         }).ToArray();
     }
