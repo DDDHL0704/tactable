@@ -366,6 +366,13 @@ internal sealed partial class RuleBatchContext
         if (batch.PendingMissionStart is not { } start)
             return false;
 
+        if (start.Timing == RuleTiming.MissionOpenDeployment)
+        {
+            batch.PendingMissionStart = null;
+            Enqueue(start.Timing, start.Key, start.Data);
+            return true;
+        }
+
         if (!batch.OpeningAllyOffered && Story?.IsEnded == false)
         {
             batch.OpeningAllyOffered = true;
@@ -373,8 +380,8 @@ internal sealed partial class RuleBatchContext
                 return true;
         }
 
-        // 布置时的附属牌及其待选已经结算，这时才找开场效果的来源。
-        batch.PendingMissionStart = null;
+        // 开场效果和它们的待选都跑完后，再询问额外开放组。
+        batch.PendingMissionStart = start with { Timing = RuleTiming.MissionOpenDeployment, Key = start.Key + ":open-deployment" };
         Enqueue(start.Timing, start.Key, start.Data);
         return true;
     }

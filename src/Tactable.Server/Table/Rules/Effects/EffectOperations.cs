@@ -92,6 +92,7 @@ internal sealed partial class EffectExecution
         ["selectOpenDeploymentGroups"] = effect => effect.SelectOpenDeploymentGroups(),
         ["validateRoster"] = effect => effect.ValidateRoster(),
         ["addOpenDeploymentGroup"] = effect => effect.AddOpenDeploymentGroup(),
+        ["addEarnedVillainOpenGroup"] = effect => effect.AddEarnedVillainOpenGroup(),
         ["deployOpenGroupFree"] = effect => effect.DeployOpenGroupFree(),
         ["openDeploymentWindow"] = effect => effect.OpenDeploymentWindow(),
         ["setDeploymentGroupRestrictions"] = effect => effect.SetDeploymentGroupRestrictions(),
