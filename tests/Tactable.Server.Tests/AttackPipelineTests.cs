@@ -263,6 +263,52 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(2, "focus", true)]
+    [InlineData(3, "reach", false)]
+    public async Task RequiredAttackModifierOffersOnlyLegalOptionsBeforeDeclaration(int targetX, string selected, bool gainsFocus)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"patrol-attack-modifier","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                  "timing":["attack.targeting"],
+                  "operations":[{"type":"modifyAttack","options":[
+                    {"id":"reach","label":"延伸攻击","reach":2,"cleave":2},
+                    {"id":"focus","label":"获得专注","conditionId":"focus"}]}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        await opponent.Join(room, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", targetX, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Empty(view.Rolls);
+        Assert.Equal("effect", view.Action.Choice?.Kind);
+        string[] expected = gainsFocus ? ["reach", "focus"] : ["reach"];
+        Assert.Equal(expected, view.Action.Choice!.Options!.Select(option => option.Id));
+
+        view = await player.Apply(Choose(view, selected), token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(targetX - 1, roll.Measure!.Distance);
+        Assert.Equal(gainsFocus, roll.Dice.Any(die => die.DieId == "green"));
+
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        Assert.DoesNotContain("focus", view.Figures.Single(figure => figure.Id == attacker.Id).Conditions);
+    }
+
+    [Theory]
     [InlineData(3, false, false, 0)]
     [InlineData(2, true, false, 0)]
     [InlineData(2, false, true, 2)]

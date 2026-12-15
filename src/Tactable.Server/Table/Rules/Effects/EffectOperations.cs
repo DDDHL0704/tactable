@@ -8,7 +8,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record AttackModifierOption(string Id, string Label, int? Reach, int Damage = 0,
-    int RecoverStrain = 0, int Cleave = 0, int Pierce = 0);
+    int RecoverStrain = 0, int Cleave = 0, int Pierce = 0, string? ConditionId = null);
 
 internal sealed partial class EffectExecution
 {
@@ -578,7 +578,7 @@ internal sealed partial class EffectExecution
 
     private void ModifyAttack()
     {
-        if (Board.Attack is not { Position: { } position } attack || attack.Id != state.Window.AttackId)
+        if (Board.Attack is not { Position: not null } attack || attack.Id != state.Window.AttackId)
             throw new OperationError("此效果需要攻击目标窗口");
 
         var current = BoardActions.ResumeAttack(rules);
@@ -606,6 +606,11 @@ internal sealed partial class EffectExecution
                 Pierce = checked(effects.Pierce + modifier.Pierce)
             }
         };
+        if (modifier.ConditionId is { } conditionId)
+            Insert([new EffectOp("applyCondition")
+            {
+                Arguments = EffectRuntime.Fields(("conditionId", conditionId))
+            }], attacker.Id);
         state.Changed = true;
     }
 
