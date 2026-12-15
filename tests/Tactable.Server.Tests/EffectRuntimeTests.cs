@@ -1677,6 +1677,45 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task AbilityReferenceActivationLimitCapsUsesAndResetsWithTheNextActivation()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var calledAbility = Effect("called-ability", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var caller = Effect("caller", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"resolveAbility","effectId":"called-ability","perActivation":2}""",
+            """{"type":"resolveAbility","effectId":"called-ability","perActivation":2}""",
+            """{"type":"resolveAbility","effectId":"called-ability","perActivation":2}""");
+        var room = TestRoom(package with { Effects = [caller, calledAbility] });
+        var actor = NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("ability-limit"));
+
+        RunActivation("activation-one");
+        RunActivation("activation-two");
+
+        Assert.Equal(4, room.Board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        var useId = EffectRuntime.InstanceId(package.Id, calledAbility.Id, actor.Id);
+        Assert.Equal(2, room.Board.Effects.Uses.Count(use => use.EffectId == useId
+            && use.Activation == "activation-one"));
+        Assert.Equal(2, room.Board.Effects.Uses.Count(use => use.EffectId == useId
+            && use.Activation == "activation-two"));
+
+        void RunActivation(string activationId)
+        {
+            room.Board.Activation = new(actor.GroupId, actor.Owner, actor.Id, 2, []) { Id = activationId };
+            var trigger = new RuleTrigger(RuleTiming.ActivationStart, activationId, null, actor.Owner);
+            var source = new ActiveEffect(caller.Id, RuleHookScope.Mission, 0, caller, "演习效果", actor.Owner, actor.Id);
+            var state = new EffectContinuation(source, trigger,
+                new(actor.Owner, FigureId: actor.Id, Values: []));
+            state.Steps.AddRange(caller.Operations.Select(operation => new EffectStep(operation, actor.Id)));
+            new EffectExecution(rules, state).Continue();
+        }
+    }
+
+    [Fact]
     public async Task RoundChoiceIsConsumedByTheFirstMatchingActivation()
     {
         await using var app = new TactableApp();

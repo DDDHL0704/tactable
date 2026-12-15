@@ -260,7 +260,8 @@ public sealed record PreparationEffect(string Op, int? Cost, int? Amount, string
 
 public sealed record HeroMods(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Health,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Activation);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Activation,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ModificationSlots = null);
 
 public sealed record AttackableDef(int Health) : ObjectAttackRules;
 
