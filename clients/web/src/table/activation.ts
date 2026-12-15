@@ -96,8 +96,14 @@ export const storyDeployWindow = (view: TableView) => storyDeploySeat(view) !== 
  * 生命上限另外优先读 figures[].health（服务器已算好补偿和负伤面）。
  */
 export function faceOf(unit: UnitDef | undefined, f: Figure | undefined): UnitDef | undefined {
-  const w = unit?.wounded;
-  if (!unit || !w || !f?.flags.wounded) return unit;
+  if (!unit || !f?.flags.wounded) return unit;
+  return woundedFace(unit) ?? unit;
+}
+
+/** 单位的负伤面：wounded 里填了的字段整项替换健康面，没填的照健康面；没有负伤面就是 null（建战役选英雄时也看它）。 */
+export function woundedFace(unit: UnitDef): UnitDef | null {
+  const w = unit.wounded;
+  if (!w) return null;
   const picked = Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined && v !== null)) as Partial<UnitDef>;
   return { ...unit, ...picked };
 }
