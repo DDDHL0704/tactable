@@ -2274,7 +2274,8 @@ public sealed class EffectRuntimeTests
             using var http = app.CreateClient();
             var reposition = Effect("reposition", "unit", Enemy, RuleTiming.FigureEnterSpace, $$"""
                 {"type":"place","target":{"kind":"{{responseTarget}}","objectKind":"figure"},
-                 "destination":{"kind":"playerChoice","objectKind":"space","anchor":"movement.toSpace","range":1}}
+                 "destination":{"kind":"playerChoice","objectKind":"space","anchor":"movement.toSpace","range":1}
+                 }
                 """) with
             {
                 Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
