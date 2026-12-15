@@ -3760,6 +3760,66 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, settled.Figures.Single(item => item.Id == behindDoor.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(false, "1", 1, 2, false)]
+    [InlineData(false, "3", 3, 0, false)]
+    [InlineData(true, null, 0, 0, false)]
+    [InlineData(false, "3", 3, 0, true)]
+    public async Task AttackDamageCanDivertPartOfTheAccumulatedBlast(bool miss, string? choice,
+        int diverted, int remaining, bool omitAmount)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 8, dodge: miss ? 1 : 0, rerolls: 0,
+            blastObjects: true, customize: package =>
+            {
+                package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["health"] = 10;
+                var effects = JsonNode.Parse("""
+                [{"id":"fixed-blast","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.declare"],"operations":[{"type":"addBlast","amount":1}]},
+                 {"id":"divert-blast","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.damage"],
+                  "operations":[{"type":"damage","amount":{"ref":"attack.blast"},"target":{"kind":"attacker"}},
+                    {"type":"reduceBlast","amount":5,"prompt":"选择改向的爆炸值","storeAs":"diverted"},
+                    {"type":"if","condition":{"type":"compare","ref":"diverted","operator":"gt","value":0},
+                     "then":[{"type":"damage","amount":{"ref":"diverted"},"target":{"kind":"attacker"}}]}]},
+                 {"id":"observe-blast","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.after"],
+                  "operations":[{"type":"damage","amount":{"ref":"attack.blast"},"target":{"kind":"attacker"}}]}]
+                """).AsArray();
+                if (omitAmount)
+                    effects[1]!["operations"]![1]!.AsObject().Remove("amount");
+                package["effects"] = effects;
+            });
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 4, 4, token);
+        var defender = await Deploy(enemy, "p2-unit-1", "p2", 5, 4, token);
+        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 5, y = 5 }, token);
+        var beacon = placed.Tokens.Single(item => item.DefId == "beacon");
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var spending = await player.Apply(Attack(attacker.Id, defender.Id), token);
+        Assert.Equal("surge", spending.Action.Choice!.Kind);
+        var settled = await player.Apply(Choose(spending, "0"), token);
+        if (choice is not null)
+        {
+            Assert.Equal("effect", settled.Action.Choice!.Kind);
+            Assert.Equal(3, settled.Action.Choice.OptionCount);
+            settled = await player.Apply(Choose(settled, choice), token);
+        }
+
+        Assert.Null(settled.Action.Choice);
+        Assert.Equal(miss ? 0 : 1, settled.Figures.Single(item => item.Id == defender.Id).Damage);
+        var expectedAttackerDamage = miss ? 0 : 3 + diverted + remaining * 2;
+        Assert.True(settled.Figures.Single(item => item.Id == attacker.Id).Damage == expectedAttackerDamage,
+            JsonSerializer.Serialize(new { settled.Figures, settled.Rolls, settled.Tokens }));
+        Assert.Equal(remaining, settled.Tokens.Single(item => item.Id == beacon.Id).Damage);
+    }
+
     [Fact]
     public async Task SurgeConditionWaitsForDefeatChoiceAndSurvivesRestart()
     {

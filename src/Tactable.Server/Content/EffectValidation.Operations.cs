@@ -426,6 +426,19 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                         $"{position}的追加顺劈需要 attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;
+                case "addBlast":
+                    args.Value("amount", 1);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool,
+                        RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve),
+                        $"{position}的增加爆炸需要攻击宣告、攻击骰池、涌动或攻击结算时点");
+                    break;
+                case "reduceBlast":
+                    args.Value("amount", 0, optional: true);
+                    args.String("storeAs", optional: true);
+                    args.String("prompt", optional: true);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDamage),
+                        $"{position}的扣减爆炸需要 attack.damage 时点");
+                    break;
                 case "requireAttackAccuracy":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackResolve),
                         $"{args.Label}只用于 attack.resolve");

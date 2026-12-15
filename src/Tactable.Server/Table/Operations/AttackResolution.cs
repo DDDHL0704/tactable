@@ -310,6 +310,8 @@ internal sealed partial class BoardActions
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
+        // 涌动和攻防修正已定，后续效果共享可扣减的爆炸值。
+        board.Attack = CurrentAttack with { RemainingBlast = resolution.Outcome!.Blast?.DamagePerTarget ?? 0 };
         EnqueueAttackWindow(rules, RuleTiming.AttackDamage);
     }
 
@@ -327,10 +329,19 @@ internal sealed partial class BoardActions
         var result = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
         if (result.Outcome is not { } outcome)
             return result;
-        return result with { Outcome = outcome with
+        outcome = outcome with
         {
             RecoverStrain = checked(outcome.RecoverStrain + CurrentAttack.RecoverStrain)
-        } };
+        };
+        if (CurrentAttack.RemainingBlast is not { } remaining || outcome.Blast is not { } blast
+            || remaining >= blast.DamagePerTarget)
+            return result with { Outcome = outcome };
+
+        outcome = outcome with { Blast = remaining > 0 ? blast with { DamagePerTarget = remaining } : null };
+        return result with
+        {
+            Outcome = outcome, SummaryZh = AttackResolver.Describe(outcome, result.Surges)
+        };
     }
 
     private SurgeAbility[] SurgeAbilities(bool figureTarget) =>
