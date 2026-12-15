@@ -820,7 +820,7 @@ internal static class ActionEngine
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
         bool allowMassivePush = true, bool allowMovementLinks = true, bool voluntary = true,
-        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null)
+        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null, HashSet<string>? allowEndOnFigureIds = null)
     {
         var canPush = allowMassivePush && IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
@@ -830,6 +830,8 @@ internal static class ActionEngine
             { Incapacitated = other.IsIncapacitated }).ToArray();
         var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, other))
             .Select(other => other.Id).ToHashSet() : [];
+        if (allowEndOnFigureIds is not null)
+            pushableIds.UnionWith(allowEndOnFigureIds);
         return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks, voluntary, extraTraversal);
     }
 
