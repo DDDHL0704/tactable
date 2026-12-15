@@ -139,6 +139,7 @@ internal sealed record EffectRoomState
     public List<SuppressedAbility> SuppressedAbilities { get; init; } = [];
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
+    public Dictionary<string, int> LastCommandPlayRound { get; init; } = [];
     public Dictionary<string, string> CardTokens { get; init; } = [];
     public EffectRoute? Route { get; set; }
 }

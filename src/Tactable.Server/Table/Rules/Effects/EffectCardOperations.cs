@@ -261,8 +261,7 @@ internal sealed partial class EffectExecution
                 moved = moved with { HeroId = destination.Id[heroZonePrefix.Length..], Exhausted = false };
         }
         destination.Cards.Add(moved);
-        if (destination.Kind == "discard")
-            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, moved, entry.Zone.Id);
+        EffectRuntime.EnqueueCardMove(rules, entry.Zone, destination, moved);
         state.Changed = true;
     }
 
@@ -305,11 +304,12 @@ internal sealed partial class EffectExecution
         Remember(source, index, moving);
         source.Cards.RemoveAt(index);
         // 公开弃牌后清除手牌的保密归属。洗回牌库时隐藏牌面及位置。
-        destination.Cards.Add(moving with
+        var moved = moving with
         {
             FaceUp = destination.Visibility == "all",
             SecretOwner = destination.Visibility == "owner" ? Seat : null
-        });
+        };
+        destination.Cards.Add(moved);
         if (shuffle)
         {
             var shuffled = destination.Cards.ToArray();
@@ -317,11 +317,60 @@ internal sealed partial class EffectExecution
             destination.Cards.Clear();
             destination.Cards.AddRange(shuffled);
         }
-        if (destination.Kind == "discard")
-            EffectRuntime.EnqueueDiscard(rules, Seat, moving, source.Id);
+        EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
 
         state.Changed = true;
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    private void ExchangeCommandDiscards()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        var opponent = EffectRuntime.Opponent(Seat);
+        var hand = Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled);
+        var otherHand = Board.Zones.Find(zone => zone.Id == $"{opponent}-hand" && !zone.Disabled);
+        var discard = Board.Zones.Find(zone => zone.Id == $"{Seat}-discard" && !zone.Disabled);
+        var otherDiscard = Board.Zones.Find(zone => zone.Id == $"{opponent}-discard" && !zone.Disabled);
+        if (hand is null || otherHand is null || discard is null || otherDiscard is null)
+            return;
+
+        // 只把对手的牌名放入发给效果所属方的待选，直到实际弃牌才公开。
+        var otherCards = CommandCards(otherHand).ToArray();
+        var targetId = Pick("exchangeCommandTarget", otherCards.Select(Option).ToArray(),
+            ArgText("prompt")!, always: true);
+        if (targetId is null)
+            return;
+
+        var target = otherCards.Single(entry => entry.Card.Id == targetId);
+        var payments = CommandCards(hand).Where(entry => entry.Definition.Cost >= target.Definition.Cost).ToArray();
+        var paymentId = Pick("exchangeCommandPayment", payments.Select(Option).ToArray(),
+            ArgText("paymentPrompt")!, optional: true);
+        if (paymentId is null)
+            return;
+
+        Discard(hand, discard, payments.Single(entry => entry.Card.Id == paymentId).Card);
+        Discard(otherHand, otherDiscard, target.Card);
+        state.Changed = true;
+
+        IEnumerable<(CardView Card, CardDef Definition)> CommandCards(ZoneState zone) =>
+            from card in zone.Cards
+            where !card.Disabled && card.Supply != true && !card.SupplyAttachment && card.AttachedToGroupId is null
+            join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
+            where definition.Deck == "command" && definition.Cost is not null
+            select (card, definition);
+
+        static ChoiceOptionView Option((CardView Card, CardDef Definition) entry) =>
+            new(entry.Card.Id, $"{ContentName.Display(entry.Definition.Name, entry.Definition.NameZh)}（费用 {entry.Definition.Cost}）");
+
+        void Discard(ZoneState from, ZoneState to, CardView card)
+        {
+            Remember(from, from.Cards.IndexOf(card), card);
+            from.Cards.Remove(card);
+            var moved = card with { FaceUp = true, SecretOwner = null };
+            to.Cards.Add(moved);
+            EffectRuntime.EnqueueDiscard(rules, to.Owner!, moved, from.Id);
+        }
     }
 
     private void ChooseSupplyCard()

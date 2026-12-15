@@ -61,6 +61,7 @@ internal static class RuleTiming
     public const string DeployWindowClosed = "deploy.windowClosed";
     public const string CardDraw = "card.draw";
     public const string CardDiscard = "card.discard";
+    public const string CommandCardPlay = "card.commandPlay";
     public const string FigureLeaveSpace = "figure.leaveSpace";
     public const string FigureEnterSpace = "figure.enterSpace";
     public const string FigureBeforeDisplacement = "figure.beforeDisplacement";
@@ -74,7 +75,7 @@ internal static class RuleTiming
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,
-        EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
+        EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard, CommandCardPlay,
         FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
 
     public static bool IsInteractionResponse(string timing) => timing is InteractBefore or BeforeSupplyDraw or SupplyDraw;
