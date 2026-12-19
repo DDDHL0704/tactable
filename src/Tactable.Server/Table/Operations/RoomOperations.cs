@@ -338,6 +338,12 @@ internal sealed partial class RoomService
             return ("手动结束任务", null);
         }
 
+        if (type == SkirmishOpening.Prepare)
+        {
+            SkirmishOpening.Begin(rules);
+            return ("开始遭遇战组军检查和部署", null);
+        }
+
         if (type == RuleTiming.SkirmishSetupComplete)
         {
             if (!SkirmishSetup.CanComplete(room, board) || seat != board.Initiative)

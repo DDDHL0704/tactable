@@ -1,0 +1,246 @@
+using System.Net.Http.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class SkirmishOpeningTests
+{
+    [Fact]
+    public async Task LowerCostChoosesInitiativeAndFirstPlayerChoosesZoneBeforeDeploymentAndDraw()
+    {
+        await using var game = new Game();
+        var deck = await game.Demo();
+        var upgrade = new CardDef("light", "探照灯", "upgrade", 2, null, null, "p2")
+            { SkirmishUpgrade = new(null, "regular") };
+        await game.Join(deck with { Cards = [.. deck.Cards, upgrade] });
+        var red = await game.Group("p1", 3);
+        var blue = await game.Group("p2", 4);
+        await game.Blue.Apply(new { type = "card.add", defId = "light", zoneId = "p2-play" }, game.Token);
+        await game.Decks();
+        var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Contains("部署费用较低", initial.Action.Choice!.Prompt);
+        var waiting = await game.Blue.View(v => v.Seq == initial.Seq, game.Token);
+        Assert.Null(waiting.Action.Choice!.Options);
+        Assert.False((await game.Blue.Do(new { type = "round.end" }, game.Token)).Ok);
+        var initiative = await game.Choose(game.Red, initial, "p2");
+        var zone = await game.Pending(game.Blue, initiative);
+        Assert.Equal("p2", zone.Initiative);
+        var orient = await game.Choose(game.Blue, zone, "p1");
+        Assert.Equal(2, orient.Action.Choice!.OptionCount);
+        var cell = await game.Choose(game.Blue, orient, blue.FigureIds[0] + "@rotate");
+        Assert.Equal(blue.FigureIds[0], cell.Action.Choice!.Placement?.FigureId);
+        Assert.All(cell.Action.Choice.Options!, option =>
+        {
+            Assert.InRange(option.Cell!.Value.X, 0, 1);
+            Assert.InRange(option.Cell.Value.Y, 3, 5);
+        });
+        var placed = await game.Choose(game.Blue, cell, "0,3");
+        Assert.Equal(0, placed.Zones.Single(z => z.Id == "p2-hand").Count);
+        var next = await game.Pending(game.Red, placed);
+        Assert.Equal(red.FigureIds[0], next.Action.Choice!.Placement?.FigureId);
+        var done = await game.Choose(game.Red, next, "11,3");
+        Assert.Null(done.Action.Choice);
+        Assert.Equal("p2", done.ActivationTurn);
+        Assert.Equal(2, done.Figures.Single(f => f.Id == blue.FigureIds[0]).H);
+        Assert.All(done.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(3, hand.Count));
+        Assert.All(done.Zones.Single(z => z.Id == "p2-hand").Cards, c => Assert.Null(c.DefId));
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal("p1", undone.Initiative);
+        Assert.All(undone.Figures, figure => Assert.Null(figure.X));
+        Assert.All(undone.Zones.Where(z => z.Kind == "deck"), zone => Assert.Equal(15, zone.Count));
+        Assert.Contains(undone.Action.Available, action => action.Type == "skirmish.prepare");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("strike")]
+    public async Task EqualCostsRollForInitiativeAndOnlyWinnerPicksZone(string? die)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Settings = new(null) { SkirmishInitiativeDie = die } });
+        await game.Group("p1", 3);
+        await game.Group("p2", 3);
+        await game.Decks();
+        var start = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var rolls = start.Log.Where(entry => entry.Text.Contains("先手骰精度")).ToArray();
+        Assert.NotEmpty(rolls);
+        Assert.All(rolls.SkipLast(1), roll => Assert.Contains("平手重掷", roll.Text));
+        var last = System.Text.RegularExpressions.Regex.Match(rolls[^1].Text, @"精度 (\d+) 比 (\d+)");
+        var a = int.Parse(last.Groups[1].Value);
+        var b = int.Parse(last.Groups[2].Value);
+        Assert.NotEqual(a, b);
+        var faces = demo.Dice.Single(d => d.Id == (die ?? "aim")).Faces;
+        Assert.Contains(faces, face => face.Accuracy == a);
+        Assert.Contains(faces, face => face.Accuracy == b);
+        Assert.Equal(a > b ? "p1" : "p2", start.Initiative);
+        var other = await game.Blue.View(v => v.Seq == start.Seq, game.Token);
+        Assert.Null((a > b ? other : start).Action.Choice!.Options);
+        Assert.Contains("部署区", (a > b ? start : other).Action.Choice!.Prompt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlacementPreservesSpaceForLargeBasesAndOnlyOffersNearestOverflow(bool large)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        int[][] cells = large ? [[0, 0], [1, 0], [2, 0]] : [[0, 0]];
+        await game.Join(demo with
+        {
+            Scenarios = demo.Scenarios.Select(s => s with
+            {
+                Zones = [new("p1", "北区", cells), new("p2", "南区", [[11, 9]])]
+            }).ToArray()
+        });
+        var first = await game.Group("p1", 3);
+        await game.Group("p1", large ? 4 : 3);
+        await game.Group("p2", 3);
+        await game.Decks();
+        var start = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var selected = await game.Choose(game.Blue, start, "p1");
+        var zone = await game.Pending(game.Red, selected);
+        var figures = await game.Choose(game.Red, zone, "p1");
+        var options = await game.Choose(game.Red, figures, first.FigureIds[0]);
+        Assert.Equal(large ? new[] { "0,0", "2,0" } : ["0,0"], Ids(options));
+        var remaining = await game.Choose(game.Red, options, "0,0");
+        Assert.Equal(large ? new[] { "1,0" } : ["0,1", "1,0", "1,1"], Ids(remaining));
+        var second = await game.Choose(game.Red, remaining, "1,0");
+        var opponent = await game.Pending(game.Blue, second);
+        var done = await game.Choose(game.Blue, opponent, "11,9");
+        Assert.Null(done.Action.Choice);
+        Assert.All(done.Figures, f => Assert.NotNull(f.X));
+
+        static string[] Ids(TableView view) => view.Action.Choice!.Options!.Select(o => o.Id).Order().ToArray();
+    }
+
+    [Theory]
+    [InlineData("unique", "同名部署牌")]
+    [InlineData("elite", "同名部署牌")]
+    [InlineData("regular", "同名部署牌")]
+    [InlineData("mixed", "同一阵营")]
+    [InlineData("cost", "40")]
+    [InlineData("count", "15 张")]
+    [InlineData("price", "总费用不能超过 15")]
+    [InlineData("copies", "超过牌面份数")]
+    [InlineData("missing", "缺少牌面份数")]
+    public async Task StandardSetupRejectsIllegalArmiesAndCommandDecksBeforeRevealingCards(string kind, string error)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Faction = kind == "mixed" && u.Id == "p1-unit-2" ? "field" : "station",
+                Rank = kind == "elite" ? "elite" : "regular",
+                Unique = kind == "unique", Cost = kind == "cost" ? 21 : 5,
+                Name = kind == "unique" ? $"守卫，{u.Name}" : u.Name
+            }).ToArray(),
+            Cards = demo.Cards.Select(c => c with { CommandLimit = kind == "missing" ? null : 2 }).ToArray()
+        });
+        var count = kind switch { "elite" => 3, "regular" => 5, _ => 2 };
+        await game.Group("p1", 3);
+        for (var i = 1; i < count; i++)
+            await game.Group("p1", kind is "unique" or "mixed" ? 2 : 3);
+        await game.Group("p2", 3);
+        if (kind is "copies" or "price" or "missing")
+            await game.Red.Apply(new { type = "card.add", defId = kind == "price" ? "p1-card-03" : "p1-card-01",
+                zoneId = "p1-deck", count = 15 }, game.Token);
+        var rejected = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
+        Assert.False(rejected.Ok);
+        Assert.Contains(error, rejected.Error);
+        Assert.DoesNotContain("快速推进", rejected.Error);
+        if (kind is "copies" or "price" or "missing")
+        {
+            var other = await game.Blue.Do(new { type = "skirmish.prepare" }, game.Token);
+            Assert.Contains("牌堆未通过检查", other.Error);
+            Assert.DoesNotContain(error, other.Error);
+        }
+    }
+
+    [Theory]
+    [InlineData("die")]
+    [InlineData("copies")]
+    [InlineData("upgrade")]
+    public async Task InvalidOpeningMetadataIsRejectedOnImport(string kind)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var package = demo with
+        {
+            Id = "invalid-opening",
+            Settings = kind == "die" ? new(null) { SkirmishInitiativeDie = "guard" } : null,
+            Cards = demo.Cards.Select(card => kind switch
+            {
+                "copies" => card with { CommandLimit = 0 },
+                "upgrade" => card with { SkirmishUpgrade = new(null, "regular") },
+                _ => card
+            }).ToArray()
+        };
+        using var result = await http.PutAsJsonAsync("/api/packages/invalid-opening", package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
+    }
+
+    private sealed class Game : IAsyncDisposable
+    {
+        private readonly TactableApp app = new();
+        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        internal CancellationToken Token => timeout.Token;
+        internal TableSession Red { get; private set; } = null!;
+        internal TableSession Blue { get; private set; } = null!;
+
+        internal async Task<PackageDef> Demo()
+        {
+            using var http = app.CreateClient();
+            return (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", Token))!;
+        }
+
+        internal async Task Join(PackageDef demo)
+        {
+            using var http = app.CreateClient();
+            var package = demo with { Id = "opening" };
+            using var result = await http.PutAsJsonAsync("/api/packages/opening", package, Token);
+            Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(Token));
+            var room = await TableSession.Create(http, Token, packageId: package.Id);
+            Red = new TableSession(app);
+            Blue = new TableSession(app);
+            await Red.Join(room, "红队", "p1", Token);
+            await Blue.Join(room, "蓝队", "p2", Token);
+        }
+
+        internal async Task<GroupView> Group(string owner, int number) =>
+            (await (owner == "p1" ? Red : Blue).Apply(new { type = "group.create", owner, unitDefId = $"{owner}-unit-{number}" }, Token)).Groups[^1];
+
+        internal async Task Decks()
+        {
+            foreach (var seat in new[] { "p1", "p2" })
+                for (var i = 1; i <= 15; i++)
+                    await (seat == "p1" ? Red : Blue).Apply(new { type = "card.add", defId = $"{seat}-card-{i:00}", zoneId = $"{seat}-deck" }, Token);
+        }
+
+        internal Task<TableView> Pending(TableSession player, TableView current) =>
+            player.View(v => v.Seq == current.Seq && v.Action.Choice?.Options is not null, Token);
+
+        internal async Task<TableView> Choose(TableSession player, TableView view, string optionId)
+        {
+            var choice = view.Action.Choice!;
+            Assert.Contains(choice.Options!, option => option.Id == optionId);
+            var result = await player.Do(new { type = "choice.resolve", choiceId = choice.Id, optionId,
+                seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, Token);
+            Assert.True(result.Ok, result.Error);
+            return await player.View(v => v.Seq == result.Seq && v.Action.Choice?.Id != choice.Id, Token);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Red is not null) await Red.DisposeAsync();
+            if (Blue is not null) await Blue.DisposeAsync();
+            await app.DisposeAsync();
+            timeout.Dispose();
+        }
+    }
+}
