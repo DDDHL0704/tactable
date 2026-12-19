@@ -1,4 +1,6 @@
+using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 using Xunit;
@@ -127,6 +129,62 @@ public sealed class ActivationTests
         Assert.Equal(1, undone.Round);
         Assert.Equal(firstSeat, undone.Initiative);
         AssertCards(undone, exhausted: true);
+    }
+
+    [Fact]
+    public async Task ManualAttackChargesAndResolvesBleedingOnlyOnTheRollAndUndoesEachOperation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var package = demo with
+        {
+            Id = "manual-roll", Conditions = [.. demo.Conditions, new("bleed", "流血", "#cc0000")],
+            Units = demo.Units.Select(unit => unit.Id == "p2-unit-1" ? unit with { Strain = 4 } : unit).ToArray()
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/manual-roll", package, token);
+        imported.EnsureSuccessStatusCode();
+        var room = await TableSession.Create(http, token, "campaign", package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var attacker = await Place(blue, "p2", 1, 1, token);
+        var defender = await Place(red, "p1", 2, 1, token);
+        var figureId = attacker.FigureIds[0];
+        await blue.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "bleed" } }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id, figureId }, token);
+        var rolled = await blue.Apply(new
+        {
+            type = "attack.roll", attackerFigureId = figureId, targetFigureId = defender.FigureIds[0],
+            attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+        }, token);
+        var rollId = Assert.Single(rolled.Rolls).Id;
+        CheckSpent(rolled);
+        await blue.Apply(new { type = "roll.reroll", rollId, dieIndex = 0 }, token);
+        var applied = await blue.Apply(new { type = "attack.apply", rollId }, token);
+        Assert.True(Assert.Single(applied.Rolls).Applied);
+        CheckSpent(applied);
+
+        var beforeApply = await blue.Apply(new { type = "undo" }, token);
+        Assert.False(Assert.Single(beforeApply.Rolls).Applied);
+        Assert.True(beforeApply.Rolls[0].Dice[0].Rerolled);
+        CheckSpent(beforeApply);
+        var beforeReroll = await blue.Apply(new { type = "undo" }, token);
+        Assert.False(Assert.Single(beforeReroll.Rolls).Dice[0].Rerolled);
+        CheckSpent(beforeReroll);
+        var original = await blue.Apply(new { type = "undo" }, token);
+        Assert.Empty(original.Rolls);
+        Assert.Equal(2, original.Action.ActionsLeft);
+        Assert.Equal(0, original.Figures.Single(item => item.Id == figureId).Strain);
+
+        void CheckSpent(TableView view)
+        {
+            Assert.Equal(1, view.Action.ActionsLeft);
+            Assert.Equal(1, view.Figures.Single(item => item.Id == figureId).Strain);
+        }
     }
 
     [Fact]
