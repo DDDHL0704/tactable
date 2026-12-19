@@ -8,6 +8,9 @@ internal sealed record CampaignResolution(
     string? StepId, string? NextStepId, ForcedMission[] Forced, string? Winner, string? CampaignWinner,
     StoryText? After, StoryText? Epilogue, RewardPreview RewardPreview)
 {
+    // 将弃置实例与奖励预览一起保存，重连或确认结算时不重新匹配本次新发的牌。
+    public string[] CompletedAgendaCardIds { get; init; } = [];
+
     public static CampaignResolution Build(Campaign campaign, BoardState board, StoryResultDef result,
         Func<Reward[]?, IEnumerable<Reward>> eligible, bool rewardChoices)
     {
@@ -22,18 +25,38 @@ internal sealed record CampaignResolution(
         next = effectRoute?.Next ?? next;
         var winner = leavesTerminal ? null : route?.CampaignWinner ?? flow.PendingWinner;
         var epilogue = leavesTerminal ? null : route?.Epilogue;
-        var script = flow.Package.Scenarios.Single(scenario => scenario.Id ==
-            flow.Book.Missions.Single(mission => mission.Id == flow.ActiveMissionId).ScenarioId).Script!;
+        var mission = flow.Book.Missions.Single(item => item.Id == flow.ActiveMissionId);
+        var script = flow.Package.Scenarios.Single(scenario => scenario.Id == mission.ScenarioId).Script!;
+        var agendas = mission.Kind == "side" ? OtherSideRewards(campaign, mission.Id).ToArray() : [];
 
         var opening = campaign.Tasks.Any(task => task.Status == "settled") ? null : flow.Book.Opening?.Rewards;
         var rewards = eligible(opening).Select(reward => (reward, "战役开场"))
             .Concat(eligible(script.Rewards).Select(reward => (reward, "任务")))
             .Concat(eligible(result.Rewards).Select(reward => (reward, "任务结果")))
             .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")))
-            .Concat((board.Story?.EffectRewards ?? []).Select(reward => (reward, "效果")));
+            .Concat((board.Story?.EffectRewards ?? []).Select(reward => (reward, "效果")))
+            .Concat(agendas.Select(item => (item.Reward, "其他支线议程")));
         var preview = CampaignRewards.Apply(campaign, rewards, board,
             mayDefer: rewardChoices && (next is not null || forced.Length > 0));
-        return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview);
+        return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview)
+        {
+            CompletedAgendaCardIds = agendas.Select(item => item.CardId).ToArray()
+        };
+    }
+
+    private static IEnumerable<(string CardId, Reward Reward)> OtherSideRewards(Campaign campaign, string missionId)
+    {
+        var flow = campaign.Story!;
+        foreach (var agenda in flow.AgendaSides.Where(item => item.MissionId != missionId))
+        {
+            var owned = campaign.OwnedCards.FirstOrDefault(card => card.Id == agenda.OwnedCardId);
+            if (owned is null || flow.Package.Cards.Single(card => card.Id == owned.CardDefId)
+                    .Preparation?.OtherSideMissionVillainUnitDefId is not { } unitId)
+                continue;
+            var unit = flow.Package.Units.Single(item => item.Id == unitId);
+            yield return (owned.Id, new Reward("p1", "earnedVillain", unit.Name, unit.NameZh,
+                null, null, null, null, null, null, null, null, null) { UnitDefId = unitId });
+        }
     }
 
     public CampaignResolution ApplyEffectRoute(CampaignStory flow, CampaignTask[] history, BoardState board, string? resultId)

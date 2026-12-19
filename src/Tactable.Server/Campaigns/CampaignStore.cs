@@ -524,10 +524,20 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             round = currentStory.DeferredPreparation;
             if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)
                 round = currentStory.Step?.PreparationAfter;
+            var spent = resolution.CompletedAgendaCardIds.ToHashSet();
             if (currentStory.AgendaCardForMission(room.MissionId!) is { } used)
+                spent.Add(used);
+            if (spent.Count > 0)
             {
-                preparation.ResolvedAgendaCards.Remove(used);
-                campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => card.Id != used).ToArray() };
+                preparation.ResolvedAgendaCards.ExceptWith(spent);
+                campaign = campaign with
+                {
+                    OwnedCards = campaign.OwnedCards.Where(card => !spent.Contains(card.Id)).ToArray(),
+                    Story = campaign.Story! with
+                    {
+                        AgendaSides = campaign.Story.AgendaSides.Where(task => !spent.Contains(task.OwnedCardId)).ToArray()
+                    }
+                };
             }
             campaign = campaign with
             {
