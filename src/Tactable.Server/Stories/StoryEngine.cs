@@ -743,7 +743,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var active = ActiveCampaign();
         return CampaignResolution.Build(active, board, result, rewards =>
             (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null)),
-            state.UsesRewardChoices);
+            state.UsesRewardChoices, batch?.SavedAgendaEffectCount ?? room.Board.AgendaEffects.Count);
     }
 
     public Campaign ActiveCampaign() => activeCampaign?.Value ?? throw new OperationError("找不到任务存档");

@@ -502,10 +502,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => !removedRewards.Contains(card.Id)).ToArray() };
         }
 
-        if (settlement is not null && campaign.Story is { } flow
+        if (settlement is not null && campaign.Story is not null
             && room.Board.Story is { Resolution: { } originalResolution } mission)
         {
-            var resolved = originalResolution.ApplyEffectRoute(flow, campaign.Tasks, room.Board, mission.ResultId);
+            var resolved = originalResolution.ApplyEffectRoute(campaign, room.Board, mission.ResultId);
             if (!ReferenceEquals(resolved, originalResolution))
                 room = room with { Board = room.Board with { Story = mission with { Resolution = resolved } } };
         }
@@ -514,6 +514,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var before = abandonedStart?.Sides ?? campaign.Sides;
         var after = settlement?.Sides ?? before;
         var round = default(PreparationAfter);
+        var agendaSide = campaign.Story?.AgendaSides.Any(side => side.MissionId == room.MissionId) == true;
         if (campaign is { Preparation: { } preparation, Story: { } currentStory } && settlement is not null)
         {
             var resolution = room.Board.Story!.Resolution!;
@@ -590,7 +591,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (settlement is not null && campaign.Preparation is { } prep)
             campaign = campaign with
             {
-                Preparation = CampaignSideDeck.AfterSettlement(campaign, prep, task, story!.SeatOf(settlement.Player)!)
+                Preparation = CampaignSideDeck.AfterSettlement(campaign, prep, task, story!.SeatOf(settlement.Player)!, agendaSide)
             };
 
         campaign = campaign with
@@ -624,21 +625,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (remaining.Length > 0)
             return campaign with { Story = story with { Forced = remaining } };
 
-        campaign = campaign with
-        {
-            Story = story with
-            {
-                Forced = [],
-                DeferredPreparation = null,
-                CampaignWinner = story.StepId is null ? story.PendingWinner ?? story.CampaignWinner : story.CampaignWinner,
-                Epilogue = story.StepId is null ? story.PendingEpilogue : story.Epilogue,
-                PendingWinner = null,
-                PendingEpilogue = null
-            }
-        };
-        return story.StepId is not null && story.DeferredPreparation is { } deferred
-            && campaign.Preparation?.Round is not { InProgress: true }
-            ? PreparationRules.StartRound(campaign, deferred.ShopTiers) : campaign;
+        return PreparationRules.FinishForcedQueue(campaign);
     }
 
     private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player, int? version)

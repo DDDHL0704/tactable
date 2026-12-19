@@ -69,6 +69,60 @@ public sealed class CampaignAgendaTests
         }
     }
 
+    [Theory]
+    [InlineData("active", false)]
+    [InlineData("queue", false)]
+    [InlineData("queue", true)]
+    public async Task RemovingTheOnlyForcedAgendaRestoresTheUnderlyingRoute(string stage, bool terminal)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var book = package["storybooks"]![0]!;
+            book["preparation"]!["agenda"]!["cardsPerSet"] = 1;
+            book["preparation"]!["agenda"]!["draw"] = 1;
+            book["preparation"]!["decks"]![3]!["cardIds"] = new JsonArray("forced-agenda");
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"opening-agenda","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[{"type":"drawCampaignAgenda"}]}
+                """));
+            if (terminal)
+            {
+                var step = book["flow"]!["steps"]![0]!.AsObject();
+                step.Remove("next");
+                step.Remove("preparationAfter");
+                step["byResult"] = JsonNode.Parse("""{"done":{"campaignWinner":"p2","epilogue":{"text":"已送达"}}}""");
+            }
+        });
+        await game.JoinHero();
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(await game.Open("first"), "守卫", game.Token);
+        var opened = await game.Read(game.OfficerHttp);
+        game.Version = (int)opened["version"]!;
+        var id = OwnedId(opened, "forced-agenda");
+        if (stage == "queue")
+        {
+            game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+            Assert.Equal("urgent", (string?)(await game.Read(game.OfficerHttp))["story"]!["next"]![0]);
+        }
+        await game.Change(game.OfficerHttp, "adjust", new { reason = "取消紧急调度", removeCardIds = new[] { id } });
+        if (stage == "active")
+            game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+        var after = await game.Read(game.HeroHttp);
+        Assert.Null(after["story"]!["forcedQueue"]);
+        if (terminal)
+        {
+            Assert.Equal("p2", (string?)after["story"]!["campaignWinner"]);
+            Assert.NotNull(after["story"]!["epilogue"]);
+            return;
+        }
+        Assert.Equal("inProgress", (string?)after["preparation"]!["status"]!["p2"]);
+        await game.Change(game.HeroHttp, "finish");
+        await game.Change(game.OfficerHttp, "finish");
+        await game.Open("next");
+    }
+
     [Fact]
     public async Task DrawingCampaignAgendaRestoresTheTopCardOnUndo()
     {
