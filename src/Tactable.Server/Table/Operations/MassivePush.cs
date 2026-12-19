@@ -12,9 +12,17 @@ internal sealed partial class BoardActions
     private const string MassivePushChoice = "figure.massivePush";
     private const string MassivePushContinuation = "figure.continueMassivePush";
 
-    private sealed record PushPlacement(string FigureId, Cell Cell);
+    private sealed record PushPlacement(string FigureId, Cell Cell, MovementFootprint? Placement = null)
+    {
+        public MovementFootprint At(FigureView figure) => Placement ?? new(Cell, figure.W, figure.H);
+
+        public ChoiceOptionView Option() => Placement is { } fit
+            ? new($"{Cell.X},{Cell.Y},{fit.W},{fit.H}",
+                string.Join("、", fit.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))) { Cell = Cell }
+            : new($"{Cell.X},{Cell.Y}", CellLabel.For(Cell.X, Cell.Y)) { Cell = Cell };
+    }
     private sealed record PushMovement(string MoverId, MovementFootprint Destination, Cell[] Path, MovementFootprint[]? Footprints,
-        string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false);
+        string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false, InsertedAction? Inserted = null);
 
     internal static void RegisterMassivePush(RuleHooks hooks)
     {
@@ -25,16 +33,20 @@ internal sealed partial class BoardActions
                 var move = data!.Value.Deserialize<PushMovement>(JsonSerializerOptions.Web)!;
                 var coordinates = option.Split(',');
                 var cell = new Cell(int.Parse(coordinates[0]), int.Parse(coordinates[1]));
+                var placement = coordinates.Length == 4
+                    ? new MovementFootprint(cell, int.Parse(coordinates[2]), int.Parse(coordinates[3])) : null;
                 ContinueMassivePush(context, move with
                 {
-                    Placements = [.. move.Placements, new(move.Displaced[move.Placements.Length], cell)]
+                    Placements = [.. move.Placements, new(move.Displaced[move.Placements.Length], cell, placement)]
                 });
             });
     }
 
-    private bool StartMassivePush(FigureView mover, MovementFootprint destination, IReadOnlyList<Cell> path,
-        MovementFootprint[]? footprints)
+    internal static bool StartMassivePush(RuleBatchContext rules, FigureView mover, MovementFootprint destination,
+        IReadOnlyList<Cell> path, MovementFootprint[]? footprints, InsertedAction? inserted = null)
     {
+        var room = rules.Room;
+        var board = rules.Board;
         if (!ActionEngine.IsMassive(room, mover))
             return false;
         var footprint = destination.Cells().ToHashSet();
@@ -45,7 +57,7 @@ internal sealed partial class BoardActions
             return false;
 
         // 待选期间保留原棋盘及移动点。所有落点确认后一起写入。
-        var move = new PushMovement(mover.Id, destination, [.. path], footprints, displaced, []);
+        var move = new PushMovement(mover.Id, destination, [.. path], footprints, displaced, [], Inserted: inserted);
         var data = JsonSerializer.SerializeToElement(new
         {
             seat = mover.Owner,
@@ -55,7 +67,7 @@ internal sealed partial class BoardActions
             move,
             origin = MovementFootprint.Of(mover)
         }, Database.Json);
-        if (!rules!.Enqueue(RuleTiming.FigureBeforeDisplacement, $"movement:{mover.Id}:{rules.Sequence}:overlap", data,
+        if (!rules.Enqueue(RuleTiming.FigureBeforeDisplacement, $"movement:{mover.Id}:{rules.Sequence}:overlap", data,
                 MassivePushContinuation))
             ContinueMassivePush(rules, move);
         return true;
@@ -96,7 +108,8 @@ internal sealed partial class BoardActions
                 if (!move.ResolvedOverlap)
                     throw new OperationError("棋子没有可推离的空位");
                 // 响应已经结算，不能让玩家卡在最后一个待选。棋子留在原位，结束本次激活的移动。
-                board.ActionState = board.ActionState with { MovementPoints = 0, MovementStoppedByPush = true };
+                StopMovement(board, mover);
+                move.Inserted?.CompleteMove(context, mover);
                 context.Log(MassivePushChoice, $"{mover.Label} 留在原位，重叠棋子没有可推离的空位",
                     StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : "p1");
                 return;
@@ -105,23 +118,22 @@ internal sealed partial class BoardActions
             {
                 var owner = displaced.Owner is "p1" or "p2" ? displaced.Owner : mover.Owner;
                 context.Ask(owner, MassivePushChoice, $"为 {displaced.Label} 选择最近的空位",
-                    candidates.Select(cell => new ChoiceOptionView(PushOptionId(cell), CellLabel.For(cell.X, cell.Y))
-                    {
-                        Cell = cell
-                    }).ToArray(), MassivePushChoice, JsonSerializer.SerializeToElement(move, JsonSerializerOptions.Web));
+                    candidates.Select(candidate => candidate.Option()).ToArray(), MassivePushChoice, JsonSerializer.SerializeToElement(move, JsonSerializerOptions.Web));
                 return;
             }
 
-            move = move with { Placements = [.. move.Placements, new(displaced.Id, candidates[0])] };
+            move = move with { Placements = [.. move.Placements, candidates[0]] };
         }
 
         foreach (var placement in move.Placements)
         {
             var index = board.Figures.FindIndex(figure => figure.Id == placement.FigureId);
             var figure = board.Figures[index];
-            board.Figures[index] = figure with { X = placement.Cell.X, Y = placement.Cell.Y };
-            FigureConditionHooks.NotifyMovementPath(context, figure, [placement.Cell], "push");
-            context.Log(MassivePushChoice, $"推离 {figure.Label} 到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
+            var end = placement.At(figure);
+            board.Figures[index] = figure with { X = end.Cell.X, Y = end.Cell.Y, W = end.W, H = end.H };
+            var pushed = placement.Placement is null;
+            FigureConditionHooks.NotifyMovementPath(context, figure, [end.Cell], pushed ? "push" : "place", [end]);
+            context.Log(MassivePushChoice, $"{(pushed ? "推离" : "放置")} {figure.Label} 到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
                 StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1");
         }
 
@@ -129,39 +141,50 @@ internal sealed partial class BoardActions
         board.Figures[moverIndex] = mover with { X = move.Destination.Cell.X, Y = move.Destination.Cell.Y,
             W = move.Destination.W, H = move.Destination.H };
         FigureConditionHooks.NotifyMovementPath(context, mover, move.Path, footprints: move.Footprints);
-        board.ActionState = board.ActionState with { MovementPoints = 0, MovementStoppedByPush = true };
+        StopMovement(board, mover);
         if (context.Story is not null)
             context.RegionMovement = new(board.Map.Id, mover.Id, new(mover.X!.Value, mover.Y!.Value), move.Path)
             {
                 StartFootprint = move.Footprints is null ? null : MovementFootprint.Of(mover),
                 Footprints = move.Footprints
             };
+        move.Inserted?.CompleteMove(context, mover);
     }
 
-    private static Cell[] ValidPushCells(RoomState room, BoardState board, FigureView mover, PushMovement move, FigureView displaced)
+    private static void StopMovement(BoardState board, FigureView mover)
+    {
+        var state = board.ActionState;
+        board.ActionState = state with
+        {
+            DisplacingFigures = [.. state.DisplacingFigures, mover.Id],
+            MovementPoints = board.Activation?.FigureId == mover.Id ? 0 : state.MovementPoints
+        };
+    }
+
+    private static PushPlacement[] ValidPushCells(RoomState room, BoardState board, FigureView mover, PushMovement move, FigureView displaced)
     {
         // 重叠响应可能在选定终点后才赋予禁推。
         if (ActionEngine.PushPrevented(board, displaced))
             return [];
-        var placed = move.Placements.ToDictionary(placement => placement.FigureId, placement => placement.Cell);
+        var placed = move.Placements.ToDictionary(placement => placement.FigureId);
         var figures = board.Figures.Where(StatusDeployment.IsOnMap).Select(figure =>
         {
-            var current = MovementFootprint.Of(figure);
             var footprint = figure.Id == mover.Id ? move.Destination
-                : current with { Cell = placed.GetValueOrDefault(figure.Id, current.Cell) };
+                : placed.TryGetValue(figure.Id, out var prior) ? prior.At(figure) : MovementFootprint.Of(figure);
             return new Figure(figure.Id, figure.Owner, footprint.Cells());
         }).ToArray();
         var engine = ActionEngine.MovementFor(room, board, displaced, figures, voluntary: false);
-        var choices = engine.ClosestPushCells();
+        var choices = engine.ClosestPushCells().Select(cell => new PushPlacement(displaced.Id, cell)).ToArray();
+        if (choices.Length == 0 && displaced.W * displaced.H > 1)
+            choices = engine.NearestPlacements(MovementFootprint.Of(displaced))
+                .Select(fit => new PushPlacement(displaced.Id, fit.Cell, fit)).ToArray();
         var next = move.Placements.Length + 1;
         if (next == move.Displaced.Length)
             return choices;
 
         // 只让玩家选能完成整次推离的最近格。较远格不会自动替代最近格。
         var nextFigure = board.Figures.Single(figure => figure.Id == move.Displaced[next]);
-        return choices.Where(cell => ValidPushCells(room, board, mover,
-            move with { Placements = [.. move.Placements, new(displaced.Id, cell)] }, nextFigure).Length > 0).ToArray();
+        return choices.Where(candidate => ValidPushCells(room, board, mover,
+            move with { Placements = [.. move.Placements, candidate] }, nextFigure).Length > 0).ToArray();
     }
-
-    private static string PushOptionId(Cell cell) => $"{cell.X},{cell.Y}";
 }

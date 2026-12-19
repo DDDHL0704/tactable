@@ -173,7 +173,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             var cost = costs.Sum();
             var start = MovementFootprint.Of(figure);
             var end = footprints?[^1] ?? (start with { Cell = new(x.Value, y.Value) });
-            if (StartMassivePush(figure, end, steps, footprints))
+            if (rules is not null && StartMassivePush(rules, figure, end, steps, footprints))
                 return $"{label} 移动到 {destination}，花费 {cost} 点并推离棋子";
             if (rules is not null && steps.Count > 0)
             {

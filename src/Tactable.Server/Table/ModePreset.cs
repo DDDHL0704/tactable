@@ -152,6 +152,8 @@ internal static class ModePreset
 
     private static void ClearPreviousActionHistory(BoardState board)
     {
+        // 回合结束和下一回合开始是两个独立的推离时段。
+        board.ActionState = board.ActionState with { DisplacingFigures = [] };
         board.Effects.ActionHistory.RemoveAll(item => item.Round < board.Round);
         board.Effects.Activations.RemoveAll(item => item.Round < board.Round);
     }
