@@ -6,6 +6,70 @@ namespace Tactable.Server.Tests;
 public sealed class StoryChoiceTests
 {
     [Fact]
+    public async Task RejoiningSeatReceivesNextChoiceWhilePreviousSeatRetriesOnSameSequence()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"delivery","name":"分发补给","when":{"type":"round","timing":"end"},
+                "choice":{"seat":"p2","options":["receive"],"optional":true}},
+              {"id":"receive","name":"领取补给","mode":"manual","when":{"type":"manual"},"hint":{"text":"领取"}}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        var heroId = Guid.NewGuid().ToString();
+        var officerId = Guid.NewGuid().ToString();
+        var room = await StoryEngineTests.Start(http, heroId, token);
+        await using var hero = new TableSession(app, heroId);
+        TableView second;
+        object request;
+        TableResult receipt;
+        await using (var officer = new TableSession(app, officerId))
+        {
+            await using (var original = new TableSession(app, heroId))
+            {
+                await original.Connect(room, "运输队", token);
+                await officer.Join(room, "守卫", "p1", token);
+                await original.Apply(new { type = "round.end" }, token);
+            }
+            await officer.View(v => !v.Seats["p2"].Connected, token);
+            var first = await officer.Apply(new { type = "round.statusDone", askConfirmation = true }, token);
+            request = Resolve(first, "finish");
+
+            // 以对方看到重新上线为准，不依赖两个连接的回执先后。
+            var joining = hero.Connect(room, "运输队", token);
+            await officer.View(v => v.Seats["p2"].Connected, token);
+            receipt = await officer.Do(request, token);
+            Assert.Equal(new TableResult(true, Seq: first.Seq), receipt);
+            var joined = await joining;
+            Assert.Equal(first.Seq, joined.Seq);
+            Assert.Equal("p1", joined.Action.WaitingFor);
+            Assert.Equal(new ChoiceView(2), joined.Action.Choice);
+            second = await hero.View(v => v.Action.Choice?.Kind == "story.event", token);
+            Assert.Equal(joined.Seq, second.Seq);
+            Assert.True(second.ViewOrder > joined.ViewOrder);
+            Assert.NotEqual(first.Action.Choice!.Id, second.Action.Choice!.Id);
+            Assert.Equal(new[] { "receive", "$skip" }, second.Action.Choice.Options!.Select(o => o.Id));
+        }
+
+        await using var retry = new TableSession(app, officerId);
+        var waiting = await retry.Connect(room, "守卫", token);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+        Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+        Assert.Equal(receipt, await retry.Do(request, token));
+        Assert.Equal(receipt, await hero.Do(Resolve(second, "receive"), token));
+        var finished = await hero.View(v => v.Action.Choice is null, token);
+        Assert.Equal(second.Seq, finished.Seq);
+        Assert.Equal(2, finished.Round);
+        Assert.Single(finished.Story!.Events, e => e.Id == "receive");
+    }
+
+    [Fact]
     public async Task RepeatingStoryChoiceSpendsItsSeatResourceUntilUnaffordable()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
