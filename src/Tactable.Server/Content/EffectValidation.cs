@@ -247,6 +247,15 @@ internal sealed partial class EffectValidation
             ValidateCondition(expression, $"{label}的 conditions", 0);
 
         var effectTimings = effect.Timing ?? [];
+        if (effect.OrderBy is not null)
+        {
+            Require(!manual && effect.Mode is "triggered" or "activated" && effect.Cost?.Type != "surge"
+                && !effectTimings.Contains(RuleTiming.EffectActivate)
+                && effect.Source.Kind is "unit" or "card" or "condition"
+                && (effect.OrderBy == "controller" || effect.OrderBy == "activePlayer"
+                    && effectTimings.All(RuleTiming.IsAttackWindow)),
+                $"{label}的 orderBy 只用于棋子、牌或状态的触发和响应效果，activePlayer 只用于攻击中断");
+        }
         var agendaKind = effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
             ? card.Preparation?.AgendaKind : null;
         if (effect.RecordDefeatAtMissionEnd)

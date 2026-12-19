@@ -189,8 +189,37 @@ internal static partial class EffectRuntime
 
     internal static void Run(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
     {
-        if (hook.Trigger.Timing == RuleTiming.AttackReplaceTarget && rules.Board.Attack?.TargetReplaced == true)
+        var state = Prepare(rules, hook, onlyRecordDefeat);
+        if (state is null)
             return;
+        var source = state.Source;
+        var effect = source.Definition;
+        if (effect.Fallback == "manual")
+        {
+            var text = $"需手动处理：{effect.TextZh ?? effect.Text ?? source.Label}";
+            var notices = rules.Board.Effects.Notices;
+            notices.Add(new(source.Seat, RoomState.NewId(), text));
+            if (notices.Count(notice => notice.Seat == source.Seat) > 32)
+                notices.RemoveAt(notices.FindIndex(notice => notice.Seat == source.Seat));
+            rules.Log("effect.manual", text, source.Hidden ? StoryVisibility.Only(source.Seat) : source.Seat);
+            return;
+        }
+
+        if (state.Awaiting == "$response")
+        {
+            rules.Ask(source.Seat, "effect", source.PromptLabel,
+                [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
+                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
+            return;
+        }
+        new EffectExecution(rules, state).Continue();
+    }
+
+    // 排序只预检来源、条件和费用，实际执行仍重新检查，前一个效果可能让余项失效。
+    internal static EffectContinuation? Prepare(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
+    {
+        if (hook.Trigger.Timing == RuleTiming.AttackReplaceTarget && rules.Board.Attack?.TargetReplaced == true)
+            return null;
         // 入队后可能先执行弃牌或移除棋子的效果。
         var attackWindow = hook.Trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
@@ -203,7 +232,7 @@ internal static partial class EffectRuntime
             .FirstOrDefault(item => item.Id == hook.EffectId
                 && (!onlyRecordDefeat || item.Definition.RecordDefeatAtMissionEnd));
         if (source is null)
-            return;
+            return null;
         var window = ReadWindow(rules, hook.Trigger);
         var trigger = hook.Trigger;
         var activationChoice = activationStart && source.Definition.Mode == "activated";
@@ -223,21 +252,13 @@ internal static partial class EffectRuntime
             || !StoryVisibility.Allows(audience, source.Seat)
             || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
-            return;
+            return null;
         if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source)
             || effect.Limits is { OncePerAttackChain: true } && window.AttackId is { } attackId
                 && rules.UsedInAttackChain(attackId, source.Id))
-            return;
+            return null;
         if (effect.Fallback == "manual")
-        {
-            var text = $"需手动处理：{effect.TextZh ?? effect.Text ?? source.Label}";
-            var notices = rules.Board.Effects.Notices;
-            notices.Add(new(source.Seat, RoomState.NewId(), text));
-            if (notices.Count(notice => notice.Seat == source.Seat) > 32)
-                notices.RemoveAt(notices.FindIndex(notice => notice.Seat == source.Seat));
-            rules.Log("effect.manual", text, source.Hidden ? StoryVisibility.Only(source.Seat) : source.Seat);
-            return;
-        }
+            return state;
 
         state.Steps.AddRange((effect.Choices ?? []).Select(choice => new EffectStep(new("choose")
         {
@@ -262,14 +283,10 @@ internal static partial class EffectRuntime
                 || !execution.HasRequiredPowerRecipient() || !execution.HasRequiredWeaponExhaustCandidate() || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || !hasAttackTargetOption)
-                return;
+                return null;
             state.Awaiting = "$response";
-            rules.Ask(source.Seat, "effect", source.PromptLabel,
-                [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
-                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
-            return;
         }
-        execution.Continue();
+        return state;
     }
 
     internal static string? EventAudience(EffectWindow window) =>
@@ -461,15 +478,18 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
 
+    // 排序和实际执行共用首步候选检查。预览不扣费，也不公开秘密牌。
+    internal bool CanStart() =>
+        !OnlyChangesLockedAttackResults() && HasRequiredMovementCandidate() && HasRequiredFreeDeploymentCandidate()
+        && HasDefeatedFigureDeploymentCandidate() && HasSeatCompanionDeploymentCandidate()
+        && HasSecretAgendaOpenDeploymentCandidate() && HasRequiredInteractionCandidate()
+        && HasRequiredPowerRecipient() && HasRequiredWeaponExhaustCandidate()
+        && (!(RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
+            || HasRequiredAttackCandidate());
+
     internal void Continue()
     {
-        // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
-        if (!state.CostPaid && (OnlyChangesLockedAttackResults() || !HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
-            || !HasDefeatedFigureDeploymentCandidate() || !HasSeatCompanionDeploymentCandidate()
-            || !HasSecretAgendaOpenDeploymentCandidate() || !HasRequiredInteractionCandidate()
-            || !HasRequiredPowerRecipient() || !HasRequiredWeaponExhaustCandidate()
-            || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
-                && !HasRequiredAttackCandidate()))
+        if (!state.CostPaid && !CanStart())
             return;
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;

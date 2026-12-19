@@ -4211,6 +4211,126 @@ public sealed class AttackPipelineTests
             Assert.Equal(pending.Rolls[0].Dice, roll.Dice);
     }
 
+    [Theory]
+    [InlineData("controller", "0", 1)]
+    [InlineData("controller", "1", 0)]
+    [InlineData("activePlayer", "1", 0)]
+    public async Task EffectOrderSurvivesRestartAndRechecksRemainingConditions(string orderBy, string option, int block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var chooserId = Guid.NewGuid().ToString();
+        var active = orderBy == "activePlayer";
+        string room;
+        string? choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+            {
+                var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+                unit["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+                package["effects"] = JsonNode.Parse($$"""
+                    [{"id":"bonus","nameZh":"防护","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"{{(active ? "p1-unit-1" : "p2-unit-1")}}"},
+                      "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"{{orderBy}}",
+                      "conditions":{"type":"compare","ref":"attack.result.evade","operator":"eq","value":0},
+                      "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":1}]},
+                     {"id":"cancel","nameZh":"抵消","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                      "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"{{orderBy}}",
+                      "operations":[{"type":"modifyRoll","roll":"current","field":"evade","delta":2}]},
+                     {"id":"unavailable","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                      "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"{{orderBy}}",
+                      "conditions":{"type":"compare","ref":"attack.result.evade","operator":"gt","value":5},
+                      "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":4}]}]
+                    """);
+            });
+            await using var red = new TableSession(app, active ? chooserId : null);
+            await using var blue = new TableSession(app, active ? null : chooserId);
+            await red.Join(room, "红方", "p1", token);
+            await blue.Join(room, "蓝方", "p2", token);
+            var attacker = await Deploy(red, "p1-unit-1", "p1", 1, 1, token);
+            var target = await Deploy(blue, "p2-unit-1", "p2", 2, 1, token);
+            await red.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            var sent = await red.Apply(Attack(attacker.Id, target.Id), token);
+            var received = await blue.View(view => view.Seq == sent.Seq, token);
+            var choice = Assert.IsType<ChoiceView>((active ? sent : received).Action.Choice);
+            Assert.Equal("effect", choice.Kind);
+            Assert.Collection(choice.Options!, item => Assert.Contains("防护", item.Label),
+                item => Assert.Contains("抵消", item.Label));
+            choiceId = choice.Id;
+            Assert.Equal(new ChoiceView(2) { RollId = choice.RollId }, (active ? received : sent).Action.Choice);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var chooser = new TableSession(restarted, chooserId);
+        var pending = await chooser.Connect(room, "选择方", token);
+        Assert.Equal(choiceId, pending.Action.Choice?.Id);
+        var result = await chooser.Apply(Choose(pending, option), token);
+        var roll = Assert.Single(result.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(block, roll.Modifiers.Block);
+        Assert.Equal(2, roll.Modifiers.Evade);
+        Assert.Null(result.Action.Choice);
+        Assert.Equal(1, result.Action.ActionsLeft);
+        var undone = await chooser.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Fact]
+    public async Task EffectOrderFinishesTheSelectedResponseBeforeAskingAgainAndOmitsPrivateEffects()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!["size"]
+                = JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"first","nameZh":"瞄准","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"activePlayer",
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"accuracy","delta":1}]},
+                 {"id":"second","nameZh":"蓄力","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"activePlayer",
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"damage","delta":1}]},
+                 {"id":"response","nameZh":"应对","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"activePlayer",
+                  "operations":[{"type":"choose","choiceId":"points","source":["1","2"],"required":true,"prompt":"选择抵消数量"},
+                    {"type":"modifyRoll","roll":"current","field":"evade","delta":{"ref":"choice.points"}}]},
+                 {"id":"private","nameZh":"预备","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"orderBy":"activePlayer","visibility":"owner",
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":1}]}]
+                """);
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(red, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(blue, "p2-unit-1", "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var order = await red.Apply(Attack(attacker.Id, target.Id), token);
+        var options = order.Action.Choice!.Options!;
+        Assert.Equal(3, options.Length);
+        Assert.DoesNotContain(options, item => item.Label.Contains("预备"));
+        var selected = Assert.Single(options, item => item.Label.Contains("应对"));
+        var waiting = await red.Apply(Choose(order, selected.Id), token);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+        var response = await blue.View(item => item.Action.Choice?.Prompt == "选择抵消数量", token);
+        await blue.Apply(Choose(response, "2"), token);
+        var next = await red.View(item => item.Action.Choice is { OptionCount: 2, Options: not null }, token);
+        Assert.All(next.Action.Choice!.Options!, item => Assert.DoesNotContain("应对", item.Label));
+        Assert.Equal(2, Assert.Single(next.Rolls).Modifiers.Evade);
+        var result = await red.Apply(Choose(next, "0"), token);
+        var roll = Assert.Single(result.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.Accuracy);
+        Assert.Equal(1, roll.Modifiers.Damage);
+        Assert.Equal(1, roll.Modifiers.Block);
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 
