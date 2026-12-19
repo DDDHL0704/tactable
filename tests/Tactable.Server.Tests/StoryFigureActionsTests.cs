@@ -68,6 +68,53 @@ public sealed class StoryFigureActionsTests
     }
 
     [Fact]
+    public async Task MissionLimitsApplyToRegionPushAndStoryPointsUntilOwnActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!["figures"] = 1;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"bonus","name":"额外移动","when":{"type":"manual"},"mode":"manual","repeat":"eachMatch",
+              "hint":{"text":"增加移动点"},"actions":[
+                {"type":"figure.adjust","groupRef":"guard","movementPoints":1},
+                {"type":"figure.grantMovement","selector":{"seat":"p1"},"regionId":"depot","movementPoints":2}]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"stand-ground","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["mission.start"],"operations":[
+                {"type":"setActivationLimits","target":{"kind":"context","selector":"mission.group.guard"},
+                 "preventPush":true,"movementPointsOnlyDuringActivation":true},
+                {"type":"pushOutsideRegion","regionId":"depot","target":{"kind":"region","selector":"depot","objectKind":"figure"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var opened = await officer.Join(room, "守卫", "p1", token);
+        Assert.Null(opened.Action.Choice);
+        var guard = opened.Figures.Single(item => item.UnitDefId == "p1-unit-1");
+        Assert.Equal((1, 1), (guard.X, guard.Y));
+        var group = initial.Groups.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var offered = await officer.Apply(new { type = "story.trigger", eventId = "bonus" }, token);
+        Assert.Null(offered.Action.Choice);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var active = await officer.Apply(new { type = "activation.start", groupId = guard.GroupId }, token);
+        Assert.Equal(0, active.Action.MovementPoints);
+        var adjusted = await officer.Apply(new { type = "story.trigger", eventId = "bonus" }, token);
+        Assert.Equal(3, adjusted.Action.MovementPoints);
+    }
+
+    [Fact]
     public async Task StoryMovementGrantsOfferImmediateMovementAndPreserveStoredPoints()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

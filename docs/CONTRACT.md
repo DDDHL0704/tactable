@@ -551,7 +551,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyThreatLevel` | 有符号 `delta`、`duration: {type}`（`round` 本轮或 `task` 本任务）。临时修正战役威胁等级，并影响状态阶段的威胁增长和其他威胁等级引用 |
 | `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `grantMobile` | `target`（棋子）或 `groupRef`（部署组实例引用，涵盖增援棋子），以及 `duration: {type}`。有效期支持 `attack`、`activation`、`round`、`task`，附属牌在 `group.attached` 可填 `attachment`。机动忽略困难地形和敌方占格的额外移动点，可穿过阻挡边和不可通行边，也可进入及停在 `#` 和 `x`。墙、关闭的门、地图外和其他棋子的落点限制照常生效。阻挡地形中的机动棋子可作为视线和数格端点 |
-| `setActivationLimits`、`incapacitate` | `target`、`actions?`（`setActivationLimits` 可填 1 至 3，`incapacitate` 可填 1）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象）、`allowedEffects?`（可花行动的效果定义 ID 数组） |
+| `setActivationLimits`、`incapacitate` | `target`、`actions?`（`setActivationLimits` 可填 1 至 3，`incapacitate` 可填 1）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象）、`allowedEffects?`（可花行动的效果定义 ID 数组）、`preventPush?`、`movementPointsOnlyDuringActivation?`（布尔值） |
 | `limitActivationActions` | `actions`（0 至 3 的整数）。仅在 `activation.start` 将本次激活的基础行动数降到至多该值。额外行动和之后的激活各自照常结算。 |
 | `setActivationActionAvailability` | `target`、`actions`（行动类型数组）、`available`（布尔值） |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子）、`minDamage?`（当前伤害下限，整数 ≥ 1） |
@@ -597,6 +597,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 防守单位可在 `attack.declare` 配置带计数器费用的 `replacement` 效果，用 `modifyRoll` 的 `roll: "current"` 和 `field: "block"` 增加本次格挡。指定单位成为防守方且余额足够时，服务器在掷骰前向防守方发出 `effect` 待选。选 `pay` 才扣费并加格挡，选 `@skip` 或余额不足时直接继续攻击。扣费与本次攻击一起撤销。
 - `setActivationLimits` 按棋子实例保存整套限制，持续到本场任务结束。基础行动数在开始激活时读取，默认为 2。行动类型和次数限制立即生效。行动类型可用 `move`、`attack`、`interact`、`rest` 或 `special`。移动行动和花费已有移动点分别处理，次数按实际花费的行动计算。
+- `preventPush: true` 时，目标不能被推动。推动及推离区域的效果跳过该目标，后续操作继续。巨型棋子不能停入其占格。目标底座跨门时，该门不能作为关门推离效果的目标。
+- `movementPointsOnlyDuringActivation: true` 时，目标只能在自身激活期间获得移动点。激活外不给它预存或即时发点，也不提供按移动点执行的效果移动和插入移动。插入普通行动不算开始激活。按格数移动和推动不受此字段影响。两个开关默认关闭，可与 `limits: {"move":1}` 合用。
 - `setActivationActionAvailability` 只影响当前激活。`available: false` 会禁止指定行动，`true` 会解除限制。限制移动时也会阻止本次激活中的主动移动；击退等强制移动不受影响。新棋子或下一次激活不会继承限制。
 - `allowedKinds: []` 禁止花行动做常规操作。`allowedEffects` 限制该棋子激活时能用哪些效果支付行动。填内容包里的效果定义 ID。空数组禁止所有效果支付行动，省略字段沿用普通费用规则。带棋子来源的效果由当前激活的棋子自己发动。主动效果的候选和提交共用费用判定。
 - `allowMultipleAttacks` 只对目标棋子当前激活生效，允许非英雄在花费一个攻击行动后继续攻击。仍受剩余行动数及其他行动限制约束。填 `minDamage` 时，每次列出或宣告攻击都读取棋子的当前伤害。受伤达到下限即开放再次攻击，恢复至下限以下即收回。多条门槛取最低值，省略下限的授权始终有效。

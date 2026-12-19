@@ -8618,6 +8618,86 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MissionLimitIgnoresPushAndOutsidePointsButAllowsOwnMovement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ownActivation = new ConditionExpr("compare")
+        {
+            Ref = "source.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+        };
+        var room = await Create(http, token, [
+            Effect("training-limits", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"setActivationLimits","target":{"kind":"enemy"},"limits":{"move":1},"allowedKinds":["move"],
+                 "preventPush":true,"movementPointsOnlyDuringActivation":true}
+                """,
+                """{"type":"move","target":{"kind":"enemy"},"mode":"push","points":1,"destination":{"x":3,"y":1}}""",
+                """{"type":"extraMovement","target":{"kind":"enemy"},"points":3}""",
+                """{"type":"extraMovement","target":{"kind":"enemy"},"points":1,"immediateOutsideActivation":true}""",
+                """{"type":"insertAction","target":{"kind":"enemy"},"actionKind":"move","points":1}""",
+                """{"type":"insertAction","target":{"kind":"enemy"},"actionKind":"general","points":1}""",
+                """{"type":"extraMovement","target":{"kind":"self"},"points":1}""") with { Conditions = ownActivation },
+            Effect("training-grant", "unit", Enemy, RuleTiming.ActivationStart,
+                """{"type":"extraMovement","target":{"kind":"self"},"points":2}""") with { Conditions = ownActivation }
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Massive = true } : unit).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var mover = await Place(red, "p1", 1, 1, token);
+        var protectedGroup = await Place(blue, "p2", 2, 1, token);
+        var figureId = protectedGroup.FigureIds[0];
+        var ready = await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        Assert.Null(ready.Action.Choice);
+        Assert.Equal(2, ready.Figures.Single(item => item.Id == figureId).X);
+        Assert.Equal(1, ready.Action.MovementPoints);
+        await red.Apply(new { type = "action.move" }, token);
+        var overlap = await red.Do(new { type = "figure.move", figureId = mover.FigureIds[0],
+            x = 2, y = 1, path = new[] { new { x = 2, y = 1 } } }, token);
+        Assert.Equal("不能停在其他棋子上", overlap.Error);
+        await red.Apply(new { type = "activation.end" }, token);
+        var active = await blue.Apply(new { type = "activation.start", groupId = protectedGroup.Id }, token);
+        Assert.Equal(2, active.Action.MovementPoints);
+        var moved = await blue.Apply(new { type = "action.move" }, token);
+        Assert.True(moved.Action.MovementPoints > 2);
+        Assert.False(moved.Action.Available.Single(option => option.Type == "move").Enabled);
+        var walked = await blue.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
+            path = new[] { new { x = 3, y = 1 } } }, token);
+        Assert.Equal(3, walked.Figures.Single(item => item.Id == figureId).X);
+        Assert.Equal(moved.Action.MovementPoints - 1, walked.Action.MovementPoints);
+    }
+
+    [Theory]
+    [InlineData("push", 3)]
+    [InlineData("voluntarySpaces", 3)]
+    [InlineData("voluntary", 2)]
+    public async Task MissionLimitDistinguishesPointsFromSpaces(string mode, int expectedX)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("point-limit", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"setActivationLimits","target":{"kind":"enemy"},"movementPointsOnlyDuringActivation":true}""",
+                $$$"""
+                {"type":"move","target":{"kind":"enemy"},"mode":"{{{mode}}}","points":1,"destination":{"x":3,"y":1}}
+                """)
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var other = await Place(red, "p2", 2, 1, token);
+        var active = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(expectedX, active.Figures.Single(item => item.Id == other.FigureIds[0]).X);
+    }
+
+    [Fact]
     public async Task MissionLimitCountsMoveActionsSeparatelyFromTheOrdinaryBudget()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
