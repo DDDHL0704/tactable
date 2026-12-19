@@ -431,6 +431,8 @@ internal sealed partial class StoryEngine
         // 标记离场后按实际认领顺序取坐标，不能用剧本引用顺序或开局位置推断。
         StoryClaim? claim = reason == "claimed" && token is { CarrierFigureId: null }
             && StoryVisibility.CanSeeToken(state, id, "p1")
+            && (script.Setup?.Actions ?? []).Concat(script.Events.SelectMany(item => item.Actions ?? []))
+                .Any(action => action.Type == "deploy.openWindow" && action.NearestToClaimedTokenRefs?.Contains(reference) == true)
             ? new(++state.ClaimSequence, state.MapStageId, token.X, token.Y) : null;
         state.RemovedTokens[reference] = new(reason, seat, claim);
     }

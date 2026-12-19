@@ -456,7 +456,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         {
             var current = board.Tokens.Find(item => item.Id == token.Id);
             if (current is null)
-                RecordRemoval(token.Id, token.Id == tokenId ? reason ?? "removed" : "removed", seat, token);
+                RecordRemoval(token.Id, token.Id == tokenId ? reason ?? "removed" : "removed", seat,
+                    previous.Interaction.Carriers.ContainsKey(token.Id) ? null : token);
             else if (current.FaceUp != token.FaceUp)
             {
                 flipped[token.Id] = seat;
