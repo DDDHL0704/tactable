@@ -21,14 +21,26 @@ public sealed class StoryTokenCarryingTests
         Assert.False(rejected.IsSuccessStatusCode);
     }
 
-    [Fact]
-    public async Task TokenIsControlledByTheOnlyAdjacentSide()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TokenIsControlledByTheOnlyAdjacentSide(bool neutral)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
+        if (neutral)
+        {
+            var observer = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-3")!.DeepClone();
+            observer["id"] = "observer";
+            observer["side"] = null;
+            package["units"]!.AsArray().Add(observer);
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse("""
+                {"ref":"observer","unitDefId":"observer","seat":"neutral","cells":[[5,1]]}
+                """));
+        }
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
             [{"id":"controlled","name":"补给点已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
             """);
@@ -38,6 +50,8 @@ public sealed class StoryTokenCarryingTests
         await using var hero = new TableSession(app);
         var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var initial = await hero.Connect(roomId, "运输队", token);
+        Assert.Equal(neutral, initial.Figures.Any(item => item.Owner == "neutral" && item.X == 5 && item.Y == 1));
+        Assert.DoesNotContain(initial.Story!.Events, item => item.Id == "controlled");
         var figure = initial.Figures.First(item => item.Owner == "p2");
 
         var controlled = await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 5, y = 2, reason = "抵达补给点" }, token);

@@ -1,11 +1,56 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
 
 public sealed class SkirmishOpeningTests
 {
+    [Theory]
+    [InlineData("p1")]
+    [InlineData("p2")]
+    public async Task DeploymentZoneOwnershipSurvivesRestartAndChangingInitiative(string selectedZone)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        static EffectOp Score(string seat) => JsonSerializer.Deserialize<EffectOp>(
+            $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""", Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray(),
+            Scenarios = demo.Scenarios.Select(s => s with
+            {
+                Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
+            }).ToArray(),
+            Effects = [
+                new("home", 1, new("unit", "p2-unit-3"), "triggered", [RuleTiming.RoundEnd], [Score("p2")])
+                    { Conditions = new("deploymentZone") },
+                new("away", 1, new("unit", "p1-unit-3"), "triggered", [RuleTiming.RoundEnd], [Score("p1")])
+                    { Conditions = new("deploymentZone") { ZoneOwner = "opponent" } }
+            ]
+        });
+        await game.Group("p1", 3);
+        await game.Group("p2", 3);
+        await game.Decks();
+        var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var zone = await game.Pending(game.Blue, await game.Choose(game.Red, initial, "p2"));
+        var first = await game.Choose(game.Blue, zone, selectedZone);
+        var placed = await game.Choose(game.Blue, first, selectedZone == "p1" ? "0,0" : "11,9");
+        var next = await game.Pending(game.Red, placed);
+        await game.Choose(game.Red, next, selectedZone == "p1" ? "11,9" : "0,0");
+        await game.Restart();
+        var swapped = await game.Blue.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal("p1", swapped.Initiative);
+        Assert.Equal(1, swapped.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.Equal(0, swapped.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var again = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal(2, again.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.Equal(0, again.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
     [Fact]
     public async Task LowerCostChoosesInitiativeAndFirstPlayerChoosesZoneBeforeDeploymentAndDraw()
     {

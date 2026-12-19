@@ -42,12 +42,24 @@ internal static partial class TableGeometry
         if (board.Interaction.Carriers.ContainsKey(token.Id))
             return null;
         var target = TokenEndpoint(room, board, token);
-        var nearby = board.Figures.Where(figure => EffectRuntime.InPlay(figure) && !figure.IsIncapacitated
-            && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1
+        return Controller(room, board, figure => geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1);
+    }
+
+    internal static string? RegionController(RoomState room, BoardState board, StoryRegion region)
+    {
+        // 规则参考手册第 9 页。区域只看底座实际占格，相邻的棋子不算。
+        var cells = region.Cells.Select(point => new Cell(point[0], point[1])).ToHashSet();
+        return Controller(room, board, figure => BoardActions.OccupiedCells(board, figure).Any(cells.Contains));
+    }
+
+    private static string? Controller(RoomState room, BoardState board, Func<FigureView, bool> participates)
+    {
+        var seats = board.Figures.Where(figure => figure.Owner is "p1" or "p2"
+            && EffectRuntime.InPlay(figure) && !figure.IsIncapacitated && participates(figure)
             && !EffectRuntime.ControlBlocked(room, board, figure))
             .Select(figure => MissionAffiliation.Seat(room.Package, figure))
             .OfType<string>().Distinct().Take(2).ToArray();
-        return nearby.Length == 1 ? nearby[0] : null;
+        return seats.Length == 1 ? seats[0] : null;
     }
 
     public static MeasureTarget TokenEndpoint(RoomState room, BoardState board, TokenView token)

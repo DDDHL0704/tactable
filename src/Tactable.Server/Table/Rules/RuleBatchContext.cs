@@ -117,6 +117,8 @@ internal sealed partial class RuleBatchContext
     public RoomState Room { get; }
     public BoardState Board { get; }
     public string Seat { get; private set; }
+    // 规则参考手册第 9、14 页。任务的裁决方与提交操作的座位可以不同。
+    internal string MissionChooser => Room.Mode == "skirmish" ? Board.Initiative : "p1";
     public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
     internal HashSet<string> SettlementRewardRemovals { get; } = new(StringComparer.Ordinal);
@@ -204,7 +206,7 @@ internal sealed partial class RuleBatchContext
             batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key));
             if (trigger.ParentTiming is not null && scope == RuleHookScope.Mission)
             {
-                batch.Queue.Insert(missionNext++, new(effectId, trigger));
+                batch.Queue.Insert(missionNext++, new(effectId, trigger, OrderBy: orderBy));
                 next++;
             }
             else
