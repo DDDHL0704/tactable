@@ -186,6 +186,55 @@ public sealed class FigureDefeatTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CampaignWithoutStoryUsesEnduranceForManualDefeat(bool hasEndurance)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
+        package["id"] = "manual-defeat";
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        if (hasEndurance)
+            unit["strain"] = 4;
+        using var imported = await http.PutAsJsonAsync("/api/packages/manual-defeat", package, token);
+        imported.EnsureSuccessStatusCode();
+        await using var player = new TableSession(app);
+        var room = await TableSession.Create(http, token, "campaign", "manual-defeat");
+        await player.Join(room, "巡查", "p2", token);
+        var group = await player.Apply(new { type = "group.create", unitDefId = "p2-unit-3", owner = "p2" }, token);
+        var figure = Assert.Single(group.Figures);
+        var figureId = figure.Id;
+        await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+        // 留一组可激活棋子，避免自动进入状态阶段刷新激活标记。
+        var allies = await player.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        await player.Apply(new { type = "figure.move", figureId = allies.Figures[^1].Id, x = 3, y = 1 }, token);
+        await player.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+        await player.Apply(new { type = "figure.adjust", figureId, damage = 8 }, token);
+        var first = await player.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        var changed = first.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(hasEndurance, changed.IsWounded);
+        Assert.Equal(!hasEndurance, changed.Defeated);
+        Assert.Null(first.Activation);
+        Assert.Equal(1, first.Groups.Single(item => item.Id == figure.GroupId).ActivationsUsed);
+        if (!hasEndurance)
+            return;
+
+        Assert.Equal(1, changed.X);
+        Assert.Equal(0, changed.Damage);
+        await player.Apply(new { type = "figure.adjust", figureId, damage = 8 }, token);
+        var second = await player.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        Assert.True(second.Figures.Single(item => item.Id == figureId).IsWithdrawn);
+        Assert.Equal(0, second.Groups.Single(item => item.Id == figure.GroupId).ActivationTokens);
+        Assert.False((await player.Do(new { type = "figure.restore", figureId }, token)).Ok);
+        var restored = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(figureId, restored.PendingDefeat?.FigureId);
+        Assert.False(restored.Figures.Single(item => item.Id == figureId).IsWithdrawn);
+    }
+
     [Fact]
     public async Task AttackDamagePromptsBeforeDiscardingAnOrdinaryFiguresDamageAndConditions()
     {

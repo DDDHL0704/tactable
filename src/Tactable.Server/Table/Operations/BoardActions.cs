@@ -142,7 +142,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
         var figure = board.Figures[index];
-        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+        if (figure.IsWithdrawn && FigureDamage.IsHero(room, board, figure))
             throw new OperationError("英雄已退出任务");
         if (board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
             throw new OperationError("棋子已撤离任务");
@@ -209,7 +209,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
         var figure = board.Figures[index];
-        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+        if (figure.IsWithdrawn && FigureDamage.IsHero(room, board, figure))
             throw new OperationError("英雄已退出任务");
         var added = input.TextArray("conditionsAdd") ?? [];
         var removed = input.TextArray("conditionsRemove") ?? [];
@@ -231,7 +231,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
         FigureConditionHooks.NotifyConditionChanges(rules, adjusted, figure.Conditions, adjusted.Conditions);
-        if (board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+        if (FigureDamage.IsHero(room, board, figure))
         {
             // 兼容旧客户端直接点负伤和退出的按钮，也执行完整的桌面变更。
             if (adjusted.IsWithdrawn)
