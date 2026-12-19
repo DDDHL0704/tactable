@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Data.Sqlite;
@@ -43,16 +44,23 @@ public sealed class RoomTests
         Assert.False((await player.InvokeAsync<TableResult>("TakeSeat", "p2", token)).Ok);
     }
 
-    [Fact]
-    public async Task SeatsBroadcastAndSurviveRestart()
+    [Theory]
+    [InlineData("supplies")]
+    [InlineData("signals")]
+    public async Task SeatsBroadcastAndSurviveRestart(string scenarioId)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         using var response = await http.PostAsJsonAsync("/api/rooms",
-            new { name = "货运站", mode = "skirmish", packageId = "demo", scenarioId = "supplies" });
+            new { name = "货运站", mode = "skirmish", packageId = "demo", scenarioId });
         response.EnsureSuccessStatusCode();
         var room = (await response.Content.ReadFromJsonAsync<CreatedRoom>())!;
         var playerId = Guid.NewGuid().ToString();
+        var packagePath = $"/api/rooms/{room.RoomId}/package";
+        var opening = await http.GetFromJsonAsync<JsonObject>(packagePath);
+        Assert.NotNull(opening);
+        var scenario = Assert.Single(opening["scenarios"]!.AsArray(), item => (string?)item!["id"] == scenarioId);
+        Assert.False(string.IsNullOrWhiteSpace((string?)scenario!["notes"]));
 
         await using (var first = TableClient.ConnectTo(app))
         await using (var second = TableClient.ConnectTo(app))
@@ -85,13 +93,15 @@ public sealed class RoomTests
         var view = await reconnected.InvokeAsync<TableView>("JoinRoom", room.RoomId, playerId, "小红");
         Assert.Equal("p1", view.You);
         Assert.Equal(room.Code, view.Code);
+        Assert.Equal(scenarioId, view.ScenarioId);
         Assert.True(view.Seats["p1"].Connected);
+        Assert.True(JsonNode.DeepEquals(opening, await after.GetFromJsonAsync<JsonObject>(packagePath)));
         Assert.True((await reconnected.InvokeAsync<TableResult>("LeaveSeat")).Ok);
 
         using var archive = await after.PostAsync($"/api/rooms/{room.RoomId}/archive", null);
         archive.EnsureSuccessStatusCode();
         Assert.Empty((await after.GetFromJsonAsync<CreatedRoom[]>("/api/rooms"))!);
-        using var archivedPackage = await after.GetAsync($"/api/rooms/{room.RoomId}/package");
+        using var archivedPackage = await after.GetAsync(packagePath);
         Assert.Equal(HttpStatusCode.NotFound, archivedPackage.StatusCode);
     }
 
