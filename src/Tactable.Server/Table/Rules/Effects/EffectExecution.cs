@@ -253,7 +253,7 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return null;
-        if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source)
+        if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source, trigger)
             || effect.Limits is { OncePerAttackChain: true } && window.AttackId is { } attackId
                 && rules.UsedInAttackChain(attackId, source.Id))
             return null;
@@ -400,7 +400,12 @@ internal static partial class EffectRuntime
         return limits;
     }
 
-    private static bool LimitReached(BoardState board, ActiveEffect source)
+    // 结束响应入队前已清空桌面当前激活。待选续跑也沿用触发时的编号。
+    internal static string? UsageActivation(BoardState board, RuleTrigger? trigger) =>
+        trigger?.Timing is RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
+            ? Text(Field(trigger.Data, "id")) : board.Activation?.Id;
+
+    private static bool LimitReached(BoardState board, ActiveEffect source, RuleTrigger? trigger = null)
     {
         if (EffectiveLimits(source.Definition) is not { } limit)
             return false;
@@ -415,7 +420,7 @@ internal static partial class EffectRuntime
         var roundLimit = limit.PerRoundByActivationTokens ? ActivationTokens(board, source) ?? 0 : limit.PerRound;
         return uses.Length >= limit.PerTask || limit.Once == true && uses.Length > 0
             || uses.Count(use => use.Round == board.Round) >= roundLimit
-            || board.Activation?.Id is { } id && uses.Count(use => use.Activation == id) >= limit.PerActivation;
+            || UsageActivation(board, trigger) is { } id && uses.Count(use => use.Activation == id) >= limit.PerActivation;
     }
 }
 
@@ -587,7 +592,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             rules.RecordAttackChainUse(attackId, Source.Id);
         if (limits is { Once: true } or { PerTask: not null } or { PerRound: not null }
             or { PerRoundByActivationTokens: true } or { PerActivation: not null })
-            Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
+            Board.Effects.Uses.Add(new(Source.Id, Board.Round, EffectRuntime.UsageActivation(Board, state.Trigger)));
         if (limits.PerRoundPerGroup is not null && EffectRuntime.ActivationGroup(Board, Source.FigureId) is { } group)
             Board.Effects.Uses.Add(new(Definition.Id, Board.Round, null, group.Id));
         state.UseRecorded = true;

@@ -1250,8 +1250,22 @@ internal sealed partial class EffectExecution
 
     private void AreaDamageOutput()
     {
-        // 后置涌动执行时攻击已经收尾，按保存的结算资格和指定格直接应用爆破。
-        if (Step.Operation.Type == "blast" && state.Trigger.Timing is RuleTiming.AttackSurgeAfter or RuleTiming.AttackAfter)
+        // 后置涌动执行时攻击已经收尾，按保存的结算资格和指定格直接应用。
+        var after = state.Trigger.Timing is RuleTiming.AttackSurgeAfter or RuleTiming.AttackAfter;
+        if (Step.Operation.Type == "cleave" && after)
+        {
+            var saved = Value("attack.cleaveCandidates");
+            if (saved.ValueKind != JsonValueKind.Array || saved.GetArrayLength() == 0)
+                return;
+            var ids = saved.EnumerateArray().Select(item => item.GetString()).ToHashSet();
+            if (Target(legal: candidate => candidate.Figure is not null && ids.Contains(candidate.Id)) is not { } secondary)
+                return;
+            new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectFigureDamage(
+                secondary.Id, Number("amount"), Audience, state.Window.FigureId, "顺劈");
+            state.Changed = true;
+            return;
+        }
+        if (Step.Operation.Type == "blast" && after)
         {
             if (Value("attack.blastAllowed").ValueKind != JsonValueKind.True)
                 return;
