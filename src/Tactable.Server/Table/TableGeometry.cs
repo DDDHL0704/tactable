@@ -37,6 +37,19 @@ internal static partial class TableGeometry
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
     }
 
+    internal static string? TokenController(RoomState room, BoardState board, TokenView token, BoardGeometry geometry)
+    {
+        if (board.Interaction.Carriers.ContainsKey(token.Id))
+            return null;
+        var target = TokenEndpoint(room, board, token);
+        var nearby = board.Figures.Where(figure => EffectRuntime.InPlay(figure) && !figure.IsIncapacitated
+            && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1
+            && !EffectRuntime.ControlBlocked(room, board, figure))
+            .Select(figure => MissionAffiliation.Seat(room.Package, figure))
+            .OfType<string>().Distinct().Take(2).ToArray();
+        return nearby.Length == 1 ? nearby[0] : null;
+    }
+
     public static MeasureTarget TokenEndpoint(RoomState room, BoardState board, TokenView token)
     {
         var cell = new Cell(token.X, token.Y);

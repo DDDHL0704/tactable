@@ -209,6 +209,25 @@ internal sealed partial class BoardActions
         return available.FirstOrDefault()?.Owner;
     }
 
+    internal static bool CanPassActivation(RoomState room, BoardState board, string seat)
+    {
+        if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted || board.Activation is not null
+            || ActivationTurn(board) != seat)
+            return false;
+        // 比较待激活的部署卡数。下一组受限时，未被指定的组仍是未横置的组。
+        var groups = ReadyRegularActivationGroups(board).Where(g => !g.IsCompanion).ToArray();
+        return groups.Count(g => g.Owner == seat) < groups.Count(g => g.Owner != seat);
+    }
+
+    private string PassActivation()
+    {
+        if (!CanPassActivation(room, board, seat))
+            throw new OperationError("轮到本方且待激活部署组少于对方时才能让过");
+        var next = seat == "p1" ? "p2" : "p1";
+        board.NextActivationSeat = next;
+        return $"{room.Seats[seat].Label} 让过，轮到{room.Seats[next].Label}激活";
+    }
+
     private string SetActivationTurn()
     {
         if (board.Phase == BoardState.StatusPhase)

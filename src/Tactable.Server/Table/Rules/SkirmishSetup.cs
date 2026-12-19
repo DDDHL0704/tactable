@@ -10,6 +10,9 @@ internal static class SkirmishSetup
     internal static bool Complete(RuleBatchContext rules)
     {
         rules.Board.SkirmishSetupCompleted = true;
-        return rules.Enqueue(RuleTiming.SkirmishSetupComplete, RuleTiming.SkirmishSetupComplete);
+        var start = rules.AppendedHookIndex;
+        SkirmishCommandCards.Draw(rules, opening: true);
+        rules.Enqueue(RuleTiming.SkirmishSetupComplete, RuleTiming.SkirmishSetupComplete);
+        return rules.AppendedHookIndex != start;
     }
 }

@@ -131,7 +131,7 @@ internal static partial class PackageValidation
         }
         var tokens = Ids(package.Tokens, token => token.Id);
         Require(package.Tokens.All(token => token.Terrain is null or "~" or "x" or "#"), "标记物地形无效");
-        Require(package.Tokens.All(token => token.Kind is null or "crate" or "objective"), "标记物 kind 无效");
+        Require(package.Tokens.All(token => token.Kind is null or "crate" or "objective" or "terminal"), "标记物 kind 无效");
         Require(package.Tokens.All(token => token.DropOnDamage is null ||
             token.Kind == "objective" && token.DropOnDamage > 0), "标记物掉落伤害门槛无效");
         Require(package.Tokens.All(token => token.AllowVoluntaryDrop is null || token.Kind == "objective"),
