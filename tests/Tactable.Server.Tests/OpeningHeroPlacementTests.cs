@@ -7,8 +7,10 @@ namespace Tactable.Server.Tests;
 
 public sealed class OpeningHeroPlacementTests
 {
-    [Fact]
-    public async Task HeroesChooseTheirOrderAndNearestOpeningCells()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    public async Task HeroesChooseTheirOrderAndNearestOpeningCells(bool? choosePlacement)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -16,7 +18,8 @@ public sealed class OpeningHeroPlacementTests
         {
             package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"entrance","name":"入口"}""")!);
             var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
-            scenario["script"]!["chooseOpeningHeroPlacement"] = true;
+            if (choosePlacement.HasValue)
+                scenario["script"]!["chooseOpeningHeroPlacement"] = choosePlacement.Value;
             scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"entrance","x":5,"y":4}""")!);
         });
         await game.JoinHero();
@@ -52,6 +55,7 @@ public sealed class OpeningHeroPlacementTests
         var nextOrder = Assert.IsType<ChoiceView>(chooseNext.Action.Choice);
         Assert.Equal("story.chooseOpeningHero", nextOrder.Kind);
         Assert.Equal(heroGroups[0].Id, Assert.Single(nextOrder.Options!).Id);
+        Assert.Contains("5,4", FigureCells(chooseNext, heroGroups[1].Id));
         Assert.Contains(firstCell, FigureCells(chooseNext, heroGroups[1].Id));
         Assert.All(FigureGroup(chooseNext, heroGroups[0].Id), figure => Assert.Null(figure.X));
 
@@ -74,9 +78,10 @@ public sealed class OpeningHeroPlacementTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FixedHeroDeploysBeforeTheOthers(bool choosePlacement)
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(null, false)]
+    public async Task FixedHeroDeploysBeforeTheOthers(bool? choosePlacement, bool hasEntrance)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -87,7 +92,13 @@ public sealed class OpeningHeroPlacementTests
             var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
             scenario["zones"]!.AsArray().Single(zone => (string?)zone!["seat"] == "p2")!["cells"] =
                 JsonNode.Parse("[[5,4]]");
-            scenario["script"]!["chooseOpeningHeroPlacement"] = choosePlacement;
+            if (hasEntrance)
+            {
+                package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"entrance","name":"入口"}""")!);
+                scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"entrance","x":4,"y":4}""")!);
+            }
+            if (choosePlacement.HasValue)
+                scenario["script"]!["chooseOpeningHeroPlacement"] = choosePlacement.Value;
             scenario["script"]!["setup"]!["fixedHeroPlacements"] =
                 JsonNode.Parse("""[{"unitDefId":"p2-unit-3","cell":[1,1]}]""");
         });
@@ -100,7 +111,7 @@ public sealed class OpeningHeroPlacementTests
         var guideFigure = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-1");
         Assert.Equal((1, 1), (scout.X, scout.Y));
 
-        if (choosePlacement)
+        if (choosePlacement == true)
         {
             Assert.Null(guideFigure.X);
             var choice = Assert.IsType<ChoiceView>(table.Action.Choice);
