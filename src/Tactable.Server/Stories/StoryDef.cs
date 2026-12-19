@@ -163,6 +163,10 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
     public bool KeepDoorClosed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireSameSpace { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireAdjacent { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
 }
 public sealed record StoryInteractionTarget(string Kind, string? Ref)
 {
@@ -216,6 +220,8 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCheckPenalty? Penalty { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryAdjacentModifier[]? TargetAdjacentModifiers { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCheckStrainBonus? StrainBonus { get; init; }
@@ -227,6 +233,7 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     public int? DamagePerSuccess { get; init; }
 }
 public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
+public sealed record StoryAdjacentModifier(StoryInteractionFigure Figure, int Delta);
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
 public sealed record StoryCheckThreatResponse(int Cost, int Penalty);
 public sealed record StoryCheckStrainBonus(int Cost, int Successes);
@@ -314,6 +321,8 @@ public sealed record StoryResultDef(string Id, StoryCondition When, string? Mode
 
 public sealed record StoryCondition(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InteractionId { get; init; }
     public StoryCondition[]? Conditions { get; init; }
     public StoryCondition? Condition { get; init; }
     public string? Timing { get; init; }

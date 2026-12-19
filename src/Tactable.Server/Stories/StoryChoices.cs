@@ -16,11 +16,13 @@ internal sealed partial class StoryEngine
         IReadOnlyList<FigureView>? PreviousFigures, string? Interacted, string? InteractionSeat,
         string? InteractingFigureId, string? PickedUp, TokenCheckSignal? TokenCheck,
         string? ParentId = null, bool Extra = false, string? InteractedDoorId = null, MoveActionGrant? MoveGrant = null,
-        StorySignal? StorySignal = null, int SignalEventStart = 0);
+        StorySignal? StorySignal = null, int SignalEventStart = 0,
+        string? TokenInteractionId = null, TokenStep[]? TokenSteps = null);
 
     private ChoiceContinuation SaveChoiceSignals(string? timing, string? parentId = null, bool extra = false) =>
         new(timing, opened, firstOpenCounts, flipped, previousFigures, interacted, interactionSeat,
-            interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart);
+            interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart,
+            TokenInteractionId, tokenSteps.Count == 0 ? null : [.. tokenSteps]);
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
@@ -126,6 +128,10 @@ internal sealed partial class StoryEngine
             flipped.TryAdd(id, seat);
         previousFigures ??= continuation.PreviousFigures;
         interacted = continuation.Interacted;
+        TokenInteractionId = continuation.TokenInteractionId;
+        tokenSteps.Clear();
+        if (continuation.TokenSteps is { } steps)
+            tokenSteps.AddRange(steps);
         interactionSeat = continuation.InteractionSeat;
         interactingFigureId = continuation.InteractingFigureId;
         pickedUp = continuation.PickedUp;

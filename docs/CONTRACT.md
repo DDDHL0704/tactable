@@ -1233,6 +1233,7 @@ type StoryRoute = {
 
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.interactions[]` 使用 `{id, target: {kind, ref?, defId?, figure?}, actor?, noNearby?, check?, when?}`。门目标用 `ref` 引用门组或独立门边。棋子目标可用 `ref` 引用部署组，也可用 `figure` 按棋子筛选条件匹配所有在场棋子。筛选条件支持 `seat`、`groupRef`、`reservationIds`、`unitDefId`、`hero`、`wounded`、`incapacitated`、`carries`、`carriesNoneOf`、`markerCount`、`tags` 和 `tagsAny`。`tags` 要求全部单位标签匹配，`tagsAny` 至少匹配一个。标记物目标填 `ref` 或 `defId`，两者只能填一个。按定义指定时，所有匹配的明面标记物都可使用这条规则，包括动态放置的实例。累计成功数和通过记录按实例保存。暗面标记物用 `ref` 配置规则，避免互动选项暴露身份。棋子目标须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
+- 同一目标有多种互动时可用 `label` 区分选项。标记物互动可填 `requireAdjacent: true`，要求发起棋子正好与标记相邻，同格不算。不能与 `requireSameSpace` 同时开启。
 - 标记物互动可设 `requireSameSpace: true`，要求发起棋子实际占据标记物所在格。棋子筛选可填 `small: true` 只匹配 1×1 底座，填 `false` 匹配其他底座。候选和提交都检查当前占格。
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动用完后，只要当前棋子还有付得起的互动，`action.available` 仍启用互动并列出对应目标。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
 - 门互动可填 `actorRegionId`。棋子占当前地图阶段该区域内任一格，或占与门共边的格，即满足距离要求。区域须与门出现在至少一个相同阶段。设置 `keepDoorClosed: true` 后，可对关闭的门发起互动，成功后门继续关闭，锁定状态照旧。
@@ -1245,6 +1246,7 @@ type StoryRoute = {
 - 同时填写正整数 `check.strainRerollLimit` 可限定一次付费最多重掷几颗。达到上限时自动完成选骰并继续检定。其他效果已重掷的骰不可再选，也不计入这次付费的上限。省略上限时使用原有选骰流程。
 - `check.strainBonus: {cost, successes}` 允许检定英雄在选定互动和属性后、揭示标记及掷骰前承受疲劳，增加本次成功数。两项均为正整数。剩余耐力足够时，发起座位收到 `interact.checkStrainBonus` 通用待选，可用 `pay` 支付或用 `skip` 跳过。同时配置威胁响应时，先选疲劳，再选威胁。掷骰前从实际检定的英雄扣费，成功数计入 `test.successModifier`，失败时随规则累计。费用、检定和互动属于同一个可续跑、可撤销的批次。
 - `check.requiredSuccessesDelta` 可用整数或 `{trackerId, multiplier}`，按提交时计数器值调整基础门槛。基础门槛为 0 时最低为 0，其余最低为 1。累计成功数按原规则保留。
+- 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
 - `oncePassed: true` 在同一目标实例通过后停用该规则。`retainSuccesses: false` 每次从零计数。可加 `penalty: {distance, figure, successes}`。发起棋子距任一符合 `figure` 筛选的其他在场棋子不超过 `distance` 时，本次掷出的成功数扣 `successes`，最低为零，已保留的成功数照常加入。`RollView.test.rolled` 为原始点数，`penalty` 为本次扣分值，`total` 为用于判定的累计值。
@@ -1333,7 +1335,7 @@ type StoryResultDef = {
 | `moveAction` | 在 `action.move` 发放移动点后的 `action.after` 匹配。可填 `seat` 限定发起座位。花点走格、疲劳换点和插入移动均略过此条件。 |
 | `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
-| `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled" \| "adjacent"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "entered" \| "inside" \| "controlled" \| "adjacent"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `figureDamage` | `selector, op, value`。比较棋子当前累计伤害与非负整数。 |
 | `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
@@ -1368,6 +1370,10 @@ type StoryResultDef = {
 `pickedUp` 只在玩家成功拾取时成立。`seat` 和 `selector` 筛选实际拾取者。首次拾取用默认的一次性事件，可用 `token.flip` 翻开标记。暗面任务标记可通过 `script.interactions` 配置拾取资格，翻面前仍只显示暗面。
 
 `interacted`、`flipped` 和 `faceUp` 可加 `defId`，按标记物的实际定义分支。`flipped` 带 `defId` 时只匹配翻到公开正面的标记。`faceUp` 可配合 `minCount` 按已公开翻面数量继续剧情。
+`token` 的 `interacted` 可加 `interactionId` 指定成功完成的标记物互动规则编号。选项未确认或检定失败时不触发。可将不同费用的互动分别接到不同事件，用 `figure.place` 移动发起者，或用 `token.move` 移动标记物。前往指定出口时可用 `placement.origin: {kind:"token",ref:"exit"}` 和 `nearest: true`。
+
+`token` 的 `entered` 需要 `refs` 和 `regionId`。本批次的剧情动作 `token.move` 将标记从区域外移入区域时匹配，即使下一步又离开也保留。用 `minCount` 按不同标记计数。每次只记录所选落点，需要逐格触发时连续安排 `pushSpaces: 1`，允许停在原地。原地不动、区域内换格和单次跨越区域都不算进入。
+
 `interacted` 可加 `nearby: {distance, figure}`，检查实际发起棋子与符合筛选的在场棋子的距离。发起者自身满足筛选时距离按零格算。
 
 `roundOffset` 为非负整数，`eventId` 须引用本任务事件。事件触发前条件不成立。若事件在第 2 轮触发，`{type: "round", timing: "end", eventId: "signal", roundOffset: 3}` 在第 5 轮结束时匹配。填 0 匹配事件触发当轮尚未经过的时点。

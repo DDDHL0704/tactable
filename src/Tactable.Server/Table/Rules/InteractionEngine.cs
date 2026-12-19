@@ -11,11 +11,12 @@ internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, 
 
 internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKind, string ResultActionId,
     string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null,
-    int? MovementPointCost = null, bool ActorInTargetRegion = false);
+    int? MovementPointCost = null, bool ActorInTargetRegion = false, string? MissionInteractionId = null);
 
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, int Penalty = 0,
     bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false)
 {
+    public int AdjacentBonus { get; init; }
     public string[]? CombinedAttributes { get; init; }
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
     public StoryCheckStrainBonus? StrainBonus { get; init; }
