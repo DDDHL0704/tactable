@@ -205,7 +205,7 @@
 ```ts
 type EffectDef = {
   id: string; schemaVersion: 1;
-  orderBy?: "controller" | "activePlayer";
+  orderBy?: "controller" | "activePlayer" | "mission";
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
     face?: "healthy" | "wounded"; attackScope?: TargetSpec; attackScopes?: TargetSpec[]; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
     groupAttachmentSeat?: "source"; roundGrant?: true; activationGrant?: true; activationActor?: true;
@@ -281,6 +281,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `limits.perRoundPerGroup` 填正整数，只用于单位效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
 - 单位、状态和卡牌的触发效果或响应可加 `orderBy: "controller"`。同一触发窗口内，同一方有多项这样标记的可用效果时，由该方选先后。攻击中断可改填 `orderBy: "activePlayer"`，由当前激活方排列同一窗口这样标记的中断，插入行动不改变激活方。跨座位只列公开效果。没有当前激活方时沿用原顺序。手动提醒和付涌动效果不参与排序。
+- 场景、任务和故事书有多条同时触发的公开任务规则时，给各条填 `orderBy: "mission"`。战役由指挥官方选择先后，遭遇战由本轮先手选择。名称用 `nameZh` 或提示区分。仅限公开的触发效果，私有窗口不向另一方列出候选。
 - 省略 `orderBy` 的效果保留原有位置。排序沿用 `action.choice.kind = "effect"`，每次选一项先结算。该项自己的响应和待选仍由原控制方处理。完成后重新检查剩余来源、条件和费用，仍有多个候选时再询问。整个过程随原批次保存和撤销。
 
 - 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。卡牌可改填非空的 `source.attackScopes`，任一范围匹配参战棋子时即触发，且不能同时填写这两个字段。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
@@ -385,6 +386,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.exhaust: true` 可让场上牌的主动或触发效果支付横置来源牌的费用。来源牌须正面朝上且可用。可以只填这项费用，也可以和疲劳等费用一起结算。用 `cost.optional: true` 让所属座位确认。首步若为带 `requireCandidate: true` 的 `extraAttack`，先检查追加攻击是否合法，再询问并横置。
 - `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。
 - `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner`、`attack.target.owner` 或 `choice.<id>.owner`（先前所选在场可见棋子的当前所属座位）。只用于显式列出的选项。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
+- 场景、任务和故事书的 `choose` 显式选项与 `repeatChoice` 可用 `chooseSeat: "mission"` 处理任务规则的并列选择。战役由指挥官方决定，遭遇战由本轮先手决定。只转交该次选择，仍检查可见范围。
 - 卡牌来源的 `choose.remember: "card"` 按来源卡牌实例保存所选编号，任务结束时清除。同一牌实例的其他效果可用 `source.cardChoice.<choiceId>` 读取，单时点效果也能保存和读取。当前效果仍可用 `choice.<choiceId>` 读取本次选项。
 - 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
@@ -395,7 +397,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。填 `controlAttacker: true` 时，按 `extraAttack.controlAttacker` 的临时操控规则由效果座位预检。默认使用棋子所属座位。`controlAttacker` 仅适用于 `canAttack`。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
-- `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。
+- `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。标准开场按实际选择的部署区判断。换先手不交换部署区。旧存档没有选区记录时沿用原座位。
+- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断当前地图上已揭示的指定剧本区域是否由该方独占。用剧本区域的格子定义地图板块。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
 - `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`sharedTag` 需要 `ref` 和 `otherRef`，两者可引用可见棋子或本效果刚展示的部署组 `revealedGroup`；至少有一个单位特性同时存在于两项引用时成立。`otherRef` 仅用于 `sharedTag`。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
 **冻结的操作参数**
