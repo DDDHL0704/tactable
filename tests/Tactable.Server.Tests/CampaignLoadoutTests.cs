@@ -1393,6 +1393,49 @@ public sealed class CampaignLoadoutTests
         Assert.True(equipped.IsSuccessStatusCode, await equipped.Content.ReadAsStringAsync(game.Token));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ModificationSlotsUseNewAttachmentsWhenLeavingAWeaponBehind(bool previouslyAttached)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            Card(package, "reward")["preparation"] = JsonNode.Parse("""{"heroMods":{"modificationSlots":1}}""");
+            Card(package, "hero-advance")["modification"] = JsonNode.Parse(
+                """{"weaponType":"ranged","traits":["grip"]}""");
+            Card(package, "hero-veteran")["itemCategory"] = "weapon";
+            Card(package, "hero-veteran")["weapon"] = JsonNode.Parse(
+                """{"attack":{"type":"ranged","dice":["aim"]},"modificationSlots":0}""");
+            var starts = package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!.AsArray();
+            starts.Add("hero-advance");
+            starts.Add("hero-veteran");
+        });
+        var campaign = await JoinHeroes(game);
+        string Id(string id) => (string)Owned(campaign, id, "scout")["id"]!;
+        var bonus = new { modificationOwnedCardId = Id("reward"), weaponOwnedCardId = Id("hero-start") };
+        var grip = new { modificationOwnedCardId = Id("hero-advance"), weaponOwnedCardId = Id("hero-veteran") };
+        if (previouslyAttached)
+        {
+            using var first = await Save(game, new { weaponAttachments = new[] { bonus } });
+            Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync(game.Token));
+            game.Version++;
+            await using var officer = new TableSession(app, game.OfficerId);
+            await officer.Connect(await game.Open("first"), "守卫", game.Token);
+            game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+            await game.Change(game.HeroHttp, "finish");
+            await game.Change(game.OfficerHttp, "finish");
+        }
+        using var changed = await Save(game, new
+        {
+            leftBehindCardIds = new[] { Id("hero-start") },
+            weaponAttachments = previouslyAttached ? new[] { grip } : new[] { grip, bonus }
+        });
+        Assert.Equal(previouslyAttached ? HttpStatusCode.OK : HttpStatusCode.Conflict, changed.StatusCode);
+    }
+
     [Fact]
     public async Task ShopRecognizesAnAdditionalSlotFromACarriedHeroCard()
     {

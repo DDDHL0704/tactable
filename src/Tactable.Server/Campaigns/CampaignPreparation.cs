@@ -602,7 +602,28 @@ internal static class PreparationRules
             Note(campaign, seat, "手动修正余额", reason: reason);
         if (start is not null)
             start = start with { CorrectedSides = corrected, CorrectedOwnedCards = restoredCards!.ToArray() };
-        return campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story, TaskStart = start };
+        var updated = campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story, TaskStart = start };
+        return campaign.Story.Forced.Length > 0 && story.Forced.Length == 0 ? FinishForcedQueue(updated) : updated;
+    }
+
+    internal static Campaign FinishForcedQueue(Campaign campaign)
+    {
+        var story = campaign.Story!;
+        campaign = campaign with
+        {
+            Story = story with
+            {
+                Forced = [],
+                DeferredPreparation = null,
+                CampaignWinner = story.StepId is null ? story.PendingWinner ?? story.CampaignWinner : story.CampaignWinner,
+                Epilogue = story.StepId is null ? story.PendingEpilogue : story.Epilogue,
+                PendingWinner = null,
+                PendingEpilogue = null
+            }
+        };
+        return story.StepId is not null && story.DeferredPreparation is { } deferred
+            && campaign.Preparation?.Round is not { InProgress: true }
+            ? StartRound(campaign, deferred.ShopTiers) : campaign;
     }
 
     private static bool CanOwn(CampaignStory story, CardDef card, string seat, string? heroId) =>

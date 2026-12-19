@@ -40,7 +40,7 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
         return campaign with { Preparation = prep with { SideDeck = Build(config, campaign.Story.Heroes, chosen) } };
     }
 
-    public static CampaignPreparation AfterSettlement(Campaign campaign, CampaignPreparation prep, CampaignTask task, string seat)
+    public static CampaignPreparation AfterSettlement(Campaign campaign, CampaignPreparation prep, CampaignTask task, string seat, bool agendaSide)
     {
         if (prep.SideDeck is not { } deck)
             return prep;
@@ -53,7 +53,7 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
             return prep;
 
         var drawCount = first ? config.DrawAfterFirst
-            : story.AgendaCardForMission(task.MissionId!) is null ? config.DrawAfterSide : 0;
+            : agendaSide ? 0 : config.DrawAfterSide;
         var drawn = deck.Undrawn.Take(drawCount).ToArray();
         foreach (var card in drawn)
         {

@@ -12,14 +12,14 @@ internal sealed record CampaignResolution(
     public string[] CompletedAgendaCardIds { get; init; } = [];
 
     public static CampaignResolution Build(Campaign campaign, BoardState board, StoryResultDef result,
-        Func<Reward[]?, IEnumerable<Reward>> eligible, bool rewardChoices)
+        Func<Reward[]?, IEnumerable<Reward>> eligible, bool rewardChoices, int savedAgendaEffectCount)
     {
         var flow = campaign.Story!;
         var step = flow.Forced.Length == 0 && !flow.ActiveAgendaSide ? flow.Step : null;
         var route = step?.ByResult?.GetValueOrDefault(result.Id);
         // 强制任务只出队，主线的去向在触发它的任务结算时已经确定。
         var next = step is null ? flow.StepId : route is null ? step.Next : route.Next;
-        var forced = ResolveForced(flow, campaign.Tasks, board, route);
+        var forced = ResolveForced(campaign, board, route, savedAgendaEffectCount);
         var effectRoute = EffectRuntime.Route(board);
         var leavesTerminal = next is null && effectRoute?.Next is not null;
         next = effectRoute?.Next ?? next;
@@ -59,33 +59,44 @@ internal sealed record CampaignResolution(
         }
     }
 
-    public CampaignResolution ApplyEffectRoute(CampaignStory flow, CampaignTask[] history, BoardState board, string? resultId)
+    public CampaignResolution ApplyEffectRoute(Campaign campaign, BoardState board, string? resultId)
     {
+        var flow = campaign.Story!;
+        var original = StepId is not null && resultId is not null ? flow.Step?.ByResult?.GetValueOrDefault(resultId) : null;
         if (EffectRuntime.Route(board) is not { } route || route.StorybookId != flow.StorybookId)
         {
             // 老房间的结算预览可能已经保留了重复任务。
-            var pending = Unplayed(Forced, history, flow.ActiveMissionId);
+            if (Forced.Any(task => task.AgendaCardId is { } id && !Registered(campaign, id)))
+                return this with { Forced = ResolveForced(campaign, board, original, board.AgendaEffects.Count) };
+            var pending = Unplayed(Forced, campaign.Tasks, flow.ActiveMissionId);
             return pending.Length == Forced.Length ? this : this with { Forced = pending };
         }
 
-        var original = StepId is not null && resultId is not null ? flow.Step?.ByResult?.GetValueOrDefault(resultId) : null;
         var leavesTerminal = NextStepId is null && route.Next is not null;
         return this with
         {
             NextStepId = route.Next ?? NextStepId,
-            Forced = ResolveForced(flow, history, board, original),
+            Forced = ResolveForced(campaign, board, original, board.AgendaEffects.Count),
             CampaignWinner = leavesTerminal ? null : CampaignWinner,
             Epilogue = leavesTerminal ? null : Epilogue
         };
     }
 
-    private static ForcedMission[] ResolveForced(CampaignStory flow, CampaignTask[] history, BoardState board, StoryRoute? original)
+    private static bool Registered(Campaign campaign, string id) =>
+        campaign.Preparation?.ResolvedAgendaCards.Contains(id) == true && campaign.OwnedCards.Any(card => card.Id == id);
+
+    private static ForcedMission[] ResolveForced(Campaign campaign, BoardState board, StoryRoute? original,
+        int savedAgendaEffectCount)
     {
+        var flow = campaign.Story!;
+        var history = campaign.Tasks;
         var threatLevel = EffectRuntime.TrackerValue(board, "threat-level");
         var remaining = flow.Forced.Length > 0 ? flow.Forced[1..]
             : (original?.Forced ?? []).Select(id => new ForcedMission(id, threatLevel)).ToArray();
         // 任务中取得的强制议程等本关结算后入队，让本关继续使用原来的战役路线。
-        var drawn = board.AgendaEffects.Where(change => change.Action == "draw")
+        // 本批刚抽到的牌尚未写入存档。此前的抽牌历史可能已经被玩家手动修正。
+        var drawn = board.AgendaEffects.Where((change, index) => change.Action == "draw"
+                && (index >= savedAgendaEffectCount || Registered(campaign, change.Card.Id)))
             .Select(change => (change.Card,
                 Agenda: flow.Package.Cards.Single(card => card.Id == change.Card.CardDefId).Preparation))
             .Where(draw => draw.Agenda is { AgendaKind: "forcedMission", MissionId: not null })
