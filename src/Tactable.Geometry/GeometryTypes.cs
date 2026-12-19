@@ -8,6 +8,7 @@ public record Figure(string Id, string Owner, IReadOnlyList<Cell> Cells)
 {
     public bool Incapacitated { get; init; }
     public bool Mobile { get; init; }
+    public bool Massive { get; init; }
 }
 
 public record GeometrySettings(

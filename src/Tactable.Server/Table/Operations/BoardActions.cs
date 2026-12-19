@@ -195,6 +195,10 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             && StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId, board.Story) is { } area
             && !StoryPlacement.Footprint(figure, new(deploymentX, deploymentY)).All(area.Contains))
             throw new OperationError("指定的部署格不在该单位的可部署范围内");
+        if (reason is null && x is { } leftCell && y is { } topCell
+            && ActionEngine.ForbiddenInterior(room, board.Map, figure) is { } interior
+            && interior.Overlaps(StoryPlacement.Footprint(figure, new(leftCell, topCell))))
+            throw new OperationError("巨型棋子不能进入室内格");
         board.Figures[index] = figure with { X = x, Y = y };
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
             GroupAttachments.ReturnSupply(board, figure.GroupId);

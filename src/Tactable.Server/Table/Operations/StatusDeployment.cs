@@ -266,6 +266,8 @@ internal sealed partial class BoardActions
         if (deploymentArea is not null && strictArea is not null)
             deploymentArea.IntersectWith(strictArea);
         deploymentArea ??= strictArea;
+        if (ActionEngine.ForbiddenInterior(room, board.Map, placing[0]) is { } interior)
+            occupied.UnionWith(interior);
         using var candidates = cells.GetEnumerator();
         foreach (var figure in placing)
         {

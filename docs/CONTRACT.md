@@ -34,6 +34,7 @@
 | `_` | 地图外 | 不能 | 挡 | 挡 |
 
 - `wall` 墙、`blocking` 阻挡边和关闭的 `door` 门都挡移动、数格和视线。`door` 的 `open` 为 `true` 时放行。`impassable` 不可通行边只挡移动和推动，数格、相邻和视线可跨过。
+- 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
 - 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
@@ -170,7 +171,7 @@
 - 无对应部署牌的剧情单位可填 `hasDeploymentCard: false`，供效果目标筛选。普通部署组缺省视为有部署牌。英雄和同伴按组实例识别。
 - 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
-- `massive?: boolean` 标记可在移动结束时推离其他非巨型棋子的巨型单位，省略时视为 false。
+- `massive?: boolean` 标记巨型单位，省略时视为 false。移动时可穿过阻挡和不可通行地形及对应地形边，困难地形和敌方占格不加费。墙和关闭的门仍挡路，不能经过其他巨型棋子的占格。移动结束时可推离非巨型棋子。向巨型棋子或从巨型棋子画视线时，沿途棋子不挡线，沿途阻挡地形仍挡线。巨型棋子所在的阻挡格可作视线和测距端点。这些规则不授予机动关键字。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。

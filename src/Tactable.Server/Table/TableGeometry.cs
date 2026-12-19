@@ -13,9 +13,13 @@ internal static partial class TableGeometry
     {
         var map = board.Map;
         var settings = package.Settings?.Geometry;
+        var massiveUnits = package.Units.Where(unit => unit.Massive).Select(unit => unit.Id).ToHashSet();
         var figures = board.Figures.Where(figure => !figure.Defeated && figure.X is not null && figure.Y is not null)
             .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height))
-            { Incapacitated = figure.IsIncapacitated, Mobile = EffectRuntime.IsMobile(board, figure) });
+            {
+                Incapacitated = figure.IsIncapacitated, Mobile = EffectRuntime.IsMobile(board, figure),
+                Massive = massiveUnits.Contains(figure.UnitDefId)
+            });
 
         // 以前保存的内容包可能带有旧版契约的占位值。
         var diagonal = settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute";

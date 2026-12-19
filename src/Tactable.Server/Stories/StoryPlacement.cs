@@ -80,6 +80,8 @@ internal static class StoryPlacement
             ? []
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
+        if (ActionEngine.ForbiddenInterior(room, map, figure) is { } interior)
+            occupied.UnionWith(interior);
         var terrain = placement.IgnoreTerrain ? map.Terrain
             : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
         var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
