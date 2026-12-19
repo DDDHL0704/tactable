@@ -260,7 +260,7 @@ internal sealed partial class StoryEngine
         }
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
         if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
-            && condition.State is "wounded" or "inside" or "evacuated")
+            && condition.State is "wounded" or "inside" or "evacuated" or "heroCardsReleased")
         {
             // 移除部署组只是桌面操作。全体条件仍以开场登记的英雄为准。
             return state.HeroGroups.Count > 0
@@ -294,6 +294,7 @@ internal sealed partial class StoryEngine
             "wounded" => figure.IsWounded || figure.IsWithdrawn,
             "withdrawn" => figure.IsWithdrawn,
             "evacuated" => state.EvacuatedFigures.Contains(figure.Id),
+            "heroCardsReleased" => state.ReleasedHeroGroups.Contains(figure.GroupId),
             "inside" => AtPosition(figure),
             "entered" => EnteredPosition(figure, AtPosition),
             "adjacent" => geometry is not null && IsDeployed(figure)

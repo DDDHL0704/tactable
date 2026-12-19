@@ -626,6 +626,7 @@ internal static class StoryValidation
                 "adjacent" or "lineOfSight" => ValidTokenRefs(condition.Refs)
                     && condition.RegionId is null && condition.Within is null,
                 "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
+                "heroCardsReleased" => condition.Selector?.Heroes == true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false
             }),
