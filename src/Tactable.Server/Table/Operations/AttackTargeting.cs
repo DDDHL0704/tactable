@@ -149,5 +149,6 @@ internal sealed partial class BoardActions
     }
 
     private static bool SameAttackCell(AttackPosition option, AttackPosition selected) =>
-        option.Cell == selected.Cell && option.TargetInstanceId == selected.TargetInstanceId;
+        option.Cell == selected.Cell && option.TargetInstanceId == selected.TargetInstanceId
+        && option.Borrowed == selected.Borrowed;
 }

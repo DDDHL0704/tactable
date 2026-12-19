@@ -65,7 +65,7 @@ internal sealed partial class BoardActions
         var options = candidates.SelectMany(candidate => candidate.Positions.Select(position =>
         {
             var cell = position.Cell!.Value;
-            return (Label: $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）", Cell: cell);
+            return (Label: $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）{position.PositionLabel}", Cell: cell);
         })).Select((target, index) => Option(index, target.Label) with { Cell = target.Cell }).ToArray();
         if (options.Length == 0)
             return false;

@@ -244,6 +244,15 @@ internal static class StoryValidation
             Require(script.MovementLinks?.All(link => link is not null && link.FromRef != link.ToRef
                 && Has(tokenRefs, link.FromRef) && Has(tokenRefs, link.ToRef)) != false,
                 $"场景 {scenario.Id} 的跨区移动必须引用两个不同的标记物");
+            if (script.RangedAttackLinks is { } links)
+                Require(links.All(link => link is { Accuracy: not null } && link.FromRegionId != link.ToRegionId
+                        && link.AttackerRef != link.DefenderRef
+                        && (link.AttackerRef is null || tokenRefs.Contains(link.AttackerRef))
+                        && (link.DefenderRef is null || tokenRefs.Contains(link.DefenderRef))
+                        && stages.Values.Any(stage => stage.Regions?.Any(region => region.Id == link.FromRegionId) == true
+                            && stage.Regions.Any(region => region.Id == link.ToRegionId)))
+                    && links.DistinctBy(link => (link.FromRegionId, link.ToRegionId)).Count() == links.Length,
+                    $"场景 {scenario.Id} 的跨区远程攻击方向重复、缺少精度或区域和标记引用无效");
             Require(script.MobileDistanceEndpointRefs is null || ValidTokenRefs(script.MobileDistanceEndpointRefs),
                 $"场景 {scenario.Id} 的计距端点引用了无效标记物");
             ValidateInteractions();
