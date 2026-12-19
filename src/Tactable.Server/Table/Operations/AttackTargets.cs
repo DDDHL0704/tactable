@@ -28,6 +28,8 @@ internal sealed record RangedPosition(Cell? Attacker, Cell? Defender, int Accura
 
 internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null)
 {
+    public Cell? TargetOrigin { get; init; }
+    public int? TargetWidth { get; init; }
     public RangedPosition? Borrowed { get; init; }
     internal string PositionLabel => Borrowed is null ? "" : $"（{Borrowed.Label}）";
 }
@@ -287,6 +289,9 @@ internal sealed partial class BoardActions
                 positions = [.. positions.Concat(indirect).OrderBy(position => position.Cell!.Value.Y)
                     .ThenBy(position => position.Cell!.Value.X)];
             }
+            // 大型目标移位后可能仍覆盖原格，不能仅凭宣告格判断是否需要重选。
+            for (var index = 0; index < positions.Length; index++)
+                positions[index] = positions[index] with { TargetOrigin = cells[0], TargetWidth = figure.W };
             return new(target, figureLabel, positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
         }
 
@@ -306,7 +311,8 @@ internal sealed partial class BoardActions
             if (TableGeometry.TokenTerrain(board, room.Package, token) is "#")
                 geometry = TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id);
             var assessment = Targeting.Evaluate(geometry, from,
-                [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight).Single();
+                [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight,
+                ignoreTargetOccupants: true).Single();
             var positions = assessment.IsLegal ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
             return new(target, label, positions, assessment.Reason);
         }

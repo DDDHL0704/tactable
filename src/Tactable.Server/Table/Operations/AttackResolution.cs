@@ -18,9 +18,15 @@ internal sealed partial class BoardActions
 
     private void ContinueAfterRoll(RuleBatchContext rules)
     {
-        if (FinishIfParticipantLeft(rules, ContinueAfterRollAfterDefeat))
+        if (FinishIfParticipantLeft(rules, ContinueAfterRollAfterDefeat)
+            || !RefreshRolledTarget(rules, ContinueAfterRollAfterDefeat))
             return;
+        if (!PauseForAttackRerolls(rules, RuleTiming.AttackRoll))
+            OfferReroll(rules);
+    }
 
+    private bool RefreshRolledTarget(RuleBatchContext rules, string resume)
+    {
         var position = CurrentAttack.Position!;
         var attacker = board.Figures.Find(figure => figure.Id == CurrentAttack.AttackerId);
         var legal = false;
@@ -29,10 +35,14 @@ internal sealed partial class BoardActions
             try
             {
                 var geometry = TableGeometry.For(board, room.Package, attacker);
-                legal = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
+                var candidate = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
                     weapon: CurrentAttack.Weapon, sight: CurrentAttack.Sight,
-                    ignoreRange: CurrentAttack.TargetReplacementIgnoreRange)
-                    .Positions.Any(candidate => SameAttackCell(candidate, position));
+                    ignoreRange: CurrentAttack.TargetReplacementIgnoreRange);
+                if (!RefreshPosition(rules, candidate, resume, out var updated))
+                    return false;
+                legal = updated is not null;
+                if (updated is not null && updated != position)
+                    SetAttackPosition(updated);
                 if (position.Target.Kind == "door")
                     legal &= board.DoorObjects.GetValueOrDefault(position.Target.Id)?.InstanceId == CurrentAttackRoll.TargetInstanceId;
             }
@@ -42,8 +52,7 @@ internal sealed partial class BoardActions
             }
         }
         board.Attack = CurrentAttack with { TargetStillLegal = legal };
-        if (!PauseForAttackRerolls(rules, RuleTiming.AttackRoll))
-            OfferReroll(rules);
+        return true;
     }
 
     private void OfferReroll(RuleBatchContext rules)
@@ -307,7 +316,10 @@ internal sealed partial class BoardActions
 
     private void ContinueAfterAttackResolve(RuleBatchContext rules)
     {
-        if (PauseForAttackRerolls(rules, RuleTiming.AttackResolve))
+        // 重掷后的攻防效果也可能移动防守者，伤害结算前再核对一次。
+        if (PauseForAttackRerolls(rules, RuleTiming.AttackResolve)
+            || CurrentAttack.TargetStillLegal && CurrentAttack.Position!.Target.Kind == "figure"
+                && !RefreshRolledTarget(rules, RuleTiming.AttackResolve))
             return;
         ApplyAttackResultModifiers(rules);
         var roll = CurrentAttackRoll;

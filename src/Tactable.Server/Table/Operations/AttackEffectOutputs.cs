@@ -10,7 +10,10 @@ namespace Tactable.Server.Table;
 internal sealed partial class BoardActions
 {
     private const string EffectRerollChoice = "attack.effectReroll";
-    private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false);
+    private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false)
+    {
+        public int[] Selected { get; init; } = [];
+    }
     private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie", "setDiceFromAttribute"];
 
     internal static string[] PreviewAttackDicePool(RuleBatchContext rules, string? attackId, string pool)
@@ -226,6 +229,8 @@ internal sealed partial class BoardActions
         var pool = args["pool"].GetString()!;
         var selector = args.GetValueOrDefault("selector");
         var candidates = RerollCandidates(roll, pool, selector.ValueKind == JsonValueKind.String ? selector.GetString() : null);
+        if (choice.Selected.Length > 0)
+            candidates = candidates.Where(item => !choice.Selected.Contains(item.Index)).ToArray();
         if (args.TryGetValue("attackIcons", out var attackIcons))
             candidates = candidates.Where(item => HasAttackIcons(item.Die, attackIcons.GetInt32())).ToArray();
         if (candidates.Length == 0)
@@ -272,13 +277,22 @@ internal sealed partial class BoardActions
     {
         if (option != Pass)
         {
-            var roll = CurrentAttackRoll;
-            var index = ChoiceIndex(option);
-            var dice = roll.Dice.ToArray();
-            RerollAttackDie(rules, roll, dice, dice[index], index);
-            SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
-            if (OfferEffectReroll(rules, choice with { Remaining = choice.Remaining - 1 }))
+            choice = choice with
+            {
+                Remaining = choice.Remaining - 1,
+                Selected = [.. choice.Selected, ChoiceIndex(option)]
+            };
+            if (OfferEffectReroll(rules, choice))
                 return;
+        }
+        // 同一效果的所有骰子选齐后一起重掷，后续选骰不能看到新骰面。
+        if (choice.Selected.Length > 0)
+        {
+            var roll = CurrentAttackRoll;
+            var dice = roll.Dice.ToArray();
+            foreach (var index in choice.Selected)
+                RerollAttackDie(rules, roll, dice, dice[index], index);
+            SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         }
         if (choice.WithinWindow)
         {

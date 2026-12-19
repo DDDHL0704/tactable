@@ -208,9 +208,13 @@ internal sealed partial class BoardActions
         if (adjacent.Any(cell => Occupies(attacker, cell)))
             return new(1, true, ranged);
         var from = MeasureTarget.ForFigure(attacker.Id);
-        var nearest = adjacent.Where(cell => sight.CanSee(geometry, from, MeasureTarget.At(cell), ignoreTargetOccupants: true))
+        // 远程攻门只能选门边空格。忽略沿途棋子遮挡的能力不会腾空被占的目标格。
+        var nearest = adjacent.Where(cell => !ranged || !board.Figures.Any(figure =>
+                IsAttackFigure(figure) && Occupies(figure, cell)))
+            .Where(cell => sight.CanSee(geometry, from, MeasureTarget.At(cell), ignoreTargetOccupants: true))
             .Select(cell => geometry.Distance(from, MeasureTarget.At(cell)))
             .Where(distance => distance is not null).Min();
-        return new(nearest, nearest is not null, ranged);
+        // 近战从攻击者数到门边格，再跨一步到门。贴门已在上面处理。
+        return new(ranged ? nearest : nearest + 1, nearest is not null, ranged);
     }
 }
