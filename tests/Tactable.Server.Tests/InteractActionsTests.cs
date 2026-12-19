@@ -1874,6 +1874,47 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void EveryHeroMustRecoverEquipmentEvenWhenTheirZoneWasEmpty()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("recover", new("token", "controls"), new("p2", null, null, true, null), null, null));
+        var scene = Assert.Single(room.Package.Scenarios);
+        var hold = new StoryEventDef("hold", "暂扣工具", null, new("manual"), "eachMatch", "manual", null, null, new("暂扣工具", null),
+            [new("heroCards.hold") { Decks = ["工具牌"] }]);
+        var release = new StoryEventDef("release", "取回工具", null,
+            new("token") { State = "interacted", Refs = ["controls"] }, "eachMatch", null, null, null, null,
+            [new("heroCards.release")]);
+        var ready = new StoryEventDef("ready", "全员完成", null,
+            new("figure") { State = "heroCardsReleased", Selector = new(null, null, null, null, true, "all") },
+            null, null, null, null, null, []);
+        scene = scene with { Script = scene.Script! with { Events = [hold, release, ready] } };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+        var board = room.Board;
+        BoardActions.AddGroup(board, room.Package.Units.Single(), "p2", "侦察员");
+        board.Figures[1] = board.Figures[1] with { X = 1, Y = 1 };
+        var first = board.Figures[0];
+        var second = board.Figures[1];
+        board.Story!.HeroGroups.UnionWith([first.GroupId, second.GroupId]);
+        board.Story.HeroIdsByGroup.Add(first.GroupId, "mechanic");
+        board.Story.HeroIdsByGroup.Add(second.GroupId, "scout");
+        board.Zones.Add(new("p2-hero-mechanic", "p2", "play", "技师", "all", [new("a", "tool", true, false)]));
+        board.Zones.Add(new("p2-hero-scout", "p2", "play", "侦察员", "all", []));
+        new StoryEngine(room, board, 1).Trigger("hold", default);
+        var target = board.Tokens[0].Id;
+        new StoryEngine(room, board, 2).Interact(target, first.Id, "p2");
+        new StoryEngine(room, board, 3).Interact(target, first.Id, "p2");
+        Assert.Empty(board.Story.HeldHeroCards);
+        Assert.DoesNotContain(board.Story.Events, e => e.Id == "ready");
+
+        room = Restore(room);
+        new StoryEngine(room, room.Board, 4).Interact(target, second.Id, "p2");
+        Assert.Single(room.Board.Story!.Events, e => e.Id == "ready");
+        new StoryEngine(room, room.Board, 5).Trigger("hold", default);
+        Assert.Empty(room.Board.Story.ReleasedHeroGroups);
+    }
+
+    [Fact]
     public void InteractingHeroRecoversOnlyTheirOwnHeldCards()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
