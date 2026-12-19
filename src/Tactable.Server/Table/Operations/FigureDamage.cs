@@ -89,6 +89,19 @@ internal static class FigureDamage
             : restored;
     }
 
+    internal static void RecoverFromStory(BoardState board, FigureView figure)
+    {
+        // 剧情明确要求恢复，普通治疗仍不作用于失能棋子。
+        if (figure.IsIncapacitated)
+        {
+            var flags = new Dictionary<string, bool>(figure.Flags);
+            flags.Remove("incapacitated");
+            figure = figure with { Flags = flags };
+            ActionEngine.SetActivationLimits(board, figure, null);
+        }
+        Store(board, figure with { Damage = 0 });
+    }
+
     internal static void AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
         string[] added, string[] removed, string? audience)
     {

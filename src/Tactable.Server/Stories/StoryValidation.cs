@@ -485,7 +485,7 @@ internal static class StoryValidation
         private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
         {
             foreach (var action in actions ?? [])
-                Require((action.Placement is null || action.Type is "deploy" or "deploy.reserved" or "hero.place"
+                Require((action.Placement is null || action.Type is "deploy" or "deploy.defeated" or "deploy.reserved" or "hero.place"
                         or "figure.place" or "token.place" or "token.move")
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && (action.Placement?.PushSpaces is null || action.Type == "token.move")
@@ -672,6 +672,9 @@ internal static class StoryValidation
         private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
             "deploy" => ValidDeploy(action, allowedStages),
+            "deploy.defeated" => action.Index is not null && ValidGroup(action.GroupRef, action.Index)
+                && action.Placement is not null && ValidDeploy(action, allowedStages),
+            "figure.recover" => ValidGroup(action.GroupRef, action.Index),
             "deploy.addOpen" => action.GroupRef is { } reference
                 && groups.GetValueOrDefault(reference) is { Seat: "p1", Reserve: true },
             "deploy.reserved" => !string.IsNullOrWhiteSpace(action.ReservationId)

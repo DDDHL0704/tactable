@@ -302,6 +302,18 @@ internal sealed partial class BoardActions
         }
     }
 
+    internal static void RestoreDefeatedFigure(RuleBatchContext rules, FigureView figure, Cell cell)
+    {
+        // 即使同一批次就重新部署，击败也已结束这枚棋子的激活。
+        var board = rules.Board;
+        if (board.Activation is { } active && active.FigureId == figure.Id)
+            ActionEngine.EndActivation(rules, active);
+        WriteStatusPlacement(board, figure, cell);
+        var unit = FigureDamage.Unit(rules.Room.Package, figure);
+        if (unit.Unique)
+            board.DefeatedUniqueUnits.Remove(unit.Name);
+    }
+
     internal static void WriteStatusPlacement(BoardState target, FigureView figure, Cell cell)
     {
         var index = target.Figures.FindIndex(item => item.Id == figure.Id);

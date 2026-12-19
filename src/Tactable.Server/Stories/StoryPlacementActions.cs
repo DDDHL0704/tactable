@@ -114,6 +114,9 @@ internal sealed partial class StoryEngine
         FigureView[] figures = action.Type switch
         {
             "deploy" => PlacementFigures(action.GroupRef!),
+            "deploy.defeated" => ExistingGroupFigures(action).Where(figure => figure.Defeated
+                && !figure.IsWithdrawn && !state.EvacuatedFigures.Contains(figure.Id)
+                && figure.Owner == placement.Seat).ToArray(),
             "deploy.reserved" => ReservedGroups(action.ReservationId!).SelectMany(group => group.FigureIds
                 .Select(id => board.Figures.Find(figure => figure.Id == id))
                 .OfType<FigureView>().Where(figure => !figure.Defeated && !figure.IsWithdrawn
@@ -130,7 +133,7 @@ internal sealed partial class StoryEngine
             _ => []
         };
         if (action.Type is not ("token.place" or "token.move") && figures.Length == 0)
-            return action.Type == "deploy.reserved" ? null : new(action.Type, "当前没有可放置的棋子", placement.Seat);
+            return action.Type is "deploy.reserved" or "deploy.defeated" ? null : new(action.Type, "当前没有可放置的棋子", placement.Seat);
 
         return ContinuePlacement(action, figures, [], timing);
     }
@@ -153,7 +156,7 @@ internal sealed partial class StoryEngine
             return new(action.Type, "当前没有可移动的标记物", placement.Seat);
 
         var area = PlacementArea(placement);
-        var deploy = action.Type is "deploy" or "deploy.reserved";
+        var deploy = IsDeployment(action);
         if (ChoosesDeploymentOrigin(action) && selectedOrigin is null)
         {
             var originsForChoice = placement.Origin!.RegionIds is { } regions
@@ -213,8 +216,11 @@ internal sealed partial class StoryEngine
         }
     }
 
+    private static bool IsDeployment(StoryAction action) =>
+        action.Type is "deploy" or "deploy.reserved" or "deploy.defeated";
+
     private static bool ChoosesDeploymentOrigin(StoryAction action) =>
-        action.Type is "deploy" or "deploy.reserved"
+        IsDeployment(action)
         && action.Placement?.Origin?.Kind is "activeDeployment" or "deploymentRegions";
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
@@ -247,12 +253,15 @@ internal sealed partial class StoryEngine
         if (selected.Length < figures.Length)
             return null;
         var groupIds = figures.Select(figure => figure.GroupId).Distinct();
-        var newlyDeployed = action.Type is "deploy" or "deploy.reserved"
+        var newlyDeployed = IsDeployment(action)
             ? groupIds.Where(id => !board.Figures.Any(figure => figure.GroupId == id && IsDeployed(figure))).ToHashSet()
             : [];
         for (var i = 0; i < figures.Length; i++)
         {
-            WritePlacement(board, figures[i], selected[i]);
+            if (action.Type == "deploy.defeated")
+                BoardActions.RestoreDefeatedFigure(batch!, figures[i], selected[i]);
+            else
+                WritePlacement(board, figures[i], selected[i]);
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
         foreach (var group in board.Groups.Where(group => newlyDeployed.Contains(group.Id)).ToArray())
