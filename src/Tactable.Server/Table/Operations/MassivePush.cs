@@ -120,9 +120,15 @@ internal sealed partial class BoardActions
             || MovementFootprint.Of(mover) != data.GetProperty("origin").Deserialize<MovementFootprint>(Database.Json))
             return;
         var footprint = move.Destination.Cells().ToHashSet();
-        var remaining = figures.Where(figure => move.Displaced.Contains(figure.Id) && EffectRuntime.InPlay(figure)
-                && MovementFootprint.Of(figure).Cells().Any(footprint.Contains))
-            .OrderBy(figure => figure.Owner == mover.Owner ? 0 : 1).Select(figure => figure.Id).ToArray();
+        var occupants = Overlapping(context.Board, mover, footprint);
+        // 响应后只推离原名单。新占位者不能被顺带推走，也不能留在底座下。
+        if (occupants.Any(other => !move.Displaced.Contains(other.Id)
+                || !ActionEngine.CanBePushed(context.Room, context.Board, other)))
+        {
+            StopBlockedPush(context, move with { ResolvedOverlap = true }, mover);
+            return;
+        }
+        var remaining = occupants.Select(figure => figure.Id).ToArray();
         ContinueMassivePush(context, move with { Displaced = remaining, ResolvedOverlap = true });
     }
 
@@ -136,13 +142,7 @@ internal sealed partial class BoardActions
             var candidates = ValidPushCells(context.Room, board, mover, move, displaced);
             if (candidates.Length == 0)
             {
-                if (!move.ResolvedOverlap || move.Deployment)
-                    throw new OperationError("棋子没有可推离的空位");
-                // 响应已经结算，不能让玩家卡在最后一个待选。棋子留在原位，结束本次激活的移动。
-                StopMovement(board, mover);
-                move.Inserted?.CompleteMove(context, mover);
-                context.Log(MassivePushChoice, $"{mover.Label} 留在原位，重叠棋子没有可推离的空位",
-                    StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : "p1");
+                StopBlockedPush(context, move, mover);
                 return;
             }
             if (candidates.Length > 1)
@@ -182,6 +182,16 @@ internal sealed partial class BoardActions
                 Footprints = move.Footprints
             };
         move.Inserted?.CompleteMove(context, mover);
+    }
+
+    private static void StopBlockedPush(RuleBatchContext context, PushMovement move, FigureView mover)
+    {
+        if (move.Deployment || !move.ResolvedOverlap)
+            throw new OperationError("棋子没有可推离的空位");
+        StopMovement(context.Board, mover);
+        move.Inserted?.CompleteMove(context, mover);
+        context.Log(MassivePushChoice, $"{mover.Label} 留在原位，目标底座无法完成推离",
+            StoryVisibility.CanSeeFigure(context.Board, mover.Id, null) ? null : "p1");
     }
 
     private static void StopMovement(BoardState board, FigureView mover)

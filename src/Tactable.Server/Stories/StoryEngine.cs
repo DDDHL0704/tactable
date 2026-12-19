@@ -422,7 +422,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         CheckOutsideBatch();
     }
 
-    private void RevealAdjacentRegions(RegionMovement? movement)
+    internal void RevealAdjacentRegions(RegionMovement? movement)
     {
         if (movement is null || movement.MapId != board.Map.Id
             || board.Figures.Find(figure => figure.Id == movement.FigureId) is not { Owner: "p2" } mover)

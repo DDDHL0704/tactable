@@ -11,6 +11,35 @@ namespace Tactable.Server.Tests;
 
 public sealed class TerrainRuleTests
 {
+    [Fact]
+    public async Task MassiveDeploymentRequiresEntireBaseInsideMapWithoutWallOrClosedDoor()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var map = demo.Maps[0];
+        var package = demo with
+        {
+            Id = "heavy-setup",
+            Maps = [map with { Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray(),
+                Edges = [new("v:3,1", "wall", false), new("v:5,1", "door", false)] }, .. demo.Maps.Skip(1)],
+            Units = demo.Units.Select(unit => unit.Id == "p1-unit-1"
+                ? unit with { Massive = true, Size = new(2, 1) } : unit).ToArray()
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/heavy-setup", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, "skirmish", package.Id);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = group.Groups[^1].FigureIds[0];
+        foreach (var x in new[] { 2, 4, map.Width - 1 })
+            Assert.False((await red.Do(new { type = "figure.move", figureId, x, y = 1 }, token)).Ok);
+        await red.Apply(new { type = "figure.move", figureId, x = 0, y = 1 }, token);
+    }
+
     [Theory]
     [InlineData("campaign")]
     [InlineData("skirmish")]

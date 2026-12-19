@@ -13,6 +13,42 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryEngineTests
 {
+    [Fact]
+    public async Task InsertedMoveRevealsAdjacentRegionAndUndoHidesIt()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"]!.AsArray().Clear();
+        script["regions"]!.AsArray().Add(JsonNode.Parse(
+            """{"id":"hidden","name":"隐藏区","cells":[[2,2]],"hidden":true}"""));
+        package["maps"]![0]!["edges"] = new JsonArray();
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"scout","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+              "mode":"triggered","timing":["activation.start"],
+              "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var created = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var group = created.Groups[^1];
+        var figureId = group.FigureIds[0];
+        await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 0, reason = "布置棋子" }, token);
+        var pending = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal('_', pending.Map.Terrain[2][2]);
+        var moved = await hero.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice!.Id,
+            optionId = "cell:1:1", seq = pending.Seq, requestId = "scout" }, token);
+        Assert.NotEqual('_', moved.Map.Terrain[2][2]);
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal('_', undone.Map.Terrain[2][2]);
+    }
+
     [Theory]
     [InlineData("p1", "p2", false)]
     [InlineData("p2", "p1", false)]
