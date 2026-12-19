@@ -14,7 +14,13 @@ internal static class ReplayRandom
     internal static bool Initialize(string environment, string? seed, Database database)
     {
         var random = CreateSeededRandom(environment, seed);
-        if (random is null) return false;
+        if (random is null)
+        {
+            // 同一进程从回放切回普通服务时，随机流和实例编号都应恢复默认来源。
+            seeded = null;
+            instanceIds = null;
+            return false;
+        }
         using var connection = database.Open();
         instanceIds = new ReplayInstanceIds(connection);
         seeded = random;

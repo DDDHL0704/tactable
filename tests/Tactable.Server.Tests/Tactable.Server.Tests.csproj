@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <EmbeddedResource Include="Fixtures/skirmish-before-costs.json" />
   </ItemGroup>
 
   <ItemGroup>

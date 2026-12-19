@@ -202,6 +202,28 @@ public sealed class HeroActivationTests
         var wrap = await ChooseNext(await NextRound(), groupId, groups[2].Id);
         Assert.Equal(groupId, Assert.Single(wrap.Groups, group => group.ActivationTokens == 2).Id);
 
+        // 一名非持有者退出后，唯一在场的接收者应直接拿到标记。
+        var leaving = groups[1].FigureIds[0];
+        var hit = new { type = "figure.adjust", figureId = leaving, damage = health + bonus };
+        var confirm = new { type = "figure.defeatConfirm", figureId = leaving };
+        await hero.Apply(hit, token);
+        var wounded = await hero.Apply(confirm, token);
+        Assert.True(wounded.Figures.Single(figure => figure.Id == leaving).IsWounded);
+        await hero.Apply(hit, token);
+        var withdrawn = await hero.Apply(confirm, token);
+        Assert.True(withdrawn.Figures.Single(figure => figure.Id == leaving).IsWithdrawn);
+        var automatic = await NextRound();
+        Assert.Equal(wrap.Round + 1, automatic.Round);
+        Assert.Null(automatic.Action.Choice);
+        Assert.Null((await hero.View(table => table.Seq == automatic.Seq, token)).Action.Choice);
+        Assert.Equal(groups[2].Id, Assert.Single(automatic.Groups, group => group.ActivationTokens == 2).Id);
+        Assert.Equal(1, automatic.Groups.Single(group => group.Id == groupId).ActivationTokens);
+        var beforeHandover = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(wrap.Round, beforeHandover.Round);
+        Assert.Equal("status", beforeHandover.Phase);
+        Assert.Equal(groupId, Assert.Single(beforeHandover.Groups, group => group.ActivationTokens == 2).Id);
+        Assert.Equal(1, beforeHandover.Groups.Single(group => group.Id == groups[2].Id).ActivationTokens);
+
         async Task<TableView> ChooseNext(TableView request, string next, string current)
         {
             var view = await hero.View(v => v.Seq == request.Seq && v.Action.Choice?.Options is not null, token);

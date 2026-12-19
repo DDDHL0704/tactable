@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
@@ -45,6 +46,8 @@ public sealed class SkirmishRoundTests
             await red.Apply(new { type = "card.add", defId = card.Id, zoneId = "p1-deck" }, token);
         await blue.Apply(new { type = "card.add", defId = "p2-card-01", zoneId = "p2-deck", count = 2 }, token);
         await blue.Apply(new { type = "card.draw", fromZoneId = "p2-deck", toZoneId = "p2-hand", count = 1 }, token);
+        var discarded = await blue.Apply(new { type = "card.add", defId = "p2-card-02", zoneId = "p2-discard" }, token);
+        var discardId = Assert.Single(Zone(discarded, "p2-discard").Cards).Id;
 
         var start = new { type = "activation.start", groupId = a.Id };
         var opening = implicitSetup ? await red.Apply(start, token)
@@ -68,11 +71,24 @@ public sealed class SkirmishRoundTests
         Assert.All(Zone(opponent, "p1-hand").Cards, card => Assert.Null(card.DefId));
         Assert.Empty(Zone(next, "p2-deck").Cards);
         Assert.Equal(2, Zone(next, "p2-hand").Count);
+        AssertUnshuffled(opponent);
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(3, Zone(undone, "p1-hand").Count);
         Assert.Equal(1, Zone(undone, "p2-deck").Count);
         var replay = await red.Apply(new { type = "round.end" }, token);
         Assert.Equal(Zone(next, "p1-hand").Cards.Select(c => c.Id), Zone(replay, "p1-hand").Cards.Select(c => c.Id));
+        var another = await blue.Apply(new { type = "round.end" }, token);
+        Assert.Equal(next.Round + 1, another.Round);
+        AssertUnshuffled(another);
+
+        void AssertUnshuffled(TableView view)
+        {
+            Assert.Empty(Zone(view, "p2-deck").Cards);
+            Assert.Equal(discardId, Assert.Single(Zone(view, "p2-discard").Cards).Id);
+            var hand = Zone(view, "p2-hand").Cards;
+            Assert.Equal(2, hand.Length);
+            Assert.All(hand, card => Assert.Equal("p2-card-01", card.DefId));
+        }
     }
 
     [Theory]
@@ -93,14 +109,7 @@ public sealed class SkirmishRoundTests
         {
             using var http = app.CreateClient();
             var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
-            static EffectOp Score(string seat) => JsonSerializer.Deserialize<EffectOp>(
-                $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""", Database.Json)!;
-            var package = demo with
-            {
-                Id = "points-test",
-                Effects = [new("award", 1, new("unit", "p1-unit-3"), "triggered", [RuleTiming.RoundEnd],
-                    [Score("p1"), Score("p2")])]
-            };
+            var package = PointsPackage(demo);
             using var result = await http.PutAsJsonAsync("/api/packages/points-test", package, token);
             Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
             room = await TableSession.Create(http, token, packageId: package.Id);
@@ -140,6 +149,73 @@ public sealed class SkirmishRoundTests
         Assert.Equal(1, ended.Round);
         Assert.Equal("p1", ended.Initiative);
         Assert.Null((await returned.Apply(new { type = "undo" }, token)).SkirmishResult);
+    }
+
+    [Fact]
+    public async Task LegacySetupRestoresDefeatedCostExactlyOnceAcrossRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        string room;
+        var player = Guid.NewGuid().ToString();
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            var package = PointsPackage(demo);
+            using var result = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
+            result.EnsureSuccessStatusCode();
+            room = await TableSession.Create(http, token, packageId: package.Id);
+            // 63b37fe2 演示房间的原始桌面。蓝方保留一支全灭组，红方在场伤害较多。
+            using var snapshot = typeof(SkirmishRoundTests).Assembly.GetManifestResourceStream(
+                "Tactable.Server.Tests.Fixtures.skirmish-before-costs.json")!;
+            var board = (await JsonSerializer.DeserializeAsync<BoardState>(snapshot, Database.Json, token))!;
+            Assert.True(board.SkirmishSetupCompleted);
+            Assert.Null(board.SkirmishDefeatedCosts);
+            Assert.All(board.Trackers, tracker => Assert.Equal(39, tracker.Value));
+            var store = app.Services.GetRequiredService<RoomStore>();
+            store.Save(Assert.Single(store.LoadActive()) with { Board = board });
+        }
+
+        await using (var upgraded = new TactableApp(storage.DataPath))
+        {
+            await using var red = new TableSession(upgraded, player);
+            var before = await red.Join(room, "红队", "p1", token);
+            var ended = await red.Apply(new { type = "round.end" }, token);
+            CheckTie(ended);
+            await red.Apply(new { type = "undo" }, token);
+            var survivor = Assert.Single(before.Figures, figure => figure.Owner == "p1");
+            var adjusted = await red.Apply(new { type = "figure.adjust", figureId = survivor.Id, damage = 1 }, token);
+            Assert.All(adjusted.Trackers, tracker => Assert.Equal(39, tracker.Value));
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var returned = new TableSession(restarted, player);
+        await returned.Connect(room, "红队", token);
+        var saved = Assert.Single(restarted.Services.GetRequiredService<RoomStore>().LoadActive());
+        Assert.Equal(7, saved.Board.SkirmishDefeatedCosts!["p1"]);
+        Assert.Equal(0, saved.Board.SkirmishDefeatedCosts["p2"]);
+        CheckTie(await returned.Apply(new { type = "round.end" }, token));
+
+        static void CheckTie(TableView view)
+        {
+            Assert.All(view.Trackers, tracker => Assert.Equal(40, tracker.Value));
+            Assert.Equal(new SkirmishResult("p1", "points"), view.SkirmishResult);
+            Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("击败费用 7 比 0"));
+        }
+    }
+
+    private static PackageDef PointsPackage(PackageDef demo)
+    {
+        static EffectOp Score(string seat) => JsonSerializer.Deserialize<EffectOp>(
+            $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""", Database.Json)!;
+        return demo with
+        {
+            Id = "points-test",
+            Effects = [new("award", 1, new("unit", "p1-unit-3"), "triggered", [RuleTiming.RoundEnd],
+                [Score("p1"), Score("p2")])]
+        };
     }
 
     [Fact]
