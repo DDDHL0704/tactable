@@ -78,6 +78,10 @@ export type UnitDef = {
   side?: Seat | null;
   /** 部署牌阵营编号，和控制座位 side 无关；剧本换图按它挑离场时要受伤的棋子（#619）。 */
   faction?: string | null;
+  /** 单位标签：遭遇战指令牌的使用条件按它匹配（#901）。 */
+  tags?: string[] | null;
+  /** 巨型单位（#505）：能停进普通棋子的占格，把原来的棋子推开；部署时普通棋子占着的格也能选（#886）。 */
+  massive?: boolean | null;
   /** 中文出处名（基础盒、某个扩展），和故事书的 source 用同一个字符串。 */
   source?: string | null;
   image?: string | null;
@@ -126,6 +130,8 @@ export type CardDef = {
   weapon?: { attack: UnitDef["attack"]; surges?: SurgeOption[] | null; modificationSlots?: number | null } | null;
   /** 改装（#274）：只能装到同类型的武器上，同一件武器上的改装特性不能重复。不计携带上限。 */
   modification?: { weaponType: "melee" | "ranged"; traits: string[] } | null;
+  /** 遭遇战指令牌的使用条件（#901）：打出时要指定一枚本方在场、未失能、名字阵营标签都对得上的棋子。 */
+  commandUser?: { unitName?: string | null; faction?: string | null; tags?: string[] | null } | null;
 };
 export type ItemCategory = "armor" | "weapon" | "equipment";
 export type CardPreparation = {
@@ -417,6 +423,8 @@ export type TableView = {
   packageId: string;
   scenarioId: string;
   seq: number;
+  /** 本连接收到的完整视图顺序（#904）：只认更新的，迟到的旧视图丢掉；重连后重新计数。旧服务器没有。 */
+  viewOrder?: number;
   round: number;
   initiative: Seat;
   /** 战役一轮分激活阶段和状态阶段；状态阶段里指挥官方部署和增援，确认后才换轮。旧服务器和遭遇战没有或总是 activation。 */
@@ -447,6 +455,8 @@ export type TableView = {
   action?: ActionContext;
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
   pendingDefeat?: { figureId: string } | null;
+  /** 遭遇战服务器判出的胜负（#889）：全灭对方普通棋子，或胜利点到 40 且领先。撤销会一起撤回。 */
+  skirmishResult?: { winner: Seat; reason: "elimination" | "points" } | null;
   figures: Figure[];
   tokens: Token[];
   zones: Zone[];

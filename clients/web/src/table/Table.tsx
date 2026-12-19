@@ -240,10 +240,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     [storyZones, pkg, view.scenarioId],
   );
 
-  // 遭遇战先到 40 分的一方：在桌面上提示一次，点掉就不再挡着。
-  const winner =
-    view.mode === "skirmish" ? (["p1", "p2"] as Seat[]).find((s) => (view.trackers.find((t) => t.id === `vp-${s}`)?.value ?? 0) >= VICTORY) : undefined;
+  // 遭遇战的胜负由服务器判（#889）：全灭对方的普通棋子，或胜利点到 40 且领先。在桌面上提示一次，点掉就不再挡着；
+  // 撤销会把结果一起撤回，横幅跟着收起，之后再判出来照样提示。
+  const skirmishResult = view.mode === "skirmish" ? (view.skirmishResult ?? null) : null;
+  const winner = skirmishResult?.winner;
   const [winSeen, setWinSeen] = useState<Seat | null>(null);
+  useEffect(() => {
+    if (!winner) setWinSeen(null);
+  }, [winner]);
 
   // 状态一变，旧的可达格和测量就可能不对了，清掉让玩家重新查。
   const lastSeq = useRef(view.seq);
@@ -383,6 +387,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   }, [statusNow]);
   const p1Regions = useMemo(() => (storyZones ?? []).filter((r) => r.deployment?.seat === "p1"), [storyZones]);
   const place = (x: number, y: number) => placeInto(placing, x, y);
+  const placingMassive = Boolean(placing && units.get(view.groups.find((g) => g.id === placing.groupId)?.unitDefId ?? "")?.massive);
   const placeInto = (placing: Placing | null, x: number, y: number) => {
     if (!placing) return;
     const cells = [...placing.cells, { x, y }];
@@ -568,8 +573,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   );
   const choiceAt = (cells: { x: number; y: number }[]) => {
     const hits = [...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y));
-    // 同格几枚标记各是一个选项（#666）：点在格子空处不猜，等玩家点标记本身或待选区的按钮。
-    if (hits.some((m) => "tokenId" in m) && new Set(hits.map((m) => m.key)).size > 1) return undefined;
+    // 一格对着几个选项时不猜，等玩家点标记本身或待选区的按钮：同格几枚标记（#666），
+    // 大型棋子推离时同一左上格的横竖两种放法（#885）。
+    if (new Set(hits.map((m) => m.key)).size > 1) return undefined;
     return hits[0]?.key;
   };
   /** 点中标记物时选哪项：选项指着这枚标记就选它；别的选项只按格子认，指着同格另一枚标记的不算（#666）。 */
@@ -585,9 +591,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const choiceOnFigure = (f: Figure, at?: { x: number; y: number }) => {
     const cells = figureCells(f);
     const hits = [...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y));
-    const exact = at && hits.find((m) => m.x === at.x && m.y === at.y);
-    if (exact) return exact.key;
-    return new Set(hits.map((m) => m.key)).size === 1 ? hits[0].key : undefined;
+    const exact = at ? hits.filter((m) => m.x === at.x && m.y === at.y) : [];
+    const one = (list: typeof hits) => (new Set(list.map((m) => m.key)).size === 1 ? list[0].key : undefined);
+    if (exact.length) return one(exact);
+    return one(hits);
   };
   // 攻击的骰卡摆着时，攻防双方要露在骰卡和详情外面（审计第 6 条）。位置按这张骰卡记一次，之后棋子挪动、倒下都不再跟着挪地图；
   // 打完轮到别的棋子行动（骰卡收起）就不再管，和骰卡一样收起过的不再翻出来。
@@ -676,8 +683,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 待选落点上站着棋子（效果逐格移动经过占格 #833、进入别的棋子占格 #851）：可落格画在棋子底下几乎看不见，
   // 再在棋子上面框一下。点棋子本身照常按点中的那一格提交（choiceOnFigure）。
   const occupiedChoice = choiceCells.filter((c) => view.figures.some((f) => !f.defeated && figureCells(f).some((p) => p.x === c.x && p.y === c.y)));
+  // 大型棋子推离（#885）：选项只在左上格画准星，同一左上格可能有横竖两种放法。指着待选区哪一项，就把那种放法的整个底座框出来。
+  const hotFootprint = myChoice?.kind === MASSIVE_PUSH && hoverOption ? footprintOf(hoverOption) : [];
   const marks = choiceMarks.length || occupiedChoice.length
-    ? [...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption }))
+    ? [
+        ...[...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption })),
+        ...hotFootprint.map((c) => ({ ...c, key: `${hoverOption}:${c.x},${c.y}`, cell: true, hot: true })),
+      ]
     : targetMarks.length
       ? targetMarks
       : pickMarks.length
@@ -880,6 +892,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               const cell = at ?? (f && f.x !== null && f.y !== null ? { x: f.x, y: f.y } : undefined);
               if (e.altKey && cell) return void actions.ping(cell.x, cell.y);
               if (e.shiftKey && f && selected && f.id !== selected.id) return measureTo({ figureId: f.id }, figureName(f, units));
+              // 巨型单位逐枚点落点部署（#886）：普通棋子站着的格也能选，服务器把它推开；点到棋子就当点它脚下那一格。
+              if (placing && placingMassive && cell && !e.altKey && !e.shiftKey) return place(cell.x, cell.y);
               const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
               // 巨型棋子能停进失去行动能力的棋子（#253）和非巨型棋子（#505，服务器推开原来的棋子）的格子：
               // 移动中点到站在可停格上的别的棋子，当作点那一格。点中的那格能停就用它，大底座点在不能停的格上才找它别的可停格。
@@ -1079,7 +1093,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
         {winner && winner !== winSeen && (
           <div className={`victory ${winner}`} onClick={() => setWinSeen(winner)}>
-            {view.seats[winner].label} 达到 {VICTORY} 分
+            {view.seats[winner].label} 获胜
+            <small>{skirmishResult?.reason === "elimination" ? "对方棋子全部被击败" : `胜利点到 ${VICTORY} 分且领先`}</small>
           </div>
         )}
         {ask && (
@@ -1573,7 +1588,11 @@ function StatusHud({
   const skirmishStatus = view.mode === "skirmish" && view.action?.phase === "status";
   const statusDone = option(view, "statusDone");
   const setupDone = option(view, "skirmish.setupComplete");
-  const ended = Boolean(view.story?.result);
+  // 遭遇战标准开场（#899）：双方入座、组好军、还没落子时服务器给这一项；之后选先手、选区、选棋子和落点都走待选。
+  const prepare = option(view, "skirmish.prepare");
+  // 遭遇战服务器判出胜负（#889）后不再给行动候选，只能撤销；状态条只写谁赢了。
+  const skirmishWinner = view.mode === "skirmish" ? (view.skirmishResult?.winner ?? null) : null;
+  const ended = Boolean(view.story?.result) || skirmishWinner !== null;
   const endLabel = phased ? "进入状态阶段" : "结束回合";
   // 有待选时（P0b）整个流程停在待选上：状态条下面的待选区说清谁在选什么，状态条上不再摆别的按钮。
   const choosing = Boolean(view.action?.choice);
@@ -1652,6 +1671,14 @@ function StatusHud({
           <span className={`initiative ${view.initiative}`}>{name(view.initiative)}</span>
         )}
       </span>}
+      {prepare && !choosing && (
+        <span className="hud-turn">
+          <button className="primary hud-end" disabled={!prepare.enabled} title={prepare.reason ?? undefined} onClick={() => void run({ type: "skirmish.prepare" })}>
+            {prepare.label}
+          </button>
+        </span>
+      )}
+      {skirmishWinner && <span className={`hud-turn ${skirmishWinner}`}>{name(skirmishWinner)}获胜</span>}
       {view.activation ? (
         <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} onSwitchNext={onSwitchNext} />
       ) : (
@@ -1982,6 +2009,17 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
  * 不当落点，按准星画（见 targetCell），待选区照样列按钮。
  */
 const TEST_TARGET = "story.figureTestTarget";
+/**
+ * 大型棋子推离的落点待选（#885）：选项编号是“x,y”（保持朝向），找不到推移落点、换朝向放置时是“x,y,宽,高”。
+ * 坐标是左上格，选项文字列全部占格；只有带宽高的能算出整个底座。
+ */
+const MASSIVE_PUSH = "figure.massivePush";
+function footprintOf(id: string) {
+  const m = /^(\d+),(\d+),(\d+),(\d+)$/.exec(id);
+  if (!m) return [];
+  const [x, y, w, h] = m.slice(1).map(Number);
+  return Array.from({ length: w * h }, (_, i) => ({ x: x + (i % w), y: y + Math.floor(i / w) }));
+}
 const targetCell = (kind: string | undefined, id: string) => {
   const m = kind === TEST_TARGET ? /^cell:(\d+):(\d+)$/.exec(id) : null;
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
