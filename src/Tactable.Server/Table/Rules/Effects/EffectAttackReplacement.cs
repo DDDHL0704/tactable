@@ -25,7 +25,7 @@ internal sealed partial class EffectExecution
         var options = positions.Select((position, index) =>
         {
             var cell = position.Cell!.Value;
-            return new ChoiceOptionView(index.ToString(), CellLabel.For(cell.X, cell.Y)) { Cell = cell };
+            return new ChoiceOptionView(index.ToString(), CellLabel.For(cell.X, cell.Y) + position.PositionLabel) { Cell = cell };
         }).ToArray();
         var selected = Pick("replacementCell", options, "请选择替代目标的一个占格");
         if (selected is null)

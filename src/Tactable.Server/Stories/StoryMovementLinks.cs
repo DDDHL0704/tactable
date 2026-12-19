@@ -22,15 +22,7 @@ internal static class StoryMovementLinks
 
         // 每次读取桌面坐标，换图、移动或撤销都不需要维护另一份状态。
         // 两端都公开时才提供路径，避免通过可达格泄露暗面的规则。
-        var cells = new Dictionary<string, Cell>();
-        foreach (var token in board.Tokens)
-        {
-            if (token.FaceUp && !token.IsIncapacitated && token.CarrierFigureId is null
-                && !board.Interaction.Carriers.ContainsKey(token.Id)
-                && story.Tokens.GetValueOrDefault(token.Id) is { Ref: { } reference, Audience: null or "all" })
-                cells[reference] = new(token.X, token.Y);
-        }
-
+        var cells = PublicPoints(story, board);
         var steps = new HashSet<(Cell From, Cell To)>();
         foreach (var link in links)
         {
@@ -42,5 +34,18 @@ internal static class StoryMovementLinks
         }
 
         return steps.ToLookup(step => step.From, step => step.To);
+    }
+
+    internal static Dictionary<string, Cell> PublicPoints(StoryState story, BoardState board)
+    {
+        var cells = new Dictionary<string, Cell>();
+        foreach (var token in board.Tokens)
+        {
+            if (token.FaceUp && !token.IsIncapacitated && token.CarrierFigureId is null
+                && !board.Interaction.Carriers.ContainsKey(token.Id)
+                && story.Tokens.GetValueOrDefault(token.Id) is { Ref: { } reference, Audience: null or "all" })
+                cells[reference] = new(token.X, token.Y);
+        }
+        return cells;
     }
 }

@@ -308,9 +308,11 @@ internal sealed partial class BoardActions
         }
 
         board.Attack = CurrentAttack with { Candidates = [candidate] };
-        rules.Ask(seat, AttackCellChoice, "请选择目标的一个占格",
+        var borrowed = candidate.Positions.Any(position => position.Borrowed is not null);
+        rules.Ask(seat, AttackCellChoice, borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
             candidate.Positions.Select((position, index) =>
-                Option(index, $"坐标（{position.Cell!.Value.X}，{position.Cell.Value.Y}），距离 {position.Distance}"))
+                Option(index, (position.Cell is { } cell ? $"坐标（{cell.X}，{cell.Y}）" : "门")
+                    + $"，距离 {position.Distance}{position.PositionLabel}"))
             .ToArray(), AttackCellChoice);
     }
 
@@ -436,7 +438,7 @@ internal sealed partial class BoardActions
             updated = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
                 figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon, sight: state.Sight,
                 ignoreRange: state.TargetReplacementIgnoreRange)
-                .Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell
+                .Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell && candidate.Borrowed == position.Borrowed
                     && (instanceId is null || candidate.TargetInstanceId == instanceId));
         }
         catch (OperationError)
@@ -506,7 +508,7 @@ internal sealed partial class BoardActions
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon, sight: state.Sight,
             ignoreRange: state.TargetReplacementIgnoreRange);
-        var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
+        var currentPosition = assessed.Positions.FirstOrDefault(candidate => SameAttackCell(candidate, position));
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
@@ -541,13 +543,14 @@ internal sealed partial class BoardActions
         var seed = ReplayRandom.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
-        var accuracy = checked(defense.Accuracy + (state.EffectModifiers?.Accuracy ?? 0)
+        var accuracy = checked(defense.Accuracy + (currentPosition.Borrowed?.Accuracy ?? 0)
+            + (state.EffectModifiers?.Accuracy ?? 0)
             + EffectRuntime.AdjustStat(board, attacker.Id, "accuracy", 0));
         var modifiers = new RollModifiers(state.EffectModifiers?.Damage ?? 0, offense.Modifier.Surge, accuracy, fixedBlock, defense.Evade,
             state.EffectModifiers?.Pierce ?? 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
         var attackLabel = state.Weapon is { } used ? $"用「{used.Label}」攻击" : AttackLabel(attacker);
-        var label = $"{GroupDisplay.Figure(board, attacker)} {attackLabel} {assessed.Label}";
+        var label = $"{GroupDisplay.Figure(board, attacker)} {attackLabel} {assessed.Label}{currentPosition.PositionLabel}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {

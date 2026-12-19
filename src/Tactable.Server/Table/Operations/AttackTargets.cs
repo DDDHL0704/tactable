@@ -18,7 +18,19 @@ internal sealed record AttackWeapon(string CardId, string OwnedCardId, string La
         ? Profile.Traits?.Contains(selector[TraitPrefix.Length..], StringComparer.Ordinal) == true
         : selector is null || selector == Profile.Attack.Type || selector == DefId || selector == CardId;
 }
-internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null);
+internal sealed record RangedPosition(Cell? Attacker, Cell? Defender, int Accuracy)
+{
+    internal string Label =>
+        (Attacker is { } from ? $"攻击方借位 {CellLabel.For(from.X, from.Y)}，" : "")
+        + (Defender is { } to ? $"目标借位 {CellLabel.For(to.X, to.Y)}，" : "")
+        + $"精度 {Accuracy:+0;-0;0}";
+}
+
+internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null)
+{
+    public RangedPosition? Borrowed { get; init; }
+    internal string PositionLabel => Borrowed is null ? "" : $"（{Borrowed.Label}）";
+}
 internal sealed record AttackCandidate(AttackTarget Target, string Label, AttackPosition[] Positions, string? Reason);
 
 internal sealed partial class BoardActions
@@ -141,9 +153,68 @@ internal sealed partial class BoardActions
             : weapon.Profile.Attack with { Type = weaponAttackType };
     }
 
+    private StoryRangedAttackLink? RangedLink(FigureView attacker, AttackTarget target, StoryRangedAttackLink[] links)
+    {
+        Cell[] destination = target.Kind switch
+        {
+            "figure" when board.Figures.Find(item => item.Id == target.Id) is { } figure && CanBeAttacked(figure)
+                => AttackCells(figure).ToArray(),
+            "token" when board.Tokens.Find(item => item.Id == target.Id) is { } token => [new(token.X, token.Y)],
+            "door" when DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) is { } door
+                => DoorObjects.Cells(board, door),
+            _ => []
+        };
+        var source = AttackCells(attacker).ToArray();
+        var regions = StoryDeploymentCells.ResolveRegions(StoryDeploymentCells.CurrentStage(room, board), board);
+        return links.FirstOrDefault(link => (link.DefenderRef is null || target.Kind == "figure")
+            && Touches(link.FromRegionId, source) && Touches(link.ToRegionId, destination));
+
+        bool Touches(string id, Cell[] cells) => regions.FirstOrDefault(region => region.Id == id)
+            ?.Cells.Any(pair => cells.Contains(new Cell(pair[0], pair[1]))) == true;
+    }
+
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
         bool figuresOnly = false, AttackWeapon? weapon = null, bool previewSight = false, AttackSight sight = default,
         bool ignoreRange = false, bool suppressAbilities = false)
+    {
+        AttackCandidate Assess(BoardActions actions, BoardGeometry map, FigureView actor) =>
+            actions.AssessOnBoard(map, actor, attack, target, figuresOnly, weapon, previewSight, sight, ignoreRange, suppressAbilities);
+
+        if (attack.Type != "ranged" || board.Story is not { } story
+            || AttackScenario?.Script?.RangedAttackLinks is not { Length: > 0 } links
+            || RangedLink(attacker, target, links) is not { } link)
+            return Assess(this, geometry, attacker);
+
+        var direct = link.Optional ? Assess(this, geometry, attacker) : null;
+        var points = StoryMovementLinks.PublicPoints(story, board);
+        if (link.AttackerRef is { } source && !points.ContainsKey(source)
+            || link.DefenderRef is { } destination && !points.ContainsKey(destination))
+            return direct ?? new(target, "", [], "跨区远程攻击所需的标记不在场");
+
+        var position = new RangedPosition(link.AttackerRef is null ? null : points[link.AttackerRef],
+            link.DefenderRef is null ? null : points[link.DefenderRef], link.Accuracy!.Value);
+        // 只在测距和视线检查期间替换占格。伤害、费用和待选仍引用原棋子。
+        var projected = board with { Figures = [.. board.Figures] };
+        var actor = Project(attacker, position.Attacker);
+        if (position.Defender is { } cell)
+            Project(projected.Figures.Single(item => item.Id == target.Id), cell);
+        var check = new BoardActions(room, projected, seat, input, rules, attackSourceEffectId);
+        var alternate = Assess(check, TableGeometry.For(projected, room.Package, actor), actor);
+        var choices = alternate.Positions.Select(option => option with { Borrowed = position });
+        return alternate with { Positions = [.. direct?.Positions ?? [], .. choices] };
+
+        FigureView Project(FigureView figure, Cell? point)
+        {
+            if (point is not { } at)
+                return figure;
+            var placed = figure with { X = at.X, Y = at.Y, W = 1, H = 1 };
+            projected.Figures[projected.Figures.IndexOf(figure)] = placed;
+            return placed;
+        }
+    }
+
+    private AttackCandidate AssessOnBoard(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
+        bool figuresOnly, AttackWeapon? weapon, bool previewSight, AttackSight sight, bool ignoreRange, bool suppressAbilities)
     {
         if (figuresOnly && target.Kind != "figure")
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
