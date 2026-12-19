@@ -179,10 +179,11 @@ internal sealed record CampaignStoryView(
         var agendaIds = story.ActiveMissionId is null
             ? next.Where(story.IsAgendaSide).ToArray()
             : [];
+        var pending = CampaignRewards.FinalReward(campaign);
         var branch = story.PendingBranch(campaign);
         var lastRoute = story.Finished && (story.Epilogue is null || story.CampaignWinner is null)
             ? story.LastRoute(campaign.Tasks) : null;
-        return new(story.StorybookId, story.ActiveMissionId,
+        var view = new CampaignStoryView(story.StorybookId, story.ActiveMissionId,
             campaign.Tasks.Where(task => task.MissionId is not null)
                 .Select(task => new CampaignPlayedMission(task.MissionId!, task.Winner, task.Status)).ToArray(),
             story.ActiveMissionId is null ? next : [], story.ActiveMissionId is null ? chooseBy : null,
@@ -204,6 +205,13 @@ internal sealed record CampaignStoryView(
             Skipped = story.Skipped.Length == 0 ? null : story.Skipped,
             SkippableStepId = campaign.ActiveRoomId is null && story.SkippableStep is { } step && story.SkipSeat == seat
                 ? step.Id : null
+        };
+        // 先领完最后的奖励，再对双方公布胜方和尾声。
+        return pending is null ? view : view with
+        {
+            CampaignWinner = null, Epilogue = null, NextKind = null,
+            WaitingFor = pending.Value.Seat == seat ? null : pending.Value.Seat,
+            Choice = PreparationEffects.Choice(campaign, seat)
         };
     }
 }

@@ -325,12 +325,48 @@ internal static class CampaignRewards
 
     public static Campaign Confirm(Campaign campaign, CampaignSettlement settlement, RewardPreview preview)
     {
+        var sides = PreparationRules.KeepResourceRows(campaign.Sides, settlement.Sides);
+        return Grant(campaign with { Sides = sides }, preview, settlement.CardRecipients, settlement.ResourceRecipients);
+    }
+
+    // 最后一项后续任务消失后，固定奖励立即到账。需指定英雄的奖励留给所属座位逐项选择。
+    internal static Campaign ClaimFinalRewards(Campaign campaign, string? grantId = null, string? heroId = null)
+    {
+        var story = campaign.Story!;
+        if (story.DeferredCards.Length == 0 && story.DeferredResources.Length == 0)
+            return campaign;
+        var preview = new RewardPreview(campaign.Sides, [])
+        {
+            CardGrants = story.DeferredCards.Select(grant => grant.ChooseHero == true && grant.Id != grantId
+                ? grant : grant with { Deferred = false, ChooseHero = null,
+                    HeroId = grant.ChooseHero == true ? heroId : grant.HeroId }).ToArray(),
+            ResourceGrants = story.DeferredResources.Select(grant => grant.ChooseHero == true && grant.Id != grantId
+                ? grant : grant with { Deferred = false, ChooseHero = null,
+                    HeroId = grant.ChooseHero == true ? heroId : grant.HeroId }).ToArray()
+        };
+        return Grant(campaign, preview, null, null);
+    }
+
+    internal static (string Id, string Seat, string Label, bool ChooseHero)? FinalReward(Campaign campaign)
+    {
+        if (campaign is not { ActiveRoomId: null, Story: { Finished: true } story })
+            return null;
+        if (story.DeferredCards.FirstOrDefault() is { } card)
+            return (card.Id, card.Seat, PreparationRules.CardName(story, card.CardDefId), card.ChooseHero == true);
+        if (story.DeferredResources.FirstOrDefault() is { } resource)
+            return (resource.Id, resource.Seat, $"{resource.Amount} {resource.Label ?? resource.Resource}", resource.ChooseHero == true);
+        return null;
+    }
+
+    private static Campaign Grant(Campaign campaign, RewardPreview preview, RewardRecipient[]? cardChoices,
+        RewardRecipient[]? resourceChoices)
+    {
         var cards = (preview.CardGrants ?? []).Where(grant => !grant.Deferred).ToArray();
         var resources = (preview.ResourceGrants ?? []).Where(grant => !grant.Deferred).ToArray();
-        var cardRecipients = Recipients(settlement.CardRecipients, cards.Where(grant => grant.ChooseHero == true).Select(grant => grant.Id));
-        var resourceRecipients = Recipients(settlement.ResourceRecipients, resources.Where(grant => grant.ChooseHero == true).Select(grant => grant.Id));
+        var cardRecipients = Recipients(cardChoices, cards.Where(grant => grant.ChooseHero == true).Select(grant => grant.Id));
+        var resourceRecipients = Recipients(resourceChoices, resources.Where(grant => grant.ChooseHero == true).Select(grant => grant.Id));
         var story = campaign.Story!;
-        var sides = PreparationRules.KeepResourceRows(campaign.Sides, settlement.Sides);
+        var sides = campaign.Sides;
         var owned = campaign.OwnedCards.ToList();
         foreach (var grant in cards)
         {

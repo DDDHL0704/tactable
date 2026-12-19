@@ -57,7 +57,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             if (campaign.Story is not null && seat is null)
                 continue;
             var currentSeat = seat is not null && campaign.ActiveRoomId is null
-                ? PreparationRules.VisibleRound(campaign)?.CurrentSeat : null;
+                ? CampaignRewards.FinalReward(campaign)?.Seat ?? PreparationRules.VisibleRound(campaign)?.CurrentSeat : null;
             result.Add(new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt)
             {
                 PreparationTurn = currentSeat is null ? null : currentSeat == seat ? "you" : "opponent"
@@ -529,6 +529,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             var resolution = room.Board.Story!.Resolution!;
             var confirmed = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
+            if (resolution is { NextStepId: null, Forced.Length: 0 })
+                confirmed = CampaignRewards.ClaimFinalRewards(confirmed);
             logs = [.. logs, .. CampaignSettlementLog.Cards(campaign, confirmed, room)];
             campaign = confirmed;
             after = campaign.Sides;
