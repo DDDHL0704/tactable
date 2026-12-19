@@ -865,6 +865,20 @@ internal static class ActionEngine
                 && room.Package.Tokens.Any(def => def.Id == token.DefId && def.PreventVoluntaryStop))
                 .Select(token => new Cell(token.X, token.Y)).ToHashSet()
             : null;
+        // 用每一步的出发格检查相邻，避免整条路径一次提交时越过限制。推动不受影响。
+        Func<Cell, bool>? blocksExit = null;
+        if (voluntary && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.PreventExitAdjacentTo is { } seat)
+        {
+            var targets = figures.Where(other => other.Id != figure.Id && other.Owner == seat
+                && board.Figures.Find(item => item.Id == other.Id) is { } target
+                && MissionAffiliation.Seat(room.Package, target) == seat).ToArray();
+            var geometry = TableGeometry.For(board, room.Package);
+            var mobile = EffectRuntime.IsMobile(board, figure);
+            blocksExit = cell => targets.Any(target =>
+                target.Cells.Any(other => Math.Abs(other.X - cell.X) <= 1 && Math.Abs(other.Y - cell.Y) <= 1)
+                && geometry.IsAdjacent(mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell),
+                    MeasureTarget.ForFigure(target.Id)));
+        }
         var traversal = TableGeometry.TraversalOverride(board, figure);
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
@@ -878,6 +892,7 @@ internal static class ActionEngine
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: EffectRuntime.IsMobile(board, figure),
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
-            noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells);
+            noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
+            blocksExit: blocksExit);
     }
 }

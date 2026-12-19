@@ -41,6 +41,7 @@ internal sealed class MovementEngine
     private readonly HashSet<Cell> _startingCells;
     private readonly HashSet<string> _terrainEdges;
     private readonly HashSet<Cell>? _noStopCells;
+    private readonly Func<Cell, bool>? _blocksExit;
     private readonly HashSet<string> _startingTerrainEdges;
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
     private readonly ILookup<Cell, Cell>? _movementLinks;
@@ -53,7 +54,7 @@ internal sealed class MovementEngine
         bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null,
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
-        HashSet<Cell>? noStopCells = null)
+        HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -66,6 +67,7 @@ internal sealed class MovementEngine
         _noExitRegions = noExitRegions ?? [];
         _directionRegions = directionRegions ?? [];
         _noStopCells = noStopCells;
+        _blocksExit = blocksExit;
 
         var mapEdges = edges.ToArray();
         var terrainEdges = mapEdges.Where(edge => edge.Kind is "blocking" or "impassable").ToArray();
@@ -250,6 +252,8 @@ internal sealed class MovementEngine
             return new(null, "转向后的底座不是九十度转向");
         if (after.Intersect(before).Count() < (before.Length + 1) / 2)
             return new(null, "转向后没有保留一半底座");
+        if (_blocksExit is not null && before.Any(_blocksExit))
+            return new(null, "相邻时不能主动离开所在格");
         if (!StaysInRequiredRegions(before, after))
             return new(null, "棋子不能离开该区域");
         if (requireEnd && _noStopCells?.Overlaps(after) == true)
@@ -331,6 +335,8 @@ internal sealed class MovementEngine
         var after = Footprint(to);
         // 按每一步出发时的底座判定。跨进区域后，限制从下一步开始生效。
         var delta = new Cell(to.X - from.X, to.Y - from.Y);
+        if (voluntary && _blocksExit is not null && before.Any(_blocksExit))
+            return null;
         if (voluntary && _directionRegions.Any(region => region.Cells.Overlaps(before) && !region.Steps.Contains(delta)))
             return null;
         if (!StaysInRequiredRegions(before, after)

@@ -265,6 +265,19 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
+    public void AdjacentExitRestrictionChecksAllCellsButAllowsForcedDisplacement()
+    {
+        var mover = new Figure("巡逻车", "p1", [new(0, 1), new(1, 1)]);
+        var blocker = new Figure("重装车", "p2", [new(0, 1)]);
+        var engine = new MovementEngine(4, 3, ["....", "....", "...."], [], mover, [mover, blocker],
+            blocksExit: cell => cell == new Cell(1, 1));
+
+        Assert.False(engine.ValidatePath([new(0, 2)], 1).IsLegal);
+        Assert.False(engine.ValidateRotation([new(1, 1), new(1, 2)], 1).IsLegal);
+        Assert.Contains(new Cell(0, 2), engine.ClosestPushCells());
+    }
+
+    [Fact]
     public void VoluntaryDirectionUsesTheWholeFootprintAndAllowsForcedPush()
     {
         var mover = new Figure("巡逻车", "p1", [new(0, 1), new(1, 1)]);

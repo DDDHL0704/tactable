@@ -1257,6 +1257,7 @@ type StoryRoute = {
 - `stats` 支持 `health`（覆盖基础生命）、`healthBonus` 和 `speedBonus`（增减量）。每项可写整数或 `{trackerId, multiplier}`。只影响这个部署组的实例。计数变化立即刷新棋子生命和击败阈值，累计伤害保留。移动行动发点时按当前速度计算。
 - `stats.interactionDamageOnly: true` 只允许棋子承受 `check.damagePerSuccess` 的伤害。攻击、效果、剧本伤害调整和溢出疲劳造成的伤害均为 0。`stats.noDamageRecovery: true` 保留已受伤害，仍可正常恢复疲劳。两项分别按部署组实例生效。玩家用于裁定的 `figure.adjust` 和手动击败入口仍可修正桌面。
 - `stats.suppressedEffectIds` 列出该组单位定义上要停用的效果 ID。任务期间按部署组实例生效。同定义的其他组保留这些效果。 剧本可先于效果导入。编号在当前单位定义下没有对应效果时不生效。
+- `stats.preventExitAdjacentTo` 可填 `p1` 或 `p2`。该组棋子与指定阵营的在场棋子相邻时不能主动离格或转向。按完整底座逐步检查，进入相邻格后可停下。墙和关门照常阻隔相邻。推动不受影响。
 - `stats.blockBonus` 可填整数，默认 0。该组的棋子在自动攻击中防御时，将此修正与防御骰及携带标记的格挡修正相加。
 - `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
@@ -1397,7 +1398,7 @@ type StoryResultDef = {
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.addOpen` | `groupRef` 指向 `script.setup.groups` 中 `seat: "p1", reserve: true` 的组。公开加入备战区，走常规部署流程和费用。已公开的同组再次执行会跳过。可用 `rosterExclusions` 阻止玩家自行加入同定义，剧本动作仍可建立该组。 |
-| `deploy.openWindow` | `regionId?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?, strictRegion?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `deploy.openWindow` | `regionId?, regionIds?, nearestToClaimedTokenRefs?, optionalDeployment?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?, strictRegion?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
@@ -1472,6 +1473,10 @@ type StoryResultDef = {
 剧本 `deploy` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
 
 `origin.kind: "deploymentRegions"` 可加 `nearestToOpenedDoor: true`。先从本批次刚打开的门两侧数格，只保留距离最近的指定部署点。没有开门信号或所有指定点都数不到时，本动作记作没有可用部署点。距离并列时仍可选择。选定起点后按上述规则找棋子落点。开门事件带的剧情待选解决后，仍可使用同一开门信号。
+
+剧本动作 `deploy.openWindow` 可填 `optionalDeployment: true`，让本窗口触发可选部署专用的能力和 `deploy.optional`。省略时沿用普通剧本窗口。
+
+按认领位置选点时，同时填 `nearestToClaimedTokenRefs`（任务标记引用列表）和 `regionIds`（指挥方单格部署区列表），省略 `regionId`、`allowInactiveRegion` 和 `strictRegion`。取当前地图阶段列表中最后一次以 `claimed` 移除、指挥方可见且未携带的标记原位置。按数格规则选最近的启用点，并列时指挥方用 `story.placeCell` 选一个。整次窗口只使用这个点。没有认领记录或可达点时跳过开窗，继续后续动作。
 
 窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。指定 `strictRegion: true` 时必须填写 `regionId`，自动和手选的部署与增援都要求底座每格落在该区。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
 

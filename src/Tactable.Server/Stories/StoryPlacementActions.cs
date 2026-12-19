@@ -27,7 +27,9 @@ internal sealed partial class StoryEngine
         var action = actions![frame.NextAction - 1];
         var selected = pending.Selected;
         var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
-        var entry = ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
+        var entry = action.Type == "deploy.openWindow"
+            ? OpenNearestWindow(action, frame.Timing, cell)
+            : ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
             : SelectPlacement(action, pending.Figures, cell, ref selected)
                 ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing, pending.SelectedOrigin);
@@ -74,6 +76,33 @@ internal sealed partial class StoryEngine
             entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, script.Events.Single(item => item.Id == id).Audience) };
         logs.Add(entry);
         state.Events.Last(eventItem => eventItem.Seq == seq && eventItem.Id == id).Actions.Add(entry);
+    }
+
+    private StoryLog? OpenNearestWindow(StoryAction action, string? timing, Cell? selected = null)
+    {
+        if (state.DeploymentWindowOpen)
+            return new(action.Type, "剧本部署窗口已打开");
+
+        var claim = action.NearestToClaimedTokenRefs!.Select(reference => state.RemovedTokens.GetValueOrDefault(reference)?.Claim)
+            .OfType<StoryClaim>().Where(item => item.StageId == state.MapStageId).MaxBy(item => item.Sequence);
+        if (claim is null)
+            return new(action.Type, "当前地图没有符合条件的认领位置", "p1");
+
+        // 先选部署点，再交给普通窗口处理费用、最近合法落点和关窗续跑。
+        var points = Regions.Where(region => action.RegionIds!.Contains(region.Id) && region.Deployment?.Seat == "p1"
+                && state.ActiveRegions.Contains(region.Id) && region.Cells.Length == 1)
+            .ToLookup(region => new Cell(region.Cells[0][0], region.Cells[0][1]));
+        var nearest = TableGeometry.For(board, room.Package).CellsByDistance([new(claim.X, claim.Y)])
+            .Where(item => points.Contains(item.Cell)).GroupBy(item => item.Distance).FirstOrDefault()
+            ?.Select(item => item.Cell).ToArray() ?? [];
+        if (nearest.Length == 0)
+            return new(action.Type, "当前没有可达的启用部署点", "p1");
+        if (nearest.Length > 1 && selected is null)
+        {
+            AskPlacement("p1", "选择最近的部署点", [], [], nearest, timing);
+            return null;
+        }
+        return OpenDeploymentWindow(action with { RegionId = points[selected ?? nearest[0]].First().Id });
     }
 
     private StoryLog? StartPlacement(StoryAction action, string? audience, string? timing)

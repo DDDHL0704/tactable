@@ -37,6 +37,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public Dictionary<string, StoryDoor> PlacedDoors { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DoorPlacementActivationId { get; set; }
+    public int ClaimSequence { get; set; }
     public Dictionary<string, StoryTokenRemoval> RemovedTokens { get; init; } = [];
     public Dictionary<string, int> LastTriggered { get; init; } = [];
     public Dictionary<string, int> ChoiceUses { get; init; } = [];
@@ -84,6 +85,7 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
 internal sealed record PriorityActivation(string GroupId, int Round);
 
 internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false);
-internal sealed record StoryTokenRemoval(string Reason, string? Seat);
+internal sealed record StoryTokenRemoval(string Reason, string? Seat, StoryClaim? Claim = null);
+internal sealed record StoryClaim(int Sequence, string StageId, int X, int Y);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
 internal sealed record StoryLog(string Type, string Text, string? Audience = null);

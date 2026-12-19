@@ -154,7 +154,8 @@ internal sealed partial class StoryEngine
 
     private StoryLog OpenDeploymentWindow(StoryAction action) =>
         OpenDeploymentWindow(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds,
-            action.MaxGroups, action.AllowInactiveRegion, action.AllowReinforcement, action.ExhaustGroups, action.StrictRegion);
+            action.MaxGroups, action.AllowInactiveRegion, action.AllowReinforcement, action.ExhaustGroups, action.StrictRegion,
+            optionalDeployment: action.OptionalDeployment == true);
 
     public StoryLog OpenDeploymentWindow(string? regionId, string[]? unitDefIds, string[]? excludeUnitDefIds,
         int? maxGroups, bool allowInactiveRegion, bool allowReinforcement, bool exhaustGroups, bool strictRegion,
@@ -420,10 +421,16 @@ internal sealed partial class StoryEngine
         return new(action, $"翻面标记物 {label}", audience);
     }
 
-    private void RecordRemoval(string id, string reason, string? seat)
+    private void RecordRemoval(string id, string reason, string? seat, TokenView? token = null)
     {
-        if (state.Tokens.GetValueOrDefault(id)?.Ref is { } reference)
-            state.RemovedTokens[reference] = new(reason, seat);
+        if (state.Tokens.GetValueOrDefault(id)?.Ref is not { } reference)
+            return;
+
+        // 标记离场后按实际认领顺序取坐标，不能用剧本引用顺序或开局位置推断。
+        StoryClaim? claim = reason == "claimed" && token is { CarrierFigureId: null }
+            && StoryVisibility.CanSeeToken(state, id, "p1")
+            ? new(++state.ClaimSequence, state.MapStageId, token.X, token.Y) : null;
+        state.RemovedTokens[reference] = new(reason, seat, claim);
     }
 
     internal void RevealInteractionToken(string tokenId, string seat, bool publicly)

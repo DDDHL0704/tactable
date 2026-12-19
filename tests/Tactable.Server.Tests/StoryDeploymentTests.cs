@@ -1142,6 +1142,63 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    public async Task WindowUsesLastClaimAndOnlyOffersNearestActivePoints(int lastX)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var script = scenario["script"]!;
+        scenario["tokens"]![0]!["x"] = lastX;
+        scenario["tokens"]![0]!["y"] = 0;
+        scenario["tokens"]![1]!["ref"] = "first";
+        scenario["tokens"]![1]!["x"] = 9;
+        scenario["tokens"]![1]!["y"] = 0;
+        script["statusPlacementAnywhere"] = true;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"west","name":"西站","cells":[[2,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"east","name":"东站","cells":[[8,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"closed","name":"停用站","cells":[[5,0]],"deployment":{"seat":"p1","active":false}},
+             {"id":"other","name":"临时站","cells":[[4,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        script["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"token.remove","ref":"first","reason":"claimed"},
+             {"type":"token.remove","ref":"crate","reason":"claimed"},
+             {"type":"deploy.openWindow","nearestToClaimedTokenRefs":["crate","first"],
+              "regionIds":["closed","west","east"]},
+             {"type":"tracker.set","id":"threat","value":20}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var view = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        if (lastX == 5)
+        {
+            var choice = view.Action.Choice!;
+            Assert.Equal("story.placeCell", choice.Kind);
+            Assert.Equal(new[] { "2,0", "8,0" }, choice.Options!.Select(item => item.Id).Order());
+            view = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "2,0",
+                seq = view.Seq, requestId = Guid.NewGuid().ToString() }, token);
+        }
+        Assert.Equal("west", Assert.Single(view.Story!.DeployRegions!).Id);
+        Assert.Equal(20, Threat(view));
+        var groupId = Assert.Single(view.Groups, group => group.UnitDefId == "p1-unit-1").Id;
+        Assert.False((await officer.Do(new { type = "status.deploy", groupId, regionId = "east" }, token)).Ok);
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId }, token);
+        Assert.Contains(deployed.Figures, figure => figure.GroupId == groupId && figure is { X: 2, Y: 0 });
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Equal(3, closed.Story!.DeployRegions!.Length);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task RestrictedWindowFiltersGroupsAndChecksNearestCells(bool active)
@@ -1630,9 +1687,10 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OptionalDeploymentResponseSelectsEnemyAfterMovement(bool optional)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task OptionalDeploymentResponseSelectsEnemyAfterMovement(bool optional, bool storyWindow)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -1660,6 +1718,13 @@ public sealed class StoryDeploymentTests
                 {"type":"exhaust","card":"self"}]}]
             """);
         package["effects"]![0]!["operations"]![0]!["optionalDeployment"] = optional;
+        if (storyWindow)
+        {
+            package["effects"]!.AsArray().RemoveAt(0);
+            script["events"]![0]!["actions"] = JsonNode.Parse("""
+                [{"type":"deploy.openWindow","optionalDeployment":true}]
+                """);
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
@@ -1672,8 +1737,13 @@ public sealed class StoryDeploymentTests
         await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
         var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
         var reserve = Assert.Single(staging.Groups, group => group.UnitDefId == "p1-unit-2");
-        await hero.Apply(new { type = "activation.start", groupId = heroFigure.GroupId }, token);
-        await hero.Apply(new { type = "activation.end" }, token);
+        if (storyWindow)
+            await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        else
+        {
+            await hero.Apply(new { type = "activation.start", groupId = heroFigure.GroupId }, token);
+            await hero.Apply(new { type = "activation.end" }, token);
+        }
         var deployed = await officer.Apply(new { type = "status.deploy", groupId = reserve.Id,
             cells = new[] { new { x = 0, y = 0 } } }, token);
         if (optional)

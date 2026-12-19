@@ -79,7 +79,7 @@ internal sealed partial class StoryEngine
     internal void RemoveStoryToken(TokenView token, string reason, string? seat)
     {
         TakeTokenOffMap(token);
-        RecordRemoval(token.Id, reason, seat);
+        RecordRemoval(token.Id, reason, seat, token);
         batch?.MarkTokenRemovalRecorded(token.Id);
     }
 
