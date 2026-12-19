@@ -2749,6 +2749,46 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, board.Tokens.Count(token => token is { DefId: "practice-beacon", X: 2, Y: 0 }));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    public async Task PaidSpecialActionDefaultsToOncePerActivationAndHonorsExplicitLimit(int? limit)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ability = Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Mode = "activated", Cost = new("action", 1),
+            Limits = limit is null ? null : new(PerActivation: limit)
+        };
+        var room = await Create(http, token, [ability]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "巡查队", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var activation = new { type = "activation.start", groupId = group.Id };
+        var started = await player.Apply(activation, token);
+        static ActionOptionView? Option(TableView view) =>
+            view.Action.Available.SingleOrDefault(item => item.Type == "effect.activate" && item.Enabled);
+        var use = new { type = "effect.activate", effectId = Option(started)!.Id };
+        var used = await player.Apply(use, token);
+        Assert.Equal(1, used.Action.ActionsLeft);
+        Assert.Equal(limit == 2, Option(used) is not null);
+        if (limit is null)
+            Assert.False((await player.Do(use, token)).Ok);
+        else
+            Assert.Equal(2, (await player.Apply(use, token)).Trackers.Single(t => t.Id == "vp-p1").Value);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.NotNull(Option(undone));
+        await player.Apply(use, token);
+        if (limit is null)
+            await player.Apply(new { type = "activation.end" }, token);
+        await player.Apply(new { type = "round.statusDone" }, token);
+        Assert.NotNull(Option(await player.Apply(activation, token)));
+    }
+
     [Fact]
     public async Task MissionAbilityUsesTheActivatingFiguresCostsAndLimit()
     {

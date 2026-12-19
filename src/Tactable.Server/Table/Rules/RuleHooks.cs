@@ -37,6 +37,8 @@ internal sealed class RuleHooks
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
+        RegisterChoice(Stories.StoryEngine.ExtraActivationChoice,
+            (context, groupId, _) => context.Story!.AdvanceRound(groupId));
         Stories.OpeningAllies.Register(this);
         Stories.OpeningHeroPlacement.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);

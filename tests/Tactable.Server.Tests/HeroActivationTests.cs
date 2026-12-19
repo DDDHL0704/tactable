@@ -146,17 +146,36 @@ public sealed class HeroActivationTests
         Assert.Equal(groupId, Assert.Single(status.Groups, group => group.ActivationTokens == 2).Id);
         Assert.False(CardIn(status, "p1-play").Exhausted);
 
-        var second = await officer.Apply(new { type = "round.statusDone" }, token);
-        Assert.All(second.Groups, group =>
+        var pending = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(1, pending.Round);
+        Assert.Null(pending.Action.Choice?.Options);
+        var chosen = await ChooseNext(pending, groups[2].Id, groups[0].Id);
+        Assert.Equal(2, chosen.Round);
+        Assert.All(chosen.Groups, group =>
         {
             Assert.False(group.Activated);
-            Assert.Equal(group.Id == groups[1].Id ? 2 : 1, group.ActivationTokens);
+            Assert.Equal(group.Id == groups[2].Id ? 2 : 1, group.ActivationTokens);
         });
-        Assert.Contains(second.Log, entry => entry.Seq == second.Seq && entry.Text.Contains("额外激活标记交给"));
-        var third = await NextRound();
+        Assert.Contains(chosen.Log, entry => entry.Seq == chosen.Seq && entry.Text.Contains("额外激活标记交给"));
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal("status", undone.Phase);
+        Assert.Equal(groupId, Assert.Single(undone.Groups, group => group.ActivationTokens == 2).Id);
+        var second = await ChooseNext(await officer.Apply(new { type = "round.statusDone" }, token), groups[1].Id, groupId);
+        Assert.Equal(groups[1].Id, Assert.Single(second.Groups, group => group.ActivationTokens == 2).Id);
+        var third = await ChooseNext(await NextRound(), groups[2].Id, groups[1].Id);
         Assert.Equal(groups[2].Id, Assert.Single(third.Groups, group => group.ActivationTokens == 2).Id);
-        var wrap = await NextRound();
+        var wrap = await ChooseNext(await NextRound(), groupId, groups[2].Id);
         Assert.Equal(groupId, Assert.Single(wrap.Groups, group => group.ActivationTokens == 2).Id);
+
+        async Task<TableView> ChooseNext(TableView request, string next, string current)
+        {
+            var view = await hero.View(v => v.Seq == request.Seq && v.Action.Choice?.Options is not null, token);
+            var choice = view.Action.Choice!;
+            Assert.Equal(groups.Where(g => g.Id != current).Select(g => g.Id), choice.Options!.Select(o => o.Id));
+            return await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = next,
+                seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        }
 
         CardView CardIn(TableView view, string zoneId) =>
             Assert.Single(view.Zones.Single(zone => zone.Id == zoneId).Cards,

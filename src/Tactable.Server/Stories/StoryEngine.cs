@@ -162,10 +162,26 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             return false;
 
         state.AdvanceAfterRoundEnd = false;
-        batch!.Log("round.statusDone", ModePreset.AdvanceCampaignRound(board));
-        ClearSignals();
-        batch!.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
+        // 轮末效果可能让英雄退出任务。等全部结算后，再由英雄方把标记交给另一名英雄。
+        var candidates = ModePreset.ExtraActivationCandidates(board);
+        if (candidates.Length > 1)
+        {
+            batch!.Ask("p2", "effect", "选择下一轮获得额外激活标记的英雄",
+                candidates.Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(board, group))).ToArray(),
+                ExtraActivationChoice, resumeSeat: batch.Seat);
+            return false;
+        }
+        AdvanceRound(null);
         return true;
+    }
+
+    internal const string ExtraActivationChoice = "round.extraActivation";
+
+    internal void AdvanceRound(string? nextHeroGroupId)
+    {
+        batch!.Log("round.statusDone", ModePreset.AdvanceCampaignRound(board, nextHeroGroupId));
+        ClearSignals();
+        batch.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
     }
 
     public static RoomState Initialize(RoomState room, Campaign campaign, RuleHooks hooks)
