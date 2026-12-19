@@ -190,7 +190,8 @@ internal static class StoryValidation
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
                 Require(setup.Groups.All(group => group.Stats is not { } stats ||
-                    (stats.Health.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.Health))
+                    (stats.PreventExitAdjacentTo is null || IsSeat(stats.PreventExitAdjacentTo))
+                    && (stats.Health.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.Health))
                     && (stats.HealthBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.HealthBonus))
                     && (stats.SpeedBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.SpeedBonus))),
                     $"场景 {scenario.Id} 的部署组属性数值无效");
@@ -661,6 +662,11 @@ internal static class StoryValidation
                         && ValidDynamicPlacement(placement, allowedStages, deploy: true)
                     : allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true)),
             "deploy.openWindow" => action.MaxGroups is null or > 0
+                && (action.NearestToClaimedTokenRefs is null && action.RegionIds is null
+                    || ValidTokenRefs(action.NearestToClaimedTokenRefs) && action.RegionId is null
+                        && action.RegionIds is { Length: > 0 } points && points.All(id =>
+                            allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == id
+                                && region.Deployment?.Seat == "p1" && region.Cells.Length > 0) == true)))
                 && (!(action.AllowInactiveRegion || action.StrictRegion) || action.RegionId is not null)
                 && (action.UnitDefIds is null || action.UnitDefIds is { Length: > 0 } && action.UnitDefIds.All(units.ContainsKey))
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)

@@ -124,7 +124,9 @@ internal static class StoryVisibility
                     && (story.ActiveRegions.Contains(region.Id)
                         || seat == "p1" && story.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true)
                     && (seat != "p1" || region.Deployment.Seat != "p1"
-                        || story.DeploymentWindow?.RegionId is not { } required || region.Id == required)).ToArray()
+                        || story.DeploymentWindow?.RegionId is not { } required || region.Id == required))
+                .Select(region => seat == "p1" && story.DeploymentWindow is { } window
+                    ? window.DeploymentArea(region) : region).ToArray()
         };
     }
 

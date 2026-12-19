@@ -414,6 +414,56 @@ public sealed class TerrainRuleTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoryGroupMayEnterAdjacencyButCannotContinueUntilOtherFigureLeaves(bool open)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["maps"]![0]!["edges"]!.AsArray().Single(edge => (string?)edge!["id"] == "v:6,4")!["open"] = open;
+        var group = package["scenarios"]![0]!["script"]!["setup"]!["groups"]![0]!;
+        group["reserve"] = false;
+        group["cells"] = JsonNode.Parse("[[4,4],[0,0],[1,0]]");
+        group["stats"] = JsonNode.Parse("""{"preventExitAdjacentTo":"p2"}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await officer.Join(room, "守卫", "p1", token);
+        var mover = view.Figures.First(item => item.Owner == "p1" && item.X == 4);
+        var other = view.Figures.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = other.Id, x = 6, y = 4, reason = "布置起点" }, token);
+        await officer.Apply(new { type = "activation.passTurn", seat = "p1", reason = "守卫先行动" }, token);
+        await officer.Apply(new { type = "activation.start", groupId = mover.GroupId, figureId = mover.Id }, token);
+        var move = await officer.Apply(new { type = "action.move" }, token);
+        Task<ReachView> Reach() => officer.Invoke<ReachView>("QueryReach", [mover.Id, 2], token);
+        Assert.Contains((await Reach()).Cells, item => item is { X: 5, Y: 4, CanEnd: true });
+        var refused = await officer.Do(new
+        {
+            type = "figure.move", figureId = mover.Id, x = 5, y = 3,
+            path = new[] { new { x = 5, y = 4 }, new { x = 5, y = 3 } }
+        }, token);
+        if (!open)
+        {
+            Assert.True(refused.Ok, refused.Error);
+            return;
+        }
+        Assert.False(refused.Ok);
+        view = await officer.Apply(new { type = "figure.move", figureId = mover.Id, x = 5, y = 4 }, token);
+        Assert.Equal(move.Action.MovementPoints - 1, view.Action.MovementPoints);
+        Assert.DoesNotContain((await Reach()).Cells, item => item.Cost > 0);
+        Assert.False((await officer.Do(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4 }, token)).Ok);
+        await hero.Apply(new { type = "figure.move", figureId = other.Id, x = 8, y = 4, reason = "调整站位" }, token);
+        Assert.Contains((await Reach()).Cells, item => item is { X: 4, Y: 4, CanEnd: true });
+        await officer.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4 }, token);
+    }
+
     [Fact]
     public async Task StoryRegionRestrictsEachVoluntaryStepFromInsideForTheConfiguredSeat()
     {
