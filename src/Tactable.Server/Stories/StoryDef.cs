@@ -246,7 +246,11 @@ public sealed record StorySetup(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryFixedHeroPlacement[]? FixedHeroPlacements { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryOpeningSplit? OpeningSplit { get; init; }
 }
+public sealed record StoryOpeningSplit(string[] RegionIds, bool IncludeAllies = false);
 public sealed record StoryFixedHeroPlacement(string UnitDefId, int[] Cell);
 
 public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells)

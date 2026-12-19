@@ -125,6 +125,158 @@ public sealed class OpeningHeroPlacementTests
         Assert.Equal("5,4", Assert.Single(FigureCells(table, guideFigure.GroupId)));
     }
 
+    private static void SplitOpening(JsonNode script, bool includeAllies = false)
+    {
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"west","name":"西站","cells":[[1,1]],"deployment":{"seat":"p2","active":true}},
+             {"id":"east","name":"东站","cells":[[9,1]],"deployment":{"seat":"p2","active":true}}]
+            """);
+        script["setup"]!["openingSplit"] = new JsonObject
+        {
+            ["regionIds"] = new JsonArray("west", "east"), ["includeAllies"] = includeAllies
+        };
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task SplitOpeningKeepsFinalCountsBalancedAfterRestart(int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        SplitOpening(package["scenarios"]![0]!["script"]!);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token, count);
+        var table = await hero.Connect(room, "运输队", token);
+        Assert.Equal("story.chooseOpeningHero", table.Action.Choice?.Kind);
+        table = await Pick(hero, table, table.Action.Choice!.Options![^1].Id, token);
+        Assert.Equal(new[] { "1,1", "9,1" }, table.Action.Choice!.Options!.Select(option => option.Id).Order());
+        table = await Pick(hero, table, "1,1", token);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, hero.PlayerId);
+        var view = await restored.Connect(room, "运输队", token);
+        Assert.Equal(table.Action.Choice!.Id, view.Action.Choice?.Id);
+        for (var placed = 1; placed < count; placed++)
+        {
+            Assert.Equal("story.chooseOpeningHero", view.Action.Choice?.Kind);
+            view = await Pick(restored, view, view.Action.Choice!.Options![0].Id, token);
+            if (placed == 1 && count >= 3)
+            {
+                // 仍可先把两人分在西站，第二人选西站最近的空格。
+                Assert.Contains(view.Action.Choice!.Options!, option => option.Id == "9,1");
+                view = await Pick(restored, view, "1,0", token);
+            }
+            else if (view.Action.Choice is { Kind: "story.placeCell" } cell)
+            {
+                Assert.All(cell.Options!, option => Assert.InRange(int.Parse(option.Id.Split(',')[0]), 8, 10));
+                view = await Pick(restored, view, cell.Options![0].Id, token);
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        var figures = view.Figures.Where(item => item.Owner == "p2").ToArray();
+        Assert.Equal((count + 1) / 2, figures.Count(item => item.X is >= 0 and <= 2));
+        Assert.Equal(count / 2, figures.Count(item => item.X is >= 8 and <= 10));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SplitOpeningCountsAllyFiguresOnlyWhenRequested(bool includeAllies, bool disableEast)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
+            var script = scenario["script"]!;
+            SplitOpening(script, includeAllies);
+            if (disableEast)
+                script["setup"]!["actions"] = JsonNode.Parse("""
+                    [{"type":"region.setActive","regionId":"east","active":false}]
+                    """);
+            var units = package["units"]!.AsArray();
+            units.Single(item => (string?)item!["id"] == "p2-unit-1")!["figures"] = 2;
+            units.Single(item => (string?)item!["id"] == "p2-unit-2")!["figures"] = 1;
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"survey-crew-clearance","name":"测绘队通行证","deck":"奖励","side":"p2",
+                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
+                """));
+        });
+        await game.JoinHero();
+        await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记已获盟友", addCards = new[] { new { cardDefId = "survey-crew-clearance" } }
+        });
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        var first = table.Groups.Single(group => group.UnitDefId == "p2-unit-1");
+        table = await Pick(hero, table, first.Id, game.Token);
+        table = await Pick(hero, table, "1,1", game.Token);
+        table = await Pick(hero, table, "1,0", game.Token);
+        table = await Pick(hero, table, table.Action.Choice!.Options![0].Id, game.Token);
+        Assert.Equal("story.openingAlly", table.Action.Choice?.Kind);
+        table = await Pick(hero, table, "unit:p2-unit-2", game.Token);
+        Assert.Equal("story.placeCell", table.Action.Choice?.Kind);
+        var options = table.Action.Choice!.Options!;
+        Assert.Equal(!includeAllies || disableEast, options.Any(option => option.Id == "0,1"));
+        Assert.Equal(!disableEast, options.Any(option => option.Id == "9,0"));
+        table = await Pick(hero, table, disableEast ? "0,1" : "9,0", game.Token);
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(disableEast ? 1 : 2, table.Figures.Count(figure => figure.Owner == "p2" && figure.X >= 8));
+    }
+
+    [Fact]
+    public async Task SplitOpeningRequiresTwoDistinctPoints()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        SplitOpening(script);
+        script["regions"]![1]!["cells"]![0]![0] = 1;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+        Assert.Contains("开局均分", await imported.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FreeSetupPlacementOnlySuppressesMissingZoneNoticeForCoveredHeroes(bool limited)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["zones"] = new JsonArray();
+        var actions = JsonNode.Parse("""[{"type":"hero.place","placement":{"seat":"p2"}}]""")!;
+        if (limited)
+            actions[0]!["heroId"] = "scout";
+        scenario["script"]!["setup"]!["actions"] = actions;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        Assert.Equal("story.placeCell", view.Action.Choice?.Kind);
+        var ready = await PlaceRemaining(hero, view, token);
+        Assert.Equal(limited ? 1 : 2, ready.Figures.Count(item => item.Owner == "p2" && item.X is not null));
+        var privateView = await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal(limited ? 1 : 0, privateView.Story!.SetupNotes!.Count(note => note.Contains("请手动摆放")));
+    }
+
     private static async Task<TableView> PlaceRemaining(TableSession player, TableView table, CancellationToken token)
     {
         while (table.Action.Choice is { Kind: "story.placeCell" } choice)
