@@ -1735,6 +1735,8 @@ type StoryMapMoves = {
 
 故事书可加 `preparation`。配置随书和内容包版本一起固定在存档中。启用的牌堆只列本书允许使用的卡。已有 `cards[].deck` 继续用于目录分组，允许同一目录混有多本书的卡。
 
+`storybooks[].preparation.timePeriod` 可指定战役年代整数。卡牌可加 `cards[].timePeriod?: { min: number; max: number }`，上下界均为整数且包含端点。创建战役时排除超出年代的个人、可选和随机支线牌。议程套组内有任意一张超出年代，整套排除。未指定战役年代或卡牌没有区间时不限制。导入时拒绝倒置区间或筛选后不能满足选组、选牌、随机抽取和盟友去重要求的配置。现有存档不重新筛选。
+
 ```ts
 type PreparationDeck = { id: string; name?: string; nameZh?: string } & (
   | { kind: "heroClass"; unitDefId: string; currency: "xp"; cardIds: string[]; startingCardIds: string[]; prerequisites?: Record<string, string[]> }
@@ -1743,6 +1745,7 @@ type PreparationDeck = { id: string; name?: string; nameZh?: string } & (
   | { kind: "agenda"; currency: "influence"; cardIds: string[] }
 );
 type StoryPreparation = {
+  timePeriod?: number;
   decks: PreparationDeck[];
   agenda?: { setsToChoose: number; cardsPerSet: number; draw: number };
   shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number };
