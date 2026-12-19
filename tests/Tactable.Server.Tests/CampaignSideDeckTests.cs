@@ -94,6 +94,36 @@ public sealed class CampaignSideDeckTests
         Assert.Equal("sides", (string?)empty["story"]!["skippableStepId"]);
     }
 
+    [Fact]
+    public async Task CompletingAnAgendaRemovesItsRevealedSideCardWithoutDrawing()
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        var package = await SideDeckPackage(game.Officer);
+        var step = package["storybooks"]![0]!["flow"]!["steps"]!.AsArray().Single(s => (string?)s!["id"] == "sides");
+        foreach (var id in Ids(step!["missionIds"]!))
+            package["cards"]!.AsArray().Add(new JsonObject
+            {
+                ["id"] = $"agenda-{id}", ["name"] = "调令", ["deck"] = "议程", ["cost"] = 1, ["side"] = "p1",
+                ["preparation"] = new JsonObject { ["agendaKind"] = "sideMission", ["missionId"] = id }
+            });
+        await game.Create(package);
+        await game.Setup();
+        await game.Join(game.Hero);
+        await game.Settle(await game.Open(game.Officer, "first"));
+        var before = Deck(await game.Read(game.Hero));
+        var revealed = Ids(before["revealed"]!, "missionId");
+        var cardId = $"agenda-{revealed[0]}";
+        var adjusted = await game.Post(game.Officer, "adjust",
+            new { reason = "补记调令", addCards = new[] { new { cardDefId = cardId } } });
+        var owned = adjusted["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == cardId)!;
+        await game.Post(game.Officer, "resolve-agenda", new { ownedCardId = (string)owned["id"]! });
+        await game.Settle(await game.Open(game.Hero, revealed[0]));
+        var after = Deck(await game.Read(game.Hero));
+        Assert.Equal((int)before["remaining"]!, (int)after["remaining"]!);
+        Assert.Equal(revealed[1], Assert.Single(Ids(after["revealed"]!, "missionId")));
+    }
+
     [Theory]
     [InlineData("p1", false)]
     [InlineData("p1", true)]

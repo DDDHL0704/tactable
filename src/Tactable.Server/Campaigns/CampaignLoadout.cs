@@ -108,12 +108,11 @@ internal static class CampaignLoadout
             transfers.TryGetValue(card.Id, out var heroId) && heroId != card.HeroId
                 ? card with { HeroId = heroId, AcquiredForHeroId = card.AcquiredForHeroId ?? card.HeroId }
                 : card).ToArray();
-        var modificationSlotBonuses = ModificationSlotBonuses(story.Package, owned.Where(card =>
-            !leftBehind.Contains(card.Id)
-            && (card.AttachedToOwnedCardId is not { } weaponId || !leftBehind.Contains(weaponId))));
-        owned = AttachWeapons(story.Package, owned, plan?.WeaponAttachments, modificationSlotBonuses);
+        owned = AttachWeapons(story.Package, owned, plan?.WeaponAttachments);
         var carried = owned.Where(card => !leftBehind.Contains(card.Id)
             && (card.AttachedToOwnedCardId is not { } weapon || !leftBehind.Contains(weapon))).ToArray();
+        // 槽位取决于本次换装后随身携带的牌，不能沿用上次任务的装配关系。
+        ValidateAttachments(story.Package, owned, ModificationSlotBonuses(story.Package, carried));
         if (items.Values.Any(item => item.RequiredForMission && carried.All(card => card.Id != item.OwnedCardId)))
             throw PreparationRules.BadRequest("任务必带物品必须随英雄携带");
         foreach (var group in carried.Where(card => items.GetValueOrDefault(card.Id)?.ItemCategory is not null)
@@ -186,14 +185,12 @@ internal static class CampaignLoadout
             .ToDictionary(group => group.Key, group => group.Sum(item => item.Slots));
     }
 
-    private static OwnedCard[] AttachWeapons(PackageDef package, OwnedCard[] owned, WeaponAttachment[]? requested,
-        IReadOnlyDictionary<string, int> modificationSlotBonuses)
+    private static OwnedCard[] AttachWeapons(PackageDef package, OwnedCard[] owned, WeaponAttachment[]? requested)
     {
         var definitions = package.Cards.ToDictionary(card => card.Id);
         var heroItems = owned.Where(card => card.Seat == "p2" && card.HeroId is not null)
             .ToDictionary(card => card.Id);
         var attachments = new Dictionary<string, string>();
-        var installed = new Dictionary<string, List<WeaponModificationDef>>();
         var pairs = requested ?? heroItems.Values.Where(card => card.AttachedToOwnedCardId is not null)
             .Select(card => new WeaponAttachment(card.Id, card.AttachedToOwnedCardId!)).ToArray();
         foreach (var pair in pairs)
@@ -202,24 +199,38 @@ internal static class CampaignLoadout
                 || string.IsNullOrWhiteSpace(pair.WeaponOwnedCardId)
                 || !heroItems.TryGetValue(pair.ModificationOwnedCardId, out var mod)
                 || !heroItems.TryGetValue(pair.WeaponOwnedCardId, out var weapon)
-                || mod.HeroId != weapon.HeroId || definitions[mod.CardDefId].Modification is not { } modification
-                || definitions[weapon.CardDefId].Weapon is not { } profile)
+                || mod.HeroId != weapon.HeroId || definitions[mod.CardDefId].Modification is null
+                || definitions[weapon.CardDefId].Weapon is null)
             {
                 // 转交或卖出后的旧组合失效。显式提交的新组合须完整校验。
                 if (requested is null)
                     continue;
                 throw PreparationRules.BadRequest("改装和武器须由同一名英雄持有");
             }
-            if (!installed.TryGetValue(weapon.Id, out var modifications))
-                installed[weapon.Id] = modifications = [];
-            if (ModificationConflict(modification, profile, modifications,
-                    modificationSlotBonuses.GetValueOrDefault(weapon.HeroId!)) is { } conflict)
-                throw PreparationRules.Conflict(conflict);
             if (!attachments.TryAdd(mod.Id, weapon.Id))
                 throw PreparationRules.BadRequest("同一件改装只能装到一件武器上");
-            modifications.Add(modification);
         }
         return owned.Select(card => card with { AttachedToOwnedCardId = attachments.GetValueOrDefault(card.Id) }).ToArray();
+    }
+
+    private static void ValidateAttachments(PackageDef package, OwnedCard[] owned, Dictionary<string, int> bonuses)
+    {
+        var definitions = package.Cards.ToDictionary(card => card.Id);
+        var weapons = owned.ToDictionary(card => card.Id);
+        foreach (var group in owned.Where(card => card.AttachedToOwnedCardId is not null)
+                     .GroupBy(card => card.AttachedToOwnedCardId!))
+        {
+            var weapon = weapons[group.Key];
+            var installed = new List<WeaponModificationDef>();
+            foreach (var card in group)
+            {
+                var modification = definitions[card.CardDefId].Modification!;
+                if (ModificationConflict(modification, definitions[weapon.CardDefId].Weapon!, installed,
+                        bonuses.GetValueOrDefault(weapon.HeroId!)) is { } conflict)
+                    throw PreparationRules.Conflict(conflict);
+                installed.Add(modification);
+            }
+        }
     }
 
     private static MissionItem[] Items(Campaign campaign)
