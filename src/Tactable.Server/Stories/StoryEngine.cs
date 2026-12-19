@@ -556,7 +556,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public IEnumerable<StoryEventDef> Pending() => script.Events.Where(item =>
         state.ResultId is null && item.Mode == "manual" && CanRun(item) && !IsChoiceOption(item.Id)
-        && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
+        && (state.Queued.Contains(item.Id) || ManualConditionMet(item)));
+
+    private bool ManualConditionMet(StoryEventDef item) =>
+        state.PendingRounds.ContainsKey(item.Id) || Matches(item.When, null, manual: true);
 
     internal StoryEventDef[] RevealableEvents() => IsEnded ? [] : script.Events.Where(item =>
         item.EarlyReveal is not null && !state.LastTriggered.ContainsKey(item.Id)
@@ -570,7 +573,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public void Trigger(string id, JsonElement mapMoves)
     {
-        var item = Pending().FirstOrDefault(item => item.Id == id && Matches(item.When, null, manual: true)) ?? throw new OperationError("没有可触发的事件");
+        var item = Pending().FirstOrDefault(item => item.Id == id && ManualConditionMet(item)) ?? throw new OperationError("没有可触发的事件");
         if (mapMoves.ValueKind != JsonValueKind.Undefined && item.Actions is not [{ Type: "map.switch" }, ..])
             throw new OperationError("只有换图事件可指定落点");
         RunEvent(item, mapMoves);
@@ -592,6 +595,15 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private void Check(string? timing = null)
     {
+        // 轮末和下一轮开始可能在同一批内。仅保存独立的回合时点，棋盘条件仍在提交时复核。
+        if (!IsEnded && timing is RuleTiming.RoundStart or RuleTiming.RoundStatus or RuleTiming.RoundEnd)
+        {
+            foreach (var item in script.Events)
+                if (item.Mode == "manual" && item.When.Type is "round" or "timing"
+                    && Matches(item.When, timing) && CanRun(item) && !IsChoiceOption(item.Id))
+                    state.PendingRounds[item.Id] = board.Round;
+        }
+
         while (!IsEnded && !StoryActionsPaused && !CheckResult(timing))
         {
             var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item, timing: timing)
@@ -640,7 +652,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         bool offerChoice = false, string? followUpChoiceId = null)
     {
         state.Queued.Remove(item.Id);
-        state.LastTriggered[item.Id] = board.Round;
+        // 延后确认仍归入触发轮，避免吞掉下一轮的同名提醒。
+        state.LastTriggered[item.Id] = state.PendingRounds.Remove(item.Id, out var dueRound) ? dueRound : board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
         var name = ContentName.Display(item.Name, item.NameZh);
