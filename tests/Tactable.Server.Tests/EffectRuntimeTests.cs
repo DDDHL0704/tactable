@@ -9813,6 +9813,40 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, room.Board.Figures.Single(figure => figure.Id == ally.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task ManualNoticeCanIgnoreExhaustionButNotTaskDepletion(bool allowExhausted, bool forTask, bool visible)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string defId = "p1-card-01";
+        var room = await Create(http, token, [
+            new("check-card", 1, new("card", defId) { AllowExhausted = allowExhausted },
+                "triggered", [RuleTiming.ActivationStart], [])
+                { Fallback = "manual", TextZh = "核对补给数量" }
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var added = await red.Apply(new { type = "card.add", zoneId = "p1-play", defId }, token);
+        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p1-play").Cards).Id;
+        await red.Apply(new { type = "card.exhaust", cardId, forTask }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (visible)
+            Assert.Equal("需手动处理：核对补给数量", Assert.Single(view.Action.Notices).Text);
+        else
+            Assert.Empty(view.Action.Notices);
+        var other = await blue.View(item => item.Seq == view.Seq, token);
+        Assert.Empty(other.Action.Notices);
+        Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("核对补给数量"));
+    }
+
     [Fact]
     public async Task ManualCardNoticesRequireTheHoldersPlayZoneAndAReadyCard()
     {
