@@ -1160,7 +1160,7 @@ public sealed class StoryDeploymentTests
         scenario["tokens"]![1]!["y"] = 0;
         script["statusPlacementAnywhere"] = true;
         script["regions"] = JsonNode.Parse("""
-            [{"id":"west","name":"西站","cells":[[2,0]],"deployment":{"seat":"p1","active":true}},
+            [{"id":"west","name":"西站","cells":[[2,0],[3,0],[2,1]],"deployment":{"seat":"p1","active":true}},
              {"id":"east","name":"东站","cells":[[8,0]],"deployment":{"seat":"p1","active":true}},
              {"id":"closed","name":"停用站","cells":[[5,0]],"deployment":{"seat":"p1","active":false}},
              {"id":"other","name":"临时站","cells":[[4,0]],"deployment":{"seat":"p1","active":true}}]
@@ -1188,7 +1188,9 @@ public sealed class StoryDeploymentTests
             view = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "2,0",
                 seq = view.Seq, requestId = Guid.NewGuid().ToString() }, token);
         }
-        Assert.Equal("west", Assert.Single(view.Story!.DeployRegions!).Id);
+        var region = Assert.Single(view.Story!.DeployRegions!);
+        Assert.Equal("west", region.Id);
+        Assert.Equal(new[] { 2, 0 }, Assert.Single(region.Cells));
         Assert.Equal(20, Threat(view));
         var groupId = Assert.Single(view.Groups, group => group.UnitDefId == "p1-unit-1").Id;
         Assert.False((await officer.Do(new { type = "status.deploy", groupId, regionId = "east" }, token)).Ok);
@@ -1196,6 +1198,7 @@ public sealed class StoryDeploymentTests
         Assert.Contains(deployed.Figures, figure => figure.GroupId == groupId && figure is { X: 2, Y: 0 });
         var closed = await officer.Apply(new { type = "status.deployDone" }, token);
         Assert.Equal(3, closed.Story!.DeployRegions!.Length);
+        Assert.Equal(3, closed.Story.DeployRegions.Single(item => item.Id == "west").Cells.Length);
     }
 
     [Theory]

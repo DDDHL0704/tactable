@@ -72,6 +72,12 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
     bool StrictRegion = false, int? MaxTotalCost = null, bool OptionalDeployment = false,
     StoryDeploymentDiscount? DeploymentDiscount = null)
 {
+    public bool UseRegionOrigin { get; init; }
+
+    // 区域可包含预设的整组站位。按部署点选出的窗口仅从首格开始向外找落点。
+    public StoryRegion DeploymentArea(StoryRegion region) =>
+        UseRegionOrigin && region.Id == RegionId ? region with { Cells = region.Cells.Take(1).ToArray() } : region;
+
     public int DeployedGroups { get; set; }
     public long SpentThreat { get; set; }
 

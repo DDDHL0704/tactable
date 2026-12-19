@@ -240,6 +240,8 @@ internal sealed partial class BoardActions
         var active = regions.Where(region => (regionId is null || region.Id == regionId)
             && (story?.ActiveRegions.Contains(region.Id) == true
                 || story?.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true));
+        if (story?.DeploymentWindow is { UseRegionOrigin: true } window)
+            active = active.Select(window.DeploymentArea);
         var cells = allActive ? active.SelectMany(region => region.Cells) : active.FirstOrDefault()?.Cells ?? [];
         if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
             cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];

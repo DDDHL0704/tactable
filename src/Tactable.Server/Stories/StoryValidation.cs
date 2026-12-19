@@ -666,7 +666,7 @@ internal static class StoryValidation
                     || ValidTokenRefs(action.NearestToClaimedTokenRefs) && action.RegionId is null
                         && action.RegionIds is { Length: > 0 } points && points.All(id =>
                             allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == id
-                                && region.Deployment?.Seat == "p1" && region.Cells.Length == 1) == true)))
+                                && region.Deployment?.Seat == "p1" && region.Cells.Length > 0) == true)))
                 && (!(action.AllowInactiveRegion || action.StrictRegion) || action.RegionId is not null)
                 && (action.UnitDefIds is null || action.UnitDefIds is { Length: > 0 } && action.UnitDefIds.All(units.ContainsKey))
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)

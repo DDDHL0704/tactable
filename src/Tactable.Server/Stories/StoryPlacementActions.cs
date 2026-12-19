@@ -90,7 +90,7 @@ internal sealed partial class StoryEngine
 
         // 先选部署点，再交给普通窗口处理费用、最近合法落点和关窗续跑。
         var points = Regions.Where(region => action.RegionIds!.Contains(region.Id) && region.Deployment?.Seat == "p1"
-                && state.ActiveRegions.Contains(region.Id) && region.Cells.Length == 1)
+                && state.ActiveRegions.Contains(region.Id) && region.Cells.Length > 0)
             .ToLookup(region => new Cell(region.Cells[0][0], region.Cells[0][1]));
         var nearest = TableGeometry.For(board, room.Package).CellsByDistance([new(claim.X, claim.Y)])
             .Where(item => points.Contains(item.Cell)).GroupBy(item => item.Distance).FirstOrDefault()
