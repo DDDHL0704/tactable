@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { Campaign, CampaignSide, CampaignSides, CardDef, Seat } from "../api/types";
+import type { Campaign, CampaignSide, CampaignSides, CardDef, Seat, UnitDef } from "../api/types";
 import { cardIndex, GrantList, ledgerSide, needsHero, plainSide, withLedger } from "./Preparation";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
 import { RewardMath } from "./StoryParts";
-import type { CampaignHero, ResourceAmount, ResourceGrant, RewardPreview, RewardRecipient } from "./story";
+import { earnedLines, type CampaignHero, type ResourceAmount, type ResourceGrant, type RewardPreview, type RewardRecipient } from "./story";
 
 /** 结算时一起提交的奖励去向和改过的金额（契约第 12 节），没有这些项时为空。 */
 export type Recipients = { cardRecipients?: RewardRecipient[]; resourceRecipients?: RewardRecipient[]; resourceAmounts?: ResourceAmount[] };
@@ -36,7 +36,7 @@ function withEdits(side: CampaignSide, seat: Seat, grants: ResourceGrant[], amou
  * 启用整备的存档：余额行由服务器按奖励记账，弹窗里只读；预填带的发牌、加余额逐项列出，
  * 只给本次领取的个人奖励选英雄，选齐了才能交。
  */
-export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, cards: cardDefs, perCrate, onSettle, onClose }: {
+export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, cards: cardDefs, units = [], perCrate, onSettle, onClose }: {
   campaignId: string;
   version?: number;
   /** 房间已经结算（多半是对方先交了）。 */
@@ -45,6 +45,8 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   seatNames?: Record<Seat, string>;
   /** 内容包的卡，奖励里的牌显示名字用。 */
   cards?: CardDef[];
+  /** 内容包的单位，永久取得的单位（#862）显示名字用。 */
+  units?: UnitDef[];
   /** 每个补给箱给多少信用点（故事书的补给配置），补给箱那项写出箱数用。 */
   perCrate?: number;
   onSettle: (sides: CampaignSides, notes: string | null, version: number | undefined, recipients: Recipients) => Promise<{ error: string; latest?: Campaign } | null>;
@@ -111,6 +113,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   };
 
   const seatName = (seat: Seat) => seatNames?.[seat] ?? campaignSeatLabel[seat];
+  const earned = earnedLines(preview?.earnedVillainUnitDefIds, units);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="settle-modal" onClick={(e) => e.stopPropagation()}>
@@ -135,6 +138,17 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
                 {/* 余额行只读：结算时服务器按奖励记账，这里改了也不算。 */}
                 {sides[seat].values.some((v) => v.resource) && <SideEditor side={ledgerSide(withEdits(sides[seat], seat, resourceGrants, amounts))} onChange={() => {}} readOnly />}
                 <SideEditor side={plainSide(sides[seat])} readOnly={settled} onChange={(s) => setSides({ ...sides, [seat]: withLedger(s, sides[seat]) })} />
+                {/* 永久取得的单位（#862）由服务器在结算时入账，这里只列出来，不能改。 */}
+                {seat === "p1" && earned.length > 0 && (
+                  <ul className="settle-earned">
+                    {earned.map((e) => (
+                      <li key={e.label}>
+                        <span>{e.label}</span>
+                        <b>{e.delta}</b>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             ))}
         </div>

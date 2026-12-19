@@ -3,7 +3,7 @@ import { api } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
-import { rewardLines, sideName, storyZh, type CampaignHero } from "./story";
+import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "./story";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
@@ -103,7 +103,7 @@ export function StoryLayer({
   // 同一个 seq 下选奖励也会改预填。换了预填或存档版本就重读；读完之前上一份明细照旧摆着（免得每选一项闪一下），
   // 但不能拿它确认结算（ready）。读失败才撤掉明细、写原因。
   const rewardKey = result && view.campaignId && (preview || settled)
-    ? JSON.stringify([result.id, settled, view.campaignId, view.roomId, preview?.sides, view.campaignVersion, attempt])
+    ? JSON.stringify([result.id, settled, view.campaignId, view.roomId, preview?.sides, preview?.earnedVillainUnitDefIds, view.campaignVersion, attempt])
     : null;
   const ready = rewards?.key === rewardKey && Boolean(rewards.lines);
   useEffect(() => {
@@ -115,7 +115,9 @@ export function StoryLayer({
         const task = c.tasks.find((t) => t.roomId === view.roomId && t.status === "settled");
         const [before, after] = task ? [task.before, task.after] : preview ? [c.sides, preview.sides] : [null, null];
         if (!before || !after) return setRewards({ key: rewardKey, error: "找不到这次任务的结算记录" });
-        const lines = { p1: rewardLines(before.p1, after.p1), p2: rewardLines(before.p2, after.p2) };
+        // 永久取得的单位不在双方资料里，按结算记录（没结算时按预填）另列在指挥官方那一栏。
+        const earned = (task ? task.rewardPreview : preview)?.earnedVillainUnitDefIds;
+        const lines = { p1: [...rewardLines(before.p1, after.p1), ...earnedLines(earned, pkg.units)], p2: rewardLines(before.p2, after.p2) };
         setRewards({ key: rewardKey, lines, heroes: c.story?.heroes ?? [] });
       },
       (e) => {
