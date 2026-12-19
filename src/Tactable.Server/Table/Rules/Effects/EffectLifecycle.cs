@@ -171,6 +171,7 @@ internal static partial class EffectRuntime
         var execution = new EffectExecution(rules, state);
         return execution.CanPayPreviewCosts() && execution.HasRequiredMovementCandidate()
             && execution.HasSeatCompanionDeploymentCandidate() && execution.HasRequiredInteractionCandidate()
+            && execution.HasRequiredPowerRecipient()
             && execution.HasRequiredAttachmentCandidate() && execution.HasRequiredWeaponExhaustCandidate()
             && execution.Matches(effect.Definition.Conditions)
             && execution.HasRequiredAttackCandidate();

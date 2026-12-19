@@ -912,6 +912,64 @@ public sealed class InstanceMarkerTests
         Assert.Equal(spendDefense ? 1 : 0, roll.Modifiers.Block);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PowerDistributionUsesEachRecipientsDefenseDice(bool hasRecipients)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var extra = demo.Dice.Single(die => die.Id == "guard") with { Id = "shield" };
+        var effect = Effect("support", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+            [{"type":"distributePowerMarkers","amount":2,
+              "powerByDefenseDie":{"guard":"power.block","shield":"power.evade"},
+              "target":{"kind":"playerChoice","objectKind":"figure"}}]
+            """) with { Cost = new("action", 0) { Optional = true } };
+        var package = demo with
+        {
+            Id = "defense-markers", Dice = [.. demo.Dice, extra], Effects = [effect],
+            Units = demo.Units.Select(unit => unit.Id switch
+            {
+                "p1-unit-1" => unit with { Defense = [] },
+                "p1-unit-3" => unit with { Defense = ["guard", "shield"] },
+                _ => unit
+            }).ToArray()
+        };
+        using var response = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, "skirmish", package.Id);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var source = await Place(player, "p1", 1, token);
+        var start = new { type = "activation.start", groupId = source.Id };
+        if (!hasRecipients)
+        {
+            var ready = await player.Apply(start, token);
+            Assert.Null(ready.Action.Choice);
+            Assert.Equal(source.Id, ready.Activation?.GroupId);
+            return;
+        }
+        var single = (await Place(player, "p1", 2, token, "p1-unit-2")).FigureIds[0];
+        var mixed = (await Place(player, "p1", 3, token, "p1-unit-3")).FigureIds[0];
+        var offer = await player.Apply(start, token);
+        var first = await Resolve(player, offer, "pay", token);
+        Assert.Equal(new[] { single, mixed }.Order(), first.Action.Choice!.Options!.Select(item => item.Id).Order());
+        var second = await Resolve(player, first, single, token);
+        Assert.All(second.Figures, figure => Assert.Null(figure.Markers));
+        var types = await Resolve(player, second, mixed, token);
+        Assert.Equal(new[] { "power.block", "power.evade" }, types.Action.Choice!.Options!.Select(item => item.Id));
+        var result = await Resolve(player, types, "power.block", token);
+        Assert.Null(result.Action.Choice);
+        foreach (var id in new[] { single, mixed })
+        {
+            Assert.Equal(1, MarkerCount(result, id));
+            Assert.Equal("power.block", result.Figures.Single(figure => figure.Id == id).Markers![0].Id);
+        }
+    }
+
     [Fact]
     public async Task DistinctPowerDistributionCountsUsedHeroTokensAndResumesEachRecipientsRetention()
     {

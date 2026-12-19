@@ -953,6 +953,11 @@ internal sealed partial class EffectValidation
                 case "distributePowerMarkers":
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);
+                    if (operation.Type == "distributePowerMarkers")
+                        args.Check("powerByDefenseDie", value => value.ValueKind == JsonValueKind.Object
+                            && value.EnumerateObject().Any()
+                            && value.EnumerateObject().All(pair => defenseDice.Contains(pair.Name) && PowerMarkerId(pair.Value)),
+                            optional: true);
                     break;
                 case "spendMarkerForRoll":
                     args.Check("markerId", value => MarkerId(String(value)));

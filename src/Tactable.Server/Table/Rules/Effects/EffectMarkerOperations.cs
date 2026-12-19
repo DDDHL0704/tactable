@@ -409,16 +409,36 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    internal bool HasRequiredPowerRecipient() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "distributePowerMarkers"
+        || Read<Dictionary<string, string>>("powerByDefenseDie") is not { } mapping
+        || PowerRecipients(mapping).Any();
+
+    private IEnumerable<(MarkerHolder Holder, ChoiceOptionView[] Types)> PowerRecipients(Dictionary<string, string>? mapping)
+    {
+        foreach (var candidate in TargetCandidates(TargetSpecFor("target")))
+        {
+            if (candidate.Figure is not { } figure || FindMarkerFigure(figure.Id) is not { } holder)
+                continue;
+            // 按当前面判定，避免把单次攻击临时增减的骰子带到激活结束后。
+            var defense = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Defense;
+            var types = InstanceMarkers.Power
+                .Where(marker => mapping is null || defense.Any(die => mapping.GetValueOrDefault(die) == marker.Id))
+                .Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
+            if (types.Length > 0)
+                yield return (holder, types);
+        }
+    }
+
     private void DistributePowerMarkers()
     {
         var amount = Math.Min(Number("amount"), InstanceMarkers.Power.Length);
         if (amount == 0)
             return;
-        var recipients = TargetCandidates(TargetSpecFor("target"))
-            .Select(item => FindMarkerFigure(item.Figure?.Id)).OfType<MarkerHolder>()
-            .ToDictionary(holder => holder.Id, StringComparer.Ordinal);
-        var recipientOptions = recipients.Values.Select(holder => new ChoiceOptionView(holder.Id, holder.Label)).ToArray();
-        var types = InstanceMarkers.Power.Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToList();
+        var mapping = Read<Dictionary<string, string>>("powerByDefenseDie");
+        var recipients = PowerRecipients(mapping).ToDictionary(item => item.Holder.Id, StringComparer.Ordinal);
+        var recipientOptions = recipients.Values.Select(item => new ChoiceOptionView(item.Holder.Id, item.Holder.Label)).ToArray();
+        var used = new HashSet<string>(StringComparer.Ordinal);
         var grants = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         for (var index = 0; index < amount; index++)
         {
@@ -426,20 +446,23 @@ internal sealed partial class EffectExecution
                 $"选择第 {index + 1}/{amount} 枚强化标记的接收棋子");
             if (recipient is null)
                 return;
-            var type = Pick($"power.distribute.type.{index}", [.. types], $"选择第 {index + 1}/{amount} 枚强化标记的种类");
+            // 普通分配要求种类各异，按防御骰分配时每枚独立选择。
+            var types = recipients[recipient].Types.Where(option => !used.Contains(option.Id)).ToArray();
+            var type = Pick($"power.distribute.type.{index}", types, $"选择第 {index + 1}/{amount} 枚强化标记的种类");
             if (type is null)
                 return;
             if (!grants.TryGetValue(recipient, out var granted))
                 grants[recipient] = granted = [];
             granted.Add(type);
-            types.RemoveAll(option => option.Id == type);
+            if (mapping is null)
+                used.Add(type);
         }
 
         // 待选会从本步开头恢复。所有接收者确认保留哪些标记后，再整批写入。
         var updates = new List<(MarkerHolder Holder, InstanceMarkerView[] Markers, int Amount)>();
         foreach (var (id, granted) in grants)
         {
-            var holder = recipients[id];
+            var holder = recipients[id].Holder;
             var updated = holder.Markers ?? [];
             foreach (var type in granted)
                 updated = InstanceMarkers.Change(updated, type, InstanceMarkers.Label(updated, type), 1);
