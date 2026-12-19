@@ -13,6 +13,86 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignAgendaTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovingLastFollowUpMakesDeferredRewardsClaimableBeforeEpilogue(bool beforeSettlement)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var book = package["storybooks"]![0]!;
+            book["preparation"]!["agenda"]!["cardsPerSet"] = 1;
+            book["preparation"]!["agenda"]!["draw"] = 1;
+            book["preparation"]!["decks"]![3]!["cardIds"] = new JsonArray("forced-agenda");
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"opening-agenda","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[{"type":"drawCampaignAgenda"}]}
+                """));
+            var step = book["flow"]!["steps"]![0]!.AsObject();
+            step.Remove("next");
+            step.Remove("preparationAfter");
+            step["byResult"] = JsonNode.Parse("""{"done":{"campaignWinner":"p2","epilogue":{"text":"已送达"}}}""");
+            var result = package["scenarios"]![0]!["script"]!["results"]![0]!;
+            result["mode"] = "auto";
+            result["when"] = JsonNode.Parse("""{"type":"timing","timing":"round.status"}""");
+            result["rewards"] = JsonNode.Parse("""
+                [{"seat":"p2","kind":"item","cardDefId":"reward","chooseHero":true,"mayDefer":true,"name":"工具","amount":1},
+                 {"seat":"p2","kind":"value","resource":"xp","chooseHero":true,"mayDefer":true,"name":"经验","amount":2},
+                 {"seat":"p2","kind":"value","resource":"credits","mayDefer":true,"name":"点数","amount":25}]
+                """);
+        });
+        await game.JoinHero();
+        await using var hero = new TableSession(app, game.HeroId);
+        await hero.Connect(await game.Open("first"), "巡查队", game.Token);
+        var ended = await hero.Apply(new { type = "round.end" }, game.Token);
+        for (var i = 0; i < 3; ++i)
+            ended = await Choose(hero, ended, "defer", game.Token);
+        Assert.Null(ended.Action.Choice);
+        game.Version = ended.CampaignVersion!.Value;
+        var id = OwnedId(await game.Read(game.OfficerHttp), "forced-agenda");
+        Task Remove() => game.Change(game.OfficerHttp, "adjust", new { reason = "取消调度", removeCardIds = new[] { id } });
+        if (beforeSettlement)
+            await Remove();
+        var settled = await hero.Apply(new { type = "campaign.settle", campaignVersion = game.Version,
+            sides = ended.Story!.Result!.RewardPreview!.Sides }, game.Token);
+        game.Version = settled.CampaignVersion!.Value;
+        if (!beforeSettlement)
+            await Remove();
+
+        var waiting = (await game.Read(game.OfficerHttp))["story"]!;
+        Assert.Null(waiting["campaignWinner"]);
+        Assert.Null(waiting["epilogue"]);
+        Assert.Equal("p2", (string?)waiting["waitingFor"]);
+        Assert.Null(waiting["choice"]);
+        var current = await game.Read(game.HeroHttp);
+        var list = await game.HeroHttp.GetFromJsonAsync<JsonArray>("/api/campaigns", game.Token);
+        Assert.Equal("you", (string?)Assert.Single(list!)!["preparationTurn"]);
+        foreach (var recipient in new[] { "scout", "guide" })
+        {
+            Assert.True((bool)current["preparation"]!["choiceRequired"]!);
+            var choice = current["story"]!["choice"]!;
+            Assert.DoesNotContain(choice["options"]!.AsArray(), option => (string?)option!["id"] == "defer");
+            var body = new { choiceId = (string?)choice["id"], optionId = "hero:" + recipient, version = game.Version };
+            using var result = await game.HeroHttp.PostAsJsonAsync(game.Path + "/story/choice", body, game.Token);
+            Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(game.Token));
+            current = (await result.Content.ReadFromJsonAsync<JsonObject>(game.Token))!;
+            Assert.Equal(++game.Version, (int)current["version"]!);
+            using var duplicate = await game.HeroHttp.PostAsJsonAsync(game.Path + "/story/choice", body, game.Token);
+            Assert.Equal(System.Net.HttpStatusCode.Conflict, duplicate.StatusCode);
+        }
+        Assert.Equal("p2", (string?)current["story"]!["campaignWinner"]);
+        Assert.NotNull(current["story"]!["epilogue"]);
+        Assert.Null(current["story"]!["choice"]);
+        Assert.Equal(2, current["ownedCards"]!.AsArray().Count(card =>
+            (string?)card!["cardDefId"] == "reward" && (string?)card["heroId"] == "scout"));
+        var values = current["sides"]!["p2"]!["values"]!.AsArray();
+        Assert.Equal(100, (double)values.Single(v => (string?)v!["resource"] == "credits")!["value"]!);
+        Assert.Equal(4, (double)values.Single(v => (string?)v!["resource"] == "xp"
+            && (string?)v["heroId"] == "guide")!["value"]!);
+    }
+
+    [Theory]
     [InlineData("secret-agenda", "p1-hand", false)]
     [InlineData("ongoing-agenda", "p1-play", true)]
     [InlineData("side-agenda", null, true)]

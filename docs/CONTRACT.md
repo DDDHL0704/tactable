@@ -772,6 +772,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 供应附牌沿用 `action.choice.kind: "effect"`，在所属小组旁显示。牌带 `supplyAttachment: true` 时，`card.draw`、`card.move`、`card.removeInstance` 不接受该实例。归还时该实例从场上区移除。
 
+移除终局前最后一项强制任务时，已延后的固定奖励直接入账。仍需指定英雄的奖励通过战役 `story.choice` 的 `campaign.preparation` 待选逐项领取。用原有 `POST /api/campaigns/{id}/story/choice` 提交最新版本和选项，不能再次延后。全部到账后才公布胜方和尾声。
+
 任务结束后的 `action.choice.kind: "campaign.reward"` 也用 `choice.resolve`，由奖励所属座位选择。选项可能包含 `hero:<heroId>`、`accept`（现在领取）和 `defer`（延后领取）。以服务器发来的选项为准。奖励待选全部处理后，用最新的 `rewardPreview` 打开结算确认。
 
 | 错误码 | 中文提示 |
@@ -1144,7 +1146,7 @@ type Roll = {
 
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
 
-故事书存档正在整备且没有活跃任务时，列表向已入席的玩家返回 `preparationTurn`。值为 `"you"` 表示轮到本人，为 `"opponent"` 表示轮到对方。强制任务暂停整备或整备结束时省略字段。
+故事书存档正在整备且没有活跃任务时，列表向已入席的玩家返回 `preparationTurn`。值为 `"you"` 表示轮到本人，为 `"opponent"` 表示轮到对方。终局仍有延后奖励待领取时，也标明当前领取方，并向本人返回 `preparation.choiceRequired: true`。强制任务暂停整备或整备和领奖都结束时省略字段。
 
 `GET /api/campaigns/active-choices` 用 `X-Player-Id` 匹配存档绑定的座位。结果只包含该席正在待选的活跃任务，没有待选或没有绑定时返回空数组。战役页按 `campaignId` 和当前 `activeRoomId` 匹配，大厅可用同一份结果更新存档入口。选择可能在同一桌面 `seq` 内结束或交给另一席，每次读取以当前待选为准。
 
