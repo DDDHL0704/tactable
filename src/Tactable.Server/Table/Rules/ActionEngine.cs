@@ -27,6 +27,22 @@ internal static class ActionEngine
         _ => null
     };
 
+    internal static void SetActivationLimits(BoardState board, FigureView figure, FigureActivationLimits? limits)
+    {
+        if (limits is null)
+            board.Effects.ActivationLimits.Remove(figure.Id);
+        else
+            board.Effects.ActivationLimits[figure.Id] = limits;
+        if (board.Activation is not { } active || active.FigureId != figure.Id)
+            return;
+
+        // 激活中解除失能也只补基础行动的差额，已花费的行动不退。
+        var actions = limits?.Actions ?? 2;
+        var previous = board.ActionState.BaseActions;
+        board.ActionState = board.ActionState with { BaseActions = actions };
+        board.Activation = active with { ActionsLeft = Math.Max(0, checked(active.ActionsLeft + actions - previous)) };
+    }
+
     internal static ActivationView StartFigure(BoardState board, ActivationView activation, FigureView figure)
     {
         var actions = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.Actions ?? 2;

@@ -1408,6 +1408,7 @@ type StoryResultDef = {
 | `deploy.addOpen` | `groupRef` 指向 `script.setup.groups` 中 `seat: "p1", reserve: true` 的组。公开加入备战区，走常规部署流程和费用。已公开的同组再次执行会跳过。可用 `rosterExclusions` 阻止玩家自行加入同定义，剧本动作仍可建立该组。 |
 | `deploy.openWindow` | `regionId?, regionIds?, nearestToClaimedTokenRefs?, optionalDeployment?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?, strictRegion?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
+| `deploy.defeated` | `groupRef, index, placement`。在后续剧情中免费重新部署原组已击败的一枚棋子。`index` 从 1 开始，按原组顺序编号。在场、撤离、退出或尚未创建的棋子跳过。落点按普通剧情部署规则选择，保留组和棋子编号，清除伤害、疲劳、状态和旗标。每枚可单独指定起点。此动作不受组的常规增援和重新部署禁令影响，也不解除禁令。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
@@ -1427,6 +1428,7 @@ type StoryResultDef = {
 | `map.edge.set` | `edgeId, state: "present" \| "removed"`。移除当前地图上的非门边，或按剧本地图初始属性恢复。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。`tracker.adjust` 也可用 `figureCount: {where, weightBy?}` 或 `cardCount: {zoneId?, decks?, cardDefIds?, side?, multiplier?}` 代替 `delta`。`figureCount` 按棋盘上的符合条件棋子数增加计数器。`where` 使用棋子条件。`weightBy: "heroActivationTokens"` 时，每名战役英雄按其部署组的激活标记数计入，其他棋子各计 1。`cardCount` 按当前启用牌区中符合定义筛选的牌数增加计数器，未指定 `zoneId` 时统计所有牌区。`decks`、`cardDefIds` 和 `side` 是定义筛选，`multiplier` 默认为 1。停用牌和没有定义的牌不计入。 |
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
+| `figure.recover` | `groupRef, index?`。清除在场棋子的全部伤害，省略编号时处理该组全部在场棋子。失能棋子同时解除失能并移除该棋子的激活限制，当前激活按基础行动差额调整。未失能棋子的行动限制保留。不会重新部署或改变组的横置状态，需要横置可再用 `group.setActivated`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式省略 `groupRef` 和 `index`。只填 `selector` 时，自动调整每枚符合条件的在场棋子。自动模式省略 `match`、`groupRef` 和 `index`。同一事件换图后调整时，按新图上的棋子及其当前机动状态筛选。 |
 | `figure.grantMovement` | `selector, regionId, movementPoints, chooseSeat?, reduceByAdjacent?`。给区域内符合筛选条件的每枚在场棋子指定数额的移动点。`reduceByAdjacent` 是不带 `match` 的棋子筛选器，按与受益棋子相邻且符合筛选的在场棋子数量逐枚扣点，最低为零。相邻按地图几何和完整底座判断，每枚只扣一次，排除自身。所有额度在本动作执行时冻结。`chooseSeat` 可为 `p1` 或 `p2`，由指定座位逐枚选择移动，控制权保留。省略时，当前激活棋子直接加点，其他棋子由各自控制方选择。通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
 | `waitForInsertedActions` | 无参数。等本批规则钩子和插入行动结算完，再从下一步继续剧情动作。可让前一个事件用 `mission.event` 效果排入行动，再由独立的自动后续事件等待并按移动后的位置处理检定。任务已结束时跳过续跑。 |
@@ -1478,7 +1480,7 @@ type StoryResultDef = {
 
 剧本 `deploy` 可用此起点和 `nearest: true`。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。
 
-剧本 `deploy` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
+剧本 `deploy`、`deploy.defeated` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
 
 `origin.kind: "deploymentRegions"` 可加 `nearestToOpenedDoor: true`。先从本批次刚打开的门两侧数格，只保留距离最近的指定部署点。没有开门信号或所有指定点都数不到时，本动作记作没有可用部署点。距离并列时仍可选择。选定起点后按上述规则找棋子落点。开门事件带的剧情待选解决后，仍可使用同一开门信号。
 
