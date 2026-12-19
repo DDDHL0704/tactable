@@ -143,7 +143,8 @@ internal static class CampaignLoadout
         if (modifications.Length == 0)
             return null;
 
-        var carried = Resolve(campaign, campaign.Loadout).Carried;
+        // 整备时可以先买再整理。没有出战方案时按持有物预览，携带上限留到保存方案和开房时检查。
+        var carried = campaign.Loadout is { } plan ? Resolve(campaign, plan).Carried : campaign.OwnedCards;
         var heroItems = carried.Where(card => card.Seat == "p2" && card.HeroId is not null).ToArray();
         var modificationSlotBonuses = ModificationSlotBonuses(campaign.Story.Package, heroItems);
         var attached = heroItems.Where(card => card.AttachedToOwnedCardId is not null)
