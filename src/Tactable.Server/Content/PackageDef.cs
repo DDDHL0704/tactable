@@ -233,6 +233,9 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EarnedVillainChoice[]? EarnedVillainChoices { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OtherSideMissionVillainUnitDefId { get; init; }
 }
 
 public sealed record EarnedVillainChoice(string[] UnitDefIds, string Prompt, string? Faction = null);
