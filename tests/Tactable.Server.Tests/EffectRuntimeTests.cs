@@ -4775,6 +4775,39 @@ public sealed class EffectRuntimeTests
         Assert.Contains(purchased.Action.Choice.Options!, option => option.Label.Contains("演习指令"));
     }
 
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("controller", 1)]
+    public async Task EffectOrderAtActivationKeepsUnmarkedHooksInPlace(string? orderBy, int expectedDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("hit", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"damage","target":{"kind":"self"},"amount":1}""") with
+                { NameZh = "受伤", OrderBy = orderBy },
+            Reward("fixed", "unit", Unit, "p1", "固定奖励"),
+            Effect("heal", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"recover","resource":"damage","amount":1,"target":{"kind":"self"}}""") with
+                { NameZh = "恢复", OrderBy = orderBy }
+        ]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var view = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (orderBy is not null)
+        {
+            Assert.Equal(2, view.Action.Choice?.OptionCount);
+            var healing = Assert.Single(view.Action.Choice!.Options!, item => item.Label.Contains("恢复"));
+            view = await player.Apply(Choose(view, healing.Id), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(expectedDamage, view.Figures.Single(figure => figure.Id == group.FigureIds[0]).Damage);
+        Assert.Equal(1, view.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+    }
+
     [Fact]
     public async Task ManualNoticeIsPrivateAndHealthExpiresWhenActivationEnds()
     {
