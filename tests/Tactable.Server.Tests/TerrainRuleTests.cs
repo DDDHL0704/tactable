@@ -11,6 +11,113 @@ namespace Tactable.Server.Tests;
 
 public sealed class TerrainRuleTests
 {
+    [Theory]
+    [InlineData("campaign")]
+    [InlineData("skirmish")]
+    public async Task MassiveMovementIgnoresTerrainButNotOtherMassiveFiguresOrCampaignInteriors(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var map = demo.Maps[0];
+        var terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray();
+        terrain[1] = "..~#x" + terrain[1][5..];
+        map = map with
+        {
+            Terrain = terrain, InteriorCells = [[5, 1]],
+            Edges = [new("v:3,1", "blocking", false), new("v:4,1", "impassable", false), new("h:4,2", "wall", false)]
+        };
+        var package = demo with
+        {
+            Id = "heavy-movement", Maps = [map, .. demo.Maps.Skip(1)],
+            Units = demo.Units.Select(unit => unit.Id == "p1-unit-1" ? unit with { Massive = true } : unit).ToArray()
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/heavy-movement", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, mode, package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var mover = group.Figures[0];
+        var figureId = mover.Id;
+        await red.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+        if (mode == "campaign")
+            Assert.False((await red.Do(new { type = "figure.move", figureId = group.Figures[1].Id, x = 5, y = 1 }, token)).Ok);
+        await red.Apply(new { type = "figure.move", figureId = group.Figures[1].Id, x = 6, y = 1 }, token);
+        var other = await blue.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        await blue.Apply(new { type = "figure.move", figureId = other.Figures[^1].Id, x = 2, y = 1 }, token);
+        var reach = await red.Invoke<ReachView>("QueryReach", [figureId, 6], token);
+        Assert.Contains(reach.Cells, cell => cell is { X: 2, Y: 1, Cost: 1 });
+        Assert.Contains(reach.Cells, cell => cell is { X: 3, Y: 1, Cost: 2, CanEnd: true });
+        Assert.Equal(mode == "skirmish", reach.Cells.Any(cell => cell is { X: 5, Y: 1, CanEnd: true }));
+        Assert.DoesNotContain(reach.Cells, cell => cell is { X: 6, Y: 1 });
+
+        if (mode == "campaign")
+        {
+            await blue.Apply(new { type = "activation.start", groupId = other.Figures[^1].GroupId }, token);
+            await blue.Apply(new { type = "activation.end" }, token);
+        }
+        await red.Apply(new { type = "activation.start", groupId = mover.GroupId, figureId }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new
+        {
+            type = "figure.move", figureId, x = 4, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } }
+        }, token);
+        Assert.Equal(ready.Action.MovementPoints - 3, moved.Action.MovementPoints);
+        Assert.False((await red.Do(new { type = "figure.move", figureId, x = 4, y = 2 }, token)).Ok);
+        Assert.Equal(mode == "skirmish", (await red.Do(new { type = "figure.move", figureId, x = 5, y = 1 }, token)).Ok);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task MassiveSightIgnoresFiguresButNotBlockingTerrain(bool massive, bool obstructed, bool visible)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var map = demo.Maps[0];
+        var terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray();
+        // 目标位于阻挡格时只豁免它自己的格子。
+        terrain[1] = ".." + (obstructed ? "#" : ".") + "." + (massive ? "#" : ".") + terrain[1][5..];
+        var package = demo with
+        {
+            Id = "heavy-sight", Maps = [map with { Terrain = terrain, Edges = [] }, .. demo.Maps.Skip(1)],
+            Units = demo.Units.Select(unit => unit.Id == "p2-unit-1" ? unit with { Massive = massive } : unit).ToArray()
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/heavy-sight", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var attacker = group.Figures[0];
+        await red.Apply(new { type = "figure.move", figureId = attacker.Id, x = 1, y = 1 }, token);
+        await red.Apply(new { type = "figure.move", figureId = group.Figures[1].Id, x = 3, y = 1 }, token);
+        var other = await blue.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var target = other.Figures[^1].Id;
+        await blue.Apply(new { type = "figure.move", figureId = target, x = 4, y = 1 }, token);
+        var from = new { figureId = attacker.Id };
+        var to = new { figureId = target };
+        var measure = await red.Invoke<MeasureResult>("QueryMeasure", [from, to], token);
+        Assert.Equal(visible, measure.Los);
+        Assert.Equal(visible, (await blue.Invoke<MeasureResult>("QueryMeasure", [to, from], token)).Los);
+        if (visible)
+            Assert.Equal(3, measure.Distance);
+        var started = await red.Apply(new { type = "activation.start", groupId = attacker.GroupId, figureId = attacker.Id }, token);
+        Assert.Equal(visible, started.Action.Available.Any(item => item.Type == "attack" && item.TargetIds!.Contains(target)));
+    }
+
     [Fact]
     public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry()
     {

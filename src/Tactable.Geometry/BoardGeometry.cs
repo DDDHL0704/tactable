@@ -159,7 +159,7 @@ public sealed partial class BoardGeometry
 
     private bool MobileEndpoint(Cell cell, string? figureId) =>
         TerrainAt(cell) == '#' && figureId is not null && _figures.TryGetValue(figureId, out var figure)
-        && figure.Mobile && figure.Cells.Contains(cell);
+        && (figure.Mobile || figure.Massive) && figure.Cells.Contains(cell);
 
     private bool IsDistanceEndpointInBlockingTerrain(Cell cell, MeasureTarget target) =>
         target.IsMobileObject ? TerrainAt(cell) == '#' : MobileEndpoint(cell, target.FigureId);

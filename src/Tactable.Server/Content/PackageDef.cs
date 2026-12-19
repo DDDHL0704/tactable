@@ -346,6 +346,9 @@ public sealed record MapDef(
     public TerrainOverride[]? TerrainOverrides { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? InteriorCells { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 }
 

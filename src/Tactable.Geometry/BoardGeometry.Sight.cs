@@ -12,6 +12,9 @@ public sealed partial class BoardGeometry
             return null;
         }
 
+        // 巨型棋子只在作为视线端点时忽略沿途棋子，墙、门和地形仍会遮挡。
+        ignoreFigures |= sourceId is not null && _figures.GetValueOrDefault(sourceId)?.Massive == true
+            || targetId is not null && _figures.GetValueOrDefault(targetId)?.Massive == true;
         foreach (var source in sources.Where(cell => !BlocksStep(cell, moving: false) || MobileEndpoint(cell, sourceId)))
         {
             var starts = Corners(source);
