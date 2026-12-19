@@ -1419,6 +1419,21 @@ public sealed class CampaignAgendaTests
             Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == ownedId);
             Assert.Equal(signal.Id, Assert.Single(undone.Action.Available, IsSignal).Id);
         }
+        else
+        {
+            var returned = await officer.Apply(new { type = "undo" }, token);
+            Assert.DoesNotContain(returned.Action.Available, IsSignal);
+            var retry = Assert.Single(returned.Action.Available, IsIssue);
+            var replayed = await officer.Apply(new { type = "effect.activate", effectId = retry.Id }, token);
+            Assert.Single(replayed.Action.Available, IsSignal);
+            var card = Assert.Single(Cards(replayed, "p1-play"), item => item.OwnedCardId == ownedId);
+            var moved = await officer.Apply(new
+            {
+                type = "card.move", cardId = card.Id, toZoneId = "p1-hand", faceUp = true
+            }, token);
+            Assert.DoesNotContain(moved.Action.Available, IsIssue);
+            await officer.Apply(new { type = "undo" }, token);
+        }
         var sibling = await officer.Apply(new { type = "activation.figure", figureId = patrolGroup.FigureIds[1] }, token);
         Assert.DoesNotContain(sibling.Action.Available, IsSignal);
         Assert.Contains(Cards(sibling, "p1-play"), card => card.OwnedCardId == ownedId);
@@ -1825,6 +1840,12 @@ public sealed class CampaignAgendaTests
         var undone = await officer.Apply(new { type = "undo" }, token);
         Assert.Equal(threat, Threat(undone));
         Assert.Contains(Cards(undone, "p1-hand"), card => card.OwnedCardId == cardId);
+        var retry = await officer.Apply(new { type = "activation.start", groupId = group.Id, figureId }, token);
+        Assert.Contains(Assert.IsType<ChoiceView>(retry.Action.Choice).Options!, option => option.Id == "play");
+        var replayed = await Choose(officer, retry, "play", token);
+        Assert.Equal(threat - 1, Threat(replayed));
+        Assert.Equal(1, Assert.Single(replayed.Figures.Single(item => item.Id == figureId).Markers!,
+            marker => marker.Id == "signal").Count);
 
         async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
             .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
@@ -1893,6 +1914,52 @@ public sealed class CampaignAgendaTests
         Assert.Equal(heroes[1], Assert.Single(choosingSecond.Action.Choice!.Options!).Id);
         var resolved = await Choose(officer, choosingSecond, heroes[1], token);
         Assert.Contains(resolved.Figures.Single(item => item.Id == heroes[1]).Markers!, marker => marker.Id == "signal");
+    }
+
+    [Theory]
+    [InlineData("discard")]
+    [InlineData("shuffle")]
+    public async Task UndoRestoresPrivatePlayChoiceForPublicHandAgenda(string finish)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package => package["effects"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"repeat-watch","schemaVersion":1,
+             "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+             "mode":"triggered","timing":["round.end"],"cost":{"type":"influence","amount":1},
+             "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1},
+                           {"type":"finishAgenda","action":"choose"}]}
+            """)));
+        var cardId = await HoldSecretAgenda(game);
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", token);
+        await hero.Join(room, "运输队", "p2", token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var balance = await Influence();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var offered = await officer.Apply(new { type = "round.statusDone" }, token);
+            var choice = Assert.IsType<ChoiceView>(offered.Action.Choice);
+            Assert.Equal(["play", "@skip"], choice.Options!.Select(item => item.Id));
+            var other = await hero.View(view => view.Seq == offered.Seq, token);
+            Assert.Null(other.Action.Choice?.Options);
+            var played = await Choose(officer, offered, "play", token);
+            Assert.Equal(Threat(offered) + 1, Threat(played));
+            Assert.Equal(balance - 1, await Influence());
+            var finished = await Choose(officer, played, finish, token);
+            Assert.DoesNotContain(Cards(finished, "p1-play"), card => card.OwnedCardId == cardId);
+            var undone = await officer.Apply(new { type = "undo" }, token);
+            Assert.Equal(balance, await Influence());
+            Assert.Equal(Threat(offered), Threat(undone));
+            var visible = await hero.View(view => view.Seq == undone.Seq, token);
+            Assert.Contains(Cards(visible, "p1-hand"), card => card.OwnedCardId == cardId && card.FaceUp);
+        }
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
     }
 
     private static async Task<string> HoldSecretAgenda(PreparationGame game)
