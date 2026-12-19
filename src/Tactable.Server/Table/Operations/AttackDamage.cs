@@ -18,6 +18,10 @@ internal sealed partial class BoardActions
         var outcome = resolution.Outcome!;
         var audience = roll.TargetAudience;
         var blast = outcome.Blast is null ? [] : BlastTargets(state.Position.Target, state.Position.Cell, 1).ToArray();
+        // 主伤害可能让目标离场。两个涌动时点都要保留命中格作为测距端点的资格。
+        var mobileOrigin = target.Kind == "figure" && state.Position.Cell is { } hitCell
+            && board.Figures.Find(f => f.Id == target.Id) is { } defender && Occupies(defender, hitCell)
+            && (EffectRuntime.IsMobile(board, defender) || ActionEngine.IsMassive(room, defender));
 
         // 旧批次的专注已在掷骰时弃置，空快照只处理当前的隐匿。
         var conditions = state.AttackConditions ?? new(new(ConditionRollRole.Attack), []);
@@ -54,7 +58,7 @@ internal sealed partial class BoardActions
         var cleaveTargets = outcome.Damage > 0 && !state.SuppressedKeywords.Contains("cleave")
             ? CleaveCandidates().Select(candidate => candidate.Target).ToHashSet() : [];
         if (outcome.Damage > 0)
-            ApplyEffectAreaDamage(rules, audience, damagedFigures, cleaveTargets);
+            ApplyEffectAreaDamage(rules, audience, damagedFigures, cleaveTargets, mobileOrigin);
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
                 ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, "爆破", audience, damagedFigures);
@@ -66,6 +70,8 @@ internal sealed partial class BoardActions
         var window = AttackWindow();
         window.Values!.Add("attack.blastAllowed", JsonSerializer.SerializeToElement(
             outcome.Damage > 0 && !state.SuppressedKeywords.Contains("blast")));
+        if (mobileOrigin)
+            window.Values.Add("attack.mobileBlastOrigin", JsonSerializer.SerializeToElement(true));
         // 攻击收尾后不再有武器和攻击位置，后置顺劈沿用本次结算的合法副目标。
         window.Values.Add("attack.cleaveCandidates", JsonSerializer.SerializeToElement(
             cleaveTargets.Where(item => item.Kind == "figure").Select(item => item.Id).ToArray()));
@@ -152,7 +158,7 @@ internal sealed partial class BoardActions
     }
 
     private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius,
-        string? excludedId = null, bool includeCenter = false)
+        string? excludedId = null, bool includeCenter = false, bool mobileOrigin = false)
     {
         if (cell is null)
             yield break;
@@ -160,7 +166,8 @@ internal sealed partial class BoardActions
         var centerTokenId = center.Kind == "token" ? center.Id : null;
         var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId);
         // 只给被选中的占格保留棋子身份，沿途阻挡地形照常生效。
-        var origin = center.Kind == "figure" && board.Figures.Any(f => f.Id == center.Id && Occupies(f, cell.Value))
+        var origin = mobileOrigin ? MeasureTarget.ForMobileObject(cell.Value)
+            : center.Kind == "figure" && board.Figures.Any(f => f.Id == center.Id && Occupies(f, cell.Value))
             ? MeasureTarget.ForFigureCell(center.Id, cell.Value) : MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
             if (figure.Id != excludedId && (includeCenter || center.Kind != "figure" || figure.Id != center.Id)
@@ -199,11 +206,11 @@ internal sealed partial class BoardActions
     }
 
     internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
-        string? excludedId, bool includeCenter, string? sourceFigureId, string damageLabel = "爆破")
+        string? excludedId, bool includeCenter, string? sourceFigureId, string damageLabel = "爆破", bool mobileOrigin = false)
     {
         if (cell is null || damage <= 0)
             return;
-        foreach (var target in BlastTargets(center, cell, radius, excludedId, includeCenter).ToArray())
+        foreach (var target in BlastTargets(center, cell, radius, excludedId, includeCenter, mobileOrigin).ToArray())
         {
             if (target.Kind == "figure")
             {
@@ -229,7 +236,7 @@ internal sealed partial class BoardActions
     }
 
     private void ApplyEffectAreaDamage(RuleBatchContext rules, string? audience, HashSet<string> damagedFigures,
-        HashSet<AttackTarget> cleaveTargets)
+        HashSet<AttackTarget> cleaveTargets, bool mobileOrigin)
     {
         var position = CurrentAttack.Position!;
         foreach (var output in TakeAttackOutputs(rules, "blast", "cleave"))
@@ -252,7 +259,8 @@ internal sealed partial class BoardActions
             var (center, cell) = id == position.Target.Id ? (position.Target, position.Cell)
                 : board.Figures.Find(figure => figure.Id == id) is { X: { } x, Y: { } y } ? (new AttackTarget("figure", id), new Cell(x, y))
                 : (new AttackTarget("token", id), args.TryGetValue("targetCell", out var rawCell) ? rawCell.Deserialize<Cell>(Database.Json) : (Cell?)null);
-            foreach (var target in BlastTargets(center, cell, args["radius"].GetInt32()).ToArray())
+            foreach (var target in BlastTargets(center, cell, args["radius"].GetInt32(),
+                         mobileOrigin: center == position.Target && mobileOrigin).ToArray())
                 ApplyAttackDamage(rules, target, damage, "爆破", audience, damagedFigures);
         }
     }

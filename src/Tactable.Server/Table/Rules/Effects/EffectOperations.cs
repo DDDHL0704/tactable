@@ -1279,7 +1279,8 @@ internal sealed partial class EffectExecution
             if (center is null || blastCell is null)
                 return;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
-                center, blastCell, Number("radius", 1), Number("amount"), Audience, null, false, state.Window.FigureId);
+                center, blastCell, Number("radius", 1), Number("amount"), Audience, null, false, state.Window.FigureId,
+                mobileOrigin: centerOnTarget && Value("attack.mobileBlastOrigin").ValueKind == JsonValueKind.True);
             state.Changed = true;
             return;
         }
