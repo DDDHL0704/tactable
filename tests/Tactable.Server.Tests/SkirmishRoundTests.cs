@@ -76,50 +76,70 @@ public sealed class SkirmishRoundTests
     }
 
     [Theory]
-    [InlineData(true, 2, 0, "p1")]
-    [InlineData(false, 1, 0, "p2")]
-    [InlineData(false, 0, 0, "p1")]
+    [InlineData("keep", 2, 0, "p1")]
+    [InlineData("remove", 2, 0, "p1")]
+    [InlineData("undo", 2, 0, "p2")]
+    [InlineData("none", 1, 0, "p2")]
+    [InlineData("none", 0, 0, "p1")]
     public async Task EqualPointsUseDefeatedCostThenLiveDamageThenInitiative(
-        bool defeated, int redDamage, int blueDamage, string winner)
+        string defeat, int redDamage, int blueDamage, string winner)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
-        await using var app = new TactableApp();
-        using var http = app.CreateClient();
-        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
-        static EffectOp Score(string seat) => JsonSerializer.Deserialize<EffectOp>(
-            $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""", Database.Json)!;
-        var package = demo with
+        await using var storage = new TactableApp();
+        var redPlayer = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
         {
-            Id = "points-test",
-            Effects = [new("award", 1, new("unit", "p1-unit-3"), "triggered", [RuleTiming.RoundEnd],
-                [Score("p1"), Score("p2")])]
-        };
-        using var result = await http.PutAsJsonAsync("/api/packages/points-test", package, token);
-        Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
-        var room = await TableSession.Create(http, token, packageId: package.Id);
-        await using var red = new TableSession(app);
-        await using var blue = new TableSession(app);
-        await red.Join(room, "红队", "p1", token);
-        await blue.Join(room, "蓝队", "p2", token);
-        var a = await Place(red, "p1", "3", 1, 1, token);
-        var b = await Place(blue, "p2", "3", 3, 1, token);
-        var extra = await Place(blue, "p2", "4", 4, 1, token);
-        await red.Apply(new { type = "skirmish.setupComplete" }, token);
-        if (defeated)
-            await blue.Apply(new { type = "figure.defeat", figureId = extra.FigureIds[0] }, token);
-        if (redDamage > 0)
-            await red.Apply(new { type = "figure.adjust", figureId = a.FigureIds[0], damage = redDamage }, token);
-        if (blueDamage > 0)
-            await blue.Apply(new { type = "figure.adjust", figureId = b.FigureIds[0], damage = blueDamage }, token);
-        await red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = defeated ? 32 : 39 }, token);
-        await blue.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = 39 }, token);
-        var ended = await red.Apply(new { type = "round.end" }, token);
+            using var http = app.CreateClient();
+            var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            static EffectOp Score(string seat) => JsonSerializer.Deserialize<EffectOp>(
+                $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""", Database.Json)!;
+            var package = demo with
+            {
+                Id = "points-test",
+                Effects = [new("award", 1, new("unit", "p1-unit-3"), "triggered", [RuleTiming.RoundEnd],
+                    [Score("p1"), Score("p2")])]
+            };
+            using var result = await http.PutAsJsonAsync("/api/packages/points-test", package, token);
+            Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
+            room = await TableSession.Create(http, token, packageId: package.Id);
+            await using var red = new TableSession(app, redPlayer);
+            await using var blue = new TableSession(app);
+            await red.Join(room, "红队", "p1", token);
+            await blue.Join(room, "蓝队", "p2", token);
+            var a = await Place(red, "p1", "3", 1, 1, token);
+            var b = await Place(blue, "p2", "3", 3, 1, token);
+            var extra = await Place(blue, "p2", "4", 4, 1, token);
+            await red.Apply(new { type = "skirmish.setupComplete" }, token);
+            if (defeat != "none")
+            {
+                var scored = await blue.Apply(new { type = "figure.defeat", figureId = extra.FigureIds[0] }, token);
+                Assert.Equal(7, scored.Trackers.Single(t => t.Id == "vp-p1").Value);
+                if (defeat == "undo")
+                    await blue.Apply(new { type = "undo" }, token);
+                if (defeat is "remove" or "undo")
+                    await blue.Apply(new { type = "group.remove", groupId = extra.Id }, token);
+            }
+            if (redDamage > 0)
+                await red.Apply(new { type = "figure.adjust", figureId = a.FigureIds[0], damage = redDamage }, token);
+            if (blueDamage > 0)
+                await blue.Apply(new { type = "figure.adjust", figureId = b.FigureIds[0], damage = blueDamage }, token);
+            await red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = defeat is "keep" or "remove" ? 32 : 39 }, token);
+            await blue.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = 39 }, token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var returned = new TableSession(restarted, redPlayer);
+        await returned.Connect(room, "红队", token);
+        var ended = await returned.Apply(new { type = "round.end" }, token);
         Assert.All(ended.Trackers, tracker => Assert.Equal(40, tracker.Value));
         Assert.Equal(new SkirmishResult(winner, "points"), ended.SkirmishResult);
+        if (defeat == "remove")
+            Assert.Contains(ended.Log, entry => entry.Text.Contains("击败费用 7 比 0"));
         Assert.Equal(1, ended.Round);
         Assert.Equal("p1", ended.Initiative);
-        Assert.Null((await red.Apply(new { type = "undo" }, token)).SkirmishResult);
+        Assert.Null((await returned.Apply(new { type = "undo" }, token)).SkirmishResult);
     }
 
     [Fact]
