@@ -35,7 +35,7 @@ public sealed class SkirmishRoundTests
         await blue.Join(room, "蓝队", "p2", token);
         var a = await Place(red, "p1", "3", 5, 3, token);
         var b = await Place(blue, "p2", "3", 6, 3, token);
-        await Place(red, "p1", "4", 4, 3, token);
+        await Place(red, "p1", "4", 3, 3, token);
         // 同格和相邻的友军只算一次。墙后的敌军不争夺，双方都相邻则无人控制。
         await red.Apply(new { type = "token.place", defId = "panel", x = 5, y = 3 }, token);
         await red.Apply(new { type = "token.place", defId = "terminal", x = 4, y = 4 }, token);

@@ -11,8 +11,19 @@ namespace Tactable.Server.Tests;
 
 public sealed class TerrainRuleTests
 {
-    [Fact]
-    public async Task MassiveDeploymentRequiresEntireBaseInsideMapWithoutWallOrClosedDoor()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task MassiveDeploymentRequiresEntireBaseInsideMapWithoutWallOrClosedDoor(bool vertical) =>
+        CheckDeploymentBase(massive: true, vertical);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task OrdinaryDeploymentRequiresEntireBaseInsideMapWithoutWallOrClosedDoor(bool vertical) =>
+        CheckDeploymentBase(massive: false, vertical);
+
+    private static async Task CheckDeploymentBase(bool massive, bool vertical)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -20,24 +31,42 @@ public sealed class TerrainRuleTests
         using var http = app.CreateClient();
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
         var map = demo.Maps[0];
+        var size = vertical ? new UnitSize(1, 2) : new UnitSize(2, 1);
         var package = demo with
         {
-            Id = "heavy-setup",
+            Id = "base-setup",
             Maps = [map with { Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray(),
-                Edges = [new("v:3,1", "wall", false), new("v:5,1", "door", false)] }, .. demo.Maps.Skip(1)],
+                Edges = [new("v:3,1", "wall", false), new("v:5,1", "door", false), new("v:7,1", "door", true),
+                    new("h:1,3", "wall", false), new("h:1,5", "door", false), new("h:1,7", "door", true)] },
+                .. demo.Maps.Skip(1)],
             Units = demo.Units.Select(unit => unit.Id == "p1-unit-1"
-                ? unit with { Massive = true, Size = new(2, 1) } : unit).ToArray()
+                ? unit with { Massive = massive, Size = size } : unit).ToArray()
         };
-        using var imported = await http.PutAsJsonAsync("/api/packages/heavy-setup", package, token);
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         var room = await TableSession.Create(http, token, "skirmish", package.Id);
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
         var group = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var figureId = group.Groups[^1].FigureIds[0];
-        foreach (var x in new[] { 2, 4, map.Width - 1 })
-            Assert.False((await red.Do(new { type = "figure.move", figureId, x, y = 1 }, token)).Ok);
-        await red.Apply(new { type = "figure.move", figureId, x = 0, y = 1 }, token);
+        object Place(int offset) => new { type = "figure.move", figureId, x = vertical ? 1 : offset, y = vertical ? offset : 1 };
+        foreach (var offset in new[] { 2, 4, (vertical ? map.Height : map.Width) - 1 })
+            Assert.False((await red.Do(Place(offset), token)).Ok);
+
+        var placed = await red.Apply(Place(6), token);
+        Assert.Equal(group.Seq + 1, placed.Seq);
+        var figure = placed.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(vertical ? 1 : 6, figure.X);
+        Assert.Equal(vertical ? 6 : 1, figure.Y);
+        if (!massive)
+        {
+            // 只有第二格压到刚落位的棋子，普通底座也不能借用巨型推离。
+            var other = group.Groups[^1].FigureIds[1];
+            Assert.False((await red.Do(new { type = "figure.move", figureId = other,
+                x = vertical ? 1 : 5, y = vertical ? 5 : 1 }, token)).Ok);
+            var clear = await red.Apply(new { type = "figure.move", figureId = other, x = 0, y = 0 }, token);
+            Assert.Equal(placed.Seq + 1, clear.Seq);
+        }
     }
 
     [Theory]
