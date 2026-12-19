@@ -68,6 +68,7 @@ internal sealed partial class EffectExecution
     private bool AllowsEffectMovement(EffectTarget target) => target.Figure is { } figure && ArgText("mode") switch
     {
         "push" => !ActionEngine.PushPrevented(Board, figure),
+        _ when ActionEngine.StoppedByPush(Board, figure) => false,
         "voluntarySpaces" or "exactSpaces" => true,
         _ => ActionEngine.CanGainMovementPoints(Board, figure)
     };
@@ -294,6 +295,8 @@ internal sealed partial class EffectExecution
         var points = Number("points", 1);
         if (Board.Activation?.FigureId == figure.Id)
         {
+            if (ActionEngine.StoppedByPush(Board, figure))
+                return;
             Board.ActionState = Board.ActionState with
             {
                 MovementPoints = checked(Board.ActionState.MovementPoints + points)
@@ -315,7 +318,7 @@ internal sealed partial class EffectExecution
 
     private void SpendImmediateMovement(FigureView figure, int points)
     {
-        if (figure.IsWithdrawn || FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is not null)
+        if (figure.IsWithdrawn || ActionEngine.MoveBlocked(rules.Room, Board, figure) is not null)
             return;
 
         // 这笔点数只够走本次路线。别改当前激活的余额，也别存给下一次激活。
@@ -379,15 +382,7 @@ internal sealed partial class EffectExecution
                 return movement.CanPlaceAt(destination) ? [current with { Cell = destination }] : [];
             if (currentCells.Contains(destination))
                 return [];
-            (int W, int H)[] sizes = current.W == current.H ? [(current.W, current.H)]
-                : [(current.W, current.H), (current.H, current.W)];
-            // 筛选中的格子只需被新底座覆盖。底座其余格仍须通过完整落点校验。
-            return [.. from size in sizes
-                from dy in Enumerable.Range(0, size.H)
-                from dx in Enumerable.Range(0, size.W)
-                let footprint = new MovementFootprint(new(destination.X - dx, destination.Y - dy), size.W, size.H)
-                where movement.CanPlaceFootprint(footprint)
-                select footprint];
+            return [.. current.Covering(destination).Where(movement.CanPlaceFootprint)];
         }
     }
 

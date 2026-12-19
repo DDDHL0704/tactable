@@ -674,6 +674,8 @@ internal static class ActionEngine
 
     public static string EndRound(RuleBatchContext rules)
     {
+        // 即使跳过了全部激活，回合开始时的限制也不能带到回合结束。
+        rules.Board.ActionState = rules.Board.ActionState with { DisplacingFigures = [] };
         if (rules.Story is { } story)
             return story.FinishStatus();
 
@@ -743,8 +745,13 @@ internal static class ActionEngine
         return $"{figure.Label} 支付 1 点疲劳，获得 1 点移动";
     }
 
+    internal static bool StoppedByPush(BoardState board, FigureView figure) =>
+        board.ActionState.DisplacingFigures.Contains(figure.Id)
+        || board.ActionState.MovementStoppedByPush && board.Activation?.FigureId == figure.Id;
+
     internal static string? MoveBlocked(RoomState room, BoardState board, FigureView figure) =>
-        board.ActionState.MovementStoppedByPush ? "推离棋子后，本次激活不能再移动"
+        StoppedByPush(board, figure)
+            ? board.Activation is null ? "推离棋子后，本时段不能再移动" : "推离棋子后，本次激活不能再移动"
             : FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true);
 
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>

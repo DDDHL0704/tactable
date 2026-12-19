@@ -67,6 +67,22 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
+    public void LargeBasePlacementUsesNearestLayerAndRespectsConfinement()
+    {
+        var original = new MovementFootprint(new(0, 0), 2, 1);
+        var mover = new Figure("巡逻车", "p1", original.Cells());
+        var other = new Figure("运输车", "p2", original.Cells());
+        string[] terrain = ["..x", "x.x", "..."];
+        var engine = new MovementEngine(3, 3, terrain, [], mover, [mover, other]);
+        Assert.Empty(engine.ClosestPushCells());
+        Assert.Equal(new MovementFootprint(new(1, 1), 1, 2), Assert.Single(engine.NearestPlacements(original)));
+
+        var confined = new MovementEngine(3, 3, terrain, [], mover, [mover, other],
+            noExitRegions: [original.Cells().ToHashSet()]);
+        Assert.Empty(confined.NearestPlacements(original));
+    }
+
+    [Fact]
     public void PushLooksForSpaceOnTheReachableSideOfAnImpassableEdge()
     {
         var engine = Engine(["...."], [new(2, 0)], [new("v:3,0", "impassable")],

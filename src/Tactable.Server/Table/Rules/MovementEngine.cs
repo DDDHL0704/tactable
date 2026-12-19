@@ -6,6 +6,15 @@ internal sealed record MovementFootprint(Cell Cell, int W, int H)
 {
     public static MovementFootprint Of(FigureView figure) => new(new(figure.X!.Value, figure.Y!.Value), figure.W, figure.H);
 
+    public IEnumerable<MovementFootprint> Covering(Cell destination)
+    {
+        (int W, int H)[] sizes = W == H ? [(W, H)] : [(W, H), (H, W)];
+        return from size in sizes
+               from dy in Enumerable.Range(0, size.H)
+               from dx in Enumerable.Range(0, size.W)
+               select new MovementFootprint(new(destination.X - dx, destination.Y - dy), size.W, size.H);
+    }
+
     public Cell[] Cells() =>
         [.. from dy in Enumerable.Range(0, H)
             from dx in Enumerable.Range(0, W)
@@ -289,6 +298,28 @@ internal sealed class MovementEngine
     }
 
     public Cell[] ClosestPushCells() => ClosestPushPaths().Select(move => move.Cell).ToArray();
+
+    // 大型棋子确实推不出去时才改为放置。按两副底座之间的格距取最近一层，允许换朝向。
+    public MovementFootprint[] NearestPlacements(MovementFootprint original)
+    {
+        var before = original.Cells();
+        var found = new HashSet<MovementFootprint>();
+        int? nearest = null;
+        foreach (var (cell, distance) in _geometry.CellsByDistance(_startingCells))
+        {
+            if (distance > nearest)
+                break;
+            foreach (var placement in original.Covering(cell))
+            {
+                var after = placement.Cells();
+                if (!CanPlaceCells(after) || !StaysInRequiredRegions(before, after))
+                    continue;
+                nearest = distance;
+                found.Add(placement);
+            }
+        }
+        return [.. found.OrderBy(item => item.Cell.Y).ThenBy(item => item.Cell.X).ThenBy(item => item.W)];
+    }
 
     // 推离不花移动点。排除的格子只限制落点，地形和阻挡边仍限制整条路线。
     public MovementReach[] ClosestPushPaths(HashSet<Cell>? excluded = null,

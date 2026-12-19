@@ -4964,6 +4964,55 @@ public sealed class EffectRuntimeTests
         static int Score(TableView snapshot, string id) => snapshot.Trackers.Single(tracker => tracker.Id == id).Value;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MassiveInsertedMoveDisplacesOnlyOncePerRoundBoundary(bool general)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string move = """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}""";
+        const string action = """{"type":"insertAction","target":{"kind":"self"},"actionKind":"general"}""";
+        var room = await Create(http, token, [
+            Effect("advance", "unit", Unit, RuleTiming.RoundEnd, general ? action : move, move)
+                with { Timing = [RuleTiming.RoundEnd, RuleTiming.RoundStart] }
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Massive = true, Figures = 1 } : unit).ToArray()
+        });
+
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var mover = (await Place(red, "p1", 1, 1, token)).FigureIds[0];
+        var other = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        var view = await red.Apply(new { type = "round.end" }, token);
+        foreach (var round in new[] { 1, 2 })
+        {
+            // 同一窗口的第二次移动不能再提出。下一回合开始时应重新允许。
+            Assert.Equal(round, view.Round);
+            Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            var moving = await red.Apply(Choose(view, $"cell:{round + 1}:1"), token);
+            var waiting = await blue.View(item => item.Seq == moving.Seq &&
+                item.Action.Choice?.Kind == "figure.massivePush", token);
+            var option = Assert.Single(waiting.Action.Choice!.Options!,
+                item => item.Cell is { Y: 1 } point && point.X == round + 2);
+            var moved = await blue.Apply(Choose(waiting, option.Id), token);
+            view = await red.View(item => item.Seq == moved.Seq && item.Round == 2 &&
+                item.Figures.Single(piece => piece.Id == mover).X == round + 1, token);
+            Assert.Equal(round + 1, view.Figures.Single(item => item.Id == mover).X);
+            Assert.Equal(round + 2, view.Figures.Single(item => item.Id == other).X);
+        }
+        Assert.Null(view.Action.Choice);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal(1, undone.Figures.Single(item => item.Id == mover).X);
+        Assert.Equal(2, undone.Figures.Single(item => item.Id == other).X);
+    }
+
     [Fact]
     public async Task RoundEndChoiceFinishesBeforeNextRoundStarts()
     {
@@ -8351,6 +8400,63 @@ public sealed class EffectRuntimeTests
         var undone = await player.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
         Assert.All(undone.Figures, figure => Assert.Equal(0, figure.Damage));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MassivePushUsesPlacementOnlyWhenLargeBaseCannotSlide(bool canSlide)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [], package =>
+        {
+            var map = package.Maps[0];
+            var terrain = Enumerable.Repeat(new string('x', map.Width), map.Height).ToArray();
+            // 横向底座只有向右能推出去。封住右边后，剩下两个并列的纵向放置位置。
+            terrain[1] = terrain[3] = "xxx." + terrain[1][4..];
+            terrain[2] = (canSlide ? "x...." : "x...x") + terrain[2][5..];
+            return package with
+            {
+                Maps = [map with { Terrain = terrain, Edges = [] }, .. package.Maps.Skip(1)],
+                Units = package.Units.Select(unit => unit.Id switch
+                {
+                    Unit => unit with { Massive = true, Figures = 1 },
+                    Enemy => unit with { Size = new(2, 1), Figures = 1 },
+                    _ => unit
+                }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var mover = await Place(red, "p1", 1, 2, token);
+        var occupant = (await Place(blue, "p2", 2, 2, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new { type = "figure.move", figureId = mover.FigureIds[0], x = 2, y = 2 }, token);
+        if (!canSlide)
+        {
+            var waiting = await blue.View(view => view.Seq == moved.Seq &&
+                view.Action.Choice?.Kind == "figure.massivePush", token);
+            var options = waiting.Action.Choice!.Options!;
+            Assert.Equal(2, options.Length);
+            var chosen = Assert.Single(options, option => option.Cell is { X: 3, Y: 1 });
+            moved = await blue.Apply(Choose(waiting, chosen.Id), token);
+        }
+        var after = moved.Figures.Single(item => item.Id == occupant);
+        Assert.Equal(3, after.X);
+        Assert.Equal(canSlide ? 2 : 1, after.Y);
+        Assert.Equal(canSlide ? (2, 1) : (1, 2), (after.W, after.H));
+        Assert.Equal(0, moved.Action.MovementPoints);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        var before = undone.Figures.Single(item => item.Id == occupant);
+        Assert.Equal((2, 1), (before.W, before.H));
+        Assert.Equal(2, before.X);
+        Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
     }
 
     [Theory]
