@@ -19,7 +19,11 @@ public sealed record PackageDef(
     public string? NameZh { get; init; }
 }
 
-public sealed record PackageSettings(GeometrySettings? Geometry);
+public sealed record PackageSettings(GeometrySettings? Geometry)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SkirmishInitiativeDie { get; init; }
+}
 public sealed record GeometrySettings(string? Diagonal, bool? BlockLosCorners, bool? AllowLosGrazing);
 public sealed record DieDef(string Id, string Name, string Color, string Pool, DieFace[] Faces)
 {
@@ -203,11 +207,19 @@ public sealed record CardDef(
     public string? ItemLimitGroup { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CommandLimit { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishUpgradeDef? SkirmishUpgrade { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardWeaponDef? Weapon { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WeaponModificationDef? Modification { get; init; }
 }
+
+public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Unique = false);
 
 public sealed record CardWeaponDef(AttackDef Attack, SurgeDef[]? Surges = null, int ModificationSlots = 0)
 {

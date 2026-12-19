@@ -744,6 +744,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
+| `skirmish.prepare` | 无 | 双方入座并在备战区组军后，任一方可开始标准开场。按第 9 节校验、定先手、选区并依次部署。 |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
@@ -1078,6 +1079,15 @@ type Roll = {
 | 卡区 | 每方：牌库、手牌、弃牌堆、场上 | 同左 |
 | 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
 | 回合结束 | 进入状态阶段，先手方确认后复位部署组和卡牌、回合加一并交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
+
+**遭遇战标准开场**
+
+双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
+
+1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营须相同，混编由部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean}` 声明，费用取 `cost`。放在所属方场上区且正面公开，计入费用和份数。
+2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
+3. 部署费用低的一方选择首轮先手。同费双方各掷一次先手骰，精度高的一方先手，平手重掷。骰子取 `settings.skirmishInitiativeDie`，省略取 `blue`，没有时兼容演示包的 `aim`。须为精度有变化的攻击骰。日志记录每次精度。
+4. 先手选区并部署本方全部棋子，再由另一方部署在另一区。选择棋子和朝向用 `effect` 待选，选格用 `story.placeCell`，均提交服务端给出的选项编号。服务端保留能尽量填满部署区的合法落位。区内放不下剩余底座时按数格距离提供最近合法格。双方完成后自动发起手牌并处理开场效果。待选期间沿用座位、版本和请求编号检查，撤销回到本次标准开场前。
 
 遭遇战确认开场布置或首次激活自动完成布置时，每方分别检查自己的牌库。手牌为空且牌库正好有 15 张可抽的 `deck: "command"` 指令牌时，自动洗匀并抽 3 张，再处理开场效果。已手抽和不完整的自由牌库不自动发起手牌。
 
