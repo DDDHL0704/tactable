@@ -14,6 +14,91 @@ namespace Tactable.Server.Tests;
 public sealed class StoryAutoTests
 {
     [Fact]
+    public async Task ManualRoundEndSurvivesAdvanceAndCanRepeatOnConsecutiveRounds()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"patrol","mode":"manual","repeat":"perRound","hint":{"text":"安排巡逻"},
+               "when":{"type":"round","timing":"end","rounds":[1,2]}},
+              {"id":"signal","mode":"manual","hint":{"text":"发送信号"},
+               "when":{"type":"round","timing":"end","rounds":[1,2]}}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        Assert.Empty(initial.Story!.Pending!);
+
+        for (var round = 1; round <= 3; round++)
+        {
+            await hero.Apply(new { type = "round.end" }, token);
+            var next = await officer.Apply(new { type = "round.statusDone" }, token);
+            Assert.Equal(round + 1, next.Round);
+            Assert.Null((await hero.View(v => v.Round == next.Round, token)).Story!.Pending);
+            if (round == 1)
+            {
+                Assert.Contains(next.Story!.Pending!, p => p.Id == "signal");
+                next = await officer.Apply(new { type = "story.trigger", eventId = "signal" }, token);
+            }
+            if (round <= 2)
+            {
+                Assert.Equal("patrol", Assert.Single(next.Story!.Pending!).Id);
+                next = await officer.Apply(new { type = "story.trigger", eventId = "patrol" }, token);
+            }
+            Assert.Empty(next.Story!.Pending!);
+        }
+    }
+
+    [Fact]
+    public async Task ManualStatusAndNextRoundStartRemainAvailableAfterRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var officerId = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+                [
+                  {"id":"count","mode":"manual","hint":{"text":"清点"},
+                   "when":{"type":"timing","timing":"round.status"}},
+                  {"id":"signal","mode":"manual","hint":{"text":"发信号"},
+                   "when":{"type":"round","timing":"start","rounds":[2]}}
+                ]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            await using var hero = new TableSession(app);
+            await using var officer = new TableSession(app, officerId);
+            room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+            await hero.Connect(room, "运输队", token);
+            await officer.Join(room, "守卫", "p1", token);
+            var status = await officer.Apply(new { type = "round.end" }, token);
+            Assert.Equal("count", Assert.Single(status.Story!.Pending!).Id);
+            await officer.Apply(new { type = "round.statusDone" }, token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, officerId);
+        var restored = await rejoined.Connect(room, "守卫", token);
+        Assert.Equal(["count", "signal"], restored.Story!.Pending!.Select(item => item.Id));
+        var confirmed = await rejoined.Apply(new { type = "story.trigger", eventId = "count" }, token);
+        Assert.Equal("signal", Assert.Single(confirmed.Story!.Pending!).Id);
+    }
+
+    [Fact]
     public async Task RelativeRoundUsesLastEventRoundAndEndsOnlyAtConfiguredTiming()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

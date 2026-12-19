@@ -1329,6 +1329,8 @@ type StoryResultDef = {
 
 `StoryRegion`、`StoryDoor` 和 `StorySetup` 用上一小节结构。`winner: null` 可写无单一胜方的共同结局。事件默认为一次性自动触发。手动事件需有 `hint`，写明时点、选项和人工操作。服务器可按可见前置条件缩小待触发范围。条件本身完全靠人判断时用 `manual`。结束条件也可设 `mode: "manual"`，由指挥官方提交。
 
+普通手动事件的顶层 `when` 为 `round`，或为指向回合开始、状态阶段开始、回合结束的 `timing` 时，服务器在命中时点后将其保留在指挥方的 `story.pending`，换轮和重连后仍可用 `story.trigger` 确认。该提醒不暂停换轮。同一事件未确认时只列一项，重复命中按最近一次的回合登记。确认后按命中回合计算重复限制和相对回合。剧情选项仍走 `action.choice`。
+
 可提前公开的事件用 `earlyReveal` 写给双方看的触发条件和规则。任务简报和结果由各自的字段定义。选定后，`story.revealedEvents` 返回 `{id, seq, title, text}`，其中 `text` 来自 `earlyReveal`。正常触发的记录仍由 `story.events` 提供，按原有可见范围投影。提前公开随原批次保存与撤销。
 
 必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。
