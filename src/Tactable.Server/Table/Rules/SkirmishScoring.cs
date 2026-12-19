@@ -4,16 +4,16 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class SkirmishScoring
 {
-    internal static void Update(RuleBatchContext rules, bool pending)
+    internal static void Update(RuleBatchContext rules, BoardState previous)
     {
         var room = rules.Room;
         var board = rules.Board;
         if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted)
             return;
 
-        // 待选可分多次续跑。只统计这次提交中新全灭的部署组，撤销时计分随桌面一起回退。
+        // 待选可分多次续跑。响应全部完成后才和操作开始时的快照比较，撤销时计分随桌面一起回退。
         var fallen = board.Figures.Where(f => f.Defeated).Select(f => f.Id).ToHashSet();
-        fallen.ExceptWith(room.Board.Figures.Where(f => f.Defeated).Select(f => f.Id));
+        fallen.ExceptWith(previous.Figures.Where(f => f.Defeated).Select(f => f.Id));
         foreach (var group in board.Groups.Where(g => !g.IsCompanion))
         {
             if (!group.FigureIds.Any(fallen.Contains) || !GroupAttachments.LastDefeated(board, group.Id))
@@ -26,9 +26,6 @@ internal static class SkirmishScoring
             rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利点");
         }
 
-        // 同一操作的击败响应全部处理完再公布胜方，避免留下无法提交的待选。
-        if (pending)
-            return;
         bool Eliminated(string seat)
         {
             var groups = board.Groups.Where(g => g.Owner == seat && !g.IsCompanion).Select(g => g.Id).ToHashSet();

@@ -104,7 +104,8 @@ internal sealed partial class RoomService
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     EffectRuntime.Expire(room, board);
                     pending = batch.Choice is null ? null : batch;
-                    SkirmishScoring.Update(rules, pending is not null);
+                    if (pending is null)
+                        SkirmishScoring.Update(rules, previous);
                     storyActions = RuleLogs(rules);
                 }
             }
@@ -170,7 +171,8 @@ internal sealed partial class RoomService
         rules.Resolve(optionId!);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         EffectRuntime.Expire(room, board);
-        SkirmishScoring.Update(rules, batch.Choice is not null);
+        if (batch.Choice is null && room.UndoSnapshots.LastOrDefault() is { } start && start.BatchId == batch.Id)
+            SkirmishScoring.Update(rules, start.Board);
         var storyActions = RuleLogs(rules);
         var result = new TableResult(true, Seq: seq);
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
