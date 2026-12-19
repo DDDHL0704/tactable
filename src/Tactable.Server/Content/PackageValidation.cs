@@ -240,6 +240,15 @@ internal static partial class PackageValidation
                 $"场景 {scenario.Id} 的标记物或部署区无效");
         }
 
+        var scenarios = package.Scenarios.ToDictionary(s => s.Id);
+        foreach (var scenario in package.Scenarios)
+            if (scenario.SkirmishMissionDecks is { } decks)
+                Require(decks.Count == 2 && decks.ContainsKey("p1") && decks.ContainsKey("p2")
+                    && decks.Values.All(pool => pool is { Length: > 0 } && pool.Distinct().Count() == pool.Length
+                        && pool.All(id => id is not null && scenarios.TryGetValue(id, out var selected)
+                            && selected.HasSkirmishZones())),
+                    $"场景 {scenario.Id} 的遭遇战任务牌堆无效。双方各需一份不重复的场景列表，每个场景须有双方部署区");
+
         StoryValidation.Validate(package, maps);
         foreach (var scenario in package.Scenarios)
             foreach (var stage in scenario.Script?.MapStages ?? [])

@@ -161,10 +161,64 @@ public sealed class SkirmishOpeningTests
         }
     }
 
+    [Fact]
+    public async Task WinnerDrawsFromOwnMissionDeckBeforeZoneChoiceAndRestartAndUndoKeepTheRightMap()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var map = demo.Maps[0] with { Id = "second-map" };
+        var start = demo.Scenarios.Single(s => s.Id == "supplies") with
+        {
+            SkirmishMissionDecks = new() { ["p1"] = ["supplies"], ["p2"] = ["signals"] }
+        };
+        var mission = demo.Scenarios.Single(s => s.Id == "signals") with
+        {
+            MapId = map.Id, Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
+        };
+        await game.Join(demo with
+        {
+            Maps = [.. demo.Maps, map], Scenarios = [start, mission],
+            Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray()
+        });
+        await game.Group("p1", 3);
+        await game.Group("p2", 3);
+        await game.Decks();
+        var prepare = new { type = "skirmish.prepare" };
+        var before = await game.Red.Apply(prepare, game.Token);
+        Assert.Equal("supplies", before.ScenarioId);
+        var result = await game.Choose(game.Red, before, "p2");
+        var drawn = await game.Pending(game.Blue, result);
+        Assert.Equal("signals", drawn.ScenarioId);
+        Assert.Equal(map.Id, drawn.Map.Id);
+        Assert.All(drawn.Tokens, t => Assert.Equal("beacon", t.DefId));
+        Assert.Equal(new[] { "北区", "南区" }, drawn.Action.Choice!.Options!.Select(option => option.Label));
+        var restored = await game.Restart();
+        Assert.Equal(drawn.ScenarioId, restored.ScenarioId);
+        Assert.Equal(drawn.Action.Choice.Id, restored.Action.Choice!.Id);
+        Assert.Equal(drawn.Tokens.Select(t => t.Id), restored.Tokens.Select(t => t.Id));
+        var first = await game.Choose(game.Blue, restored, "p1");
+        var placed = await game.Choose(game.Blue, first, "0,0");
+        var next = await game.Pending(game.Red, placed);
+        var done = await game.Choose(game.Red, next, "11,9");
+        Assert.Null(done.Action.Choice);
+        Assert.Single(done.Log, entry => entry.Text.Contains("抽到任务"));
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal("supplies", undo.ScenarioId);
+        Assert.Equal(before.Map.Id, undo.Map.Id);
+        Assert.Equal(before.Tokens.Select(t => t.Id), undo.Tokens.Select(t => t.Id));
+        var replay = await game.Red.Apply(prepare, game.Token);
+        var other = await game.Choose(game.Red, replay, "p1");
+        Assert.Equal("supplies", other.ScenarioId);
+        Assert.DoesNotContain(other.Action.Choice!.Options!, option => option.Label == "北区");
+    }
+
     [Theory]
     [InlineData("die")]
     [InlineData("copies")]
     [InlineData("upgrade")]
+    [InlineData("unknown")]
+    [InlineData("duplicate")]
+    [InlineData("missingSeat")]
     public async Task InvalidOpeningMetadataIsRejectedOnImport(string kind)
     {
         await using var app = new TactableApp();
@@ -173,6 +227,16 @@ public sealed class SkirmishOpeningTests
         var package = demo with
         {
             Id = "invalid-opening",
+            Scenarios = demo.Scenarios.Select(scenario => scenario with
+            {
+                SkirmishMissionDecks = kind switch
+                {
+                    "unknown" => new() { ["p1"] = ["unknown"], ["p2"] = ["signals"] },
+                    "duplicate" => new() { ["p1"] = ["signals", "signals"], ["p2"] = ["supplies"] },
+                    "missingSeat" => new() { ["p1"] = ["supplies"] },
+                    _ => null
+                }
+            }).ToArray(),
             Settings = kind == "die" ? new(null) { SkirmishInitiativeDie = "guard" } : null,
             Cards = demo.Cards.Select(card => kind switch
             {
@@ -187,7 +251,12 @@ public sealed class SkirmishOpeningTests
 
     private sealed class Game : IAsyncDisposable
     {
-        private readonly TactableApp app = new();
+        private readonly TactableApp storage = new();
+        private TactableApp app;
+        private string room = null!;
+
+        public Game() => app = new(storage.DataPath);
+
         private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
         internal CancellationToken Token => timeout.Token;
         internal TableSession Red { get; private set; } = null!;
@@ -205,11 +274,25 @@ public sealed class SkirmishOpeningTests
             var package = demo with { Id = "opening" };
             using var result = await http.PutAsJsonAsync("/api/packages/opening", package, Token);
             Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(Token));
-            var room = await TableSession.Create(http, Token, packageId: package.Id);
+            room = await TableSession.Create(http, Token, packageId: package.Id);
             Red = new TableSession(app);
             Blue = new TableSession(app);
             await Red.Join(room, "红队", "p1", Token);
             await Blue.Join(room, "蓝队", "p2", Token);
+        }
+
+        internal async Task<TableView> Restart()
+        {
+            var red = Red.PlayerId;
+            var blue = Blue.PlayerId;
+            await Red.DisposeAsync();
+            await Blue.DisposeAsync();
+            await app.DisposeAsync();
+            app = new(storage.DataPath);
+            Red = new TableSession(app, red);
+            Blue = new TableSession(app, blue);
+            await Red.Connect(room, "红队", Token);
+            return await Blue.Connect(room, "蓝队", Token);
         }
 
         internal async Task<GroupView> Group(string owner, int number) =>
@@ -240,6 +323,7 @@ public sealed class SkirmishOpeningTests
             if (Red is not null) await Red.DisposeAsync();
             if (Blue is not null) await Blue.DisposeAsync();
             await app.DisposeAsync();
+            await storage.DisposeAsync();
             timeout.Dispose();
         }
     }

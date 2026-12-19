@@ -109,7 +109,7 @@ internal sealed partial class RoomService
                     storyActions = RuleLogs(rules);
                 }
             }
-            var recorded = RecordOperation(room with { Board = board, PendingBatch = pending }, seat,
+            var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
                 text, undoneSeq, storyActions, audience, batchId);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
@@ -183,7 +183,7 @@ internal sealed partial class RoomService
             snapshots.Add(new(batch.Id, seq, room.Board) { PendingBatch = pending, Seat = seat, UndoId = RoomState.NewId() });
         }
         KeepAgendasPublic(room.Board, board, snapshots);
-        var resumed = room with { Board = board, PendingBatch = batch.Choice is null ? null : batch,
+        var resumed = room.WithBoard(board) with { PendingBatch = batch.Choice is null ? null : batch,
             UndoSnapshots = snapshots };
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
             batchId: batch.Id, continuing: !startsDeployment);
