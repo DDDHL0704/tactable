@@ -79,6 +79,8 @@ internal sealed partial class RoomService
             }
             else
             {
+                if (previous.SkirmishResult is not null)
+                    throw new OperationError("遭遇战已结束，可撤销");
                 if (previous.Story?.ResultId is not null)
                     throw new OperationError("任务已结束，可撤销");
                 if (room.MissionId is not null && previous.Story is null)
@@ -102,6 +104,7 @@ internal sealed partial class RoomService
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     EffectRuntime.Expire(room, board);
                     pending = batch.Choice is null ? null : batch;
+                    SkirmishScoring.Update(rules, pending is not null);
                     storyActions = RuleLogs(rules);
                 }
             }
@@ -167,6 +170,7 @@ internal sealed partial class RoomService
         rules.Resolve(optionId!);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         EffectRuntime.Expire(room, board);
+        SkirmishScoring.Update(rules, batch.Choice is not null);
         var storyActions = RuleLogs(rules);
         var result = new TableResult(true, Seq: seq);
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
