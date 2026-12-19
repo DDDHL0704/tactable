@@ -1,0 +1,141 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class CommandPlayTests
+{
+    [Fact]
+    public async Task CommandsRequireOneEligibleFigureStayPublicUntilResolvedThenDiscardAndUndoTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var unit = demo.Units.Single(u => u.Id == "p1-unit-3");
+        static EffectOp Op(string json) => JsonSerializer.Deserialize<EffectOp>(json, Database.Json)!;
+        var package = demo with
+        {
+            Id = "command-test",
+            Units = demo.Units.Select(u => u.Id switch
+            {
+                "p1-unit-3" => u with { Faction = "station", Tags = ["heavy", "guard"] },
+                "p1-unit-4" => u with { Faction = "station", Tags = ["guard"] },
+                _ => u
+            }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == "p1-card-01" ? c with
+            {
+                CommandUser = new(unit.Name, "station", ["heavy", "guard"])
+            } : c).ToArray(),
+            Effects = [new("inspect", 1, new("card", "p1-card-01"), "triggered", [RuleTiming.CommandCardPlay],
+                [Op("""
+                    {"type":"choose","choiceId":"mode","prompt":"选择执行方式","required":true,
+                     "source":[{"id":"send","label":"发出信号"},{"id":"keep","label":"维持信号"}]}
+                    """),
+                 Op("""{"type":"damage","target":{"kind":"self"},"amount":1}""")]),
+                new("discard-point", 1, new("unit", unit.Id), "triggered", [RuleTiming.CardDiscard],
+                    [Op("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")])]
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/command-test", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红队", "p1", token);
+        await blue.Join(room, "蓝队", "p2", token);
+        var actor = await Place(3, 1);
+        var other = await Place(4, 3);
+        await red.Apply(new { type = "card.add", defId = "p1-card-01", count = 2, zoneId = "p1-hand" }, token);
+        var hand = await red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, token);
+        var cards = Cards(hand, "hand").ToArray();
+        var first = new { cardId = cards[0].Id, figureId = actor };
+        var same = new { cardId = cards[1].Id, figureId = actor };
+        var second = new { cardId = cards[2].Id };
+        const string type = "card.playCommands";
+        var hidden = await blue.Do(new { type, plays = new[] { first } }, token);
+        Assert.False(hidden.Ok);
+        Assert.Contains("本方手中", hidden.Error);
+        foreach (var id in new[] { null, other })
+        {
+            var wrong = await red.Do(new { type, plays = new[] { new { cardId = cards[0].Id, figureId = id } } }, token);
+            Assert.Contains("同时符合", wrong.Error);
+        }
+        var move = await red.Do(new { type = "card.move", cardId = first.cardId, toZoneId = "p1-play" }, token);
+        Assert.Contains("指定使用棋子", move.Error);
+        var duplicate = await red.Do(new { type, plays = new[] { first, same } }, token);
+        Assert.Contains("同名", duplicate.Error);
+        var waiting = await red.Apply(new { type, plays = new object[] { first, second } }, token);
+        var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Empty(Cards(waiting, "discard"));
+        Assert.Equal(first.cardId, Assert.Single(Cards(waiting, "play")).Id);
+        var publicView = await blue.View(v => v.Seq == waiting.Seq, token);
+        Assert.Equal("p1-card-01", Assert.Single(Cards(publicView, "play")).DefId);
+        Assert.All(Cards(publicView, "hand"), card => Assert.Null(card.DefId));
+        Assert.Null(publicView.Action.Choice!.Options);
+        var done = await red.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "send",
+            seq = waiting.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        Assert.Null(done.Action.Choice);
+        Assert.Empty(Cards(done, "play"));
+        Assert.Equal(new[] { first.cardId, second.cardId }, Cards(done, "discard").Select(card => card.Id));
+        Assert.All(Cards(done, "discard"), card => Assert.True(card.FaceUp));
+        Assert.Equal(1, done.Figures.Single(f => f.Id == actor).Damage);
+        Assert.Equal(2, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var later = await red.Apply(new { type, plays = new[] { same } }, token);
+        Assert.NotNull(later.Action.Choice);
+        await red.Apply(new { type = "undo" }, token);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(cards.Select(card => card.Id), Cards(undo, "hand").Select(card => card.Id));
+        Assert.Empty(Cards(undo, "discard"));
+        Assert.Equal(0, undo.Figures.Single(f => f.Id == actor).Damage);
+        Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+
+        async Task<string> Place(int number, int x)
+        {
+            var view = await red.Apply(new { type = "group.create", owner = "p1", unitDefId = $"p1-unit-{number}" }, token);
+            var figureId = view.Groups[^1].FigureIds[0];
+            await red.Apply(new { type = "figure.move", figureId, x, y = 1 }, token);
+            return figureId;
+        }
+        static IEnumerable<CardView> Cards(TableView view, string kind) => view.Zones.Single(z => z.Id == $"p1-{kind}").Cards;
+    }
+
+    [Theory]
+    [InlineData("unit")]
+    [InlineData("faction")]
+    [InlineData("tag")]
+    public async Task EachPrintedRestrictionAppliesToTheChosenUser(string mismatch)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var unit = demo.Units.Single(u => u.Id == "p1-unit-3");
+        var restrictions = new CommandUserDef(mismatch == "unit" ? "巡线员" : unit.Name,
+            mismatch == "faction" ? "field" : "station", ["guard", mismatch == "tag" ? "light" : "heavy"]);
+        var package = demo with
+        {
+            Id = "command-user",
+            Units = demo.Units.Select(u => u == unit ? u with { Faction = "station", Tags = ["guard", "heavy"] } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == "p1-card-01" ? c with { CommandUser = restrictions } : c).ToArray()
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/command-user", package, token);
+        imported.EnsureSuccessStatusCode();
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var player = new TableSession(app);
+        await player.Join(room, "守卫", "p1", token);
+        var created = await player.Apply(new { type = "group.create", owner = "p1", unitDefId = unit.Id }, token);
+        var figureId = Assert.Single(created.Figures).Id;
+        await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+        var hand = await player.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
+        var cardId = Assert.Single(hand.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+        var result = await player.Do(new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } }, token);
+        Assert.False(result.Ok);
+        Assert.Contains("同时符合", result.Error);
+    }
+}

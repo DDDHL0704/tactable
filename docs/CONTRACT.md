@@ -319,6 +319,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 两个移动窗口都提供 `activation.figure`，记录发生移动时正在激活的棋子。两个窗口也提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。大型棋子无法推移而改为放置时为 `place`，只记录起点和最终底座，不虚构沿途格。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
 - `mission.start` 在任务布置完毕后发一次。其效果和待选全部完成后发 `mission.openDeployment`，使用同一组任务上下文。常规开放组在 `mission.start` 选，按战役取得记录补选的组在 `mission.openDeployment` 选。两个时点及其待选都结算后才进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
+- `cards[].commandUser?: {unitName?: string; faction?: string; tags?: string[]}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
+- `card.playCommands` 的一次提交代表一个时点。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。
 - `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind` 和 `deploy.baseCost`。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - `deploy.cost` 和 `deploy.after` 都提供 `deploy.unitDefId`，取部署组的单位定义编号。用 `compare` 的 `eq` 匹配一个编号，或用 `in` 匹配多个编号。
@@ -723,7 +725,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌。效果中的 `draw` 还可指定目标牌区 |
-| `card.move` | `cardId, toZoneId, faceUp?, toTop?` | 打出、弃牌、放回 |
+| `card.move` | `cardId, toZoneId, faceUp?, toTop?` | 手动摆牌、弃牌、放回。有使用条件的指令牌从手牌进场须走打出操作。 |
+| `card.playCommands` | `plays: {cardId: string; figureId?: string}[]` | 遭遇战同一时点打出一张或多张本方手中的指令牌，按提交顺序处理。不能重复同名，结算后公开弃置。 |
 | `card.shuffle` | `zoneId` | 洗牌 |
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
 | `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |

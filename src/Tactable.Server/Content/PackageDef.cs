@@ -182,6 +182,8 @@ public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
     public string? TextZh { get; init; }
 }
 
+public sealed record CommandUserDef(string? UnitName, string? Faction, string[]? Tags);
+
 public sealed record TimePeriodRange([property: JsonRequired] int Min, [property: JsonRequired] int Max);
 
 public sealed record CardDef(
@@ -199,6 +201,9 @@ public sealed record CardDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TimePeriodRange? TimePeriod { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CommandUserDef? CommandUser { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItemCategory { get; init; }
