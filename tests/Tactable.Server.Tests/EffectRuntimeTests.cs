@@ -4768,17 +4768,21 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackSurgeResolve, 0)]
     [InlineData(RuleTiming.AttackSurgeAfter, 0)]
     [InlineData(RuleTiming.AttackSurgeAfter, 20)]
-    public async Task PurchasedBlastUsesTheSameDamageThresholdBeforeAndAfterAttack(string timing, int block)
+    [InlineData(RuleTiming.AttackSurgeResolve, 0, true)]
+    [InlineData(RuleTiming.AttackSurgeAfter, 0, true)]
+    [InlineData(RuleTiming.AttackSurgeAfter, 20, true)]
+    public async Task PurchasedAreaDamageUsesTheSameThresholdBeforeAndAfterAttack(string timing, int block, bool cleave = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
-        var surge = Effect("blast", "unit", Enemy, timing,
-            """{"type":"blast","target":{"kind":"target"},"radius":1,"amount":1}""") with
+        var surge = Effect("area", "unit", Enemy, timing, cleave
+            ? """{"type":"cleave","target":{"kind":"playerChoice","objectKind":"figure","relation":"enemy"},"amount":1}"""
+            : """{"type":"blast","target":{"kind":"target"},"radius":1,"amount":1}""") with
         {
-            Mode = "activated", Cost = new("surge", 1), NameZh = "近距爆破"
+            Mode = "activated", Cost = new("surge", 1), NameZh = "近距追击"
         };
         var package = demo with
         {
@@ -4812,13 +4816,20 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
         var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
-        var option = Assert.Single(first.Options!, item => item.Label.Contains("近距爆破"));
+        var option = Assert.Single(first.Options!, item => item.Label.Contains("近距追击"));
         var paid = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
             optionId = option.Id, seq = offered.Seq, requestId = "purchase" }, token);
-        var finished = await blue.Apply(new { type = "choice.resolve", choiceId = paid.Action.Choice!.Id,
-            optionId = "finish", seq = paid.Seq, requestId = "finish" }, token);
+        var finished = paid;
+        while (finished.Action.Choice is { } choice)
+        {
+            if (choice.Kind != "surge" && timing == RuleTiming.AttackSurgeAfter)
+                Assert.Equal(nearby.FigureIds[0], Assert.Single(choice.Options!).Id);
+            finished = await blue.Apply(Choose(finished, choice.Kind == "surge" ? "finish" : nearby.FigureIds[0]), token);
+        }
         Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
         Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
+        var undo = await blue.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undo.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
     }
 
     [Theory]
