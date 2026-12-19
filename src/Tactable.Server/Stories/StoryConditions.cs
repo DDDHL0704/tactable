@@ -136,6 +136,16 @@ internal sealed partial class StoryEngine
 
     private bool MatchToken(StoryCondition condition, bool includeSignals)
     {
+        if (condition.InteractionId is { } rule && rule != TokenInteractionId)
+            return false;
+        if (condition.State == "entered")
+        {
+            if (!includeSignals || tokenSteps.Count == 0)
+                return false;
+            var region = PositionCells(condition.RegionId, null, 0);
+            return condition.Refs!.Distinct().Count(reference => tokenSteps.Any(step =>
+                step.Ref == reference && !region.Contains(step.From) && region.Contains(step.To))) >= (condition.MinCount ?? 1);
+        }
         if (condition.State == "inside")
         {
             var cells = PositionCells(condition.RegionId, null, 0);

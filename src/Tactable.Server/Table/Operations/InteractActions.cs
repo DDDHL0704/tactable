@@ -430,9 +430,11 @@ internal sealed partial class BoardActions
                 continue;
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
-            var actionLabel = definition.KeepDoorClosed ? closedDoorLabel! : label;
+            var actionLabel = definition.Label ?? (definition.KeepDoorClosed ? closedDoorLabel! : label);
+            if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
+                continue;
             var rule = new InteractionRule(ruleId, position.Kind, action, target.Id,
-                MovementPointCost: definition.MovementPointCost,
+                MissionInteractionId: definition.Id, MovementPointCost: definition.MovementPointCost,
                 ActorInTargetRegion: definition.ActorRegionId is { } regionId
                     && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId));
             if (definition.Check is not { } check)
@@ -460,9 +462,16 @@ internal sealed partial class BoardActions
                 && MissionInteractions.Matches(board, room.Package, figure, modifier.Figure)
                 && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
                     is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
-            AttributeCheck Test(string attribute, int required) => new(attribute, required, penalty,
+            // 每项只算一次，先合并同一掷骰的增减，负值不扣掉之前保留的成功数。
+            var adjacent = check.TargetAdjacentModifiers?.Where(item => board.Figures.Any(other =>
+                other.Id != actor.Id && MissionInteractions.IsOnBoard(other)
+                && MissionInteractions.Matches(board, room.Package, other, item.Figure)
+                && geometry.IsAdjacent(position.TokenEndpoint!.Value, MeasureTarget.ForFigure(other.Id))))
+                .Sum(item => item.Delta) ?? 0;
+            AttributeCheck Test(string attribute, int required) => new(attribute, required, checked(penalty - Math.Min(0, adjacent)),
                 !check.OncePerTarget && check.DamagePerSuccess is null && (check.RetainSuccesses ?? true), check.Reveal, check.OncePassed)
             {
+                AdjacentBonus = Math.Max(0, adjacent),
                 ThreatResponse = check.ThreatResponse,
                 StrainBonus = check.StrainBonus,
                 OncePerTarget = check.OncePerTarget,
@@ -479,7 +488,7 @@ internal sealed partial class BoardActions
                 if (token.DefId is { } defId && cases.TryGetValue(defId, out var test)
                     && CanUseAttribute(test.Attribute)
                     && (canSeeFace || cases.Values.All(item => CanUseAttribute(item.Attribute))))
-                    choices.Add((rule with { Check = Test(test.Attribute, test.RequiredSuccesses) }, label));
+                    choices.Add((rule with { Check = Test(test.Attribute, test.RequiredSuccesses) }, actionLabel));
                 continue;
             }
             var delta = MissionValues.Amount(check.RequiredSuccessesDelta,
@@ -655,7 +664,7 @@ internal sealed partial class BoardActions
                 action = board.Activation;
         }
 
-        candidate = candidate with { PaidSuccesses = selected.BonusSuccesses };
+        candidate = candidate with { PaidSuccesses = checked(selected.BonusSuccesses + (candidate.Rule.Check?.AdjacentBonus ?? 0)) };
         if (selected.PayStrainBonus == true && strainBonus is { } paid)
         {
             // 掷骰前才付款。续跑威胁待选时保留决定，之后只扣一次。
@@ -712,6 +721,8 @@ internal sealed partial class BoardActions
         var cells = door is not null ? DoorObjects.Cells(board, door)
             : selected.Target.Kind == "token" && board.Tokens.Find(item => item.Id == selected.Target.Id) is { } targetToken
                 ? [new Cell(targetToken.X, targetToken.Y)] : [];
+        if (selected.Target.Kind == "token" && context.Story is { } story)
+            story.TokenInteractionId = candidate.Rule.MissionInteractionId;
         if (candidate.Rule.ResultActionId == InteractWithClosedDoor)
         {
             context.Story!.RecordDoorInteraction(door!.Id, figure, seat);

@@ -326,6 +326,8 @@ internal static class StoryValidation
                     _ => false
                 };
                 Require(validTarget && (item.Target.Kind == "door" || item.ActorRegionId is null && !item.KeepDoorClosed)
+                    && (item.Label is null || !string.IsNullOrWhiteSpace(item.Label))
+                    && (!item.RequireAdjacent || item.Target.Kind == "token" && !item.RequireSameSpace)
                     && (!item.RequireSameSpace || item.Target.Kind == "token")
                     && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
@@ -357,6 +359,9 @@ internal static class StoryValidation
             if (check.Reveal is not (null or "before" or "beforePublic" or "passed") || check.Reveal is not null && !token
                 || check.Penalty is { } penalty && (penalty.Distance < 0 || penalty.Successes <= 0
                     || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure))
+                || check.TargetAdjacentModifiers is { } modifiers && (!token || modifiers.Length == 0
+                    || modifiers.Any(item => item is not { Figure: not null, Delta: not 0 }
+                        || !ValidInteractionFigure(item.Figure)))
                 || check.ThreatResponse is { } response && (response.Cost <= 0 || response.Penalty <= 0)
                 || check.StrainBonus is { } bonus && (bonus.Cost <= 0 || bonus.Successes <= 0)
                 || check.DamagePerSuccess is { } damage && (kind != "figure" || damage <= 0)
@@ -547,7 +552,10 @@ internal static class StoryValidation
         private static bool ValidObjective(Objective? objective) => objective is not null && IsSeat(objective.Seat)
             && IsAudience(objective.Audience) && !string.IsNullOrWhiteSpace(objective.Id) && !string.IsNullOrWhiteSpace(objective.Text);
 
-        private bool ValidCondition(StoryCondition? condition) => condition?.Type switch
+        private bool ValidCondition(StoryCondition? condition) => (condition?.InteractionId is null
+            || condition is { Type: "token", State: "interacted" }
+                && script.Interactions?.Any(item => item.Id == condition.InteractionId && item.Target.Kind == "token") == true)
+            && condition?.Type switch
         {
             "all" or "any" => condition.Conditions is { Length: > 0 } && condition.Conditions.All(ValidCondition),
             "not" => ValidCondition(condition.Condition),
@@ -572,7 +580,7 @@ internal static class StoryValidation
                         || condition.State == "inside" && condition.Refs is null))
                 && (condition.State switch
                 {
-                    "inside" => Has(regions, condition.RegionId) && condition.Seat is null
+                    "inside" or "entered" => Has(regions, condition.RegionId) && condition.Seat is null
                         && condition.Reason is null && condition.Selector is null
                         && condition.Nearby is null && condition.ByActor is null && condition.Within is null,
                     "adjacent" => ValidTokenRefs(condition.AdjacentToRefs) && condition.Seat is null
