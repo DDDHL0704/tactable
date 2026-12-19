@@ -148,7 +148,7 @@ internal sealed partial class BoardActions
                 : current with { Cell = placed.GetValueOrDefault(figure.Id, current.Cell) };
             return new Figure(figure.Id, figure.Owner, footprint.Cells());
         }).ToArray();
-        var engine = ActionEngine.MovementFor(room, board, displaced, figures);
+        var engine = ActionEngine.MovementFor(room, board, displaced, figures, voluntary: false);
         var choices = engine.ClosestPushCells();
         var next = move.Placements.Length + 1;
         if (next == move.Displaced.Length)

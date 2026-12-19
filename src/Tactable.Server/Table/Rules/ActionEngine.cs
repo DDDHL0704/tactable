@@ -782,7 +782,8 @@ internal static class ActionEngine
                 if (current.W == current.H)
                     throw new OperationError("此底座不需要转向");
                 current = new(cell, current.H, current.W);
-                var rotation = engine.ValidateRotation(current.Cells(), remaining, allowPush: index == route.Length - 1);
+                var rotation = engine.ValidateRotation(current.Cells(), remaining, allowPush: index == route.Length - 1,
+                    requireEnd: index == route.Length - 1);
                 if (rotation.Reason is { } reason)
                     throw new OperationError(reason);
                 remaining -= (int)rotation.Cost!.Value;
@@ -857,6 +858,13 @@ internal static class ActionEngine
                        .Select(step => new Cell(step[0], step[1])).ToHashSet())).ToArray()
             : [];
 
+        // 只限制主动落点，不改变经过格的地形、费用和入格触发。
+        var noStopCells = voluntary && room.Package.Tokens.Any(def => def.PreventVoluntaryStop)
+            ? board.Tokens.Where(token => token.FaceUp && token.CarrierFigureId is null
+                && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null))
+                && room.Package.Tokens.Any(def => def.Id == token.DefId && def.PreventVoluntaryStop))
+                .Select(token => new Cell(token.X, token.Y)).ToHashSet()
+            : null;
         var traversal = TableGeometry.TraversalOverride(board, figure);
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
@@ -870,6 +878,6 @@ internal static class ActionEngine
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: EffectRuntime.IsMobile(board, figure),
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
-            noExitRegions: noExitRegions, directionRegions: directionRegions);
+            noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells);
     }
 }

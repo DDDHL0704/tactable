@@ -251,6 +251,20 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
+    public void StopMarkerChecksWholeBaseOnlyAtEndOfRoute()
+    {
+        var mover = new Figure("巡逻车", "p1", [new(0, 1), new(1, 1)]);
+        var engine = new MovementEngine(4, 3, ["....", "....", "...."], [], mover, [mover],
+            noStopCells: [new(1, 2)]);
+
+        Assert.False(engine.ValidatePath([new(0, 2)], 2).IsLegal);
+        Assert.True(engine.ValidatePath([new(0, 2), new(0, 1)], 2).IsLegal);
+        Cell[] turned = [new(1, 1), new(1, 2)];
+        Assert.False(engine.ValidateRotation(turned, 1).IsLegal);
+        Assert.True(engine.ValidateRotation(turned, 1, requireEnd: false).IsLegal);
+    }
+
+    [Fact]
     public void VoluntaryDirectionUsesTheWholeFootprintAndAllowsForcedPush()
     {
         var mover = new Figure("巡逻车", "p1", [new(0, 1), new(1, 1)]);

@@ -628,6 +628,10 @@ internal sealed partial class EffectValidation
                     args.Check("excludeTargetRefs", value => ArrayOf(value, item => Text(String(item))), optional: true);
                     args.Check("excludeDiceRefs", value => ArrayOf(value, item => Text(String(item))), optional: true);
                     args.String("excludeWeaponRef", optional: true);
+                    args.String("weaponOf", optional: true);
+                    if (args.Has("weaponOf"))
+                        Require(!args.Has("attack") && !args.Has("attackFrom") && !args.Has("surges"),
+                            args.Label + "借用武器时不能同时配置临时攻击、借用骰池或临时涌动");
                     Require(!(args.Has("excludeTargetRef") || args.Has("excludeTargetRefs")) || !args.Has("target"),
                         args.Label + "的目标排除引用只能用于普通攻击待选，请在 target 内使用 excludeRef");
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
