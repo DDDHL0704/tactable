@@ -1356,7 +1356,7 @@ type StoryResultDef = {
 | `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "entered" \| "inside" \| "controlled" \| "adjacent"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "heroCardsReleased" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `figureDamage` | `selector, op, value`。比较棋子当前累计伤害与非负整数。 |
 | `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
@@ -1460,7 +1460,7 @@ type StoryResultDef = {
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
 | `heroCards.hold` | `decks?: string[]`、`cardDefIds?: string[]`（至少填一项）。将各英雄个人区内、来自指定牌堆或指定定义 ID 的可用正面牌翻至暗面并停用，可同时填写两者。 |
-| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。 |
+| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。即使没有暂扣牌，也登记该英雄已完成取回互动。用 `figure` 条件的 `state: "heroCardsReleased"` 配合 `selector: {heroes: true, match: "all"}` 判断开局登记的英雄是否全部完成。只允许英雄选择器。重复互动只记一次，下次暂扣时清空登记。 |
 | `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |

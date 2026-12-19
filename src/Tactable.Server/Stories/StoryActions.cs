@@ -110,6 +110,8 @@ internal sealed partial class StoryEngine
 
     private StoryLog HoldHeroCards(string[]? decks, string[]? cardDefIds)
     {
+        // 每次暂扣开启一轮新登记。没有符合牌堆的英雄也要亲自互动。
+        state.ReleasedHeroGroups.Clear();
         var definitions = room.Package.Cards.Where(definition =>
                 decks?.Contains(definition.Deck) == true || cardDefIds?.Contains(definition.Id) == true)
             .Select(definition => definition.Id).ToHashSet();
@@ -129,9 +131,10 @@ internal sealed partial class StoryEngine
 
     private StoryLog ReleaseHeroCards()
     {
-        var heroId = InteractingGroupId is { } groupId ? state.HeroIdsByGroup.GetValueOrDefault(groupId) : null;
+        var groupId = InteractingGroupId;
+        var heroId = groupId is null ? null : state.HeroIdsByGroup.GetValueOrDefault(groupId);
         var zone = heroId is null ? null : board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}" && !zone.Disabled);
-        if (zone is null)
+        if (zone is null || groupId is null)
             return new("heroCards.release", "没有可取回卡牌的互动英雄");
         for (var index = 0; index < zone.Cards.Count; index++)
         {
@@ -139,6 +142,7 @@ internal sealed partial class StoryEngine
             if (state.HeldHeroCards.Remove(card.Id))
                 zone.Cards[index] = card with { FaceUp = true, Disabled = false };
         }
+        state.ReleasedHeroGroups.Add(groupId);
         return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");
     }
 
