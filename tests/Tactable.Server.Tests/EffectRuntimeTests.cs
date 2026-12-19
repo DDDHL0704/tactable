@@ -9837,6 +9837,44 @@ public sealed class EffectRuntimeTests
         Assert.True(window.Values["activation.hero"].GetBoolean());
     }
 
+    [Fact]
+    public async Task OwnActivationStartOffersOnlyTheActingFigureAndUndoRestoresTheChoice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var response = Reward("start-practice", "unit", Unit, "p1", "训练得分") with
+        {
+            Mode = "activated",
+            Conditions = new("compare")
+            {
+                Ref = "activation.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" })
+            }
+        };
+        var room = await Create(http, token, [response]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await Place(player, "p1", 1, 1, token);
+        var acting = await Place(player, "p1", 2, 1, token);
+        var start = new { type = "activation.start", groupId = acting.Id };
+
+        var started = await player.Apply(start, token);
+        Assert.Equal("effect", started.Action.Choice?.Kind);
+        var used = await player.Apply(Choose(started, "activate"), token);
+        Assert.Null(used.Action.Choice);
+        Assert.Equal(1, used.Trackers.Single(item => item.Id == "vp-p1").Value);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
+        var restarted = await player.Apply(start, token);
+        Assert.Equal("effect", restarted.Action.Choice?.Kind);
+        var skipped = await player.Apply(Choose(restarted, "@skip"), token);
+        Assert.Null(skipped.Action.Choice);
+        Assert.Equal(0, skipped.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(2, 2)]
