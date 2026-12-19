@@ -100,6 +100,16 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             if (book.Preparation is { } config && heroes.Any(hero =>
                 !config.Decks.Any(deck => deck.Kind == "heroClass" && deck.UnitDefId == hero.UnitDefId)))
                 throw PreparationRules.BadRequest("所选英雄须有职业组");
+            if (book.Preparation?.TimePeriod is not null)
+            {
+                // 只在新战役的独立快照中固定可用牌池。候选、选组和自动建堆读取同一份配置。
+                var preparation = book.Preparation.ForTimePeriod(package.Cards.ToDictionary(card => card.Id));
+                package = package with
+                {
+                    Storybooks = package.Storybooks.Select(item => item.Id == book.Id
+                        ? item with { Preparation = preparation } : item).ToArray()
+                };
+            }
             campaign = campaign with
             {
                 Sides = book.Preparation is null ? campaign.Sides : PreparationRules.KeepResourceRows(new(new([], []), new([], [])), campaign.Sides),

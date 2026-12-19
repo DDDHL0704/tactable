@@ -6,6 +6,76 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignSideDeckTests
 {
+    [Fact]
+    public async Task TimePeriodFiltersAgendaSetsAndAllThreeSideMissionPoolsAtSetup()
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        var package = await SideDeckPackage(game.Officer, 5, manualChoice: true);
+        var config = package["storybooks"]![0]!["preparation"]!;
+        config["timePeriod"] = 3;
+        var cards = package["cards"]!.AsArray();
+        JsonNode Card(string id) => cards.Single(card => (string?)card!["id"] == id)!;
+        void Limit(string id, int min, int max) =>
+            Card(id)["timePeriod"] = new JsonObject { ["min"] = min, ["max"] = max };
+
+        foreach (var id in new[] { "current", "early", "common" })
+        {
+            var card = Card("secret-agenda").DeepClone();
+            card["id"] = id;
+            cards.Add(card);
+        }
+        config["agenda"]!["cardsPerSet"] = 2;
+        var decks = config["decks"]!.AsArray();
+        decks.Single(deck => (string?)deck!["id"] == "agenda")!["cardIds"]!.AsArray().Add("current");
+        decks.Add(JsonNode.Parse("""
+            {"id":"excluded","kind":"agenda","currency":"influence","cardIds":["early","common"]}
+            """));
+        Limit("current", 3, 5);
+        Limit("secret-agenda", 1, 3);
+        Limit("early", 1, 2);
+        Limit("card-red-1", 4, 6);
+        Limit("card-green-1", 1, 2);
+        Limit("card-green-2", 3, 3);
+        Limit("card-gray-0", 4, 5);
+        config["sideDeck"]!["drawAfterFirst"] = 7;
+
+        var start = await game.Create(package);
+        Assert.Equal("agenda", (string?)Assert.Single(start["preparation"]!["agendaSetIds"]!.AsArray()));
+        Assert.Equal("agenda", (string?)Assert.Single(start["story"]!["choice"]!["options"]!.AsArray())!["id"]);
+        using var excluded = await game.TryPost(game.Officer, "setup",
+            new { commanderDeckId = "commander", agendaSetIds = new[] { "excluded" } });
+        Assert.Equal(HttpStatusCode.BadRequest, excluded.StatusCode);
+        await game.Setup();
+        var hero = await game.Join(game.Hero);
+        Assert.Equal(new[] { "card-green-0", "card-green-2", "card-green-3" },
+            Ids(Deck(hero)["chooseOptions"]!, "cardDefId"));
+        var built = await game.Post(game.Hero, "side-deck",
+            new { chosenCardDefIds = new[] { "card-green-0", "card-green-2" } });
+        Assert.Equal(7, (int)Deck(built)["remaining"]!);
+        await game.Settle(await game.Open(game.Officer, "first"));
+        var revealed = Ids(Deck(await game.Read(game.Hero))["revealed"]!, "missionId");
+        Assert.Equal(new[] { "gray-1", "gray-2", "gray-3", "gray-4", "green-0", "green-2", "red-4" }, revealed.Order());
+    }
+
+    [Theory]
+    [InlineData("card-gray-0", 1, 2, "sideDeck")]
+    [InlineData("card-green-0", 4, 5, "sideDeck")]
+    [InlineData("secret-agenda", 1, 2, "agenda")]
+    [InlineData("card-red-1", 4, 3, "timePeriod")]
+    public async Task ImportRejectsInvertedDatesAndInsufficientEligibleDecks(string id, int min, int max, string field)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await SideDeckPackage(http);
+        package["storybooks"]![0]!["preparation"]!["timePeriod"] = 3;
+        package["cards"]!.AsArray().Single(card => (string?)card!["id"] == id)!["timePeriod"] =
+            new JsonObject { ["min"] = min, ["max"] = max };
+        using var result = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Contains(field, await result.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [InlineData(4)]
     [InlineData(5)]
