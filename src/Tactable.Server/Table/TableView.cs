@@ -22,6 +22,8 @@ public sealed record TableView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkirmishResult? SkirmishResult { get; init; }
 
+    public long ViewOrder { get; init; }
+
     public string Phase { get; init; } = BoardState.ActivationPhase;
     public string? ActivationTurn { get; init; }
     public ActionContext Action { get; init; } = new(BoardState.ActivationPhase, null, null, null, null,

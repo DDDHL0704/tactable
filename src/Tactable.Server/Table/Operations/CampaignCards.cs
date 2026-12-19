@@ -8,14 +8,17 @@ internal sealed record AgendaEffectChange(OwnedCard Card, string Action, int Inf
 {
     public int? ShuffleIndex { get; init; }
 
-    public void ApplyToPool(List<string> pool)
+    // 部署候选在读视图时预演。新操作和旧存档都不能为预演消耗正式对局的随机数。
+    internal static int InsertPosition(int count, bool preview) => preview ? 0 : ReplayRandom.Next(count + 1);
+
+    public void ApplyToPool(List<string> pool, bool preview = false)
     {
         if (Action == "draw" && pool.FirstOrDefault() == Card.CardDefId)
             pool.RemoveAt(0);
         else if (Action == "shuffle" && !pool.Contains(Card.CardDefId))
         {
             // 旧房间记录的洗回操作没有预先生成的插入位置。
-            var index = ShuffleIndex ?? ReplayRandom.Next(pool.Count + 1);
+            var index = ShuffleIndex ?? InsertPosition(pool.Count, preview);
             pool.Insert(index, Card.CardDefId);
         }
     }
