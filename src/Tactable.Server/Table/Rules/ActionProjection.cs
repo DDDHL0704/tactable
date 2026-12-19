@@ -9,7 +9,8 @@ internal static class ActionProjection
     {
         var board = room.Board;
         var activation = board.Activation;
-        var ended = board.Story?.ResultId is not null || room.CampaignTaskStatus == RoomState.SettledTask;
+        var ended = board.SkirmishResult is not null || board.Story?.ResultId is not null
+            || room.CampaignTaskStatus == RoomState.SettledTask;
         var phase = ended ? "ended" : board.Phase;
         var choice = room.PendingBatch?.Choice;
         var deploymentWindowSeat = !ended && board.Story?.DeploymentWindowOpen == true ? "p1" : null;

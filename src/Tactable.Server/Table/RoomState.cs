@@ -42,6 +42,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public List<int> CampaignCreditPayments { get; init; } = [];
     public string Phase { get; set; } = ActivationPhase;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public SkirmishResult? SkirmishResult { get; set; }
     public bool SkirmishSetupCompleted { get; set; }
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
@@ -173,11 +174,12 @@ internal sealed record RoomState(
             zones, Board.Trackers.Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
+            SkirmishResult = Board.SkirmishResult,
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
             {
-                Available = [.. action.Available, .. EffectRuntime.Options(this, seat, action)],
+                Available = Board.SkirmishResult is not null ? [] : [.. action.Available, .. EffectRuntime.Options(this, seat, action)],
                 Notices = Board.Effects.Notices.Where(notice => notice.Seat == seat)
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },
