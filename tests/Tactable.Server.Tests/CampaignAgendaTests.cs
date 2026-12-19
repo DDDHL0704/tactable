@@ -2354,6 +2354,82 @@ public sealed class CampaignAgendaTests
         }
     }
 
+    [Theory]
+    [InlineData("forcedMission", "p1-unit-2")]
+    [InlineData("sideMission", "p2-unit-1")]
+    public async Task OtherSideRewardRequiresSideAgendaAndCommanderUnit(string kind, string unitId)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["cards"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "side-award", ["name"] = "巡查", ["deck"] = "议程", ["side"] = "p1",
+            ["preparation"] = new JsonObject
+            {
+                ["agendaKind"] = kind, ["missionId"] = "crate-run", ["otherSideMissionVillainUnitDefId"] = unitId
+            }
+        });
+        using var rejected = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains("其他支线奖励", await rejected.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("patrol", true, true)]
+    [InlineData("extra", true, false)]
+    [InlineData("patrol", false, false)]
+    public async Task OtherSideRewardConsumesOnlyConfiguredUnplayedAgendas(string mission, bool configured, bool rewarded)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(agendaMissions: true, configure: package =>
+        {
+            if (configured)
+                package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "side-agenda")!
+                    ["preparation"]!["otherSideMissionVillainUnitDefId"] = "p1-unit-2";
+        });
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var first = await game.Open("first");
+        await officer.Connect(first, "守卫", game.Token);
+        await hero.Join(first, "运输队", "p2", game.Token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+        await game.Change(game.HeroHttp, "finish");
+        var bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "side-agenda" });
+        var cardId = OwnedId(bought, "side-agenda");
+        await game.Change(game.OfficerHttp, "finish");
+
+        await using var main = new TableSession(app, game.OfficerId);
+        await main.Connect(await game.Open("main"), "守卫", game.Token);
+        game.Version = (await game.Settle(main)).CampaignVersion!.Value;
+        Assert.Equal(cardId, OwnedId(await game.Read(game.OfficerHttp), "side-agenda"));
+
+        await using var side = new TableSession(app, game.OfficerId);
+        await side.Connect(await game.Open(mission, game.HeroHttp), "守卫", game.Token);
+        var ended = await side.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        if (rewarded)
+            Assert.Equal(new[] { "p1-unit-2" }, preview.EarnedVillainUnitDefIds);
+        else
+            Assert.Null(preview.EarnedVillainUnitDefIds);
+        Assert.Equal(cardId, OwnedId(await game.Read(game.OfficerHttp), "side-agenda"));
+
+        await side.Apply(new { type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides }, game.Token);
+        var after = await game.Read(game.OfficerHttp);
+        var retained = mission == "patrol" && !configured;
+        Assert.Equal(retained, after["ownedCards"]!.AsArray().Any(card => (string?)card!["id"] == cardId));
+        Assert.Equal(retained, after["story"]!["resolvedAgendaCardIds"]?.AsArray().Any(id => (string?)id == cardId) == true);
+        await using var connection = new SqliteConnection($"Data Source={Path.Combine(app.DataPath, "tactable.db")}");
+        await connection.OpenAsync(game.Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT json_extract(document, '$.story.earnedVillains') FROM campaigns";
+        var earned = JsonNode.Parse((string)(await command.ExecuteScalarAsync(game.Token))!)!.AsArray();
+        Assert.Equal(rewarded ? 1 : 0, earned.Count);
+        if (rewarded)
+            Assert.Equal("p1-unit-2", (string?)earned[0]!["unitDefId"]);
+    }
+
     [Fact]
     public async Task AgendaTasksEnterFlowAndPreserveTheOriginalNextMission()
     {
