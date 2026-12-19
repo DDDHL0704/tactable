@@ -25,7 +25,7 @@ internal static class Targeting
     // 调用方提供可见的候选。道具可以传格坐标，棋子传棋子 ID 和控制方。
     public static IReadOnlyList<TargetAssessment> Evaluate(BoardGeometry geometry, Figure attacker,
         IEnumerable<TargetCandidate> candidates, bool ranged, int meleeReach = 1, AttackSight sight = default,
-        bool allFiguresHostile = false)
+        bool allFiguresHostile = false, bool ignoreTargetOccupants = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(meleeReach, 1);
         var from = MeasureTarget.ForFigure(attacker.Id);
@@ -44,7 +44,7 @@ internal static class Targeting
             // 普通近战只需相邻。参考规则第 21 页，延伸近战还要求视线，无需精度。
             var needsSight = ranged || meleeReach > 1;
             var distance = geometry.Distance(from, candidate.Location);
-            var hasSight = needsSight && sight.CanSee(geometry, from, candidate.Location);
+            var hasSight = needsSight && sight.CanSee(geometry, from, candidate.Location, ignoreTargetOccupants);
             if (distance is null && !hasSight
                 && geometry.Distance(candidate.Location, candidate.Location) is null)
                 return new(candidate.Id, null, "目标不在场");

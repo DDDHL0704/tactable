@@ -796,6 +796,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `convertPowerMarker` 为符合条件的强化添加一种支付方式，借来的强化也可以转换。省略 `markerId` 时适用于所有强化种类。可同时提供多种转换方式。确认后从选中的棋子扣除一枚实际标记，只将选中的图标加入本次攻击。
 
+攻击宣告后至结算伤害前，原目标棋子移位或原目标格失效时，只从同一棋子当前合法占格中重选。唯一合法格自动选定，多格沿用 `attack.cell`。测距和爆破中心随之更新，已付费用、骰面和重掷记录保留，不重复宣告。无合法格时不对目标造成伤害。
+
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.declare` 可以用 `setAttackDiceChoice` 覆盖本次攻击的基本骰选择规则。`attack.dicePool` 可以增删或替换攻击骰、防御骰，也可用攻击者当前面的指定属性骰池替换攻击骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
@@ -844,7 +846,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `attack.sourceEffect` 读取发起本次攻击的效果定义编号。通过 `extraAttack` 或 `insertAction` 发起的攻击，从候选预检到结算都使用同一个编号。普通攻击的值为 JSON `null`。同一效果发起多次攻击时，每次攻击都使用该效果编号，可再按 `attack.weaponType` 筛选。嵌套攻击读取各自的来源。
 
-在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
+在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。同一效果选齐或提前结束选择后，服务器才一起重掷，选择期间保留原骰面。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
 
 `rerollDie` 在 `attack.roll` 同时填写 `choose` 时也可填 `chooseSeat`，取值同显式选项待选。重掷须对该座位可见。攻击方可用主动效果确认是否发动，再用 `choose: "required"` 让防守棋子的所属座位选一颗防御骰。
 
@@ -1890,7 +1892,7 @@ type StorySideDeck = {
 - `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block, perFigure?}}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。设置 `perFigure: true` 后，每枚符合条件的棋子各加一次。标记物按所在格判断相邻，门按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
 - 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命、攻击规则或锁定，保留已有伤害。只写 `attackable.health` 时沿用当前阵营、防御和忽略棋子遮挡设置。写 `attackerSeats` 或 `defense` 时替换该字段，填 `null` 可恢复默认值。写 `ignoreFigureBlockers` 时替换该字段，填 `false` 恢复普通视线。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开普通锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的设置。配置了 `openSeats` 的门通过 `interact` 花一个行动打开，照常触发开门事件。有效的 `openSeats` 随桌面的门边或 `story.doors` 返回。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
 - `attack.roll` 可提交 `target: {kind: "figure" | "token" | "door", id}`，一次只传 `target` 或旧的 `targetFigureId`。门用第 11 节组 ID，无组的门用边 ID。`Roll` 加可选 `target`，非棋子目标的旧 `targetFigureId` 为 null。服务器只接受在场、可见且可攻击的对象。已打开或已拆除的门不能攻击。防御骰和固定格挡继续由玩家按任务规则填入骰池和修正值，无防御骰可传空数组。
-- 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。测门时只忽略目标候选格里的棋子占用，沿途棋子照常挡线。远程从有视线的候选取最近距离，无视线时返回现有的无视线结果。近战可判断攻击者是否与门共享边，延伸攻击等特殊能力由玩家裁定。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
+- 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。远程攻门只从有视线的门边空格取最近距离，沿途棋子照常挡线。普通近战须与门共边，延伸近战从攻击者数至可见的门边格再加一步。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
 - `attack.apply` 把净伤害加到本次记录的目标实例。目标已离场或被替换时拒绝结算。`Do({type: "object.adjust", target, damage})` 可手动增减标记物或门的伤害，伤害下限为零。攻击和调整日志用对象的可见名称，未揭示的标记物用公开标签。当前可攻击物件在 `TableView.tokens[]`、`story.doors[]` 或无组的 `map.edges[]` 返回 `health`、`damage`。所有门均可返回 `locked`，缺省为未锁。沿用第 8、11 节的暗面投影。
 - 攻击使物件伤害达到生命值时，服务器在同一批次中立即摧毁。标记物按 `token.remove` 的 `reason: "destroyed"` 记录并移除，门移除其边并产生开门信号。手动伤害调整仍只修改伤害，不自动摧毁。剧本可用 `{type: "objectDamage", target, op: "eq" | "gte" | "lte", value}` 读取在场物件当前伤害，`target` 用上述剧本引用。还可用 `{type: "objectDamage", target, op: "gte", value: "health"}` 判断达到生命值。任务事件可用标记物 `removed` 且 `reason: "destroyed"`，或门 `opened`、`removed` 条件响应自动摧毁。攻击写入、摧毁与触发的事件沿用第 11 节批次和撤销。
 - `attackable.retainOnDefeat: true` 使物件达到生命值时留在原位，保留实例、引用和互动。攻击和爆破的实得伤害最多为该物件的剩余生命。伤害达到生命值时，物件从攻击和爆破目标中排除，桌面投影返回 `incapacitated: true`，剧本可用 `objectDamage` 判断。手动调伤或剧本改生命后，服务器根据当前值重新判定是否失能。`object.set` 省略该字段时保留当前设置，显式填 `false` 时恢复默认行为。

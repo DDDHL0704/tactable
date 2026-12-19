@@ -57,7 +57,8 @@ internal sealed partial class BoardActions
                 {
                     var objectGeometry = TableGeometry.TokenTerrain(board, room.Package, token) is "#"
                         ? TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id) : geometry;
-                    var measured = objectGeometry.Measure(from, MeasureTarget.At(new Cell(token.X, token.Y)));
+                    var measured = objectGeometry.Measure(from, MeasureTarget.At(new Cell(token.X, token.Y)),
+                        ignoreTargetCellOccupants: true);
                     measure = new(measured.Distance, measured.Los, ranged);
                 }
                 else

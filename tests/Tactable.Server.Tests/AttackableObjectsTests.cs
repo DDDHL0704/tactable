@@ -9,7 +9,8 @@ public sealed class AttackableObjectsTests
     [InlineData("melee", 5, null, 1)]
     [InlineData("ranged", 5, null, 1)]
     [InlineData("ranged", 4, null, 1)]
-    [InlineData("ranged", 4, 5, 1)]
+    [InlineData("ranged", 4, 5, null)]
+    [InlineData("melee", 4, null, 2)]
     [InlineData("ranged", 3, 4, null)]
     public async Task DoorAttackMeasuresFromAttackerToDoor(string attackType, int attackerX, int? otherX, int? distance)
     {
@@ -43,12 +44,53 @@ public sealed class AttackableObjectsTests
     }
 
     [Theory]
-    [InlineData("token", false)]
-    [InlineData("token", true)]
-    [InlineData("door", false)]
-    [InlineData("door", true)]
+    [InlineData("melee", 1, false, false)]
+    [InlineData("melee", 2, false, true)]
+    [InlineData("ranged", 1, true, false)]
+    [InlineData("ranged", 1, false, true)]
+    public async Task DoorTargetsRequireReachOrAnEmptyRangedEndpoint(string type, int reach, bool occupied, bool canAttack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        unit["attack"] = new JsonObject { ["type"] = type, ["dice"] = new JsonArray("strike") };
+        if (type == "melee")
+            unit["attack"]!["reach"] = reach;
+        package["scenarios"]![0]!["script"]!["doors"] = JsonNode.Parse("""
+            [{"id":"north","edgeIds":["v:6,4"],"attackable":{"health":6}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "英雄", token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var group = view.Groups[^1];
+        var attacker = group.FigureIds[0];
+        await hero.Apply(new { type = "figure.move", figureId = attacker, x = 4, y = 4 }, token);
+        if (occupied)
+            await hero.Apply(new { type = "figure.move", figureId = group.FigureIds[1], x = 5, y = 4 }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var targets = active.Action.Available.Single(item => item.Type == "attack").TargetIds!;
+        Assert.Equal(canAttack, targets.Contains("north"));
+        var op = new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "door", id = "north" } };
+        if (canAttack)
+            Assert.Equal(type == "melee" ? 2 : 1, Assert.Single((await hero.Apply(op, token)).Rolls).Measure!.Distance);
+        else
+            Assert.False((await hero.Do(op, token)).Ok);
+    }
+
+    [Theory]
+    [InlineData("token", false, false)]
+    [InlineData("token", false, true)]
+    [InlineData("token", true, false)]
+    [InlineData("door", false, false)]
+    [InlineData("door", true, false)]
     public async Task AttackableObjectCanIgnoreFigureSightDuringPreviewAndAttack(
-        string targetKind, bool ignoreFigureBlockers)
+        string targetKind, bool ignoreFigureBlockers, bool onTarget)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -104,7 +146,7 @@ public sealed class AttackableObjectsTests
         await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = targetY }, token);
         view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var blocker = view.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
-        await commander.Apply(new { type = "figure.move", figureId = blocker.Id, x = 3, y = targetY }, token);
+        await commander.Apply(new { type = "figure.move", figureId = blocker.Id, x = onTarget ? 5 : 3, y = targetY }, token);
         view = await commander.Apply(new { type = "story.trigger", eventId = "reinforce" }, token);
 
         var targetId = targetKind == "token"
@@ -116,7 +158,7 @@ public sealed class AttackableObjectsTests
         Assert.Equal(6, targetHealth);
         view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var targetIds = view.Action.Available.Single(item => item.Type == "attack").TargetIds!;
-        if (ignoreFigureBlockers)
+        if (ignoreFigureBlockers || onTarget)
         {
             Assert.Contains(targetId, targetIds);
             view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id,

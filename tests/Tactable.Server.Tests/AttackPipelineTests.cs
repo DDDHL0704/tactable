@@ -4162,6 +4162,55 @@ public sealed class AttackPipelineTests
         Assert.Equal(selection == "reserve", target.Markers?.Any(marker => marker.Id == "charge") == true);
     }
 
+    [Theory]
+    [InlineData("attack.declare", 2)]
+    [InlineData("attack.roll", 2)]
+    [InlineData("attack.roll", 4)]
+    [InlineData("attack.resolve", 4)]
+    public async Task MovingDefenderOffersNewCellsWithoutAnotherAttack(string timing, int x)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 3, rerolls: 0, customize: package =>
+        {
+            package["effects"] = JsonNode.Parse($$$"""
+                [{"id":"sidestep","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["{{{timing}}}"],
+                  "operations":[{"type":"move","points":2,"target":{"kind":"target"},"destination":{"x":{{{x}}},"y":1}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        await opponent.Join(room, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var first = await player.Apply(Attack(attacker.Id, target.Id), token);
+        var pending = await player.Apply(Choose(first, "0"), token);
+        if (timing == "attack.resolve")
+            pending = await player.Apply(Choose(pending, "finish"), token);
+        Assert.Equal("attack.cell", pending.Action.Choice?.Kind);
+        Assert.Equal(2, pending.Action.Choice.OptionCount);
+        Assert.Equal(1, pending.Action.ActionsLeft);
+        if (timing != "attack.declare")
+            Assert.Single(pending.Rolls);
+        else
+            Assert.Empty(pending.Rolls);
+
+        var result = await player.Apply(Choose(pending, "1"), token);
+        if (result.Action.Choice is { Kind: "surge" })
+            result = await player.Apply(Choose(result, "finish"), token);
+        var roll = Assert.Single(result.Rolls);
+        Assert.Equal(new Cell(x + 1, 1), roll.TargetCell);
+        Assert.Equal(x, roll.Measure!.Distance);
+        Assert.Equal(x <= 3, roll.Tally!.Hit);
+        Assert.Equal(1, result.Action.ActionsLeft);
+        if (timing != "attack.declare")
+            Assert.Equal(pending.Rolls[0].Dice, roll.Dice);
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 
