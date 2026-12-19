@@ -4090,6 +4090,78 @@ public sealed class AttackPipelineTests
             Assert.Single(table.Zones.Single(zone => zone.Id == "p1-play").Cards);
     }
 
+    [Theory]
+    [InlineData("reserve")]
+    [InlineData("open")]
+    [InlineData("none")]
+    public async Task DeclarationRevealsOnlyChosenGroupAndComparesItsTags(string selection)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+             {"ref":"reserve","unitDefId":"p1-unit-2","seat":"p1","reserve":true}]
+            """);
+        foreach (var unit in package["units"]!.AsArray().Where(item => (string?)item!["side"] == "p1"))
+        {
+            unit!["figures"] = 1;
+            unit["health"] = 30;
+            unit["notes"] = null;
+            unit["tags"] = new JsonArray((string?)unit["id"] == "p1-unit-3" ? "支援" : "巡逻");
+        }
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"selectOpenDeploymentGroups","unitDefIds":["p1-unit-3"],"count":1,"prompt":"选自选组"}]},
+             {"id":"show","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"activated","timing":["attack.declare"],"cost":{"exhaust":true},"operations":[
+               {"type":"revealDeploymentGroup","unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3"]},
+               {"type":"if","condition":{"type":"sharedTag","ref":"attack.target","otherRef":"revealedGroup"},
+                "then":[{"type":"changeMarker","markerId":"charge","delta":1,
+                         "target":{"kind":"context","selector":"attack.target","objectKind":"figure"}}]}]}]
+            """);
+        if (selection == "none")
+            package["effects"]![1]!["operations"]![0]!["unitDefIds"] = new JsonArray("p1-unit-4");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var opening = await officer.Join(room, "守卫", "p1", token);
+        var ready = await officer.Apply(Choose(opening, "unit:p1-unit-3"), token);
+        var open = ready.Groups.Single(group => group.UnitDefId == "p1-unit-3");
+        var attacker = initial.Figures.Last(figure => figure.Owner == "p2");
+        var defender = Assert.Single(initial.Figures, figure => figure.Owner == "p1");
+        await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = 1, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var declared = await hero.Apply(Attack(attacker.Id, defender.Id), token);
+        var offer = await officer.View(view => view.Seq == declared.Seq, token);
+        if (selection == "none")
+        {
+            Assert.NotEqual("p1", declared.Action.WaitingFor);
+            Assert.False(Assert.Single(offer.Zones.Single(zone => zone.Id == "p1-play").Cards).Exhausted);
+            return;
+        }
+        var choosing = await officer.Apply(Choose(offer, "pay"), token);
+        var options = choosing.Action.Choice!.Options!;
+        Assert.Equal(new[] { defender.GroupId, open.Id, "reserve" }.Order(), options.Select(item => item.Id).Order());
+        var waiting = await hero.View(view => view.Seq == choosing.Seq, token);
+        Assert.Null(waiting.Action.Choice?.Options);
+        var selected = options.Single(item => item.Id == (selection == "reserve" ? "reserve" : open.Id));
+        var done = await officer.Apply(Choose(choosing, selected.Id), token);
+        var seen = await hero.View(view => view.Seq == done.Seq, token);
+        var log = Assert.Single(seen.Log, item => item.Text.Contains("展示部署牌"));
+        Assert.Contains(selected.Label, log.Text);
+        Assert.DoesNotContain(seen.Groups, group => group.UnitDefId is "p1-unit-2" or "p1-unit-3");
+        var target = seen.Figures.Single(figure => figure.Id == defender.Id);
+        Assert.Equal(selection == "reserve", target.Markers?.Any(marker => marker.Id == "charge") == true);
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 

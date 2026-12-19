@@ -156,6 +156,7 @@ internal sealed partial class EffectExecution
         ["damageAroundAttackTarget"] = effect => effect.DamageAroundAttackTarget(),
         ["addDie"] = effect => effect.AttackOutput(),
         ["setAttackDiceChoice"] = effect => effect.AttackOutput(),
+        ["revealDeploymentGroup"] = effect => effect.RevealDeploymentGroup(),
         ["replaceAttackDiceFromOpenGroup"] = effect => effect.ReplaceAttackDiceFromOpenGroup(),
         ["setDiceFromAttribute"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.RemoveAttackDice(),
@@ -979,13 +980,15 @@ internal sealed partial class EffectExecution
     private bool RequiresAttackCandidate => state.Steps.FirstOrDefault()?.Operation.Type switch
     {
         "extraAttack" => Arg("requireCandidate").ValueKind == JsonValueKind.True,
-        "replaceAttackDiceFromOpenGroup" => true,
+        "replaceAttackDiceFromOpenGroup" or "revealDeploymentGroup" => true,
         _ => false
     };
 
     internal bool HasRequiredAttackCandidate()
     {
         var operation = state.Steps.FirstOrDefault()?.Operation.Type;
+        if (operation == "revealDeploymentGroup")
+            return RevealableGroups().Any();
         if (operation == "replaceAttackDiceFromOpenGroup")
             return AttackDiceSourceGroups().Any();
         if (operation == "replaceAttackTarget")
