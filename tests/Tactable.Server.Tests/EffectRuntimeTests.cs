@@ -4765,6 +4765,68 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(RuleTiming.AttackSurgeResolve, false, false)]
+    [InlineData(RuleTiming.AttackSurgeResolve, false, true)]
+    [InlineData(RuleTiming.AttackSurgeAfter, false, false)]
+    [InlineData(RuleTiming.AttackSurgeAfter, false, true)]
+    [InlineData(RuleTiming.AttackSurgeResolve, true, true)]
+    [InlineData(RuleTiming.AttackSurgeAfter, true, true)]
+    public async Task PurchasedBlastKeepsOnlyTheSelectedBlockingEndpoint(string timing, bool massive, bool lethal)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var blast = Effect("burst", "unit", Enemy, timing,
+            """{"type":"blast","target":{"kind":"target"},"radius":2,"amount":1}""") with
+        {
+            Mode = "activated", Cost = new("surge", 1), NameZh = "范围冲击"
+        };
+        var mobile = Effect("flight", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"grantMobile","groupRef":"activation.groupId","duration":{"type":"round"}}""");
+        var room = await Create(http, token, massive ? [blast] : [blast, mobile], package =>
+        {
+            // 目标移入阻挡格，右侧另有一整列阻挡格隔开半径内的第三枚棋子。
+            var terrain = package.Maps[0].Terrain;
+            terrain[1] = ".##.........";
+            terrain[0] = terrain[2] = "..#.........";
+            return package with
+            {
+                Units = package.Units.Select(u => u.Id == Unit
+                    ? u with { Figures = 1, Health = lethal ? 2 : 3, Massive = massive } : u).ToArray(),
+                Dice = package.Dice.Select(d => d with
+                {
+                    Faces = Enumerable.Repeat(d.Pool == "defense"
+                        ? new DieFace(0, 0, 0, 0, 0, 0, null)
+                        : new DieFace(1, 1, 6, 0, 0, 0, null), 6).ToArray()
+                }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 0, token);
+        var nearby = await Place(red, "p1", 1, 2, token);
+        var behind = await Place(red, "p1", 3, 1, token);
+        var attacker = await Place(blue, "p2", 0, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        await red.Apply(new { type = "figure.move", figureId = defender.FigureIds[0], x = 1, y = 1 }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var offered = await blue.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] } }, token);
+        var option = Assert.Single(offered.Action.Choice!.Options!, o => o.Label.Contains("范围冲击"));
+        var paid = await blue.Apply(Choose(offered, option.Id), token);
+        var finished = await blue.Apply(Choose(paid, "finish"), token);
+        Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
+        Assert.Equal(lethal, finished.Figures.Single(f => f.Id == defender.FigureIds[0]).Defeated);
+        Assert.Equal(1, finished.Figures.Single(f => f.Id == nearby.FigureIds[0]).Damage);
+        Assert.Equal(0, finished.Figures.Single(f => f.Id == behind.FigureIds[0]).Damage);
+    }
+
+    [Theory]
     [InlineData(RuleTiming.AttackSurgeResolve, 0)]
     [InlineData(RuleTiming.AttackSurgeAfter, 0)]
     [InlineData(RuleTiming.AttackSurgeAfter, 20)]
