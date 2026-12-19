@@ -201,16 +201,18 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             && ActionEngine.ForbiddenInterior(room, board.Map, figure) is { } interior
             && interior.Overlaps(StoryPlacement.Footprint(figure, new(leftCell, topCell))))
             throw new OperationError("巨型棋子不能进入室内格");
-        var deploying = reason is null && figure.X is null && x.HasValue && ActionEngine.IsMassive(room, figure);
-        if (deploying)
+        var deploying = reason is null && figure.X is null && x.HasValue;
+        var massiveDeployment = deploying && ActionEngine.IsMassive(room, figure);
+        if (deploying && (massiveDeployment || figure.W > 1 || figure.H > 1))
         {
-            // 只枚举指定锚点，按整块底座校验边界、墙门和推离落点。
+            // 普通多格棋子也要检查整块底座。只有巨型棋子可以推离占格者。
             var anchor = new Cell(x!.Value, y!.Value);
             if (StoryPlacement.Candidates(room, board, new(figure.Owner), [anchor], [], figure, deploy: true).Length == 0)
-                throw new OperationError("指定的部署格放不下完整底座或无法推离其他棋子");
+                throw new OperationError(massiveDeployment
+                    ? "指定的部署格放不下完整底座或无法推离其他棋子" : "指定的部署格放不下完整底座");
         }
         board.Figures[index] = figure with { X = x, Y = y };
-        if (deploying)
+        if (massiveDeployment)
             DeploymentPush(rules, figure);
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
             GroupAttachments.ReturnSupply(board, figure.GroupId);
