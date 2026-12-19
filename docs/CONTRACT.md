@@ -274,7 +274,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。 也可用 `cost: { type: "threat", amount: N }` 支付桌面的威胁值，`N` 为正整数。撤销会退还这笔威胁。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
-- 花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力没有这项默认限制。
+- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - `limits.perRoundPerGroup` 填正整数，只用于单位效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。

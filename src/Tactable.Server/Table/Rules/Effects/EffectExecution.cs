@@ -388,12 +388,13 @@ internal static partial class EffectRuntime
         board.Figures.Find(figure => figure.Id == figureId) is { } figure
             ? board.Groups.Find(group => group.Id == figure.GroupId) : null;
 
-    // 规则参考手册第 2、3 页。只限制花行动发动的特殊行动，明确的牌面次数仍优先。
+    // 规则参考手册第 2、3 页。只限制牌面特殊行动。任务本身的互动或检定可以重试。
     internal static EffectLimits? EffectiveLimits(EffectDef definition)
     {
         var limits = definition.Limits;
         // 整组每轮限一次已覆盖单次激活，不额外登记一条个人使用记录。
-        if (limits?.PerActivation is null && limits?.PerRoundPerGroup != 1 && definition.Mode == "activated"
+        if (limits?.PerActivation is null && limits?.PerRoundPerGroup != 1
+            && definition.Source.Kind is "unit" or "card" or "condition" && definition.Mode == "activated"
             && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0)
             return (limits ?? new EffectLimits()) with { PerActivation = 1 };
         return limits;
