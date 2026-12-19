@@ -261,6 +261,8 @@ public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool 
 public sealed record StoryGroupStats
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreventExitAdjacentTo { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SuppressedEffectIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Health { get; init; }
@@ -377,6 +379,10 @@ public sealed record StoryCardCount(string? ZoneId, string[]? Decks, string[]? C
 
 public sealed record StoryAction(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? NearestToClaimedTokenRefs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RegionIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReservationId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
