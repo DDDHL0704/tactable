@@ -58,7 +58,8 @@ internal static partial class EffectRuntime
             new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent));
     }
 
-    internal static void EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card)
+    internal static void EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card,
+        string? userFigureId = null)
     {
         if (to.Kind == "discard")
             EnqueueDiscard(rules, to.Owner ?? rules.Seat, card, from.Id);
@@ -72,7 +73,7 @@ internal static partial class EffectRuntime
         var first = !lastPlay.TryGetValue(seat, out var round) || round != rules.Board.Round;
         lastPlay[seat] = rules.Board.Round;
         Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}",
-            new(seat, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
+            new(seat, userFigureId, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
                 ("card.firstPlayThisRound", first))));
     }
 

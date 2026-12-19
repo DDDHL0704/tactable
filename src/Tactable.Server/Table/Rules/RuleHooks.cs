@@ -36,6 +36,7 @@ internal sealed class RuleHooks
         RegisterContinuation(EffectExecution.TestBeforeRollContinuationId, EffectExecution.ContinueTestBeforeRoll);
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
+        CommandPlay.Register(this);
         BoardActions.RegisterStatusPlacement(this);
         RegisterChoice(Stories.StoryEngine.ExtraActivationChoice,
             (context, groupId, _) => context.Story!.AdvanceRound(groupId));
