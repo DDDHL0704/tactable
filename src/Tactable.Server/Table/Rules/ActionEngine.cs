@@ -385,6 +385,15 @@ internal static class ActionEngine
                 rules.RoundEndPending = false;
                 if (board.Story?.ResultId is not null)
                     return;
+                if (rules.Room.Mode == "skirmish")
+                {
+                    var room = rules.Room;
+                    var before = room.PendingBatch is { } batch && room.UndoSnapshots.LastOrDefault() is { } undo
+                        && undo.BatchId == batch.Id ? undo.Board : room.Board;
+                    SkirmishScoring.Update(rules, before, onlyIfEnding: true);
+                    if (board.SkirmishResult is not null)
+                        return;
+                }
                 var text = rules.Room.Mode == "campaign"
                     ? ModePreset.AdvanceCampaignRound(board)
                     : FinishSkirmishStatus(rules);
@@ -679,6 +688,13 @@ internal static class ActionEngine
         if (rules.Story is { } story)
             return story.FinishStatus();
 
+        if (rules.Room.Mode == "skirmish")
+        {
+            // 复位、抽牌、轮末效果、交接先手。轮末效果新横置的牌不能再复位一次。
+            ModePreset.ReadySkirmish(rules.Board);
+            if (rules.Board.SkirmishSetupCompleted)
+                SkirmishCommandCards.Draw(rules, opening: false);
+        }
         rules.RoundEndPending = true;
         rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
         return $"确认结束第 {rules.Board.Round} 回合";

@@ -196,8 +196,7 @@ internal sealed partial class StoryEngine
         {
             var geometry = TableGeometry.For(board, room.Package);
             return condition.Refs.Distinct().Count(reference => ObjectToken(reference) is { } token
-                && !board.Interaction.Carriers.ContainsKey(token.Id)
-                && HasExclusiveControl(token, condition.Seat!, geometry)) >= (condition.MinCount ?? 1);
+                && TableGeometry.TokenController(room, board, token, geometry) == condition.Seat!) >= (condition.MinCount ?? 1);
         }
 
         return condition.Refs.Distinct().Count(reference => condition.State switch
@@ -225,17 +224,6 @@ internal sealed partial class StoryEngine
                 && (condition.DefId is null || token.DefId == condition.DefId)),
             _ => false
         }) >= (condition.MinCount ?? 1);
-    }
-
-    private bool HasExclusiveControl(TokenView token, string seat, BoardGeometry geometry)
-    {
-        var target = TableGeometry.TokenEndpoint(room, board, token);
-        var nearby = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
-            && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1
-            && !EffectRuntime.ControlBlocked(room, board, figure))
-            .Select(figure => MissionAffiliation.Seat(room.Package, figure))
-            .Where(owner => owner is not null).ToHashSet();
-        return nearby.Count == 1 && nearby.Contains(seat);
     }
 
     private bool MatchFigures(StoryCondition condition, string? timing, bool includeSignals)
