@@ -273,7 +273,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置 `deploy.cost` 或 `deploy.after` 的触发效果，效果定义省略 `cost`。秘密议程可在部署后用 `attachToGroup.influenceCost` 设置附属费用。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。`groupAttachmentSeat: "source"` 允许来源牌持有方响应另一方控制的部署费用窗口，并把牌附到符合筛选的目标组。
 - 轮末每张附属牌只询问一次时，用普通卡牌来源和 `source.attachedGroup`。此引用读出可见的实际附属组编号，可用 `sameGroupAs` 选择该组在场棋子，再用所选棋子作为位置范围的锚点。
 - 供应附属牌由单位效果用 `chooseGroupAttachment` 选择。战役双方共用每种一份，遭遇战每方有每种一份。整组部署后可选一张。每轮开始时，已有供应附牌的组可换成另一张。两次选择都可跳过。同组由第一枚匹配来源面的在场棋子提出选择。
-- 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。 也可用 `cost: { type: "threat", amount: N }` 支付桌面的威胁值，`N` 为正整数。撤销会退还这笔威胁。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
+- 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。 也可用 `cost: { type: "threat", amount: N }` 支付桌面的威胁值，`N` 为正整数。撤销会退还这笔威胁。指挥官方手中有未公开或撤销退回的秘密议程且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
 - 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
@@ -1848,7 +1848,7 @@ type OwnedCard = {
 
 - 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
 - 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区（`id: "p2-hero-" + heroId`），团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
-- 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。内容包可按上述效果契约配置自动公开、影响力费用和弃置或洗回。桌面与跨关状态同批写入，视图发出新的 `campaignVersion`，日志按可见范围显示牌名、费用和处理结果。普通卡区操作只改当局。撤销恢复费用、桌面与持有及牌堆记录。撤销打出时议程回到原持有区域，公开状态保留。任务型议程在对应任务结算后移出，放弃房间时保留。
+- 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。内容包可按上述效果契约配置自动公开、影响力费用和弃置或洗回。桌面与跨关状态同批写入，视图发出新的 `campaignVersion`，日志按可见范围显示牌名、费用和处理结果。普通卡区操作只改当局。撤销恢复费用、桌面与持有及牌堆记录。撤销打出时议程回到原持有区域，公开状态保留。在本房间撤销退回指挥方手牌的秘密议程，可在下次满足时机和费用条件时再次打出。待选仍只发给指挥方。手动将已打出的公开牌移回手牌不会恢复打出资格。任务型议程在对应任务结算后移出，放弃房间时保留。
 
 #### 英雄开局部署
 

@@ -98,9 +98,11 @@ internal sealed partial class EffectExecution
     {
         if (state.CostPaid)
             return true;
-        if (FindCard(null) is not { Card: { SecretOwner: "p1", OwnedCardId: { } id } }
+        if (FindCard(null) is not { Card.OwnedCardId: { } id } entry
+            || !CampaignCards.CanPlaySecretAgenda(Board, entry.Zone, entry.Card)
             || rules.Story?.ActiveCampaign() is not { Preparation: not null } campaign
-            || CampaignCards.FindAgenda(rules, campaign, id) is not { Visibility: "owner" } owned)
+            || CampaignCards.FindAgenda(rules, campaign, id) is not { Seat: "p1" } owned
+            || owned.Visibility != "owner" && !Board.ReturnedAgendaIds.Contains(id))
             return false;
 
         var cost = Definition.Cost;

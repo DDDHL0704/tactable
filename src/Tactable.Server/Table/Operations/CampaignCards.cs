@@ -153,6 +153,7 @@ internal static class CampaignCards
                 continue;
             var card = zone.Cards[index];
             zone.Cards.RemoveAt(index);
+            board.ReturnedAgendaIds.Remove(ownedCardId);
             return card;
         }
         return null;
@@ -179,6 +180,10 @@ internal static class CampaignCards
         ?? rules.Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount)
             .FirstOrDefault(change => change.Action == "draw" && change.Card.Id == id)?.Card;
 
+    public static bool CanPlaySecretAgenda(BoardState board, ZoneState zone, CardView card) =>
+        zone is { Kind: "hand", Owner: "p1" } && card.OwnedCardId is { } id
+        && (card.SecretOwner == "p1" || card is { SecretOwner: null, FaceUp: true } && board.ReturnedAgendaIds.Contains(id));
+
     public static void KeepPublicInCurrentZone(BoardState board, OwnedCard card)
     {
         foreach (var zone in board.Zones)
@@ -186,7 +191,9 @@ internal static class CampaignCards
             var index = zone.Cards.FindIndex(item => item.OwnedCardId == card.Id);
             if (index < 0)
                 continue;
-            // 撤销打出时牌回到原区域，但公开信息不能收回。
+            // 只有撤销退回手牌的实例能再次打出。手动移回的公开牌不能重用。
+            if (zone.Kind == "hand" && zone.Cards[index].SecretOwner == card.Seat)
+                board.ReturnedAgendaIds.Add(card.Id);
             zone.Cards[index] = zone.Cards[index] with { FaceUp = true, SecretOwner = null };
             return;
         }
