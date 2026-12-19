@@ -44,7 +44,7 @@ internal static class OpeningAllies
     {
         if (campaign is null)
             return false;
-        var origins = Origins(rules);
+        var origins = OpeningDeployment.For(rules, true, Origins).Origins;
         if (origins.Length == 0)
             return false;
 
@@ -78,20 +78,12 @@ internal static class OpeningAllies
     {
         var board = rules.Board;
         var figures = Figures(board, placement.GroupId);
-        var origins = Origins(rules);
+        var deployment = OpeningDeployment.For(rules, true, Origins);
         var selected = placement.Cells;
-        while (selected.Length < figures.Length)
+        var cells = deployment.Next(rules, figures, ref selected);
+        if (cells.Length > 0)
         {
             var figure = figures[selected.Length];
-            var remaining = figures.Length - selected.Length - 1;
-            var cells = StoryPlacement.NearestDeploymentCells(rules.Room, board, figure, origins, selected, remaining);
-            if (cells.Length == 0)
-                throw new OperationError("没有足够的合法盟友部署格");
-            if (cells.Length == 1)
-            {
-                selected = [.. selected, cells[0]];
-                continue;
-            }
             var options = cells.Select(cell => new ChoiceOptionView(CellId(cell), CellLabel.For(cell.X, cell.Y))).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择盟友部署格", options, PlaceAlly,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json),
@@ -114,13 +106,9 @@ internal static class OpeningAllies
         var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
         var figures = Figures(board, group.Id);
         var cost = DeploymentCost.Resolve(board, rules, group, figures[0].Id, "deploy", unit.Cost);
-        var origins = Origins(rules);
-        for (var i = 0; i < figures.Length; i++)
-        {
-            if (!StoryPlacement.NearestDeploymentCells(rules.Room, board, figures[i], origins, placement.Cells[..i], figures.Length - i - 1)
-                    .Contains(placement.Cells[i]))
-                throw new OperationError("盟友部署格已变化");
-        }
+        var deployment = OpeningDeployment.For(rules, true, Origins);
+        var selected = placement.Cells;
+        deployment.Next(rules, figures, ref selected);
         for (var i = 0; i < figures.Length; i++)
         {
             var cell = placement.Cells[i];

@@ -36,6 +36,12 @@ internal sealed partial class RuleBatchContext
         set => batch.RegionMovement = value;
     }
 
+    internal int OpeningDeploymentBalance
+    {
+        get => batch.OpeningDeploymentBalance;
+        set => batch.OpeningDeploymentBalance = value;
+    }
+
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal List<EffectMark> SharedAttackMarks => batch.SharedAttackMarks ??= [];
     internal List<PendingGroupAttachment> PendingGroupAttachments => batch.PendingGroupAttachments;

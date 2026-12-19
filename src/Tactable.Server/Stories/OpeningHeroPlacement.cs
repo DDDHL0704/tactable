@@ -59,9 +59,10 @@ internal static class OpeningHeroPlacement
     internal static bool Begin(RuleBatchContext rules, string[] remaining)
     {
         var scenario = rules.Room.Package.Scenarios.Single(item => item.Id == rules.Room.ScenarioId);
-        // 只有公开入口标记能默认触发选格。单有部署区的剧本可能要求分队或指定站位。
-        var enabled = scenario.Script?.ChooseOpeningHeroPlacement ?? (EntranceTokens(rules).Length > 0);
-        if (!enabled || remaining.Length == 0 || Origins(rules).Length == 0)
+        // 只有显式均分或公开入口标记默认触发选格。普通部署区仍可沿用剧本指定站位。
+        var enabled = scenario.Script?.ChooseOpeningHeroPlacement
+            ?? (scenario.Script?.Setup?.OpeningSplit is not null || EntranceTokens(rules).Length > 0);
+        if (!enabled || remaining.Length == 0 || OpeningDeployment.For(rules, false, Origins).Origins.Length == 0)
             return false;
 
         OfferNext(rules, remaining);
@@ -75,7 +76,7 @@ internal static class OpeningHeroPlacement
             rules.Story!.RunOpeningSetupActions();
             return;
         }
-        var origins = Origins(rules);
+        var origins = OpeningDeployment.For(rules, false, Origins).Origins;
         var options = groupIds.Where(id =>
         {
             var figures = Figures(rules.Board, id);
@@ -91,20 +92,13 @@ internal static class OpeningHeroPlacement
     private static void ChooseCells(RuleBatchContext rules, Placement placement)
     {
         var figures = Figures(rules.Board, placement.GroupId);
-        var origins = Origins(rules);
+        var deployment = OpeningDeployment.For(rules, false, Origins);
         var selected = placement.Cells;
-        while (selected.Length < figures.Length)
+        var later = rules.Board.Figures.Count(item => placement.RemainingGroupIds.Contains(item.GroupId));
+        var candidates = deployment.Next(rules, figures, ref selected, later);
+        if (candidates.Length > 0)
         {
             var figure = figures[selected.Length];
-            var candidates = StoryPlacement.NearestDeploymentCells(rules.Room, rules.Board, figure, origins,
-                selected, figures.Length - selected.Length - 1);
-            if (candidates.Length == 0)
-                throw new OperationError("没有足够的合法英雄开局部署格");
-            if (candidates.Length == 1)
-            {
-                selected = [.. selected, candidates[0]];
-                continue;
-            }
             var options = candidates.Select(cell => new ChoiceOptionView(
                 FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y))).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择英雄部署格", options, PlaceHero,
