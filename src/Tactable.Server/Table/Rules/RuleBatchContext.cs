@@ -193,7 +193,7 @@ internal sealed partial class RuleBatchContext
     private int EnqueueHooks(RuleTrigger trigger, int next)
     {
         var missionNext = trigger.ParentTiming is null ? next : HookInsertionIndex(trigger.ParentTiming);
-        foreach (var (effectId, scope) in hooks.Effects(this, trigger))
+        foreach (var (effectId, scope, orderBy) in hooks.Effects(this, trigger))
         {
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == trigger.Timing && item.TriggerKey == trigger.Key))
                 continue;
@@ -208,7 +208,7 @@ internal sealed partial class RuleBatchContext
                 next++;
             }
             else
-                batch.Queue.Insert(next++, new(effectId, trigger with { ParentTiming = null }));
+                batch.Queue.Insert(next++, new(effectId, trigger with { ParentTiming = null }, OrderBy: orderBy));
         }
         return next;
     }
@@ -311,10 +311,10 @@ internal sealed partial class RuleBatchContext
                 while (batch.Choice is null && batch.Queue.Count > 0)
                 {
                     var hook = batch.Queue[0];
-                    batch.Queue.RemoveAt(0);
                     // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
                     if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)
                     {
+                        batch.Queue.RemoveAt(0);
                         // 结局已确定。把此前已排队的击败记账补入任务结算。
                         if (hook.Trigger.Timing == RuleTiming.FigureDefeated
                             && hook.EffectId.StartsWith(EffectRuntime.IdPrefix, StringComparison.Ordinal))
@@ -325,6 +325,9 @@ internal sealed partial class RuleBatchContext
                     // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
                     if (hook.Trigger.Timing == RuleTiming.RoundStart)
                         EffectRuntime.Expire(Room, Board);
+                    if (hook.OrderBy is not null && AskEffectOrder(hook))
+                        break;
+                    batch.Queue.RemoveAt(0);
                     var previous = Story?.CaptureHookState();
                     hooks.Run(this, hook);
                     BoardActions.FollowObjectiveTokens(Board);

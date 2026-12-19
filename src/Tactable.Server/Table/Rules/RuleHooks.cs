@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -7,7 +8,9 @@ internal enum RuleHookScope { Mission, P1, P2, AfterSides }
 
 internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data, string? Seat = null,
     string? ParentTiming = null);
-internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger, bool Continuation = false);
+internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger, bool Continuation = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? OrderBy = null);
 
 internal sealed class RuleHooks
 {
@@ -22,6 +25,7 @@ internal sealed class RuleHooks
     public RuleHooks()
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
+        RuleBatchContext.RegisterEffectOrder(this);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
         RegisterContinuation(EffectRuntime.MovementContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectRuntime.DamageContinuationId, EffectRuntime.ResumeAfterHooks);
@@ -64,10 +68,10 @@ internal sealed class RuleHooks
     public void RegisterChoice(string handlerId, Action<RuleBatchContext, string, JsonElement?> resolve) =>
         choices.Add(handlerId, resolve);
 
-    public IEnumerable<(string EffectId, RuleHookScope Scope)> Effects(RuleBatchContext context, RuleTrigger trigger)
+    public IEnumerable<(string EffectId, RuleHookScope Scope, string? OrderBy)> Effects(RuleBatchContext context, RuleTrigger trigger)
     {
         var registered = (subscriptions.GetValueOrDefault(trigger.Timing) ?? [])
-            .Select(item => (item.Scope, item.Order, item.EffectId));
+            .Select(item => (item.Scope, item.Order, item.EffectId, OrderBy: (string?)null));
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
@@ -87,7 +91,7 @@ internal sealed class RuleHooks
                 .Concat(activationStart ? EffectRuntime.Discover(context, trigger, offerActivationChoices: true)
                     .Where(effect => effect.Definition.Mode == "activated" && effect.Seat != activationSeat) : [])
                 .DistinctBy(item => item.Id)
-                .Select(item => (item.Scope, item.Order, EffectId: item.Id)))
+                .Select(item => (item.Scope, item.Order, EffectId: item.Id, item.Definition.OrderBy)))
             .OrderBy(item => p2RollsFirst ? item.Scope switch
             {
                 RuleHookScope.P1 => RuleHookScope.P2,
@@ -95,7 +99,7 @@ internal sealed class RuleHooks
                 _ => item.Scope
             } : item.Scope)
             .ThenBy(item => item.Order)
-            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => (item.EffectId, item.Scope));
+            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => (item.EffectId, item.Scope, item.OrderBy));
     }
 
     public void Run(RuleBatchContext context, QueuedRuleHook hook)
