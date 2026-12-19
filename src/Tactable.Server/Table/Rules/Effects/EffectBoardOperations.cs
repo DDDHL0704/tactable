@@ -64,10 +64,19 @@ internal sealed partial class EffectExecution
     private bool RequiresMovementCandidate => state.Steps.FirstOrDefault()?.Operation.Type == "move"
         && Read<bool>("requireCandidate");
 
+    // 按格数移动不发移动点，推动也不使用目标自己的移动点。
+    private bool AllowsEffectMovement(EffectTarget target) => target.Figure is { } figure && ArgText("mode") switch
+    {
+        "push" => !ActionEngine.PushPrevented(Board, figure),
+        "voluntarySpaces" or "exactSpaces" => true,
+        _ => ActionEngine.CanGainMovementPoints(Board, figure)
+    };
+
     private bool CanMoveFigure(EffectTarget target)
     {
         var mode = ArgText("mode");
-        if (target.Figure is not { X: not null, Y: not null } figure || MovementBlock(figure, mode) is not null)
+        if (!AllowsEffectMovement(target) || target.Figure is not { X: not null, Y: not null } figure
+            || MovementBlock(figure, mode) is not null)
             return false;
         if (mode == "exactSpaces")
             return ExactSpaceSteps(figure).Count > 0;
@@ -156,7 +165,7 @@ internal sealed partial class EffectExecution
         var storeOccupiedAs = ArgText("storeOccupiedAs");
         if (storeOccupiedAs is not null)
             state.Values[storeOccupiedAs] = JsonSerializer.SerializeToElement<string?>(null);
-        if (Target(legal: RequiresMovementCandidate ? CanMoveFigure : null)
+        if (Target(legal: RequiresMovementCandidate ? CanMoveFigure : AllowsEffectMovement)
             is not { Figure: { X: not null, Y: not null } figure })
             return;
         var mode = ArgText("mode");
@@ -279,7 +288,8 @@ internal sealed partial class EffectExecution
 
     private void ExtraMovement()
     {
-        if (Target() is not { Figure: { } figure })
+        if (Target(legal: item => item.Figure is { } recipient && ActionEngine.CanGainMovementPoints(Board, recipient))
+            is not { Figure: { } figure })
             return;
         var points = Number("points", 1);
         if (Board.Activation?.FigureId == figure.Id)
@@ -383,7 +393,8 @@ internal sealed partial class EffectExecution
 
     private void PushOutsideRegion()
     {
-        if (Target(legal: item => item.Figure is { X: not null, Y: not null })?.Figure is not { } figure)
+        if (Target(legal: item => item.Figure is { X: not null, Y: not null } target
+                && !ActionEngine.PushPrevented(Board, target))?.Figure is not { } figure)
             return;
         var regionId = ArgText("regionId");
         var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == regionId)
@@ -558,7 +569,8 @@ internal sealed partial class EffectExecution
             return;
         var actions = Number("actions", 1, incapacitate ? 1 : 2);
         Board.Effects.ActivationLimits[figure.Id] = new(actions,
-            Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"), Read<string[]>("allowedEffects"));
+            Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"), Read<string[]>("allowedEffects"),
+            Read<bool>("preventPush"), Read<bool>("movementPointsOnlyDuringActivation"));
         if (Board.Activation?.FigureId == figure.Id)
         {
             var previous = Board.ActionState.BaseActions;

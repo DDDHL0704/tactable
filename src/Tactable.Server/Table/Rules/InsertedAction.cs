@@ -230,7 +230,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
     private IEnumerable<MovementReach> Reach(RuleBatchContext rules, FigureView figure)
     {
-        if (ActionKind == "attack" || FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is not null)
+        if (ActionKind == "attack" || !ActionEngine.CanGainMovementPoints(rules.Board, figure)
+            || FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is not null)
             return [];
         var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
         return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points)

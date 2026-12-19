@@ -695,7 +695,7 @@ internal sealed partial class StoryEngine
 
         var cells = PositionCells(action.RegionId, null, 0);
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
-            && IsAtPosition(figure, cells)).ToArray();
+            && IsAtPosition(figure, cells) && ActionEngine.CanGainMovementPoints(board, figure)).ToArray();
         var nearby = action.ReduceByAdjacent is null ? [] : board.Figures
             .Where(figure => IsDeployed(figure) && SelectsFigure(action.ReduceByAdjacent, figure)).ToArray();
         var geometry = TableGeometry.For(board, room.Package);
@@ -723,7 +723,7 @@ internal sealed partial class StoryEngine
     private void AddMovementPoints(FigureView figure, JsonElement value)
     {
         var points = checked((int)Amount(value));
-        if (points == 0)
+        if (points == 0 || points > 0 && !ActionEngine.CanGainMovementPoints(board, figure))
             return;
         if (board.Activation?.FigureId == figure.Id)
             AddActiveMovementPoints(points);

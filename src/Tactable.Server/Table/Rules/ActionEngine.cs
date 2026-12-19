@@ -816,8 +816,24 @@ internal static class ActionEngine
     internal static bool IsMassive(RoomState room, FigureView figure) =>
         room.Package.Units.Any(unit => unit.Id == figure.UnitDefId && unit.Massive);
 
-    internal static bool CanBePushed(RoomState room, FigureView figure) =>
-        !IsMassive(room, figure);
+    internal static bool PushPrevented(BoardState board, FigureView figure) =>
+        board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.PreventPush == true;
+
+    internal static bool CanGainMovementPoints(BoardState board, FigureView figure)
+    {
+        if (board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.MovementPointsOnlyDuringActivation != true)
+            return true;
+
+        // 插入普通行动借用激活状态，不会让行动者开始一次自己的激活。
+        var active = board.Activation;
+        for (var state = board.ActionState; state.IsInsertedAction && state.SuspendedActivation is { } suspended;
+            state = suspended.ActionState)
+            active = suspended.Activation;
+        return active?.FigureId == figure.Id;
+    }
+
+    internal static bool CanBePushed(RoomState room, BoardState board, FigureView figure) =>
+        !IsMassive(room, figure) && !PushPrevented(board, figure);
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
         bool allowMassivePush = true, bool allowMovementLinks = true, bool voluntary = true,
@@ -829,7 +845,7 @@ internal static class ActionEngine
             .Select(other => other.Id == figure.Id ? figure : other)
             .Select(other => new Figure(other.Id, other.Owner, MovementFootprint.Of(other).Cells())
             { Incapacitated = other.IsIncapacitated }).ToArray();
-        var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, other))
+        var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, board, other))
             .Select(other => other.Id).ToHashSet() : [];
         if (allowEndOnFigureIds is not null)
             pushableIds.UnionWith(allowEndOnFigureIds);

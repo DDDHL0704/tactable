@@ -39,7 +39,7 @@ internal sealed partial class BoardActions
             return false;
         var footprint = destination.Cells().ToHashSet();
         var displaced = board.Figures.Where(other => other.Id != mover.Id && StatusDeployment.IsOnMap(other)
-            && ActionEngine.CanBePushed(room, other) && MovementFootprint.Of(other).Cells().Any(footprint.Contains))
+            && ActionEngine.CanBePushed(room, board, other) && MovementFootprint.Of(other).Cells().Any(footprint.Contains))
             .OrderBy(other => other.Owner == mover.Owner ? 0 : 1).Select(other => other.Id).ToArray();
         if (displaced.Length == 0)
             return false;
@@ -140,6 +140,9 @@ internal sealed partial class BoardActions
 
     private static Cell[] ValidPushCells(RoomState room, BoardState board, FigureView mover, PushMovement move, FigureView displaced)
     {
+        // 重叠响应可能在选定终点后才赋予禁推。
+        if (ActionEngine.PushPrevented(board, displaced))
+            return [];
         var placed = move.Placements.ToDictionary(placement => placement.FigureId, placement => placement.Cell);
         var figures = board.Figures.Where(StatusDeployment.IsOnMap).Select(figure =>
         {
