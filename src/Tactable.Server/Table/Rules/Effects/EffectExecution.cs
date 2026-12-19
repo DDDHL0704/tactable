@@ -772,6 +772,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == strainTarget
                 && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } strained)
             return JsonSerializer.SerializeToElement(strained.Strain);
+        if (key is "attack.attacker.groupId" or "attack.target.groupId")
+        {
+            if (key == "attack.target.groupId" && Reference("attack.targetKind") != "figure")
+                return default;
+            var participant = Reference(key == "attack.target.groupId" ? "attack.target" : "attack.attacker");
+            return Board.Figures.Find(item => item.Id == participant) is { } figure
+                && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat)
+                ? JsonSerializer.SerializeToElement(figure.GroupId) : default;
+        }
         if (key is "attack.targetGroup.inPlayCount" or "attack.targetGroup.initialCount"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.target")) is { } targetId
             && Board.Figures.Find(figure => figure.Id == targetId) is { } targetFigure
