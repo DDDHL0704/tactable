@@ -337,9 +337,11 @@ public sealed class SpatialEffectTests
     }
 
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 2)]
-    public async Task ChosenSpaceBlastCanIncludeCenterAndStillExcludeSource(bool includeCenter, int centerDamage)
+    [InlineData(false, 0, 1)]
+    [InlineData(true, 2, 1)]
+    [InlineData(false, 0, 2)]
+    [InlineData(true, 2, 2)]
+    public async Task ChosenSpaceBlastCanIncludeCenterAndStillExcludeSource(bool includeCenter, int centerDamage, int radius)
     {
         var centerArgument = includeCenter ? ",\"includeCenter\":true" : "";
         var room = await Create($$$"""
@@ -352,7 +354,7 @@ public sealed class SpatialEffectTests
                 {"type":"choose","choiceId":"center","required":true,"prompt":"选择中心格",
                  "source":{"kind":"range","objectKind":"space","anchor":"source.figure","range":3}},
                 {"type":"blast","target":{"kind":"context","selector":"choice.center","objectKind":"space"},
-                 "radius":1,"amount":{"ref":"burst.damage"},"excludeRef":"source.figure"{{{centerArgument}}}
+                 "radius":{{{radius}}},"amount":{"ref":"burst.damage"},"excludeRef":"source.figure"{{{centerArgument}}}
                 }
               ]
             }
@@ -382,6 +384,36 @@ public sealed class SpatialEffectTests
         Assert.Equal(2, room.Board.Figures.Single(figure => figure.Id == "nearby").Damage);
         Assert.Equal(centerDamage, room.Board.Tokens.Single(token => token.Id == "center-crate").Damage);
         Assert.Equal(2, room.Board.Tokens.Single(token => token.Id == "nearby-crate").Damage);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BlastCountsFromTheSelectedBlockingCellOnly(bool massive)
+    {
+        var room = await Create("""
+            {"id":"burst","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+             "mode":"triggered","timing":["round.end"],"operations":[
+               {"type":"blast","target":{"kind":"self"},"radius":4,"amount":1}]}
+            """);
+        room.Board.Map.Terrain[1] = ".#.#...";
+        room.Board.Map.Terrain[0] = "...#...";
+        room.Board.Map.Terrain[2] = "...#...";
+        room.Board.Figures.AddRange([Figure("center", 1, 1), Figure("near", 2, 1, "p2", "p2-unit-1"),
+            Figure("far", 4, 1, "p2", "p2-unit-1")]);
+        if (massive)
+        {
+            var units = room.Package.Units;
+            var index = Array.FindIndex(units, unit => unit.Id == "p1-unit-1");
+            units[index] = units[index] with { Massive = true };
+        }
+        else
+            room.Board.Effects.Stats.Add(new("center", "mobile", 1, "round", "1"));
+        var rules = Batch(room, new RuleBatch("burst"));
+        EffectRuntime.Enqueue(rules, RuleTiming.RoundEnd, "round-end", new(Seat: "p1", FigureId: "center"));
+        rules.Drain();
+        Assert.Equal(1, room.Board.Figures.Single(f => f.Id == "near").Damage);
+        Assert.Equal(0, room.Board.Figures.Single(f => f.Id == "far").Damage);
     }
 
     [Fact]

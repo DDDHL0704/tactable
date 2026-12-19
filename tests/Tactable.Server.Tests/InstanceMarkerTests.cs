@@ -1211,6 +1211,62 @@ public sealed class InstanceMarkerTests
         Assert.Null(settled.Figures.Single(figure => figure.Id == other).Markers);
     }
 
+    [Theory]
+    [InlineData("p1", RuleTiming.AttackBeforePowerMarker)]
+    [InlineData("p2", RuleTiming.AttackBeforePowerMarker)]
+    [InlineData("p1", RuleTiming.AttackPowerMarker)]
+    [InlineData("p2", RuleTiming.AttackPowerMarker)]
+    public async Task DefenderMarkerWindowStillOffersAttackerFirst(string attackerSeat, string timing)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        EffectDef Response(string side) => Effect("response-" + side, "unit", side + "-unit-1", timing,
+            """[{"type":"changeMarker","markerId":"paid","delta":1,"target":{"kind":"attacker"}}]""") with
+        {
+            NameZh = "观察防御", Mode = "activated",
+            Conditions = new("compare") { Ref = "attack.powerMarker.role", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("defender") }
+        };
+        var room = await Create(http, token,
+            Effect("grant", "unit", attackerSeat + "-unit-1", RuleTiming.ActivationStart,
+                """[{"type":"changeMarker","markerId":"power.block","delta":1,"target":{"kind":"enemy","objectKind":"figure"}}]"""),
+            Response("p1"), Response("p2"));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var first = await Place(red, "p1", 1, token);
+        var second = await Place(blue, "p2", 2, token);
+        var (attacker, defender, group, target) = attackerSeat == "p1"
+            ? (red, blue, first, second) : (blue, red, second, first);
+        if (attackerSeat == "p2")
+        {
+            await red.Apply(new { type = "activation.start", groupId = first.Id }, token);
+            await red.Apply(new { type = "activation.end" }, token);
+        }
+        await attacker.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var pending = await attacker.Apply(new { type = "attack.declare", attackerFigureId = group.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        if (timing == RuleTiming.AttackPowerMarker)
+        {
+            Assert.Equal(target.Owner, pending.Action.WaitingFor);
+            var payment = await defender.View(v => v.Seq == pending.Seq && v.Action.Choice?.Options is not null, token);
+            var paid = await Resolve(defender, payment, "power.block", token);
+            Assert.Null(paid.Action.Choice?.Options);
+            Assert.Equal(attackerSeat, paid.Action.WaitingFor);
+            pending = await attacker.View(v => v.Seq == paid.Seq && v.Action.Choice?.Options is not null, token);
+        }
+        Assert.Equal("effect", pending.Action.Choice?.Kind);
+        Assert.NotNull(pending.Action.Choice!.Options);
+        var next = await Resolve(attacker, pending, "@skip", token);
+        Assert.Equal(target.Owner, next.Action.WaitingFor);
+        var response = await defender.View(v => v.Seq == next.Seq && v.Action.Choice?.Options is not null, token);
+        Assert.Equal("effect", response.Action.Choice!.Kind);
+        await Resolve(defender, response, "@skip", token);
+    }
+
     [Fact]
     public async Task PowerMarkerPaymentRunsItsWindowAndExposesCumulativeValues()
     {

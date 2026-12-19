@@ -62,7 +62,9 @@ internal sealed partial class BoardActions
         // 击败替代可能暂停并在续跑时触发其他击败事件，先保存攻击的收尾数据。
         rules.Story?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat);
         var window = AttackWindow();
-        window.Values!.Add("attack.blast", JsonSerializer.SerializeToElement(outcome.Blast?.DamagePerTarget ?? 0));
+        window.Values!.Add("attack.blastAllowed", JsonSerializer.SerializeToElement(
+            outcome.Damage > 0 && !state.SuppressedKeywords.Contains("blast")));
+        window.Values.Add("attack.blast", JsonSerializer.SerializeToElement(outcome.Blast?.DamagePerTarget ?? 0));
         window.Values.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
         window.Values.Add("attack.damagedFigures", JsonSerializer.SerializeToElement(damagedFigures));
         board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,
@@ -152,7 +154,9 @@ internal sealed partial class BoardActions
 
         var centerTokenId = center.Kind == "token" ? center.Id : null;
         var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId);
-        var origin = MeasureTarget.At(cell.Value);
+        // 只给被选中的占格保留棋子身份，沿途阻挡地形照常生效。
+        var origin = center.Kind == "figure" && board.Figures.Any(f => f.Id == center.Id && Occupies(f, cell.Value))
+            ? MeasureTarget.ForFigureCell(center.Id, cell.Value) : MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
             if (figure.Id != excludedId && (includeCenter || center.Kind != "figure" || figure.Id != center.Id)
                 && CanBeAttacked(figure)
@@ -182,7 +186,7 @@ internal sealed partial class BoardActions
 
         bool InRange(BoardGeometry targetGeometry, MeasureTarget target) =>
             targetGeometry.Distance(origin, target) is { } distance && distance <= radius
-                && (includeCenter || radius > 1 || distance > 0);
+                && (includeCenter || distance > 0 || center.Kind != "space" && radius > 1);
 
         // 门在边上。数到与门共边的格后，再数一步到门。
         bool InDoorRange(Cell doorCell) => doorCell == cell.Value || radius > 1

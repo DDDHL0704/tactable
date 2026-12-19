@@ -156,6 +156,20 @@ public sealed class AttackableObjectsTests
             ? view.Tokens.Single(item => item.Id == targetId).Health
             : view.Story!.Doors.Single(item => item.Id == targetId).Health;
         Assert.Equal(6, targetHealth);
+        view = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id,
+            target = new { kind = targetKind, id = targetId }, attackDice = new[] { "strike" },
+            defenseDice = Array.Empty<string>() }, token);
+        var manual = Assert.Single(view.Rolls);
+        Assert.Equal(ignoreFigureBlockers || onTarget, manual.Measure!.Los);
+        if (ignoreFigureBlockers || onTarget)
+        {
+            Assert.Equal(3, manual.Measure.Distance);
+            Assert.True(manual.Tally!.Hit);
+            view = await hero.Apply(new { type = "roll.modify", rollId = manual.Id, accuracy = -7 }, token);
+            Assert.False(Assert.Single(view.Rolls).Tally!.Hit);
+            await hero.Apply(new { type = "undo" }, token);
+        }
+        await hero.Apply(new { type = "undo" }, token);
         view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var targetIds = view.Action.Available.Single(item => item.Type == "attack").TargetIds!;
         if (ignoreFigureBlockers || onTarget)

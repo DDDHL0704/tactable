@@ -79,9 +79,14 @@ internal sealed class RuleHooks
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var diceWindow = trigger.Timing == RuleTiming.DiceRoll;
         // 攻击按攻击方优先，检定和掷骰沿用掷骰方。遭遇战其余时点跟随本轮先手。
-        var p2First = attackWindow || testWindow || diceWindow
-            ? EffectRuntime.ReadWindow(context, trigger).Seat == "p2"
-            : context.Room.Mode == "skirmish" && context.Board.Initiative == "p2";
+        var p2First = context.Room.Mode == "skirmish" && context.Board.Initiative == "p2";
+        if (attackWindow || testWindow || diceWindow)
+        {
+            var window = EffectRuntime.ReadWindow(context, trigger);
+            // 强化窗口的座位是付款方。响应次序仍从本次攻击的攻击方开始。
+            var attackingSeat = attackWindow ? EffectRuntime.Text(window.Values?.GetValueOrDefault("attack.seat") ?? default) : null;
+            p2First = (attackingSeat ?? window.Seat) == "p2";
+        }
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
         var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
         if (testWindow && EffectExecution.IsEffectTest(trigger))

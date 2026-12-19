@@ -184,6 +184,9 @@ public sealed partial class BoardGeometry
         return null;
     }
 
+    public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(MeasureTarget source) =>
+        CellsByDistance(Resolve(source), cell => IsDistanceEndpointInBlockingTerrain(cell, source));
+
     public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources) =>
         CellsByDistance(sources, allowTerrainCell: null);
 

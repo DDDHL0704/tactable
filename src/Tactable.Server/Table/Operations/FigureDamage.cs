@@ -43,11 +43,14 @@ internal static class FigureDamage
         bool fromInteractionCheck = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return figure.IsIncapacitated || !AllowsNeutralDamage(board, figure)
-            || board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
-            || !fromInteractionCheck && !AllowsOrdinaryDamage(board, figure)
-            ? 0 : Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
+        return CanSufferDamage(board, figure, fromInteractionCheck)
+            ? Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage)) : 0;
     }
+
+    internal static bool CanSufferDamage(BoardState board, FigureView figure, bool fromInteractionCheck = false) =>
+        !figure.IsIncapacitated && AllowsNeutralDamage(board, figure)
+        && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
+        && (fromInteractionCheck || AllowsOrdinaryDamage(board, figure));
 
     internal static bool AllowsOrdinaryDamage(BoardState board, FigureView figure) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.InteractionDamageOnly != true;
