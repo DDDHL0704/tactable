@@ -414,6 +414,12 @@ public sealed record ScenarioDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ScenarioAttackRedirect[]? AttackRedirects { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? SkirmishMissionDecks { get; init; }
+
+    internal bool HasSkirmishZones() => Zones is { Length: 2 } && Zones.All(z => z.Cells.Length > 0)
+        && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
 
 public sealed record ScenarioAttackOverride(string UnitDefId, AttackDef Attack)

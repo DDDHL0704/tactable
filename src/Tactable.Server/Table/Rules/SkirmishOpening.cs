@@ -20,11 +20,10 @@ internal static class SkirmishOpening
         SkirmishSetup.CanComplete(room, board) && board.Figures.TrueForAll(f => f.X is null && !f.Defeated)
         && board.Groups.Any(g => g.Owner == "p1") && board.Groups.Any(g => g.Owner == "p2")
         && room.Seats.Values.All(seat => seat.PlayerId is not null)
-        && Zones(room) is { Length: 2 } zones && zones.All(z => z.Cells.Length > 0)
-        && zones.Any(z => z.Seat == "p1") && zones.Any(z => z.Seat == "p2");
+        && (Scenario(room).SkirmishMissionDecks is not null || Scenario(room).HasSkirmishZones());
 
-    private static ScenarioZone[] Zones(RoomState room) =>
-        room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Zones;
+    private static ScenarioDef Scenario(RoomState room) =>
+        room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId);
 
     internal static void Register(RuleHooks hooks)
     {
@@ -32,7 +31,7 @@ internal static class SkirmishOpening
         hooks.RegisterChoice(Zone, (rules, option, _) =>
         {
             var seat = rules.Board.Initiative;
-            var zone = Zones(rules.Room).Single(z => z.Seat == option);
+            var zone = Scenario(rules.Room).Zones.Single(z => z.Seat == option);
             rules.Log(Zone, $"{rules.Room.Seats[seat].Label} 选择部署区 {zone.Name}");
             ChooseFigure(rules, seat, option);
         });
@@ -94,11 +93,36 @@ internal static class SkirmishOpening
         rules.Board.Initiative = seat;
         rules.Board.NextActivationSeat = null;
         rules.Log(Initiative, $"{rules.Room.Seats[seat].Label} 获得首轮先手");
-        rules.Ask(seat, "effect", "先手选择部署区", Zones(rules.Room)
+        var scenario = DrawMission(rules, seat);
+        rules.Ask(seat, "effect", "先手选择部署区", scenario.Zones
             .Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(), Zone);
     }
 
-    private static Cell[] Cells(RoomState room, string zone) => Zones(room).Single(z => z.Seat == zone)
+    private static ScenarioDef DrawMission(RuleBatchContext rules, string seat)
+    {
+        // 规则参考手册第 18 页。只抽先手的牌堆，选区和后续待选不再抽取。
+        var scenario = Scenario(rules.Room);
+        if (scenario.SkirmishMissionDecks is not { } decks)
+            return scenario;
+        var pool = decks[seat];
+        var id = pool[ReplayRandom.GetInt32(pool.Length)];
+        var package = rules.Room.Package;
+        var selected = package.Scenarios.Single(s => s.Id == id);
+        var board = rules.Board;
+        board.SkirmishScenarioId = id;
+        var map = package.Maps.Single(item => item.Id == selected.MapId);
+        board.Map = map with { Edges = [.. map.Edges] };
+        board.Tokens.Clear();
+        board.Tokens.AddRange(RoomState.ScenarioTokens(package, selected));
+        board.Interaction.Carriers.Clear();
+        board.Interaction.RetainedSuccesses.Clear();
+        board.Interaction.UsedChecks.Clear();
+        DoorObjects.Initialize(board, []);
+        rules.Log("skirmish.mission", $"{rules.Room.Seats[seat].Label} 抽到任务「{ContentName.Display(selected.Name, selected.NameZh)}」");
+        return selected;
+    }
+
+    private static Cell[] Cells(RoomState room, string zone) => Scenario(room).Zones.Single(z => z.Seat == zone)
         .Cells.Select(cell => new Cell(cell[0], cell[1])).Distinct().ToArray();
 
     private static FigureView[] Remaining(BoardState board, string seat) =>

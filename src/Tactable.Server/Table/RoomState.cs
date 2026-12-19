@@ -45,6 +45,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public SkirmishResult? SkirmishResult { get; set; }
     public bool SkirmishSetupCompleted { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SkirmishScenarioId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, long>? SkirmishDefeatedCosts { get; set; }
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
@@ -204,23 +206,13 @@ internal sealed record RoomState(
     public static RoomState Create(CreateRoom request, PackageDef package, ScenarioDef scenario, string code, CampaignStory? story)
     {
         var campaign = request.Mode == "campaign";
-        var definitions = package.Tokens.ToDictionary(token => token.Id);
         var map = package.Maps.Single(map => map.Id == scenario.MapId);
         var board = new BoardState(map with { Edges = [.. map.Edges] }, 1, campaign ? "p2" : "p1")
         {
             Zones = CreateZones(),
             Trackers = ModePreset.Trackers(request.Mode),
-            Tokens = scenario.Tokens.Where(PackageEndpoints.IsPublicToken).Select(token =>
-            {
-                var definition = definitions[token.DefId];
-                var label = ContentName.Display(definition.Name, definition.NameZh);
-                var instance = new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null)
-                {
-                    BackImage = definition.BackImage,
-                    BackColor = definition.BackColor
-                };
-                return AttackableOptions.Initialize(instance, AttackableOptions.Read(token.Attackable, definition.Attackable));
-            }).ToList()
+            SkirmishScenarioId = !campaign && scenario.SkirmishMissionDecks is not null ? scenario.Id : null,
+            Tokens = ScenarioTokens(package, scenario)
         };
 
         DoorObjects.Initialize(board, []);
@@ -235,6 +227,26 @@ internal sealed record RoomState(
             MissionId = story is null ? null : request.MissionId,
             CampaignTaskStatus = request.CampaignId is null ? null : ActiveTask
         };
+    }
+
+    // 选任务和撤销都从同一份桌面快照恢复场景，避免地图已换、规则来源仍指向旧任务。
+    internal RoomState WithBoard(BoardState board) =>
+        this with { Board = board, ScenarioId = board.SkirmishScenarioId ?? ScenarioId };
+
+    internal static List<TokenView> ScenarioTokens(PackageDef package, ScenarioDef scenario)
+    {
+        var definitions = package.Tokens.ToDictionary(token => token.Id);
+        return scenario.Tokens.Where(PackageEndpoints.IsPublicToken).Select(token =>
+        {
+            var definition = definitions[token.DefId];
+            var label = ContentName.Display(definition.Name, definition.NameZh);
+            var instance = new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null)
+            {
+                BackImage = definition.BackImage,
+                BackColor = definition.BackColor
+            };
+            return AttackableOptions.Initialize(instance, AttackableOptions.Read(token.Attackable, definition.Attackable));
+        }).ToList();
     }
 
     internal static List<ZoneState> CreateZones() =>
