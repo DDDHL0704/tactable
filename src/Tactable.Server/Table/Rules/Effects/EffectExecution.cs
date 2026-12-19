@@ -388,9 +388,20 @@ internal static partial class EffectRuntime
         board.Figures.Find(figure => figure.Id == figureId) is { } figure
             ? board.Groups.Find(group => group.Id == figure.GroupId) : null;
 
+    // 规则参考手册第 2、3 页。只限制花行动发动的特殊行动，明确的牌面次数仍优先。
+    internal static EffectLimits? EffectiveLimits(EffectDef definition)
+    {
+        var limits = definition.Limits;
+        // 整组每轮限一次已覆盖单次激活，不额外登记一条个人使用记录。
+        if (limits?.PerActivation is null && limits?.PerRoundPerGroup != 1 && definition.Mode == "activated"
+            && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0)
+            return (limits ?? new EffectLimits()) with { PerActivation = 1 };
+        return limits;
+    }
+
     private static bool LimitReached(BoardState board, ActiveEffect source)
     {
-        if (source.Definition.Limits is not { } limit)
+        if (EffectiveLimits(source.Definition) is not { } limit)
             return false;
         if (limit.PerRoundPerGroup is { } groupLimit)
         {
@@ -569,7 +580,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private void RecordUse()
     {
-        if (Definition.Limits is not { } limits || state.UseRecorded)
+        if (state.UseRecorded || EffectRuntime.EffectiveLimits(Definition) is not { } limits)
             return;
         if (limits.OncePerAttackChain && state.Window.AttackId is { } attackId)
             rules.RecordAttackChainUse(attackId, Source.Id);

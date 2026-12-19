@@ -116,9 +116,9 @@ internal static class ModePreset
         return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记";
     }
 
-    public static string AdvanceCampaignRound(BoardState board)
+    public static string AdvanceCampaignRound(BoardState board, string? nextHeroGroupId = null)
     {
-        var rotated = RotateExtraActivation(board);
+        var rotated = RotateExtraActivation(board, nextHeroGroupId);
         board.Round = checked(board.Round + 1);
         ClearPreviousActionHistory(board);
         board.Phase = BoardState.ActivationPhase;
@@ -177,23 +177,30 @@ internal static class ModePreset
         return changed;
     }
 
-    private static string RotateExtraActivation(BoardState board)
+    internal static GroupView[] ExtraActivationCandidates(BoardState board)
+    {
+        if (board.Story is not { RotatingExtraGroupId: { } holderId } story)
+            return [];
+        return board.Groups.Where(group => group.Id != holderId && story.HeroGroups.Contains(group.Id)
+            && group.ActivationTokens == 1 && board.Figures.Any(figure => figure.GroupId == group.Id
+                && !figure.IsWithdrawn && !figure.Evacuated && !figure.Defeated)).ToArray();
+    }
+
+    private static string RotateExtraActivation(BoardState board, string? nextHeroGroupId)
     {
         if (board.Story is not { RotatingExtraGroupId: { } holderId } story)
             return "";
-
-        // 开局按照存档的英雄名单加入部署组，保持这个顺序轮转。
-        var heroes = board.Groups.Where(group => story.HeroGroups.Contains(group.Id)).ToArray();
-        var holder = Array.FindIndex(heroes, group => group.Id == holderId);
-        var next = heroes.Skip(holder + 1).Concat(heroes.Take(holder))
-            .FirstOrDefault(group => group.ActivationTokens == 1);
+        var holder = board.Groups.FindIndex(group => group.Id == holderId);
+        var candidates = ExtraActivationCandidates(board);
+        var next = nextHeroGroupId is null ? candidates.FirstOrDefault()
+            : candidates.Single(group => group.Id == nextHeroGroupId);
         if (next is null)
             return "";
 
-        if (holder >= 0 && heroes[holder].ActivationTokens > 1)
+        if (holder >= 0 && board.Groups[holder].ActivationTokens > 1)
         {
-            var previous = heroes[holder];
-            board.Groups[board.Groups.IndexOf(previous)] =
+            var previous = board.Groups[holder];
+            board.Groups[holder] =
                 previous.WithActivations(previous.ActivationTokens - 1, 0);
         }
         board.Groups[board.Groups.IndexOf(next)] = next.WithActivations(2, 0);
