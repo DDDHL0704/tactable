@@ -1,4 +1,5 @@
-using System.Globalization;
+using Microsoft.Data.Sqlite;
+using Tactable.Server.Storage;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -8,19 +9,19 @@ internal static class ReplayRandom
 {
     private static readonly object Gate = new();
     private static Random? seeded;
-    private static long nextId;
+    private static ReplayInstanceIds? instanceIds;
 
-    internal static bool Initialize(string environment, string? seed)
+    internal static bool Initialize(string environment, string? seed, Database database)
     {
         var random = CreateSeededRandom(environment, seed);
         if (random is null) return false;
+        using var connection = database.Open();
+        instanceIds = new ReplayInstanceIds(connection);
         seeded = random;
         return true;
     }
 
-    // Instance IDs break ties in target ordering. Keep their counter separate from gameplay draws.
-    public static string NewInstanceId() => seeded is null ? Guid.NewGuid().ToString("N")
-        : Interlocked.Increment(ref nextId).ToString("x32", CultureInfo.InvariantCulture);
+    public static string NewInstanceId() => instanceIds?.Next() ?? Guid.NewGuid().ToString("N");
 
     public static int GetInt32(int exclusiveMax)
     {
@@ -71,4 +72,25 @@ internal static class ReplayRandom
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(seed));
         return new Random(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(hash));
     }
+}
+
+internal sealed class ReplayInstanceIds
+{
+    private readonly long generation;
+    private long nextId;
+
+    public ReplayInstanceIds(SqliteConnection connection)
+    {
+        // 每次启动独占高位，旧版存档的高位为零。低位按创建顺序递增，不消耗游戏随机数。
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS replay_generation (id INTEGER PRIMARY KEY, generation INTEGER NOT NULL);
+            INSERT INTO replay_generation VALUES (1, 1)
+            ON CONFLICT(id) DO UPDATE SET generation = generation + 1
+            RETURNING generation;
+            """;
+        generation = (long)command.ExecuteScalar()!;
+    }
+
+    public string Next() => $"{generation:x16}{Interlocked.Increment(ref nextId):x16}";
 }
