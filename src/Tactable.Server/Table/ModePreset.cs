@@ -32,7 +32,7 @@ internal static class ModePreset
         board.Trackers.InsertRange(0, missing.ToArray());
         if (room.Mode == "campaign")
         {
-            board.Initiative = "p2";
+            board.Initiative = board.Story?.RoundInitiative ?? "p2";
             var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
             var tracker = board.Trackers[index];
             board.Trackers[index] = WithTrackerValue(tracker, tracker.Value);

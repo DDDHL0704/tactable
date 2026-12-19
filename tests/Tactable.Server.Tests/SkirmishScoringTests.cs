@@ -7,7 +7,9 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
     [Theory]
     [InlineData(0, "elimination")]
     [InlineData(35, "points")]
-    public async Task ScoresOnlyTheLastFigureAndUndoesTheResult(int initialScore, string reason)
+    [InlineData(0, "elimination", true)]
+    [InlineData(35, "points", true)]
+    public async Task ScoresOnlyTheLastFigureAndUndoesTheResult(int initialScore, string reason, bool skipRound = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = timeout.Token;
@@ -29,7 +31,15 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
             var reserve = extra.Figures.Single(f => f.UnitDefId == "p2-unit-3");
             await blue.Apply(new { type = "figure.move", figureId = reserve.Id, x = 5, y = 1 }, token);
         }
-        if (initialScore == 0)
+        if (skipRound)
+        {
+            var next = await red.Apply(new { type = "round.end" }, token);
+            Assert.Equal(2, next.Round);
+            var original = await red.Apply(new { type = "undo" }, token);
+            Assert.Contains(original.Action.Available, item => item.Type == "skirmish.setupComplete");
+            await red.Apply(new { type = "round.end" }, token);
+        }
+        else if (initialScore == 0)
             await red.Apply(new { type = "skirmish.setupComplete" }, token);
         else
             await red.Apply(new { type = "activation.start", groupId = redTeam.Groups.Single().Id }, token);

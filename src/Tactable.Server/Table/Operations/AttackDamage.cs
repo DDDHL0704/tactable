@@ -51,8 +51,10 @@ internal sealed partial class BoardActions
                 }, resolution.Surges);
             }
         }
+        var cleaveTargets = outcome.Damage > 0 && !state.SuppressedKeywords.Contains("cleave")
+            ? CleaveCandidates().Select(candidate => candidate.Target).ToHashSet() : [];
         if (outcome.Damage > 0)
-            ApplyEffectAreaDamage(rules, audience, damagedFigures);
+            ApplyEffectAreaDamage(rules, audience, damagedFigures, cleaveTargets);
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
                 ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, "爆破", audience, damagedFigures);
@@ -64,6 +66,9 @@ internal sealed partial class BoardActions
         var window = AttackWindow();
         window.Values!.Add("attack.blastAllowed", JsonSerializer.SerializeToElement(
             outcome.Damage > 0 && !state.SuppressedKeywords.Contains("blast")));
+        // 攻击收尾后不再有武器和攻击位置，后置顺劈沿用本次结算的合法副目标。
+        window.Values.Add("attack.cleaveCandidates", JsonSerializer.SerializeToElement(
+            cleaveTargets.Where(item => item.Kind == "figure").Select(item => item.Id).ToArray()));
         window.Values.Add("attack.blast", JsonSerializer.SerializeToElement(outcome.Blast?.DamagePerTarget ?? 0));
         window.Values.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
         window.Values.Add("attack.damagedFigures", JsonSerializer.SerializeToElement(damagedFigures));
@@ -202,14 +207,7 @@ internal sealed partial class BoardActions
         {
             if (target.Kind == "figure")
             {
-                if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
-                    continue;
-                var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage);
-                if (suffered == 0)
-                    continue;
-                var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
-                rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{damageLabel}伤害", targetAudience);
-                FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId);
+                ApplyEffectFigureDamage(target.Id, damage, audience, sourceFigureId, damageLabel);
                 continue;
             }
 
@@ -218,10 +216,22 @@ internal sealed partial class BoardActions
         }
     }
 
-    private void ApplyEffectAreaDamage(RuleBatchContext rules, string? audience, HashSet<string> damagedFigures)
+    internal void ApplyEffectFigureDamage(string figureId, int damage, string? audience, string? sourceFigureId, string label)
+    {
+        if (damage <= 0 || board.Figures.Find(figure => figure.Id == figureId) is not { } figure || !CanBeAttacked(figure))
+            return;
+        var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage);
+        if (suffered == 0)
+            return;
+        var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
+        rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{label}伤害", targetAudience);
+        FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId);
+    }
+
+    private void ApplyEffectAreaDamage(RuleBatchContext rules, string? audience, HashSet<string> damagedFigures,
+        HashSet<AttackTarget> cleaveTargets)
     {
         var position = CurrentAttack.Position!;
-        var cleaveTargets = CleaveCandidates().Select(candidate => candidate.Target).ToHashSet();
         foreach (var output in TakeAttackOutputs(rules, "blast", "cleave"))
         {
             if (CurrentAttack.SuppressedKeywords.Contains(output.Type))

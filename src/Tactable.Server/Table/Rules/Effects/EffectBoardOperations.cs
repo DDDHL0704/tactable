@@ -685,6 +685,9 @@ internal sealed partial class EffectExecution
             var group = Board.Groups[from];
             if (from == to || group.ActivationTokens <= Math.Max(1, group.ActivationsUsed))
                 throw new OperationError("转出方没有可转交的额外激活标记");
+            // 多出的独立标记优先转交。只有交出最后一枚额外标记时，轮末才向新持有人收回。
+            if (Board.Story is { } story && story.RotatingExtraGroupId == group.Id && group.ActivationTokens == 2)
+                story.RotatingExtraGroupId = Board.Groups[to].Id;
             Board.Groups[from] = group.WithActivations(group.ActivationTokens - 1, group.ActivationsUsed);
         }
         var recipient = Board.Groups[to];

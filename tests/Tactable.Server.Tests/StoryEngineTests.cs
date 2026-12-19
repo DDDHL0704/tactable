@@ -511,6 +511,15 @@ public sealed class StoryEngineTests
         await officer.Join(room, "守卫", "p1", token);
         Assert.Equal("p1", first.Initiative);
         Assert.Equal("p1", first.ActivationTurn);
+        async Task CheckReload(TableView expected)
+        {
+            await using var reopened = new TactableApp(app.DataPath);
+            await using var reader = new TableSession(reopened, officer.PlayerId);
+            var restored = await reader.Connect(room, "守卫", token);
+            Assert.Equal(expected.Initiative, restored.Initiative);
+            Assert.Equal(expected.ActivationTurn, restored.ActivationTurn);
+        }
+        await CheckReload(first);
         var groups = first.Groups.Where(group => group.Owner == "p1").ToArray();
         Assert.Equal(2, groups.Length);
 
@@ -526,7 +535,10 @@ public sealed class StoryEngineTests
         await officer.Apply(new { type = "activation.start", groupId = priority }, token);
         var undone = await officer.Apply(new { type = "undo" }, token);
         Assert.Equal(offered, Assert.Single(undone.Action.Available).TargetIds);
+        await CheckReload(undone);
         await officer.Apply(new { type = "activation.start", groupId = priority }, token);
+        var finished = await officer.Apply(new { type = "activation.end" }, token);
+        await CheckReload(finished);
         await hero.Apply(new { type = "round.end" }, token);
         var third = await officer.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal("p1", third.ActivationTurn);
