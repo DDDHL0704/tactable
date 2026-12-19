@@ -7760,7 +7760,8 @@ public sealed class EffectRuntimeTests
         }
 
         Assert.Null(view.Action.Choice);
-        Assert.Equal(1, VictoryPoints(view));
+        // 完成全部响应后才拿到效果的 1 分。目标组全灭时另加 5 分部署费。
+        Assert.Equal(health == 2 && !recover ? 6 : 1, VictoryPoints(view));
         var bystander = view.Figures.Single(figure => figure.Id == other);
         Assert.Equal((1, 2, 0), (bystander.X, bystander.Y, bystander.Damage));
         var undone = await red.Apply(new { type = "undo" }, token);
