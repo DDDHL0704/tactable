@@ -133,6 +133,84 @@ public sealed class AttackableObjectsTests
         }
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public async Task DoorMarkersStackOnAttackAndOpeningAndUndoTogether(int count, bool destroyed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"],"attackable":{"health":1}}]""");
+        var events = new JsonArray();
+        var effects = new JsonArray();
+        // 两枚标记用不同引用绑定同一扇门。未放置的标记既不反击，也不触发开门奖励。
+        for (var i = 1; i <= 2; i++)
+        {
+            events.Add(JsonNode.Parse($$$"""
+                {"id":"arm-{{{i}}}","name":"加固","mode":"manual","when":{"type":"manual"},"hint":{"text":"放置警报器"},
+                 "actions":[{"type":"token.place","ref":"alarm-{{{i}}}","defId":"beacon","x":6,"y":4,"faceUp":true},
+                   {"type":"object.set","target":{"kind":"door","doorId":"north"},"healthDelta":1}]}
+                """));
+            events.Add(JsonNode.Parse($$$"""
+                {"id":"alarm-open-{{{i}}}","name":"开门警报","when":{"type":"all","conditions":[
+                  {"type":"door","doorId":"north","state":"opened"},
+                  {"type":"token","refs":["alarm-{{{i}}}"],"state":"present"}]},
+                 "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]}
+                """));
+            effects.Add(JsonNode.Parse($$$"""
+                {"id":"response-{{{i}}}","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                 "mode":"script","timing":["attack.after"],"conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"attack.targetKind","operator":"eq","value":"door"},
+                   {"type":"compare","ref":"attack.target","operator":"eq","value":"north"},
+                   {"type":"hasTargets","target":{"kind":"context","selector":"mission.token.alarm-{{{i}}}","objectKind":"token"}}]},
+                 "operations":[{"type":"damage","amount":1,"target":{"kind":"attacker"}}]}
+                """));
+        }
+        script["events"] = events;
+        package["effects"] = effects;
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+        var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
+        foreach (var face in die["faces"]!.AsArray())
+        {
+            face!["damage"] = destroyed ? 3 : 0;
+            face["accuracy"] = 8;
+            face["surge"] = 0;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        for (var i = 1; i <= count; i++)
+            await officer.Apply(new { type = "story.trigger", eventId = $"arm-{i}" }, token);
+
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 5, y = 4 }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.Equal(1 + count, Assert.Single(active.Story!.Doors).Health);
+        var result = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id,
+            target = new { kind = "door", id = "north" } }, token);
+        Assert.Equal(count, result.Figures.Single(figure => figure.Id == attacker.Id).Damage);
+        Assert.Equal(Threat(active) + (destroyed ? count : 0), Threat(result));
+
+        var restored = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, restored.Figures.Single(figure => figure.Id == attacker.Id).Damage);
+        Assert.Equal(Threat(active), Threat(restored));
+        Assert.Equal(1 + count, Assert.Single(restored.Story!.Doors).Health);
+
+        static int Threat(TableView table) => table.Trackers.Single(tracker => tracker.Id == "threat").Value;
+    }
+
     [Fact]
     public async Task LethalAttackAutomaticallyDestroysAndOpensDoor()
     {
