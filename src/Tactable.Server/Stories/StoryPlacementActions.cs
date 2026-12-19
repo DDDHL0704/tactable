@@ -236,6 +236,8 @@ internal sealed partial class StoryEngine
         if (action.Type == "token.move")
         {
             var token = ObjectToken(action.Ref!)!;
+            // 连续选格结束后才检查事件，保留中途踏入又离开的区域。
+            tokenSteps.Add(new(action.Ref!, new(token.X, token.Y), cell));
             board.Tokens[board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
             var label = token.FaceUp ? token.Label : "暗面标记";
             return new(action.Type, $"移动{label}到{CellLabel.For(cell.X, cell.Y)}", state.Tokens[token.Id].Audience);

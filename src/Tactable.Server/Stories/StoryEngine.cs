@@ -24,6 +24,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private RuleBatchContext? batch;
     private IReadOnlyList<FigureView>? previousFigures;
     private string? interacted;
+    internal string? TokenInteractionId { get; set; }
+    private sealed record TokenStep(string Ref, Cell From, Cell To);
+    private readonly List<TokenStep> tokenSteps = [];
     private string? interactionSeat;
     private string? interactingFigureId;
     private string? pickedUp;
@@ -383,6 +386,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         flipped.Clear();
         previousFigures = null;
         interacted = null;
+        TokenInteractionId = null;
+        tokenSteps.Clear();
         interactionSeat = null;
         interactingFigureId = null;
         pickedUp = null;
