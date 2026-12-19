@@ -832,6 +832,11 @@ internal static class ActionEngine
     internal static bool IsMassive(RoomState room, FigureView figure) =>
         room.Package.Units.Any(unit => unit.Id == figure.UnitDefId && unit.Massive);
 
+    internal static HashSet<Cell>? ForbiddenInterior(RoomState room, MapDef map, FigureView? figure) =>
+        room.Mode == "campaign" && map.InteriorCells is { Length: > 0 } cells
+            && figure is not null && IsMassive(room, figure)
+            ? cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet() : null;
+
     internal static bool PushPrevented(BoardState board, FigureView figure) =>
         board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.PreventPush == true;
 
@@ -874,7 +879,19 @@ internal static class ActionEngine
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
-        var exemptions = room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.MovementCostExemptions;
+        var unit = room.Package.Units.FirstOrDefault(item => item.Id == figure.UnitDefId);
+        var exemptions = unit?.MovementCostExemptions;
+        var massive = unit?.Massive == true;
+        var mobile = massive || EffectRuntime.IsMobile(board, figure);
+        HashSet<Cell>? forbidden = null;
+        if (massive)
+        {
+            // 只用本次测算可见的棋子，避免预览暴露隐藏的部署组。
+            var otherIds = board.Figures.Where(other => other.Id != figure.Id && IsMassive(room, other))
+                .Select(other => other.Id).ToHashSet();
+            forbidden = ForbiddenInterior(room, map, figure) ?? [];
+            forbidden.UnionWith(figures.Where(other => otherIds.Contains(other.Id)).SelectMany(other => other.Cells));
+        }
         bool IgnoresCost(string cost) => exemptions?.Contains(cost) == true
             || EffectRuntime.HasModifier(board, figure.Id, $"ignoreMovementCost:{cost}");
 
@@ -905,7 +922,6 @@ internal static class ActionEngine
                 && board.Figures.Find(item => item.Id == other.Id) is { } target
                 && MissionAffiliation.Seat(room.Package, target) == seat).ToArray();
             var geometry = TableGeometry.For(board, room.Package);
-            var mobile = EffectRuntime.IsMobile(board, figure);
             blocksExit = cell => targets.Any(target =>
                 target.Cells.Any(other => Math.Abs(other.X - cell.X) <= 1 && Math.Abs(other.Y - cell.Y) <= 1)
                 && geometry.IsAdjacent(mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell),
@@ -922,7 +938,7 @@ internal static class ActionEngine
                 : (id, footprint) => extraTraversal(id, footprint) || traversal?.Invoke(id, footprint) == true,
             pushableIds: pushableIds,
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
-            mobile: EffectRuntime.IsMobile(board, figure),
+            mobile: mobile, forbiddenCells: forbidden,
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
             blocksExit: blocksExit);

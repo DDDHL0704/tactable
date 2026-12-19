@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
@@ -72,6 +73,8 @@ internal sealed partial class StoryEngine
 
         // 旧图的标记还未迁移，只用目标地图和该棋子的地形规则判断落点。
         var landingBoard = board with { Map = targetMap, Tokens = [] };
+        var interior = room.Mode == "campaign"
+            ? targetMap.InteriorCells?.Select(cell => (cell[0], cell[1])).ToHashSet() : null;
         var figureTerrains = new Dictionary<string, (string[] Rows, bool Mobile)>();
         bool ValidFigureLanding(FigureView figure, (int X, int Y) point)
         {
@@ -79,12 +82,15 @@ internal sealed partial class StoryEngine
                 || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y)
                 return false;
             var footprint = Footprint(figure, point.X, point.Y);
+            var massive = ActionEngine.IsMassive(room, figure);
+            if (massive && interior?.Overlaps(footprint) == true)
+                return false;
             if (!action.NearestLanding)
                 return footprint.All(cell => PackageValidation.IsPlayableCell(targetMap, cell.X, cell.Y));
 
             if (!figureTerrains.TryGetValue(figure.Id, out var terrain))
                 figureTerrains[figure.Id] = terrain = (TableGeometry.Terrain(landingBoard, room.Package, figure, moving: true),
-                    EffectRuntime.IsMobile(board, figure));
+                    massive || EffectRuntime.IsMobile(board, figure));
 
             return footprint.All(cell => PackageValidation.IsPlayableCell(targetMap, cell.X, cell.Y)
                 && (terrain.Mobile || TableGeometry.IsDeployableTerrain(terrain.Rows[cell.Y][cell.X])));

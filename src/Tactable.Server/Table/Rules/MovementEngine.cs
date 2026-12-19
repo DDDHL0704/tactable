@@ -38,6 +38,7 @@ internal sealed class MovementEngine
     private readonly int _difficultTerrainCost;
     private readonly bool _ignoreHostileMovementCost;
     private readonly bool _mobile;
+    private readonly HashSet<Cell>? _forbiddenCells;
     private readonly HashSet<Cell> _startingCells;
     private readonly HashSet<string> _terrainEdges;
     private readonly HashSet<Cell>? _noStopCells;
@@ -54,7 +55,7 @@ internal sealed class MovementEngine
         bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null,
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
-        HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null)
+        HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -63,6 +64,7 @@ internal sealed class MovementEngine
         _difficultTerrainCost = difficultTerrainCost;
         _ignoreHostileMovementCost = ignoreHostileMovementCost || mobile;
         _mobile = mobile;
+        _forbiddenCells = forbiddenCells;
         _ignoreEdge = ignoreEdge;
         _noExitRegions = noExitRegions ?? [];
         _directionRegions = directionRegions ?? [];
@@ -341,7 +343,7 @@ internal sealed class MovementEngine
             return null;
         if (!StaysInRequiredRegions(before, after)
             || before.Zip(after).Any(pair => !MovementNeighbors(pair.First, before).Contains(pair.Second))
-            || (_offsets.Length > 1 && !CanOccupy(after, leavingOrigin: true)))
+            || ((_offsets.Length > 1 || _forbiddenCells is not null) && !CanOccupy(after, leavingOrigin: true)))
             return null;
         if (countSpaces)
             return 1;
@@ -358,6 +360,8 @@ internal sealed class MovementEngine
 
     private bool CanOccupy(Cell[] cells, bool leavingOrigin = false)
     {
+        if (_forbiddenCells?.Overlaps(cells) == true)
+            return false;
         if (cells.Any(cell => TerrainAt(cell) is not ('.' or '~')
             && !AllowTerrain(cell, leavingOrigin)))
             return false;
