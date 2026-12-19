@@ -199,7 +199,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             && ActionEngine.ForbiddenInterior(room, board.Map, figure) is { } interior
             && interior.Overlaps(StoryPlacement.Footprint(figure, new(leftCell, topCell))))
             throw new OperationError("巨型棋子不能进入室内格");
+        var deploying = reason is null && figure.X is null && x.HasValue && ActionEngine.IsMassive(room, figure);
+        if (deploying && !CanDeployOver(room, board, figure, new(x!.Value, y!.Value)))
+            throw new OperationError("指定的部署格无法推离其他棋子");
         board.Figures[index] = figure with { X = x, Y = y };
+        if (deploying)
+            DeploymentPush(rules, figure);
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
             GroupAttachments.ReturnSupply(board, figure.GroupId);
         if (room.Mode == "skirmish" && rules is not null && reason is null && figure.X is null && x is not null

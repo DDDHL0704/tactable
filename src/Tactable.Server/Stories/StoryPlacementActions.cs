@@ -261,7 +261,11 @@ internal sealed partial class StoryEngine
             if (action.Type == "deploy.defeated")
                 BoardActions.RestoreDefeatedFigure(batch!, figures[i], selected[i]);
             else
+            {
                 WritePlacement(board, figures[i], selected[i]);
+                if (IsDeployment(action))
+                    BoardActions.DeploymentPush(batch, figures[i]);
+            }
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
         foreach (var group in board.Groups.Where(group => newlyDeployed.Contains(group.Id)).ToArray())

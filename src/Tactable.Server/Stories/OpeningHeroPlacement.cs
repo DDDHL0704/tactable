@@ -50,6 +50,7 @@ internal static class OpeningHeroPlacement
             if (legal.Length == 0)
                 throw new OperationError($"英雄 {group.Label} 的固定开局部署格不可用");
             rules.Board.Figures[index] = figure with { X = cell.X, Y = cell.Y };
+            BoardActions.DeploymentPush(rules, figure);
             remaining.Remove(group.Id);
             rules.Log("deploy", $"部署英雄 {group.Label}。");
         }
@@ -112,6 +113,7 @@ internal static class OpeningHeroPlacement
             var cell = selected[i];
             rules.Board.Figures[rules.Board.Figures.FindIndex(item => item.Id == figure.Id)] =
                 figure with { X = cell.X, Y = cell.Y };
+            BoardActions.DeploymentPush(rules, figure);
         }
         var group = rules.Board.Groups.Single(item => item.Id == placement.GroupId);
         rules.Log("deploy", $"部署英雄 {group.Label}。");

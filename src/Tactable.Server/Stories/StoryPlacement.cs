@@ -80,8 +80,7 @@ internal static class StoryPlacement
             ? []
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
-        if (ActionEngine.ForbiddenInterior(room, map, figure) is { } interior)
-            occupied.UnionWith(interior);
+        var interior = ActionEngine.ForbiddenInterior(room, map, figure);
         var terrain = placement.IgnoreTerrain ? map.Terrain
             : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
         var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
@@ -113,9 +112,11 @@ internal static class StoryPlacement
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
                     || (placement.IgnoreTerrain ? terrain[point.Y][point.X] == '_'
-                        : !TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X])) || occupied.Contains(point)
+                        : !TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X])) || interior?.Contains(point) == true
                     || deploymentArea?.Contains(point) == false
                     || placement.StrictRegion && area?.Contains(point) == false))
+                continue;
+            if (occupied.Overlaps(footprint) && (!deploy || figure is null || !BoardActions.CanDeployOver(room, board, figure, cell)))
                 continue;
             if (placement.VisibleFromSeat is not null && !observers.Any(observer =>
                     observer.Geometry.Measure(observer.Target, MeasureTarget.At(cell), ignoreTargetCellOccupants: true).Los))

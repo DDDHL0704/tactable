@@ -61,6 +61,7 @@ internal sealed partial class EffectExecution
         Board.Groups[^1] = group;
         var figure = Board.Figures[^1];
         BoardActions.WriteStatusPlacement(Board, figure, cell);
+        BoardActions.DeploymentPush(rules, figure);
         GroupAttachments.Deployed(rules, group);
         rules.Log("companion.deploy", $"部署 {label} 到{CellLabel.For(cell.X, cell.Y)}。", Audience);
         state.Changed = true;
