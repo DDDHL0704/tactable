@@ -49,7 +49,12 @@ internal sealed partial class EffectValidation
                     var choice = ReadObject<AttackDiceChoice>(args["choice"], args.Label + "的 choice");
                     Require(ValidAttackDiceChoice(choice, dice), $"{args.Label}的攻击骰选择规则无效");
                     break;
+                case "revealDeploymentGroup":
                 case "replaceAttackDiceFromOpenGroup":
+                    if (operation.Type == "revealDeploymentGroup")
+                        args.Check("unitDefIds", value => ArrayOf(value,
+                            id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
+                            && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
                     Require(scope.CardRef is not null && OnlyAt(scope.Timing, RuleTiming.AttackDeclare),
                         $"{position}需要卡牌来源和 attack.declare 时点");
                     break;

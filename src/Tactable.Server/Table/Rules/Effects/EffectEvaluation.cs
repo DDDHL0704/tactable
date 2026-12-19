@@ -166,10 +166,12 @@ internal sealed partial class EffectExecution
 
     private bool SharesTag(string? reference, string? otherReference)
     {
-        var target = FindTarget(Reference(reference));
-        var otherTarget = FindTarget(Reference(otherReference));
-        return target is not null && otherTarget is not null
-            && target.Tags.Any(otherTarget.Tags.Contains);
+        string[] Tags(string? key) => key == "revealedGroup"
+            && state.Values.TryGetValue("revealedGroup.unitDefId", out var value)
+            && EffectRuntime.Text(value) is { } unitId
+                ? UnitTags(unitId) : FindTarget(Reference(key))?.Tags ?? [];
+
+        return Tags(reference).Intersect(Tags(otherReference)).Any();
     }
 
     private bool FigureHasState(string? reference, string status)
