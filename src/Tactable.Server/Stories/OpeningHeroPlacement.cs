@@ -59,8 +59,9 @@ internal static class OpeningHeroPlacement
     internal static bool Begin(RuleBatchContext rules, string[] remaining)
     {
         var scenario = rules.Room.Package.Scenarios.Single(item => item.Id == rules.Room.ScenarioId);
-        if (scenario.Script?.ChooseOpeningHeroPlacement != true ||
-            remaining.Length == 0 || Origins(rules).Length == 0)
+        // 只有公开入口标记能默认触发选格。单有部署区的剧本可能要求分队或指定站位。
+        var enabled = scenario.Script?.ChooseOpeningHeroPlacement ?? (EntranceTokens(rules).Length > 0);
+        if (!enabled || remaining.Length == 0 || Origins(rules).Length == 0)
             return false;
 
         OfferNext(rules, remaining);
@@ -123,11 +124,14 @@ internal static class OpeningHeroPlacement
         OfferNext(rules, placement.RemainingGroupIds);
     }
 
-    private static Cell[] Origins(RuleBatchContext rules)
-    {
-        var entrances = rules.Board.Tokens.Where(token => token.DefId == "entrance" && token.FaceUp
+    private static Cell[] EntranceTokens(RuleBatchContext rules) =>
+        rules.Board.Tokens.Where(token => token.DefId == "entrance" && token.FaceUp
                 && token.CarrierFigureId is null && StoryVisibility.CanSeeToken(rules.Board.Story!, token.Id, null))
             .Select(token => new Cell(token.X, token.Y)).Distinct().ToArray();
+
+    private static Cell[] Origins(RuleBatchContext rules)
+    {
+        var entrances = EntranceTokens(rules);
         if (entrances.Length > 0)
             return entrances;
 
