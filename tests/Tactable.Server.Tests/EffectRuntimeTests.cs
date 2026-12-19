@@ -4643,6 +4643,63 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(RuleTiming.AttackSurgeResolve, 0)]
+    [InlineData(RuleTiming.AttackSurgeAfter, 0)]
+    [InlineData(RuleTiming.AttackSurgeAfter, 20)]
+    public async Task PurchasedBlastUsesTheSameDamageThresholdBeforeAndAfterAttack(string timing, int block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var surge = Effect("blast", "unit", Enemy, timing,
+            """{"type":"blast","target":{"kind":"target"},"radius":1,"amount":1}""") with
+        {
+            Mode = "activated", Cost = new("surge", 1), NameZh = "近距爆破"
+        };
+        var package = demo with
+        {
+            Id = "blast-timing",
+            Dice = demo.Dice.Select(die => die with
+            {
+                Faces = Enumerable.Repeat(die.Pool == "defense"
+                    ? new DieFace(0, 0, 0, block, 0, 0, null)
+                    : new DieFace(1, 2, 6, 0, 0, 0, null), 6).ToArray()
+            }).ToArray(),
+            Effects = [surge]
+        };
+        using var saved = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var nearby = await Place(red, "p1", 1, 2, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await blue.Apply(new { type = "figure.adjust", figureId = attacker.FigureIds[0], damage = 1 }, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var offered = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
+        var option = Assert.Single(first.Options!, item => item.Label.Contains("近距爆破"));
+        var paid = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
+            optionId = option.Id, seq = offered.Seq, requestId = "purchase" }, token);
+        var finished = await blue.Apply(new { type = "choice.resolve", choiceId = paid.Action.Choice!.Id,
+            optionId = "finish", seq = paid.Seq, requestId = "finish" }, token);
+        Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
+        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(20, false)]
     [InlineData(0, true)]

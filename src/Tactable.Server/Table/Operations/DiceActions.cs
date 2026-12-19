@@ -37,8 +37,9 @@ internal sealed partial class BoardActions
             if (target.Kind == "figure")
             {
                 var figure = Find(board.Figures, target.Id, figure => figure.Id, "目标棋子");
-                if (figure.IsWithdrawn || !legacy && (figure.X is null || figure.Y is null || figure.Defeated))
-                    throw new OperationError("目标棋子不在场");
+                // 仅保留未部署棋子的自由记账。在场目标即使用旧参数掷骰，也要记录为正式目标。
+                legacy = legacy && !IsAttackFigure(figure);
+                CheckManualTarget(figure, legacy);
                 var measured = geometry.Measure(from, MeasureTarget.ForFigure(figure.Id));
                 measure = new(measured.Distance, measured.Los, ranged);
                 targetLabel = figure.Label;
@@ -48,7 +49,9 @@ internal sealed partial class BoardActions
                 var (token, door, state) = RequireObject(target, closedDoor: true);
                 if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
                     throw new OperationError(ObjectIncapacitated);
-                if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker))
+                var attackRules = token?.AttackRules ?? state?.AttackRules;
+                var sight = new AttackSight(IgnoreFigures: attackRules?.IgnoreFigureBlockers == true);
+                if (!CanAttackObject(attackRules, attacker))
                     throw new OperationError(ObjectAttackerBlocked);
                 instanceId = state?.InstanceId;
                 audience = ObjectAudience(board, target);
@@ -57,12 +60,12 @@ internal sealed partial class BoardActions
                 {
                     var objectGeometry = TableGeometry.TokenTerrain(board, room.Package, token) is "#"
                         ? TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id) : geometry;
-                    var measured = objectGeometry.Measure(from, MeasureTarget.At(new Cell(token.X, token.Y)),
-                        ignoreTargetCellOccupants: true);
-                    measure = new(measured.Distance, measured.Los, ranged);
+                    var to = MeasureTarget.At(new Cell(token.X, token.Y));
+                    measure = new(objectGeometry.Distance(from, to),
+                        sight.CanSee(objectGeometry, from, to, ignoreTargetOccupants: true), ranged);
                 }
                 else
-                    measure = MeasureDoor(geometry, attacker, door!, ranged);
+                    measure = MeasureDoor(geometry, attacker, door!, ranged, sight);
                 // 带暗面的目标使用公开标签，避免自定义标题把正面写进公开日志。
                 if (token is { FaceUp: false })
                     label = null;
@@ -155,6 +158,14 @@ internal sealed partial class BoardActions
             + (note is null ? "" : $"，{note}");
     }
 
+    private static void CheckManualTarget(FigureView figure, bool allowReserve)
+    {
+        if (figure.IsWithdrawn || figure.Defeated || !allowReserve && !IsAttackFigure(figure))
+            throw new OperationError("目标棋子不在场");
+        if (figure.IsIncapacitated)
+            throw new OperationError("不能攻击失去行动能力的棋子");
+    }
+
     private string ApplyAttack()
     {
         var index = EditableRollIndex();
@@ -167,11 +178,10 @@ internal sealed partial class BoardActions
         {
             var figureIndex = Index(board.Figures, figureId, figure => figure.Id, "目标棋子");
             var figure = board.Figures[figureIndex];
-            if (figure.IsWithdrawn || roll.Target is not null && (figure.X is null || figure.Y is null || figure.Defeated))
-                throw new OperationError("目标棋子不在场");
+            CheckManualTarget(figure, allowReserve: roll.Target is null);
             if (!FigureRules.CanBeTargeted(board, figure))
                 throw new OperationError("任务未允许攻击中立棋子");
-            if (!FigureDamage.AllowsNeutralDamage(board, figure) || !FigureDamage.AllowsOrdinaryDamage(board, figure))
+            if (!FigureDamage.CanSufferDamage(board, figure))
                 damage = 0;
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
             label = figure.Label;

@@ -156,6 +156,7 @@ internal sealed partial class BoardActions
                 case RollAttackAfterDefeat: actions.RollAttack(rules); break;
                 case ContinueAfterRollAfterDefeat: actions.ContinueAfterRoll(rules); break;
                 case RuleTiming.AttackResolve: actions.ContinueAfterAttackResolve(rules); break;
+                case RuleTiming.AttackDamage: actions.ContinueAfterAttackDamage(rules); break;
                 case RevalidateAttackContinuation: break; // 插入攻击返回时，原攻击剩余的钩子已在队列里。
             }
         });

@@ -1250,6 +1250,25 @@ internal sealed partial class EffectExecution
 
     private void AreaDamageOutput()
     {
+        // 后置涌动执行时攻击已经收尾，按保存的结算资格和指定格直接应用爆破。
+        if (Step.Operation.Type == "blast" && state.Trigger.Timing is RuleTiming.AttackSurgeAfter or RuleTiming.AttackAfter)
+        {
+            if (Value("attack.blastAllowed").ValueKind != JsonValueKind.True)
+                return;
+            var selected = Target();
+            var primary = Reference("attack.target");
+            var centerOnTarget = Arg("target").GetProperty("kind").GetString() == "target"
+                || selected is not null && selected.Id == primary;
+            var center = centerOnTarget && primary is not null && Reference("attack.targetKind") is { } kind
+                ? new AttackTarget(kind, primary) : selected is null ? null : AsAttackTarget(selected);
+            var blastCell = centerOnTarget ? SpatialAnchor("attack.targetCell")?.Point.Cell : selected?.Point.Cell;
+            if (center is null || blastCell is null)
+                return;
+            new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
+                center, blastCell, Number("radius", 1), Number("amount"), Audience, null, false, state.Window.FigureId);
+            state.Changed = true;
+            return;
+        }
         if (Target() is not { } target)
             return;
         // 攻击流程负责按结算结果应用爆破和顺劈。

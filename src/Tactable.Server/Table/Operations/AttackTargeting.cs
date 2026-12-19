@@ -69,7 +69,7 @@ internal sealed partial class BoardActions
             yield break;
         }
 
-        foreach (var (cell, _) in geometry.CellsByDistance(AttackCells(attacker)).TakeWhile(item => item.Distance <= range))
+        foreach (var (cell, _) in geometry.CellsByDistance(MeasureTarget.ForFigure(attacker.Id)).TakeWhile(item => item.Distance <= range))
             yield return updated with { Origin = cell };
     }
 

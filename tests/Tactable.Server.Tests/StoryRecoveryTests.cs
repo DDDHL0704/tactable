@@ -77,7 +77,17 @@ public sealed class StoryRecoveryTests
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var start = await hero.Connect(room, "运输队", token);
         await officer.Join(room, "守卫", "p1", token);
+        var roll = new { type = "attack.roll", attackerFigureId = start.Figures.First(f => f.Owner == "p2").Id,
+            targetFigureId = start.Figures.Single(f => f.Owner == "p1").Id,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() };
+        var rolled = await hero.Apply(roll, token);
         var hit = await officer.Apply(new { type = "story.trigger", eventId = "hit" }, token);
+        if (lethal)
+        {
+            var apply = await hero.Do(new { type = "attack.apply", rollId = rolled.Rolls.Single().Id }, token);
+            Assert.Contains("失去行动能力", apply.Error);
+            Assert.Contains("失去行动能力", (await hero.Do(roll, token)).Error);
+        }
         var figure = hit.Figures.Single(item => item.Owner == "p1");
         Assert.Equal(lethal, figure.Flags.GetValueOrDefault("incapacitated"));
         Assert.True(figure.Damage > 0);
