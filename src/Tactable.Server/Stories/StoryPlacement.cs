@@ -46,18 +46,22 @@ public sealed record StoryPlacementOrigin(string Kind)
 internal static class StoryPlacement
 {
     internal static Cell[] NearestDeploymentCells(RoomState room, BoardState board, FigureView figure, Cell[] origins,
-        Cell[] selected, int remaining)
+        Cell[] selected, int remaining, Cell? otherOrigin = null)
     {
-        var distances = TableGeometry.For(board, room.Package, figure).CellsByDistance(origins)
-            .ToDictionary(item => item.Cell, item => item.Distance);
+        var geometry = TableGeometry.For(board, room.Package, figure);
+        var distances = geometry.CellsByDistance(origins).ToDictionary(item => item.Cell, item => item.Distance);
+        // 分点部署时，即使两侧不连通，组内后续棋子也能从另一个部署点入场。
+        var other = remaining > 0 && otherOrigin is { } point
+            ? geometry.CellsByDistance([point]).Select(item => item.Cell).ToHashSet() : null;
         var candidates = Candidates(room, board, new(figure.Owner), null, [], figure, deploy: true)
             .Where(cell => selected.All(other => Math.Abs(cell.X - other.X) >= figure.W
                 || Math.Abs(cell.Y - other.Y) >= figure.H))
             .Select(cell => (Cell: cell, Distance: Footprint(figure, cell)
                 .Min(point => distances.GetValueOrDefault(point, int.MaxValue))))
-            .Where(item => item.Distance < int.MaxValue).OrderBy(item => item.Distance).ToArray();
+            .Where(item => item.Distance < int.MaxValue || other?.Overlaps(Footprint(figure, item.Cell)) == true)
+            .OrderBy(item => item.Distance).ToArray();
         var spaces = candidates.Select(item => item.Cell).ToArray();
-        foreach (var range in candidates.GroupBy(item => item.Distance))
+        foreach (var range in candidates.TakeWhile(item => item.Distance < int.MaxValue).GroupBy(item => item.Distance))
         {
             var viable = range.Where(item => BoardActions.CanFitRemaining(spaces, item.Cell, figure, remaining))
                 .Select(item => item.Cell).ToArray();

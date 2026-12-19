@@ -187,6 +187,16 @@ internal static class StoryValidation
                     && fixedHeroes.Select(placement => placement.UnitDefId).Distinct().Count() == fixedHeroes.Length
                     && fixedHeroes.Select(placement => (placement.Cell[0], placement.Cell[1])).Distinct().Count() == fixedHeroes.Length,
                     $"场景 {scenario.Id} 的英雄固定开局部署无效");
+                if (setup.OpeningSplit is { } split)
+                {
+                    var points = (initial.Regions ?? []).Where(region => region is
+                            { Deployment: { Seat: "p2", Active: true }, Hidden: false, Cells.Length: > 0 }
+                            && split.RegionIds?.Contains(region.Id) == true)
+                        .Select(region => (region.Cells[0][0], region.Cells[0][1])).Distinct();
+                    Require(split.RegionIds is { Length: 2 } && points.Count() == 2
+                        && script.ChooseOpeningHeroPlacement != false,
+                        $"场景 {scenario.Id} 的开局均分需要两个不同的已启用英雄方部署点并允许选择部署");
+                }
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
                 Require(setup.Groups.All(group => group.Stats is not { } stats ||

@@ -291,9 +291,15 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             .SelectMany(region => region.Cells).ToArray();
         if (cells.Length == 0)
             cells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
+        // 无入口的剧本可以在开场动作里自选空格。只略过已安排选位的英雄，其他人仍要报告缺位。
+        var placements = script.Setup?.Actions?.Where(action => action.Type == "hero.place").ToArray() ?? [];
         foreach (var groupId in remainingHeroes)
         {
             var group = board.Groups.Single(item => item.Id == groupId);
+            if (cells.Length == 0 && placements.Any(action =>
+                    (action.UnitDefId is null || action.UnitDefId == group.UnitDefId)
+                    && (action.HeroId is null || action.HeroId == state.HeroIdsByGroup.GetValueOrDefault(groupId))))
+                continue;
             RecordLog(PlaceGroup(group, cells, "英雄方部署区"));
         }
     }
