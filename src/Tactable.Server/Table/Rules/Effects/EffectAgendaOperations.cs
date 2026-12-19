@@ -166,7 +166,7 @@ internal sealed partial class EffectExecution
         CampaignCards.Remove(Board, id);
         var change = new AgendaEffectChange(owned with { Visibility = "all" }, action);
         if (action == "shuffle")
-            change = change with { ShuffleIndex = ReplayRandom.Next(CurrentAgendaPool(campaign).Count + 1) };
+            change = change with { ShuffleIndex = AgendaEffectChange.InsertPosition(CurrentAgendaPool(campaign).Count, rules.IsPreview) };
         Board.AgendaEffects.Add(change);
         rules.Log("agenda.finish", action == "shuffle"
             ? $"将议程「{Source.Label}」洗回议程牌堆。"
@@ -218,7 +218,7 @@ internal sealed partial class EffectExecution
         var pool = campaign.Preparation!.AgendaPool.ToList();
         // 一批效果可能连续取牌或洗回后再取。保存时按同一顺序更新存档。
         foreach (var change in Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount))
-            change.ApplyToPool(pool);
+            change.ApplyToPool(pool, rules.IsPreview);
         return pool;
     }
 }

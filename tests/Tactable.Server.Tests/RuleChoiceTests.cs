@@ -10,6 +10,51 @@ public sealed class RuleChoiceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task RecoverChoiceByRequestAfterReconnectAndKeepSameSequenceViewsOrdered(bool completed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await TableSession.Create(http, token, "campaign");
+        await using var hero = new TableSession(app);
+        await hero.Join(room, "运输队", "p2", token);
+        var player = Guid.NewGuid().ToString();
+        ChoiceRequest request;
+        await using (var original = new TableSession(app, player))
+        {
+            await original.Join(room, "守卫", "p1", token);
+            await original.Apply(new { type = "round.end" }, token);
+            var paused = await original.Apply(new { type = "round.statusDone", askConfirmation = true }, token);
+            request = Resolve(paused.Action.Choice!.Id!, paused.Seq, "finish", "round-review");
+            if (completed)
+            {
+                await original.Apply(request.Operation(), token);
+                await hero.Apply(new { type = "round.end" }, token);
+            }
+        }
+
+        await using var commander = new TableSession(app, player);
+        var joined = await commander.Connect(room, "守卫", token);
+        Assert.Equal(request.Seq + (completed ? 1 : 0), joined.Seq);
+        Assert.Equal(new TableResult(true, Seq: request.Seq), await commander.Do(request.Operation(), token));
+        var current = completed ? joined : await commander.View(v => v.Action.Choice is null, token);
+        if (!completed)
+            Assert.True(current.ViewOrder > joined.ViewOrder);
+        await hero.Invoke<object?>("Chat", ["交接"], token);
+        var message = await commander.View(v => v.Chat.Any(m => m.Text == "交接"), token);
+        Assert.True(message.ViewOrder > current.ViewOrder);
+        Assert.True((await hero.Invoke<TableResult>("LeaveSeat", [], token)).Ok);
+        var vacant = await commander.View(v => v.Seats["p2"].PlayerId is null, token);
+        Assert.True(vacant.ViewOrder > message.ViewOrder);
+        Assert.Equal(joined.Seq, vacant.Seq);
+        Assert.Equal(2, vacant.Round);
+        Assert.Null(vacant.Action.Choice);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task StatusChoiceChecksSeatAndVersionAndUndoRevertsEntireBatch(bool resolveBeforeUndo)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
