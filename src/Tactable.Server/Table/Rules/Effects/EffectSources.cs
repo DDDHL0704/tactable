@@ -318,6 +318,12 @@ internal static partial class EffectRuntime
                             if (zone.Kind is "hand" or "discard" &&
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
+                            if (trigger.Timing == RuleTiming.CommandCardPlay && window.CardId == card.Id
+                                && window.FigureId is { } userId)
+                            {
+                                yield return Entry(card.Id, label, seat, userId, card.Id, hidden);
+                                continue;
+                            }
                             var holderWeapon = source.WeaponScope is not null;
                             var activeModification = def?.Modification is not null
                                 && effect.Mode == "activated" && trigger.Timing == RuleTiming.EffectActivate;

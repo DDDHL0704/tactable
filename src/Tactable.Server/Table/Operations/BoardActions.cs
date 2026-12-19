@@ -55,6 +55,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "card.removeInstance" => ChangeCard("移除"),
         "card.draw" => DrawCards(),
         "card.move" => MoveCard(),
+        "card.playCommands" when rules is not null => CommandPlay.Start(rules, input),
         "card.shuffle" => Shuffle(),
         "card.exhaust" => ExhaustCard(),
         "card.setExhausted" => ChangeCard(input.Bool("exhausted") ? "横置" : "复位"),

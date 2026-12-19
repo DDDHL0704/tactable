@@ -40,7 +40,7 @@ internal sealed partial class BoardActions
         if (drawn.Any(card => card.SupplyAttachment))
             throw new OperationError("供应附属牌由小组效果更换或归还");
         foreach (var card in drawn)
-            ValidateSecretDestination(card, to);
+            ValidateDestination(card, from, to);
         foreach (var card in drawn)
             from.Cards.Remove(card);
         to.Cards.AddRange(drawn.Select(card => card with { FaceUp = to.Visibility == "all", Exhausted = false }));
@@ -55,7 +55,7 @@ internal sealed partial class BoardActions
         var to = Zone("toZoneId");
         if (card.Supply == true && (seat != "p2" || to.Id != "p2-discard"))
             throw new OperationError("补给牌只能由领取的英雄弃置");
-        ValidateSecretDestination(card, to);
+        ValidateDestination(card, from, to);
         from.Cards.RemoveAt(index);
         var faceUp = card.Supply == true || (input.OptionalBool("faceUp") ?? to.Visibility == "all");
         var moved = card with { FaceUp = faceUp, AttachedToGroupId = from.Id == to.Id && faceUp ? card.AttachedToGroupId : null };
@@ -159,8 +159,11 @@ internal sealed partial class BoardActions
         throw new OperationError("找不到可操作的卡牌");
     }
 
-    private void ValidateSecretDestination(CardView card, ZoneState to)
+    private void ValidateDestination(CardView card, ZoneState from, ZoneState to)
     {
+        if (room.Mode == "skirmish" && from.Kind == "hand" && to.Kind == "play"
+            && room.Package.Cards.Any(def => def.Id == card.DefId && def.CommandUser is not null))
+            throw new OperationError("这张指令牌需要通过打出操作指定使用棋子");
         if (card.SecretOwner is not { } owner || card.Supply == true)
             return;
         if (to.Owner != owner || to.Visibility == "all")
