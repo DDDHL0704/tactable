@@ -72,6 +72,7 @@ internal sealed partial class StoryEngine
             ? FigureCount(count) : action.CardCount is { } cards ? CardCount(cards) : Amount(action.Delta), true, timing),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
+        "figure.recover" => RecoverFigures(action),
         "figure.grantMovement" => GrantRegionMovement(action),
         "waitForInsertedActions" => WaitForInsertedActions(timing),
         "moveAction.reducePoints" => ReduceMoveActionPoints(action.Value.GetInt32(), timing),
@@ -643,6 +644,27 @@ internal sealed partial class StoryEngine
         else
             state.TrackersWithIncreaseBlocked.Remove(id);
         return new("tracker.blockIncrease", $"{tracker.Name}{(active ? "暂停增长" : "恢复增长")}");
+    }
+
+    private IEnumerable<FigureView> ExistingGroupFigures(StoryAction action)
+    {
+        var group = board.Groups.Find(item => item.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
+        if (group is null)
+            return [];
+        // 编号始终对应原组顺序，不能在筛选击败棋子后重新编号。
+        var ids = action.Index is { } index ? [group.FigureIds[index - 1]] : group.FigureIds;
+        return ids.Select(id => board.Figures.Find(figure => figure.Id == id)).OfType<FigureView>();
+    }
+
+    private StoryLog? RecoverFigures(StoryAction action)
+    {
+        var figures = ExistingGroupFigures(action).Where(IsDeployed).ToArray();
+        if (figures.Length == 0)
+            return null;
+        foreach (var figure in figures)
+            FigureDamage.RecoverFromStory(board, figure);
+        var hidden = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, "p2"));
+        return new(action.Type, $"清除 {figures.Length} 枚棋子的伤害并解除失能", hidden ? "p1" : null);
     }
 
     private StoryLog AdjustFigures(StoryAction action, string? audience)

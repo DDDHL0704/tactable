@@ -142,13 +142,7 @@ internal sealed partial class EffectExecution
                 new(figure.Id, label, 1, 1, [])) is not { } cell)
             return;
 
-        // 击败结束当前棋子的激活，即使落点可以自动选定。
-        if (Board.Activation is { } active && active.FigureId == figure.Id)
-            ActionEngine.EndActivation(rules, active);
-        BoardActions.WriteStatusPlacement(Board, figure, cell);
-        var unit = FigureDamage.Unit(rules.Room.Package, figure);
-        if (unit.Unique)
-            Board.DefeatedUniqueUnits.Remove(unit.Name);
+        BoardActions.RestoreDefeatedFigure(rules, figure, cell);
         rules.Log("figure.redeploy", $"将 {label} 重新部署到{CellLabel.For(cell.X, cell.Y)}。", Audience);
         state.Changed = true;
     }
