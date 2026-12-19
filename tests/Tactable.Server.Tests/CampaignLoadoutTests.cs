@@ -1496,6 +1496,46 @@ public sealed class CampaignLoadoutTests
             view["preparation"]!["shopModificationTargets"]!["shop-item"]!.AsArray();
     }
 
+    [Fact]
+    public async Task ShopCanPreviewModificationsAfterBuyingAThirdWeaponBeforeLoadout()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            foreach (var id in new[] { "hero-advance", "shop-reserve" })
+            {
+                Card(package, id)["itemCategory"] = "weapon";
+                Card(package, id)["weapon"] = Card(package, "hero-start")["weapon"]!.DeepClone();
+            }
+            Card(package, "shop-item")["modification"] = JsonNode.Parse(
+                """{"weaponType":"ranged","traits":["grip"]}""");
+            var preparation = package["storybooks"]![0]!["preparation"]!;
+            preparation["decks"]![2]!["cardIds"]!.AsArray().Add("shop-reserve");
+            preparation["shop"]!["drawPerTier"] = 2;
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+        await game.Change(game.HeroHttp, "buy", new { cardDefId = "hero-advance", heroId = "scout" });
+        var bought = await game.Change(game.HeroHttp, "buy", new { cardDefId = "shop-reserve", heroId = "scout" });
+
+        var spare = (string)Owned(bought, "shop-reserve", "scout")["id"]!;
+        var saved = await game.Read(game.HeroHttp);
+        var target = Assert.Single(saved["preparation"]!["shopModificationTargets"]!["shop-item"]!.AsArray())!;
+        Assert.Equal(3, target["weaponOwnedCardIds"]!.AsArray().Count);
+        Assert.Contains(target["weaponOwnedCardIds"]!.AsArray(), item => (string?)item == spare);
+        await game.Change(game.HeroHttp, "finish");
+        await game.Change(game.OfficerHttp, "finish");
+        using var blocked = await Save(game, new { });
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        using var allowed = await Save(game, new { leftBehindCardIds = new[] { spare } });
+        Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync(game.Token));
+    }
+
     private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false,
         string? insertedAttackType = null)
     {
