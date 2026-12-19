@@ -4164,8 +4164,10 @@ public sealed class EffectRuntimeTests
         Assert.Contains(log, line => line.Contains(attacker.Label) && line.Contains("增加 2 点穿透"));
     }
 
-    [Fact]
-    public async Task DefenderCanChooseADieAndEndAnEffectRerollEarly()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DefenderChoosesAllDiceBeforeAnEffectRerollsThem(bool finishEarly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -4199,15 +4201,20 @@ public sealed class EffectRuntimeTests
         Assert.Equal(new[] { indices[0].ToString(), indices[1].ToString(), "finish" },
             pending.Action.Choice!.Options!.Select(item => item.Id));
 
-        var rerolled = await red.Apply(Choose(pending, indices[1].ToString()), token);
-        Assert.Equal(new[] { indices[0].ToString(), "finish" }, rerolled.Action.Choice!.Options!.Select(item => item.Id));
-        var finished = await red.Apply(Choose(rerolled, "finish"), token);
+        var selecting = await red.Apply(Choose(pending, indices[1].ToString()), token);
+        Assert.Equal(new[] { indices[0].ToString(), "finish" }, selecting.Action.Choice!.Options!.Select(item => item.Id));
+        Assert.Equal(rolled.Dice, Assert.Single(selecting.Rolls).Dice);
+        var waiting = await blue.View(item => item.Action.Choice?.OptionCount == 2 && item.Action.WaitingFor == "p1", token);
+        Assert.Equal(rolled.Dice, Assert.Single(waiting.Rolls).Dice);
+        var finished = await red.Apply(Choose(selecting, finishEarly ? "finish" : indices[0].ToString()), token);
         view = await blue.View(item => item.Seq == finished.Seq && item.Action.WaitingFor != "p1", token);
         if (view.Action.Choice is { Kind: "surge" })
             view = await blue.Apply(Choose(view, "finish"), token);
         var result = Assert.Single(view.Rolls);
         Assert.True(result.Applied);
-        Assert.Equal(result.Dice[indices[1]], Assert.Single(result.Dice, die => die.Rerolled));
+        Assert.True(result.Dice[indices[1]].Rerolled);
+        Assert.Equal(!finishEarly, result.Dice[indices[0]].Rerolled);
+        Assert.Equal(finishEarly ? 1 : 2, result.Dice.Count(die => die.Rerolled));
 
         Assert.Empty((await blue.Apply(new { type = "undo" }, token)).Rolls);
     }

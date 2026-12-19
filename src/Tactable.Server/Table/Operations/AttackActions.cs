@@ -147,6 +147,18 @@ internal sealed partial class BoardActions
             var actions = ResumeAttack(rules);
             actions.SelectPosition(rules, actions.CurrentAttack.Candidates.Single().Positions[ChoiceIndex(option)]);
         });
+        hooks.RegisterChoice(ReselectCellChoice, (rules, option, data) =>
+        {
+            var actions = ResumeAttack(rules);
+            actions.SetAttackPosition(actions.CurrentAttack.Candidates.Single().Positions[ChoiceIndex(option)]);
+            switch (data!.Value.GetString())
+            {
+                case RollAttackAfterDefeat: actions.RollAttack(rules); break;
+                case ContinueAfterRollAfterDefeat: actions.ContinueAfterRoll(rules); break;
+                case RuleTiming.AttackResolve: actions.ContinueAfterAttackResolve(rules); break;
+                case RevalidateAttackContinuation: break; // 插入攻击返回时，原攻击剩余的钩子已在队列里。
+            }
+        });
         hooks.RegisterChoice(AttackRedirectChoice, (rules, option, _) =>
             ResumeAttack(rules).ResolveAttackRedirect(rules, option));
         hooks.RegisterChoice(AttackDiceChoiceKind, (rules, option, _) =>
@@ -307,13 +319,21 @@ internal sealed partial class BoardActions
             return;
         }
 
+        AskPosition(rules, candidate);
+    }
+
+    private const string ReselectCellChoice = "attack.reselectCell";
+
+    private void AskPosition(RuleBatchContext rules, AttackCandidate candidate, string? resume = null)
+    {
         board.Attack = CurrentAttack with { Candidates = [candidate] };
         var borrowed = candidate.Positions.Any(position => position.Borrowed is not null);
-        rules.Ask(seat, AttackCellChoice, borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
+        rules.Ask(seat, AttackCellChoice, resume is not null ? "请重新选择原目标的占格" : borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
             candidate.Positions.Select((position, index) =>
                 Option(index, (position.Cell is { } cell ? $"坐标（{cell.X}，{cell.Y}）" : "门")
                     + $"，距离 {position.Distance}{position.PositionLabel}"))
-            .ToArray(), AttackCellChoice);
+            .ToArray(), resume is null ? AttackCellChoice : ReselectCellChoice,
+            resume is null ? null : JsonSerializer.SerializeToElement(resume));
     }
 
     private void SelectPosition(RuleBatchContext rules, AttackPosition position)
@@ -416,6 +436,42 @@ internal sealed partial class BoardActions
         return false;
     }
 
+    private bool RefreshPosition(RuleBatchContext rules, AttackCandidate candidate, string resume,
+        out AttackPosition? updated)
+    {
+        var position = CurrentAttack.Position!;
+        updated = candidate.Positions.FirstOrDefault(option => SameAttackCell(option, position));
+        if (candidate.Target.Kind != "figure" || candidate.Positions.Length == 0)
+            return true;
+        if (updated is null || position.TargetOrigin is not null &&
+            (updated.TargetOrigin != position.TargetOrigin || updated.TargetWidth != position.TargetWidth))
+        {
+            if (candidate.Positions.Length > 1)
+            {
+                AskPosition(rules, candidate, resume);
+                return false;
+            }
+            updated = candidate.Positions[0];
+        }
+        return true;
+    }
+
+    private void SetAttackPosition(AttackPosition updated)
+    {
+        var state = CurrentAttack;
+        board.Attack = state with { Position = updated, Candidates = [] };
+        // 只改本击的测量和目标格，保留已掷骰面、费用和已用的重掷机会。
+        if (board.Rolls.Find(item => item.Id == state.Id) is { Measure: { } measure } roll)
+        {
+            var change = (updated.Borrowed?.Accuracy ?? 0) - (state.Position?.Borrowed?.Accuracy ?? 0);
+            UpdateAttackRoll(roll with
+            {
+                TargetCell = updated.Cell, Measure = measure with { Distance = updated.Distance },
+                Modifiers = roll.Modifiers with { Accuracy = checked(roll.Modifiers.Accuracy + change) }
+            });
+        }
+    }
+
     private void RevalidateInterruptedAttack(RuleBatchContext rules)
     {
         var state = CurrentAttack;
@@ -435,11 +491,13 @@ internal sealed partial class BoardActions
         AttackPosition? updated = null;
         try
         {
-            updated = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
+            var candidate = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
                 figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon, sight: state.Sight,
-                ignoreRange: state.TargetReplacementIgnoreRange)
-                .Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell && candidate.Borrowed == position.Borrowed
-                    && (instanceId is null || candidate.TargetInstanceId == instanceId));
+                ignoreRange: state.TargetReplacementIgnoreRange);
+            if (!RefreshPosition(rules, candidate, RevalidateAttackContinuation, out updated))
+                return;
+            if (instanceId is not null && updated?.TargetInstanceId != instanceId)
+                updated = null;
         }
         catch (OperationError)
         {
@@ -452,9 +510,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        board.Attack = state with { Position = updated };
-        if (roll?.Measure is { } measure && measure.Distance != updated.Distance)
-            UpdateAttackRoll(roll with { Measure = measure with { Distance = updated.Distance } });
+        SetAttackPosition(updated);
     }
 
     private void EndAttackWithoutDamage(RuleBatchContext rules, string reason)
@@ -508,9 +564,13 @@ internal sealed partial class BoardActions
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon, sight: state.Sight,
             ignoreRange: state.TargetReplacementIgnoreRange);
-        var currentPosition = assessed.Positions.FirstOrDefault(candidate => SameAttackCell(candidate, position));
+        if (!RefreshPosition(rules, assessed, RollAttackAfterDefeat, out var currentPosition))
+            return;
         if (currentPosition is null)
-            throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
+        {
+            EndAttackWithoutDamage(rules, assessed.Reason ?? "指定占格已不能攻击");
+            return;
+        }
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
         var (attackDice, defenseDice, fixedBlock, offense) = AttackDicePools(rules, attacker, attack, defender, target);
@@ -554,7 +614,7 @@ internal sealed partial class BoardActions
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {
-            Automatic = true, Target = target, TargetCell = position.Cell, TargetAudience = audience,
+            Automatic = true, Target = target, TargetCell = currentPosition.Cell, TargetAudience = audience,
             WeaponCardId = state.Weapon?.CardId,
             TargetInstanceId = target.Kind == "door" ? board.DoorObjects[target.Id].InstanceId : null
         };
