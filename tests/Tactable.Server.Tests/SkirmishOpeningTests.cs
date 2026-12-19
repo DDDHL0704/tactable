@@ -294,10 +294,11 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
     }
 
-    private sealed class Game : IAsyncDisposable
+    internal sealed class Game : IAsyncDisposable
     {
         private readonly TactableApp storage = new();
         private TactableApp app;
+        internal TactableApp App => app;
         private string room = null!;
 
         public Game() => app = new(storage.DataPath);

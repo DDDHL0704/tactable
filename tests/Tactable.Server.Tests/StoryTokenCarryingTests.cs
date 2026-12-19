@@ -59,6 +59,69 @@ public sealed class StoryTokenCarryingTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ControlRequiresADroppedMarkerAndAnActiveFigure(bool carrying)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 1;
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        scenario["tokens"]![0]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"controlled","name":"守卫控制标记","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p1"}},
+             {"id":"rescue","name":"救援","when":{"type":"manual"},"mode":"manual","hint":{"text":"救援"},
+              "actions":[{"type":"figure.recover","groupRef":"guard","index":1}]}]
+            """);
+        if (carrying)
+            script["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"token.carry","ref":"crate","groupRef":"guard","index":1}]
+                """);
+        else
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"take-cover","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"replacement","timing":["figure.beforeDefeat"],"operations":[
+                    {"type":"replaceDefeat","operations":[{"type":"incapacitate","allowedKinds":["move"]}]}]}]
+                """);
+            script["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"figure.adjust","groupRef":"guard","damage":10}]
+                """);
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var start = await officer.Join(room, "守卫", "p1", token);
+        var guard = Assert.Single(start.Figures, figure => figure.Owner == "p1");
+        var marker = Assert.Single(start.Tokens, item => item.DefId == "beacon");
+        Assert.Equal(carrying ? guard.Id : null, marker.CarrierFigureId);
+        Assert.Equal(!carrying, guard.Flags.GetValueOrDefault("incapacitated"));
+        Assert.DoesNotContain(start.Story!.Events, item => item.Id == "controlled");
+        await officer.Apply(new { type = "activation.passTurn", seat = "p1", reason = "守卫行动" }, token);
+        var active = await officer.Apply(new { type = "activation.start", groupId = guard.GroupId }, token);
+        Assert.DoesNotContain(active.Story!.Events, item => item.Id == "controlled");
+        var restored = carrying
+            ? await officer.Apply(new { type = "token.drop", tokenId = marker.Id, figureId = guard.Id }, token)
+            : await officer.Apply(new { type = "story.trigger", eventId = "rescue" }, token);
+        Assert.Null(restored.Tokens.Single(item => item.Id == marker.Id).CarrierFigureId);
+        Assert.False(restored.Figures.Single(figure => figure.Id == guard.Id).IsIncapacitated);
+        Assert.Contains(restored.Story!.Events, item => item.Id == "controlled");
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(undone.Story!.Events, item => item.Id == "controlled");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task MissionAffiliationOnlyCountsUnitsThatQualifyForTheSeat(bool ignored)
