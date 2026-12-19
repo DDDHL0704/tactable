@@ -178,6 +178,8 @@ public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
     public string? TextZh { get; init; }
 }
 
+public sealed record TimePeriodRange([property: JsonRequired] int Min, [property: JsonRequired] int Max);
+
 public sealed record CardDef(
     string Id, string Name, string Deck, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Cost,
     string? Image, string? Text, string? Side)
@@ -190,6 +192,9 @@ public sealed record CardDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardPreparation? Preparation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TimePeriodRange? TimePeriod { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItemCategory { get; init; }

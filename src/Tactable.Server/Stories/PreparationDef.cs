@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Stories;
 
@@ -13,6 +14,28 @@ public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationAfter? StartingUpgrade { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TimePeriod { get; init; }
+
+    // 规则参考手册第 4、24 页。支线按张筛选，议程只要一张超出年代就排除整套。
+    internal StoryPreparation ForTimePeriod(Dictionary<string, CardDef> cards)
+    {
+        if (TimePeriod is not { } period)
+            return this;
+        bool Available(string id) => cards[id].TimePeriod is not { } range
+            || range.Min <= period && period <= range.Max;
+        return this with
+        {
+            Decks = Decks.Where(deck => deck.Kind != "agenda" || deck.CardIds.All(Available)).ToArray(),
+            SideDeck = SideDeck is null ? null : SideDeck with
+            {
+                Personal = SideDeck.Personal.Where(card => Available(card.CardDefId)).ToArray(),
+                Chosen = SideDeck.Chosen.Where(card => Available(card.CardDefId)).ToArray(),
+                Random = SideDeck.Random.Where(card => Available(card.CardDefId)).ToArray()
+            }
+        };
+    }
 }
 
 public sealed record StorySideDeck(StoryPersonalSideCard[] Personal, StoryChosenSideCard[] Chosen, StorySideCard[] Random,

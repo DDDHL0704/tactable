@@ -58,8 +58,14 @@ internal static class PreparationValidation
             ValidatePrerequisites(deck, where);
         }
 
-        Require(config.Agenda is null || config.Decks.Count(deck => deck.Kind == "agenda") >= config.Agenda.SetsToChoose,
+        if (config.SideDeck is { } sideDeck)
+            ValidateSideDeck(sideDeck, $"{label}.sideDeck", cards, missions, heroes);
+
+        var available = config.ForTimePeriod(cards);
+        Require(config.Agenda is null || available.Decks.Count(deck => deck.Kind == "agenda") >= config.Agenda.SetsToChoose,
             $"{label}.agenda 的可选套组不足");
+        if (config.TimePeriod is not null && available.SideDeck is { } filtered)
+            ValidateSideDeck(filtered, $"{label}.sideDeck 按年代筛选后", cards, missions, heroes);
         if (config.StartingUpgrade is { } upgrade)
             Require(upgrade.ShopTiers is { } startingTiers && ValidShopTiers(startingTiers),
                 $"{label}.startingUpgrade.shopTiers 无效");
@@ -71,9 +77,6 @@ internal static class PreparationValidation
         }
 
         bool ValidShopTiers(string[] values) => values.All(tiers.Contains) && values.Distinct().Count() == values.Length;
-
-        if (config.SideDeck is { } sideDeck)
-            ValidateSideDeck(sideDeck, $"{label}.sideDeck", cards, missions, heroes);
 
         if (config.Supply is { } supply)
         {
