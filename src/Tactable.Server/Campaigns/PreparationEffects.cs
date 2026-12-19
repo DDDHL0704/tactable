@@ -26,6 +26,11 @@ internal static class PreparationEffects
 
     public static ChoiceView? Choice(Campaign campaign, string seat)
     {
+        if (CampaignRewards.FinalReward(campaign) is { } reward)
+            return reward.Seat != seat ? null : View(campaign, $"领取延后奖励「{reward.Label}」",
+                reward.ChooseHero ? campaign.Story!.Heroes.Select(hero =>
+                    new ChoiceOptionView($"hero:{hero.Id}", ContentName.Display(hero.Name, hero.NameZh)))
+                    : [new("accept", "现在领取")]);
         if (seat == "p1" && PendingEarnedVillain(campaign) is { } earned)
             return View(campaign, earned.Choice.Prompt, earned.Candidates.Select(unit =>
                 new ChoiceOptionView(unit.Id, ContentName.Display(unit.Name, unit.NameZh))));
@@ -63,6 +68,13 @@ internal static class PreparationEffects
         if (!choice.Options!.Any(option => option.Id == request.OptionId))
             throw PreparationRules.BadRequest("整备待选没有这个选项");
 
+        if (CampaignRewards.FinalReward(campaign) is { } reward)
+        {
+            var hero = reward.ChooseHero ? request.OptionId["hero:".Length..] : null;
+            var updated = CampaignRewards.ClaimFinalRewards(campaign, reward.Id, hero);
+            PreparationRules.Note(updated, seat, $"领取延后奖励「{reward.Label}」");
+            return updated;
+        }
         if (seat == "p1" && PendingEarnedVillain(campaign) is { } earned)
         {
             var unit = earned.Candidates.Single(unit => unit.Id == request.OptionId);

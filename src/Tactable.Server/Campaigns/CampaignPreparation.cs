@@ -110,7 +110,8 @@ internal sealed record PreparationView(bool SetupComplete)
 
         var view = new PreparationView(true)
         {
-            ChoiceRequired = seat == "p1" && PreparationEffects.HasEarnedVillainChoice(campaign),
+            ChoiceRequired = CampaignRewards.FinalReward(campaign)?.Seat == seat
+                || seat == "p1" && PreparationEffects.HasEarnedVillainChoice(campaign),
             CanUndo = PreparationRules.CanUndo(campaign, seat),
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Loadout = seat == "p2" ? CampaignLoadout.View(campaign) : null,
@@ -621,7 +622,9 @@ internal static class PreparationRules
                 PendingEpilogue = null
             }
         };
-        return story.StepId is not null && story.DeferredPreparation is { } deferred
+        if (story.StepId is null)
+            return CampaignRewards.ClaimFinalRewards(campaign);
+        return story.DeferredPreparation is { } deferred
             && campaign.Preparation?.Round is not { InProgress: true }
             ? StartRound(campaign, deferred.ShopTiers) : campaign;
     }
