@@ -698,7 +698,7 @@ public sealed class StoryMapStageTests
         await officer.Join(roomId, "守卫", "p1", cancellation);
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
         var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
-        var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+        var before = await officer.Apply(new { type = "figure.move", figureId, x = 3, y = 3 }, cancellation);
 
         var failed = await officer.Do(new { type = "story.trigger", eventId = "reveal" }, cancellation);
         Assert.False(failed.Ok);
