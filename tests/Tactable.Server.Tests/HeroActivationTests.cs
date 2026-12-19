@@ -231,8 +231,10 @@ public sealed class HeroActivationTests
         Assert.Equal(2, Assert.Single(round.Groups).ActivationTokens);
     }
 
-    [Fact]
-    public async Task ThreeFiguresReceiveTheirOwnActionsBeforePassingTheTurn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThreeFiguresReceiveTheirOwnActionsBeforePassingTheTurn(bool confirmDamage)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -310,7 +312,12 @@ public sealed class HeroActivationTests
         var next = await player.Apply(new { type = "activation.figure", figureId = first }, token);
         Assert.Equal(2, next.Action.ActionsLeft);
         Assert.Equal(0, next.Action.MovementPoints);
-        var defeated = await player.Apply(new { type = "figure.defeat", figureId = first }, token);
+        if (confirmDamage)
+            await player.Apply(new { type = "figure.adjust", figureId = first, damage = 3 }, token);
+        var defeated = await player.Apply(new
+        {
+            type = confirmDamage ? "figure.defeatConfirm" : "figure.defeat", figureId = first
+        }, token);
         Assert.NotNull(defeated.Activation);
         Assert.Null(defeated.Activation.FigureId);
         Assert.Equal("p1", defeated.Action.ActiveSeat);
