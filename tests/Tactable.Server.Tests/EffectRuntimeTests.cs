@@ -92,6 +92,45 @@ public sealed class EffectRuntimeTests
         Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActivationLimitIncludesEndWindowAndResetsForNextFigure(bool multi)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("once", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"patrol","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Timing = [RuleTiming.ActivationStart, RuleTiming.ActivationEnd],
+            Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) },
+            Limits = new(PerActivation: 1)
+        };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var groupId = group.Id;
+        var figureId = group.FigureIds[0];
+        var second = group.FigureIds[1];
+        if (multi)
+            await red.Apply(new { type = "figure.move", figureId = second, x = 2, y = 1 }, token);
+        else
+            await red.Apply(new { type = "group.setActivationTokens", groupId, tokens = 2 }, token);
+        await red.Apply(new { type = "activation.start", groupId, figureId }, token);
+        var ended = await red.Apply(new { type = "activation.end" }, token);
+        static int Count(TableView view, string id) =>
+            Assert.Single(view.Figures.Single(f => f.Id == id).Markers!, m => m.Id == "patrol").Count;
+        Assert.Equal(1, Count(ended, figureId));
+        var next = multi
+            ? await red.Apply(new { type = "activation.figure", figureId = second }, token)
+            : await red.Apply(new { type = "activation.start", groupId, figureId }, token);
+        Assert.Equal(multi ? 1 : 2, Count(next, multi ? second : figureId));
+    }
+
     private const string Unit = "p1-unit-1";
     private const string Enemy = "p2-unit-1";
 
@@ -2508,7 +2547,8 @@ public sealed class EffectRuntimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SkirmishSetupResolvesBeforeTheFirstActivation(bool confirmSetup)
+    [InlineData(false, true)]
+    public async Task SkirmishSetupResolvesBeforeTheFirstActivation(bool confirmSetup, bool skipRound = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -2544,7 +2584,9 @@ public sealed class EffectRuntimeTests
         var start = new { type = "activation.start", groupId = source.Id };
         Assert.False((await blue.Do(confirm, token)).Ok);
 
-        var setup = confirmSetup ? await red.Apply(confirm, token) : await red.Apply(start, token);
+        var setup = skipRound ? await red.Apply(new { type = "round.end" }, token)
+            : confirmSetup ? await red.Apply(confirm, token) : await red.Apply(start, token);
+        Assert.Equal(1, setup.Round);
         Assert.Null(setup.Activation);
         Assert.Equal(leader, Assert.Single(setup.Action.Choice!.Options!).Id);
         var resolved = await red.Apply(Choose(setup, leader), token);

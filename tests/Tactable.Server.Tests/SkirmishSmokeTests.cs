@@ -76,7 +76,7 @@ public sealed class SkirmishSmokeTests
         Assert.Null(Assert.Single(blueView.Figures, figure => figure.Defeated).X);
         Assert.All(redView.Zones.Single(zone => zone.Id == "p1-hand").Cards, card => Assert.NotNull(card.DefId));
         var hidden = blueView.Zones.Single(zone => zone.Id == "p1-hand");
-        Assert.Equal(3, hidden.Count);
+        Assert.Equal(5, hidden.Count); // 起手打出一张后剩三张，两次轮末各抽一张。
         Assert.All(hidden.Cards, card => Assert.Null(card.DefId));
 
         // 每个无人争夺的补给箱每回合 3 分。最后一回合只保留一个箱点。
@@ -84,12 +84,14 @@ public sealed class SkirmishSmokeTests
         await FinishRound(returnedBlue, 6, token);
         await FinishRound(returnedRed, 6, token);
         await Move(returnedRed, secondGuard, 7, 3, token);
-        blueView = await FinishRound(returnedBlue, 3, token);
+        blueView = await AddRedScore(returnedBlue, 3, token);
         redView = await returnedRed.View(view => view.Seq == blueView.Seq, token);
         Assert.Equal(40, RedScore(redView));
         Assert.Equal(40, RedScore(blueView));
         Assert.Equal(0, blueView.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
-        Assert.Equal(7, blueView.Round);
+        Assert.Equal(6, blueView.Round);
+        Assert.Equal(new SkirmishResult("p1", "points"), blueView.SkirmishResult);
+        Assert.False((await returnedBlue.Do(new { type = "round.end" }, token)).Ok);
     }
 
     private static async Task<List<FigureView>> SetUpSide(TableSession session, PackageDef package,

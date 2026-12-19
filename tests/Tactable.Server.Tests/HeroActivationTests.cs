@@ -40,8 +40,9 @@ public sealed class HeroActivationTests
     [InlineData(3, 3, true)]
     [InlineData(2, 10, false, true)]
     [InlineData(3, 3, false, true)]
+    [InlineData(3, 3, false, false, true)]
     public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
-        bool structured = false)
+        bool structured = false, bool transfer = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -80,6 +81,16 @@ public sealed class HeroActivationTests
                   {"id":"first-round-check","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
                    "mode":"triggered","timing":["round.start"],"logZh":"首轮就位",
                    "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]}]
+                """);
+        if (transfer)
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"handover","schemaVersion":1,"source":{"kind":"card","ref":"team-bonus"},
+                  "mode":"triggered","timing":["activation.start"],
+                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                  "operations":[{"type":"choose","choiceId":"ally","required":true,"prompt":"转交标记",
+                    "source":{"kind":"ally","objectKind":"figure"}},
+                    {"type":"extraActivation","action":"transfer","from":{"kind":"self"},
+                      "target":{"kind":"context","selector":"choice.ally","objectKind":"figure"}}]}]
                 """);
         if (stackHealth)
         {
@@ -128,6 +139,29 @@ public sealed class HeroActivationTests
             return;
 
         var groupId = groups[0].Id;
+        if (transfer)
+        {
+            var start = await hero.Apply(new { type = "activation.start", groupId }, token);
+            var moved = await hero.Apply(new { type = "choice.resolve", choiceId = start.Action.Choice!.Id,
+                optionId = groups[1].FigureIds[0], seq = start.Seq, requestId = "handover" }, token);
+            Assert.Equal(groups[1].Id, Assert.Single(moved.Groups, g => g.ActivationTokens == 2).Id);
+            await using var restarted = new TactableApp(app.DataPath);
+            await using var reader = new TableSession(restarted, hero.PlayerId);
+            await using var commander = new TableSession(restarted, officer.PlayerId);
+            await reader.Connect(roomId, "巡查队", token);
+            await commander.Connect(roomId, "守卫", token);
+            await reader.Apply(new { type = "round.end" }, token);
+            var request = await commander.Apply(new { type = "round.statusDone" }, token);
+            var choice = (await reader.View(v => v.Seq == request.Seq && v.Action.Choice?.Options is not null, token)).Action.Choice!;
+            Assert.Equal(new[] { groups[0].Id, groups[2].Id }, choice.Options!.Select(o => o.Id));
+            var next = await reader.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                optionId = groups[2].Id, seq = request.Seq, requestId = "rotate" }, token);
+            Assert.Equal(groups[2].Id, Assert.Single(next.Groups, g => g.ActivationTokens == 2).Id);
+            var restored = await reader.Apply(new { type = "undo" }, token);
+            Assert.Equal(groups[1].Id, Assert.Single(restored.Groups, g => g.ActivationTokens == 2).Id);
+            return;
+        }
+
         const string firstHeroZone = "p2-hero-scout";
         const string secondHeroZone = "p2-hero-hero-2";
         await Exhaust(officer, initial, "p1-play");

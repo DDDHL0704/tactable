@@ -354,6 +354,9 @@ internal sealed partial class RoomService
 
         if (type == "round.end")
         {
+            // 手动跳过首轮也要发起手牌并先结清开场效果，否则之后无法开启计分。
+            if (SkirmishSetup.CanComplete(room, board) && SkirmishSetup.Complete(rules))
+                return ("完成遭遇战开场布置，请在效果结算后结束回合", null);
             if (room.Mode != "campaign")
                 return (ActionEngine.EndRound(rules), null);
             if (board.Phase == BoardState.StatusPhase)
