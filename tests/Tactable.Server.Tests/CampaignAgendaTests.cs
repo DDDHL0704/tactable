@@ -238,6 +238,53 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData("p2-unit-2", "p2-unit-4")]
+    [InlineData("p2-unit-4", "p2-unit-2")]
+    [InlineData("both", null)]
+    public async Task OpeningAllyAppliesMissionExclusionsToEachAwardVariant(string excluded, string? allowed)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"scout-pass","name":"巡查许可","deck":"奖励","side":"p2",
+                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2","allyEliteUnitDefId":"p2-unit-4"}}
+                """));
+            var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
+            scenario["script"]!["rosterExclusions"] = new JsonObject
+            {
+                ["p2"] = excluded == "both" ? new JsonArray("p2-unit-2", "p2-unit-4") : new JsonArray(excluded)
+            };
+        });
+        await game.JoinHero();
+        // 两次奖励同时解锁普通和精英，剧本按单位编号分别限制。
+        for (var i = 0; i < 2; i++)
+            await game.Change(game.HeroHttp, "adjust", new
+            {
+                reason = "补记巡查许可", addCards = new[] { new { cardDefId = "scout-pass" } }
+            });
+
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var opening = await hero.Connect(room, "运输队", game.Token);
+        if (allowed is null)
+        {
+            Assert.Null(opening.Action.Choice);
+            Assert.DoesNotContain(opening.Groups, group => group.UnitDefId is "p2-unit-2" or "p2-unit-4");
+            return;
+        }
+        Assert.Equal("story.openingAlly", opening.Action.Choice!.Kind);
+        Assert.Equal(["unit:" + allowed, "skip"], opening.Action.Choice.Options!.Select(option => option.Id));
+        var selected = await Pick(hero, opening, "unit:" + allowed, game.Token);
+        while (selected.Action.Choice is { Kind: "story.placeCell" } placement)
+            selected = await Pick(hero, selected, placement.Options![0].Id, game.Token);
+        Assert.DoesNotContain(selected.Groups, group => group.UnitDefId == excluded);
+        var ally = Assert.Single(selected.Groups, group => group.UnitDefId == allowed);
+        Assert.All(ally.FigureIds, id => Assert.NotNull(selected.Figures.Single(figure => figure.Id == id).X));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OpeningAllyPlacesTheWholeGroupBeforeAddingThreatAndCanBeUndoneAfterRestart(bool secondAward)
