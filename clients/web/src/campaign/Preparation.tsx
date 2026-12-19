@@ -603,15 +603,24 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
       attachments.map((a) => `${a.modificationOwnedCardId}>${a.weaponOwnedCardId}`).sort(),
     ]);
   const dirty = changes !== null && key(next, next.weaponAttachments ?? []) !== key(plan, saved);
+  // 英雄持有的牌（职业牌也算）带 heroMods.modificationSlots 的，给这名英雄每件武器多开槽（#853）。
+  // 和服务器一样按转交后的持有者算，留在存档里的牌不算。
+  const extraSlots = (heroId: string) =>
+    owned.reduce((n, o) => {
+      const slots = cards.get(o.cardDefId)?.preparation?.heroMods?.modificationSlots ?? 0;
+      const item = byId.get(o.id);
+      return slots > 0 && (item ? holder(item) : o.heroId) === heroId && carried(o.id) ? n + slots : n;
+    }, 0);
+  const slotsOf = (w: Item) => (weaponOf(w)?.modificationSlots ?? 0) + extraSlots(holder(w));
   // 这件改装能装的武器：同一名英雄手里、类型一样、槽没被别的改装占满（它自己现在装着的那件也算）。
   const fits = (m: Item) =>
     items.filter((w) => {
       const profile = weaponOf(w);
       if (!profile || holder(w) !== holder(m) || profile.attack.type !== modOf(m)?.weaponType) return false;
       const used = mods.filter((x) => x !== m && mountedOn(x) === w).length;
-      return used < (profile.modificationSlots ?? 0);
+      return used < slotsOf(w);
     });
-  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, next: dirty ? next : null };
+  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, extraSlots, slotsOf, next: dirty ? next : null };
 }
 
 /**
@@ -631,7 +640,7 @@ export function LoadoutPanel(props: {
   onSave: (plan: MissionLoadout) => void;
 }) {
   const { edit, heroes, cards, busy, onChange, onSave } = props;
-  const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, next } = edit;
+  const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, extraSlots, slotsOf, next } = edit;
   const plan = loadout.plan;
   // 上一关主动留下的（#678）：玩家点了才把“留下”换成那一份，转交和改装不动；和现在留的一样就不给按钮。
   const last = (loadout.lastLeftBehindCardIds ?? []).filter((id) => items.some((i) => i.ownedCardId === id));
@@ -686,7 +695,7 @@ export function LoadoutPanel(props: {
                   const must = Boolean(i.requiredForMission);
                   const lock = must ? "本关必须由这名英雄带上" : i.transferable ? undefined : "奖励牌不能转交";
                   const card = cards.get(i.card.cardDefId);
-                  const slots = card?.weapon?.modificationSlots ?? 0;
+                  const slots = card?.weapon ? slotsOf(i) : 0;
                   const mod = card?.modification;
                   const on = mod ? mountedOn(i) : undefined;
                   const options = mod ? fits(i) : [];
@@ -699,7 +708,11 @@ export function LoadoutPanel(props: {
                       </label>
                       {i.itemCategory && <small>{CATEGORY_NAME[i.itemCategory]}</small>}
                       {must && <small className="ld-must">必带</small>}
-                      {slots > 0 && <small>改装 {mods.filter((m) => mountedOn(m) === i).length}/{slots}</small>}
+                      {slots > 0 && (
+                        <small title={extraSlots(h.id) > 0 ? `其中 ${extraSlots(h.id)} 个槽来自${heroName(h)}持有的牌` : undefined}>
+                          改装 {mods.filter((m) => mountedOn(m) === i).length}/{slots}
+                        </small>
+                      )}
                       {mod && (
                         <select
                           className="ld-mount"

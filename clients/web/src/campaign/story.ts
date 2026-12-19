@@ -1,7 +1,8 @@
 // 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
 // 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSide, ItemCategory, MapDef, Resource, Seat } from "../api/types";
+import type { CampaignSide, ItemCategory, MapDef, Resource, Seat, UnitDef } from "../api/types";
+import { zhName } from "../table/labels";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
 export type StoryText = { text: string; textZh?: string | null };
@@ -252,6 +253,8 @@ export type RewardPreview = {
   notes?: string[] | null;
   /** 奖励从哪来、怎么算的（#263），比如每名英雄多少、几个人；私有的已按座位过滤。 */
   calculations?: RewardCalculation[] | null;
+  /** 这次结算要永久加入指挥官方取得名单的单位定义（#862），只发给指挥官方。 */
+  earnedVillainUnitDefIds?: string[] | null;
   campaignVersion?: number;
   cardGrants?: CardGrant[] | null;
   resourceGrants?: ResourceGrant[] | null;
@@ -418,6 +421,14 @@ export const sideName = (book: Storybook | null | undefined, seat: Seat) =>
 export const bookName = (book: Storybook) => book.nameZh?.trim() || book.name;
 
 /** 结算预填比存档当前资料多了什么：数值写增减（+20），物品写件数变化。任务结束的揭晓上用。 */
+/** 结算奖励里永久取得的单位（#862）：和数值、物品写在同一张明细里，一个单位一行。内容包里没有的按编号写。 */
+export function earnedLines(unitDefIds: string[] | null | undefined, units: UnitDef[]): { label: string; delta: string }[] {
+  return (unitDefIds ?? []).map((id) => {
+    const u = units.find((x) => x.id === id);
+    return { label: u ? zhName(u) : id, delta: "永久取得" };
+  });
+}
+
 export function rewardLines(before: CampaignSide, after: CampaignSide): { label: string; delta: string }[] {
   const key = (e: { name: string; group?: string | null }) => `${e.group ?? ""}\u0000${e.name}`;
   const label = (e: { name: string; group?: string | null }) => (e.group ? `${e.group} ${e.name}` : e.name);

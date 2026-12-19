@@ -135,6 +135,8 @@ export type CardPreparation = {
   missionId?: string | null;
   /** 只用于部署选择的奖励，开任务时不上桌。 */
   deploymentOnly?: boolean | null;
+  /** 英雄持有时的加成（#853）：modificationSlots 给这名英雄的每件武器多开几个改装槽。 */
+  heroMods?: { health?: number | null; activation?: "extra" | "rotatingExtra" | null; modificationSlots?: number | null } | null;
 };
 export type TokenDef = {
   id: string;
@@ -485,7 +487,7 @@ export type CampaignTask = {
   resultId?: string | null;
   winner?: Seat | null;
   /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的。旧记录没有。 */
-  rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null } | null;
+  rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null; earnedVillainUnitDefIds?: string[] | null } | null;
 };
 /** preparationTurn（#665）：故事书存档正在整备、没有进行中的任务时，轮到本人是 "you"，轮到对方是 "opponent"；别的时候省略。 */
 export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string; preparationTurn?: "you" | "opponent" };
