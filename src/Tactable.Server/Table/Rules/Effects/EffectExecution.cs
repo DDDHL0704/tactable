@@ -935,6 +935,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         {
             null => Seat,
             "p1" or "p2" => selector,
+            "mission" => rules.MissionChooser,
             "opponent" => EffectRuntime.Opponent(Seat),
             { } reference when reference.StartsWith("choice.", StringComparison.Ordinal)
                 && reference.EndsWith(".owner", StringComparison.Ordinal) =>

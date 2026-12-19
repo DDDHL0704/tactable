@@ -41,6 +41,9 @@ internal sealed partial class EffectExecution
             "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
             "deploymentZone" => IsInDeploymentZone(expression),
+            "regionControlled" => StoryDeploymentCells.ResolveRegions(CurrentStage(), Board)
+                    .FirstOrDefault(region => region.Id == expression.Ref) is { } region
+                && TableGeometry.RegionController(rules.Room, Board, region) == expression.Value!.Value.GetString(),
             _ => false
         };
     }
@@ -54,6 +57,8 @@ internal sealed partial class EffectExecution
             return false;
 
         var zoneSeat = expression.ZoneOwner == "opponent" ? EffectRuntime.Opponent(figure.Owner) : figure.Owner;
+        if (Board.SkirmishZonesSwapped)
+            zoneSeat = EffectRuntime.Opponent(zoneSeat);
         var zones = scenario.Zones.Where(zone => zone.Seat == zoneSeat);
         return BoardActions.OccupiedCells(Board, figure).Any(cell =>
             zones.Any(zone => zone.Cells.Any(point => point is [var x, var y] && x == cell.X && y == cell.Y)));

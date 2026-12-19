@@ -243,18 +243,25 @@ internal sealed partial class EffectValidation
                 $"{label}的 choices 需要有效且不重复的编号、提示和选项");
         if (effect.Target is { } target)
             ValidateTarget(target, $"{label}的 target");
-        if (effect.Conditions is { } expression)
-            ValidateCondition(expression, $"{label}的 conditions", 0);
-
         var effectTimings = effect.Timing ?? [];
+        if (effect.Conditions is { } expression)
+            ValidateCondition(expression, $"{label}的 conditions", 0,
+                allowRegionControl: !effectTimings.Contains(RuleTiming.ControlCheck));
+
+        var missionSource = effect.Source.Kind is "scenario" or "mission" or "storybook";
         if (effect.OrderBy is not null)
         {
+            var validOrder = effect.OrderBy switch
+            {
+                "mission" => missionSource && effect.Mode == "triggered" && effect.Visibility is null or "all",
+                "controller" => effect.Source.Kind is "unit" or "card" or "condition",
+                "activePlayer" => effect.Source.Kind is "unit" or "card" or "condition"
+                    && effectTimings.All(RuleTiming.IsAttackWindow),
+                _ => false
+            };
             Require(!manual && effect.Mode is "triggered" or "activated" && effect.Cost?.Type != "surge"
-                && !effectTimings.Contains(RuleTiming.EffectActivate)
-                && effect.Source.Kind is "unit" or "card" or "condition"
-                && (effect.OrderBy == "controller" || effect.OrderBy == "activePlayer"
-                    && effectTimings.All(RuleTiming.IsAttackWindow)),
-                $"{label}的 orderBy 只用于棋子、牌或状态的触发和响应效果，activePlayer 只用于攻击中断");
+                && !effectTimings.Contains(RuleTiming.EffectActivate) && validOrder,
+                $"{label}的 orderBy 不符合效果来源或时点，mission 只用于公开任务触发，activePlayer 只用于攻击中断");
         }
         var agendaKind = effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
             ? card.Preparation?.AgendaKind : null;
@@ -391,7 +398,8 @@ internal sealed partial class EffectValidation
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)
                 && reward.Deck == "奖励",
             effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,
-            CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda);
+            CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda,
+            MissionSource: missionSource);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 
@@ -506,7 +514,7 @@ internal sealed partial class EffectValidation
                 $"{label}的 deploymentState 和 maxDeploymentCostOf 只用于 deploymentGroup");
     }
 
-    private static void ValidateCondition(ConditionExpr? expression, string label, int depth)
+    private static void ValidateCondition(ConditionExpr? expression, string label, int depth, bool allowRegionControl = true)
     {
         Require(depth <= 24, $"{label}嵌套过深");
         if (expression is null)
@@ -549,6 +557,9 @@ internal sealed partial class EffectValidation
             "firstActivation" => expression.Scope is "figure" or "group" or "seat"
                 && expression.Action is null && expression.TargetRef is null,
             "deploymentZone" => expression.ZoneOwner is null or "self" or "opponent",
+            // 区域归属本身会查询 control.check，禁止该时点再反查区域。
+            "regionControlled" => allowRegionControl && Text(expression.Ref)
+                && expression.Value is { } owner && String(owner) is "p1" or "p2",
             "counter" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "storyVariable" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
             _ => false
@@ -576,9 +587,9 @@ internal sealed partial class EffectValidation
             ValidateTarget(target, label);
         }
         foreach (var child in expression.All ?? expression.Any ?? [])
-            ValidateCondition(child, label, depth + 1);
+            ValidateCondition(child, label, depth + 1, allowRegionControl);
         if (expression.Not is { } negated)
-            ValidateCondition(negated, label, depth + 1);
+            ValidateCondition(negated, label, depth + 1, allowRegionControl);
     }
 
     private static bool ValidComparison(string? op, JsonElement? value, bool numeric = false)

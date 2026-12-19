@@ -9,7 +9,7 @@ internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
-        string? CardRef = null, bool SecretAgenda = false);
+        string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -37,6 +37,7 @@ internal sealed partial class EffectValidation
                 }, $"{args.Label}的 chooseSeat 需要显式选项、选择下一激活组或攻击掷骰时点的重掷待选");
                 args.Check("chooseSeat", value => String(value) is { } selector
                     && (selector is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner"
+                        || selector == "mission" && scope.MissionSource && operation.Type is "choose" or "repeatChoice"
                         || operation.Type is "choose" or "repeatChoice"
                             && selector.StartsWith("choice.", StringComparison.Ordinal)
                             && selector.EndsWith(".owner", StringComparison.Ordinal) && selector.Length > 13));

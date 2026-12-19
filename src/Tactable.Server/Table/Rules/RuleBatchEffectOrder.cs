@@ -23,9 +23,10 @@ internal sealed partial class RuleBatchContext
     private bool AskEffectOrder(QueuedRuleHook first)
     {
         var interrupts = first.OrderBy == "activePlayer";
+        var mission = first.OrderBy == "mission";
         var options = new List<ChoiceOptionView>();
         var positions = new List<int>();
-        string? chooser = interrupts ? ActivePlayer() : null;
+        string? chooser = interrupts ? ActivePlayer() : mission ? MissionChooser : null;
         for (var i = 0; i < batch.Queue.Count; i++)
         {
             var hook = batch.Queue[i];
@@ -34,7 +35,7 @@ internal sealed partial class RuleBatchContext
             if (hook.OrderBy != first.OrderBy)
                 continue;
             var candidate = EffectRuntime.Prepare(this, hook);
-            if (!interrupts && i == 0)
+            if (!interrupts && !mission && i == 0)
                 chooser = candidate?.Source.Seat;
             if (chooser is null)
                 return false;
@@ -62,7 +63,7 @@ internal sealed partial class RuleBatchContext
         bool Eligible(EffectContinuation state, string seat)
         {
             var source = state.Source;
-            if (!interrupts && source.Seat != seat)
+            if (!interrupts && !mission && source.Seat != seat)
                 return false;
             // 跨座位排序只展示公开来源，避免从选项推知暗牌或未公开的响应。
             if (source.Seat != seat && (source.Hidden || source.Definition.Visibility == "owner"
