@@ -13,7 +13,7 @@ internal sealed partial class BoardActions
         if (!StoryVisibility.CanSeeFigure(board, figure.Id, seat) || !FigureDamage.CanConfirmDefeat(room, board, figure))
             throw new OperationError("这个棋子没有待确认的击败");
 
-        var result = FigureDamage.ResolveDefeat(room, board, figure, board.Story?.HeroGroups.Contains(figure.GroupId) == true);
+        var result = FigureDamage.ResolveDefeat(room, board, figure);
         GroupAttachments.AfterDefeat(board, figure.GroupId, result.Kind);
         EndLegacyDefeatActivation(result);
         DropAfterManualDefeat(figure);
@@ -27,7 +27,7 @@ internal sealed partial class BoardActions
             throw new OperationError("找不到棋子");
         var index = Index(board.Figures, figureId, figure => figure.Id, "棋子");
         var figure = board.Figures[index];
-        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+        if (figure.IsWithdrawn && FigureDamage.IsHero(room, board, figure))
             throw new OperationError("英雄已退出任务");
         if (defeated && FigureDamage.CanConfirmDefeat(room, board, figure))
             return ConfirmDefeat();
