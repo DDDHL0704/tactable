@@ -4,6 +4,60 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryDamageImmunityTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManualAttackRespectsCurrentDamageImmunityAndRejectsDepartedTargets(bool removeShield)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"watch","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+            """);
+        package["units"]![0]!["figures"] = 1;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"shield","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["mission.start"],"operations":[
+                {"type":"setDamageImmunity","enabled":true,
+                 "target":{"kind":"region","selector":"depot","objectKind":"figure"}}]}]
+            """);
+        var operations = package["effects"]![0]!["operations"]!.AsArray();
+        if (removeShield)
+        {
+            var remove = operations[0]!.DeepClone();
+            remove["enabled"] = false;
+            operations.Add(remove);
+        }
+        var strike = package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!;
+        foreach (var face in strike["faces"]!.AsArray())
+        {
+            face!["damage"] = 1;
+            face["accuracy"] = 8;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await officer.Join(room, "守卫", "p1", token);
+        var target = view.Figures.Single(f => f.Owner == "p1");
+        var attacker = view.Figures.First(f => f.Owner == "p2");
+        var rolled = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id,
+            targetFigureId = target.Id, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        var roll = Assert.Single(rolled.Rolls);
+        Assert.Equal(1, roll.Tally!.NetDamage);
+        var apply = new { type = "attack.apply", rollId = roll.Id };
+        var resolved = await hero.Apply(apply, token);
+        Assert.Equal(removeShield ? 1 : 0, resolved.Figures.Single(f => f.Id == target.Id).Damage);
+        await hero.Apply(new { type = "undo" }, token);
+        await officer.Apply(new { type = "figure.defeat", figureId = target.Id }, token);
+        Assert.Contains("不在场", (await hero.Do(apply, token)).Error);
+    }
+
     [Fact]
     public async Task ScriptDamageImmunityAppliesToOneFigureAndSurvivesRestart()
     {
