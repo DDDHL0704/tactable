@@ -81,7 +81,9 @@ internal static class StoryPlacement
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
         var interior = ActionEngine.ForbiddenInterior(room, map, figure);
-        var terrain = placement.IgnoreTerrain ? map.Terrain
+        var massiveDeployment = deploy && figure is not null && ActionEngine.IsMassive(room, figure);
+        var ignoreLandingTerrain = placement.IgnoreTerrain || massiveDeployment;
+        var terrain = ignoreLandingTerrain ? map.Terrain
             : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
         var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
         var pushDestinations = placement.PushSpaces is { } spaces && movingToken is not null
@@ -89,6 +91,10 @@ internal static class StoryPlacement
             : null;
         var geometry = TableGeometry.For(board, room.Package, figure, ignoredTokenId: movingToken?.Id,
             ignoreTerrain: placement.IgnoreTerrain);
+        // 巨型底座落位时能跨地形边，不能跨墙和关闭的门。部署点测距仍按原地图。
+        var landingGeometry = massiveDeployment && !placement.IgnoreTerrain
+            ? TableGeometry.For(board, room.Package, figure, ignoreTerrain: true)
+            : geometry;
         var distances = placement.Origin is not null
             ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= (placement.Within ?? int.MaxValue))
                 .ToDictionary(item => item.Cell, item => item.Distance)
@@ -111,7 +117,7 @@ internal static class StoryPlacement
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
-                    || (placement.IgnoreTerrain ? terrain[point.Y][point.X] == '_'
+                    || (ignoreLandingTerrain ? terrain[point.Y][point.X] == '_'
                         : !TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X])) || interior?.Contains(point) == true
                     || deploymentArea?.Contains(point) == false
                     || placement.StrictRegion && area?.Contains(point) == false))
@@ -121,7 +127,7 @@ internal static class StoryPlacement
             if (placement.VisibleFromSeat is not null && !observers.Any(observer =>
                     observer.Geometry.Measure(observer.Target, MeasureTarget.At(cell), ignoreTargetCellOccupants: true).Los))
                 continue;
-            if (!FitsAcrossEdges(geometry, ignoreEdge, footprint))
+            if (!FitsAcrossEdges(landingGeometry, ignoreEdge, footprint))
                 continue;
             if (distances is not null)
             {

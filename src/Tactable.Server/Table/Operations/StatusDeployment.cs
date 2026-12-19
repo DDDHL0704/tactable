@@ -285,7 +285,8 @@ internal sealed partial class BoardActions
         using var candidates = cells.GetEnumerator();
         foreach (var figure in placing)
         {
-            var terrain = TableGeometry.Terrain(board, room.Package, figure, moving: true);
+            // 巨型底座已由剧情部署候选校验地形，不能再套用普通棋子的停格限制。
+            var terrain = massive ? null : TableGeometry.Terrain(board, room.Package, figure, moving: true);
             var allowed = massive ? StoryPlacement.Candidates(room, board, new(figure.Owner), deploymentArea, [],
                 figure, deploy: true).ToHashSet() : null;
             bool Available(Cell anchor) => allowed?.Contains(anchor) != false
@@ -347,11 +348,11 @@ internal sealed partial class BoardActions
     }
 
     private bool CanPlace(FigureView figure, Cell cell, HashSet<Cell> occupied, HashSet<Cell>? deploymentArea,
-        string[] terrain) =>
+        string[]? terrain) =>
         PackageValidation.InMap(board.Map, cell.X, cell.Y)
         && figure.W <= board.Map.Width - cell.X && figure.H <= board.Map.Height - cell.Y
         && Footprint(figure, cell).All(point => !occupied.Contains(point) && deploymentArea?.Contains(point) != false
-            && TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X]));
+            && (terrain is null || TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X])));
 
     private static IEnumerable<Cell> Footprint(FigureView figure, Cell cell)
     {
