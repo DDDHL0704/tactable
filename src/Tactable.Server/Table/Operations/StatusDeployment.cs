@@ -147,18 +147,30 @@ internal sealed partial class BoardActions
                 optionalDeployment), requested);
         }
         var strictArea = window?.StrictRegion == true ? RequireDeploymentOrigins(requiredRegion) : null;
+        IEnumerable<(Cell Cell, int Distance)> RankedCells(IEnumerable<(Cell Cell, int Distance)> points)
+        {
+            if (!unit.Massive || placing[0] is { W: 1, H: 1 })
+                return points;
+            // 从部署点向外按格距枚举。底座覆盖部署点即为零距，左上角可以在别格。
+            return points.SelectMany(item =>
+                from dy in Enumerable.Range(0, placing[0].H)
+                from dx in Enumerable.Range(0, placing[0].W)
+                select (Cell: new Cell(item.Cell.X - dx, item.Cell.Y - dy), item.Distance))
+                .DistinctBy(item => item.Cell);
+        }
+
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
             IEnumerable<Cell> candidates;
             if (deploymentPoint is { } point)
             {
-                candidates = TableGeometry.For(board, room.Package).CellsByDistance([point]).Select(item => item.Cell);
+                candidates = RankedCells(TableGeometry.For(board, room.Package).CellsByDistance([point])).Select(item => item.Cell);
             }
             else
             {
                 candidates = strictArea is not null
                     ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-                    : DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell);
+                    : RankedCells(DeploymentCells(requiredRegion ?? regionId)).Select(item => item.Cell);
             }
             PlaceStatusFigures(placing, candidates, automatic: true, strictArea: strictArea,
                 previewPlacement: previewPlacement);
@@ -172,7 +184,7 @@ internal sealed partial class BoardActions
             if (cells.Length != placing.Length)
                 throw new OperationError("请给每枚部署棋子指定一个格子");
             var regionCells = requiredRegion is null || strictArea is not null
-                ? null : DeploymentCells(requiredRegion).ToArray();
+                ? null : RankedCells(DeploymentCells(requiredRegion)).ToArray();
             PlaceStatusFigures(placing, cells, automatic: false, regionCells, strictArea);
         }
 
@@ -260,7 +272,9 @@ internal sealed partial class BoardActions
     private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic,
         (Cell Cell, int Distance)[]? regionCells = null, HashSet<Cell>? strictArea = null, bool previewPlacement = false)
     {
+        var massive = ActionEngine.IsMassive(room, placing[0]);
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
+            .Where(other => !massive || !ActionEngine.CanBePushed(room, board, other))
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
         var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId, board.Story);
         if (deploymentArea is not null && strictArea is not null)
@@ -272,11 +286,15 @@ internal sealed partial class BoardActions
         foreach (var figure in placing)
         {
             var terrain = TableGeometry.Terrain(board, room.Package, figure, moving: true);
+            var allowed = massive ? StoryPlacement.Candidates(room, board, new(figure.Owner), deploymentArea, [],
+                figure, deploy: true).ToHashSet() : null;
+            bool Available(Cell anchor) => allowed?.Contains(anchor) != false
+                && CanPlace(figure, anchor, occupied, deploymentArea, terrain);
             Cell? selected = null;
             while (candidates.MoveNext())
             {
                 var cell = candidates.Current;
-                if (CanPlace(figure, cell, occupied, deploymentArea, automatic, terrain))
+                if (Available(cell))
                 {
                     selected = cell;
                     break;
@@ -291,8 +309,7 @@ internal sealed partial class BoardActions
             if (regionCells is not null)
             {
                 // 手选可在同距离的合法格之间挑选。已放下的同组棋子也占位。
-                var nearestDistance = regionCells.Where(item => CanPlace(figure, item.Cell, occupied, deploymentArea,
-                        automatic: false, terrain: terrain))
+                var nearestDistance = regionCells.Where(item => Available(item.Cell))
                     .Select(item => (int?)item.Distance).FirstOrDefault();
                 if (!regionCells.Any(item => item.Cell == target && item.Distance == nearestDistance))
                     throw new OperationError("指定的部署格必须在剧本部署区最近的可用格内");
@@ -300,7 +317,10 @@ internal sealed partial class BoardActions
             occupied.UnionWith(Footprint(figure, target));
             // 预览只累加占格，用同一套落点规则校验完整组。
             if (!previewPlacement)
+            {
                 WriteStatusPlacement(board, figure, target);
+                DeploymentPush(rules, figure);
+            }
         }
     }
 
@@ -311,6 +331,7 @@ internal sealed partial class BoardActions
         if (board.Activation is { } active && active.FigureId == figure.Id)
             ActionEngine.EndActivation(rules, active);
         WriteStatusPlacement(board, figure, cell);
+        DeploymentPush(rules, figure);
         var unit = FigureDamage.Unit(rules.Room.Package, figure);
         if (unit.Unique)
             board.DefeatedUniqueUnits.Remove(unit.Name);
@@ -326,7 +347,7 @@ internal sealed partial class BoardActions
     }
 
     private bool CanPlace(FigureView figure, Cell cell, HashSet<Cell> occupied, HashSet<Cell>? deploymentArea,
-        bool automatic, string[] terrain) =>
+        string[] terrain) =>
         PackageValidation.InMap(board.Map, cell.X, cell.Y)
         && figure.W <= board.Map.Width - cell.X && figure.H <= board.Map.Height - cell.Y
         && Footprint(figure, cell).All(point => !occupied.Contains(point) && deploymentArea?.Contains(point) != false
