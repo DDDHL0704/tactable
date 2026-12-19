@@ -32,7 +32,7 @@ internal sealed partial class BoardActions
                 legal = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
                     weapon: CurrentAttack.Weapon, sight: CurrentAttack.Sight,
                     ignoreRange: CurrentAttack.TargetReplacementIgnoreRange)
-                    .Positions.Any(candidate => candidate.Cell == position.Cell);
+                    .Positions.Any(candidate => SameAttackCell(candidate, position));
                 if (position.Target.Kind == "door")
                     legal &= board.DoorObjects.GetValueOrDefault(position.Target.Id)?.InstanceId == CurrentAttackRoll.TargetInstanceId;
             }
@@ -114,6 +114,7 @@ internal sealed partial class BoardActions
             {
                 Surge = checked(offense.Surge + (effects?.Surge ?? 0)),
                 Accuracy = checked(defense.Accuracy + offense.Accuracy + (effects?.Accuracy ?? 0)
+                    + (CurrentAttack.Position?.Borrowed?.Accuracy ?? 0)
                     + (roll.AttackerFigureId is { } attackerId
                         ? EffectRuntime.AdjustStat(board, attackerId, "accuracy", 0) : 0)),
                 Evade = checked(defense.Evade + (effects?.Evade ?? 0))
