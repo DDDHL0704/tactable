@@ -64,14 +64,6 @@ internal sealed partial class EffectValidation
                         && OnlyAt(scope.Timing, RuleTiming.GroupAttached)),
                     $"{args.Label}的 duration 可填攻击、激活、轮次、任务，或在附上时填 attachment");
                 break;
-            case "setActivationLimits":
-                args.Target("target", scope.Target);
-                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 3, optional: true);
-                args.Check("allowedKinds", value => EmptyArray(value)
-                    || ArrayOf(value, item => IsActionKind(String(item))), optional: true);
-                args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
-                    value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
-                break;
             case "limitActivationActions":
                 Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart), $"{args.Label}只用于 activation.start");
                 args.Check("actions", value => Integer(value, 0) && value.GetInt32() <= 3);
@@ -81,15 +73,18 @@ internal sealed partial class EffectValidation
                 args.Check("actions", value => ArrayOf(value, item => IsActionKind(String(item))));
                 args.Check("available", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                 break;
+            case "setActivationLimits":
             case "incapacitate":
                 args.Target("target", scope.Target);
-                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 1, optional: true);
+                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= (type == "incapacitate" ? 1 : 3),
+                    optional: true);
                 args.Check("allowedKinds", value => EmptyArray(value)
                     || ArrayOf(value, item => IsActionKind(String(item))), optional: true);
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
                     value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
+                // 空名单明确禁止花行动发动效果，写错编号不能静默变成禁用。
                 args.Check("allowedEffects", value => EmptyArray(value)
-                    || ArrayOf(value, item => !string.IsNullOrWhiteSpace(String(item))), optional: true);
+                    || ArrayOf(value, item => String(item) is { } id && effectIds.Contains(id)), optional: true);
                 break;
             case "allowMultipleAttacks":
                 args.Target("target", scope.Target);

@@ -8643,6 +8643,32 @@ public sealed class EffectRuntimeTests
         Assert.True(undone.Action.Available.Single(option => option.Type == "move").Enabled);
     }
 
+    [Theory]
+    [InlineData("setActivationLimits")]
+    [InlineData("incapacitate")]
+    public async Task ActionLimitsValidateEffectIdsAgainstTheWholePackage(string operation)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var signal = Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+            with { Mode = "activated", Cost = new("action", 1) };
+        PackageDef WithLimits(string list) => demo with
+        {
+            Effects = [Effect("limit", "unit", Unit, RuleTiming.ActivationStart,
+                $$"""{"type":"{{operation}}","target":{"kind":"self"},"allowedEffects":{{list}} }"""), signal]
+        };
+
+        PackageValidation.Validate(WithLimits("""["signal"]"""));
+        PackageValidation.Validate(WithLimits("[]"));
+        foreach (var invalid in new[] { """["missing"]""", """["signal",1]""", "42" })
+        {
+            var error = Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(WithLimits(invalid)));
+            Assert.Contains("allowedEffects", error.Message);
+        }
+    }
+
     [Fact]
     public async Task MissionLimitAllowsOnlyListedEffectsToSpendActions()
     {
