@@ -96,29 +96,38 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
                 return;
         }
 
-        var triggerKey = $"inserted-action:{RoomState.NewId()}";
         if (option == "attack")
         {
             var attack = order.ActionKind == "general" ? order with { CountsAsAction = true } : order;
-            attack.StartAttack(rules, figure, triggerKey, ActionEvent(figure, "attack"));
+            attack.StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "attack"));
             return;
         }
 
         var move = order.Reach(rules, figure).FirstOrDefault(item => CellId(item.Cell) == option)
             ?? throw new OperationError("插入行动的目标格不可达");
+        var end = MovementFootprint.Of(figure) with { Cell = move.Cell };
+        if (BoardActions.StartMassivePush(rules, figure, end, move.Path, null, order))
+            return;
         var board = rules.Board;
         board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = move.Cell.X, Y = move.Cell.Y };
         FigureConditionHooks.NotifyMovementPath(rules, figure, move.Path);
         rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), move.Path.ToArray());
+        order.CompleteMove(rules, figure);
+    }
+
+    internal void CompleteMove(RuleBatchContext rules, FigureView figure)
+    {
+        var board = rules.Board;
+        var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(move.Cell.X, move.Cell.Y)}", audience);
-        if (order.ActionKind == "general")
+        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}", audience);
+        if (ActionKind == "general")
             ActionEngine.CompleteAction(rules, "action.move", default, board.Activation);
         else
-            rules.Enqueue(RuleTiming.AfterAction, triggerKey, ActionEvent(figure, "move"));
-        // 移动钩子可能改变攻击候选。等它们结算，再继续同一次插入行动。
-        if (order.ActionKind == "moveThenAttack")
-            rules.InsertAction(order with { ActionKind = "attack", FollowUpAttack = true }, next: true);
+            rules.Enqueue(RuleTiming.AfterAction, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "move"));
+        // 推离和移动钩子都可能改变攻击候选，结算后再继续插入行动。
+        if (ActionKind == "moveThenAttack")
+            rules.InsertAction(this with { ActionKind = "attack", FollowUpAttack = true }, next: true);
     }
 
     internal static SuspendedActivation OpenAction(BoardState board, FigureView figure)
@@ -128,6 +137,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         board.ActionState = new()
         {
             IsInsertedAction = true,
+            DisplacingFigures = previous.ActionState.DisplacingFigures,
+            MovementStoppedByPush = previous.Activation?.FigureId == figure.Id && previous.ActionState.MovementStoppedByPush,
             SuspendedActivation = previous,
             BaseActions = 1,
             StartingSpaces = MovementFootprint.Of(figure).Cells().Select(CellId).ToArray()
@@ -138,7 +149,13 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     internal static void RestoreAction(BoardState board, SuspendedActivation previous, bool missionEnded = false)
     {
         board.Activation = missionEnded && !previous.ActionState.IsInsertedAction ? null : previous.Activation;
-        board.ActionState = missionEnded && !previous.ActionState.IsInsertedAction ? new() : previous.ActionState;
+        var stopped = board.ActionState.DisplacingFigures;
+        board.ActionState = missionEnded && !previous.ActionState.IsInsertedAction ? new() : previous.ActionState with
+        {
+            DisplacingFigures = stopped,
+            MovementPoints = previous.Activation?.FigureId is { } id && stopped.Contains(id)
+                ? 0 : previous.ActionState.MovementPoints
+        };
     }
 
     private IEnumerable<ChoiceOptionView> GeneralOptions(RuleBatchContext rules, FigureView figure)
@@ -231,7 +248,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     private IEnumerable<MovementReach> Reach(RuleBatchContext rules, FigureView figure)
     {
         if (ActionKind == "attack" || !ActionEngine.CanGainMovementPoints(rules.Board, figure)
-            || FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is not null)
+            || ActionEngine.MoveBlocked(rules.Room, rules.Board, figure) is not null)
             return [];
         var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
         return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points)
