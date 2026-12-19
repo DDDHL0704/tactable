@@ -83,6 +83,13 @@ internal static class FigureConditionHooks
         if (context is null)
             return;
         var previous = MovementFootprint.Of(figure);
+        // 插入行动和效果可在同一批中多次移动，按当次路径揭图，不消费上一段路径。
+        if (context.Story is { } story && pathId is null && mode != "place")
+            story.RevealAdjacentRegions(new(context.Board.Map.Id, figure.Id, previous.Cell, [.. steps])
+            {
+                StartFootprint = previous,
+                Footprints = footprints?.ToArray()
+            });
         for (var step = 0; step < steps.Count; step++)
         {
             var next = footprints?[step] ?? (previous with { Cell = steps[step] });
