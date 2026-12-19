@@ -271,9 +271,14 @@ internal sealed partial class EffectValidation
                 $"{label}的 recordDefeatAtMissionEnd 只用于无费用调整来源牌标记，或持续议程耗尽自身并增加影响力或调整威胁的击败响应");
         }
         if (effect.Source.AllowExhausted)
-            Require(effect.Source.Kind == "card" && effect.Cost?.Type == "surge"
-                && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
-                $"{label}的 source.allowExhausted 只用于场上牌的付涌动效果");
+        {
+            var notice = manual && effect.Cost is null && !effect.Source.SecretAgenda
+                && effect.Source.GroupAttachment != "available";
+            var surge = effect.Cost?.Type == "surge"
+                && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve);
+            Require(effect.Source.Kind == "card" && (notice || surge),
+                $"{label}的 source.allowExhausted 只用于场上牌的无费用手动提醒或付涌动效果");
+        }
         if (effectTimings.Contains(RuleTiming.VisibilityCheck))
         {
             var figureSource = effect.Source.Kind is "unit" or "condition"
