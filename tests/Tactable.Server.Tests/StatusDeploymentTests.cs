@@ -7,6 +7,39 @@ namespace Tactable.Server.Tests;
 public sealed class StatusDeploymentTests
 {
     [Theory]
+    [InlineData("impassable", true)]
+    [InlineData("blocking", true)]
+    [InlineData("wall", false)]
+    [InlineData("door", false)]
+    public async Task MassiveDeploymentChecksInternalEdgesUsingLandingRules(string edgeKind, bool lands)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["figures"] = 1;
+        unit["massive"] = true;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        var edge = new JsonObject { ["id"] = "v:2,1", ["kind"] = edgeKind };
+        if (edgeKind == "door")
+            edge["open"] = false;
+        package["maps"]![0]!["edges"] = new JsonArray(edge);
+        var setup = package["scenarios"]![0]!["script"]!["setup"]!;
+        setup["groups"] = JsonNode.Parse("""[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1]]}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var opening = await commander.Join(room, "指挥员", "p1", token);
+        Assert.Equal(lands, opening.Figures.Any(f => f.Owner == "p1" && f.X == 1 && f.Y == 1));
+        Assert.Equal(lands ? 0 : 1, opening.Story!.SetupNotes!.Length);
+    }
+
+    [Theory]
     [InlineData("status")]
     [InlineData("status-wide")]
     [InlineData("fixed")]
@@ -28,7 +61,10 @@ public sealed class StatusDeploymentTests
         if (wide)
         {
             unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
-            package["maps"]![0]!["interiorCells"] = JsonNode.Parse("[[2,1]]");
+            var map = package["maps"]![0]!;
+            map["interiorCells"] = JsonNode.Parse("[[2,1]]");
+            map["terrain"]![1] = "x...........";
+            map["edges"]!.AsArray().Add(JsonNode.Parse("""{"id":"v:1,1","kind":"impassable"}"""));
         }
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
