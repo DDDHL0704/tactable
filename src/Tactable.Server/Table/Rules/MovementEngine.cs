@@ -40,6 +40,7 @@ internal sealed class MovementEngine
     private readonly bool _mobile;
     private readonly HashSet<Cell> _startingCells;
     private readonly HashSet<string> _terrainEdges;
+    private readonly HashSet<Cell>? _noStopCells;
     private readonly HashSet<string> _startingTerrainEdges;
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
     private readonly ILookup<Cell, Cell>? _movementLinks;
@@ -51,7 +52,8 @@ internal sealed class MovementEngine
         Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null,
         bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null,
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
-        IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null)
+        IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
+        HashSet<Cell>? noStopCells = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -63,6 +65,7 @@ internal sealed class MovementEngine
         _ignoreEdge = ignoreEdge;
         _noExitRegions = noExitRegions ?? [];
         _directionRegions = directionRegions ?? [];
+        _noStopCells = noStopCells;
 
         var mapEdges = edges.ToArray();
         var terrainEdges = mapEdges.Where(edge => edge.Kind is "blocking" or "impassable").ToArray();
@@ -210,6 +213,8 @@ internal sealed class MovementEngine
             return new(cost, "移动点不足");
         if (requireEnd && Footprint(from).Any(_blockedEnd.Contains))
             return new(cost, "不能停在其他棋子上");
+        if (requireEnd && _noStopCells?.Overlaps(Footprint(from)) == true)
+            return new(cost, "不能主动停在该标记格");
         if (requireEnd && !CanOccupy(Footprint(from)))
             return new(cost, "不能停在阻挡移动的地形上");
         return new(cost, null);
@@ -227,7 +232,8 @@ internal sealed class MovementEngine
                    select new[] { x, y }];
     }
 
-    public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints, bool allowPush = false)
+    public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints, bool allowPush = false,
+        bool requireEnd = true)
     {
         if (_start is not { } start)
             return new(null, "棋子没有可用的起点");
@@ -246,6 +252,8 @@ internal sealed class MovementEngine
             return new(null, "转向后没有保留一半底座");
         if (!StaysInRequiredRegions(before, after))
             return new(null, "棋子不能离开该区域");
+        if (requireEnd && _noStopCells?.Overlaps(after) == true)
+            return new(null, "不能主动停在该标记格");
         if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
             return new(null, "转向后的底座不能占用该位置");
         if (movementPoints < 1)
@@ -389,7 +397,7 @@ internal sealed class MovementEngine
     private bool CanEnd(Cell anchor)
     {
         var cells = Footprint(anchor);
-        return !cells.Any(_blockedEnd.Contains) && CanOccupy(cells);
+        return !cells.Any(_blockedEnd.Contains) && _noStopCells?.Overlaps(cells) != true && CanOccupy(cells);
     }
 
     private static Cell[] BuildPath(Cell cell, Dictionary<Cell, PathNode> reached)

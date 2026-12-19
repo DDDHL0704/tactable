@@ -395,7 +395,7 @@ internal sealed partial class EffectExecution
         var blocked = FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: false);
         if (blocked is not null)
             throw new OperationError(blocked);
-        var moves = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false)
+        var moves = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false, voluntary: false)
             .ClosestPushPaths(excluded).ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
         if (moves.Count == 0)
             throw new OperationError("棋子没有可推离到区域外的合法格");

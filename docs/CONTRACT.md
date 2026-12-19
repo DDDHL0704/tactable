@@ -180,6 +180,7 @@
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
+- 标记物定义可加 `tokens[].preventVoluntaryStop: true`。标记公开、正面朝上且未被携带时，主动移动或转向结束后的完整底座不得覆盖该格。可经过该格，照常计算移动费用并触发入格效果。推动和被推离不受此限制。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
 - 任务标记定义可填 `allowVoluntaryDrop: false`，携带者提交 `token.drop` 时会被拒绝。缺省或填 `true` 时可主动放下。负伤、击败、伤害门槛和剧本事件引起的掉落仍按各自规则结算。
@@ -462,7 +463,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为非负整数或数值表达式，例如引用检定的 `storeAs`。结果为 0 时直接继续后续效果。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
-| `extraAttack` | `attacker`、`target?`、`controlAttacker?`（由效果座位临时操控攻击棋子，见第 7 节）、`attackerCondition?`（确认追加攻击后、宣告前给攻击棋子施加的状态编号）、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeTargetRefs?`（普通攻击待选排除的对象引用）、`excludeDiceRefs?`（临时攻击排除的选骰记录引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
+| `extraAttack` | `attacker`、`weaponOf?`、`target?`、`controlAttacker?`（由效果座位临时操控攻击棋子，见第 7 节）、`attackerCondition?`（确认追加攻击后、宣告前给攻击棋子施加的状态编号）、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeTargetRefs?`（普通攻击待选排除的对象引用）、`excludeDiceRefs?`（临时攻击排除的选骰记录引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack`、`moveThenAttack` 或 `general`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动）、`countsAsAttack?`（已支付行动的攻击是否占用本次激活的攻击额度） |
 | `waitForInsertedActions` | 无参数。等本批已排入的插入行动完成或跳过，再从下一步继续当前效果。包括插入行动触发的响应、待选及新增插入行动。续跑随批次存档和撤销。队列为空时直接继续。只用于任务内。 |
@@ -801,6 +802,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
 
+`extraAttack.weaponOf` 引用在场可见英雄（例如 `interact.target`）。攻击方从该英雄实际携带的武器中选择，攻击者、攻击位置和目标选择规则不变。沿用武器实例的类型、骰池和涌动，不能同时设置 `attack`、`attackFrom` 或 `surges`。第一击填 `storeAs: "first"`，下一击填相同的 `weaponOf` 和 `weapon: "first.weaponCardId"` 可锁定同一实例，单独选择目标。持有者离场、武器不可用或没有合法目标时跳过该击。
+
 `extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 
 `extraAttack` 可填 `attackFrom: "target"`，并用 `target` 选一枚在场棋子。服务器按每枚候选棋子当前单位面的攻击类型和基础骰池分别检查合法性。没有攻击骰池的棋子不列入候选。所选棋子同时是本次攻击的目标。借用内容包含选骰规则，攻击仍由 `attacker` 发起。此写法省略 `attack` 和 `weapon`。作为付费效果的首个顶层操作时，无合法候选就不提供发动或收取费用。
@@ -832,6 +835,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 `deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
 
 在涌动花费或结算窗口选组时，`TargetSpec.surgeDeployment: "deploy"` 搭配 `objectKind: "deploymentGroup"` 和 `deploymentState: "open"`，筛出指挥官方当前付得起且能自动落位的开放组。`surgeDeployment: "reinforce"` 搭配 `deploymentState: "deployed"`，筛出当前付得起且能自动增援的在场组。启用部署点选择时，分别用 `deployAtPoint` 和 `reinforceAtPoint` 筛出至少有一个合法点的组。筛选与提交用同一费用和落点校验。
+
+`attack.attacker.groupId` 和 `attack.target.groupId` 引用效果座位可见的攻击者和目标棋子所属部署组，可用作 `markerCount.ref` 或 `objectKind: "deploymentGroup"` 的上下文选择器。物件目标没有部署组。
 
 效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。 `attack.attacker.faction` 读取攻击者单位定义的 `faction`，适用于目标预检和正式攻击窗口。单位没有配置阵营时，该引用缺失。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆破和顺劈在主目标承伤后结算。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 

@@ -179,11 +179,11 @@ internal sealed partial class BoardActions
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
         string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, IReadOnlySet<string>? excludedTargetIds = null,
         string? excludedWeaponCardId = null, string? controllerSeat = null, AttackActionCharge? actionCharge = null,
-        string? sourceEffectId = null) =>
+        string? sourceEffectId = null, AttackWeapon[]? borrowedWeapons = null) =>
         new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default, attackSourceEffectId: sourceEffectId)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
                 initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetIds: excludedTargetIds,
-                excludedWeaponCardId: excludedWeaponCardId, actionCharge: actionCharge);
+                excludedWeaponCardId: excludedWeaponCardId, actionCharge: actionCharge, borrowedWeapons: borrowedWeapons);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -197,10 +197,11 @@ internal sealed partial class BoardActions
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
         string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null, string? weaponAttackType = null,
-        IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null, AttackActionCharge? actionCharge = null)
+        IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null, AttackActionCharge? actionCharge = null,
+        AttackWeapon[]? borrowedWeapons = null)
     {
-        var profile = ScenarioAttack(attacker);
-        var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
+        var profile = borrowedWeapons is null ? ScenarioAttack(attacker) : null;
+        var weapons = borrowedWeapons ?? (effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : []);
         var hadCarriedWeapons = weapons.Length > 0;
         if (weaponCardId is not null)
         {
@@ -238,7 +239,7 @@ internal sealed partial class BoardActions
         if (weapons.Length <= 1)
         {
             var weapon = weapons.SingleOrDefault();
-            if (weapon is null && (weaponAttackType is not null || AttackWeapon.IsTraitSelector(weaponSelector)
+            if (weapon is null && (borrowedWeapons is not null || weaponAttackType is not null || AttackWeapon.IsTraitSelector(weaponSelector)
                 || hadCarriedWeapons && excludedWeaponCardId is not null))
                 throw new OperationError("没有可用于本次攻击的武器");
             board.Attack = CurrentAttack with { Weapon = weapon };

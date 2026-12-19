@@ -58,7 +58,7 @@ internal sealed partial class RuleBatchContext
         var engine = ActionEngine.Movement(Room, Board, figure, allowMassivePush: false);
         if (next.W != previous.W || next.H != previous.H)
         {
-            var rotation = engine.ValidateRotation(next.Cells(), points);
+            var rotation = engine.ValidateRotation(next.Cells(), points, requireEnd: last);
             return rotation.Reason is null ? (int?)rotation.Cost : null;
         }
         var move = engine.ValidatePath([next.Cell], points, requireEnd: last);

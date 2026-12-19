@@ -106,16 +106,15 @@ internal sealed partial class BoardActions
     internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
         FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null,
         string? weaponSelector = null, string? weaponAttackType = null, IReadOnlySet<string>? excludedTargetIds = null,
-        string? excludedWeaponCardId = null, InsertedAttackModifiers? modifiers = null)
+        string? excludedWeaponCardId = null, InsertedAttackModifiers? modifiers = null,
+        AttackWeapon[]? borrowedWeapons = null)
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var profile = ScenarioAttack(attacker);
-        var weapons = effectAttack is null && profile is null
-            ? CarriedWeapons(attacker).ToArray()
-            : [];
-        if (weaponAttackType is not null && weapons.Length == 0)
+        var profile = borrowedWeapons is null ? ScenarioAttack(attacker) : null;
+        var weapons = borrowedWeapons ?? (effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : []);
+        if ((borrowedWeapons is not null || weaponAttackType is not null) && weapons.Length == 0)
             return ([], null);
         if (weapons.Length > 0)
         {

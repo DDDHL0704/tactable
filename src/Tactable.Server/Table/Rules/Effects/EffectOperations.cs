@@ -967,6 +967,7 @@ internal sealed partial class EffectExecution
     private string? ResolveAttackWeapon(string? selector) => selector switch
     {
         "attack.weapon" => EffectRuntime.Text(state.Window.Values?.GetValueOrDefault("attack.weaponCardId") ?? default),
+        { } key when key.EndsWith(".weaponCardId", StringComparison.Ordinal) => Reference(key) ?? key,
         "source.card" => Source.CardId ?? selector,
         "source.attachedWeapon" when FindCard(null) is { } source
             && source.Card.AttachedToOwnedCardId is { } ownedId =>
@@ -1001,7 +1002,7 @@ internal sealed partial class EffectExecution
         if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
-        var borrowed = ArgText("attackFrom") is not null;
+        var borrowed = ArgText("attackFrom") is not null || ArgText("weaponOf") is not null;
         if (!borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
             && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
@@ -1045,6 +1046,16 @@ internal sealed partial class EffectExecution
         return true;
     }
 
+    // 空数组表示借用失败，不能退回攻击者的默认武器。每次追加攻击都重查持有关系。
+    private AttackWeapon[]? BorrowedWeapons()
+    {
+        if (ArgText("weaponOf") is not { } holder)
+            return null;
+        if (FindTarget(Reference(holder))?.Figure is not { } figure || !StatusDeployment.IsOnMap(figure))
+            return [];
+        return new BoardActions(rules.Room, Board, Seat, default).CarriedWeapons(figure).ToArray();
+    }
+
     private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon,
         string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers)
     {
@@ -1056,7 +1067,8 @@ internal sealed partial class EffectExecution
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
-                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers).Targets.Length > 0;
+                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers,
+                borrowedWeapons: BorrowedWeapons()).Targets.Length > 0;
         return TargetCandidates(TargetSpecFor("target")).Any(item =>
             CanTargetExtraAttack(actions, attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
     }
@@ -1073,7 +1085,8 @@ internal sealed partial class EffectExecution
 
         return AsAttackTarget(candidate) is { } target
             && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon, weaponAttackType: weaponAttackType,
-                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers).Targets.Length > 0;
+                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers,
+                borrowedWeapons: BorrowedWeapons()).Targets.Length > 0;
     }
 
     private AttackDef? BorrowTargetAttack(EffectTarget target)
@@ -1157,10 +1170,12 @@ internal sealed partial class EffectExecution
         RecordUse();
         var surges = Read<SurgeDef[]>("surges");
         var excludedTargetIds = ExcludedAttackTargets();
+        var borrowedWeapons = BorrowedWeapons();
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
-            excludedTargetIds, excludedWeaponCardId, controllerSeat, sourceEffectId: Definition.Id);
+            excludedTargetIds, excludedWeaponCardId, controllerSeat, sourceEffectId: Definition.Id,
+            borrowedWeapons: borrowedWeapons);
         attackStarted = true;
     }
 

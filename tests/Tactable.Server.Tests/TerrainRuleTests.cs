@@ -371,6 +371,49 @@ public sealed class TerrainRuleTests
         Assert.DoesNotContain((await Reach()).Cells, item => item.X != 5);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublicStopMarkerAllowsPassageButPreventsEndingOnIt(bool faceUp)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var marker = package["scenarios"]![0]!["tokens"]![0]!;
+        marker["x"] = 5;
+        marker["y"] = 4;
+        marker["faceUp"] = faceUp;
+        var definition = package["tokens"]!.AsArray().Single(item =>
+            item!["id"]!.GetValue<string>() == marker["defId"]!.GetValue<string>());
+        definition!["preventVoluntaryStop"] = true;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "布置起点" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        var move = await hero.Apply(new { type = "action.move" }, token);
+
+        var reach = await hero.Invoke<ReachView>("QueryReach", [mover.Id, 2], token);
+        Assert.Contains(reach.Cells, cell => cell is { X: 5, Y: 4 } && cell.CanEnd == !faceUp);
+        var stop = await hero.Do(new { type = "figure.move", figureId = mover.Id, x = 5, y = 4 }, token);
+        Assert.Equal(!faceUp, stop.Ok);
+        if (faceUp)
+        {
+            view = await hero.Apply(new
+            {
+                type = "figure.move", figureId = mover.Id, x = 5, y = 3,
+                path = new[] { new { x = 5, y = 4 }, new { x = 5, y = 3 } }
+            }, token);
+            Assert.Equal(move.Action.MovementPoints - 2, view.Action.MovementPoints);
+        }
+    }
+
     [Fact]
     public async Task StoryRegionRestrictsEachVoluntaryStepFromInsideForTheConfiguredSeat()
     {

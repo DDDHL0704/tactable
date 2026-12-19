@@ -432,6 +432,145 @@ public sealed class CampaignLoadoutTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task DefenderChoosesAdjacentProtectorAndUsesGroupMarkers(bool protect)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 1;
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-3")!["defense"] = new JsonArray("guard");
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["attack"] =
+                JsonNode.Parse("""{"type":"melee","dice":["strike"]}""");
+            var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "guard")!;
+            foreach (var face in die["faces"]!.AsArray())
+                face!["block"] = 1;
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"protect","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                 "mode":"triggered","timing":["attack.declare","attack.after"],
+                 "conditions":{"type":"compare","ref":"attack.target","operator":"eq","value":{"ref":"source.figure"}},
+                 "operations":[
+                   {"type":"if","condition":{"type":"compare","ref":"window.timing","operator":"eq","value":"attack.declare"},
+                    "then":[
+                      {"type":"changeMarker","markerId":"charge","delta":1,
+                       "target":{"kind":"context","objectKind":"deploymentGroup","selector":"attack.attacker.groupId"}},
+                      {"type":"choose","choiceId":"protector","required":false,"prompt":"选择保护者",
+                       "source":{"kind":"adjacent","objectKind":"hero","anchor":"attack.target","healthyOnly":true}},
+                      {"type":"if","condition":{"type":"hasTargets","target":{"kind":"context","selector":"choice.protector"}},
+                       "then":[{"type":"addDie","pool":"defense","die":"guard","count":1}]}],
+                    "else":[
+                      {"type":"changeMarker","markerId":"signal","delta":1,
+                       "target":{"kind":"context","objectKind":"deploymentGroup","selector":"attack.target.groupId"}},
+                      {"type":"damage","amount":{"ref":"attack.block"},"target":{"kind":"context","selector":"choice.protector"}}]}]}
+                """));
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var initial = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var scout = initial.Figures.Single(figure => figure.UnitDefId == "p2-unit-3");
+        var ally = initial.Figures.Single(figure => figure.UnitDefId == "p2-unit-1");
+        var guard = initial.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await hero.Apply(new { type = "figure.move", figureId = ally.Id, x = 4, y = 5, reason = "布置向导" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await officer.Apply(new { type = "activation.passTurn", seat = "p1", reason = "守卫先行动" }, game.Token);
+        await officer.Apply(new { type = "activation.start", groupId = guard.GroupId }, game.Token);
+        var declared = await officer.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = guard.Id, target = new { kind = "figure", id = scout.Id }
+        }, game.Token);
+        var table = await hero.View(view => view.Seq == declared.Seq, game.Token);
+        Assert.Contains(table.Action.Choice!.Options!, item => item.Id == ally.Id);
+        table = await hero.Apply(ResolveChoice(table, protect ? ally.Id : "@skip"), game.Token);
+        if (table.Action.WaitingFor == "p1")
+        {
+            table = await officer.View(view => view.Seq == table.Seq, game.Token);
+            table = await officer.Apply(ResolveChoice(table, "finish"), game.Token);
+        }
+        var roll = Assert.Single(table.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(protect ? 2 : 1, roll.Tally.Block);
+        Assert.Equal(protect ? 2 : 0, table.Figures.Single(item => item.Id == ally.Id).Damage);
+        Assert.Equal("charge", Assert.Single(table.Groups.Single(group => group.Id == guard.GroupId).Markers!).Id);
+        Assert.Equal("signal", Assert.Single(table.Groups.Single(group => group.Id == scout.GroupId).Markers!).Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BorrowedWeaponRequiresCarriedInstanceAndRetainsItAcrossTwoTargets(bool armed)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 1;
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"practice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                 "mode":"triggered","timing":["activation.start"],"operations":[
+                   {"type":"choose","choiceId":"holder","required":true,"prompt":"选择武器持有者",
+                    "source":{"kind":"adjacent","objectKind":"hero","anchor":"source.figure","relation":"enemy"}},
+                   {"type":"extraAttack","attacker":{"kind":"self"},"weaponOf":"choice.holder","storeAs":"first"},
+                   {"type":"extraAttack","attacker":{"kind":"self"},"weaponOf":"choice.holder","weapon":"first.weaponCardId"}]}
+                """));
+        });
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;
+        using var saved = await Save(game, new { transfers = new[] { new { ownedCardId = staff, heroId = "scout" } } });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(game.Token));
+        game.Version++;
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var initial = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var weapon = initial.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards.Single(card => card.OwnedCardId == rifle);
+        var scout = initial.Figures.Single(figure => figure.UnitDefId == "p2-unit-3");
+        var ally = initial.Figures.Single(figure => figure.UnitDefId == "p2-unit-1");
+        var guard = initial.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await hero.Apply(new { type = "figure.move", figureId = ally.Id, x = 4, y = 5, reason = "布置向导" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await officer.Apply(new { type = "activation.passTurn", seat = "p1", reason = "守卫先行动" }, game.Token);
+        var table = await officer.Apply(new { type = "activation.start", groupId = guard.GroupId }, game.Token);
+        table = await officer.Apply(ResolveChoice(table, armed ? scout.Id : ally.Id), game.Token);
+        if (!armed)
+        {
+            Assert.Null(table.Action.Choice);
+            Assert.Empty(table.Rolls);
+            return;
+        }
+        Assert.Equal("attack.weapon", table.Action.Choice?.Kind);
+        table = await officer.Apply(ResolveChoice(table, weapon.Id), game.Token);
+        foreach (var (target, cell) in new[] { (scout, "（5，4）"), (ally, "（4，5）") })
+        {
+            Assert.Equal("attack.target", table.Action.Choice?.Kind);
+            var option = Assert.Single(table.Action.Choice!.Options!, item => item.Label.EndsWith(cell));
+            table = await officer.Apply(ResolveChoice(table, option.Id), game.Token);
+            Assert.Contains(table.Rolls, roll => roll.Target?.Id == target.Id);
+            Assert.Equal("surge", table.Action.Choice?.Kind);
+            Assert.Contains(table.Action.Choice!.Options!, option => option.Label.Contains("定点射击"));
+            table = await officer.Apply(ResolveChoice(table, "finish"), game.Token);
+        }
+        Assert.Equal(2, table.Rolls.Count);
+        Assert.All(table.Rolls, roll =>
+        {
+            Assert.True(roll.Applied);
+            Assert.Equal(weapon.Id, roll.WeaponCardId);
+            Assert.Equal("aim", Assert.Single(roll.Dice, die => die.Pool == "attack").DieId);
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task NestedAttackReusesWeaponAndLetsAttackerRemoveOneDie(bool addDice)
     {
         await using var app = new TactableApp();
