@@ -1,0 +1,74 @@
+using Tactable.Server.Content;
+
+namespace Tactable.Server.Table.Rules;
+
+internal static class SkirmishRoster
+{
+    private sealed record Deployment(string Name, string? Faction, string? Rank, bool Unique, int Cost);
+
+    internal static int Validate(RuleBatchContext rules, string seat)
+    {
+        var package = rules.Room.Package;
+        var board = rules.Board;
+        var label = rules.Room.Seats[seat].Label;
+        var units = board.Groups.Where(g => g.Owner == seat && !g.IsCompanion)
+            .Select(g => package.Units.Single(unit => unit.Id == g.UnitDefId)).ToArray();
+        if (units.Length == 0 || units.Any(unit => unit.HasDeploymentCard == false || unit.Cost < 0))
+            throw new OperationError($"{label} 需使用有部署牌和费用的单位");
+
+        var cards = package.Cards.ToDictionary(card => card.Id);
+        ZoneState Zone(string kind) => board.Zones.Single(zone => zone.Id == $"{seat}-{kind}");
+        var deployments = units.Select(unit => new Deployment(unit.Name, unit.Faction, unit.Rank, unit.Unique, unit.Cost)).ToList();
+        foreach (var card in Zone("play").Cards)
+        {
+            if (card.DefId is null || cards[card.DefId].SkirmishUpgrade is not { } upgrade)
+                throw new OperationError($"{label} 开场场上区只能放遭遇战升级牌");
+            var definition = cards[card.DefId];
+            if (!card.FaceUp || card.Disabled || card.SecretOwner is not null)
+                throw new OperationError($"{label} 的升级牌必须公开生效");
+            deployments.Add(new(definition.Name, upgrade.Faction, upgrade.Rank, upgrade.Unique, definition.Cost!.Value));
+        }
+        var cost = deployments.Sum(d => (long)d.Cost);
+        if (cost > 40)
+            throw new OperationError($"{label} 的部署总费用不能超过 40");
+
+        // 规则参考手册第 4、8、25 页。独特牌按主名称计，普通和精英分别计数。
+        foreach (var group in deployments.GroupBy(d => d.Unique
+            ? d.Name.Split([',', '，'], 2)[0].TrimStart('•', ' ').TrimEnd() : d.Name))
+        {
+            if (group.Any(d => d.Unique) && group.Count() > 1
+                || group.Count(d => d.Rank == "elite") > 2 || group.Count(d => d.Rank != "elite") > 4)
+                throw new OperationError($"{label} 的同名部署牌超过份数上限");
+        }
+
+        // 带混编规则的单位仍由开场效果核对可加入的阵营、标签和数量。
+        var factions = deployments.Select(d => d.Faction).OfType<string>().Distinct().ToArray();
+        if (factions.Length > 1 && !(package.Effects ?? []).Any(effect =>
+            effect.Source.Kind == "unit" && effect.Conditions is null && effect.Mode == "triggered"
+            && effect.Timing.Contains(RuleTiming.SkirmishSetupComplete)
+            && effect.Operations.Any(op => op.Type == "validateRoster"
+                && op.Arguments?["faction"].GetString() is { } home
+                && units.Any(unit => unit.Id == effect.Source.Ref && unit.Faction == home)
+                && deployments.Skip(units.Length).All(card => card.Faction is null || card.Faction == home))))
+            throw new OperationError($"{label} 的部署牌需要同一阵营");
+
+        // 对手只能得知牌堆未通过，不能据报错试探重复牌或费用。
+        OperationError DeckError(string reason) => new(seat == rules.Seat ? $"{label} {reason}" : $"{label} 的指令牌堆未通过检查");
+        var deck = Zone("deck");
+        if (deck.Disabled || deck.Cards.Count != 15 || Zone("hand") is { Disabled: true } or { Cards.Count: > 0 }
+            || Zone("discard").Cards.Count != 0 || deck.Cards.Any(card => card.Disabled || card.DefId is null
+                || card.SecretOwner is { } owner && owner != seat || cards[card.DefId] is not { Deck: "command", Cost: >= 0 }))
+            throw DeckError("须准备 15 张有费用的指令牌，手牌和弃牌区须为空");
+        var commands = deck.Cards.Select(card => cards[card.DefId!]).ToArray();
+        if (commands.Sum(card => (long)card.Cost!.Value) > 15)
+            throw DeckError("的指令牌总费用不能超过 15");
+        foreach (var copies in commands.GroupBy(card => card.Name).Where(group => group.Count() > 1))
+        {
+            if (copies.Any(card => card.CommandLimit is null))
+                throw DeckError("的重复指令牌缺少牌面份数上限");
+            if (copies.Count() > copies.Min(card => card.CommandLimit))
+                throw DeckError("的同名指令牌超过牌面份数上限");
+        }
+        return (int)cost;
+    }
+}

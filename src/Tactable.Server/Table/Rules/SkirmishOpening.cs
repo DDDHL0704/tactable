@@ -1,0 +1,146 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules;
+
+internal static class SkirmishOpening
+{
+    internal const string Prepare = "skirmish.prepare";
+    private const string Initiative = "skirmish.initiative";
+    private const string Zone = "skirmish.zone";
+    private const string Figure = "skirmish.figure";
+    private const string Place = "skirmish.place";
+    private sealed record Placement(string ZoneSeat, string FigureId, int Width, int Height);
+    private static string Other(string seat) => seat == "p1" ? "p2" : "p1";
+
+    internal static bool CanBegin(RoomState room, BoardState board) =>
+        SkirmishSetup.CanComplete(room, board) && board.Figures.TrueForAll(f => f.X is null && !f.Defeated)
+        && board.Groups.Any(g => g.Owner == "p1") && board.Groups.Any(g => g.Owner == "p2")
+        && room.Seats.Values.All(seat => seat.PlayerId is not null)
+        && Zones(room) is { Length: 2 } zones && zones.All(z => z.Cells.Length > 0)
+        && zones.Any(z => z.Seat == "p1") && zones.Any(z => z.Seat == "p2");
+
+    private static ScenarioZone[] Zones(RoomState room) =>
+        room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Zones;
+
+    internal static void Register(RuleHooks hooks)
+    {
+        hooks.RegisterChoice(Initiative, (rules, option, _) => ChooseZone(rules, option));
+        hooks.RegisterChoice(Zone, (rules, option, _) =>
+        {
+            var seat = rules.Board.Initiative;
+            var zone = Zones(rules.Room).Single(z => z.Seat == option);
+            rules.Log(Zone, $"{rules.Room.Seats[seat].Label} 选择部署区 {zone.Name}");
+            ChooseFigure(rules, seat, option);
+        });
+        hooks.RegisterChoice(Figure, (rules, option, data) =>
+        {
+            var zone = data!.Value.GetString()!;
+            var id = option.Split('@')[0];
+            var figure = rules.Board.Figures.Single(f => f.Id == id);
+            var candidates = SkirmishPlacement.Options(rules, Remaining(rules.Board, figure.Owner), Cells(rules.Room, zone));
+            ChooseCell(rules, zone, candidates.Single(candidate => candidate.Id == option));
+        });
+        hooks.RegisterChoice(Place, (rules, option, data) =>
+        {
+            var next = data!.Value.Deserialize<Placement>(Database.Json)!;
+            var index = rules.Board.Figures.FindIndex(f => f.Id == next.FigureId);
+            var figure = rules.Board.Figures[index];
+            var position = option.Split(',');
+            var x = int.Parse(position[0], System.Globalization.CultureInfo.InvariantCulture);
+            var y = int.Parse(position[1], System.Globalization.CultureInfo.InvariantCulture);
+            rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
+            rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到{CellLabel.For(x, y)}");
+            ChooseFigure(rules, figure.Owner, next.ZoneSeat);
+        });
+    }
+
+    internal static void Begin(RuleBatchContext rules)
+    {
+        var room = rules.Room;
+        if (!CanBegin(room, rules.Board))
+            throw new OperationError("标准开场需要两个部署区，双方入座并建组，所有棋子留在备战区");
+        var red = SkirmishRoster.Validate(rules, "p1");
+        var blue = SkirmishRoster.Validate(rules, "p2");
+        rules.Log(Prepare, $"双方部署费用 {red} 比 {blue}");
+        if (red != blue)
+        {
+            rules.Ask(red < blue ? "p1" : "p2", "effect", "由部署费用较低的一方选择首轮先手",
+                [new("p1", room.Seats["p1"].Label), new("p2", room.Seats["p2"].Label)], Initiative);
+            return;
+        }
+
+        // 规则参考手册第 14、18 页。同费逐次比较先手骰的精度，平手重掷。
+        var id = room.Package.Settings?.SkirmishInitiativeDie
+            ?? (room.Package.Dice.Any(d => d.Id == "blue") ? "blue" : "aim");
+        var die = room.Package.Dice.SingleOrDefault(d => d.Id == id);
+        if (die is not { Pool: "attack" } || die.Faces.Select(f => f.Accuracy).Distinct().Count() < 2)
+            throw new OperationError("同费开场须配置精度有变化的先手骰");
+        int Roll() => die.Faces[ReplayRandom.GetInt32(die.Faces.Length)].Accuracy;
+        do
+        {
+            red = Roll();
+            blue = Roll();
+            rules.Log(Initiative, $"先手骰精度 {red} 比 {blue}" + (red == blue ? "，平手重掷" : ""));
+        } while (red == blue);
+        ChooseZone(rules, red > blue ? "p1" : "p2");
+    }
+
+    private static void ChooseZone(RuleBatchContext rules, string seat)
+    {
+        rules.Board.Initiative = seat;
+        rules.Board.NextActivationSeat = null;
+        rules.Log(Initiative, $"{rules.Room.Seats[seat].Label} 获得首轮先手");
+        rules.Ask(seat, "effect", "先手选择部署区", Zones(rules.Room)
+            .Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(), Zone);
+    }
+
+    private static Cell[] Cells(RoomState room, string zone) => Zones(room).Single(z => z.Seat == zone)
+        .Cells.Select(cell => new Cell(cell[0], cell[1])).Distinct().ToArray();
+
+    private static FigureView[] Remaining(BoardState board, string seat) =>
+        board.Figures.Where(figure => figure.Owner == seat && figure.X is null).ToArray();
+
+    private static void ChooseFigure(RuleBatchContext rules, string seat, string zone)
+    {
+        var figures = Remaining(rules.Board, seat);
+        if (figures.Length == 0)
+        {
+            if (seat == rules.Board.Initiative)
+                ChooseFigure(rules, Other(seat), Other(zone));
+            else
+                SkirmishSetup.Complete(rules);
+            return;
+        }
+        var candidates = SkirmishPlacement.Options(rules, figures, Cells(rules.Room, zone));
+        if (candidates.Length == 0)
+            throw new OperationError("没有可达的部署格，请撤销并重新部署");
+        if (candidates.Length == 1)
+        {
+            ChooseCell(rules, zone, candidates[0]);
+            return;
+        }
+        rules.Ask(seat, "effect", "选择部署棋子和底座朝向", candidates.Select(candidate =>
+        {
+            var figure = candidate.Figure;
+            var label = GroupDisplay.Figure(rules.Board, figure);
+            return new ChoiceOptionView(candidate.Id, figure.W == figure.H ? label : $"{label}（{figure.W}×{figure.H}）");
+        }).ToArray(), Figure, JsonSerializer.SerializeToElement(zone));
+    }
+
+    private static void ChooseCell(RuleBatchContext rules, string zone, SkirmishPlacement candidate)
+    {
+        var figure = candidate.Figure;
+        var seat = figure.Owner;
+        var total = rules.Board.Figures.Count(f => f.Owner == seat);
+        var index = total - Remaining(rules.Board, seat).Length + 1;
+        var options = candidate.Cells.Select(cell => new ChoiceOptionView(
+            FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
+        rules.Ask(seat, StoryEngine.PlacementChoiceKind, "选择部署格", options, Place,
+            JsonSerializer.SerializeToElement(new Placement(zone, figure.Id, figure.W, figure.H), Database.Json),
+            new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []), rules.Board.Initiative);
+    }
+}

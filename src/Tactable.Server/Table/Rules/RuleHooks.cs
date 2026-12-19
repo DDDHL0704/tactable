@@ -41,6 +41,7 @@ internal sealed class RuleHooks
             (context, groupId, _) => context.Story!.AdvanceRound(groupId));
         Stories.OpeningAllies.Register(this);
         Stories.OpeningHeroPlacement.Register(this);
+        SkirmishOpening.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
         continuations.Add(ModePreset.StatusReadyContinuation, ModePreset.ReadyAfterStatusThreat);
         continuations.Add(ResourceIncrease.Continuation, ResourceIncrease.Complete);

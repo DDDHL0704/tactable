@@ -62,6 +62,8 @@ internal static class ActionProjection
                     available = [.. available, Option("activation.pass", "让过", null)];
                 if (seat == board.Initiative && SkirmishSetup.CanComplete(room, board))
                     available = [Option(RuleTiming.SkirmishSetupComplete, "完成开场布置", null), .. available];
+                if (seat is not null && SkirmishOpening.CanBegin(room, board))
+                    available = [Option(SkirmishOpening.Prepare, "按标准规则开场", null), .. available];
             }
         }
 

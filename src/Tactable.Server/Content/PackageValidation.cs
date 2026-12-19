@@ -67,6 +67,10 @@ internal static partial class PackageValidation
         foreach (var condition in package.Conditions)
             Require(condition.Category is null || !string.IsNullOrWhiteSpace(condition.Category),
                 $"状态 {condition.Id} 的类别编号无效");
+        if (package.Settings?.SkirmishInitiativeDie is { } initiativeDie)
+            Require(diceDefinitions.GetValueOrDefault(initiativeDie) is { Pool: "attack", Faces: { } faces }
+                && faces.All(face => face is not null) && faces.Select(face => face.Accuracy).Distinct().Count() > 1,
+                "先手骰须为精度有变化的攻击骰");
         var units = Ids(package.Units, unit => unit.Id);
         var cards = Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
@@ -89,6 +93,11 @@ internal static partial class PackageValidation
                     && (weapon.Surges is null || ValidSurges(weapon.Surges, conditions)
                         && weapon.Surges.All(surge => surge.Cost > 0)),
                     $"物品牌「{ContentName.Display(card.Name, card.NameZh)}」的武器定义无效");
+            if (card.CommandLimit is { } limit)
+                Require(card.Deck == "command" && limit > 0, "指令牌份数上限须为正整数且只用于指令牌");
+            if (card.SkirmishUpgrade is { } upgrade)
+                Require(card.Deck != "command" && card.Cost >= 0 && upgrade.Rank is null or "regular" or "elite"
+                    && (upgrade.Faction is null || !string.IsNullOrWhiteSpace(upgrade.Faction)), "遭遇战升级牌的牌堆、费用、级别或阵营无效");
             if (card.Modification is { } modification)
                 Require(card.ItemCategory is null && modification.WeaponType is "melee" or "ranged"
                     && modification.Traits is not null && modification.Traits.All(trait => !string.IsNullOrWhiteSpace(trait))
