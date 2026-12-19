@@ -7,7 +7,7 @@ import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, EffectChoi
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
-import { bookName, sideName, type MissionLoadout } from "./story";
+import { bookName, earnedLines, sideName, type MissionLoadout } from "./story";
 import { onCampaignVersion } from "./versionPing";
 import { choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -720,7 +720,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   {h.task.notes && <p>{h.task.notes}</p>}
                   {h.task.status === "settled" &&
                     (["p1", "p2"] as Seat[]).map((seat) => {
-                      const changes = sideChanges(h.task.before[seat], h.task.after[seat]);
+                      // 永久取得的单位（#862）不在双方资料里，按结算记录补在指挥官方后面。
+                      const earned = seat === "p1" ? earnedLines(h.task.rewardPreview?.earnedVillainUnitDefIds, pkg?.units ?? []) : [];
+                      const changes = [...sideChanges(h.task.before[seat], h.task.after[seat]), ...earned.map((e) => `${e.delta} ${e.label}`)];
                       return changes.length ? (
                         <p key={seat} className={`cp-changes ${seat}`}>
                           <b>{seatName(seat)}</b>

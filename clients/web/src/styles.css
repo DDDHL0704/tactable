@@ -3969,6 +3969,23 @@ a.button.primary {
   border: 1px solid var(--line-2);
   box-shadow: var(--modal-shadow);
 }
+/* 结算弹窗里指挥官方永久取得的单位（#862）：只读，一行一个。 */
+.settle-earned {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.settle-earned li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.settle-earned b {
+  font-weight: 500;
+  color: var(--text-2);
+}
 .settle-notes {
   margin: 0;
   padding-left: 18px;

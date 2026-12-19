@@ -1071,6 +1071,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             seatNames={storyBook ? { p1: sideName(storyBook, "p1"), p2: sideName(storyBook, "p2") } : undefined}
             settled={settled}
             cards={pkg.cards}
+            units={pkg.units}
             perCrate={storyBook?.preparation?.supply?.creditsPerCrate}
             onSettle={settle}
             onClose={() => setSettling(false)}
