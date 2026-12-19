@@ -90,7 +90,6 @@ internal sealed class RuleHooks
             p2First = (attackingSeat ?? window.Seat) == "p2";
         }
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
-        var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
         if (testWindow && EffectExecution.IsEffectTest(trigger))
             registered = registered.Where(item => !BoardActions.IsInteractionTestHook(item.EffectId));
         return registered.Concat(EffectRuntime.Discover(context, trigger)
@@ -101,7 +100,7 @@ internal sealed class RuleHooks
                         && effect.Definition.Cost?.Type != "surge"
                         && !EffectRuntime.OffersOnDeclaration(effect.Definition, trigger.Timing)) : [])
                 .Concat(activationStart ? EffectRuntime.Discover(context, trigger, offerActivationChoices: true)
-                    .Where(effect => effect.Definition.Mode == "activated" && effect.Seat != activationSeat) : [])
+                    .Where(effect => effect.Definition.Mode == "activated") : [])
                 .DistinctBy(item => item.Id)
                 .Select(item => (item.Scope, item.Order, EffectId: item.Id, item.Definition.OrderBy)))
             .OrderBy(item => p2First ? item.Scope switch
