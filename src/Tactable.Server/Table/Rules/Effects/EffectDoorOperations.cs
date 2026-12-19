@@ -9,7 +9,18 @@ internal sealed partial class EffectExecution
         && DoorObjects.Find(Board, DoorObjects.Groups(rules.Room, Board), target.Id) is { } door
         && DoorObjects.IsOpen(Board, door) ? door : null;
 
-    private bool CanCloseDoor(EffectTarget target) => OpenEffectDoor(target) is not null;
+    private bool CanCloseDoor(EffectTarget target)
+    {
+        if (OpenEffectDoor(target) is not { } door)
+            return false;
+        // 先排除无法推离跨门棋子的门，避免扣完行动才发现不能关门。
+        return !Board.Figures.Any(figure => StatusDeployment.IsOnMap(figure)
+            && ActionEngine.PushPrevented(Board, figure)
+            && SpansDoor(door.EdgeIds.Select(DoorObjects.EdgeCells), MovementFootprint.Of(figure).Cells()));
+    }
+
+    private static bool SpansDoor(IEnumerable<(Cell First, Cell Second)> edges, IReadOnlyList<Cell> footprint) =>
+        edges.Any(edge => footprint.Contains(edge.First) && footprint.Contains(edge.Second));
 
     private void CloseDoor()
     {
@@ -25,12 +36,12 @@ internal sealed partial class EffectExecution
         var projected = Board with { Map = closedMap, Figures = [.. Board.Figures] };
         var placements = new List<(FigureView Figure, MovementReach Move)>();
         var straddling = Board.Figures.Where(figure => StatusDeployment.IsOnMap(figure)
-            && SpansDoor(MovementFootprint.Of(figure).Cells()));
+            && SpansDoor(doorEdges.Values, MovementFootprint.Of(figure).Cells()));
         foreach (var figure in straddling)
         {
             var movement = ActionEngine.Movement(rules.Room, projected, figure, allowMassivePush: false,
                 allowMovementLinks: false, voluntary: false, extraTraversal: CanClearDoorEdge);
-            var moves = movement.ClosestPushPaths(canLand: footprint => !SpansDoor(footprint))
+            var moves = movement.ClosestPushPaths(canLand: footprint => !SpansDoor(doorEdges.Values, footprint))
                 .ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
             if (moves.Count == 0)
                 throw new OperationError("跨门的棋子没有可推到的空位");
@@ -54,9 +65,6 @@ internal sealed partial class EffectExecution
             MoveAlongPath(figure, [.. move.Path], push: true, trackRegions: false);
         rules.Log("door.close", $"关闭{DoorLabel.For(Board.Map, door)}", Audience);
         state.Changed = true;
-
-        bool SpansDoor(IReadOnlyList<Cell> footprint) =>
-            doorEdges.Values.Any(edge => footprint.Contains(edge.First) && footprint.Contains(edge.Second));
 
         // 底座正在跨过的边允许用来脱离门口。完整离开后，路径不能再次穿门。
         bool CanClearDoorEdge(string id, IReadOnlyList<Cell> footprint) =>

@@ -82,6 +82,8 @@ internal sealed partial class EffectValidation
                     || ArrayOf(value, item => IsActionKind(String(item))), optional: true);
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
                     value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
+                args.Check("preventPush", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Check("movementPointsOnlyDuringActivation", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 // 空名单明确禁止花行动发动效果，写错编号不能静默变成禁用。
                 args.Check("allowedEffects", value => EmptyArray(value)
                     || ArrayOf(value, item => String(item) is { } id && effectIds.Contains(id)), optional: true);
