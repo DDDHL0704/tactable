@@ -6,6 +6,10 @@ internal sealed class RoomPush(HubCallerContext caller, IClientProxy proxy, ILog
 {
     private const int Limit = 16;
     private int queued;
+    private long viewOrder;
+
+    // 进房响应和推送共用同一连接内的顺序。待选、聊天、换座不会推进操作序号。
+    public TableView Stamp(TableView view) => view with { ViewOrder = ++viewOrder };
     public Task Pending { get; private set; } = Task.CompletedTask;
 
     // 由房间锁内调用。慢连接只占自己的队列，积压过多时让它重连取最新快照。

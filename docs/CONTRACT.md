@@ -105,6 +105,8 @@
 
 `Measure = {distance: number | null, adjacent: boolean, los: boolean, losLines: [[x1,y1,x2,y2], [x1,y1,x2,y2]] | null}`。`distance` 为 null 表示数不过去；`losLines` 是格点坐标，供前端画线。
 
+同一连接的 `JoinRoom` 响应和 `View` 推送都有递增整数 `viewOrder`，按服务端生成完整视图的顺序分配。同一房间只应用本连接中更新的视图，包括 `seq` 没变的待选、聊天和座位更新。重新连接后从头比较，忽略旧连接的迟到消息。提交操作仍用 `seq`。
+
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
@@ -766,7 +768,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve` 和 `undo`，其他写操作返回 `choicePending`。撤销恢复批次开始前的桌面并清除待选。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
 
-`choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
+`choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。对手继续操作后也用原请求取回结果，不能按本席日志有无新增序号判断待选是否生效。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
 
 供应附牌沿用 `action.choice.kind: "effect"`，在所属小组旁显示。牌带 `supplyAttachment: true` 时，`card.draw`、`card.move`、`card.removeInstance` 不接受该实例。归还时该实例从场上区移除。
 
@@ -907,6 +909,7 @@ type Seat = "p1" | "p2";
 type TableView = {
   roomId: string; code: string; name: string;
   mode: "skirmish" | "campaign"; packageId: string; scenarioId: string;
+  viewOrder: number; // 当前连接的完整视图顺序，重连后重新计数
   seq: number; round: number; initiative: Seat; phase: "activation" | "status" | "resolution" | "ended";
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
