@@ -44,6 +44,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public SkirmishResult? SkirmishResult { get; set; }
     public bool SkirmishSetupCompleted { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, long>? SkirmishDefeatedCosts { get; set; }
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }

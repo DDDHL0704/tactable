@@ -35,8 +35,12 @@ internal static class SkirmishScoring
         // 在交换先手前判断轮末是否已决胜。尚未结束时留给批次收尾统一入账，避免重复计分。
         if (onlyIfEnding && redLost == blueLost && Math.Max(red, blue) < 40)
             return;
+        // 旧房间第一次记账时按操作前仍保留的全灭组补记。此后删组或改分都不改击败费用。
+        board.SkirmishDefeatedCosts ??= previous.SkirmishSetupCompleted
+            ? PreviousCosts(room, previous) : [];
         foreach (var (group, opponent, points) in awards)
         {
+            board.SkirmishDefeatedCosts[opponent] = board.SkirmishDefeatedCosts.GetValueOrDefault(opponent) + points;
             var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
             var score = board.Trackers[index];
             board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
@@ -53,17 +57,23 @@ internal static class SkirmishScoring
             rules.Log("skirmish.end", $"遭遇战结束，{room.Seats[result.Winner].Label} 获胜，胜利点 {red} 比 {blue}");
     }
 
+    private static Dictionary<string, long> PreviousCosts(RoomState room, BoardState board)
+    {
+        long LostCost(string seat) => board.Groups.Where(g => g.Owner == seat && !g.IsCompanion
+                && g.FigureIds.Length > 0 && GroupAttachments.LastDefeated(board, g.Id))
+            .Sum(g => (long)room.Package.Units.Single(u => u.Id == g.UnitDefId).Cost);
+        return new() { ["p1"] = LostCost("p2"), ["p2"] = LostCost("p1") };
+    }
+
     private static string BreakTie(RuleBatchContext rules)
     {
         var board = rules.Board;
         // 规则参考手册第 25 页。任务分不计入击败费用，离场棋子不计入剩余伤害。
-        long LostCost(string seat) => board.Groups.Where(g => g.Owner == seat && !g.IsCompanion
-                && g.FigureIds.Length > 0 && GroupAttachments.LastDefeated(board, g.Id))
-            .Sum(g => (long)rules.Room.Package.Units.Single(u => u.Id == g.UnitDefId).Cost);
         long Damage(string seat) => board.Figures.Where(f => f.Owner == seat && EffectRuntime.InPlay(f))
             .Sum(f => (long)f.Damage);
-        var red = LostCost("p2");
-        var blue = LostCost("p1");
+        var costs = board.SkirmishDefeatedCosts!;
+        var red = costs.GetValueOrDefault("p1");
+        var blue = costs.GetValueOrDefault("p2");
         if (red != blue)
         {
             rules.Log("skirmish.tie", $"同分，双方击败费用 {red} 比 {blue}");
