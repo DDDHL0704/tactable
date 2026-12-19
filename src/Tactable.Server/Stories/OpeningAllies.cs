@@ -113,6 +113,7 @@ internal static class OpeningAllies
         {
             var cell = placement.Cells[i];
             board.Figures[board.Figures.FindIndex(figure => figure.Id == figures[i].Id)] = figures[i] with { X = cell.X, Y = cell.Y };
+            BoardActions.DeploymentPush(rules, figures[i]);
         }
         var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat);
         var tracker = board.Trackers[index];

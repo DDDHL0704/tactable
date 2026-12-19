@@ -74,7 +74,10 @@ internal sealed partial class BoardActions
         }
 
         for (var i = 0; i < placing.Length; i++)
+        {
             WriteStatusPlacement(board, placing[i], selected[i]);
+            DeploymentPush(rules, placing[i]);
+        }
         var group = board.Groups[GroupIndex(pending.GroupId)];
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         return PayForStatusPlacement(group, placing.Length, pending.Reinforce, pending.Cost, index,

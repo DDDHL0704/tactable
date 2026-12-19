@@ -243,13 +243,20 @@ internal sealed partial class StoryEngine
         var wasDeployed = board.Figures.Any(figure => figure.GroupId == group.Id && IsDeployed(figure));
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated
             && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
-        var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure))
+        var massive = batch is not null && figures.Length > 0 && ActionEngine.IsMassive(room, figures[0]);
+        var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure)
+                && (!massive || !ActionEngine.CanBePushed(room, board, figure)))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
         var placements = new List<FigureView>();
         var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, group.UnitDefId, state);
         foreach (var figure in figures)
         {
-            var cell = cells.FirstOrDefault(cell => Footprint(figure, cell[0], cell[1]).All(point =>
+            // 固定部署仍只能使用剧本给出的坐标。巨型棋子与动态部署共用底座和推离校验。
+            var legal = massive
+                ? StoryPlacement.Candidates(room, board, new(figure.Owner), cells.Select(c => new Cell(c[0], c[1])).ToHashSet(),
+                    [], figure, deploy: true).ToHashSet() : null;
+            var cell = cells.FirstOrDefault(cell => legal?.Contains(new(cell[0], cell[1])) != false
+                && Footprint(figure, cell[0], cell[1]).All(point =>
                 PackageValidation.IsPlayableCell(board.Map, point.X, point.Y)
                 && !occupied.Contains(point) && deploymentArea?.Contains(new(point.X, point.Y)) != false));
             if (cell is null)
@@ -263,7 +270,10 @@ internal sealed partial class StoryEngine
         }
 
         foreach (var figure in placements)
+        {
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+            BoardActions.DeploymentPush(batch, figure);
+        }
         state.UnrevealedReserveGroups.Remove(group.Id);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);

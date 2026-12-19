@@ -6,6 +6,114 @@ namespace Tactable.Server.Tests;
 
 public sealed class StatusDeploymentTests
 {
+    [Theory]
+    [InlineData("status")]
+    [InlineData("status-wide")]
+    [InlineData("fixed")]
+    [InlineData("nearest")]
+    public async Task MassiveDeploymentLetsOccupantChooseAndUndoesTogether(string source)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["figures"] = 1;
+        unit["cost"] = 2;
+        unit["unique"] = false;
+        unit["massive"] = true;
+        var status = source.StartsWith("status", StringComparison.Ordinal);
+        var wide = source == "status-wide";
+        if (wide)
+        {
+            unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+            package["maps"]![0]!["interiorCells"] = JsonNode.Parse("[[2,1]]");
+        }
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
+        script["setup"]!["fixedHeroPlacements"] = JsonNode.Parse("""[{"unitDefId":"p2-unit-3","cell":[1,1]}]""");
+        script["events"]![0]!["actions"] = JsonNode.Parse(source == "fixed"
+            ? """[{"type":"deploy","groupRef":"guard","cells":[[1,1]]}]"""
+            : """[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","nearest":true,"origin":{"kind":"cell","cell":[1,1]}}}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var opening = await hero.Connect(room, "巡查员", token);
+        var occupant = Assert.Single(opening.Figures, item => item.Owner == "p2" && item.X == 1 && item.Y == 1);
+
+        TableView waiting;
+        if (status)
+        {
+            var created = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            var groupId = created.Groups.Last(item => item.Owner == "p1").Id;
+            await commander.Apply(new { type = "round.end" }, token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+            waiting = await commander.Apply(new { type = "status.deploy", groupId }, token);
+        }
+        else
+            waiting = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
+
+        var choosing = await hero.View(view => view.Seq == waiting.Seq, token);
+        Assert.Equal("figure.massivePush", choosing.Action.Choice?.Kind);
+        var option = Assert.Single(choosing.Action.Choice!.Options!, item => item.Cell is { X: 2, Y: 1 });
+        var moved = await hero.Apply(new { type = "choice.resolve", choiceId = choosing.Action.Choice.Id,
+            optionId = option.Id, seq = choosing.Seq, requestId = "choose-landing" }, token);
+        Assert.Null(moved.Action.Choice);
+        Assert.Equal(2, moved.Figures.Single(item => item.Id == occupant.Id).X);
+        Assert.Contains(moved.Figures, item => item.Owner == "p1" && item.X == (wide ? 0 : 1) && item.Y == 1);
+        if (status)
+            Assert.Equal(18, Threat(moved));
+        var undone = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Figures.Single(item => item.Id == occupant.Id).X);
+        Assert.DoesNotContain(undone.Figures, item => item.Owner == "p1" && item.X == (wide ? 0 : 1) && item.Y == 1);
+        if (status)
+            Assert.Equal(20, Threat(undone));
+    }
+
+    [Fact]
+    public async Task MassiveDeploymentCannotTrapOccupantOrChargeForRejectedCell()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["massive"] = true;
+        unit["figures"] = 1;
+        unit["cost"] = 2;
+        unit["unique"] = false;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["fixedHeroPlacements"] = JsonNode.Parse("""[{"unitDefId":"p2-unit-3","cell":[1,1]}]""");
+        script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
+        // 部署点周围都是不可通行地形。数格能越过，普通棋子无法被推出去。
+        var terrain = package["maps"]![0]!["terrain"]!;
+        terrain[0] = "xxx.........";
+        terrain[2] = "xxx.........";
+        terrain[1] = "x.x.........";
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var created = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var groupId = created.Groups.Last(item => item.Owner == "p1").Id;
+        await commander.Apply(new { type = "round.end" }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+        Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells = new[] { new { x = 1, y = 1 } } }, token)).Ok);
+        var deployed = await commander.Apply(new { type = "status.deploy", groupId }, token);
+        Assert.Equal(18, Threat(deployed));
+        Assert.Null(deployed.Action.Choice);
+        Assert.Contains(deployed.Figures, item => item.Owner == "p2" && item.X == 1 && item.Y == 1);
+        Assert.DoesNotContain(deployed.Figures, item => item.GroupId == groupId && item.X == 1 && item.Y == 1);
+    }
+
     [Fact]
     public async Task ManualDeploymentAllowsGroundAndDifficultTerrainButRejectsPitAndBlockingTerrain()
     {

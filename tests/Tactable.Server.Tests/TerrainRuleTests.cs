@@ -47,6 +47,7 @@ public sealed class TerrainRuleTests
         await red.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
         if (mode == "campaign")
             Assert.False((await red.Do(new { type = "figure.move", figureId = group.Figures[1].Id, x = 5, y = 1 }, token)).Ok);
+        Assert.False((await red.Do(new { type = "figure.move", figureId = group.Figures[1].Id, x = 1, y = 1 }, token)).Ok);
         await red.Apply(new { type = "figure.move", figureId = group.Figures[1].Id, x = 6, y = 1 }, token);
         var other = await blue.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         await blue.Apply(new { type = "figure.move", figureId = other.Figures[^1].Id, x = 2, y = 1 }, token);
