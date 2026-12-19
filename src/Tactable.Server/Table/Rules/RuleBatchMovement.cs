@@ -26,6 +26,7 @@ internal sealed partial class RuleBatchContext
             || Board.ActionState.BlockedActions.Contains("move") || ActionEngine.MoveBlocked(Room, Board, figure) is not null
             || ResumeMovementCost(movement, figure, previousStep) is not { } cost)
         {
+            RestoreLegalStop(movement, previousStep);
             Log("figure.move", "移动中止，保留未走步骤的移动点", movement.Audience);
             return false;
         }
@@ -47,6 +48,27 @@ internal sealed partial class RuleBatchContext
                 batch.Choice = null;
         }
         return true;
+    }
+
+    private void RestoreLegalStop(PendingMovement movement, MovementFootprint interrupted)
+    {
+        var index = Board.Figures.FindIndex(item => item.Id == movement.FigureId);
+        if (Board.Map.Id != movement.MapId || index < 0 || !StatusDeployment.IsOnMap(Board.Figures[index]))
+            return;
+        var mover = Board.Figures[index];
+        if (MovementFootprint.Of(mover) != interrupted)
+            return;
+
+        // 路过占格时被中断。只退回已走过的合法底座，不退费、不重放进格响应。
+        var engine = ActionEngine.Movement(Room, Board, mover, allowMassivePush: false);
+        if (engine.CanEnd(interrupted.Cells()))
+            return;
+        var stop = movement.Footprints.Take(movement.NextStep - 1).Reverse().Append(movement.Origin)
+            .FirstOrDefault(item => engine.CanEnd(item.Cells()))
+            ?? throw new OperationError("移动中断，沿途没有可停留的位置");
+        Board.Figures[index] = mover with { X = stop.Cell.X, Y = stop.Cell.Y, W = stop.W, H = stop.H };
+        BoardActions.FollowObjectiveTokens(Board);
+        Log("figure.move", $"移动中断，退回 {CellLabel.For(stop.Cell.X, stop.Cell.Y)}", movement.Audience);
     }
 
     private int? ResumeMovementCost(PendingMovement movement, FigureView figure, MovementFootprint previous)

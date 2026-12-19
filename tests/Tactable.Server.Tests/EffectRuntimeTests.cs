@@ -12,6 +12,86 @@ namespace Tactable.Server.Tests;
 
 public sealed class EffectRuntimeTests
 {
+    [Fact]
+    public async Task InterruptedMoveBacktracksToLegalStopWithoutRefundingEnteredSpaces()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var stall = Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"activation.figure"}}""") with
+        {
+            Conditions = new("compare") { Ref = "movement.toSpace", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("cell:2:1") }
+        };
+        var room = await Create(http, token, [stall], package => package with
+        {
+            Conditions = [.. package.Conditions, new("stun", "眩晕", "#8866aa")],
+            Maps = package.Maps.Select(map => map with { Edges = [],
+                Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 0, 1, token);
+        var ally = await Place(red, "p1", 2, 1, token);
+        var figureId = actor.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
+            path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
+        Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(2, moved.Figures.Single(f => f.Id == ally.FigureIds[0]).X);
+        Assert.Contains("stun", moved.Figures.Single(f => f.Id == figureId).Conditions);
+        Assert.Equal(ready.Action.MovementPoints - 2, moved.Action.MovementPoints);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, red.PlayerId);
+        var read = await restored.Connect(room, "红方", token);
+        Assert.Equal(1, read.Figures.Single(f => f.Id == figureId).X);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Figures.Single(f => f.Id == figureId).X);
+        Assert.DoesNotContain("stun", undone.Figures.Single(f => f.Id == figureId).Conditions);
+        Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
+    }
+
+    [Fact]
+    public async Task MassiveMovementStopsIfANewOccupantArrivesBeforeDisplacement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var enter = Effect("enter", "unit", Enemy, RuleTiming.FigureBeforeDisplacement,
+            """{"type":"move","target":{"kind":"self"},"destination":{"x":3,"y":1},"points":1}""");
+        var room = await Create(http, token, [enter], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Unit
+                ? unit with { Massive = true, Size = new(2, 1) } : unit).ToArray(),
+            Maps = package.Maps.Select(map => map with { Edges = [],
+                Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var newcomer = (await Place(red, "p2", 3, 2, token)).FigureIds[0];
+        var created = await red.Apply(new { type = "group.create", unitDefId = "p2-unit-2", owner = "p2" }, token);
+        var occupant = created.Groups[^1].FigureIds[0];
+        await red.Apply(new { type = "figure.move", figureId = occupant, x = 4, y = 1 }, token);
+        var figureId = actor.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
+        Assert.Null(moved.Action.Choice);
+        Assert.Equal(1, moved.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(1, moved.Figures.Single(f => f.Id == newcomer).Y);
+        Assert.Equal(4, moved.Figures.Single(f => f.Id == occupant).X);
+        Assert.Equal(0, moved.Action.MovementPoints);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, undone.Figures.Single(f => f.Id == newcomer).Y);
+        Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
+    }
+
     private const string Unit = "p1-unit-1";
     private const string Enemy = "p2-unit-1";
 
