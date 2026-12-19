@@ -1,0 +1,49 @@
+{
+  "effects": {"notices": [], "roundActions": [], "uses": [], "actionHistory": [], "activations": [], "deferredDefeats": {}, "marks": [], "choices": [], "nextActivationGroups": {}, "activationLimits": {}, "stats": [], "trackerModifiers": [], "costModifiers": [], "deploymentRestrictions": [], "suppressedAbilities": [], "timedConditions": [], "cardOrigins": {}, "lastCommandPlayRound": {}, "cardTokens": {}, "route": null},
+  "agendaEffects": [],
+  "campaignCreditPayments": [],
+  "phase": "activation",
+  "skirmishSetupCompleted": true,
+  "map": {"id": "yard", "name": "货运站", "width": 12, "height": 10, "terrain": ["............", "....~.......", "....~....#..", "..x......#..", ".......~~...", ".......~~...", "..##........", "....x.......", "......~.....", "............"], "edges": [{"id": "v:6,3", "kind": "wall", "open": false}, {"id": "v:6,4", "kind": "door", "open": false}, {"id": "v:6,5", "kind": "wall", "open": false}, {"id": "h:7,7", "kind": "blocking", "open": false}], "background": null, "images": []},
+  "story": null,
+  "activation": null,
+  "actionState": {"movementPoints": 0, "movementStoppedByPush": false, "displacingFigures": [], "strainMoveUses": 0, "baseActions": 2, "actionsByKind": {}, "grantedActions": 0, "restrictedActions": [], "attackActionUsed": false, "hasAttacked": false, "ignoreAttackFigureBlockers": false, "multipleAttacksAllowed": false, "multipleAttacksMinDamage": null, "startingSpaces": [], "leftStartingSpace": false, "blockedActions": [], "actionsSpent": false, "nextFigureId": null, "endingSeat": null, "queuedGroupActivation": null, "suspendedActivation": null, "queuedCompanionActivation": null, "activatedCompanionOwnerIds": []},
+  "storedMovementPoints": {},
+  "nextActivationSeat": null,
+  "round": 1,
+  "initiative": "p1",
+  "groups": [
+    {"id": "48eebf49e0b8408faba0bd50190bb9ca", "owner": "p1", "unitDefId": "p1-unit-3", "label": "重装兵", "activated": false, "figureIds": ["094f5e9e1ec044bfb70482b6f956ce38"], "activationTokens": 1, "activationsUsed": 0},
+    {"id": "85035eaf8dec4c73ba8a69c22daffd23", "owner": "p2", "unitDefId": "p2-unit-3", "label": "修理工", "activated": false, "figureIds": ["56020a46a84645e7a5c393f7587909d9"], "activationTokens": 1, "activationsUsed": 0},
+    {"id": "9cda2f4160054a4ca2123ce9e7116786", "owner": "p2", "unitDefId": "p2-unit-4", "label": "运输机", "activated": false, "figureIds": ["6179836a16a646c1a2bf1e9dae3f93ff"], "activationTokens": 1, "activationsUsed": 0}
+  ],
+  "defeatedUniqueUnits": [],
+  "figures": [
+    {"id": "094f5e9e1ec044bfb70482b6f956ce38", "groupId": "48eebf49e0b8408faba0bd50190bb9ca", "owner": "p1", "unitDefId": "p1-unit-3", "label": "重装兵 1", "x": 1, "y": 1, "w": 1, "h": 1, "damage": 2, "strain": 0, "conditions": [], "flags": {}, "defeated": false},
+    {"id": "56020a46a84645e7a5c393f7587909d9", "groupId": "85035eaf8dec4c73ba8a69c22daffd23", "owner": "p2", "unitDefId": "p2-unit-3", "label": "修理工 1", "x": 3, "y": 1, "w": 1, "h": 1, "damage": 0, "strain": 0, "conditions": [], "flags": {}, "defeated": false},
+    {"id": "6179836a16a646c1a2bf1e9dae3f93ff", "groupId": "9cda2f4160054a4ca2123ce9e7116786", "owner": "p2", "unitDefId": "p2-unit-4", "label": "运输机 1", "x": null, "y": null, "w": 2, "h": 1, "damage": 0, "strain": 0, "conditions": [], "flags": {}, "defeated": true}
+  ],
+  "figureConditions": {"instances": {}, "immuneFigureIds": [], "damageImmuneFigureIds": []},
+  "tokens": [
+    {"id": "a5417623c5ba4c0bac8e8e3a6a0e8b01", "defId": "crate", "label": "补给箱", "color": "#e2b44d", "x": 5, "y": 2, "faceUp": true, "owner": null},
+    {"id": "3447561f1cbe4e409b4b67563b54540b", "defId": "crate", "label": "补给箱", "color": "#e2b44d", "x": 7, "y": 6, "faceUp": true, "owner": null}
+  ],
+  "zones": [
+    {"id": "p1-deck", "owner": "p1", "kind": "deck", "name": "牌库", "visibility": "none", "cards": []},
+    {"id": "p1-hand", "owner": "p1", "kind": "hand", "name": "手牌", "visibility": "owner", "cards": []},
+    {"id": "p1-discard", "owner": "p1", "kind": "discard", "name": "弃牌堆", "visibility": "all", "cards": []},
+    {"id": "p1-play", "owner": "p1", "kind": "play", "name": "场上", "visibility": "all", "cards": []},
+    {"id": "p2-deck", "owner": "p2", "kind": "deck", "name": "牌库", "visibility": "none", "cards": []},
+    {"id": "p2-hand", "owner": "p2", "kind": "hand", "name": "手牌", "visibility": "owner", "cards": []},
+    {"id": "p2-discard", "owner": "p2", "kind": "discard", "name": "弃牌堆", "visibility": "all", "cards": []},
+    {"id": "p2-play", "owner": "p2", "kind": "play", "name": "场上", "visibility": "all", "cards": []}
+  ],
+  "trackers": [
+    {"id": "vp-p1", "name": "胜利点", "owner": "p1", "value": 39},
+    {"id": "vp-p2", "name": "胜利点", "owner": "p2", "value": 39}
+  ],
+  "rolls": [],
+  "attack": null,
+  "interaction": {"carriers": {}, "searchedSupplyCrateIds": [], "exhaustedCardIds": [], "retainedSuccesses": {}, "passedChecks": {}, "activationCheckUses": {}},
+  "doorObjects": {"v:6,4": {"instanceId": "acd2fa4e7c474caca893dce72eb213d5", "health": null, "damage": 0, "locked": false}}
+}
