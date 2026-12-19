@@ -175,10 +175,16 @@ public sealed class GroupAttachmentTests
         Assert.Equal(new[] { "plating", "visor", "@skip" }, ChoiceIds(otherSeat));
         await Resolve(blue, otherSeat, "plating", token);
         var next = await red.Apply(new { type = "round.end" }, token);
-        Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(next));
-        var afterRed = await Resolve(red, next, "visor", token);
-        var waitingBlue = await blue.View(view => view.Round == afterRed.Round && view.Action.Choice?.Options is { Length: > 0 }, token);
-        var switched = await Resolve(blue, waitingBlue, "@skip", token);
+        // 第二轮由蓝方先手，红方要等蓝方决定后才看到自己的选项。
+        Assert.Equal("p2", next.Initiative);
+        Assert.Null(next.Action.Choice?.Options);
+        var waitingBlue = await blue.View(view => view.Seq == next.Seq, token);
+        Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(waitingBlue));
+        var afterBlue = await Resolve(blue, waitingBlue, "@skip", token);
+        Assert.Null(afterBlue.Action.Choice?.Options);
+        var waitingRed = await red.View(view => view.Round == next.Round && view.Action.Choice?.Options is { Length: > 0 }, token);
+        Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(waitingRed));
+        var switched = await Resolve(red, waitingRed, "visor", token);
         Assert.Null(switched.Action.Choice);
         Assert.Equal("visor", SupplyCard(switched, first).DefId);
         Assert.Equal("plating", SupplyCard(switched, other).DefId);

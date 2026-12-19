@@ -4,27 +4,20 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class SkirmishScoring
 {
-    internal static void Update(RuleBatchContext rules, BoardState previous)
+    internal static void Update(RuleBatchContext rules, BoardState previous, bool onlyIfEnding = false)
     {
         var room = rules.Room;
         var board = rules.Board;
-        if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted)
+        if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted || board.SkirmishResult is not null)
             return;
 
         // 待选可分多次续跑。响应全部完成后才和操作开始时的快照比较，撤销时计分随桌面一起回退。
         var fallen = board.Figures.Where(f => f.Defeated).Select(f => f.Id).ToHashSet();
         fallen.ExceptWith(previous.Figures.Where(f => f.Defeated).Select(f => f.Id));
-        foreach (var group in board.Groups.Where(g => !g.IsCompanion))
-        {
-            if (!group.FigureIds.Any(fallen.Contains) || !GroupAttachments.LastDefeated(board, group.Id))
-                continue;
-            var points = room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost;
-            var opponent = group.Owner == "p1" ? "p2" : "p1";
-            var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
-            var score = board.Trackers[index];
-            board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
-            rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利点");
-        }
+        var awards = board.Groups.Where(group => !group.IsCompanion && group.FigureIds.Any(fallen.Contains)
+                && GroupAttachments.LastDefeated(board, group.Id))
+            .Select(group => (Group: group, Seat: group.Owner == "p1" ? "p2" : "p1",
+                Points: room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost)).ToArray();
 
         bool Eliminated(string seat)
         {
@@ -35,13 +28,55 @@ internal static class SkirmishScoring
 
         var redLost = Eliminated("p1");
         var blueLost = Eliminated("p2");
-        var red = EffectRuntime.TrackerValue(board, "vp-p1");
-        var blue = EffectRuntime.TrackerValue(board, "vp-p2");
+        long Score(string seat) => EffectRuntime.TrackerValue(board, $"vp-{seat}")
+            + awards.Where(a => a.Seat == seat).Sum(a => (long)a.Points);
+        var red = Score("p1");
+        var blue = Score("p2");
+        // 在交换先手前判断轮末是否已决胜。尚未结束时留给批次收尾统一入账，避免重复计分。
+        if (onlyIfEnding && redLost == blueLost && Math.Max(red, blue) < 40)
+            return;
+        foreach (var (group, opponent, points) in awards)
+        {
+            var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
+            var score = board.Trackers[index];
+            board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
+            rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利点");
+        }
         if (redLost != blueLost)
             board.SkirmishResult = new(redLost ? "p2" : "p1", "elimination");
-        else if (Math.Max(red, blue) >= 40 && red != blue)
-            board.SkirmishResult = new(red > blue ? "p1" : "p2", "points");
+        else if (Math.Max(red, blue) >= 40)
+        {
+            var winner = red == blue ? BreakTie(rules) : red > blue ? "p1" : "p2";
+            board.SkirmishResult = new(winner, "points");
+        }
         if (board.SkirmishResult is { } result)
             rules.Log("skirmish.end", $"遭遇战结束，{room.Seats[result.Winner].Label} 获胜，胜利点 {red} 比 {blue}");
+    }
+
+    private static string BreakTie(RuleBatchContext rules)
+    {
+        var board = rules.Board;
+        // 规则参考手册第 25 页。任务分不计入击败费用，离场棋子不计入剩余伤害。
+        long LostCost(string seat) => board.Groups.Where(g => g.Owner == seat && !g.IsCompanion
+                && g.FigureIds.Length > 0 && GroupAttachments.LastDefeated(board, g.Id))
+            .Sum(g => (long)rules.Room.Package.Units.Single(u => u.Id == g.UnitDefId).Cost);
+        long Damage(string seat) => board.Figures.Where(f => f.Owner == seat && EffectRuntime.InPlay(f))
+            .Sum(f => (long)f.Damage);
+        var red = LostCost("p2");
+        var blue = LostCost("p1");
+        if (red != blue)
+        {
+            rules.Log("skirmish.tie", $"同分，双方击败费用 {red} 比 {blue}");
+            return red > blue ? "p1" : "p2";
+        }
+        red = Damage("p1");
+        blue = Damage("p2");
+        if (red != blue)
+        {
+            rules.Log("skirmish.tie", $"同分且击败费用相等，双方在场伤害 {red} 比 {blue}");
+            return red < blue ? "p1" : "p2";
+        }
+        rules.Log("skirmish.tie", "同分且击败费用和在场伤害相等，本轮先手获胜");
+        return board.Initiative;
     }
 }

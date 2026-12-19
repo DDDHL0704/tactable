@@ -179,6 +179,7 @@
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
 - 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
+- 遭遇战终端的标记物定义填 `tokens[].kind: "terminal"`。旧包未填类型时也识别定义编号 `terminal`。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
 - 标记物定义可加 `tokens[].preventVoluntaryStop: true`。标记公开、正面朝上且未被携带时，主动移动或转向结束后的完整底座不得覆盖该格。可经过该格，照常计算移动费用并触发入格效果。推动和被推离不受此限制。
@@ -295,7 +296,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `deferDefeatUntilActivation` 在来源棋子完成本轮任意一次棋子激活前延后规则击败和退出。伤害照常记到生命上限。棋子自己的 `activation.end` 响应结算后，若伤害仍达到生命上限，则进入常规击败窗口，沿用致命伤害的来源。下轮重新检查。棋子首次负伤照常翻面。
 - `blockDamageRecovery` 在规则效果、剧本扣减伤害和休息时阻止来源棋子恢复伤害，疲劳恢复照常结算。桌面手动修正可直接更正伤害或在场状态。
 - `interact.check` 在投影候选和校验互动发起者时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction` 或单位来源的 `allowHeroInteraction`。`blockInteraction` 省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
-- `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件调用该只读查询。省略 `target` 时仅排除来源棋子。
+- `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件和遭遇战终端都调用该只读查询。省略 `target` 时仅排除来源棋子。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
@@ -322,7 +323,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `deploy.cost` 和 `deploy.after` 都提供 `deploy.unitDefId`，取部署组的单位定义编号。用 `compare` 的 `eq` 匹配一个编号，或用 `in` 匹配多个编号。
 - 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
 - `deploy.after` 在整组成功摆放后提供 `deploy.groupId`、`deploy.seat`、第一枚在场棋子 `deploy.figure` 和本次在场棋子的 ID 列表 `deploy.figures`。布尔值 `deploy.optional` 在常规状态阶段部署或标为可选部署的效果窗口中为真，其他整组摆放为假。`deploy.costCards` 列出本次费用结算采纳的一次性 `modifyCost` 的来源牌实例 ID。可用 `compare` 的 `in` 检查 `source.card` 是否在 `{"ref":"deploy.costCards"}` 中，再按需消耗奖励牌。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。整组部署的 `deploy.cost` 中确认附牌后，等该组成功落位再把牌附到场上并触发 `group.attached`。
-- 服务端按当前在场实例调度效果。通常按任务、p1、p2 排序。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
+- 服务端按当前在场实例调度效果。通常先结算任务，再按战役的 p1、p2 或遭遇战的先手方、后手方排序。检定和独立掷骰由掷骰方优先。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
 
@@ -697,6 +698,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
 | `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
+| `activation.pass` | 无 | 遭遇战常规让过，交给对方，不消耗激活标记 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
@@ -1040,7 +1042,7 @@ type Roll = {
 
 激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、`token.pickup`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
 
-遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activation.passTurn` 记录让过和其他规则允许的修正。让过条件由玩家判断。
+遭遇战完成布置后，两组激活之间，本方轮到且待激活部署卡少于对方时，`action.available` 提供 `activation.pass`。按在场的常规组数比较，不计同伴。指定下次激活组不改变组数。手动修正仍可用 `activation.passTurn` 并写明理由。
 
 `figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
 
@@ -1076,9 +1078,13 @@ type Roll = {
 | 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
 | 回合结束 | 进入状态阶段，先手方确认后复位部署组和卡牌、回合加一并交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
 
+遭遇战确认开场布置或首次激活自动完成布置时，每方分别检查自己的牌库。手牌为空且牌库正好有 15 张可抽的 `deck: "command"` 指令牌时，自动洗匀并抽 3 张，再处理开场效果。已手抽和不完整的自由牌库不自动发起手牌。
+
+完成布置后，确认状态阶段或用 `round.end` 结束回合时，先复位双方部署组和卡牌，再各抽 1 张指令牌。每控制一枚公开正面终端，多抽 1 张。同格或相邻有本方棋子且没有对方棋子才算控制，每枚只算一次。忽略失能、禁止参与控制或不计阵营的棋子。按牌顶依次抽，遇到空牌库或不可抽的牌就停。自动抽牌同样触发 `card.draw`，对方只看张数。轮末效果全部完成后，未决胜才交换先手并进入下一轮。
+
 遭遇战完成开场布置后（含首个激活自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 点胜利点。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。任务额外得分仍由任务效果或玩家调整计数器。
 
-当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，胜利点达到 40 且领先的一方胜出。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
+当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利点达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
 
 遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
@@ -1094,7 +1100,7 @@ type Roll = {
 
 阶段随房间保存。没有阶段字段的旧房间从 `activation` 开始。自动进入状态阶段属于最后一次激活的结束批次，确认完成另记一批。两批都可撤销。确认后若任务结束，桌面保留当时的轮号和阶段，以结局为准。
 
-规则参考手册第 23 页对应状态阶段与疲劳，第 3、12、21 页对应激活和卡牌复位，第 22 页对应恢复和休息。遭遇战承受疲劳时的弃牌防伤由玩家按牌面用通用操作记录。
+规则参考手册第 23 页对应状态阶段与疲劳，第 3、12、21 页对应激活和卡牌复位，第 22 页对应恢复和休息。遭遇战的结构化 `strain` 效果按第 6 节给出弃指令牌防伤待选。
 
 ## 10. M2 战役存档与开局方案
 

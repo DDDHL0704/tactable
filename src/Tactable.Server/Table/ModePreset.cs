@@ -127,13 +127,17 @@ internal static class ModePreset
         return $"部署和增援完成，进入第 {board.Round} 回合，{first}先手{rotated}";
     }
 
+    internal static void ReadySkirmish(BoardState board)
+    {
+        ReadyGroups(board);
+        foreach (var zone in board.Zones)
+            ReadyCards(zone);
+    }
+
     public static string EndSkirmishRound(BoardState board, Dictionary<string, SeatState> seats)
     {
         board.Round = checked(board.Round + 1);
         ClearPreviousActionHistory(board);
-        ReadyGroups(board);
-        foreach (var zone in board.Zones)
-            ReadyCards(zone);
 
         board.Initiative = board.Initiative == "p1" ? "p2" : "p1";
         return $"结束回合，进入第 {board.Round} 回合，复位部署组和卡牌，{seats[board.Initiative].Label} 先手";

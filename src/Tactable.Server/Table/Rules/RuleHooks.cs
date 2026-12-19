@@ -76,7 +76,10 @@ internal sealed class RuleHooks
             || trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var diceWindow = trigger.Timing == RuleTiming.DiceRoll;
-        var p2RollsFirst = (attackWindow || testWindow || diceWindow) && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
+        // 攻击按攻击方优先，检定和掷骰沿用掷骰方。遭遇战其余时点跟随本轮先手。
+        var p2First = attackWindow || testWindow || diceWindow
+            ? EffectRuntime.ReadWindow(context, trigger).Seat == "p2"
+            : context.Room.Mode == "skirmish" && context.Board.Initiative == "p2";
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
         var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
         if (testWindow && EffectExecution.IsEffectTest(trigger))
@@ -92,7 +95,7 @@ internal sealed class RuleHooks
                     .Where(effect => effect.Definition.Mode == "activated" && effect.Seat != activationSeat) : [])
                 .DistinctBy(item => item.Id)
                 .Select(item => (item.Scope, item.Order, EffectId: item.Id, item.Definition.OrderBy)))
-            .OrderBy(item => p2RollsFirst ? item.Scope switch
+            .OrderBy(item => p2First ? item.Scope switch
             {
                 RuleHookScope.P1 => RuleHookScope.P2,
                 RuleHookScope.P2 => RuleHookScope.P1,

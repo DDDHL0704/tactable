@@ -22,6 +22,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.figure" => ChangeActivationFigure(),
         "activation.setActions" => SetActions(),
         "activation.end" => EndActivation(),
+        "activation.pass" => PassActivation(),
         "activation.passTurn" => SetActivationTurn(),
         "action.move" => ActionEngine.GrantMovement(room, board, seat),
         "action.strainMove" => ActionEngine.BuyMovement(room, board, seat),

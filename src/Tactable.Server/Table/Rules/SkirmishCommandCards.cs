@@ -1,0 +1,60 @@
+using Tactable.Server.Table.Rules.Effects;
+
+namespace Tactable.Server.Table.Rules;
+
+internal static class SkirmishCommandCards
+{
+    internal static void Draw(RuleBatchContext rules, bool opening)
+    {
+        var board = rules.Board;
+        var commands = rules.Room.Package.Cards.Where(card => card.Deck == "command")
+            .Select(card => card.Id).ToHashSet();
+        var terminals = opening ? [] : ControlledTerminals(rules.Room, board);
+        foreach (var seat in new[] { board.Initiative, board.Initiative == "p1" ? "p2" : "p1" })
+        {
+            var deck = board.Zones.Single(zone => zone.Id == $"{seat}-deck");
+            var hand = board.Zones.Single(zone => zone.Id == $"{seat}-hand");
+            if (deck.Disabled || hand.Disabled)
+                continue;
+
+            bool CanDraw(CardView card) => card.DefId is { } id && commands.Contains(id)
+                && !card.Disabled && (card.SecretOwner is null || card.SecretOwner == seat);
+            // 自由桌面可能已经手抽或只放了部分牌。只对完整、尚未发牌的指令牌堆自动洗发。
+            if (opening)
+            {
+                if (hand.Cards.Count != 0 || deck.Cards.Count != 15 || !deck.Cards.All(CanDraw))
+                    continue;
+                var shuffled = deck.Cards.ToArray();
+                ReplayRandom.Shuffle(shuffled);
+                deck.Cards.Clear();
+                deck.Cards.AddRange(shuffled);
+            }
+            var count = opening ? 3 : 1 + terminals.Count(owner => owner == seat);
+            var drawn = deck.Cards.Take(count).TakeWhile(CanDraw).ToArray();
+            if (drawn.Length == 0)
+                continue;
+            deck.Cards.RemoveRange(0, drawn.Length);
+            for (var i = 0; i < drawn.Length; i++)
+            {
+                var card = drawn[i] with { FaceUp = false, Exhausted = false };
+                hand.Cards.Add(card);
+                board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, i, card.SecretOwner));
+                EffectRuntime.EnqueueDraw(rules, $"draw:{rules.Sequence}:{seat}:{i}", seat, card.Id, deck.Id);
+            }
+            rules.Log(RuleTiming.CardDraw, $"{rules.Room.Seats[seat].Label} 抽取 {drawn.Length} 张指令牌");
+        }
+    }
+
+    private static List<string> ControlledTerminals(RoomState room, BoardState board)
+    {
+        // 老包用通用编号 terminal。只认公开正面标记，不通过名字推测类型。
+        var ids = room.Package.Tokens.Where(t => t.Kind == "terminal" || t is { Kind: null, Id: "terminal" })
+            .Select(t => t.Id).ToHashSet();
+        var terminals = board.Tokens.Where(t => t.FaceUp && t.DefId is { } id && ids.Contains(id)).ToArray();
+        if (terminals.Length == 0)
+            return [];
+        var geometry = TableGeometry.For(board, room.Package);
+        return terminals.Select(token => TableGeometry.TokenController(room, board, token, geometry))
+            .OfType<string>().ToList();
+    }
+}
