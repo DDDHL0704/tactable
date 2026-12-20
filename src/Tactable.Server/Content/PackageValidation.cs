@@ -115,6 +115,10 @@ internal static partial class PackageValidation
             .Select(unit => unit.Id).ToHashSet();
         foreach (var card in package.Cards)
         {
+            if (card.Preparation?.ExtraAllyUnitDefIds is { } extra)
+                Require(card.Side == "p2" && card.Deck == "奖励" && card.Preparation.DeploymentOnly != true
+                    && extra.Length > 0 && extra.Distinct().Count() == extra.Length && extra.All(allyUnits.Contains),
+                    $"奖励牌「{ContentName.Display(card.Name, card.NameZh)}」的额外盟友定义无效");
             if (card.Preparation is { } preparation
                 && (preparation.AllyUnitDefId is not null || preparation.AllyEliteUnitDefId is not null))
                 Require(card.Side == "p2" && preparation.DeploymentOnly == true
