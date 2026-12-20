@@ -52,6 +52,8 @@ internal static class StoryBatch
             context.Story!.ResumeGroundToken(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.CarrierChoiceKind, (context, option, data) =>
             context.Story!.ResumeCarrierChoice(option, data!.Value));
+        hooks.RegisterChoice(StoryEngine.HeroRoleChoiceKind, (context, option, data) =>
+            context.Story!.ResumeHeroRole(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.FigureAdjustmentChoiceKind, (context, option, data) =>
             context.Story!.ResumeFigureAdjustmentChoice(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.FigureTestTargetChoiceKind, (context, option, data) =>

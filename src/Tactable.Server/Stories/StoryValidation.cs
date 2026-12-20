@@ -521,6 +521,7 @@ internal static class StoryValidation
                     && (!action.IncludeOpeningAlly || !setup && action is
                         { Type: "hero.place", OffMapOnly: true, HeroId: null, UnitDefId: null, Damage: null })
                     && (setup || action.Type != "ally.reserve")
+                    && (!setup || action.Type != "hero.assignRole")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
 
@@ -773,6 +774,7 @@ internal static class StoryValidation
                 && action.X is null && action.Y is null && action.Placement is { } movePlacement
                 && (movePlacement.PushSpaces is null || movePlacement is { PushSpaces: >= 0, IgnoreTerrain: false })
                 && ValidDynamicPlacement(movePlacement, allowedStages),
+            "hero.assignRole" => !string.IsNullOrWhiteSpace(action.Id) && !string.IsNullOrWhiteSpace(action.RoleLabel),
             "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
                 && (action.HeroId is null || !string.IsNullOrWhiteSpace(action.HeroId))

@@ -81,8 +81,15 @@ internal sealed partial class EffectExecution
 
     private void Test()
     {
-        if (Target() is not { Figure: { } figure })
+        // 离图岗位只参与指定的剧情检定，不加入普通效果的目标集合。
+        var role = ArgText("heroRole");
+        var figure = role is null ? Target()?.Figure : rules.Story?.HeroForRole(role);
+        if (figure is null)
+        {
+            if (role is not null && ArgText("storeAs") is { } store)
+                state.Values[store] = JsonSerializer.SerializeToElement(0);
             return;
+        }
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
         var attribute = ArgText("attribute");
         if (attribute is null)
@@ -91,7 +98,9 @@ internal sealed partial class EffectExecution
                 throw new OperationError("费用窗口不能选择检定属性");
             var options = Read<string[]>("attributes")!
                 .Select(id => new ChoiceOptionView(id, AttributeNames.Display(id))).ToArray();
-            attribute = Pick("testAttribute", options, "请选择检定属性", choosingSeat: figure.Owner);
+            var prompt = role is null ? "请选择检定属性"
+                : $"请为{Board.Story!.HeroRoles[role].Label}「{figure.Label}」选择检定属性";
+            attribute = Pick("testAttribute", options, prompt, choosingSeat: figure.Owner);
             if (attribute is null)
                 return;
         }
