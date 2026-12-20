@@ -1117,6 +1117,83 @@ public sealed class CampaignSupplyTests
         Assert.Equal(275, Credits(preview.Sides));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CollectedSuppliesStayOutOfDeckAndGrantOneTeamReward(bool extraDraw)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var book = package["storybooks"]![0]!;
+            book["flow"]!["steps"]![0]!.AsObject().Remove("preparationAfter");
+            book["preparation"]!["supply"] = JsonNode.Parse("""
+                {"cardIds":["field-kit","small-kit"],"creditsPerCrate":50,
+                 "collection":{"cardIds":["small-kit","field-kit"],"rewardCardDefId":"team-kit"}}
+                """);
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"small-kit","name":"小工具","deck":"补给","side":"p2"}"""));
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"team-kit","name":"团队工具","deck":"奖励","side":"p2"}"""));
+            if (extraDraw)
+            {
+                var effects = new JsonArray();
+                foreach (var id in new[] { "field-kit", "small-kit" })
+                    effects.Add(JsonNode.Parse($$$"""
+                        {"id":"extra-{{{id}}}","schemaVersion":1,"source":{"kind":"card","ref":"{{{id}}}"},
+                         "mode":"triggered","timing":["interact.supplyDraw","card.draw"],"visibility":"owner",
+                         "conditions":{"type":"any","any":[
+                           {"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
+                           {"type":"compare","ref":"source.card","operator":"eq","value":{"ref":"card.id"}}]},
+                         "operations":[{"type":"draw","deck":"supply-deck","count":1,"ifAvailable":true,
+                           "visibility":"owner","destination":"source.cardZone"}]}
+                        """));
+                package["effects"] = effects;
+            }
+        });
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        Assert.Equal(extraDraw ? 2 : 1, HeroZone(claimed).Cards.Count(c => c.Supply == true));
+        await game.Hero.Apply(new { type = "undo" }, token);
+        await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        var restored = await game.ReconnectHero();
+        var first = await Settle(restored, extraDraw);
+        AssertHiddenDeck(first, extraDraw ? 0 : 1);
+        var next = await game.OpenNext();
+        AssertHiddenDeck(next, extraDraw ? 0 : 1);
+        Assert.DoesNotContain(game.OfficerStart!.Zones.SelectMany(z => z.Cards), c => c.Supply == true && c.FaceUp);
+        if (!extraDraw)
+        {
+            var retained = Assert.Single(HeroZone(next).Cards, c => c.Supply == true);
+            Assert.Equal(Assert.Single(HeroZone(claimed).Cards, c => c.Supply == true).DefId, retained.DefId);
+            await game.Hero.Apply(new
+            {
+                type = "token.claimSupply", tokenId = next.Tokens[0].Id, figureId = Hero(next, "hero-2").Id
+            }, token);
+        }
+        else
+            Assert.DoesNotContain(HeroZone(next).Cards, c => c.Supply == true);
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        AssertHiddenDeck(await Settle(ended, !extraDraw), 0);
+        Assert.Single((await game.Load())["ownedCards"]!.AsArray(), c => (string?)c!["cardDefId"] == "team-kit");
+
+        async Task<TableView> Settle(TableView view, bool grant)
+        {
+            var preview = view.Story!.Result!.RewardPreview!;
+            Assert.Equal(grant ? 1 : 0, preview.CardGrants?.Count(c => c.CardDefId == "team-kit") ?? 0);
+            var settle = new { type = "campaign.settle", campaignVersion = view.CampaignVersion, sides = preview.Sides };
+            var result = await game.Hero.Apply(settle, token);
+            Assert.False((await game.Hero.Do(settle, token)).Ok);
+            return result;
+        }
+    }
+
     private static ZoneView HeroZone(TableView view) => view.Zones.Single(zone => zone.Id == "p2-hero-scout");
 
     private static FigureView Hero(TableView view, string heroId) =>
@@ -1212,6 +1289,26 @@ public sealed class CampaignSupplyTests
             roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
             OfficerStart = await Officer.Connect(roomId, "巡查指挥", token);
             return await Hero.Join(roomId, "运输队", "p2", token);
+        }
+
+        public async Task<TableView> OpenNext()
+        {
+            var save = await Load();
+            using var opened = await http!.PostAsJsonAsync("/api/rooms", new
+            {
+                name = "终局", mode = "campaign", campaignId = (string)save["id"]!,
+                missionId = "next", version = (int)save["version"]!
+            }, token);
+            Assert.True(opened.IsSuccessStatusCode, await opened.Content.ReadAsStringAsync(token));
+            roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+            var hero = Hero.PlayerId;
+            var officer = Officer.PlayerId;
+            await Hero.DisposeAsync();
+            await Officer.DisposeAsync();
+            Hero = new TableSession(restarted ?? app, hero);
+            Officer = new TableSession(restarted ?? app, officer);
+            OfficerStart = await Officer.Connect(roomId, "巡查指挥", token);
+            return await Hero.Connect(roomId, "运输队", token);
         }
 
         public async Task<TableView> ReconnectHero()

@@ -24,10 +24,20 @@ internal static class CampaignSupply
     public static bool IsCrate(PackageDef package, TokenView token) =>
         package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "crate");
 
-    public static void Initialize(BoardState board, PreparationSupply? supply)
+    public static void Initialize(BoardState board, PreparationSupply? supply, Dictionary<string, string> collected)
     {
         if (supply is not null)
-            board.Zones.Add(CreateDeck(supply));
+            board.Zones.Add(CreateDeck(supply, collected));
+    }
+
+    public static void RestoreCollection(BoardState board, PreparationSupply? supply, Dictionary<string, string> collected)
+    {
+        if (supply?.Collection is not { } collection || collection.CardIds.All(collected.ContainsKey))
+            return;
+        foreach (var id in collection.CardIds)
+            if (collected.TryGetValue(id, out var hero))
+                board.Zones.Single(zone => zone.Id == $"p2-hero-{hero}").Cards.Add(
+                    new(RoomState.NewId(), id, true, false) { Supply = true, HeroId = hero, SecretOwner = "p2" });
     }
 
     public static CardView Draw(BoardState board, string heroId, string? selectedCardId = null)
@@ -63,17 +73,19 @@ internal static class CampaignSupply
         board = CampaignCards.EndTask(board);
         if (!board.Zones.Any(zone => zone.Id == ZoneId))
             return board;
-        // 按配置收回整副牌，包含本局已弃置或从桌面移除的牌。
-        var zones = board.Zones.Select(zone => zone.Id == ZoneId ? CreateDeck(supply)
+        // 结算预览已固定收集进度，普通补给仍整副收回。
+        var collected = board.Story?.Resolution?.CollectedSupplies;
+        var zones = board.Zones.Select(zone => zone.Id == ZoneId ? CreateDeck(supply, collected)
             : zone.Cards.Any(card => card.Supply == true)
                 ? zone with { Cards = zone.Cards.Where(card => card.Supply != true).ToList() }
                 : zone).ToList();
         return board with { Zones = zones };
     }
 
-    private static ZoneState CreateDeck(PreparationSupply supply)
+    private static ZoneState CreateDeck(PreparationSupply supply, Dictionary<string, string>? collected)
     {
-        var cards = supply.CardIds.Select(id => new CardView(RoomState.NewId(), id, false, false) { Supply = true }).ToArray();
+        var cards = supply.CardIds.Where(id => collected?.ContainsKey(id) != true)
+            .Select(id => new CardView(RoomState.NewId(), id, false, false) { Supply = true }).ToArray();
         ReplayRandom.Shuffle(cards);
         return new(ZoneId, null, "deck", "补给牌堆", "none", [.. cards]);
     }

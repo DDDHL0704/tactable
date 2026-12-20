@@ -29,6 +29,7 @@ internal sealed record CampaignPreparation(
     public int? LastThreatLevel { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long PendingAgendaDraws { get; init; }
+    public Dictionary<string, string> CollectedSupplies { get; init; } = [];
     public HashSet<string> ResolvedAgendaCards { get; init; } = [];
     public List<PreparationLog> Log { get; init; } = [];
 }

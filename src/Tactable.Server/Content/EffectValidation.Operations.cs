@@ -908,6 +908,7 @@ internal sealed partial class EffectValidation
                         == value.GetArrayLength());
                     break;
                 case "draw":
+                    args.Check("ifAvailable", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.String("deck");
                     args.Value("count", 1);
                     args.Check("visibility", value => Visibility(String(value)));

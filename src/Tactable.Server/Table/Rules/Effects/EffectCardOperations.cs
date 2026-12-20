@@ -515,6 +515,8 @@ internal sealed partial class EffectExecution
         var deckId = Reference(ArgText("deck"));
         var deck = FindDeck(deckId) ?? throw new OperationError("找不到效果的牌堆");
         var number = Number("count", 1);
+        if (number > deck.Cards.Count && Arg("ifAvailable").ValueKind == JsonValueKind.True)
+            return;
         if (number > deck.Cards.Count || deck.Cards.Take(number).Any(card => card.Disabled))
             throw new OperationError("牌堆没有足够可抽取的牌");
         var visibility = ArgText("visibility");

@@ -556,6 +556,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             {
                 Preparation = preparation with
                 {
+                    CollectedSupplies = resolution.CollectedSupplies ?? preparation.CollectedSupplies,
                     LastThreatLevel = EffectRuntime.TrackerValue(room.Board, "threat-level"),
                     PendingAgendaDraws = preparation.PendingAgendaDraws + resolution.RewardPreview.AgendaDraws
                 }

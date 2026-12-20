@@ -33,9 +33,12 @@ internal static class CampaignCards
         if (campaign.Preparation is null)
             return;
         var story = campaign.Story!;
-        CampaignSupply.Initialize(board, story.Book.Preparation?.Supply);
+        var supply = story.Book.Preparation?.Supply;
+        var collected = campaign.Preparation.CollectedSupplies;
+        CampaignSupply.Initialize(board, supply, collected);
         foreach (var hero in story.Heroes)
             board.Zones.Add(new($"p2-hero-{hero.Id}", "p2", "play", ContentName.Display(hero.Name, hero.NameZh), "all", []));
+        CampaignSupply.RestoreCollection(board, supply, collected);
         foreach (var owned in campaign.OwnedCards)
         {
             var definition = story.Package.Cards.Single(card => card.Id == owned.CardDefId);
