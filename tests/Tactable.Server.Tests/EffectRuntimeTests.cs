@@ -13,6 +13,41 @@ namespace Tactable.Server.Tests;
 public sealed class EffectRuntimeTests
 {
     [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    [InlineData(false, false, 1)]
+    [InlineData(null, false, 1)]
+    public async Task NearbyAllyUsesUnitUniqueness(bool? filter, bool unique, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var bonus = Effect("support", "unit", Enemy, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"charge","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Conditions = new("hasTargets")
+            {
+                Target = new("range") { Range = 3, Relation = "ally", ObjectKind = "figure", UnitUnique = filter }
+            }
+        };
+        package = package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Unique = unique, Figures = 1 } : unit).ToArray(),
+            Effects = [bonus]
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var holder = NoticeFigure("holder", "holder-group", "p2", Enemy, 1, 1);
+        room.Board.Figures.Add(holder);
+        room.Board.Figures.Add(NoticeFigure("ally", "ally-group", "p2", Unit, 2, 1));
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new RuleBatch("practice"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "practice", new("p2", holder.Id));
+        rules.Drain();
+        Assert.Equal(expected, InstanceMarkers.Count(room.Board.Figures.Single(f => f.Id == holder.Id).Markers, "charge"));
+    }
+
+    [Theory]
     [InlineData("holder", true, 1)]
     [InlineData("holder", false, 0)]
     [InlineData("other", true, 0)]
