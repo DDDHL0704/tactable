@@ -51,6 +51,7 @@ internal sealed record RuleBatch(string Id)
     public RuleTrigger? PendingMissionStart { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OpeningAllyOffered { get; set; }
+    public HashSet<string> OfferedAllyRewards { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int OpeningDeploymentBalance { get; set; }
     [JsonPropertyName("afterAttackAction")]
@@ -81,6 +82,7 @@ internal sealed record RuleBatch(string Id)
     // 续跑仍在房间锁内从副本执行。处理器报错时保留之前的待选和队列。
     public RuleBatch Copy() => this with
     {
+        OfferedAllyRewards = [.. OfferedAllyRewards],
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
         PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers),

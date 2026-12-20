@@ -16,17 +16,17 @@ internal static class OpeningAllies
     private const string Skip = "skip";
     private const string Seat = "p2";
 
-    private sealed record Placement(string GroupId, Cell[] Cells);
+    private sealed record Placement(string GroupId, Cell[] Cells, string? RewardId = null);
 
     internal static void Register(RuleHooks hooks)
     {
-        hooks.RegisterChoice(ChooseAlly, (rules, option, _) =>
+        hooks.RegisterChoice(ChooseAlly, (rules, option, data) =>
         {
             if (option == Skip)
                 return;
             var unit = rules.Room.Package.Units.Single(item => item.Id == option["unit:".Length..]);
             var group = BoardActions.AddGroup(rules.Board, unit, Seat, ContentName.Display(unit.Name, unit.NameZh));
-            ChooseCells(rules, new(group.Id, []));
+            ChooseCells(rules, new(group.Id, [], data?.GetString()));
         });
         hooks.RegisterChoice(PlaceAlly, (rules, option, data) =>
         {
@@ -81,6 +81,35 @@ internal static class OpeningAllies
         return true;
     }
 
+    internal static bool OfferExtra(RuleBatchContext rules, Campaign? campaign, HashSet<string> offered)
+    {
+        if (campaign?.Preparation is null || Scenario(rules).Script is not { } script)
+            return false;
+        var rule = script.OpeningAlly?.ForBook(rules.Board.Story!.StorybookId);
+        if (rule?.Disabled == true)
+            return false;
+        foreach (var reward in campaign.OwnedCards.Where(card => card.Seat == Seat && !offered.Contains(card.Id)))
+        {
+            var definition = rules.Room.Package.Cards.FirstOrDefault(card => card.Id == reward.CardDefId);
+            if (definition?.Preparation?.ExtraAllyUnitDefIds is not { } ids)
+                continue;
+            offered.Add(reward.Id);
+            var origins = OpeningDeployment.For(rules, true, Origins).Origins;
+            var excluded = script.RosterExclusions?.GetValueOrDefault(Seat) ?? [];
+            var options = rules.Room.Package.Units.Where(unit => ids.Contains(unit.Id) && !excluded.Contains(unit.Id)
+                    && (!unit.Unique || !rules.Board.Groups.Any(group => group.UnitDefId == unit.Id))
+                    && origins.Length > 0 && CanDeploy(rules, unit, origins))
+                .Select(unit => new ChoiceOptionView($"unit:{unit.Id}", ContentName.Display(unit.Name, unit.NameZh))).ToArray();
+            if (options.Length == 0)
+                continue;
+            var label = ContentName.Display(definition.Name, definition.NameZh);
+            rules.Ask(Seat, ChooseAlly, $"消耗「{label}」免费部署额外盟友",
+                [.. options, new(Skip, "保留奖励")], ChooseAlly, JsonSerializer.SerializeToElement(reward.Id));
+            return true;
+        }
+        return false;
+    }
+
     private static bool CanDeploy(RuleBatchContext rules, UnitDef unit, Cell[] origins)
     {
         var figure = new FigureView("", "", Seat, unit.Id, "", null, null,
@@ -108,7 +137,8 @@ internal static class OpeningAllies
         // 先选齐落点，再结算费用。整组落位和入账在同一次续跑提交。
         var group = board.Groups.Single(item => item.Id == placement.GroupId);
         var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
-        DeploymentCost.Enqueue(rules, group, figures[0].Id, "deploy", unit.Cost);
+        if (placement.RewardId is null)
+            DeploymentCost.Enqueue(rules, group, figures[0].Id, "deploy", unit.Cost);
         rules.EnqueueContinuation(FinishAlly,
             JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json));
     }
@@ -119,7 +149,8 @@ internal static class OpeningAllies
         var group = board.Groups.Single(item => item.Id == placement.GroupId);
         var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
         var figures = Figures(board, group.Id);
-        var cost = DeploymentCost.Resolve(board, rules, group, figures[0].Id, "deploy", unit.Cost);
+        var cost = placement.RewardId is null
+            ? DeploymentCost.Resolve(board, rules, group, figures[0].Id, "deploy", unit.Cost) : null;
         var deployment = OpeningDeployment.For(rules, true, Origins);
         var selected = placement.Cells;
         deployment.Next(rules, figures, ref selected);
@@ -128,6 +159,17 @@ internal static class OpeningAllies
             var cell = placement.Cells[i];
             board.Figures[board.Figures.FindIndex(figure => figure.Id == figures[i].Id)] = figures[i] with { X = cell.X, Y = cell.Y };
             BoardActions.DeploymentPush(rules, figures[i]);
+        }
+        // 额外盟友不改变常规盟友的分期威胁和部署窗口。选格完成后才消耗奖励。
+        if (cost is null)
+        {
+            var reward = rules.Story!.ActiveCampaign().OwnedCards.Single(card => card.Id == placement.RewardId);
+            CampaignCards.Remove(board, reward.Id);
+            board.AgendaEffects.Add(new(reward, "consumeReward"));
+            board.Story!.ExtraAllyGroupIds.Add(group.Id);
+            rules.Log("deploy", $"消耗奖励，免费部署额外盟友 {group.Label} ×{figures.Length}。");
+            GroupAttachments.Deployed(rules, group);
+            return;
         }
         var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat);
         var tracker = board.Trackers[index];

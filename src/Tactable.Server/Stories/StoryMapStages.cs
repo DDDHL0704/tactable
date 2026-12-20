@@ -195,7 +195,7 @@ internal sealed partial class StoryEngine
                 occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));
                 cell = nearest;
             }
-            if (cell is null && figure.GroupId == state.OpeningAllyGroupId)
+            if (cell is null && (figure.GroupId == state.OpeningAllyGroupId || state.ExtraAllyGroupIds.Contains(figure.GroupId)))
                 state.StowedOpeningAllies.Add(figure.Id);
             board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
         }
