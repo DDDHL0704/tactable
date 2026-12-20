@@ -895,6 +895,13 @@ internal sealed partial class EffectValidation
                 case "chooseSupplyCard":
                     args.Target("target", scope.Target);
                     args.String("prompt");
+                    Require(args.Has("topCount") != args.Has("cardDefIds"),
+                        $"{args.Label}需要 topCount 或 cardDefIds，二选一");
+                    if (args.Has("topCount"))
+                    {
+                        args.Check("topCount", value => Integer(value, 1));
+                        break;
+                    }
                     args.Check("cardDefIds", value => ArrayOf(value, item =>
                             String(item) is { } id && cards.ContainsKey(id))
                         && value.GetArrayLength() > 0 && value.EnumerateArray().Select(String).Distinct().Count()

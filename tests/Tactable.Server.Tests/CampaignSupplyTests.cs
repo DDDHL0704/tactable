@@ -77,6 +77,68 @@ public sealed class CampaignSupplyTests
         Assert.Equal(original, Order());
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(3)]
+    public async Task SupplySelectionUsesTopInstancesAndOnlyHandsOffTheKeptCard(int size)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
+                new JsonArray(Enumerable.Range(0, size).Select(_ => JsonValue.Create("field-kit")).ToArray());
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"pick","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","visibility":"owner","timing":["interact.supplyDraw"],
+                  "conditions":{"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
+                  "operations":[{"type":"discard","card":"self"},
+                    {"type":"chooseSupplyCard","target":{"kind":"self"},"topCount":3,"prompt":"选择补给"}]},
+                 {"id":"pass","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","visibility":"owner","timing":["card.draw"],
+                  "conditions":{"type":"compare","ref":"source.card","operator":"eq","value":{"ref":"card.id"}},
+                  "operations":[{"type":"exhaust","card":"self"},
+                    {"type":"card.move","card":"source.card","destinationHero":{"kind":"playerChoice","objectKind":"hero"}}]}]
+                """);
+        });
+        string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
+        var original = Order();
+        var waiting = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Equal(original.Skip(1).Take(3), choice.Options!.Select(o => o.Id));
+        var other = await game.Officer.View(view => view.Action.Choice is not null, token);
+        Assert.Null(other.Action.Choice!.Options);
+        var restored = await game.ReconnectHero();
+        var result = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = original[2],
+            seq = restored.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        var recipient = Assert.IsType<ChoiceView>(result.Action.Choice);
+        var target = Assert.Single(recipient.Options!);
+        Assert.Equal(Hero(result, "hero-2").Id, target.Id);
+        result = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = recipient.Id, optionId = target.Id,
+            seq = result.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        var received = Assert.Single(result.Zones.Single(zone => zone.Id == "p2-hero-hero-2").Cards, c => c.Supply == true);
+        Assert.Equal(original[2], received.Id);
+        Assert.Equal("hero-2", received.HeroId);
+        Assert.True(received.Exhausted);
+        Assert.DoesNotContain(HeroZone(result).Cards, c => c.Supply == true);
+        Assert.Equal(original.Skip(1).Except([received.Id]).Order(), Order().Order());
+        Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
+        var officer = await game.Officer.View(view => view.Seq == result.Seq, token);
+        Assert.DoesNotContain(officer.Zones.SelectMany(zone => zone.Cards), c => c.Id == received.Id);
+        await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(original, Order());
+    }
+
     [Fact]
     public async Task DrawingSupplyIntoEachHeroZoneRecordsItsOwnerWithoutClaimingCrates()
     {
