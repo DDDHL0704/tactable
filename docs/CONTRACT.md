@@ -525,7 +525,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reduceResourceIncrease` | `amount`（正整数或数值引用）。仅用于 `resource.beforeIncrease`，从本次待入账的增量中扣减，最低减到零。 |
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?`、`roller?`（棋子引用） |
 | `test` | `attribute` 或 `attributes`、`target`（仅 `mission.event` 可改填 `heroRole` 岗位 ID，直接由任职英雄检定，离图也有效。无有效人选时跳过并向 `storeAs` 写 0）、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。`strainBonus?` 可填 `{cost, successes}` 固定支付，或 `{maxCost, successesPerCost}` 选择额度，两项均为正整数。选择额度时，检定英雄的控制方可在 0 至 `maxCost` 点间选择，且不能超过剩余耐力，每点增加 `successesPerCost` 个成功。费用在创建骰记录前通过通用效果待选处理，所获成功数计入 `test.successModifier`。费用窗口不使用 `strainBonus`。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。岗位检定可加 `adjacentAllies: true`。仅在该次检定的三个响应窗口内，同方任职英雄、换图暂收的开场盟友及在场友军彼此视为相邻、距离 1 且有视线。响应沿用持有者及实际费用，不改变落点。 |
-| `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正） |
+| `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正）。指挥方在 `deploy.cost` 对本次 `deploy` 改价还可指定 `figureCount`，为 1 到组人数的整数，同次只能指定一次，不与 `duration` 合用 |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子或部署组 `target`，或牌实例引用 `card` |
 | `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。同一棋子可接收多枚。默认每种最多选一次。可填 `powerByDefenseDie`，键为防御骰编号，值为强化编号。此时只列当前面含匹配防御骰的棋子，每枚只选匹配的强化，允许重复。此操作作为首步且没有匹配棋子时跳过费用和待选。 |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
@@ -762,7 +762,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
-| `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
+| `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。默认部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]`。费用效果指定人数时只部署前几枚，落点可给实际数量，给满组数量时只取前几格。余员标记 `awaitingReinforcement: true`，不触发击败。组内还有在场棋子时可以按现有规则增援，全部离场后仍按原限制重新部署 |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `skirmish.prepare` | 无 | 双方入座并在备战区组军后，任一方可开始标准开场。按第 9 节校验、定先手、选区并依次部署。 |

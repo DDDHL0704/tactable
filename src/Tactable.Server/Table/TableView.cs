@@ -171,6 +171,10 @@ public sealed record FigureView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Mobile { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AwaitingReinforcement { get; init; }
+
+    internal bool IsGroupVacancy => Defeated || AwaitingReinforcement && X is null;
     internal bool IsWounded => Flags.GetValueOrDefault("wounded");
     internal bool IsIncapacitated => Flags.GetValueOrDefault("incapacitated");
     internal bool IsWithdrawn => Flags.GetValueOrDefault("withdrawn");

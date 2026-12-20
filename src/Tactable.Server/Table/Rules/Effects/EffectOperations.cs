@@ -616,6 +616,7 @@ internal sealed partial class EffectExecution
             return;
         }
         Output("modifyCost", ("costKind", costKind), ("targetId", target.Id), ("delta", delta),
+            ("figureCount", Read<int?>("figureCount")),
             ("sourceCardId", Source.CardId));
     }
 

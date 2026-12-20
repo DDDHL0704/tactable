@@ -1072,6 +1072,12 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.Value("delta", int.MinValue);
                     args.Value("limit", 0);
+                    if (args.Has("figureCount"))
+                    {
+                        Require(OnlyAt(scope.Timing, RuleTiming.DeployCost) && !args.Has("duration")
+                            && String(args["costKind"]) == "deploy", args.Label + "的部署人数仅能用于本次整组部署");
+                        args.Check("figureCount", value => Integer(value, 1));
+                    }
                     if (args.Has("duration"))
                     {
                         var duration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
