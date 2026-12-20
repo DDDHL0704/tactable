@@ -1722,6 +1722,66 @@ public sealed class InstanceMarkerTests
         Assert.Equal(2, Assert.Single(source.Markers!).Count);
     }
 
+    [Fact]
+    public async Task CardOwnerCanInterruptAnotherSeatWithoutTakingItsActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var interrupt = Effect("support", "card", card, RuleTiming.EffectActivate, """
+            [{"type":"chooseTargets","target":{"kind":"playerChoice","objectKind":"figure","seat":"p1"},
+              "maxCount":3,"storeAs":"units","prompt":"选择队员"},
+             {"type":"forEachTarget","target":{"kind":"context","selector":"units"},"order":"selection","limit":3,
+              "operations":[{"type":"insertAction","target":{"kind":"context","selector":"iteration.target"},"actionKind":"move"}]}]
+            """) with
+        {
+            Mode = "activated", Cost = new() { ExhaustForTask = true },
+            Source = new("card", card) { DuringAnyActivation = true }
+        };
+        var room = await Create(http, token, interrupt, interrupt with { Id = "normal", Source = new("card", card) });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var own = await Place(red, "p1", 1, token);
+        var other = await Place(blue, "p2", 4, token, "p2-unit-3");
+        var table = await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = card }, token);
+        var normal = Assert.Single(table.Action.Available, o => o.Type == "effect.activate");
+        var turn = await red.Apply(new { type = "activation.start", groupId = own.Id }, token);
+        Assert.Equal(2, turn.Action.Available.Count(o => o.Type == "effect.activate"));
+        await red.Apply(new { type = "activation.end" }, token);
+        var active = await blue.Apply(new { type = "activation.start", groupId = other.Id }, token);
+        Assert.DoesNotContain(active.Action.Available, o => o.Type == "effect.activate");
+        var owner = await red.View(view => view.Seq == active.Seq, token);
+        var option = Assert.Single(owner.Action.Available, o => o.Type == "effect.activate");
+        Assert.NotEqual(normal.Id, option.Id);
+        Assert.False((await red.Do(new { type = "effect.activate", effectId = normal.Id }, token)).Ok);
+        Assert.False((await blue.Do(new { type = "effect.activate", effectId = option.Id }, token)).Ok);
+        var pending = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        var move = await red.Apply(new
+        {
+            type = "choice.resolve", choiceId = pending.Action.Choice!.Id, optionId = own.FigureIds[0],
+            seq = pending.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        Assert.Equal("action.inserted", move.Action.Choice!.Kind);
+        var cell = move.Action.Choice.Options!.First(o => o.Id.StartsWith("cell:", StringComparison.Ordinal));
+        var done = await red.Apply(new
+        {
+            type = "choice.resolve", choiceId = move.Action.Choice.Id, optionId = cell.Id,
+            seq = move.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        Assert.Null(done.Action.Choice);
+        Assert.DoesNotContain(done.Action.Available, o => o.Type == "effect.activate");
+        var resumed = await blue.View(view => view.Seq == done.Seq, token);
+        Assert.Equal(active.Activation, resumed.Activation);
+        Assert.Equal(active.Action.ActionsLeft, resumed.Action.ActionsLeft);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Action.Available, o => o.Id == option.Id);
+        Assert.Equal(1, undone.Figures.Single(f => f.Id == own.FigureIds[0]).X);
+    }
+
     [Theory]
     [InlineData(true, "p1-play", true)]
     [InlineData(false, "p1-play", false)]

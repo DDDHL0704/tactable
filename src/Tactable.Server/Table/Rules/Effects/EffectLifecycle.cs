@@ -89,13 +89,15 @@ internal static partial class EffectRuntime
 
     internal static IEnumerable<ActionOptionView> Options(RoomState room, string? seat, ActionContext action)
     {
-        if (seat is null || action.ActiveSeat != seat || action.Choice is not null
+        if (seat is null || action.Choice is not null
             || action.Phase == "ended" || room.Package.Effects is not { Length: > 0 })
             return [];
         var rules = new RuleBatchContext(room, room.Board, seat, null, ProjectedHooks, new("view"));
-        if (!CanActivateNormally(rules) && !InOptionalDeployment(rules))
+        if ((action.ActiveSeat != seat || !CanActivateNormally(rules) && !InOptionalDeployment(rules))
+            && (!InFigureActivation(rules) || !room.Package.Effects.Any(effect => effect.Source.DuringAnyActivation)))
             return [];
         return AvailableActivations(rules)
+            .Where(effect => action.ActiveSeat == seat || effect.Definition.Source.DuringAnyActivation)
             .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true));
     }
 
@@ -114,7 +116,8 @@ internal static partial class EffectRuntime
 
     private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id, bool inserted = false)
     {
-        var figure = inserted || CanActivateNormally(rules) ? ActionEngine.CurrentFigure(rules.Board) : null;
+        var figure = inserted || CanActivateNormally(rules) || InFigureActivation(rules)
+            ? ActionEngine.CurrentFigure(rules.Board) : null;
         var window = new EffectWindow(rules.Seat, figure?.Id, EffectId: id);
         if (figure is not null)
         {
@@ -140,6 +143,10 @@ internal static partial class EffectRuntime
             : rules.Board.Phase == BoardState.StatusPhase && !story.BlockStatusDeployment;
     }
 
+    private static bool InFigureActivation(RuleBatchContext rules) =>
+        rules.Board.Phase == BoardState.ActivationPhase && rules.Board.Story?.DeploymentWindowOpen != true
+        && rules.Board.Attack is null && ActionEngine.CurrentFigure(rules.Board) is not null;
+
     private static bool CanActivateNormally(RuleBatchContext rules) =>
         rules.Board.Phase == BoardState.ActivationPhase && rules.Board.Story?.DeploymentWindowOpen != true
         && (rules.Board.Activation?.Seat ?? BoardActions.ActivationTurn(rules.Board)) == rules.Seat;
@@ -159,6 +166,12 @@ internal static partial class EffectRuntime
             // 只列出由行动棋子支付一个行动的特殊行动。
             if (effect.FigureId != rules.Board.Activation?.FigureId
                 || EffectExecution.ActionCost(effect.Definition.Cost) != 1 || first?.Type == "deploySeatCompanion")
+                return false;
+        }
+        else if (effect.Definition.Source.DuringAnyActivation)
+        {
+            // 持牌方只支付牌的费用，激活和行动数仍属于原棋子。
+            if (!InFigureActivation(rules))
                 return false;
         }
         else if (first?.Type == "deploySeatCompanion" ? !InOptionalDeployment(rules) : !CanActivateNormally(rules))
@@ -181,7 +194,7 @@ internal static partial class EffectRuntime
 
     internal static string Activate(RuleBatchContext rules, string id, bool inserted = false)
     {
-        if (!inserted && !CanActivateNormally(rules) && !InOptionalDeployment(rules))
+        if (!inserted && !CanActivateNormally(rules) && !InOptionalDeployment(rules) && !InFigureActivation(rules))
             throw new OperationError("当前不能使用主动效果");
         var trigger = ActivationTrigger(rules, id, inserted);
         var available = Discover(rules, trigger).Where(effect => CanActivate(rules, effect, trigger, inserted)).Take(2).ToArray();

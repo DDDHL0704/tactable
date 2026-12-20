@@ -208,7 +208,7 @@ type EffectDef = {
   id: string; schemaVersion: 1;
   orderBy?: "controller" | "activePlayer" | "mission";
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
-    face?: "healthy" | "wounded"; attackScope?: TargetSpec; attackScopes?: TargetSpec[]; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec; attackScopes?: TargetSpec[]; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; duringAnyActivation?: true; groupAttachment?: "available" | "attached";
     groupAttachmentSeat?: "source"; roundGrant?: true; activationGrant?: true; activationActor?: true;
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
@@ -309,6 +309,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
+- 场上牌可用 `source.duringAnyActivation: true` 让持牌方在任一方棋子激活期间使用 `effect.activate`。仅支持以 `cost.exhaustForTask: true` 为唯一费用的主动效果，不与授予能力或部署组附属混用。攻击、部署和待选期间没有该入口。持牌方从自己的 `action.available` 发动，当前激活棋子和剩余行动数保持不变。
 - 对公开场上牌的 `effect.activate` 可再填 `source.grantToAnySeat: true`。双方当前激活的在场棋子都能按 `grantTo` 条件获得主动入口。筛选关系以持牌方为准，发动和付款归当前棋子所属座位。暗面牌和私有牌区的牌只向持牌方提供能力。
 - 秘密议程可用 `source.roundGrant: true` 定义一个只在本轮授予后出现的 `effect.activate`。用 `source.grantTo` 筛选持牌方当前激活的在场棋子，费用须包含正数行动，且不能依赖来源牌。议程离场后，行动仍可在本轮使用。
 - 秘密议程可在己方棋子的激活期间主动公开，并用 `grantActivationAction` 向这枚棋子授予本次激活专用的行动。目标效果使用同一牌定义、`source.activationGrant: true`、`mode: "activated"` 和 `timing: ["effect.activate"]`。效果须消耗正数行动，费用不能依赖来源牌。换到组内下一枚棋子或再次激活原棋子时，原授权不再可用。
