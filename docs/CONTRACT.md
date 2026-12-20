@@ -1446,7 +1446,7 @@ type StoryResultDef = {
 
 `script.rosterExclusions` 按座位列出本任务不能自行加入阵容的单位定义编号。服务器在 `group.create` 按目标座位校验，在 `plan.apply` 按提交座位校验。方案含受限单位时整份拒绝。英雄方开场选择盟友时，也按 `p2` 的限制分别筛选普通和精英单位。全部受限时跳过盟友待选。剧本布置、剧情部署和存档已登记英雄沿用各自入口。各座位从 `story.rosterExclusions` 读取自己的限制，用于筛选加组和载入方案。省略字段时沿用原操作权限。
 
-`script.openDeploymentExcludedTags` 和 `script.openDeploymentExcludedFactions` 可分别列出选择任务开放部署组时默认排除的单位标签和阵营编号。任务开始效果可用 `setOpenDeploymentEligibility` 忽略其中指定标签、指定阵营或全部阵容限制。忽略阵营限制不影响 `rosterExclusions` 中的单位名单。
+`script.openDeploymentExcludedTags` 和 `script.openDeploymentExcludedFactions` 可分别列出选择任务开放部署组时默认排除的单位标签和阵营编号。任务开始效果可用 `setOpenDeploymentEligibility` 忽略其中指定标签、指定阵营或全部阵容限制。忽略阵营限制不影响 `rosterExclusions` 中的单位名单。指挥方手动建组与应用方案同样检查这些限制及任务已放开的条件。指挥方看到的 `story.rosterExclusions` 包含按当前标签和阵营限制排除的单位编号。
 
 ### 动作与撤销
 

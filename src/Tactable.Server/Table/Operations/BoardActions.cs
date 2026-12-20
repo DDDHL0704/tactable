@@ -94,7 +94,9 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (owner == "p1" && board.Story.OpenDeploymentGroups is not null)
             throw new OperationError("本任务的指挥官方阵容由剧本选定");
         var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script;
-        if (script?.RosterExclusions?.GetValueOrDefault(owner)?.Contains(unit.Id) == true)
+        if (script is not null && (script.RosterExclusions?.GetValueOrDefault(owner)?.Contains(unit.Id) == true
+            && (owner != "p1" || !board.Story.IgnoreOpenDeploymentRosterExclusions)
+            || owner == "p1" && StoryEngine.ExcludedByOpenDeploymentRules(unit, script, board.Story)))
             throw new OperationError($"本任务的阵容不能加入 {ContentName.Display(unit.Name, unit.NameZh)}");
     }
 

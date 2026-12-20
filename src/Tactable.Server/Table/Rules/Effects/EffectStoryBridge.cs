@@ -101,11 +101,13 @@ internal sealed partial class StoryEngine
     }
 
     private bool MeetsOpenDeploymentEligibility(UnitDef unit) =>
-        (unit.Mode is null || unit.Mode == room.Mode)
-        && (unit.Faction is not { } faction || script.OpenDeploymentExcludedFactions?.Contains(faction) != true
-            || state.OpenDeploymentIgnoredFactions.Contains(faction))
-        && (script.OpenDeploymentExcludedTags ?? []).All(tag => state.OpenDeploymentIgnoredTags.Contains(tag)
-            || unit.Tags?.Contains(tag) != true);
+        (unit.Mode is null || unit.Mode == room.Mode) && !ExcludedByOpenDeploymentRules(unit, script, state);
+
+    internal static bool ExcludedByOpenDeploymentRules(UnitDef unit, MissionScript script, StoryState state) =>
+        unit.Faction is { } faction && script.OpenDeploymentExcludedFactions?.Contains(faction) == true
+            && !state.OpenDeploymentIgnoredFactions.Contains(faction)
+        || script.OpenDeploymentExcludedTags?.Any(tag => !state.OpenDeploymentIgnoredTags.Contains(tag)
+            && unit.Tags?.Contains(tag) == true) == true;
 
     internal StoryLog AddOpenDeploymentGroup(UnitDef unit, int firstDeployDiscount, string[]? sharedUnitDefIds)
     {
