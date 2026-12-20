@@ -197,6 +197,15 @@ internal sealed partial class StoryEngine
         for (;;)
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
+            if (placement.Origin?.Cells is { } cells && figure is not null)
+            {
+                // 规则参考手册第 10 页。按原组内序号找起点，跳过已离场的棋子不会改变后续起点。
+                var group = board.Groups.Single(item => item.Id == figure.GroupId);
+                var index = Array.IndexOf(group.FigureIds, figure.Id);
+                if (index < 0 || index >= cells.Length)
+                    return new(action.Type, "部署棋子没有对应的起点", placement.Seat);
+                origins = [new(cells[index][0], cells[index][1])];
+            }
             var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
                 deploy: deploy);
             if (candidates.Length == 0)
