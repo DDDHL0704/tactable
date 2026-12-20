@@ -83,6 +83,8 @@ internal sealed record CampaignTask(
         tasks.Any(task => task.Status == "settled" && task.MissionId == missionId);
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OpeningAllyUnitDefId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MissionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Winner { get; init; }

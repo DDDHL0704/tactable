@@ -1886,7 +1886,11 @@ type OwnedCard = {
 
 #### 开场盟友
 
-- 英雄方奖励牌可设 `preparation.deploymentOnly: true` 和 `allyUnitDefId`。填英雄方可用于战役的普通单位 ID。可用 `allyEliteUnitDefId` 指定对应的精英单位。战役已持有两张关联同一普通单位的奖励时，精英也可进入候选。
+- 可选的 `script.openingAlly` 仅改变本场开场盟友流程。可用 `storybookId` 限定所属故事书，其他故事书仍按默认流程。`disabled: true` 关闭选择。`requiredUnitDefIds` 为非空且不重复的英雄方战役单位编号列表，设置后必须从已获得的名单交集中选择一组，不能跳过。二者互斥。
+- 只有指定必选名单时才能设置 `loanIfUnowned` 和 `unusedOnly`。前者在未获得名单内任何单位时临时开放整份名单，不发放永久奖励。后者排除本战役已结算任务的 `tasks[].openingAllyUnitDefId`。旧档缺字段时不计。最后仍按阵容限制和落位筛选。必选但无合法候选时明确报错。
+- `splitCost: true` 时，盟友实际部署费用的一半向上取整立即入账，指挥方获得可选部署窗口。另一半向下取整为追加次数。每次状态阶段常规增威胁结算后消耗一次，独立增加 2 威胁，来源为 `allyStatus`。该组全灭后清空剩余次数。禁带盟友时不能开启此项。
+
+- 英雄方奖励牌或单位自身的部署牌（该单位的 `cardId` 指向本牌）可设 `preparation.deploymentOnly: true` 和 `allyUnitDefId`。填英雄方可用于战役的普通单位 ID。可用 `allyEliteUnitDefId` 指定对应的精英单位。战役已持有两张关联同一普通单位的奖励时，精英也可进入候选。
 - 布置完毕后，`p2` 在 `story.openingAlly` 待选中选择一组或跳过。按剧本的英雄方入口计算距离，没有入口时用英雄方部署区。逐枚从最近且能容纳剩余组员的合法格中选择，沿用 `story.placeCell`，唯一合法落点直接采用。
 - 选齐后结算 `deploy.cost`，整组落位时将实际费用加到指挥官方威胁，再发 `deploy.after`。开场效果结算完毕后，`p1` 可立即部署或结束部署。关闭窗口后进入首轮。剧本布置赠送的小组沿用剧本的落位和费用流程。
 - 选组、选格和费用选择可重连继续。撤销该次开场部署时，恢复开场选组、落位前的棋子和威胁值。
