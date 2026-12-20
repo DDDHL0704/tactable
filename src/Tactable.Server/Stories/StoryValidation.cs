@@ -60,10 +60,11 @@ internal static class StoryValidation
         var dice = package.Dice.Select(die => die.Id).ToHashSet();
         var units = package.Units.ToDictionary(unit => unit.Id);
         var tokens = package.Tokens.Select(token => token.Id).ToHashSet();
+        var objectives = package.Tokens.Where(token => token.Kind == "objective").Select(token => token.Id).ToHashSet();
         var conditions = package.Conditions.Select(condition => condition.Id).ToHashSet();
         var cards = package.Cards.Select(card => card.Id).ToHashSet();
         var validators = scenarios.ToDictionary(pair => pair.Key, pair =>
-            new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, conditions, cards, books, dice));
+            new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, objectives, conditions, cards, books, dice));
         foreach (var validator in validators.Values)
             validator.Validate();
         foreach (var book in package.Storybooks)
@@ -114,7 +115,7 @@ internal static class StoryValidation
     internal static bool ValidReason(string? reason) => reason is null or "removed" or "destroyed" or "disarmed" or "claimed";
 
     private sealed class ScriptValidation(ScenarioDef scenario, MapDef map, Dictionary<string, UnitDef> units,
-        HashSet<string> tokenDefs, HashSet<string> conditionDefs, HashSet<string> cards, HashSet<string> books, HashSet<string> dice)
+        HashSet<string> tokenDefs, HashSet<string> objectiveDefs, HashSet<string> conditionDefs, HashSet<string> cards, HashSet<string> books, HashSet<string> dice)
     {
         private readonly MissionScript script = scenario.Script!;
         private readonly HashSet<string> tokenRefs = [];
@@ -351,6 +352,11 @@ internal static class StoryValidation
                     && (item.Label is null || !string.IsNullOrWhiteSpace(item.Label))
                     && (!item.RequireAdjacent || item.Target.Kind == "token" && !item.RequireSameSpace)
                     && (!item.RequireSameSpace || item.Target.Kind == "token")
+                    && (!item.CarriedByActor && item.CarryLimit is null
+                        || item.Target is { Kind: "token", DefId: { } id } && objectiveDefs.Contains(id)
+                            && (item.CarriedByActor
+                                ? !item.RequireAdjacent && !item.RequireSameSpace && item.CarryLimit is null
+                                : item.CarryLimit > 0))
                     && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
                         && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
