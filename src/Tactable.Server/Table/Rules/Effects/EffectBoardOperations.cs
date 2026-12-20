@@ -913,7 +913,7 @@ internal sealed partial class EffectExecution
         Board.Effects.DeploymentRestrictions.Add(new(groupId,
             Arg("noReinforce").ValueKind == JsonValueKind.True,
             Arg("noRedeploy").ValueKind == JsonValueKind.True,
-            duration.Type, Period(duration.Type)));
+            duration.Type, duration.Type == "attachment" ? Source.CardId! : Period(duration.Type)));
         state.Changed = true;
     }
 
@@ -1151,7 +1151,8 @@ internal static partial class EffectRuntime
         board.Effects.RoundActions.RemoveAll(item => item.Round != board.Round);
         board.Effects.TrackerModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
         board.Effects.CostModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
-        board.Effects.DeploymentRestrictions.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
+        board.Effects.DeploymentRestrictions.RemoveAll(item => item.Scope == "attachment"
+            ? !IsAttachmentActive(board, item.Period, item.GroupId) : !IsCurrentPeriod(board, item.Scope, item.Period));
         board.Effects.SuppressedAbilities.RemoveAll(item => item.AttachmentCardId is { } cardId
             ? !IsAttachmentActive(board, cardId, item.GroupId) : item.Round != board.Round);
         ExpireConditions(board);

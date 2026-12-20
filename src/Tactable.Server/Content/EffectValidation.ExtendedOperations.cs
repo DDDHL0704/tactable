@@ -242,9 +242,10 @@ internal sealed partial class EffectValidation
                 args.Check("maxGroups", value => Integer(value, 1), optional: true);
                 break;
             case "setDeploymentGroupRestrictions":
-                Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated, RuleTiming.MissionStart,
+                var attachmentRestriction = OnlyAt(scope.Timing, RuleTiming.GroupAttached) && scope.GroupAttachment == "attached";
+                Require(attachmentRestriction || OnlyAt(scope.Timing, RuleTiming.FigureDefeated, RuleTiming.MissionStart,
                     RuleTiming.RoundStart, RuleTiming.ActivationEnd),
-                    $"{args.Label}只能用于击败、任务开始、轮开始或激活结束时点");
+                    $"{args.Label}只能用于附属、击败、任务开始、轮开始或激活结束时点");
                 if (args.Has("groupRef"))
                 {
                     args.String("groupRef");
@@ -259,8 +260,10 @@ internal sealed partial class EffectValidation
                 Require(args.Has("noReinforce") || args.Has("noRedeploy"),
                     $"{args.Label}至少需要 noReinforce 或 noRedeploy");
                 var restrictionDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
-                Require(restrictionDuration.Amount is null && restrictionDuration.Type is ("round" or "task"),
-                    $"{args.Label}的 duration 只能填轮次或任务");
+                Require(restrictionDuration.Amount is null && (attachmentRestriction
+                    ? restrictionDuration.Type == "attachment" && String(args["groupRef"]) == "source.attachedGroup"
+                    : restrictionDuration.Type is "round" or "task"),
+                    $"{args.Label}在附属时限于所附组及附属期间，其他时点限于轮次或任务");
                 break;
             case "setOpenDeploymentEligibility":
                 Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),

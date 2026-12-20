@@ -275,6 +275,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 轮末每张附属牌只询问一次时，用普通卡牌来源和 `source.attachedGroup`。此引用读出可见的实际附属组编号，可用 `sameGroupAs` 选择该组在场棋子，再用所选棋子作为位置范围的锚点。
 - 供应附属牌由单位效果用 `chooseGroupAttachment` 选择。战役双方共用每种一份，遭遇战每方有每种一份。整组部署后可选一张。每轮开始时，已有供应附牌的组可换成另一张。两次选择都可跳过。同组由第一枚匹配来源面的在场棋子提出选择。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。 也可用 `cost: { type: "threat", amount: N }` 支付桌面的威胁值，`N` 为正整数。撤销会退还这笔威胁。指挥官方手中有未公开或撤销退回的秘密议程且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
+- 秘密议程还可在 `figure.defeated` 以 `groupAttachment: "available"`、`groupAttachmentSeat: "source"` 及 `mode: "triggered"` 配置单个 `attachToGroup`。仅向该组所属的指挥方询问是否附到刚发生减员且仍在场的组，跳过时不公开手牌。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
 - 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
@@ -527,7 +528,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |
 | `spendMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card`。由效果所属座位从 0 到余额选择数量并支付 |
 | `spendMarkerForRoll` | `markerId`、参战棋子引用 `figure`（`attack.attacker` 或 `attack.target`）、非空且不重复的 `fields`（`damage`、`accuracy`、`block`、`evade`） |
-| `attachToGroup` | `faction?`（单位阵营编号）、`attackType?`（按所属单位定义筛选 `melee` 或 `ranged`）、`tags?`（必须具备的全部标签）、`tagsAny?`（至少匹配一项的非空标签列表）、`baseSize?: {w, h}`（组里每枚棋子的底座宽高都须匹配）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）、`influenceCost?`（正整数）。给出的筛选须同时满足。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。`effect.activate` 的秘密议程由指挥官方从符合筛选的本方在场组中选一组，可选正在激活组以外的组。没有候选时不显示主动选项。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区。`influenceCost` 用于 `deploy.after` 的手持秘密议程，来源只填 `groupAttachment: "available"`。余额足够且组合法时才询问。确认后同步扣除战役影响力并公开附牌。撤销退费，牌回手牌并保留已公开的信息 |
+| `attachToGroup` | `remainingFigures?`（正整数，限部署后、击败后或激活中附属，要求恰好有此数量的在场组员）、`faction?`（单位阵营编号）、`attackType?`（按所属单位定义筛选 `melee` 或 `ranged`）、`tags?`（必须具备的全部标签）、`tagsAny?`（至少匹配一项的非空标签列表）、`baseSize?: {w, h}`（组里每枚棋子的底座宽高都须匹配）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）、`influenceCost?`（正整数）。给出的筛选须同时满足。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。`effect.activate` 的秘密议程由指挥官方从符合筛选的本方在场组中选一组，可选正在激活组以外的组。没有候选时不显示主动选项。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区。`influenceCost` 用于 `deploy.after` 的手持秘密议程，来源只填 `groupAttachment: "available"`。余额足够且组合法时才询问。确认后同步扣除战役影响力并公开附牌。撤销退费，牌回手牌并保留已公开的信息 |
 | `chooseGroupAttachment` | `cardDefIds`（非空且不重复的牌定义编号数组）。仅用于无费用的单位触发效果，时点可填 `deploy.after`、`round.start`。通过 `choice.resolve` 提交牌定义编号或跳过选项。确认后建立正面朝上的场上牌实例，标记 `supplyAttachment: true`、`attachedToGroupId`，再触发 `group.attached`。换牌时归还旧牌并清除它的附属期修正。小组无在场棋子或被移除时归还供应牌 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
 | `grantRoundAction` | `effectId`（同一秘密议程中设置 `source.roundGrant: true` 的效果编号）。在 `round.start` 公开议程后执行。特殊行动保留到本轮结束，议程可继续弃置或洗回。 |
@@ -592,7 +593,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `reserveDeploymentBatches` | `reservationIds`（至少两项且互不重复）、`unitDefIds`、`minBatchCost`、`maxBatchCost`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 分批秘密预留部署组。 |
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`、`maxTotalCost?`、`optionalDeployment?`、`deploymentDiscount?`。从效果时点打开 p1 的剧本部署窗口。原有字段沿用 `deploy.openWindow`。开窗时将 `maxTotalCost` 数值表达式求值为非负整数，例如指挥官方效果可读 `{"sum":[{"ref":"threat-level"},2]}`。候选按费用响应后的可支付结果筛选。每次完整落位累计实际扣除的威胁。花费上限适用于窗口内的部署及允许的增援，随窗口保存和撤销。`optionalDeployment: true` 将本窗口的整组部署标为可选部署，默认 false。`deploymentDiscount` 填 `{"amount":1,"tagsAny":["侦察","守卫"]}` 这样的对象。减费点数为正整数，标签数组至少一项。每个符合任一标签的整组部署在本窗口内减费一次。与其他费用修正合计后最低为 0。增援和涌动支付沿用各自费用。 |
-| `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。 |
+| `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。附属牌在 `group.attached` 时只填 `groupRef: "source.attachedGroup"` 和 `duration: {"type":"attachment"}` 指定对象和周期，离开该组后失效。 |
 | `setOpenDeploymentEligibility` | 仅任务开始时点使用。`ignoreRosterExclusions?` 临时忽略本任务的阵容限制，`ignoreTags?` 忽略场景配置的开放部署组标签限制。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
