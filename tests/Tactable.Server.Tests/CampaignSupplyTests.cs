@@ -106,6 +106,57 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(restored, 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DrawDisplaysOpenAndReservedNamesWithoutPublishingTheGroups(bool direct)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var groups = package["scenarios"]![0]!["script"]!["setup"]!["groups"]!.AsArray();
+            groups.Add(JsonNode.Parse("""{"ref":"backup","unitDefId":"p1-unit-2","seat":"p1","reserve":true}"""));
+            foreach (var unit in package["units"]!.AsArray())
+                if ((string?)unit!["id"] is "p1-unit-1" or "p1-unit-2" or "p1-unit-3")
+                    unit["nameZh"] = "测试组" + ((string)unit["id"]!)[^1];
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"open","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                  "mode":"script","visibility":"owner","timing":["mission.start"],
+                  "operations":[{"type":"addOpenDeploymentGroup","prompt":"选支援组","unitDefIds":["p1-unit-3"]}]},
+                 {"id":"draw","nameZh":"领取物品","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                  "operations":[{"type":"draw","deck":"supply-deck","count":1,"visibility":"owner","destination":"source.cardZone"}]},
+                 {"id":"inspect","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","visibility":"owner","timing":["interact.supplyDraw","card.draw"],
+                  "conditions":{"type":"any","any":[{"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
+                    {"type":"compare","ref":"source.card","operator":"eq","value":{"ref":"card.id"}}]},
+                  "operations":[{"type":"showDeploymentRoster"},{"type":"discard","card":"self"}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        TableView taken;
+        if (direct)
+        {
+            var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+            var effect = Assert.Single(active.Action.Available, item => item.Type == "effect.activate" && item.Label == "领取物品");
+            taken = await game.Hero.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        }
+        else
+            taken = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id }, token);
+        var other = await game.Officer.View(v => v.Seq == taken.Seq, token);
+        var line = Assert.Single(taken.Log, entry => entry.Text.Contains("展示部署牌"));
+        Assert.Contains("手牌区「测试组3」，预备区「测试组2」", line.Text);
+        Assert.Contains(other.Log, entry => entry.Text == line.Text);
+        Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("急修包"));
+        Assert.DoesNotContain(taken.Groups, g => g.UnitDefId is "p1-unit-2" or "p1-unit-3");
+        Assert.DoesNotContain(HeroZone(taken).Cards, card => card.Supply == true);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        AssertHiddenDeck(undone, 1);
+    }
+
     [Fact]
     public async Task ClaimKeepsDrawPrivateBelongsToOneHeroAndCanBeUndone()
     {
