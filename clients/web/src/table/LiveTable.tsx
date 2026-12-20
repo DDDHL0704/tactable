@@ -57,13 +57,46 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   }, [reviewOf, view, refused, roomId]);
 
   // 进房成功（拿到第一份桌面）再读快照：进不去的房间快照也是 404，先让上面的拒绝原因显示出来。
+  // 读失败（多半是网络）不算死局（#904）：重连回来自动再读一次，也能手动点重试；读到了就把错误清掉。
   const entered = view !== null;
+  const [pkgTry, setPkgTry] = useState(0);
   useEffect(() => {
-    if (!entered) return;
-    api.roomPackage(roomId).then(setPkg, (e) => setFailure(`内容包读取失败：${e.message}`));
-  }, [entered, roomId]);
+    if (!entered || pkg) return;
+    let live = true;
+    api.roomPackage(roomId).then(
+      (p) => {
+        if (!live) return;
+        setPkg(p);
+        setFailure(null);
+      },
+      (e) => {
+        if (!live) return;
+        console.warn(`[tactable] 房间 ${roomId} 内容包读取失败（第 ${pkgTry + 1} 次）：${e.message}`);
+        setFailure(`内容包读取失败：${e.message}`);
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // pkg 读到后不再读；pkgTry 变了才重读。
+  }, [entered, roomId, pkgTry]);
+  const online = connection === "online";
+  useEffect(() => {
+    if (online && failure) setPkgTry((n) => n + 1);
+    // 只在重新连上时触发，失败本身不触发，免得断网时连着重试。
+  }, [online]);
 
-  if (failure) return <div className="center-note">{failure}</div>;
+  if (failure)
+    return (
+      <div className="center-note">
+        <span className="load-fail">
+          {failure}
+          <button onClick={() => setPkgTry((n) => n + 1)}>
+            重试
+          </button>
+        </span>
+      </div>
+    );
   if (!view && refused) return <div className="center-note"><Refused reason={refused} /></div>;
   if (!view || !pkg) return <div className="center-note muted">{connection === "reconnecting" ? "连不上服务器，正在重试…" : "连接中…"}</div>;
 

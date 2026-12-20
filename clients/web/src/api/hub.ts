@@ -152,10 +152,18 @@ export class TableClient {
     this.stop();
   }
 
+  /** 本连接收到过的最大视图顺序号（#904）和它属于哪条连接：重连后连接 id 变了，从头比。 */
+  private order: { conn: string | null; n: number } = { conn: null, n: -1 };
+
   private show(v: TableView) {
-    // 序号只增不减。进房响应可能比之后的推送晚到，序号小的是旧桌面，丢掉；
-    // 同序号的照收：在线状态、聊天、座位这些变化不加序号。
-    if (this.last && v.seq < this.last.seq) return;
+    // 服务器给每条连接的视图编了顺序号（#904）：进房响应可能比之后的推送晚到，同序号的待选、聊天、座位更新也分得清新旧。
+    // 只认本连接里更新的那份；旧连接的迟到消息到不了新连接，重连后按新连接从头比。
+    // 旧服务器没有顺序号，按桌面序号丢旧的，同序号的照收。
+    if (v.viewOrder != null) {
+      const conn = this.conn.connectionId;
+      if (conn === this.order.conn && v.viewOrder <= this.order.n) return;
+      this.order = { conn, n: v.viewOrder };
+    } else if (this.last && v.seq < this.last.seq) return;
     this.last = v;
     this.viewListeners.forEach((f) => f(v));
   }
@@ -164,14 +172,36 @@ export class TableClient {
    * 断线时没回音的操作，按刚拿到的桌面判断：每个生效的操作都会以自己的座位记一条新序号的日志
    * （剧本跟着的动作同一序号），数一下自己生效了几步。没生效的，如果桌面在那之后没人动过，
    * 补发就等于晚到一会儿，直接补发；有人动过就不补，交给玩家看过桌面再决定。
+   * 带 requestId 的待选提交（#904）不数日志：对手可能已经接着操作，日志判断不了。按原请求原样重发，
+   * 服务器按 requestId 去重，做过的返回当时的结果，没做过的这次才做。
    * 返回 false 表示补发途中又断了。
    */
   private async settleUnsure() {
     if (!this.unsure.length || !this.last) return true;
     const view = this.last;
-    let list = this.unsure.splice(0);
+    const keyed = this.unsure.filter((u) => "requestId" in u.op && u.op.requestId);
+    let list = this.unsure.filter((u) => !keyed.includes(u));
+    this.unsure = [];
+    const keyedSeqs = new Set<number>();
+    if (keyed.length) console.info(`[tactable] 房间 ${this.roomId} 断线时 ${keyed.length} 个待选提交没有回音，按原请求重发核对`);
+    for (const [i, u] of keyed.entries()) {
+      try {
+        const r = await this.invokeDo(u.op);
+        if (r.ok && r.seq != null) keyedSeqs.add(r.seq);
+        u.resolve(r);
+      } catch (e) {
+        if (this.conn.state === Connected) {
+          u.reject(e);
+          continue;
+        }
+        this.unsure.push(...keyed.slice(i), ...list);
+        return false;
+      }
+    }
+    if (!list.length) return true;
     const from = Math.max(list[0].base, this.acked);
-    const mine = [...new Set(view.log.filter((l) => l.seq > from && l.seat === view.you).map((l) => l.seq))].sort((a, b) => a - b);
+    // 待选提交记下的序号不算进普通操作里。
+    const mine = [...new Set(view.log.filter((l) => l.seq > from && l.seat === view.you && !keyedSeqs.has(l.seq)).map((l) => l.seq))].sort((a, b) => a - b);
     list.slice(0, mine.length).forEach((u, i) => u.resolve({ ok: true, seq: mine[i] }));
     list = list.slice(mine.length);
     if (!list.length) return true;
