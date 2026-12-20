@@ -374,6 +374,40 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain("landing", reopened.Story.ActiveRegions!);
     }
 
+    [Theory]
+    [InlineData(false, 2, 1)]
+    [InlineData(true, 1, 2)]
+    public async Task InitialRotationOnlyAffectsTheConfiguredGroup(bool rotate, int width, int height)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        unit["figures"] = 1;
+        var group = package["scenarios"]![0]!["script"]!["setup"]!["groups"]![0]!;
+        group["reserve"] = false;
+        group["cells"] = JsonNode.Parse("[[1,1]]");
+        group["rotateOnSetup"] = rotate;
+
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await officer.Join(room, "守卫", "p1", token);
+        var placed = Assert.Single(view.Figures, f => f.UnitDefId == "p1-unit-1");
+        Assert.Equal(1, placed.X);
+        Assert.Equal(1, placed.Y);
+        Assert.Equal((width, height), (placed.W, placed.H));
+        var added = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var other = Assert.Single(added.Figures, f => f.UnitDefId == placed.UnitDefId && f.Id != placed.Id);
+        Assert.Equal((2, 1), (other.W, other.H));
+    }
+
     [Fact]
     public async Task DeploymentWindowDiscountMatchesEitherTagOnceAndEndsWithWindow()
     {
