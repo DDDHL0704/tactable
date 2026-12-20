@@ -29,6 +29,9 @@ internal sealed partial class EffectExecution
         var active = Board.Activation;
         if (!CanPayActionCost(actions) || !CanPayMovementPoints(cost))
             return false;
+        var crateHero = cost.ClaimedCrate ? CratePayer() : null;
+        if (cost.ClaimedCrate && crateHero is null)
+            return false;
         var markerHolder = cost.Marker is { } marker ? MarkerPayer(marker) : null;
         if (cost.Marker is { } markerCost && (markerHolder is null ||
             InstanceMarkers.Count(markerHolder.Markers, markerCost.Id) < cost.Amount))
@@ -59,6 +62,8 @@ internal sealed partial class EffectExecution
                 var name = GroupDisplay.Figure(Board, payer);
                 label = $"{name}支付 {strain} 点疲劳（{payer.Strain} → {payer.Strain + strain}/{max}）";
             }
+            if (cost.ClaimedCrate)
+                label = $"弃掉自己的 1 个补给箱，{label}";
             if (!ConfirmUse(label, "pay"))
                 return false;
         }
@@ -66,6 +71,12 @@ internal sealed partial class EffectExecution
             && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
             return false;
 
+        if (crateHero is not null)
+        {
+            Board.SupplyCratesByHero[crateHero]--;
+            Board.ClaimedSupplyCrates--;
+            rules.Log("effect.cost", $"使用{EffectLabel}，弃掉 1 个补给箱。", Audience);
+        }
         if (cost.MovementPoints is { } points)
         {
             var remaining = Board.ActionState.MovementPoints - points;
@@ -130,10 +141,15 @@ internal sealed partial class EffectExecution
         CanPayActionCost(ActionCost(Definition.Cost)) && CanPayMovementPoints(Definition.Cost)
         && (Definition.Cost is not ({ Exhaust: true } or { ExhaustForTask: true })
             || ExhaustCostCard(Definition.Cost.ExhaustForTask) is not null)
+        && (Definition.Cost?.ClaimedCrate != true || CratePayer() is not null)
         && TryGetResourcePayments(Definition.Cost, out _)
         && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
+
+    private string? CratePayer() =>
+        FindCard(null) is { Zone.Kind: "play", Card: { Supply: true, HeroId: { } hero } }
+        && Board.SupplyCratesByHero.GetValueOrDefault(hero) > 0 ? hero : null;
 
     private (ZoneState Zone, int Index, CardView Card)? ExhaustCostCard(bool forTask) =>
         FindCard(null) is { Zone.Kind: "play", Card: { FaceUp: true, SecretOwner: null } } entry

@@ -574,6 +574,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `spendMarkerForRoll` 用在 `defense.resolve` 或 `attack.resolve`。常用 `triggered`，按参战角色和武器类型设置条件。指定棋子须归效果所属座位控制且持有该标记，才会询问。每选一个字段就扣一枚标记，并给本次攻击的该字段加 1。用尽余额自动续跑，也可随时选择 `finish` 结束。同一窗口的每次选择沿用 `effect` 待选，重连和撤销沿用普通攻击批次。
 
+补给牌主动或触发效果的 `cost.claimedCrate: true` 消耗当前持有英雄领取的 1 个补给箱。没有可用箱子时不能支付。转交牌不会转交箱子。任务结算只计算剩余箱子。旧桌面中没有领取人记录的箱子照常结算，不能用于付费。
+
 标记费用填写 `{"type":"marker","amount":1,"marker":{"id":"charge","card":"source.card"}}`。付款实例可改用 `figure: "source.figure"` 或其他棋子引用。`figure` 和 `card` 二选一。存量不足时不能使用效果。只填 `type: "marker"` 和 `amount` 的旧定义仍读取编号为 `marker` 的计数器。
 
 强化标记使用 `power.damage`、`power.surge`、`power.block`、`power.evade`。发放任意强化标记时，用 `changeMarker` 和 `markerId: "power"`。控制方在 `effect` 待选里逐枚选类别，一次最多选 32 枚。棋子默认最多同时持有两枚强化标记。任务期间可用 `modifyStat` 提高指定棋子的上限，叠加后最多 32 枚。发放或转入时若超出上限，控制方通过 `effect` 待选决定保留哪些标记。上限高于两枚时按类别选择保留数量，只有一种合法选法时自动选。

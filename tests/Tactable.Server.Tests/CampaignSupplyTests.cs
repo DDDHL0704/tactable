@@ -10,6 +10,51 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignSupplyTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SupplyCostOnlySpendsTheHoldersCrateBeforeSettlement(bool pay)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = new JsonArray("field-kit", "field-kit", "field-kit");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"draw","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"triggered","timing":["mission.start"],"operations":[
+                    {"type":"draw","deck":"supply-deck","count":1,"visibility":"owner","destination":"source.cardZone"}]},
+                 {"id":"trade","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","timing":["mission.end"],"visibility":"owner",
+                  "cost":{"claimedCrate":true,"optional":true},
+                  "operations":[{"type":"grantCampaignResource","resource":"credits","amount":80}]}]
+                """);
+        });
+        var scoutCard = Assert.Single(HeroZone(start).Cards, c => c.Supply == true);
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        var extra = Assert.Single(HeroZone(claimed).Cards, c => c.Supply == true && c.Id != scoutCard.Id);
+        await game.Hero.Apply(new { type = "card.removeInstance", cardId = extra.Id }, token);
+        await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        var restored = await game.ReconnectHero();
+        var choice = Assert.IsType<ChoiceView>(restored.Action.Choice);
+        Assert.Equal(1, game.SavedBoard().SupplyCratesByHero["scout"]);
+        var ended = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id,
+            optionId = choice.Options!.Single(o => (o.Id == "pay") == pay).Id,
+            seq = restored.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        Assert.Null(ended.Action.Choice);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(pay ? 0 : 1, Assert.Single(preview.ResourceGrants!, row => row.Editable).CrateCount);
+        Assert.Equal(pay ? 355 : 325, Credits(preview.Sides));
+        Assert.Equal(pay ? 0 : 1, game.SavedBoard().SupplyCratesByHero["scout"]);
+    }
+
+    [Theory]
     [InlineData(false, 0)]
     [InlineData(false, 1)]
     [InlineData(true, 1)]

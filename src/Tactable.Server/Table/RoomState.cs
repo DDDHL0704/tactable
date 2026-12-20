@@ -72,6 +72,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public List<ZoneState> Zones { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ClaimedSupplyCrates { get; set; }
+    // 旧桌面只记录总数。无法确认领取人的箱子仍参与结算。
+    public Dictionary<string, int> SupplyCratesByHero { get; init; } = [];
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
     internal void RecordRoll(RollView roll, RuleBatchContext? rules = null)
