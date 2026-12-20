@@ -109,9 +109,10 @@ internal sealed partial class BoardActions
         FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
         var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
         var targetId = placing[0].Id;
+        var optionalDeployment = !reinforce && !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
         if (!surgeFunded && !finish && rules is not null)
         {
-            DeploymentCost.Enqueue(rules, group, targetId, order.CostKind, baseCost);
+            DeploymentCost.Enqueue(rules, group, targetId, order.CostKind, baseCost, optionalDeployment);
             if (rules.DeferStatusDeployment(order))
                 return $"{(reinforce ? "准备增援" : "准备部署")} {group.Label}，进入费用窗口";
         }
@@ -134,7 +135,6 @@ internal sealed partial class BoardActions
             throw new OperationError($"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
         if (order.PreviewCostOnly)
             return "";
-        var optionalDeployment = !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
 
         var requested = order.Cells;
         var regionId = order.RegionId;
