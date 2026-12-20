@@ -22,6 +22,74 @@ public sealed class SkirmishControlTests
 
     private static int Value(TableView view, string id) => view.Trackers.Single(t => t.Id == id).Value;
 
+    private static async Task<PackageDef> Delivery(Game game, bool atHome, SkirmishDeliveryRule rule)
+    {
+        var demo = await game.Demo();
+        return demo with
+        {
+            Tokens = [.. demo.Tokens, new("cargo", "零件", "#335566", null) { Kind = "objective" }],
+            Scenarios = demo.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+            {
+                Tokens = [new("cargo", 1, 1), new("cargo", 2, 1), new("cargo", 3, 1)],
+                Zones = [new("p1", "甲区", [[atHome ? 1 : 4, 1]]), new("p2", "乙区", [[atHome ? 4 : 1, 1]])],
+                SkirmishDelivery = rule
+            }).ToArray()
+        };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeliveryCountsCarriersAndRestoresCargoOnUndo(bool atHome)
+    {
+        await using var game = new Game();
+        await game.Join(await Delivery(game, atHome, new("cargo", 6, 1)));
+        var group = await game.Group("p1", 3);
+        var figureId = group.FigureIds.Single();
+        await game.Red.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, game.Token);
+        var start = await game.Red.Apply(new { type = "activation.start", groupId = group.Id }, game.Token);
+        int? Speed(TableView view) => view.Figures.Single(f => f.Id == figureId).Speed;
+        var reduced = Speed(start) - 1;
+        foreach (var token in start.Tokens.Where(t => t.X <= 2))
+        {
+            var pick = await game.Red.Apply(new { type = "interact", figureId,
+                target = new { kind = "token", id = token.Id } }, game.Token);
+            Assert.Equal(reduced, Speed(pick));
+            if (pick.Action.ActionsLeft == 1)
+            {
+                var moved = await game.Red.Apply(new { type = "action.move" }, game.Token);
+                Assert.Equal(reduced, moved.Action.MovementPoints);
+                await game.Red.Apply(new { type = "undo" }, game.Token);
+            }
+        }
+        await game.Restart();
+        await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = 34 }, game.Token);
+        var result = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal(atHome ? 40 : 34, Value(result, "vp-p1"));
+        Assert.Equal(atHome, result.SkirmishResult?.Winner == "p1");
+        Assert.Equal(atHome ? Speed(start) : reduced, Speed(result));
+        Assert.Equal(atHome ? 0 : 2, result.Tokens.Count(t => t.CarrierFigureId == figureId));
+        Assert.Contains(result.Tokens, t => t.X == 3);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(34, Value(undo, "vp-p1"));
+        Assert.Null(undo.SkirmishResult);
+        Assert.Equal(2, undo.Tokens.Count(t => t.CarrierFigureId == figureId));
+        Assert.Equal(reduced, Speed(undo));
+    }
+
+    [Fact]
+    public async Task RejectsInvalidDeliveryRules()
+    {
+        await using var game = new Game();
+        using var http = game.App.CreateClient();
+        foreach (var rule in new SkirmishDeliveryRule[] { new("missing", 4), new("cargo", 0), new("cargo", 2, -1) })
+        {
+            var package = await Delivery(game, true, rule);
+            using var result = await http.PutAsJsonAsync("/api/packages/delivery", package with { Id = "delivery" }, game.Token);
+            Assert.Contains("运送计分无效", await result.Content.ReadAsStringAsync(game.Token));
+        }
+    }
+
     [Fact]
     public async Task ControlledTokenOnBlockedTerrainIsAnInteractionAndScoringEndpoint()
     {

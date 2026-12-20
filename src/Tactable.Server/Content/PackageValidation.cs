@@ -270,6 +270,13 @@ internal static partial class PackageValidation
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
                 $"场景 {scenario.Id} 的标记物或部署区无效");
 
+            if (scenario.SkirmishDelivery is { } delivery)
+                Require(delivery.Points > 0 && delivery.SpeedPenalty >= 0 && scenario.HasSkirmishZones()
+                    && delivery.TokenDefId != scenario.SkirmishControl?.TokenDefId
+                    && package.Tokens.Any(t => t.Id == delivery.TokenDefId && t.Kind == "objective")
+                    && scenario.Tokens!.Any(t => t.DefId == delivery.TokenDefId && PackageEndpoints.IsPublicToken(t)),
+                    $"场景 {scenario.Id} 的遭遇战运送计分无效");
+
             if (scenario.SkirmishControl is { } control)
                 Require(scenario.Tokens!.Any(t => t.DefId == control.TokenDefId && PackageEndpoints.IsPublicToken(t))
                     && control.Points > 0 && control.BackPoints is null or >= 0
