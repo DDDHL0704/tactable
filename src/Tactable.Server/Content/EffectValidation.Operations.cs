@@ -210,7 +210,17 @@ internal sealed partial class EffectValidation
                     if (String(args["pool"]) == "free")
                         Require(OnlyAt(scope.Timing, RuleTiming.DiceRoll),
                             $"{args.Label}的 free 骰池重掷需要 dice.roll 时点");
-                    if (args.Has("countTargets"))
+                    if (args.Has("countAttribute"))
+                    {
+                        Require(operation.Type == "rerollDie" && String(args["pool"]) == "attack"
+                            && OnlyAt(scope.Timing, RuleTiming.AttackRoll) && args.Has("choose")
+                            && !args.Has("count") && !args.Has("countTargets"),
+                            $"{args.Label}的 countAttribute 只用于攻击骰重掷待选，不能另填次数");
+                        args.String("countAttribute");
+                        args.Target("attributeOwner");
+                        args.Check("excludeDie", Die, optional: true);
+                    }
+                    else if (args.Has("countTargets"))
                     {
                         Require(operation.Type == "rerollDie" && String(args["pool"]) == "test"
                             && OnlyAt(scope.Timing, RuleTiming.TestRoll) && args.Has("choose") && !args.Has("count"),

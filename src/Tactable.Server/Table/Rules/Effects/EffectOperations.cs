@@ -727,6 +727,18 @@ internal sealed partial class EffectExecution
                 return;
             arguments["chooseSeat"] = JsonSerializer.SerializeToElement(choosingSeat);
         }
+        if (operation.Type == "rerollDie" && ArgText("countAttribute") is { } attribute)
+        {
+            var owners = Candidates(Read<TargetSpec>("attributeOwner")!, limit: false);
+            if (owners.Length != 1 || owners[0].Figure is not { } figure)
+                return;
+            var face = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
+            var excluded = ArgText("excludeDie");
+            var count = face.Attributes?.GetValueOrDefault(attribute)?.Count(die => die != excluded) ?? 0;
+            if (count == 0)
+                return;
+            arguments["count"] = JsonSerializer.SerializeToElement(count);
+        }
         var rerollFlag = operation.Type == "rerollDie" && ArgText("recordFlag") is { } flag
             ? Source.Flag(flag) : null;
         RecordOutput(operation.Type, arguments, rerollFlag);

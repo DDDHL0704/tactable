@@ -2645,6 +2645,97 @@ public sealed class AttackPipelineTests
         Assert.Empty(view.Figures.Single(figure => figure.Id == spotter.Id).Conditions);
     }
 
+    [Fact]
+    public async Task DefenderMayReplaceOnceAndCannotRerollTheReplacement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!;
+            unit["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            unit["canReplaceRerollDie"] = true;
+            var die = new JsonObject { ["id"] = "cover", ["name"] = "掩体", ["color"] = "gray", ["pool"] = "defense" };
+            SetFaces(die, block: 1);
+            package["dice"]!.AsArray().Add(die);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"defensive-rerolls","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],"operations":[
+                    {"type":"rerollDie","pool":"defense","count":1,"choose":"required"},
+                    {"type":"rerollDie","pool":"defense","count":1,"choose":"required"}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+        var attack = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("p2", attack.Action.WaitingFor);
+        var offered = await defender.View(view => view.Action.Choice?.Kind == "effect", token);
+        Assert.DoesNotContain(offered.Action.Choice!.Options!, o => o.Id == "1:green");
+        var result = await defender.Apply(Choose(offered, "1:cover"), token);
+        Assert.NotEqual("p2", result.Action.WaitingFor);
+        var replaced = Assert.Single(Assert.Single(result.Rolls).Dice, d => d.Pool == "defense");
+        Assert.Equal("cover", replaced.DieId);
+        Assert.True(replaced.Rerolled);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChosenAllyLimitsRerollsAndOnlySamePoolCanReplace(bool contributes)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var source = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            source["canReplaceRerollDie"] = true;
+            source["attack"]!["dice"] = new JsonArray("strike", "strike");
+            var ally = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+            ally["attributes"] = new JsonObject { ["strength"] = new JsonArray("green", contributes ? "strike" : "green") };
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"ally-reroll","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1",
+                    "attackScope":{"kind":"attacker","relation":"self"}},
+                  "mode":"triggered","timing":["attack.roll"],
+                  "operations":[{"type":"choose","choiceId":"helper","required":true,"prompt":"选择协助者",
+                    "source":{"kind":"range","range":3,"relation":"ally","objectKind":"figure","excludeRef":"source.figure"}},
+                    {"type":"rerollDie","pool":"attack","choose":"optional","countAttribute":"strength",
+                     "attributeOwner":{"kind":"context","selector":"choice.helper"},"excludeDie":"green"}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var helper = await Deploy(attacker, "p1-unit-2", "p1", 1, 2, token);
+        var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+        var cell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+        var view = await attacker.Apply(Choose(cell, "0"), token);
+        if (view.Action.Choice?.Options?.Any(o => o.Id == helper.Id) == true)
+            view = await attacker.Apply(Choose(view, helper.Id), token);
+        if (contributes)
+        {
+            var options = view.Action.Choice!.Options!;
+            Assert.Contains(options, o => o.Id == "0:green");
+            Assert.DoesNotContain(options, o => o.Id == "0:guard");
+            view = await attacker.Apply(Choose(view, "0:green"), token);
+        }
+        Assert.Equal("surge", view.Action.Choice?.Kind);
+        var dice = Assert.Single(view.Rolls).Dice;
+        Assert.Equal(contributes ? "green" : "strike", dice[0].DieId);
+        Assert.Equal(contributes, dice[0].Rerolled);
+        Assert.False(dice[1].Rerolled);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
