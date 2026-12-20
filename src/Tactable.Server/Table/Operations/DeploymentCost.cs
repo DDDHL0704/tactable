@@ -3,7 +3,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
-internal sealed record DeploymentCost(int Base, long Delta, string[] Cards)
+internal sealed record DeploymentCost(int Base, long Delta, string[] Cards, int? FigureCount = null)
 {
     public long Total => Math.Max(0, Base + Delta);
 
@@ -25,7 +25,12 @@ internal sealed record DeploymentCost(int Base, long Delta, string[] Cards)
             .Sum(item => (long)item.Delta) + outputs.Sum(output => (long)output.Arguments["delta"].GetInt32());
         var cards = outputs.Select(output => EffectRuntime.Text(output.Arguments.GetValueOrDefault("sourceCardId")))
             .OfType<string>().Distinct().ToArray();
-        return new(baseCost, delta, cards);
+        var counts = outputs.Select(output => output.Arguments.GetValueOrDefault("figureCount"))
+            .Where(value => value.ValueKind == System.Text.Json.JsonValueKind.Number)
+            .Select(value => value.GetInt32()).ToArray();
+        if (counts.Length > 1 || counts.Length > 0 && (group.Owner != "p1" || counts[0] > group.FigureIds.Length))
+            throw new OperationError("部署人数与目标小组不符或已重复指定");
+        return new(baseCost, delta, cards, counts.Length == 0 ? null : counts[0]);
     }
 
     private static string Key(GroupView group, string kind) => $"{kind}:{group.Id}";

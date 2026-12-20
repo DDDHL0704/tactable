@@ -106,7 +106,7 @@ internal sealed partial class BoardActions
         if (!reinforce && !canDeploy)
             throw new OperationError("这个部署组当前不能部署");
 
-        FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
+        FigureView[] placing = reinforce ? [figures.First(figure => figure.IsGroupVacancy)] : figures;
         var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
         var targetId = placing[0].Id;
         var optionalDeployment = !reinforce && !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
@@ -119,6 +119,8 @@ internal sealed partial class BoardActions
 
         var price = surgeFunded ? new DeploymentCost(baseCost, 0, [])
             : DeploymentCost.Resolve(board, finish ? rules : null, group, targetId, order.CostKind, baseCost);
+        if (price.FigureCount is { } count)
+            placing = placing[..count];
         // 保留费用时点的基础费用，开窗减费与其他费用修正一起结算。
         if (!surgeFunded && !reinforce && window?.DeploymentDiscount is { } discount
             && unit.Tags?.Any(discount.TagsAny.Contains) == true)
@@ -137,6 +139,10 @@ internal sealed partial class BoardActions
             return "";
 
         var requested = order.Cells;
+        // 旧客户端先选整组落点，费用待选随后才确定人数。
+        if (placing.Length < figures.Length && price.FigureCount is not null
+            && requested.ValueKind == JsonValueKind.Array && requested.GetArrayLength() == figures.Length)
+            requested = JsonSerializer.SerializeToElement(requested.EnumerateArray().Take(placing.Length));
         var regionId = order.RegionId;
         var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
         if (!surgeFunded && requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true)
@@ -216,6 +222,11 @@ internal sealed partial class BoardActions
         }
         if (!reinforce)
         {
+            // 未出场的组员可在之后增援。它们没有被击败，不触发击败效果。
+            if (count < group.FigureIds.Length)
+                for (var i = 0; i < board.Figures.Count; i++)
+                    if (board.Figures[i] is { X: null } member && member.GroupId == group.Id)
+                        board.Figures[i] = member with { AwaitingReinforcement = true };
             board.Story?.UnrevealedReserveGroups.Remove(group.Id);
             if (rules is not null && !rules.IsPreview)
                 GroupAttachments.Deployed(rules, group, costCards, optionalDeployment);
@@ -343,7 +354,7 @@ internal sealed partial class BoardActions
         var index = target.Figures.FindIndex(item => item.Id == figure.Id);
         target.Figures[index] = figure with
         {
-            X = cell.X, Y = cell.Y, Defeated = false, Damage = 0, Strain = 0, Conditions = [], Flags = []
+            X = cell.X, Y = cell.Y, Defeated = false, AwaitingReinforcement = false, Damage = 0, Strain = 0, Conditions = [], Flags = []
         };
     }
 
@@ -404,7 +415,7 @@ internal static class StatusDeployment
             return (false, false);
 
         var onMap = figures.Count(IsOnMap);
-        var defeated = figures.Count(figure => figure.Defeated);
+        var missing = figures.Count(figure => figure.IsGroupVacancy);
         var window = board.Story?.DeploymentWindow;
         if (board.Story?.DeploymentWindowOpen == true)
         {
@@ -412,7 +423,7 @@ internal static class StatusDeployment
                 return (false, false);
         }
         if (onMap > 0)
-            return (false, unit.ReinforceCost is not null && defeated > 0
+            return (false, unit.ReinforceCost is not null && missing > 0
                 && board.Story?.NoReinforceGroups.Contains(group.Id) != true
                 && board.Effects.DeploymentRestrictions.Any(item => item.GroupId == group.Id && item.NoReinforce) != true);
 
@@ -422,7 +433,7 @@ internal static class StatusDeployment
         var allowsRedeploy = !unit.Unique && board.Story?.NoRedeployGroups.Contains(group.Id) != true
             && board.Effects.DeploymentRestrictions.Any(item => item.GroupId == group.Id && item.NoRedeploy) != true;
         return (!anotherUniqueInPlay && !figures.Any(figure => board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
-            && (defeated == 0 || defeated == figures.Length && allowsRedeploy), false);
+            && (missing == 0 || missing == figures.Length && allowsRedeploy), false);
     }
 
     public static bool IsOnMap(FigureView figure) =>
@@ -433,7 +444,7 @@ internal static class StatusDeployment
         var group = board.Groups.Find(group => group.Id == groupId && group.Owner == "p1");
         if (group is not null && group.FigureIds.Length > 0
             && package.Units.FirstOrDefault(unit => unit.Id == group.UnitDefId) is { Unique: true } unit
-            && board.Figures.Where(figure => figure.GroupId == groupId).All(figure => figure.Defeated))
+            && board.Figures.Where(figure => figure.GroupId == groupId).All(figure => figure.IsGroupVacancy))
             board.DefeatedUniqueUnits.Add(unit.Name);
     }
 }

@@ -87,7 +87,7 @@ internal static class GroupAttachments
     }
 
     internal static bool LastDefeated(BoardState board, string groupId) =>
-        !board.Figures.Any(figure => figure.GroupId == groupId && !figure.Defeated);
+        !board.Figures.Any(figure => figure.GroupId == groupId && !figure.IsGroupVacancy);
 
     internal static void ReturnAfterDefeat(RuleBatchContext rules, RuleTrigger trigger)
     {

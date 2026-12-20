@@ -681,6 +681,72 @@ public sealed class StatusDeploymentTests
         Assert.False(reinforced.Figures.Single(figure => figure.Id == group.FigureIds[0]).Defeated);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ReducedDeploymentChargesOnlyForSelectedFiguresAndCanBeReinforced(int count)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]![0]!;
+        unit["figures"] = 3;
+        unit["cost"] = 9;
+        unit["reinforceCost"] = 3;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"split","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["deploy.cost"],
+              "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"deploy"},
+              "operations":[
+                {"type":"choose","choiceId":"size","required":false,"prompt":"选择先行人数",
+                 "source":[{"id":"one","label":"一人"},{"id":"two","label":"两人"}]},
+                {"type":"if","condition":{"type":"compare","ref":"choice.size","operator":"eq","value":"one"},
+                 "then":[{"type":"modifyCost","costKind":"deploy","delta":-6,"limit":6,"figureCount":1,
+                          "target":{"kind":"context","selector":"deploy.figure"}}]},
+                {"type":"if","condition":{"type":"compare","ref":"choice.size","operator":"eq","value":"two"},
+                 "then":[{"type":"modifyCost","costKind":"deploy","delta":-3,"limit":3,"figureCount":2,
+                          "target":{"kind":"context","selector":"deploy.figure"}}]}
+              ]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = staging.Groups.Last(g => g.Owner == "p1");
+        await commander.Apply(new { type = "round.end" }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 * count }, token);
+        Assert.Contains(group.Id, funded.StatusDeployment!.DeployableGroupIds);
+        var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        var deployed = await commander.Apply(new { type = "choice.resolve", choiceId = waiting.Action.Choice!.Id,
+            optionId = count == 1 ? "one" : "two", seq = waiting.Seq, requestId = Guid.NewGuid() }, token);
+        Assert.Equal(0, Threat(deployed));
+        var team = deployed.Figures.Where(f => f.GroupId == group.Id).ToArray();
+        Assert.Equal(count, team.Count(f => f.X != null));
+        Assert.Equal(3 - count, team.Count(f => f.AwaitingReinforcement));
+        Assert.DoesNotContain(team, f => f.Defeated);
+        var ready = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 9 }, token);
+        Assert.Contains(group.Id, ready.StatusDeployment!.ReinforceableGroupIds);
+        var reinforced = await commander.Apply(new { type = "status.reinforce", groupId = group.Id }, token);
+        Assert.Equal(6, Threat(reinforced));
+        Assert.Equal(count + 1, reinforced.Figures.Count(f => f.GroupId == group.Id && f.X != null));
+        var undone = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(3 - count, undone.Figures.Count(f => f.GroupId == group.Id && f.AwaitingReinforcement));
+        foreach (var figure in team.Where(f => f.X != null))
+            undone = await commander.Apply(new { type = "figure.defeat", figureId = figure.Id }, token);
+        Assert.Contains(group.Id, undone.StatusDeployment!.DeployableGroupIds);
+        var again = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        var full = await commander.Apply(new { type = "choice.resolve", choiceId = again.Action.Choice!.Id,
+            optionId = "@skip", seq = again.Seq, requestId = Guid.NewGuid() }, token);
+        Assert.Equal(0, Threat(full));
+        Assert.Equal(3, full.Figures.Count(f => f.GroupId == group.Id && f.X != null));
+        Assert.DoesNotContain(full.Figures, f => f.GroupId == group.Id && f.AwaitingReinforcement);
+    }
+
     [Fact]
     public async Task DefeatedGroupsReturnToHandExceptUniqueGroups()
     {
