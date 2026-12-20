@@ -81,6 +81,7 @@ internal static partial class PackageValidation
             "物品牌的 itemLimitGroup 须用于已分类物品，且为有效编号");
         foreach (var card in package.Cards)
         {
+            Require(card.Preparation?.SellFor is not < 0, $"卡牌 {card.Id} 的 sellFor 不能为负数");
             if (card.TimePeriod is { } period)
                 Require(period.Min <= period.Max, $"卡牌 {card.Id} 的 timePeriod 起点不能晚于终点");
             if (card.Weapon is { } weapon)
