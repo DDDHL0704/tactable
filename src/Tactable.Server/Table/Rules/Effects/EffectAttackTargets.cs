@@ -143,6 +143,7 @@ internal static partial class EffectRuntime
             ("attack.targetKind", candidate.Target.Kind), ("attack.target.owner", targetFigure?.Owner),
             ("attack.targetCell", position?.Cell), ("attack.seat", seat),
             ("attack.controlled", seat != attacker.Owner),
+            (StartingSightRef, StartingSight(board, targetFigure?.Id, attacker.Id)),
             ("attack.targetCanSeeAttacker", targetCanSeeAttacker),
             ("attack.targetHasMelee", targetHasMelee),
             ("attack.weaponType", weaponType), ("attack.distance", distance),

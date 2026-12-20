@@ -385,6 +385,7 @@ internal sealed partial class BoardActions
             ("attack.weaponCardId", state.Weapon?.CardId),
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId),
             ("attack.targetHasMelee", targetHasMelee), ("attack.seat", state.Seat),
+            (EffectRuntime.StartingSightRef, EffectRuntime.StartingSight(board, target?.Id, state.AttackerId)),
             ("attack.targetCanSeeAttacker", attacker is not null && target is not null
                 ? EffectRuntime.CanFigureSee(room, board, target, attacker) : (bool?)null),
             ("attack.controlled", attacker is not null && ControlsHostileAttacker(attacker)));
