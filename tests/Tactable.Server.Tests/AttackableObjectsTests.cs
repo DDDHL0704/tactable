@@ -494,6 +494,35 @@ public sealed class AttackableObjectsTests
     }
 
     [Fact]
+    public async Task TokenOnlyDamageSkipsFiguresInTheSameMission()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["faceUp"] = true;
+        scenario["tokens"]![0]!["attackable"] = JsonNode.Parse("""{"health":4}""");
+        scenario["script"]!["setup"]!["groups"]![0]!["reserve"] = false;
+        scenario["script"]!["setup"]!["groups"]![0]!["regionId"] = "depot";
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"wear","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["mission.start"],"operations":[
+                {"type":"forEachTarget","limit":8,"target":{"kind":"playerChoice","objectKind":"damageable","tokensOnly":true},
+                 "operations":[{"type":"damage","amount":1}]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "英雄", token);
+        Assert.Contains(view.Figures, figure => figure.X != null);
+        Assert.All(view.Figures, figure => Assert.Equal(0, figure.Damage));
+        Assert.Equal(1, Assert.Single(view.Tokens, item => item.Health == 4).Damage);
+    }
+
+    [Fact]
     public async Task SecretTokenDamageAndRollAreVisibleOnlyToCommander()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
