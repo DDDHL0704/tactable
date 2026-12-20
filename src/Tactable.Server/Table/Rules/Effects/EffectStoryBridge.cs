@@ -75,6 +75,16 @@ internal sealed partial class StoryEngine
         return groups.Select(group => new StoryLog("deploy.reserve", $"预留部署组 {group.Label}", "p1")).ToArray();
     }
 
+    internal void RevealOpenDeploymentGroups()
+    {
+        state.OpenDeploymentGroupsPublic = true;
+        // 开放组和剧情预备组共用隐藏名单，只揭示已经进入部署手牌的实例。
+        foreach (var id in state.OpenDeploymentGroups ?? [])
+            state.UnrevealedReserveGroups.Remove(id);
+        foreach (var id in state.AdditionalOpenDeploymentGroups)
+            state.UnrevealedReserveGroups.Remove(id);
+    }
+
     internal StoryLog[] RegisterOpenDeploymentGroups(IReadOnlyList<UnitDef> units)
     {
         if (state.OpenDeploymentGroups is not null)
@@ -82,8 +92,9 @@ internal sealed partial class StoryEngine
         var groups = units.Select(unit => BoardActions.AddGroup(board, unit, "p1",
             ContentName.Display(unit.Name, unit.NameZh))).ToArray();
         state.OpenDeploymentGroups = groups.Select(group => group.Id).ToHashSet();
-        foreach (var group in groups)
-            state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        if (!state.OpenDeploymentGroupsPublic)
+            foreach (var group in groups)
+                state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         return groups.Select(group => new StoryLog("deploy.selectOpen", $"选定自选部署组 {group.Label}", "p1")).ToArray();
     }
 
@@ -117,8 +128,8 @@ internal sealed partial class StoryEngine
     internal StoryLog AddOpenDeploymentGroup(UnitDef unit, int firstDeployDiscount, string[]? sharedUnitDefIds)
     {
         var group = BoardActions.AddGroup(board, unit, "p1", ContentName.Display(unit.Name, unit.NameZh));
-        // 额外组在第一次落位前保密，并保留任务原本的阵容选择方式。
-        state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        if (!state.OpenDeploymentGroupsPublic)
+            state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         state.AdditionalOpenDeploymentGroups.Add(group.Id);
         if (firstDeployDiscount > 0)
             board.Effects.CostModifiers.Add(new(group.Id, "deploy", -firstDeployDiscount, "task", "task", UntilDeployed: true)
