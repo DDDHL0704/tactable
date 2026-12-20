@@ -72,9 +72,12 @@ internal static partial class EffectRuntime
         var lastPlay = rules.Board.Effects.LastCommandPlayRound;
         var first = !lastPlay.TryGetValue(seat, out var round) || round != rules.Board.Round;
         lastPlay[seat] = rules.Board.Round;
+        // 每张牌公开时取一次分差，同批前一张牌的计分已生效。
+        var difference = TrackerValue(rules.Board, "vp-p2") - TrackerValue(rules.Board, "vp-p1");
+        var opponentLead = seat == "p1" ? difference : -difference;
         Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}",
             new(seat, userFigureId, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
-                ("card.firstPlayThisRound", first))));
+                ("card.firstPlayThisRound", first), ("card.opponentScoreLead", opponentLead))));
     }
 
     internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId)

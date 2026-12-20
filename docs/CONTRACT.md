@@ -331,7 +331,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `cards[].commandUser?: {unitName?: string; faction?: string; tags?: string[]}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
 - `card.playCommands` 的一次提交代表一个时点。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。
-- `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。
+- `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。`card.opponentScoreLead` 为该牌公开时对手胜利点减去打牌方胜利点。正数表示打牌方落后。同批逐张取值，计入前面已结算的得分。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind`、`deploy.baseCost` 和 `deploy.optional`。整组部署时，常规状态阶段和明确标为可选部署的窗口为真。增援和开场盟友部署为假。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - `deploy.cost` 和 `deploy.after` 都提供 `deploy.unitDefId`，取部署组的单位定义编号。用 `compare` 的 `eq` 匹配一个编号，或用 `in` 匹配多个编号。
 - 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
