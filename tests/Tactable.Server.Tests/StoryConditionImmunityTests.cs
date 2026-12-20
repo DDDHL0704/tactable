@@ -4,8 +4,10 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryConditionImmunityTests
 {
-    [Fact]
-    public async Task ScriptImmunityAppliesToOneFigureAndSurvivesUndoAndRestart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScriptImmunityAppliesToOneFigureAndSurvivesUndoAndRestart(bool categoryOnly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -18,7 +20,7 @@ public sealed class StoryConditionImmunityTests
         {
             using var http = app.CreateClient();
             var package = await StoryDataTests.StoryPackage(http);
-            ((JsonArray)package["conditions"]!).Add(new JsonObject { ["id"] = "stun", ["name"] = "眩晕", ["color"] = "purple" });
+            ((JsonArray)package["conditions"]!).Add(new JsonObject { ["id"] = "stun", ["name"] = "眩晕", ["category"] = "harmful", ["color"] = "purple" });
             var script = package["scenarios"]![0]!["script"]!;
             ((JsonArray)script["regions"]!).Add(JsonNode.Parse("""
                 {"id":"yard","name":"院子","cells":[[2,1]]}
@@ -46,6 +48,14 @@ public sealed class StoryConditionImmunityTests
                         "target":{"kind":"region","selector":"depot","objectKind":"figure"}}]}
                 ]
                 """);
+            if (categoryOnly)
+            {
+                ((JsonArray)package["conditions"]!).Add(JsonNode.Parse("""
+                    {"id":"guarded","name":"警戒","category":"helpful","color":"green"}
+                    """));
+                foreach (var effect in package["effects"]!.AsArray())
+                    effect!["operations"]![0]!["category"] = "harmful";
+            }
             using var imported = await StoryDataTests.Import(http, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
             await using var hero = new TableSession(app);
@@ -67,6 +77,13 @@ public sealed class StoryConditionImmunityTests
         Assert.Empty(blocked.Figures.Single(figure => figure.Id == protectedId).Conditions);
         var allowed = await reconnected.Apply(adjustment with { figureId = otherId }, token);
         Assert.Contains("stun", allowed.Figures.Single(figure => figure.Id == otherId).Conditions);
+
+        if (categoryOnly)
+        {
+            var aided = await reconnected.Apply(adjustment with { conditionsAdd = new[] { "guarded" } }, token);
+            Assert.Contains("guarded", aided.Figures.Single(figure => figure.Id == protectedId).Conditions);
+            await reconnected.Apply(new { type = "undo" }, token);
+        }
 
         var disabled = await reconnected.Apply(new { type = "story.trigger", eventId = "check" }, token);
         Assert.Contains("stun", disabled.Figures.Single(figure => figure.Id == protectedId).Conditions);

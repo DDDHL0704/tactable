@@ -159,6 +159,8 @@ internal sealed partial class EffectValidation
                         args.Value("remainingHealth", 1);
                     break;
                 case "setConditionImmunity":
+                    args.String("category", optional: true);
+                    goto case "setDamageImmunity";
                 case "setDamageImmunity":
                     args.Target("target", scope.Target);
                     args.Check("enabled", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
