@@ -243,20 +243,22 @@ internal sealed partial class StoryEngine
             JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement);
     }
 
+    private StoryLog MoveStoryToken(TokenView token, string reference, Cell cell)
+    {
+        // 连续选格结束后才检查事件，保留中途踏入又离开的区域。
+        tokenSteps.Add(new(reference, new(token.X, token.Y), cell));
+        board.Tokens[board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
+        var label = token.FaceUp ? token.Label : "暗面标记";
+        return new("token.move", $"移动{label}到{CellLabel.For(cell.X, cell.Y)}", state.Tokens[token.Id].Audience);
+    }
+
     private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected)
     {
         if (action.Type == "token.place")
             return PlaceToken(action.Ref, action.DefId!, cell.X, cell.Y, action.FaceUp ?? true, action.Audience, action.Attackable);
 
         if (action.Type == "token.move")
-        {
-            var token = ObjectToken(action.Ref!)!;
-            // 连续选格结束后才检查事件，保留中途踏入又离开的区域。
-            tokenSteps.Add(new(action.Ref!, new(token.X, token.Y), cell));
-            board.Tokens[board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
-            var label = token.FaceUp ? token.Label : "暗面标记";
-            return new(action.Type, $"移动{label}到{CellLabel.For(cell.X, cell.Y)}", state.Tokens[token.Id].Audience);
-        }
+            return MoveStoryToken(ObjectToken(action.Ref!)!, action.Ref!, cell);
 
         selected = [.. selected, cell];
         if (selected.Length < figures.Length)

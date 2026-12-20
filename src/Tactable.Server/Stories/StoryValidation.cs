@@ -774,6 +774,12 @@ internal static class StoryValidation
                     : action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
                     : action.Ref is null && ValidTokenRefs(action.Refs)
                         && (action.GroupRef is null ? action.Index is null : ValidGroup(action.GroupRef, action.Index))),
+            "token.claim" or "token.moveEach" => IsSeat(action.ChooseSeat)
+                && (action.Type == "token.claim" ? action.Spaces is null : action.Spaces is > 0)
+                && action.TokenOptions is { Length: > 0 } options
+                && options.All(o => o is not null && Has(tokenRefs, o.Ref)
+                    && (o.When is null || ValidCondition(o.When) && IsBoardCondition(o.When)))
+                && options.Select(o => o.Ref).Distinct().Count() == options.Length,
             "token.consume" => ValidTokenRefs(action.Refs)
                 && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason)
                 && (action.ChooseSeat is null || IsSeat(action.ChooseSeat)) && action.Damage is null or >= 0,
