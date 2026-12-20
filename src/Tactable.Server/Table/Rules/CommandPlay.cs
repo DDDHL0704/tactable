@@ -66,6 +66,7 @@ internal static class CommandPlay
             && (user?.Faction is null || user.Faction == unit.Faction)
             && (user?.Small != true || figure.W == 1 && figure.H == 1)
             && (user?.Large != true || figure.W > 1 || figure.H > 1)
+            && (user?.Unique != true || unit.Unique)
             && (user?.Massive != true || unit.Massive)
             && (user?.TagsAny is null || user.TagsAny.Any(tag => unit.Tags?.Contains(tag) == true))
             && (user?.Tags is null || user.Tags.All(tag => unit.Tags?.Contains(tag) == true));

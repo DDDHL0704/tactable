@@ -329,7 +329,8 @@ internal sealed partial class EffectExecution
         }
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
         state.Values.Remove("discardedCommand.cost");
-        if (source.Kind == "hand" && destination.Kind == "discard" && moved.FaceUp
+        if ((source.Kind == "hand" || state.Steps[0].Operation.Type == "inspectCommandTop")
+            && destination.Kind == "discard" && moved.FaceUp
             && rules.Room.Package.Cards.FirstOrDefault(item => item.Id == moved.DefId)
                 is { Deck: "command", Cost: { } cost })
             state.Values["discardedCommand.cost"] = JsonSerializer.SerializeToElement(cost);
@@ -370,6 +371,51 @@ internal sealed partial class EffectExecution
     private bool UsableCommand(CardView card, string seat) =>
         !card.Disabled && card.AttachedToGroupId is null && (card.SecretOwner is null || card.SecretOwner == seat)
         && rules.Room.Package.Cards.Any(def => def.Id == card.DefId && def.Deck == "command");
+
+    private void InspectCommandTop()
+    {
+        var opponent = EffectRuntime.Opponent(Seat);
+        if (rules.Room.Mode != "skirmish" || FindDeck($"{opponent}-deck") is not { } deck
+            || Board.Zones.Find(z => z.Id == $"{opponent}-discard" && z.Visibility == "all" && !z.Disabled) is not { } discard)
+            return;
+
+        // 只在查看者的待选里列出牌名，未选的牌保持原顺序和保密归属。
+        var options = deck.Cards.Take(Number("count", 1)).TakeWhile(card => UsableCommand(card, opponent))
+            .Select(card =>
+            {
+                var definition = rules.Room.Package.Cards.Single(def => def.Id == card.DefId);
+                return new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh));
+            }).ToArray();
+        if (Pick("inspectCommandTop", options, "选择一张对方牌堆顶的指令牌弃置") is { } selected)
+            MoveSelectedCard(deck, discard, selected, shuffle: false);
+    }
+
+    private void DiscardRandomCommands()
+    {
+        var owner = ArgText("side") == "owner" ? Seat : EffectRuntime.Opponent(Seat);
+        if (rules.Room.Mode != "skirmish"
+            || Board.Zones.Find(z => z.Id == $"{owner}-hand" && !z.Disabled) is not { } hand
+            || Board.Zones.Find(z => z.Id == $"{owner}-discard" && z.Visibility == "all" && !z.Disabled) is not { } discard)
+            return;
+
+        var choices = hand.Cards.Where(card => UsableCommand(card, owner)).ToList();
+        var count = Number("count", 1);
+        for (var i = 0; i < count; i++)
+        {
+            if (choices.Count == 0)
+                return;
+            var index = ReplayRandom.GetInt32(choices.Count);
+            var card = choices[index];
+            choices.RemoveAt(index);
+            Remember(hand, hand.Cards.IndexOf(card), card);
+            hand.Cards.Remove(card);
+            var moved = card with { FaceUp = true, SecretOwner = null };
+            discard.Cards.Add(moved);
+            EffectRuntime.EnqueueCardMove(rules, hand, discard, moved);
+            state.Changed = true;
+        }
+        Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
 
     private void DiscardCommandTop()
     {

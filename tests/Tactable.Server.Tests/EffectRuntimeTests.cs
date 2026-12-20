@@ -4238,6 +4238,88 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task InspectCommandTopKeepsUnchosenCardsPrivateAndOrdered(int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("inspect", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"inspectCommandTop","count":2,
+             "onSuccess":[{"type":"resource","target":"owner","resourceId":"vp-p1",
+             "delta":{"ref":"discardedCommand.cost"}}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        for (var i = 0; i < count; i++)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-deck", defId = $"p2-card-0{3-i}" }, token);
+        var result = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (count > 1)
+        {
+            var options = result.Action.Choice!.Options!;
+            Assert.Equal(2, options.Length);
+            Assert.Null((await blue.View(v => v.Seq == result.Seq, token)).Action.Choice!.Options);
+            result = await red.Apply(Choose(result, options[0].Id), token);
+        }
+        Assert.Null(result.Action.Choice);
+        Assert.Equal(count == 0 ? 0 : 2, result.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var pile = result.Zones.Single(z => z.Id == "p2-discard").Cards;
+        if (count == 0)
+            Assert.Empty(pile);
+        else
+            Assert.Equal("p2-card-03", Assert.Single(pile).DefId);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p2-discard").Cards);
+        if (count > 0)
+        {
+            var drawn = await blue.Apply(new { type = "card.draw", fromZoneId = "p2-deck", toZoneId = "p2-hand", count }, token);
+            Assert.Equal(Enumerable.Range(0, count).Select(i => $"p2-card-0{3-i}"),
+                drawn.Zones.Single(z => z.Id == "p2-hand").Cards.Select(c => c.DefId));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 1)]
+    [InlineData(2, 3)]
+    public async Task RandomDiscardOnlyContinuesAfterPayment(int own, int other)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("exchange", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"discardRandomCommands","side":"owner","count":1,
+             "onSuccess":[{"type":"discardRandomCommands","side":"opponent","count":2}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        if (own > 0)
+            await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01", count = own }, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-01", count = other }, token);
+        var result = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(Math.Min(own, 1), result.Zones.Single(z => z.Id == "p1-discard").Cards.Count());
+        var discarded = result.Zones.Single(z => z.Id == "p2-discard").Cards;
+        Assert.Equal(own == 0 ? 0 : Math.Min(other, 2), discarded.Select(card => card.Id).Distinct().Count());
+        Assert.All(discarded, card => Assert.Equal("p2-card-01", card.DefId));
+        Assert.All(result.Zones.Single(z => z.Id == "p2-hand").Cards, card => Assert.Null(card.DefId));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(own, undo.Zones.Single(z => z.Id == "p1-hand").Cards.Count());
+        Assert.Equal(other, undo.Zones.Single(z => z.Id == "p2-hand").Cards.Count());
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(1, true)]
     [InlineData(3, true)]
@@ -10158,6 +10240,10 @@ public sealed class EffectRuntimeTests
         var clear = Effect("clean-up", "unit", Unit, RuleTiming.ActivationStart,
             """
             {"type":"removeAllConditions","category":"harmful","target":{"kind":"self"}}
+            """,
+            """
+            {"type":"distributePowerMarkers","amount":{"sum":[1,{"ref":"removedConditions.count"}]},
+             "powerId":"power.damage","target":{"kind":"self"}}
             """);
         var room = TestRoom(demo with
         {
@@ -10185,6 +10271,9 @@ public sealed class EffectRuntimeTests
 
         var current = FigureDamage.RequireFigure(room.Board, actor.Id);
         Assert.Equal(applied[1..], FigureDamage.Conditions(room.Board, current));
+        var granted = Assert.Single(current.Markers!);
+        Assert.Equal("power.damage", granted.Id);
+        Assert.Equal(2, granted.Count);
         Assert.Equal(applied[1].InstanceId, Assert.Single(room.Board.Effects.TimedConditions).InstanceId);
     }
 

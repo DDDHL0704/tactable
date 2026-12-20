@@ -124,6 +124,8 @@ internal sealed partial class EffectExecution
         ["discard"] = effect => effect.DiscardCard(),
         ["card.move"] = effect => effect.MoveCard(),
         ["chooseMoveCard"] = effect => effect.ChooseMoveCard(),
+        ["inspectCommandTop"] = effect => effect.InspectCommandTop(),
+        ["discardRandomCommands"] = effect => effect.DiscardRandomCommands(),
         ["discardCommandTop"] = effect => effect.DiscardCommandTop(),
         ["drawCommands"] = effect => effect.DrawCommands(),
         ["returnRandomCommand"] = effect => effect.ReturnRandomCommand(),
