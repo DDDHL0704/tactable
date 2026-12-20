@@ -3,6 +3,8 @@ using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
 
+internal sealed record HeroRole(string FigureId, string Label);
+
 internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
 {
     public string MapStageId { get; set; } = StoryMapStage.Initial;
@@ -20,6 +22,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public Dictionary<string, StoryGroupStats> GroupStats { get; init; } = [];
     public Dictionary<string, StoryCarrierStats> CarrierStats { get; init; } = [];
     public HashSet<string> TrackersWithIncreaseBlocked { get; init; } = [];
+    public Dictionary<string, HeroRole> HeroRoles { get; init; } = [];
     public HashSet<string> HeroGroups { get; init; } = [];
     public HashSet<string> DeployedFigures { get; init; } = [];
     public Dictionary<string, string[]> DeploymentReservations { get; init; } = [];
