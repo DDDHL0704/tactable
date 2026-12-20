@@ -70,20 +70,20 @@ public sealed class CommandPlayTests
             Id = "command-test",
             Units = demo.Units.Select(u => u.Id switch
             {
-                "p1-unit-3" => u with { Faction = "station", Tags = ["heavy", "guard"] },
+                "p1-unit-3" => u with { Unique = true, Faction = "station", Tags = ["heavy", "guard"] },
                 "p1-unit-4" => u with { Faction = "station", Tags = ["guard"] },
                 _ => u
             }).ToArray(),
             Cards = demo.Cards.Select(c => c.Id == "p1-card-01" ? c with
             {
-                CommandUser = new(unit.Name, "station", ["heavy", "guard"])
+                CommandUser = new(unit.Name, "station", ["heavy", "guard"]) { Unique = true }
             } : c).ToArray(),
             Effects = [new("inspect", 1, new("card", "p1-card-01"), "triggered", [RuleTiming.CommandCardPlay],
                 [Op("""
                     {"type":"choose","choiceId":"mode","prompt":"选择执行方式","required":true,
                      "source":[{"id":"send","label":"发出信号"},{"id":"keep","label":"维持信号"}]}
                     """),
-                 Op("""{"type":"damage","target":{"kind":"self"},"amount":1}""")]),
+                 Op("""{"type":"damage","target":{"kind":"self"},"amount":{"sum":[{"ref":"board.round"},{"ref":"source.discardCopies"}]}}""")]),
                 new("discard-point", 1, new("unit", unit.Id), "triggered", [RuleTiming.CardDiscard],
                     [Op("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")])]
         };
@@ -132,7 +132,9 @@ public sealed class CommandPlayTests
         Assert.Equal(1, done.Figures.Single(f => f.Id == actor).Damage);
         Assert.Equal(2, done.Trackers.Single(t => t.Id == "vp-p1").Value);
         var later = await red.Apply(new { type, plays = new[] { same } }, token);
-        Assert.NotNull(later.Action.Choice);
+        var again = await red.Apply(new { type = "choice.resolve", choiceId = later.Action.Choice!.Id, optionId = "send",
+            seq = later.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        Assert.Equal(3, again.Figures.Single(f => f.Id == actor).Damage);
         await red.Apply(new { type = "undo" }, token);
         var undo = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(cards.Select(card => card.Id), Cards(undo, "hand").Select(card => card.Id));
@@ -151,6 +153,7 @@ public sealed class CommandPlayTests
     }
 
     [Theory]
+    [InlineData("unique")]
     [InlineData("unit")]
     [InlineData("faction")]
     [InlineData("tag")]
@@ -177,6 +180,7 @@ public sealed class CommandPlayTests
             TagsAny = mismatch == "neither" ? ["light", "fast"] : ["fast", "heavy"],
             Small = mismatch is "second" or "conflict",
             Large = mismatch is "large" or "wide" or "conflict",
+            Unique = mismatch == "unique",
             Massive = mismatch == "massive"
         };
         if (mismatch is "any" or "missing")

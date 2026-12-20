@@ -696,6 +696,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         if (key is null)
             return default;
+        if (key == "board.round")
+            return JsonSerializer.SerializeToElement(Board.Round);
+        if (key == "source.discardCopies" && rules.Room.Mode == "skirmish" && Definition.Source.Kind == "card")
+        {
+            var discard = Board.Zones.Find(zone => zone.Id == $"{Seat}-discard" && zone.Visibility == "all");
+            return JsonSerializer.SerializeToElement(discard?.Cards.Count(card => card.FaceUp
+                && card.Id != Source.CardId && card.DefId == Definition.Source.Ref) ?? 0);
+        }
         if (key == "room.mode")
             return JsonSerializer.SerializeToElement(rules.Room.Mode);
         // 同一场景在不同故事书中可以承担不同任务，按当前登记的任务判断。
@@ -766,9 +774,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 .Any(condition => condition.GetString() == key[appliedConditionPrefix.Length..]));
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
-        if (key == "source.groupId" && Source.FigureId is { } memberId
+        if (key is "source.groupId" or "source.unitDefId" && Source.FigureId is { } memberId
             && Board.Figures.Find(item => item.Id == memberId) is { } member)
-            return JsonSerializer.SerializeToElement(member.GroupId);
+            return JsonSerializer.SerializeToElement(key == "source.groupId" ? member.GroupId : member.UnitDefId);
         if (key is "activation.strain" or "activation.conditionCount"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("activation.figure")) is { } activeId
             && Board.Figures.Find(figure => figure.Id == activeId && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } active)

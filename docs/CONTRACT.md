@@ -329,7 +329,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 两个移动窗口都提供 `activation.figure`，记录发生移动时正在激活的棋子。两个窗口也提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。大型棋子无法推移而改为放置时为 `place`，只记录起点和最终底座，不虚构沿途格。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
 - `mission.start` 在任务布置完毕后发一次。其效果和待选全部完成后发 `mission.openDeployment`，使用同一组任务上下文。常规开放组在 `mission.start` 选，按战役取得记录补选的组在 `mission.openDeployment` 选。两个时点及其待选都结算后才进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
-- `cards[].commandUser?: {unitName?: string; faction?: string; tags?: string[]; tagsAny?: string[]; small?: boolean; large?: boolean; massive?: boolean; anyFigure?: boolean}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。`tagsAny` 需要至少符合其中一个标签，两个标签数组都不能传空、空白项或重复项。`small: true` 要求只占一格，`large: true` 要求占多格，`massive: true` 要求巨型。小型不能与大型或巨型同时启用。`anyFigure: true` 单独使用时只要求选棋子，和其他限制同时出现时仍须满足其他限制。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
+- `cards[].commandUser?: {unitName?: string; faction?: string; tags?: string[]; tagsAny?: string[]; small?: boolean; large?: boolean; massive?: boolean; unique?: boolean; anyFigure?: boolean}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。`tagsAny` 需要至少符合其中一个标签，两个标签数组都不能传空、空白项或重复项。`small: true` 要求只占一格，`large: true` 要求占多格，`massive: true` 要求巨型。小型不能与大型或巨型同时启用。`unique: true` 只允许独特单位。`anyFigure: true` 单独使用时只要求选棋子，和其他限制同时出现时仍须满足其他限制。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
 - `card.playCommands` 的一次提交代表一个时点。本方私下抽到的指令牌也可打出，公开时清除保密归属。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。
 - `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。`card.opponentScoreLead` 为该牌公开时对手胜利点减去打牌方胜利点。正数表示打牌方落后。同批逐张取值，计入前面已结算的得分。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind`、`deploy.baseCost` 和 `deploy.optional`。整组部署时，常规状态阶段和明确标为可选部署的窗口为真。增援和开场盟友部署为假。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
@@ -362,6 +362,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
 - `activation.end` 的 `activation.hasAttacked` 是布尔值。该棋子在自己的这次激活中进入过攻击掷骰步骤时为真，包含免费及插入攻击。掷骰前中止的攻击不计入。
 - `heroActivationsUsed.p1` 和 `heroActivationsUsed.p2` 汇总指定座位可见的战役英雄组已用激活标记数。每组按标记枚数计，同座位的盟友部署牌不计入。没有符合条件的组时为 0。
+- `board.round` 读取当前轮号，`source.unitDefId` 读取来源棋子的单位定义编号。遭遇战的卡牌来源可用 `source.discardCopies` 统计己方公开弃牌区中相同定义的其他正面牌。每次 `removeAllConditions` 后可用 `removedConditions.count` 读取这一步实际移除的状态数，没有移除时为零。
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
@@ -531,6 +532,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组）。从手牌区公开弃置指令牌时，后续步骤可用 `discardedCommand.cost` 读取该牌登记的费用。 |
 | `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
+| `inspectCommandTop` | 遭遇战中，效果所属方私下从对手牌堆顶连续可用的前 `count` 张指令牌中选一张公开弃置。仅一张时自动弃置，余牌顺序不变。仅实际弃牌后执行可选的 `onSuccess`，其中可引用已登记的 `discardedCommand.cost`。 |
+| `discardRandomCommands` | 遭遇战中，从 `side` 指定方（`owner` 或 `opponent`）的可用指令手牌中随机公开弃置 `count` 张。不足时弃完，弃足才执行可选的 `onSuccess`。两种操作的 `count` 都是正整数。 |
 | `discardCommandTop` | 遭遇战中连续公开弃置对手牌堆顶的 `count` 张指令牌。遇到空堆或不可用的牌即停止。逐张触发弃牌，不触发抽牌。 |
 | `redrawCommandHand` | 遭遇战中由效果所属方按 `prompt` 选择一个阵营。该方将手中可用指令牌洗回指令牌堆，再私下抽 `count` 张，牌不足时抽完。两项均必填，张数为正整数。 |
 | `offerCommandDiscard` | 遭遇战中由对手选择是否从其指令牌堆顶连续公开弃置 `count` 张（正整数）。`prompt` 为必填写的提问。仅对手看到选项，不展示牌名。弃足才执行可选的 `onSuccess`，跳过或牌数不足时不弃牌并执行可选的 `onFailure`。不触发抽牌。 |
@@ -549,7 +552,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `test` | `attribute` 或 `attributes`、`target`（仅 `mission.event` 可改填 `heroRole` 岗位 ID，直接由任职英雄检定，离图也有效。无有效人选时跳过并向 `storeAs` 写 0）、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。`strainBonus?` 可填 `{cost, successes}` 固定支付，或 `{maxCost, successesPerCost}` 选择额度，两项均为正整数。选择额度时，检定英雄的控制方可在 0 至 `maxCost` 点间选择，且不能超过剩余耐力，每点增加 `successesPerCost` 个成功。费用在创建骰记录前通过通用效果待选处理，所获成功数计入 `test.successModifier`。费用窗口不使用 `strainBonus`。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。岗位检定可加 `adjacentAllies: true`。仅在该次检定的三个响应窗口内，同方任职英雄、换图暂收的开场盟友及在场友军彼此视为相邻、距离 1 且有视线。响应沿用持有者及实际费用，不改变落点。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正）。指挥方在 `deploy.cost` 对本次 `deploy` 改价还可指定 `figureCount`，为 1 到组人数的整数，同次只能指定一次，不与 `duration` 合用 |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子或部署组 `target`，或牌实例引用 `card` |
-| `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。同一棋子可接收多枚。默认每种最多选一次。可填 `powerByDefenseDie`，键为防御骰编号，值为强化编号。此时只列当前面含匹配防御骰的棋子，每枚只选匹配的强化，允许重复。此操作作为首步且没有匹配棋子时跳过费用和待选。 |
+| `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。同一棋子可接收多枚。默认每种最多选一次。可用 `powerId` 固定发放一种强化，允许重复，不能同时按防御骰分配。可填 `powerByDefenseDie`，键为防御骰编号，值为强化编号。此时只列当前面含匹配防御骰的棋子，每枚只选匹配的强化，允许重复。此操作作为首步且没有匹配棋子时跳过费用和待选。 |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |
 | `spendMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card`。由效果所属座位从 0 到余额选择数量并支付 |
@@ -578,7 +581,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。
 
-`distributePowerMarkers` 的实际分配数最多为四枚。数量为 0 或无合法接收者时直接跳过。用 `sameGroupAs: "activation.groupId"` 可限定到当前激活组。超出持有上限时，各棋子的控制方分别选保留项，整批选择完成后一起写入。待选沿用 `effect`，支持重连续跑和撤销。
+`distributePowerMarkers` 指定 `powerId` 时最多分配 32 枚，其余模式最多四枚。数量为 0 或无合法接收者时直接跳过。用 `sameGroupAs: "activation.groupId"` 可限定到当前激活组。超出持有上限时，各棋子的控制方分别选保留项，整批选择完成后一起写入。待选沿用 `effect`，支持重连续跑和撤销。
 
 `figure.defeated` 在棋子离场时保留离场前的标记余额。同一击败事件的响应共享余额，转交后立即扣减，响应结束后未转出的标记随事件结束。棋子留在地图上的负伤事件继续读取棋子当前余额。`markerCount` 用 `ref: "defeat.figure"` 检查余额，`readMarker` 和 `transferMarker` 可用 `{"kind":"context","selector":"defeat.figure"}` 作为读取或转出的来源。接收棋子可用 `anchor: "defeat.origin"` 按离场前的占格筛选。
 

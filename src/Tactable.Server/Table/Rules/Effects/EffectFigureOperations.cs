@@ -281,6 +281,7 @@ internal sealed partial class EffectExecution
 
     private void RemoveAllConditions()
     {
+        state.Values["removedConditions.count"] = JsonSerializer.SerializeToElement(0);
         if (FigureTarget() is not { } figure)
             return;
         var category = ArgText("category");
@@ -296,6 +297,7 @@ internal sealed partial class EffectExecution
         if (removed.Length == 0)
             return;
 
+        state.Values["removedConditions.count"] = JsonSerializer.SerializeToElement(removed.Length);
         var remaining = conditions.Where(condition => !removedInstances.Contains(condition.InstanceId)).ToArray();
         var changed = FigureDamage.SetConditions(Board, figure, remaining);
         foreach (var condition in removed)
