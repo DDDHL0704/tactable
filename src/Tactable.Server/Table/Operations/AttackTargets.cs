@@ -237,7 +237,8 @@ internal sealed partial class BoardActions
     private AttackSight CurrentAttackSight(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackTarget target, AttackWeapon? weapon, AttackSight sight, bool suppressAbilities = false)
     {
-        sight = sight with { IgnoreFigures = sight.IgnoreFigures || board.ActionState.IgnoreAttackFigureBlockers };
+        if (!suppressAbilities)
+            sight = EffectRuntime.ObserverSight(room, board, geometry, attacker, sight);
         return !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
             ? EffectRuntime.ApplyPassiveAttackSight(room, board, geometry, attacker, seat, attack.Type,
                 new(target, string.Empty, [], null), weapon, sight, attackSourceEffectId)

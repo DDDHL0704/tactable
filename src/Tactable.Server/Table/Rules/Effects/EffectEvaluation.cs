@@ -218,7 +218,7 @@ internal sealed partial class EffectExecution
         ? Geometry(from.Figure).Distance(from.Point, to.Point) : null;
 
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
-        ? Geometry(from.Figure).Measure(from.Point, to.Point).Los : null;
+        ? HasSight(Geometry(from.Figure), from, to, ignoreFigures: false) : null;
 
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null,
         bool optional = false)

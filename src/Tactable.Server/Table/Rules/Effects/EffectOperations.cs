@@ -167,6 +167,7 @@ internal sealed partial class EffectExecution
         ["addSurgesFromCarriedWeapons"] = effect => effect.AddSurgesFromCarriedWeapons(),
         ["addSurgeFromFigure"] = effect => effect.AddSurgeFromFigure(),
         ["shareFigureSurges"] = effect => effect.ShareFigureSurges(),
+        ["ignoreFiguresForActivation"] = effect => effect.IgnoreFiguresForActivation(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
         ["modifyAttack"] = effect => effect.ModifyAttack(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
@@ -620,6 +621,14 @@ internal sealed partial class EffectExecution
     {
         Output("replaceDefeat", ("targetId", Reference("defeat.figure")));
         Insert(Read<EffectOp[]>("operations")!);
+    }
+
+    private void IgnoreFiguresForActivation()
+    {
+        if (Source.FigureId is not { } id || Board.Activation?.FigureId != id)
+            throw new OperationError("只能在自身激活期间忽略棋子遮挡");
+        Board.ActionState = Board.ActionState with { IgnoreAttackFigureBlockers = true };
+        state.Changed = true;
     }
 
     private void ModifyAttackSight()
