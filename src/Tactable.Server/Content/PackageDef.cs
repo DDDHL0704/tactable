@@ -192,6 +192,8 @@ public sealed record CommandUserDef(string? UnitName, string? Faction, string[]?
 
 public sealed record TimePeriodRange([property: JsonRequired] int Min, [property: JsonRequired] int Max);
 
+public sealed record FigureSpeedBonus(int Amount, string? Seat = null, string? Tag = null, bool RequiresAttachment = false);
+
 public sealed record CardDef(
     string Id, string Name, string Deck, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Cost,
     string? Image, string? Text, string? Side)
@@ -204,6 +206,9 @@ public sealed record CardDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardPreparation? Preparation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FigureSpeedBonus? FigureSpeedBonus { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CanSetAttackRerollFace { get; init; }

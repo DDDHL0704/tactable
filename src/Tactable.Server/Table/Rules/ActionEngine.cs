@@ -780,8 +780,26 @@ internal static class ActionEngine
     internal static int Speed(RoomState room, BoardState board, FigureView figure, UnitDef unit)
     {
         var printed = FigureRules.CurrentFace(unit, figure.IsWounded).Speed;
-        return EffectRuntime.AdjustStat(board, figure.Id, "speed", MissionValues.Speed(room, board, figure, printed));
+        long speed = MissionValues.Speed(room, board, figure, printed);
+        // 按当前组和牌区计算，增援与退还附属牌不需要另外同步修正。
+        foreach (var definition in room.Package.Cards)
+        {
+            if (definition.FigureSpeedBonus is not { } bonus || bonus.Seat is not null && bonus.Seat != figure.Owner)
+                continue;
+            if (!HasPublicSource(board, definition.Id))
+                continue;
+            if (bonus.RequiresAttachment && !GroupAttachments.HasAttachment(board, figure.GroupId)
+                || bonus.Tag is not null && !EffectRuntime.UnitTags(room.Package, figure.UnitDefId).Contains(bonus.Tag))
+                continue;
+            speed += bonus.Amount;
+        }
+        return EffectRuntime.AdjustStat(board, figure.Id, "speed", (int)Math.Min(int.MaxValue, speed));
     }
+
+    private static bool HasPublicSource(BoardState board, string definitionId) =>
+        board.Zones.Any(zone => !zone.Disabled && zone.Kind == "play" && zone.Visibility == "all"
+            && zone.Cards.Any(card => card.DefId == definitionId && !card.Disabled && card.FaceUp
+                && card.SecretOwner is null && !board.Interaction.ExhaustedCardIds.Contains(card.Id)));
 
     public static string GrantMovement(RoomState room, BoardState board, string seat)
     {

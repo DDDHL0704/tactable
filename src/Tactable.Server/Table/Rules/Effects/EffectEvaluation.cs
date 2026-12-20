@@ -361,6 +361,8 @@ internal sealed partial class EffectExecution
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
                 (spec.Faction is null || item.Figure is { } factionFigure
                     && ActionEngine.Unit(rules.Room, factionFigure).Faction == spec.Faction) &&
+                (spec.HasGroupAttachment is null || item.Figure is { } member
+                    && GroupAttachments.HasAttachment(Board, member.GroupId) == spec.HasGroupAttachment) &&
                 (spec.HasDeploymentCard is null || item.Figure is { } deploymentFigure
                     && HasDeploymentCard(deploymentFigure) == spec.HasDeploymentCard) &&
                 (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId

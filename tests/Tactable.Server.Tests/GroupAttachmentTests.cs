@@ -12,6 +12,58 @@ namespace Tactable.Server.Tests;
 public sealed class GroupAttachmentTests
 {
     [Fact]
+    public async Task PublicSpeedBonusesFollowTagsAndCountAnEquippedGroupOnce()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var training = new CardDef("training", "训练", "战术", null, null, null, "p1")
+            { FigureSpeedBonus = new(1, "p1", "scout") };
+        var equipment = training with { Id = "equipment", FigureSpeedBonus = new(1, RequiresAttachment: true) };
+        var unit = demo.Units.First(u => u.Id == "p1-unit-1") with { Tags = ["scout"] };
+        var package = demo with
+        {
+            Cards = [.. demo.Cards, training, equipment],
+            Units = [.. demo.Units.Select(u => u.Id == unit.Id ? unit : u)]
+        };
+        PackageValidation.Validate(package);
+        var room = new RoomState("test-room", "code", "测试房间", "skirmish",
+            package, demo.Scenarios[0].Id, DateTimeOffset.UtcNow, [], new(demo.Maps[0], 1, "p1"));
+        var board = room.Board;
+        var figure = new FigureView("first", "patrol", "p1", unit.Id, "步兵", 0, 0, 1, 1, 0, 0, [], [], false);
+        board.Groups.Add(new(figure.GroupId, "p1", unit.Id, "巡逻组", false, [figure.Id]));
+        board.Figures.Add(figure);
+        var play = board.Zones.Single(z => z.Id == "p1-play");
+        var basis = ActionEngine.Speed(room, board, figure);
+        play.Cards.Add(new("drill", training.Id, true, true));
+        play.Cards.Add(new("gear", equipment.Id, true, false));
+        play.Cards.Add(new("copy", training.Id, true, false));
+        Assert.Equal(basis + 1, ActionEngine.Speed(room, board, figure));
+        play.Cards[2] = play.Cards[2] with { FaceUp = false };
+        Assert.Equal(basis + 1, ActionEngine.Speed(room, board, figure));
+        Assert.Equal(basis, ActionEngine.Speed(room, board, figure with { Owner = "p2" }));
+        var effect = new EffectDef("probe", 1, new("unit", unit.Id), "triggered", [RuleTiming.ActivationStart], []);
+        var source = new ActiveEffect("probe", RuleHookScope.P1, 0, effect, "训练", "p1", figure.Id);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("attach"));
+        var execution = new EffectExecution(rules, new(source, new(RuleTiming.ActivationStart, "activation", null), new("p1", figure.Id)));
+        var check = new ConditionExpr("hasTargets") { Target = new("self") { HasGroupAttachment = true } };
+        Assert.False(execution.Matches(check));
+        var plate = new CardView("plate", demo.Cards[0].Id, true, false) { AttachedToGroupId = figure.GroupId };
+        play.Cards.Add(plate with { Id = "inactive", Disabled = true });
+        Assert.False(execution.Matches(check));
+        play.Cards.Add(plate);
+        play.Cards.Add(plate with { Id = "spare" });
+        Assert.True(execution.Matches(check));
+        Assert.Equal(basis + 2, ActionEngine.Speed(room, board, figure));
+        Assert.Equal(basis + 1, ActionEngine.Speed(room, board, figure with { GroupId = "other" }));
+        board.Interaction.ExhaustedCardIds.Add("drill");
+        Assert.Equal(basis + 1, ActionEngine.Speed(room, board, figure));
+        GroupAttachments.Return(board, figure.GroupId);
+        Assert.False(execution.Matches(check));
+        Assert.Equal(basis, ActionEngine.Speed(room, board, figure));
+    }
+
+    [Fact]
     public void SupplyAttachmentFollowsOwnerWithoutRequiringNeutralPlayZone()
     {
         var board = new BoardState(new MapDef("test", "测试", 2, 2, ["..", ".."], [], null), 1, "p1")
