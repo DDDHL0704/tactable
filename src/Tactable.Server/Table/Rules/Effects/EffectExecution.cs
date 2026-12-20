@@ -818,7 +818,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         const string figureStrainPrefix = "figure.strain.";
         if (key.StartsWith(figureStrainPrefix, StringComparison.Ordinal)
             && Reference(key[figureStrainPrefix.Length..]) is { } referencedFigureId
-            && Board.Figures.Find(figure => figure.Id == referencedFigureId && EffectRuntime.InPlay(figure)
+            && Board.Figures.Find(figure => figure.Id == referencedFigureId && state.Window.Participates(figure)
                 && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } strainFigure)
             return JsonSerializer.SerializeToElement(strainFigure.Strain);
         if (key == "attack.target.strain"
@@ -958,7 +958,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             { } reference when reference.StartsWith("choice.", StringComparison.Ordinal)
                 && reference.EndsWith(".owner", StringComparison.Ordinal) =>
                 Board.Figures.Find(figure => figure.Id == EffectRuntime.Text(Value(reference[..^6]))
-                    && EffectRuntime.InPlay(figure) && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat))?.Owner,
+                    && state.Window.Participates(figure) && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat))?.Owner,
             _ => EffectRuntime.Text(Value(selector))
         };
         return seat is "p1" or "p2" && (seat == Seat || StoryVisibility.Allows(Audience, seat)) ? seat : null;

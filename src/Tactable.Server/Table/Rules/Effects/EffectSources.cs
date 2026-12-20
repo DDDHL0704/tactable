@@ -50,7 +50,7 @@ internal static partial class EffectRuntime
         var package = rules.Room.Package;
         var window = ReadWindow(rules, trigger);
         var departingFigure = trigger.Timing == RuleTiming.FigureDefeated ? window.FigureId : null;
-        var figures = board.Figures.Where(figure => InPlay(figure) || figure.Id == departingFigure)
+        var figures = board.Figures.Where(figure => window.Participates(figure) || figure.Id == departingFigure)
             .ToLookup(figure => figure.UnitDefId);
         var selectingSight = trigger.Timing == RuleTiming.AttackTargeting;
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
@@ -191,7 +191,7 @@ internal static partial class EffectRuntime
                             (face is null || figure.IsWounded == (face == "wounded"))
                             && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.SuppressedEffectIds?.Contains(definition.Id) != true;
                     case "condition":
-                        foreach (var figure in board.Figures.Where(figure => InPlay(figure) && figure.Conditions.Contains(source.Ref)))
+                        foreach (var figure in board.Figures.Where(figure => window.Participates(figure) && figure.Conditions.Contains(source.Ref)))
                             yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
@@ -199,7 +199,7 @@ internal static partial class EffectRuntime
                         if (source.RoundGrant || source.ActivationGrant)
                         {
                             if (window.FigureId is not { } actorId
-                                || board.Figures.Find(item => item.Id == actorId && InPlay(item)
+                                || board.Figures.Find(item => item.Id == actorId && window.Participates(item)
                                     && !item.IsIncapacitated) is not { } actor)
                                 break;
 
@@ -271,7 +271,7 @@ internal static partial class EffectRuntime
                                 var groupOwner = board.Groups.Find(item => item.Id == groupId)?.Owner;
                                 var members = board.Figures.Where(item => item.GroupId == groupId
                                     && (groupOwner is null || item.Owner == groupOwner)
-                                    && (InPlay(item) || item.Id == departingFigure));
+                                    && (window.Participates(item) || item.Id == departingFigure));
                                 if (attackWindow)
                                     members = members.Where(item => participants.Any(figure => figure.Id == item.Id));
                                 else if (trigger.Timing == RuleTiming.ActivationGroupEnd)
@@ -293,7 +293,7 @@ internal static partial class EffectRuntime
                                             hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(seat)));
                                         var grantWindow = window with { FigureId = member.Id };
                                         var execution = new EffectExecution(rules, new(holder, trigger, grantWindow));
-                                        foreach (var recipient in board.Figures.Where(item => item.Owner == seat && InPlay(item)
+                                        foreach (var recipient in board.Figures.Where(item => item.Owner == seat && window.Participates(item)
                                                      && !item.IsIncapacitated
                                                      && execution.MatchesFigureScope(grantTarget, item.Id)))
                                             if (recipients.Add(recipient.Id))
@@ -351,13 +351,13 @@ internal static partial class EffectRuntime
                             }
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
-                            var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
+                            var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && window.Participates(item));
                             if (source.GrantTo is { } grant)
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.SecretOwner is not null
                                     || grantAttackDice && (attackSeat != seat || attackerId != window.FigureId)
                                     || window.FigureId is not { } recipientId || heroId is not null && figure is null
-                                    || board.Figures.Find(item => item.Id == recipientId && InPlay(item)
+                                    || board.Figures.Find(item => item.Id == recipientId && window.Participates(item)
                                         && (item.Owner == seat || source.GrantToAnySeat && !hidden && item.Owner == window.Seat)
                                         && !item.IsIncapacitated) is not { } recipient)
                                     continue;

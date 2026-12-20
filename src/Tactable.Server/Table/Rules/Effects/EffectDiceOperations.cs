@@ -14,7 +14,7 @@ internal sealed partial class EffectExecution
     internal const string TestResolveContinuationId = "content.effect.finishTest";
 
     private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect,
-        bool ApplyConditions = false);
+        bool ApplyConditions = false, string[]? TestTeam = null);
 
     private sealed record EffectRoll(string Seat, string FigureId, string RollId, string Seed, EffectContinuation Effect);
 
@@ -189,7 +189,15 @@ internal sealed partial class EffectExecution
         }, rules);
 
         // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
-        var test = new EffectTest(figure.Owner, figure.Id, rollId, seedText, state, ApplyConditions: true);
+        // 只带入本次任务的任职英雄、随行盟友和当前在场友军，排除留在备战区的其他单位。
+        string[]? team = null;
+        if (Arg("adjacentAllies").ValueKind == JsonValueKind.True && Board.Story is { } story)
+            team = Board.Figures.Where(item => item.Owner == figure.Owner && !item.Defeated && !item.IsWithdrawn
+                && !story.EvacuatedFigures.Contains(item.Id) && StoryVisibility.CanSeeFigure(Board, item.Id, figure.Owner)
+                && (EffectRuntime.InPlay(item) || story.StowedOpeningAllies.Contains(item.Id)
+                    || story.HeroRoles.Values.Any(role => role.FigureId == item.Id)))
+                .Select(item => item.Id).ToArray();
+        var test = new EffectTest(figure.Owner, figure.Id, rollId, seedText, state, ApplyConditions: true, TestTeam: team);
         rules.EnqueueNext(RuleTiming.TestBeforeRoll, rollId, JsonSerializer.SerializeToElement(test, Database.Json),
             TestBeforeRollContinuationId);
         testStarted = true;

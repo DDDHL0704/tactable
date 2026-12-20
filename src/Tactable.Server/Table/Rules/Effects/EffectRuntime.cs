@@ -9,7 +9,16 @@ internal sealed record EffectWindow(
     string? Seat = null, string? FigureId = null, string? CardId = null,
     string? AttackId = null, string? EffectId = null,
     Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null, string? PurchasedEffectId = null,
-    string? TestSeed = null, AttackFlag[]? AttackFlags = null, string? RollSeed = null);
+    string? TestSeed = null, AttackFlag[]? AttackFlags = null, string? RollSeed = null)
+{
+    // 只随本次检定的三个窗口传递，避免给其他行动提供离图目标。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TestTeam { get; init; }
+
+    public bool Participates(FigureView figure) => EffectRuntime.InPlay(figure)
+        || TestTeam is not null && !figure.Defeated && !figure.IsWithdrawn
+            && figure.Owner == Seat && TestTeam.Contains(figure.Id);
+}
 
 internal sealed record AttackFlag(string SourceKind, string SourceRef, string? CardId, string? FigureId, string Key);
 

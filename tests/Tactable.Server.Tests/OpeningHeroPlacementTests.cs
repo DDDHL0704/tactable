@@ -174,6 +174,101 @@ public sealed class OpeningHeroPlacementTests
         Assert.Equal(new[] { first, extra ? first : second }, table.Rolls.Where(r => r.Test is not null).Select(r => r.AttackerFigureId));
     }
 
+    [Fact]
+    public async Task RoleSupportRequiresAnAssignedRoleTest()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"inspect","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"passive","timing":["mission.event"],
+              "operations":[{"type":"test","target":{"kind":"ally","objectKind":"figure"},
+                             "attribute":"focus","difficulty":1,"adjacentAllies":true}]}]
+            """);
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains("adjacentAllies", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoleSupportIncludesAssignedHeroesAndStowedAllyOnlyDuringThatTest(bool onMap)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureAlly(package);
+            var tester = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+            tester["figures"] = 1;
+            tester["fixedAttributeSuccesses"] = 1;
+            package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!["strain"] = 4;
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse("""
+                {"ref":"clerk","unitDefId":"p2-unit-4","seat":"p2","cells":[[2,2]]}
+                """));
+            script["mapStages"] = JsonNode.Parse("""
+                [{"id":"yard","map":{"id":"yard","name":"货场","width":6,"height":4,
+                  "terrain":["..#...","..#...","..#...","..#..."],"edges":[]}}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"return","name":"转场","audience":"p2","when":{"type":"round","timing":"statusStart"},
+                  "actions":[{"type":"map.switch","stageId":"yard","reset":true},
+                    {"type":"hero.assignRole","id":"sort","roleLabel":"分拣"},
+                    {"type":"hero.assignRole","id":"check","roleLabel":"验货"}]}]
+                """);
+            if (onMap)
+            {
+                var actions = script["events"]![0]!["actions"]!.AsArray();
+                actions.Add(JsonNode.Parse("""
+                    {"type":"hero.place","unitDefId":"p2-unit-1","placement":{"seat":"p2","nearest":true,
+                      "origin":{"kind":"cell","cell":[0,0]}}}
+                    """));
+                actions.Add(JsonNode.Parse("""
+                    {"type":"hero.place","unitDefId":"p2-unit-3","placement":{"seat":"p2","nearest":true,
+                      "origin":{"kind":"cell","cell":[5,0]}}}
+                    """));
+            }
+            var effects = package["effects"]!.AsArray();
+            effects.Add(JsonNode.Parse("""
+                {"id":"sort-check","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                  "mode":"passive","timing":["mission.event"],
+                  "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"return"},
+                  "operations":[{"type":"test","heroRole":"sort","attribute":"focus","difficulty":1,"adjacentAllies":true},
+                                {"type":"test","heroRole":"sort","attribute":"focus","difficulty":1}]}
+                """));
+            foreach (var (kind, id, bonus) in new[] { ("card", "hero-start", 1), ("unit", "p2-unit-2", 2), ("unit", "p2-unit-4", 4) })
+                effects.Add(JsonNode.Parse($$$"""
+                    {"id":"support-{{{id}}}","schemaVersion":1,"mode":"passive","timing":["test.resolve"],
+                     "source":{"kind":"{{{kind}}}","ref":"{{{id}}}",
+                       "testScope":{"kind":"adjacent","relation":"ally","objectKind":"figure","lineOfSight":true}},
+                     "conditions":{"type":"all","all":[{"type":"distance","ref":"test.figure","distance":1},
+                                                       {"type":"lineOfSight","ref":"test.figure","lineOfSight":true}]},
+                     "operations":[{"type":"modifyRoll","roll":"current","field":"successes","delta":{{{bonus}}}}]}
+                    """));
+            effects.Single(item => (string?)item!["id"] == "support-hero-start")!["cost"] =
+                JsonNode.Parse("""{"amount":0,"strain":1}""");
+        });
+        await AwardAlly(game);
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        table = await Pick(hero, table, "unit:p2-unit-2", game.Token);
+        table = await PlaceRemaining(hero, table, game.Token);
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        await officer.Apply(new { type = "status.deployDone" }, game.Token);
+        table = await hero.Apply(new { type = "round.end" }, game.Token);
+        foreach (var id in new[] { "p2-unit-1", "p2-unit-3" })
+            table = await Pick(hero, table, table.Figures.Single(f => f.UnitDefId == id).Id, game.Token);
+        table = await PlaceRemaining(hero, table, game.Token);
+        Assert.Equal(new[] { 4, 1 }, table.Rolls.Where(r => r.Test is not null).Select(r => r.Test!.Total));
+        Assert.Equal(1, Assert.Single(table.Figures, f => f.UnitDefId == "p2-unit-3").Strain);
+        Assert.Equal(onMap ? 2 : 0, table.Figures.Count(f => f.Owner == "p2" && f.X.HasValue));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

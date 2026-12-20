@@ -214,8 +214,13 @@ internal sealed partial class EffectExecution
     private EffectTarget? Anchor(string? reference) => FindTarget(Reference(reference) ?? Source.FigureId ?? state.Window.FigureId);
     private EffectTarget? DistanceTarget(string? reference) => FindTarget(Reference(reference) ?? Reference("attack.target"));
 
+    private int? TestTeamDistance(EffectTarget from, EffectTarget to) =>
+        state.Window.TestTeam is { } team && from.Figure is not null && to.Figure is not null
+        && team.Contains(from.Id) && team.Contains(to.Id) ? (from.Id == to.Id ? 0 : 1) : null;
+
     private int? DistanceTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
-        ? Geometry(from.Figure).Distance(from.Point, to.Point) : null;
+        ? TestTeamDistance(from, to) ?? Geometry(from.Figure).Distance(from.Point, to.Point)
+        : null;
 
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
         ? HasSight(Geometry(from.Figure), from, to, ignoreFigures: false) : null;
@@ -336,7 +341,7 @@ internal sealed partial class EffectExecution
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.HealthyOnly != true || item.Figure is { IsWounded: false, Defeated: false, IsIncapacitated: false }) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
-                (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && EffectRuntime.InPlay(figure)) &&
+                (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && state.Window.Participates(figure)) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||
                     spec.ObjectKind == "token" && item.Kind == "damageable" ||
@@ -402,7 +407,7 @@ internal sealed partial class EffectExecution
         }
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
-        int? Distance(EffectTarget target) =>
+        int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??
             (from origin in Points(anchor!)
              from destination in Points(target)
              select geometry!.Distance(origin, destination)).Min();
@@ -517,7 +522,7 @@ internal sealed partial class EffectExecution
         }
 
         foreach (var figure in Board.Figures.Where(item =>
-            (EffectRuntime.InPlay(item) || includeWithdrawn && item.IsWithdrawn && FigureDamage.IsHero(rules.Room, Board, item))
+            (state.Window.Participates(item) || includeWithdrawn && item.IsWithdrawn && FigureDamage.IsHero(rules.Room, Board, item))
             && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)))
         {
             var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
