@@ -2669,7 +2669,13 @@ public sealed class CampaignAgendaTests
     [Theory]
     [InlineData("forcedMission", "p1-unit-2")]
     [InlineData("sideMission", "p2-unit-1")]
-    public async Task OtherSideRewardRequiresSideAgendaAndCommanderUnit(string kind, string unitId)
+    [InlineData("sideMission", null, "[]")]
+    [InlineData("sideMission", null, "[\"p1-unit-1\",\"p1-unit-1\"]")]
+    [InlineData("sideMission", null, "[\"p1-unit-1\",\"p2-unit-1\"]")]
+    [InlineData("sideMission", "p1-unit-2", "[\"p1-unit-1\"]")]
+    [InlineData("sideMission", null, "[\"p1-unit-1\"]", true)]
+    public async Task OtherSideRewardRequiresSideAgendaAndCommanderUnit(
+        string kind, string? unitId, string? units = null, bool withCard = false)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2679,7 +2685,9 @@ public sealed class CampaignAgendaTests
             ["id"] = "side-award", ["name"] = "巡查", ["deck"] = "议程", ["side"] = "p1",
             ["preparation"] = new JsonObject
             {
-                ["agendaKind"] = kind, ["missionId"] = "crate-run", ["otherSideMissionVillainUnitDefId"] = unitId
+                ["agendaKind"] = kind, ["missionId"] = "crate-run", ["otherSideMissionVillainUnitDefId"] = unitId,
+                ["otherSideMissionVillainUnitDefIds"] = units is null ? null : JsonNode.Parse(units),
+                ["otherSideMissionRewardCardDefId"] = withCard ? "p1-card-01" : null
             }
         });
         using var rejected = await StoryDataTests.Import(http, package);
@@ -2688,6 +2696,8 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData("patrol", "units", true)]
+    [InlineData("extra", "units", false)]
     [InlineData("patrol", "unit", true)]
     [InlineData("extra", "unit", false)]
     [InlineData("patrol", "card", true)]
@@ -2702,6 +2712,8 @@ public sealed class CampaignAgendaTests
             var agenda = package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "side-agenda")!["preparation"]!;
             if (kind == "unit")
                 agenda["otherSideMissionVillainUnitDefId"] = "p1-unit-2";
+            if (kind == "units")
+                agenda["otherSideMissionVillainUnitDefIds"] = new JsonArray("p1-unit-1", "p1-unit-2");
             if (kind == "card")
                 agenda["otherSideMissionRewardCardDefId"] = "deployment-award";
         });
@@ -2725,14 +2737,15 @@ public sealed class CampaignAgendaTests
         await side.Connect(await game.Open(mission, game.HeroHttp), "守卫", game.Token);
         var ended = await side.Apply(new { type = "story.end", resultId = "done" }, game.Token);
         var preview = ended.Story!.Result!.RewardPreview!;
-        var grantsUnit = rewarded && kind == "unit";
+        string[] expectedUnits = rewarded && kind == "units" ? ["p1-unit-1", "p1-unit-2"]
+            : rewarded && kind == "unit" ? ["p1-unit-2"] : [];
         var grantsCard = rewarded && kind == "card";
         if (grantsCard)
             Assert.Equal("deployment-award", Assert.Single(preview.CardGrants!).CardDefId);
         else
             Assert.Null(preview.CardGrants);
-        if (grantsUnit)
-            Assert.Equal(new[] { "p1-unit-2" }, preview.EarnedVillainUnitDefIds);
+        if (expectedUnits.Length > 0)
+            Assert.Equal(expectedUnits, preview.EarnedVillainUnitDefIds);
         else
             Assert.Null(preview.EarnedVillainUnitDefIds);
         Assert.Equal(cardId, OwnedId(await game.Read(game.OfficerHttp), "side-agenda"));
@@ -2749,9 +2762,7 @@ public sealed class CampaignAgendaTests
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT json_extract(document, '$.story.earnedVillains') FROM campaigns";
         var earned = JsonNode.Parse((string)(await command.ExecuteScalarAsync(game.Token))!)!.AsArray();
-        Assert.Equal(grantsUnit ? 1 : 0, earned.Count);
-        if (grantsUnit)
-            Assert.Equal("p1-unit-2", (string?)earned[0]!["unitDefId"]);
+        Assert.Equal(expectedUnits, earned.Select(unit => (string)unit!["unitDefId"]!).Order());
     }
 
     [Fact]

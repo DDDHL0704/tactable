@@ -40,7 +40,7 @@ internal sealed record CampaignResolution(
             mayDefer: rewardChoices && (next is not null || forced.Length > 0));
         return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview)
         {
-            CompletedAgendaCardIds = agendas.Select(item => item.CardId).ToArray()
+            CompletedAgendaCardIds = agendas.Select(item => item.CardId).Distinct().ToArray()
         };
     }
 
@@ -60,11 +60,12 @@ internal sealed record CampaignResolution(
                     1, null, null, null, reward.Id, null, null, null, null));
                 continue;
             }
-            if (preparation?.OtherSideMissionVillainUnitDefId is not { } unitId)
-                continue;
-            var unit = flow.Package.Units.Single(item => item.Id == unitId);
-            yield return (owned.Id, new Reward("p1", "earnedVillain", unit.Name, unit.NameZh,
-                null, null, null, null, null, null, null, null, null) { UnitDefId = unitId });
+            foreach (var unitId in preparation?.OtherSideMissionUnits ?? [])
+            {
+                var unit = flow.Package.Units.Single(item => item.Id == unitId);
+                yield return (owned.Id, new Reward("p1", "earnedVillain", unit.Name, unit.NameZh,
+                    null, null, null, null, null, null, null, null, null) { UnitDefId = unitId });
+            }
         }
     }
 
