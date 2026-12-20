@@ -16,6 +16,7 @@ public sealed partial class BoardGeometry
     private readonly Dictionary<Edge, string> _blockingEdges = [];
     private readonly Dictionary<Edge, string> _impassableEdges = [];
     private readonly GeometrySettings _settings;
+    private readonly HashSet<Cell>? _sightBlockers;
     private readonly bool _requireBothRoutes;
 
     public BoardGeometry(
@@ -24,13 +25,15 @@ public sealed partial class BoardGeometry
         IReadOnlyList<string> terrain,
         IEnumerable<MapEdge> edges,
         IEnumerable<Figure> figures,
-        GeometrySettings? settings = null)
+        GeometrySettings? settings = null,
+        IEnumerable<Cell>? sightBlockers = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         ArgumentOutOfRangeException.ThrowIfNegative(height);
         _width = width;
         _height = height;
         _terrain = terrain.ToArray();
+        _sightBlockers = sightBlockers?.ToHashSet();
         _settings = settings ?? new();
         _requireBothRoutes = _settings.Diagonal switch
         {

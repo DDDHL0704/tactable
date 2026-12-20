@@ -135,6 +135,21 @@ public class SightTests
     }
 
     [Fact]
+    public void SightOnlyCellsCloseDiagonalGapsWithoutChangingAdjacency()
+    {
+        var from = MeasureTarget.At(new(0, 0));
+        var to = MeasureTarget.At(new(1, 1));
+        var single = new BoardGeometry(2, 2, ["..", ".."], [], [], sightBlockers: [new(1, 0)]);
+        Assert.True(single.HasSight(from, to));
+        var pair = new BoardGeometry(2, 2, ["..", ".."], [], [], sightBlockers: [new(1, 0), new(0, 1)]);
+        Assert.Equal(new MeasureResult(1, true, false, null), pair.Measure(from, to));
+        var terrain = new BoardGeometry(2, 2, ["..", "#."], [], [], sightBlockers: [new(1, 0)]);
+        Assert.False(terrain.HasSight(from, to));
+        var wall = new BoardGeometry(2, 2, ["..", ".."], [new("h:0,1", "wall")], [], sightBlockers: [new(1, 0)]);
+        Assert.False(wall.HasSight(from, to));
+    }
+
+    [Fact]
     public void TwoBlockingTerrainCornersSealTheGapUnlessCornerRuleIsDisabled()
     {
         const string layout = """

@@ -702,6 +702,36 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
+    public async Task PublicGroundMarkersBlockSightOnlyBetweenEndpoints()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!.Deserialize<PackageDef>(Database.Json)!;
+        package = package with { Tokens = [new("screen", "屏障", null, null) { BlocksSight = true }] };
+        var map = new MapDef("hall", "走廊", 4, 1, ["...."], [], null);
+        var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "步兵", 0, 0, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(map, 1, "p2") { Figures = [mover] };
+        var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        var from = MeasureTarget.ForFigure(mover.Id);
+        var middle = MeasureTarget.At(new(1, 0));
+        var end = MeasureTarget.At(new(3, 0));
+        board.Tokens.Add(new("first", "screen", "屏障", null, 1, 0, true, null));
+        var geometry = TableGeometry.For(board, package);
+        Assert.False(geometry.HasSight(from, end, ignoreFigures: true));
+        Assert.False(geometry.Measure(from, end).Los);
+        Assert.True(geometry.HasSight(from, middle));
+        Assert.True(geometry.HasSight(middle, end));
+        Assert.True(geometry.IsAdjacent(from, middle));
+        Assert.Equal(3, geometry.Distance(from, end));
+        Assert.Contains(ActionEngine.Movement(room, board, mover).Reach(3), c => c.Cell == new Cell(3, 0));
+        board.Tokens.Add(board.Tokens[0] with { Id = "second" });
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
+        Assert.False(TableGeometry.For(board, package).HasSight(from, end));
+        board.Tokens.RemoveAt(1);
+        Assert.True(TableGeometry.For(board, package).HasSight(from, end));
+    }
+
+    [Fact]
     public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers()
     {
         await using var app = new TactableApp();
