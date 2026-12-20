@@ -309,18 +309,23 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(3, false, false, 0)]
-    [InlineData(2, true, false, 0)]
-    [InlineData(2, false, true, 2)]
-    [InlineData(2, false, false, 2)]
+    [InlineData(3, false, false, false, 0)]
+    [InlineData(2, true, false, false, 0)]
+    [InlineData(2, false, true, false, 2)]
+    [InlineData(2, false, false, false, 2)]
+    [InlineData(2, false, false, true, 3)]
+    [InlineData(3, false, false, true, 0)]
+    [InlineData(2, true, false, true, 0)]
     public async Task AttackModifierCleaveUsesNetDamageAndSuppression(int guardBlock, bool suppress,
-        bool replaceDamage, int expectedAdjacentDamage)
+        bool replaceDamage, bool addOnDeclare, int expectedAdjacentDamage)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
         {
+            // 保留顺劈目标，避免击败清伤后读不到本次累计值。
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["health"] = 5;
             SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!, block: guardBlock);
             var effects = new JsonArray(JsonNode.Parse("""
                 {"id":"practice-cleave","schemaVersion":1,
@@ -328,6 +333,12 @@ public sealed class AttackPipelineTests
                   "timing":["attack.targeting"],"operations":[{"type":"modifyAttack","options":[
                     {"id":"cleave","label":"顺劈","cleave":2}]}]}
                 """)!);
+            if (addOnDeclare)
+                effects.Add(JsonNode.Parse("""
+                    {"id":"practice-bonus","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                      "timing":["attack.declare"],"operations":[{"type":"addCleave","amount":1}]}
+                    """)!);
             if (suppress)
                 effects.Add(JsonNode.Parse("""
                     {"id":"practice-suppress","schemaVersion":1,

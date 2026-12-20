@@ -432,8 +432,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "addCleave":
                     args.Value("amount", 0);
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
-                        $"{position}的追加顺劈需要 attack.surgeSpend 或 attack.surgeResolve 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                        $"{position}的追加顺劈需要 attack.declare、attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;
                 case "addBlast":
                     args.Value("amount", 1);
