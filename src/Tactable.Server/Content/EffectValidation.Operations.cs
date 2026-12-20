@@ -744,7 +744,12 @@ internal sealed partial class EffectValidation
                         ValidateChoiceOptions(args);
                     args.Check("required", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                     args.Check("remember", value => String(value) is "round" or "task"
-                        || String(value) == "card" && scope.CardRef is not null, optional: true);
+                        || String(value) == "card" && scope.CardRef is not null
+                        || String(value) == "campaignHero" && scope.AgendaKind == "ongoing"
+                            && OnlyAt(scope.Timing, RuleTiming.MissionStart)
+                            && args["source"].ValueKind == JsonValueKind.Object
+                            && args["source"].TryGetProperty("objectKind", out var kind) && String(kind) == "hero",
+                        optional: true);
                     args.Check("oncePerOption", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     Require(args["oncePerOption"].ValueKind != JsonValueKind.True || !args.Has("remember"),

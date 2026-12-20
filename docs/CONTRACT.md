@@ -392,6 +392,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。
 - `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner`、`attack.target.owner` 或 `choice.<id>.owner`（先前所选在场可见棋子的当前所属座位）。只用于显式列出的选项。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
 - 场景、任务和故事书的 `choose` 显式选项与 `repeatChoice` 可用 `chooseSeat: "mission"` 处理任务规则的并列选择。战役由指挥官方决定，遭遇战由本轮先手决定。只转交该次选择，仍检查可见范围。
+- 持续议程在 `mission.start` 用 `choose.remember: "campaignHero"` 选英雄时，`source.objectKind` 须为 `hero`。任务内与 `card` 一样，确认结算后还会把所选英雄的存档编号按 `choiceId` 写入该持有实例的 `agendaHeroChoices`。下次任务自动匹配新棋子，原英雄不在候选时跳过选择。放弃任务不保存本次选择。
 - 卡牌来源的 `choose.remember: "card"` 按来源卡牌实例保存所选编号，任务结束时清除。同一牌实例的其他效果可用 `source.cardChoice.<choiceId>` 读取，单时点效果也能保存和读取。当前效果仍可用 `choice.<choiceId>` 读取本次选项。
 - 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
@@ -486,7 +487,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack`、`moveThenAttack` 或 `general`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动）、`countsAsAttack?`（已支付行动的攻击是否占用本次激活的攻击额度） |
 | `waitForInsertedActions` | 无参数。等本批已排入的插入行动完成或跳过，再从下一步继续当前效果。包括插入行动触发的响应、待选及新增插入行动。续跑随批次存档和撤销。队列为空时直接继续。只用于任务内。 |
-| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）、`remember?`（`round`、`task` 或 `card`）、`oncePerOption?: boolean`。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
+| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）、`remember?`（`round`、`task`、`card` 或 `campaignHero`）、`oncePerOption?: boolean`。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
 | `repeatChoice` | `prompt`、`chooseSeat?`（与显式选项的 `choose` 相同）、`options`（1–32 个 `{id, label, condition?, operations}` 对象）。每次只显示当前满足条件的选项。选中后完整执行该项操作，再重新检查条件并提示选择。跳过或没有选项时继续执行后续操作。战役任务中途结束时停止重选。各分支用 `condition` 检查费用和合法目标，并在 `operations` 内实际支付或消耗次数。投影与提交沿用普通效果待选。 |
 | `consumeChoice` | `choiceId`。清除本轮按 `remember: "round"` 保存的对应选择 |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
@@ -1792,6 +1793,7 @@ type StoryPreparation = {
 type OwnedCard = {
   id: string; cardDefId: string;
   seat: Seat; heroId?: string; acquiredForHeroId?: string;
+  agendaHeroChoices?: Record<string, string>;
   source: "starting" | "purchase" | "reward" | "manual";
   visibility: "all" | "owner";
 };

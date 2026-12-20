@@ -47,6 +47,27 @@ internal static class CampaignCards
         }
     }
 
+    internal static Campaign SaveHeroChoices(BoardState board, Campaign campaign)
+    {
+        // 结算时只保存仍持有的实例。撤销、放弃任务或已弃掉的议程都不会留下新绑定。
+        var cards = campaign.OwnedCards;
+        foreach (var choice in board.Effects.Choices)
+        {
+            if (choice.CampaignHeroId is not { } heroId || choice.CardId is null)
+                continue;
+            var ownedId = board.Zones.SelectMany(zone => zone.Cards).FirstOrDefault(card => card.Id == choice.CardId)?.OwnedCardId;
+            var index = Array.FindIndex(cards, card => card.Id == ownedId);
+            if (index < 0)
+                continue;
+            if (ReferenceEquals(cards, campaign.OwnedCards))
+                cards = [.. cards];
+            var choices = new Dictionary<string, string>(cards[index].AgendaHeroChoices ?? []);
+            choices[choice.Key["choice.".Length..]] = heroId;
+            cards[index] = cards[index] with { AgendaHeroChoices = choices };
+        }
+        return campaign with { OwnedCards = cards };
+    }
+
     internal static void RegisterLifecycleHooks(RuleHooks hooks)
     {
         hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "card.ready.status",

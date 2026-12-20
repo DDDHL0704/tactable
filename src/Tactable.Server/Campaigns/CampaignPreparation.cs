@@ -15,6 +15,9 @@ public sealed record OwnedCard(string Id, string CardDefId, string Seat,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AttachedToOwnedCardId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? AgendaHeroChoices { get; init; }
+
     public bool VisibleTo(string? seat) => Visibility == "all" || Seat == seat;
 }
 
