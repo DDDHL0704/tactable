@@ -131,6 +131,84 @@ public sealed class EffectRuntimeTests
         Assert.Equal(multi ? 1 : 2, Count(next, multi ? second : figureId));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task TurnPassPrecedesGroupEffectsAndPreservesActivation(bool opponent, bool pass)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var offer = Effect("wait", "card", "p1-card-01", RuleTiming.ActivationTurn,
+            """{"type":"passActivationTurn"}""") with { Cost = new() { Exhaust = true, Optional = true } };
+        var before = Effect("prepare", "scenario", "supplies", RuleTiming.ActivationBeforeStart,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var room = await Create(http, token, [before, offer]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        if (opponent)
+            await Place(red, "p2", 3, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        var start = new { type = "activation.start", groupId = group.Id };
+        var view = await red.Apply(start, token);
+        if (opponent)
+        {
+            Assert.Null(view.Activation);
+            Assert.Equal(0, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+            view = await red.Apply(Choose(view, pass ? "pay" : "@skip"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(0, view.Groups.Single(g => g.Id == group.Id).ActivationsUsed);
+        Assert.Equal(pass ? 0 : 1, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        if (!pass)
+        {
+            Assert.Equal(group.Id, view.Activation?.GroupId);
+            return;
+        }
+        Assert.Null(view.Activation);
+        Assert.Equal("p2", view.ActivationTurn);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal("p1", undone.ActivationTurn);
+        Assert.NotNull((await red.Apply(start, token)).Action.Choice);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstGroupIncludesLaterMembersButNotAnotherActivation(bool multi)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("bonus", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"extraMovement","points":1,"target":{"kind":"context","selector":"activation.figure"}}""") with
+        {
+            Conditions = new("compare") { Ref = "activation.firstGroup", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(true) }
+        };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var groupId = group.Id;
+        var second = group.FigureIds[1];
+        if (multi)
+            await red.Apply(new { type = "figure.move", figureId = second, x = 2, y = 1 }, token);
+        else
+            await red.Apply(new { type = "group.setActivationTokens", groupId, tokens = 2 }, token);
+        var start = new { type = "activation.start", groupId, figureId = group.FigureIds[0] };
+        Assert.Equal(1, (await red.Apply(start, token)).Action.MovementPoints);
+        await red.Apply(new { type = "activation.end" }, token);
+        var next = multi
+            ? await red.Apply(new { type = "activation.figure", figureId = second }, token)
+            : await red.Apply(start, token);
+        Assert.Equal(multi ? 1 : 0, next.Action.MovementPoints);
+    }
+
     private const string Unit = "p1-unit-1";
     private const string Enemy = "p2-unit-1";
 

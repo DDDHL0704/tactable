@@ -4,6 +4,7 @@ internal static class RuleTiming
 {
     public const string SkirmishSetupComplete = "skirmish.setupComplete";
     public const string RoundStart = "round.start";
+    public const string ActivationTurn = "activation.turn";
     public const string ActivationBeforeStart = "activation.beforeStart";
     public const string ActivationStart = "activation.start";
     public const string AfterAction = "action.after";
@@ -72,7 +73,7 @@ internal static class RuleTiming
     public const string FigureMarkerDiscarded = "figure.markerDiscarded";
 
     private static readonly HashSet<string> Names = [
-        SkirmishSetupComplete, RoundStart, ActivationBeforeStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
+        SkirmishSetupComplete, RoundStart, ActivationTurn, ActivationBeforeStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,

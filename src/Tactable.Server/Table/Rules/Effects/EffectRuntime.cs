@@ -80,6 +80,7 @@ internal sealed record RecordedActivation(int Round, string ActivationId, string
 {
     // 旧存档未记录结束状态，读取时用当前和暂停的激活 ID 补判。
     public bool? Completed { get; init; }
+    public bool StartsGroup { get; init; } = true;
 
     public bool ScopeMatches(string scope, RecordedActivation other) => scope switch
     {

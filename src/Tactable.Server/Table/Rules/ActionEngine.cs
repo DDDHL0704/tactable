@@ -68,7 +68,7 @@ internal static class ActionEngine
         board.Activation = started;
         board.Effects.Activations.Add(new(board.Round, started.Id!, started.Seat, started.GroupId, figure.Id)
         {
-            Completed = false
+            Completed = false, StartsGroup = started.DoneFigureIds.Length == 0
         });
         return started;
     }
@@ -352,7 +352,8 @@ internal static class ActionEngine
                 if (board.Story?.DeploymentWindowOpen == true)
                     return;
                 board.PendingGroupActivation = null;
-                previous = ResumeGroupActivation(rules, pending);
+                previous = pending.ChoosingTurn && DeferGroupActivation(rules, pending)
+                    ? null : ResumeGroupActivation(rules, pending);
                 continue;
             }
 
@@ -497,11 +498,21 @@ internal static class ActionEngine
 
     internal static bool DeferGroupActivation(RuleBatchContext rules, PendingGroupActivation pending)
     {
+        // 交棒在激活前响应之前决定，不能先拿到本次激活带来的收益再让过。
+        if (pending.Inserted is null && !pending.ChoosingTurn && rules.Board.Story?.PendingRoundEndGroups is null
+            && rules.Room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.ActivationTurn)) == true
+            && BoardActions.AvailableActivationGroups(rules.Board).Any(group => group.Owner != pending.Seat)
+            && rules.Enqueue(RuleTiming.ActivationTurn, RoomState.NewId(), JsonSerializer.SerializeToElement(
+                new { pending.GroupId, pending.Seat }, Storage.Database.Json)))
+        {
+            rules.Board.PendingGroupActivation = pending with { ChoosingTurn = true };
+            return true;
+        }
         if (!rules.Enqueue(RuleTiming.ActivationBeforeStart, RoomState.NewId(), JsonSerializer.SerializeToElement(
                 new { pending.GroupId, pending.Seat, ActingGroupId = BoardActions.ActingGroupId(rules.Board, pending.GroupId) },
                 Storage.Database.Json)))
             return false;
-        rules.Board.PendingGroupActivation = pending;
+        rules.Board.PendingGroupActivation = pending with { ChoosingTurn = false };
         return true;
     }
 

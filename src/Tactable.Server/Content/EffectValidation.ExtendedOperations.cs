@@ -326,6 +326,9 @@ internal sealed partial class EffectValidation
             case "setRoundInitiative":
                 args.Check("seat", value => String(value) is "p1" or "p2");
                 break;
+            case "passActivationTurn":
+                Require(OnlyAt(scope.Timing, RuleTiming.ActivationTurn), $"{args.Label}只能用于 activation.turn");
+                break;
             case "chooseNextActivationGroup":
                 Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.ActivationGroupEnd),
                     $"{args.Label}只能用于 activation.start 或 activation.groupEnd");
