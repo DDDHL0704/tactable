@@ -98,9 +98,13 @@ internal sealed partial class EffectValidation
                 && effect.Operations?.FirstOrDefault()?.Type == "attachToGroup";
             var duringDeployment = effect.Mode == "triggered"
                 && OnlyAt(effect.Timing ?? [], RuleTiming.DeployCost, RuleTiming.DeployAfter);
+            var afterDefeat = effect.Mode == "triggered" && effect.Timing is [RuleTiming.FigureDefeated]
+                && effect.Source.GroupAttachmentSeat == "source"
+                && cards.TryGetValue(effect.Source.Ref, out var reserve) && reserve.Preparation?.AgendaKind == "secret"
+                && effect.Operations is [{ Type: "attachToGroup" }];
             Require(effect.Cost is null && effect.Choices is null && effect.Fallback is null
-                && (duringActivation || duringDeployment),
-                $"{label}的 available 需要无费用的部署触发效果，或以 attachToGroup 开始的秘密议程主动效果");
+                && (duringActivation || duringDeployment || afterDefeat),
+                $"{label}的 available 需要无费用的部署触发效果、击败后附属或秘密议程主动附属");
         }
         if (effect.Source.SecretAgenda)
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null

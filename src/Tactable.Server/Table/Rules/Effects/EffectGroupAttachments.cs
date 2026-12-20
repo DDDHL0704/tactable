@@ -50,13 +50,17 @@ internal sealed partial class EffectExecution
     }
 
     internal bool HasRequiredAttachmentCandidate() =>
-        state.Steps.FirstOrDefault()?.Operation.Type != "attachToGroup" || ActivationAttachmentGroups().Any();
+        state.Steps.FirstOrDefault()?.Operation.Type != "attachToGroup" || DeployedAttachmentGroups().Any();
 
-    private IEnumerable<GroupView> ActivationAttachmentGroups() => Board.Groups.Where(group => group.Owner == Seat
+    private IEnumerable<GroupView> DeployedAttachmentGroups() => Board.Groups.Where(group => group.Owner == Seat
         && !GroupAttachments.OffMap(Board, group.Id) && MatchesAttachmentUnit(group));
 
     private bool MatchesAttachmentUnit(GroupView group)
     {
+        if (Arg("remainingFigures") is { ValueKind: JsonValueKind.Number } count
+            && Board.Figures.Count(item => item.GroupId == group.Id && EffectRuntime.InPlay(item)) != count.GetInt32())
+            return false;
+
         if (ArgText("faction") is { } faction
             && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Faction == faction))
             return false;
@@ -79,22 +83,25 @@ internal sealed partial class EffectExecution
             && (tagsAny is null || tagsAny.Any(tags.Contains));
     }
 
-    private void AttachAgendaDuringActivation((ZoneState Zone, int Index, CardView Card) entry, string? result)
+    private void AttachAgendaToDeployedGroup((ZoneState Zone, int Index, CardView Card) entry, string? result)
     {
         var agenda = GroupAttachments.SecretAgenda(rules, entry.Card, Seat);
         if (entry.Card.SecretOwner is not null && agenda is null)
             return;
 
-        var groups = ActivationAttachmentGroups().ToArray();
+        var groups = DeployedAttachmentGroups().Where(group => state.Trigger.Timing != RuleTiming.FigureDefeated
+            || group.Id == Reference("defeat.groupId")).ToArray();
+        if (groups.Length == 0)
+            return;
         var options = groups.Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(Board, group))).ToArray();
         var selected = Pick("attach", options, $"将「{Source.Label}」附到哪个部署组？", optional: true);
         if (selected is null)
             return;
 
         var group = groups.Single(item => item.Id == selected);
-        // 附属时点的棋子来自被选组。当前激活的棋子可能属于另一组。
+        // 使用仍在场的组员，不能沿用刚被击败的棋子或其他组的激活棋子。
         var member = Board.Figures.First(item => item.GroupId == group.Id && EffectRuntime.InPlay(item));
-        GroupAttachments.Attach(rules, group, entry, agenda, state.Window with { FigureId = member.Id });
+        GroupAttachments.Attach(rules, group, entry, agenda, state.Window with { Seat = Seat, FigureId = member.Id, EffectId = null });
         if (result is not null)
             state.Values[result] = JsonSerializer.SerializeToElement(true);
         state.Changed = true;
@@ -112,9 +119,9 @@ internal sealed partial class EffectExecution
             || rules.PendingGroupAttachments.Any(item => item.CardId == entry.Card.Id))
             return;
 
-        if (state.Trigger.Timing == RuleTiming.EffectActivate)
+        if (state.Trigger.Timing is RuleTiming.EffectActivate or RuleTiming.FigureDefeated)
         {
-            AttachAgendaDuringActivation(entry, result);
+            AttachAgendaToDeployedGroup(entry, result);
             return;
         }
 

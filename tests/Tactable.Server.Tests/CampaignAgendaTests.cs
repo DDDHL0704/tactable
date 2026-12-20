@@ -2146,7 +2146,10 @@ public sealed class CampaignAgendaTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SecretAgendaCanAttachDuringAnotherGroupsActivationAndIsDiscarded(bool endMission)
+    [InlineData(true, "skip")]
+    [InlineData(true, "afterLoss")]
+    [InlineData(true, "later")]
+    public async Task SecretAgendaCanAttachDuringAnotherGroupsActivationAndIsDiscarded(bool endMission, string? when = null)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -2184,6 +2187,26 @@ public sealed class CampaignAgendaTests
                   "operations":[{"type":"finishAgenda","action":"discard"}]}]
                 """)!.AsArray())
                 package["effects"]!.AsArray().Add(effect!.DeepClone());
+            if (when is not null)
+            {
+                leaders["reinforceCost"] = 1;
+                package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+                package["effects"]!.AsArray().Single(effect => (string?)effect!["id"] == "attach-field-orders")!
+                    ["operations"]![0]!["remainingFigures"] = 1;
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"offer-after-loss","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda",
+                     "groupAttachment":"available","groupAttachmentSeat":"source"},
+                     "mode":"triggered","timing":["figure.defeated"],
+                     "operations":[{"type":"attachToGroup","tags":["统领"],"remainingFigures":1}]}
+                    """));
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"limit-replacements","schemaVersion":1,
+                     "source":{"kind":"card","ref":"secret-agenda","groupAttachment":"attached"},
+                     "mode":"triggered","timing":["group.attached"],
+                     "operations":[{"type":"setDeploymentGroupRestrictions","groupRef":"source.attachedGroup",
+                       "noReinforce":true,"duration":{"type":"attachment"}}]}
+                    """));
+            }
         });
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
         {
@@ -2203,9 +2226,32 @@ public sealed class CampaignAgendaTests
         var patrolGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-1");
         var targetGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-2");
         var acting = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, game.Token);
-        var attach = Assert.Single(acting.Action.Available, option => option.Type == "effect.activate"
-            && option.Id!.Contains("attach-field-orders", StringComparison.Ordinal));
-        var offered = await officer.Apply(new { type = "effect.activate", effectId = attach.Id }, game.Token);
+        TableView offered = acting;
+        if (when is not null)
+        {
+            var remove = Assert.Single(acting.Action.Available, option => option.Type == "effect.activate");
+            Assert.Contains("remove-leader", remove.Id);
+            var first = await officer.Apply(new { type = "effect.activate", effectId = remove.Id }, game.Token);
+            offered = await Pick(officer, first, targetGroup.FigureIds[0], game.Token);
+            Assert.Equal([targetGroup.Id, "@skip"], offered.Action.Choice!.Options!.Select(option => option.Id));
+            if (when == "skip")
+            {
+                await Pick(officer, offered, "@skip", game.Token);
+                await officer.Apply(new { type = "activation.end" }, game.Token);
+                var end = await hero.Apply(new { type = "round.end" }, game.Token);
+                var allowed = await officer.View(view => view.Seq == end.Seq, game.Token);
+                Assert.Contains(targetGroup.Id, allowed.StatusDeployment!.ReinforceableGroupIds);
+                return;
+            }
+            if (when == "later")
+                offered = await Pick(officer, offered, "@skip", game.Token);
+        }
+        if (when != "afterLoss")
+        {
+            var attach = Assert.Single(offered.Action.Available, option => option.Type == "effect.activate"
+                && option.Id!.Contains("attach-field-orders", StringComparison.Ordinal));
+            offered = await officer.Apply(new { type = "effect.activate", effectId = attach.Id }, game.Token);
+        }
         Assert.Equal([targetGroup.Id, "@skip"], offered.Action.Choice!.Options!.Select(option => option.Id));
         var hidden = await hero.View(table => table.Seq == offered.Seq, game.Token);
         Assert.Null(hidden.Action.Choice!.Options);
@@ -2218,6 +2264,11 @@ public sealed class CampaignAgendaTests
         await officer.Apply(new { type = "activation.end" }, game.Token);
         var status = await hero.Apply(new { type = "round.end" }, game.Token);
         Assert.Equal(Threat(attached) + 2, Threat(status));
+        if (when is not null)
+        {
+            var deployment = await officer.View(view => view.Seq == status.Seq, game.Token);
+            Assert.DoesNotContain(targetGroup.Id, deployment.StatusDeployment!.ReinforceableGroupIds);
+        }
 
         TableView discarded;
         if (endMission)

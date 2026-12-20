@@ -248,7 +248,7 @@ internal static partial class EffectRuntime
                             }
                             if (source.GroupAttachment == "available")
                             {
-                                if (trigger.Timing == RuleTiming.EffectActivate
+                                if (trigger.Timing is RuleTiming.EffectActivate or RuleTiming.FigureDefeated
                                     && (seat != "p1" || window.FigureId is null || zone.Kind != "hand"
                                         || card.OwnedCardId is null))
                                     continue;
