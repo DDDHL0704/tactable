@@ -66,7 +66,9 @@ internal sealed partial class BoardActions
             throw new OperationError(turn is null ? "本轮没有可激活的部署组" : $"现在轮到{room.Seats[turn].Label}激活");
         if (!available.Contains(group))
         {
-            if (board.Story?.InsertOnlyGroups.Contains(group.Id) == true)
+            if (board.Story?.PendingRoundEndGroups is not null)
+                throw new OperationError("请先完成轮末激活");
+            if (board.Story?.InsertOnlyGroups.Contains(group.Id) == true || board.Story?.RoundEndGroups.Contains(group.Id) == true)
                 throw new OperationError("这个部署组只能按任务规则行动");
             if (UsesAnotherGroupsActivation(board, group.Id))
                 throw new OperationError("这个部署组从另一组的激活中行动");
@@ -160,11 +162,14 @@ internal sealed partial class BoardActions
     private static bool CanAct(FigureView figure) =>
         figure.X is not null && figure.Y is not null && !figure.Defeated && !figure.IsWithdrawn;
 
-    internal static GroupView[] ReadyRegularActivationGroups(BoardState board)
+    internal static GroupView[] ReadyRegularActivationGroups(BoardState board) => ReadyGroups(board, roundEnd: false);
+
+    internal static GroupView[] ReadyGroups(BoardState board, bool roundEnd)
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
         return board.Groups.Where(group => group.Owner is "p1" or "p2"
             && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null
+            && (board.Story?.RoundEndGroups.Contains(group.Id) == true) == roundEnd
             && !UsesAnotherGroupsActivation(board, group.Id)
             && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
@@ -173,6 +178,8 @@ internal sealed partial class BoardActions
 
     internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
     {
+        if (board.Story?.PendingRoundEndGroups is { } pending)
+            return ReadyGroups(board, roundEnd: true).Where(group => pending.Contains(group.Id));
         var ready = ReadyRegularActivationGroups(board);
         if (PriorityGroup(board, ready) is { } priority)
             return [priority];
