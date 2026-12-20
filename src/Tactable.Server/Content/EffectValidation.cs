@@ -524,6 +524,8 @@ internal sealed partial class EffectValidation
         Require(target.LowestBy is null || target.LowestBy == "damage"
             && target.ObjectKind is "figure" or "hero",
             $"{label}的 lowestBy 目前只支持 figure 或 hero 目标的 damage");
+        Require(target.UnitUnique is null || target.ObjectKind == "figure",
+            $"{label}的 unitUnique 只适用于棋子");
         Require(target.UnitRank is null || target.ObjectKind == "deploymentGroup" && target.UnitRank is "regular" or "elite",
             $"{label}的 unitRank 需要 deploymentGroup 目标和 regular 或 elite 等级");
         Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),
