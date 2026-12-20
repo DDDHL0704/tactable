@@ -46,8 +46,10 @@ public sealed class StoryActivationControlTests
         Assert.DoesNotContain(undone.Story!.Events, entry => entry.Id == "break-down");
     }
 
-    [Fact]
-    public async Task DefeatingTheActingGroupReleasesTheReplacementAndSpendsTheSourceMarker()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DefeatingTheActingGroupReleasesTheReplacementAndSpendsTheSourceMarker(bool useSourceGroup)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -89,12 +91,33 @@ public sealed class StoryActivationControlTests
                     "operations":[{"type":"replaceActivation","from":"scout"}]}
                 ]
                 """);
+            if (useSourceGroup)
+            {
+                var driverSource = JsonNode.Parse("""{"kind":"unit","ref":"p2-unit-3"}""")!;
+                var effects = package["effects"]!;
+                effects[0]!["source"] = driverSource;
+                effects[0]!["operations"]![1]!["from"] = "source.groupId";
+                effects[0]!["operations"]![2]!["groupRef"] = "source.groupId";
+                var placement = script["events"]!.AsArray().Last()!["actions"]![0]!.AsObject();
+                placement.Remove("heroId");
+                placement["unitDefId"] = "p2-unit-3";
+                effects[2]!["source"] = driverSource.DeepClone();
+                effects[2]!["timing"] = JsonNode.Parse("""["mission.event"]""");
+                effects[2]!["conditions"] = JsonNode.Parse("""
+                    {"type":"compare","ref":"mission.eventId","operator":"eq","value":"return-driver"}
+                    """);
+                effects[2]!["operations"]![0]!["from"] = "source.groupId";
+            }
             using var imported = await StoryDataTests.Import(http, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
             await using var hero = new TableSession(app, heroId);
             await using var officer = new TableSession(app, officerId);
-            room = await StoryEngineTests.Start(http, heroId, token);
+            room = await StoryEngineTests.Start(http, heroId, token, heroes: useSourceGroup ? new[]
+            {
+                new { id = "saved-driver", unitDefId = "p2-unit-3", name = "巡线员" },
+                new { id = "saved-helper", unitDefId = "p2-unit-2", name = "助理" }
+            } : null);
             var first = await hero.Connect(room, "运输队", token);
             await officer.Join(room, "守卫", "p1", token);
             sourceId = first.Groups.Single(group => group.Label == "巡线员").Id;
