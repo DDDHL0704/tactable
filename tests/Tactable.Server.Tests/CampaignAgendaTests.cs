@@ -253,6 +253,66 @@ public sealed class CampaignAgendaTests
         Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
     }
 
+    [Theory]
+    [InlineData("card")]
+    [InlineData("campaignHero")]
+    public async Task AgendaChoiceCanFollowTheSameHeroIntoANewRoom(string remember)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(agendaMissions: true, configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"assignment","name":"任务分配","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse($$$"""
+                {"id":"assign","schemaVersion":1,"source":{"kind":"card","ref":"assignment"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[
+                   {"type":"choose","choiceId":"recipient","source":{"kind":"playerChoice","seat":"p2","objectKind":"hero"},
+                    "required":true,"remember":"{{{remember}}}","prompt":"选择英雄"},
+                   {"type":"card.move","card":"source.card","destinationHero":{"kind":"context","selector":"choice.recipient"}}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"assigned-limit","schemaVersion":1,"source":{"kind":"card","ref":"assignment"},
+                 "mode":"triggered","timing":["activation.start"],
+                 "conditions":{"type":"compare","ref":"source.cardChoice.recipient","operator":"eq","value":{"ref":"activation.figure"}},
+                 "operations":[{"type":"limitActivationActions","actions":1}]}
+                """));
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程", addCards = new[] { new { cardDefId = "assignment" } }
+        });
+        var ownedId = OwnedId(adjusted, "assignment");
+        await game.JoinHero();
+        await using var officer = new TableSession(app, game.OfficerId);
+        var start = await officer.Connect(await game.Open("first"), "守卫", game.Token);
+        var figureId = Assert.Single(start.Groups, group => group.UnitDefId == "p2-unit-3").FigureIds.Single();
+        var assigned = await Pick(officer, start, figureId, game.Token);
+        Assert.Contains(Cards(assigned, "p2-hero-scout"), card => card.OwnedCardId == ownedId);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+        await game.Change(game.HeroHttp, "finish");
+        await game.Change(game.OfficerHttp, "finish");
+
+        await using var next = new TableSession(app, game.OfficerId);
+        var secondRoom = await game.Open("main");
+        var second = await next.Connect(secondRoom, "守卫", game.Token);
+        var newId = Assert.Single(second.Groups, group => group.UnitDefId == "p2-unit-3").FigureIds.Single();
+        Assert.NotEqual(figureId, newId);
+        if (remember == "card")
+            Assert.Contains(second.Action.Choice!.Options!, option => option.Id == newId);
+        else
+        {
+            Assert.Null(second.Action.Choice);
+            Assert.Contains(Cards(second, "p2-hero-scout"), card => card.OwnedCardId == ownedId);
+            await using var hero = new TableSession(app, game.HeroId);
+            await hero.Connect(secondRoom, "运输队", game.Token);
+            var groupId = second.Groups.Single(group => group.FigureIds.Contains(newId)).Id;
+            var activated = await hero.Apply(new { type = "activation.start", groupId }, game.Token);
+            Assert.Equal(1, activated.Action.BaseActions);
+        }
+    }
+
     [Fact]
     public async Task OngoingAgendaAddsAnOpenGroupAfterMissionSetup()
     {

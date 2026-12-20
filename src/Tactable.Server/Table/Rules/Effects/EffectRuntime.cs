@@ -110,6 +110,7 @@ internal sealed record EffectChoiceMemory(string EffectId, string Seat, string K
     string Timing, int Round, string? ActivationId, string? AttackId, bool PersistForTask = false)
 {
     public bool PersistForRound { get; init; }
+    public string? CampaignHeroId { get; init; }
     public string? CardId { get; init; }
 
     public bool IsCurrent(BoardState board) => PersistForTask
