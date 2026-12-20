@@ -355,6 +355,9 @@ public sealed record TokenDef(string Id, string Name, string? Color, string? Ima
     public string? EdgeDeploymentSeat { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlocksSight { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PreventVoluntaryStop { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
