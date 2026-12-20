@@ -273,6 +273,95 @@ public sealed class EffectRuntimeTests
         Assert.Equal(multi ? 1 : 0, next.Action.MovementPoints);
     }
 
+    [Theory]
+    [InlineData("p1", "attacker", true)]
+    [InlineData("p2", "defender", true)]
+    [InlineData("p2", "defender", false)]
+    [InlineData("p1", "defender", false)]
+    public async Task AttackCommandUsesOnlyTheParticipantsHandAndResumesOnce(string seat, string role, bool accept)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var id = $"{seat}-card-01";
+        var response = Effect("support", "card", id, RuleTiming.AttackRoll,
+            """{"type":"modifyRoll","roll":"current","field":"accuracy","delta":3}""") with
+        {
+            Source = new("card", id) { CommandResponse = role },
+            Conditions = new("all")
+            {
+                All = [new("compare") { Ref = "attack.attackerActive", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) },
+                    new("compare") { Ref = "attack.targetSawAttackerAtActivationStart", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(true) }]
+            }
+        };
+        var room = await Create(http, token, [response,
+            Effect("observe", "card", id, RuleTiming.CommandCardPlay,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")],
+            demo => demo with
+            {
+                Cards = demo.Cards.Select(c => c.Id == id
+                    ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
+            });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = seat == "p1" ? red : blue;
+        var other = seat == "p1" ? blue : red;
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        var add = new { type = "card.add", defId = id, zoneId = $"{seat}-hand" };
+        await actor.Apply(add, token);
+        var hand = await actor.Apply(add, token);
+        var cardId = hand.Zones.Single(z => z.Id == add.zoneId).Cards[0].Id;
+        var manual = await actor.Do(new { type = "card.playCommands",
+            plays = new[] { new { cardId, figureId = attacker.FigureIds[0] } } }, token);
+        Assert.Contains("攻击流程", manual.Error);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var result = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        async Task<TableView> FinishSurges(TableView view)
+        {
+            if (view.Action.Choice is null)
+                return view;
+            var current = view.Action.Choice.Options is null ? await red.View(v => v.Seq == view.Seq, token) : view;
+            var surge = Assert.IsType<ChoiceView>(current.Action.Choice);
+            Assert.Equal("surge", surge.Kind);
+            return await red.Apply(new { type = "choice.resolve", choiceId = surge.Id, optionId = "finish",
+                seq = current.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        }
+        if (seat == "p1" && role == "defender")
+        {
+            result = await FinishSurges(result);
+            Assert.Null(result.Action.Choice);
+            Assert.True(Assert.Single(result.Rolls).Applied);
+            return;
+        }
+        var visible = seat == "p1" ? result : await actor.View(v => v.Seq == result.Seq, token);
+        var hidden = seat == "p2" ? result : await other.View(v => v.Seq == result.Seq, token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        Assert.Null(hidden.Action.Choice.Prompt);
+        Assert.All(hidden.Zones.Single(z => z.Id == add.zoneId).Cards, c => Assert.Null(c.DefId));
+        var choice = Assert.IsType<ChoiceView>(visible.Action.Choice);
+        var done = await actor.Apply(new { type = "choice.resolve", choiceId = choice.Id, seq = visible.Seq,
+            requestId = Guid.NewGuid().ToString("N"), optionId = accept ? "play" : "@skip" }, token);
+        done = await FinishSurges(done);
+        Assert.Null(done.Action.Choice);
+        Assert.True(Assert.Single(done.Rolls).Applied);
+        Assert.Equal(accept ? 3 : 0, done.Rolls[0].Modifiers.Accuracy);
+        Assert.Equal(accept ? 1 : 0, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(accept ? 1 : 2, done.Zones.Single(z => z.Id == add.zoneId).Cards.Length);
+        Assert.Equal(accept ? 1 : 0, done.Zones.Single(z => z.Id == $"{seat}-discard").Cards.Length);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(2, undo.Zones.Single(z => z.Id == add.zoneId).Cards.Length);
+    }
+
     private const string Unit = "p1-unit-1";
     private const string Enemy = "p2-unit-1";
 
