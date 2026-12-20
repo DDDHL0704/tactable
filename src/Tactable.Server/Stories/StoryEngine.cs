@@ -552,7 +552,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         board.Tokens.Remove(token);
         board.Interaction.Carriers.Remove(tokenId);
         if (!discardCrate)
+        {
             board.ClaimedSupplyCrates++;
+            board.SupplyCratesByHero[heroId] = board.SupplyCratesByHero.GetValueOrDefault(heroId) + 1;
+        }
         interacted = tokenId;
         interactionSeat = seat;
         interactingFigureId = figure!.Id;
