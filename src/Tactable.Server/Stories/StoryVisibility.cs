@@ -80,6 +80,23 @@ internal static class StoryVisibility
         if (room.Board.Story is not { } story)
             return null;
         var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
+        string[]? RosterExclusions()
+        {
+            var excluded = seat is null ? null : script.RosterExclusions?.GetValueOrDefault(seat);
+            if (seat != "p1")
+                return excluded;
+            if (story.IgnoreOpenDeploymentRosterExclusions)
+                excluded = null;
+            if (script.OpenDeploymentExcludedTags is null && script.OpenDeploymentExcludedFactions is null)
+                return excluded;
+
+            var ids = (excluded ?? []).Concat(room.Package.Units.Where(unit => unit.Side is null or "p1"
+                && (unit.Mode is null || unit.Mode == room.Mode)
+                && StoryEngine.ExcludedByOpenDeploymentRules(unit, script, story)).Select(unit => unit.Id))
+                .Distinct().ToArray();
+            return ids.Length > 0 ? ids : null;
+        }
+
         var definitions = script.Events.ToDictionary(item => item.Id);
         var events = story.Events.Where(item => Allows(definitions[item.Id].Audience, seat)).Select(item =>
         {
@@ -114,7 +131,7 @@ internal static class StoryVisibility
                 return new StoryRevealedEventView(item.Key, item.Value, new(definition.Name, definition.NameZh),
                     definition.EarlyReveal!);
             }).ToArray(),
-            RosterExclusions = seat is null ? null : script.RosterExclusions?.GetValueOrDefault(seat),
+            RosterExclusions = RosterExclusions(),
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
             ActiveRegions = seat == "p1" ? story.ActiveRegions.Where(id =>
                 stage.Regions?.Any(region => region.Id == id && StoryMapReveal.IsVisible(region, story)) == true).ToArray() : null,
