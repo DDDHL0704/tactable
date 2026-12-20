@@ -269,6 +269,12 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
     public string? OtherSideMissionVillainUnitDefId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? OtherSideMissionVillainUnitDefIds { get; init; }
+
+    internal string[]? OtherSideMissionUnits => OtherSideMissionVillainUnitDefIds
+        ?? (OtherSideMissionVillainUnitDefId is { } id ? [id] : null);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OtherSideMissionRewardCardDefId { get; init; }
 }
 

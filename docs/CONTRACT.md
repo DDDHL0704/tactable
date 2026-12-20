@@ -1822,7 +1822,8 @@ type OwnedCard = {
 - 配置议程牌库的故事书可用 `Reward.kind: "agendaDraw"` 补发下一次议程抽牌。座位填 `p1`，`amount` 填正整数，`unit` 可省略或填 `fixed`。可用 `when` 限制生效条件。任务确认结算时累加到存档，下一次开启整备抽议程时一次用完，期间若有强制任务先处理队列。已经发出候选的整备继续用原候选。结算预览沿用 `calculations` 显示奖励，议程候选继续沿用本席待选。
 - 指挥官方持有牌可加 `preparation.earnedVillainChoices: {unitDefIds: string[], prompt: string, faction?: string}[]`。每项给出可取得的战役单位定义。填 `faction` 时名单中的单位均须属该阵营。开局发牌或整备购牌后，由指挥官方按数组顺序选择，每项永久取得一个尚未取得的单位。候选为空时跳过。撤销购牌会撤回该牌带来的取得记录。
 - 指挥官方的支线议程可填 `preparation.otherSideMissionVillainUnitDefId`，值为指挥官方可用于战役的单位编号。议程须有 `agendaKind: "sideMission"` 和对应的 `missionId`。议程登记后，完成另一场 `kind: "side"` 任务时，指挥官方会看到永久取得该单位的奖励预览。确认结算后才弃置这张议程、移除登记并取得单位。重复单位只记一次。放弃任务、完成主线或强制任务均不触发。完成议程自身任务仍按其原有奖励处理。省略字段的议程沿用原规则。
-- 同一触发条件也可改用 `preparation.otherSideMissionRewardCardDefId`，指定一张指挥官方的非议程牌。它与 `otherSideMissionVillainUnitDefId` 二选一。完成其他支线时，奖励预览列出一张牌，确认结算后发给指挥官方并弃置原议程。完成本议程自己的支线时仍按任务奖励结算。
+- 同时取得多个单位时改填 `preparation.otherSideMissionVillainUnitDefIds`，数组非空、编号互异，每项都须是指挥官方战役单位。不能与单个单位字段同填。奖励预览列出全部单位，确认后原议程只弃置一次。
+- 同一触发条件也可改用 `preparation.otherSideMissionRewardCardDefId`，指定一张指挥官方的非议程牌。它不能与单个或多个单位奖励同时填写。完成其他支线时，奖励预览列出一张牌，确认结算后发给指挥官方并弃置原议程。完成本议程自己的支线时仍按任务奖励结算。
 - 故事结果奖励可用 `kind: "earnedVillain"` 把指定 `unitDefId` 永久加入同一名单。确认任务结算后才入账，单位定义须属于 `p1` 且可用于战役，重复奖励只保留一条。此奖励不带来源牌编号，因此撤销购牌不会影响它。
 - 持有的卡可加 `preparation.effect`。下列效果的费用与数量填正整数。
   - `{op: "payToDiscard", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。任务后整备开始时，英雄方可以支付 `cost` 团队信用点。跳过时，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。两种选择均弃置该持有实例。

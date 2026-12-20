@@ -131,13 +131,17 @@ internal static partial class PackageValidation
                     && (user.Tags is null || user.Tags.Length > 0 && user.Tags.All(tag => !string.IsNullOrWhiteSpace(tag))
                         && user.Tags.Distinct().Count() == user.Tags.Length), "指令牌使用条件无效");
             Require(PreparationEffect.IsValid(card), $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的整备效果无效");
-            if (card.Preparation?.OtherSideMissionVillainUnitDefId is { } unitId)
+            if (card.Preparation?.OtherSideMissionUnits is { } unitIds)
                 Require(card.Side == "p1" && card.Preparation is { AgendaKind: "sideMission", MissionId.Length: > 0 }
-                    && package.Units.Any(unit => unit.Id == unitId && unit.Side == "p1" && unit.Mode is null or "campaign"),
+                    && (card.Preparation.OtherSideMissionVillainUnitDefId is null
+                        || card.Preparation.OtherSideMissionVillainUnitDefIds is null)
+                    && unitIds.Length > 0 && unitIds.Distinct().Count() == unitIds.Length
+                    && unitIds.All(id => package.Units.Any(unit => unit.Id == id && unit.Side == "p1"
+                        && unit.Mode is null or "campaign")),
                     $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的其他支线奖励需要支线议程和指挥官方战役单位");
             if (card.Preparation?.OtherSideMissionRewardCardDefId is { } rewardId)
                 Require(card.Side == "p1" && card.Preparation is
-                        { AgendaKind: "sideMission", MissionId.Length: > 0, OtherSideMissionVillainUnitDefId: null }
+                        { AgendaKind: "sideMission", MissionId.Length: > 0, OtherSideMissionUnits: null }
                     && package.Cards.Any(reward => reward.Id == rewardId && reward.Side == "p1"
                         && reward.Preparation?.AgendaKind is null),
                     $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的其他支线奖励须单独指定一张指挥官方非议程牌");
