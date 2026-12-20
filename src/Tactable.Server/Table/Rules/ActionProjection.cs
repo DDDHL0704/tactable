@@ -120,7 +120,7 @@ internal static class ActionProjection
         var rest = visible && FigureDamage.IsHero(room, board, figure!)
             ? new[] { Option("rest", "休息", ActionReason("rest") ??
                 (ActionEngine.Endurance(room, board, figure!) is null ? "只有战役英雄可以休息" : null)) } : [];
-        var discardable = visible ? FigureConditionHooks.Discardable(room.Package, figure!) : [];
+        var discardable = visible ? FigureConditionHooks.Discardable(board, room.Package, figure!) : [];
 
         return
         [
