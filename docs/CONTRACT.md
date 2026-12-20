@@ -1309,7 +1309,7 @@ type StoryRoute = {
 - 棋子目标的 `check.damagePerSuccess` 可设为正整数。通过检定后，用本次最终成功数乘以该值，给目标造成伤害。重掷和成功数修正全部完成后只结算一次，失败不累计进度。伤害接入原有击败响应和整批撤销。
 - `oncePerActivation: true` 在同一棋子的同一次激活中最多允许开始一次检定，无论检定成功与否。下一次激活可再次检定。
 - 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。双方的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
-- `script.setup` 写 `{groups, openGroupCount?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
+- `script.setup` 写 `{groups, openGroupCount?, sharedOpenSlotLimits?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 剧情事件可用 `choice: {seat, options, optional?, extraThreatCost?, repeatResourceId?}` 暂停在选项待选。`options` 引用同一剧本的手动事件。选项可配正整数 `resourceCost`，扣除 `repeatResourceId` 指定且归属 `seat` 的计数器。设置 `repeatResourceId` 后，服务器按剩余资源重新提供可付费的选项，直到余额不足或玩家跳过；同一选项可在这轮待选中重复选择。未设置时选项仍按普通剧情事件的重复限制处理。
 - `roundByHeroCount` 可按战役存档登记的英雄数覆盖起始轮次。键为 `"2"`、`"3"` 或 `"4"`，轮次填大于 0 且小于 2147483647 的整数。缺少对应人数时使用 `round`，未填 `round` 时从 1 开始。首轮时点、状态阶段和任务结束条件都使用实际轮号。
 - `roundCardCount` 与 `tracker.adjust.cardCount` 使用同一套牌区和定义筛选。开房载入携带的战役牌后，服务器将得出的牌数乘以 `multiplier`，加到按上述规则选定的起始轮次上。开局动作和首轮事件使用计算后的轮次。结果须小于 2147483647，否则开房失败。
@@ -1447,6 +1447,8 @@ type StoryResultDef = {
 `carried` 用 `seat, selector` 筛选在场的携带者。`byActor: true` 要求携带者就是本批次发起互动的棋子。`regionId` 检查携带者的占格是否落在当前地图的区域内。`nearby: {distance, figure}` 检查携带者到另一枚符合条件的在场棋子的距离，`figure` 使用互动资格的筛选写法。区域和距离条件可以同时用。`minCount` 按符合条件的不同 `ref` 数量计。
 
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
+
+`script.setup.sharedOpenSlotLimits` 可按指挥方非唯一单位定义编号填写正整数总份数。启用时必须指定 `openGroupCount`。指挥方通过 `group.create` 和 `plan.apply` 添加的名单内各组共占一个开放名额，其他组各占一个。初始组、预备组和额外组只占份数。移除手动组释放相应份数，移除共享名额内最后一组才释放该名额。整份方案超限时不生效。未配置时保留原手动建组流程。使用 `selectOpenDeploymentGroups` 的剧本仍由剧本选定阵容。
 
 `script.rosterExclusions` 按座位列出本任务不能自行加入阵容的单位定义编号。服务器在 `group.create` 按目标座位校验，在 `plan.apply` 按提交座位校验。方案含受限单位时整份拒绝。英雄方开场选择盟友时，也按 `p2` 的限制分别筛选普通和精英单位。全部受限时跳过盟友待选。剧本布置、剧情部署和存档已登记英雄沿用各自入口。各座位从 `story.rosterExclusions` 读取自己的限制，用于筛选加组和载入方案。省略字段时沿用原操作权限。
 

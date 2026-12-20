@@ -261,6 +261,9 @@ public sealed record StorySetup(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryOpeningSplit? OpeningSplit { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? SharedOpenSlotLimits { get; init; }
 }
 public sealed record StoryOpeningSplit(string[] RegionIds, bool IncludeAllies = false);
 public sealed record StoryFixedHeroPlacement(string UnitDefId, int[] Cell);
