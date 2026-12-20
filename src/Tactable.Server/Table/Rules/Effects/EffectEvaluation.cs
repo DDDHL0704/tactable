@@ -295,7 +295,8 @@ internal sealed partial class EffectExecution
             ? (long?)null : NumberValue(spec.MaxFigureCost, 0);
         var minimumFigureCost = spec.MinFigureCost.ValueKind == JsonValueKind.Undefined
             ? (long?)null : NumberValue(spec.MinFigureCost, 0);
-        var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue;
+        var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
+            || spec.MinRange.HasValue || spec.LineOfSight.HasValue;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
@@ -378,7 +379,10 @@ internal sealed partial class EffectExecution
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
-                (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
+                (spec.TokensOnly != true || item.Kind == "damageable") &&
+                (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
+                    && (spec.Range is null || distance <= spec.Range)
+                    && (spec.MinRange is null || distance >= spec.MinRange)) &&
                 (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
                 (sightDestination is null || item.Figure is { } observer
                     && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&

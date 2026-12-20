@@ -242,7 +242,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
   lineOfSight?: boolean; state?: string; seat?: Seat; targetRef?: string; controlAttacker?: boolean; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
-  seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; selector?: string; anchor?: string;
+  seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; minRange?: number; tokensOnly?: boolean; selector?: string; anchor?: string;
   tokenDefIds?: string[]; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackableBy?: string[]; limit?: number;
@@ -365,6 +365,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置，也支持事件字段里的 `{ "x": 数字, "y": 数字 }` 格坐标，例如 `attack.targetCell`。按格坐标作为中心时，以该格计算距离和视线，可用于按本次选中的目标占格判断相邻。`defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
+- 在场棋子和英雄可用 `minRange` 限定最短距离，边界包含在内。可以只设下限。与 `range` 同用时下限不能超过上限，两个界限都按完整底座到中心的最短距离判断。
+- `objectKind: "damageable"` 默认包含棋子和可受伤的标记物。填 `tokensOnly: true` 时只选可见、正面、有生命值的标记物。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。 `defeat.groupId` 是被击败棋子所在组的实例编号，开放组也提供。`setDeploymentGroupRestrictions.groupRef` 可直接引用它。若该部署组由剧本引用，`defeat.groupRef` 是该实例的剧本组编号，可用 `compare` 筛选。同单位定义的其他部署组各有自己的编号。击败响应结束后，若全组仍然被击败，其余附属牌留在持有方场上区并解除附属。

@@ -2993,6 +2993,39 @@ public sealed class EffectRuntimeTests
         Assert.Equal(firstOption.Id, Assert.Single(Options()).Id);
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(3, 0)]
+    public async Task DistanceBoundsFilterFriendlyTargetsBeforeApplyingTheEffect(int? maximum, int expectedBeyond)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("distant-allies", "unit", Unit, RuleTiming.EffectActivate,
+            $$$"""
+            {"type":"forEachTarget","target":{"kind":"ally","objectKind":"figure","minRange":3,
+               "range":{{{JsonSerializer.Serialize(maximum)}}},"lineOfSight":true,"ignoreFigures":true},
+             "limit":8,"operations":[{"type":"damage","amount":1,"target":{"kind":"context","selector":"iteration.target"}}]}
+            """) with { Mode = "activated", Cost = new("action", 1),
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) } };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var near = await Place(red, "p1", 2, 1, token);
+        var atLimit = await Place(red, "p1", 4, 1, token);
+        var beyond = await Place(red, "p1", 5, 1, token);
+        var started = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var action = Assert.Single(started.Action.Available, option => option.Type == "effect.activate");
+        var used = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        int Damage(GroupView group) => used.Figures.Single(figure => figure.Id == group.FigureIds[0]).Damage;
+        Assert.Equal(0, Damage(near));
+        Assert.Equal(1, Damage(atLimit));
+        Assert.Equal(expectedBeyond, Damage(beyond));
+    }
+
     [Fact]
     public async Task ActivatedEffectRequiresAnAdjacentFaceUpTokenOfAnAllowedDefinition()
     {
