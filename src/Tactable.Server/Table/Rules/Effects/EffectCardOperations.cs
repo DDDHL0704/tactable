@@ -349,8 +349,7 @@ internal sealed partial class EffectExecution
         var count = Number("count", 1);
         // 只允许从顶部连续支付全额。确认前不显示牌名，也不触发抽牌。
         if (deck is null || discard is null || deck.Cards.Count < count
-            || deck.Cards.Take(count).Any(card => card.Disabled
-                || !rules.Room.Package.Cards.Any(def => def.Id == card.DefId && def.Deck == "command")))
+            || deck.Cards.Take(count).Any(card => !UsableCommand(card, opponent)))
         {
             Insert(Read<EffectOp[]>("onFailure") ?? []);
             return;
@@ -364,6 +363,29 @@ internal sealed partial class EffectExecution
             Insert(Read<EffectOp[]>("onFailure") ?? []);
             return;
         }
+        DiscardTop(deck, discard, count);
+        Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    private bool UsableCommand(CardView card, string seat) =>
+        !card.Disabled && card.AttachedToGroupId is null && (card.SecretOwner is null || card.SecretOwner == seat)
+        && rules.Room.Package.Cards.Any(def => def.Id == card.DefId && def.Deck == "command");
+
+    private void DiscardCommandTop()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        var opponent = EffectRuntime.Opponent(Seat);
+        if (FindDeck($"{opponent}-deck") is not { } deck
+            || Board.Zones.Find(z => z.Id == $"{opponent}-discard" && !z.Disabled && z.Visibility == "all") is not { } discard)
+            return;
+        var count = deck.Cards.Take(Number("count", 1)).TakeWhile(card => UsableCommand(card, opponent)).Count();
+        if (count > 0)
+            DiscardTop(deck, discard, count);
+    }
+
+    private void DiscardTop(ZoneState deck, ZoneState discard, int count)
+    {
         for (var i = 0; i < count; i++)
         {
             var card = deck.Cards[0];
@@ -374,7 +396,50 @@ internal sealed partial class EffectExecution
             EffectRuntime.EnqueueCardMove(rules, deck, discard, moved);
         }
         state.Changed = true;
-        Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    private void ReturnRandomCommand()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        var opponent = EffectRuntime.Opponent(Seat);
+        if (FindDeck($"{opponent}-deck") is not { } deck
+            || Board.Zones.Find(z => z.Id == $"{opponent}-hand" && !z.Disabled) is not { } hand)
+            return;
+        var choices = hand.Cards.Where(card => UsableCommand(card, opponent)).ToArray();
+        if (choices.Length == 0)
+            return;
+        var card = choices[ReplayRandom.GetInt32(choices.Length)];
+        Remember(hand, hand.Cards.IndexOf(card), card);
+        hand.Cards.Remove(card);
+        deck.Cards.Insert(0, card with { FaceUp = false, SecretOwner = null });
+        state.Changed = true;
+    }
+
+    private void RedrawCommandHand()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        var seat = Pick("redrawCommandHand", [new("p1", rules.Room.Seats["p1"].Label),
+            new("p2", rules.Room.Seats["p2"].Label)], ArgText("prompt")!);
+        if (seat is null || FindDeck($"{seat}-deck") is not { } deck
+            || Board.Zones.Find(z => z.Id == $"{seat}-hand" && !z.Disabled) is not { } hand
+            || deck.Cards.Any(card => !UsableCommand(card, seat)))
+            return;
+        // 先把手牌洗回，空手时仍洗牌并抽牌。已打出的牌留在公开区。
+        foreach (var card in hand.Cards.Where(card => UsableCommand(card, seat)).ToArray())
+        {
+            Remember(hand, hand.Cards.IndexOf(card), card);
+            hand.Cards.Remove(card);
+            deck.Cards.Add(card with { FaceUp = false, SecretOwner = null });
+        }
+        if (deck.Cards.Count == 0)
+            return;
+        var shuffled = deck.Cards.ToArray();
+        ReplayRandom.Shuffle(shuffled);
+        deck.Cards.Clear();
+        deck.Cards.AddRange(shuffled);
+        DrawCards(deck, hand, Math.Min(Number("count", 1), deck.Cards.Count), seat, "owner");
     }
 
     private void InspectCommandHand()
@@ -599,6 +664,11 @@ internal sealed partial class EffectExecution
             ? Reference(destinationReference) ?? destinationReference
             : $"{owner}-{(visibility == "all" ? "play" : "hand")}";
         var destination = Board.Zones.Single(zone => zone.Id == destinationId && !zone.Disabled);
+        DrawCards(deck, destination, number, owner, visibility);
+    }
+
+    private void DrawCards(ZoneState deck, ZoneState destination, int number, string owner, string? visibility)
+    {
         var cards = deck.Cards.Take(number).ToArray();
         for (var i = 0; i < cards.Length; i++)
             Remember(deck, i, cards[i]);
