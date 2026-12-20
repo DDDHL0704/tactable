@@ -134,6 +134,12 @@ internal static partial class PackageValidation
                 Require(card.Side == "p1" && card.Preparation is { AgendaKind: "sideMission", MissionId.Length: > 0 }
                     && package.Units.Any(unit => unit.Id == unitId && unit.Side == "p1" && unit.Mode is null or "campaign"),
                     $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的其他支线奖励需要支线议程和指挥官方战役单位");
+            if (card.Preparation?.OtherSideMissionRewardCardDefId is { } rewardId)
+                Require(card.Side == "p1" && card.Preparation is
+                        { AgendaKind: "sideMission", MissionId.Length: > 0, OtherSideMissionVillainUnitDefId: null }
+                    && package.Cards.Any(reward => reward.Id == rewardId && reward.Side == "p1"
+                        && reward.Preparation?.AgendaKind is null),
+                    $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的其他支线奖励须单独指定一张指挥官方非议程牌");
             if (card.Preparation?.EarnedVillainChoices is not { } choices)
                 continue;
             var label = $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的战役单位选择无效";

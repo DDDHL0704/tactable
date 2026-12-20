@@ -50,8 +50,17 @@ internal sealed record CampaignResolution(
         foreach (var agenda in flow.AgendaSides.Where(item => item.MissionId != missionId))
         {
             var owned = campaign.OwnedCards.FirstOrDefault(card => card.Id == agenda.OwnedCardId);
-            if (owned is null || flow.Package.Cards.Single(card => card.Id == owned.CardDefId)
-                    .Preparation?.OtherSideMissionVillainUnitDefId is not { } unitId)
+            if (owned is null)
+                continue;
+            var preparation = flow.Package.Cards.Single(card => card.Id == owned.CardDefId).Preparation;
+            if (preparation?.OtherSideMissionRewardCardDefId is { } rewardId)
+            {
+                var reward = flow.Package.Cards.Single(card => card.Id == rewardId);
+                yield return (owned.Id, new Reward("p1", "item", reward.Name, reward.NameZh,
+                    1, null, null, null, reward.Id, null, null, null, null));
+                continue;
+            }
+            if (preparation?.OtherSideMissionVillainUnitDefId is not { } unitId)
                 continue;
             var unit = flow.Package.Units.Single(item => item.Id == unitId);
             yield return (owned.Id, new Reward("p1", "earnedVillain", unit.Name, unit.NameZh,
