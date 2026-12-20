@@ -114,6 +114,7 @@ internal sealed partial class StoryEngine
         FigureView[] figures = action.Type switch
         {
             "deploy" => PlacementFigures(action.GroupRef!),
+            "ally.deploy" => ReservedAllyFigures(action.ReservationId!),
             "deploy.defeated" => ExistingGroupFigures(action).Where(figure => figure.Defeated
                 && !figure.IsWithdrawn && !state.EvacuatedFigures.Contains(figure.Id)
                 && figure.Owner == placement.Seat).ToArray(),
@@ -133,7 +134,7 @@ internal sealed partial class StoryEngine
             _ => []
         };
         if (action.Type is not ("token.place" or "token.move") && figures.Length == 0)
-            return action.Type is "deploy.reserved" or "deploy.defeated" ? null : new(action.Type, "当前没有可放置的棋子", placement.Seat);
+            return action.Type is "ally.deploy" or "deploy.reserved" or "deploy.defeated" ? null : new(action.Type, "当前没有可放置的棋子", placement.Seat);
 
         return ContinuePlacement(action, figures, [], timing);
     }
@@ -226,7 +227,7 @@ internal sealed partial class StoryEngine
     }
 
     private static bool IsDeployment(StoryAction action) =>
-        action.Type is "deploy" or "deploy.reserved" or "deploy.defeated";
+        action.Type is "deploy" or "ally.deploy" or "deploy.reserved" or "deploy.defeated";
 
     private static bool ChoosesDeploymentOrigin(StoryAction action) =>
         IsDeployment(action)

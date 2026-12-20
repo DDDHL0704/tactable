@@ -87,7 +87,8 @@ internal static class StoryVisibility
                 return excluded;
             if (story.IgnoreOpenDeploymentRosterExclusions)
                 excluded = null;
-            if (script.OpenDeploymentExcludedTags is null && script.OpenDeploymentExcludedFactions is null)
+            if (story.SetAsideAllies.Count == 0 && script.OpenDeploymentExcludedTags is null
+                && script.OpenDeploymentExcludedFactions is null)
                 return excluded;
 
             var ids = (excluded ?? []).Concat(room.Package.Units.Where(unit => unit.Side is null or "p1"

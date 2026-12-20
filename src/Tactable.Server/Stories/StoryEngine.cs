@@ -715,6 +715,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                     { Type: "deploy.openWindow", NearestToClaimedTokenRefs: not null } =>
                         OpenNearestWindow(action, frame.Timing),
                     { Placement: not null } => StartPlacement(action, item?.Audience, frame.Timing),
+                    { Type: "ally.reserve" } => ChooseReservedAlly(action, frame.Timing),
                     { Type: "token.claim" or "token.moveEach" } => ChooseGroundToken(action, frame, []),
                     { Type: "token.consume", ChooseSeat: not null } => StartCarrierChoice(action, frame.Timing),
                     { Type: "figure.adjust", ChooseSeat: not null } => StartFigureAdjustmentChoice(action, frame, frame.Timing),
