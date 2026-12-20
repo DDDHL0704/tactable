@@ -242,6 +242,9 @@ public sealed record TokenProximitySpec(string[]? DefIds, int? Range);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CostSpec(string? Type = null, int Amount = 0)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Repeatable { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Actions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

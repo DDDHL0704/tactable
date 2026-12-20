@@ -152,7 +152,7 @@ internal sealed partial class BoardActions
             CurrentAttack.Purchases).Surges.Remaining;
         var unavailableDeployments = new HashSet<string>();
         var contentSurges = FindContentSurges(rules, remainingSurges, unavailableDeployments);
-        RegisterContentSurges(contentSurges.Values);
+        RegisterContentSurges(contentSurges.Values, remainingSurges);
         var definitions = CurrentAttack.Surges;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
@@ -270,7 +270,7 @@ internal sealed partial class BoardActions
         return sources;
     }
 
-    private void RegisterContentSurges(IEnumerable<ActiveEffect> sources)
+    private void RegisterContentSurges(IEnumerable<ActiveEffect> sources, int remainingSurges)
     {
         if (CurrentAttack.ContentSurges is not null)
             return;
@@ -283,6 +283,8 @@ internal sealed partial class BoardActions
             ids.Add(definitions.Count.ToString(CultureInfo.InvariantCulture), source.Id);
             definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text)
             {
+                // 攻击结算后的效果不能回补本次购买预算。只放开该项，不改变其他能力的上限。
+                MaxUses = effect.Cost.Repeatable ? Math.Max(1, remainingSurges / effect.Cost.Amount) : 1,
                 TextZh = source.AbilityName ?? effect.TextZh ?? effect.Text ?? source.Label
             });
         }
