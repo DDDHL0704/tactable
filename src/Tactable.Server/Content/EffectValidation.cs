@@ -188,6 +188,8 @@ internal sealed partial class EffectValidation
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
         foreach (var timing in effect.Timing ?? [])
             Require(RuleTiming.IsKnown(timing), $"{label}的时点「{timing}」无效");
+        Require(effect.Cost?.Repeatable != true || effect.Timing is [RuleTiming.AttackSurgeAfter],
+            $"{label}的 cost.repeatable 只用于 attack.surgeAfter");
         if ((effect.Timing ?? []).Contains(RuleTiming.AttackSurgeAfter))
             Require(!manual && OnlyAt(effect.Timing!, RuleTiming.AttackSurgeAfter)
                 && effect.Mode == "activated" && effect.Cost is { Type: "surge", Amount: > 0, Actions: null },
