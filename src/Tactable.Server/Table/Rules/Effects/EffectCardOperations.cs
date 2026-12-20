@@ -415,6 +415,49 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private bool SupplyDrawReplaced => rules.EffectOutputs.Any(output =>
+        output.TriggerKey == state.Trigger.Key && output.Type is "replaceSupplyDraw" or "chooseSupplyPair");
+
+    private void ChooseSupplyPair()
+    {
+        if (Seat != "p2" || Board.Story is null || FindDeck(CampaignSupply.ZoneId) is not { } deck)
+            return;
+
+        // 领箱时尚未抽牌。只把未选的实例移到底部，让原流程领取牌顶并登记箱子。
+        if (state.Trigger.Timing == RuleTiming.BeforeSupplyDraw)
+        {
+            if (SupplyDrawReplaced || deck.Cards.Count < 2 || deck.Cards[0].Disabled || deck.Cards[1].Disabled)
+                return;
+            var first = deck.Cards[0];
+            var second = deck.Cards[1];
+            if (Pick("supplyPair", [CardOption(first), CardOption(second)], ArgText("prompt")!, always: true) is not { } keep)
+                return;
+            var returned = keep == first.Id ? second : first;
+            deck.Cards.Remove(returned);
+            deck.Cards.Add(returned);
+            Output("chooseSupplyPair");
+            return;
+        }
+
+        // 直接抽牌已落到英雄牌区，只允许用本次抽到的实例换牌顶。
+        if (Reference("card.deck") != CampaignSupply.ZoneId || state.Window.CardId is not { } id
+            || deck.Cards.FirstOrDefault() is not { Disabled: false } next
+            || Board.Zones.Find(zone => zone.Owner == Seat && zone.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal)
+                && zone.Cards.Any(card => card.Id == id && card.Supply == true)) is not { } zone)
+            return;
+        var index = zone.Cards.FindIndex(card => card.Id == id);
+        var drawn = zone.Cards[index];
+        if (Pick("supplyPair", [CardOption(drawn), CardOption(next)], ArgText("prompt")!, always: true) is not { } selected)
+            return;
+        deck.Cards.RemoveAt(0);
+        zone.Cards[index] = (selected == drawn.Id ? drawn : next) with
+        {
+            FaceUp = drawn.FaceUp, HeroId = drawn.HeroId, SecretOwner = drawn.SecretOwner
+        };
+        deck.Cards.Add((selected == drawn.Id ? next : drawn) with { FaceUp = false, HeroId = null, SecretOwner = null });
+        state.Changed = true;
+    }
+
     private void ReplaceSupplyDraw()
     {
         if (state.Trigger.Timing != RuleTiming.BeforeSupplyDraw || Seat != "p2"
@@ -422,7 +465,7 @@ internal sealed partial class EffectExecution
             || Board.Figures.Find(figure => figure.Id == figureId && figure.Owner == Seat) is not { } figure
             || Board.Groups.Find(group => group.Id == figure.GroupId)?.HeroId is null
             || FindDeck(CampaignSupply.ZoneId) is not { } deck
-            || rules.EffectOutputs.Any(output => output.TriggerKey == state.Trigger.Key && output.Type == "replaceSupplyDraw"))
+            || SupplyDrawReplaced)
             return;
 
         var allowed = Read<string[]>("cardDefIds")!;

@@ -515,6 +515,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `searchSupplyCrate` | `figure?`（棋子引用，默认来源棋子或时点棋子）。战役中让英雄方的绑定同伴从相邻或同格的可见补给箱中选择一箱，再从牌堆顶抽一张补给给携带该同伴的英雄。单一候选直接搜寻，多项走通用 `effect` 待选。每个箱子实例每场任务只能搜寻一次。箱子保留在地图上，仍可正常领取。搜寻无领取记录及信用点。作为主动效果首步时，找不到携带者、可搜箱子或补给牌就不提供该效果。 |
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
+| `chooseSupplyPair` | 必填 `prompt`。仅供英雄方在 `interact.beforeSupplyDraw` 或 `card.draw` 使用。领箱前从牌顶两张中选一张，与其他替换抽牌只采纳先结算的一项。效果或同伴直接抽入英雄牌区时，用本次抽到的补给和牌顶一张供选择。未选实例放回牌底，不洗牌。只有一张时照常领取。待选只发给英雄方。 |
 | `replaceSupplyDraw` | `count?`（正整数，默认 1）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。只用于 `interact.beforeSupplyDraw`。英雄方从牌堆顶 `count` 张中筛选匹配牌定义，选一张代替默认抽牌并放入本次领取者的英雄牌区，然后洗匀剩余牌。没有匹配项时不待选，默认抽牌照常完成。候选只发给英雄方。 |
 | `exhaust` | `card`（卡牌引用）、`zone`（牌区引用）、`weaponOf`（英雄棋子引用）三选一。待选参数同 `readyCard`。`weaponOf` 可加 `weaponType?: "melee" \| "ranged"`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
