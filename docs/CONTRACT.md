@@ -1485,7 +1485,7 @@ type StoryResultDef = {
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.defeated` | `groupRef, index, placement`。在后续剧情中免费重新部署原组已击败的一枚棋子。`index` 从 1 开始，按原组顺序编号。在场、撤离、退出或尚未创建的棋子跳过。落点按普通剧情部署规则选择，保留组和棋子编号，清除伤害、疲劳、状态和旗标。每枚可单独指定起点。此动作不受组的常规增援和重新部署禁令影响，也不解除禁令。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
-| `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
+| `hero.place` | `unitDefId?, heroId?, offMapOnly?, includeOpeningAlly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。剧情事件中可用 `includeOpeningAlly: true` 一并放回最近一次换图收起、仍在图外且由 p2 控制的开场盟友。排除已击败、退出、撤离和剧情固定组。须填写 `offMapOnly: true`，并省略 `heroId`、`unitDefId` 和 `damage`。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `region.reveal` | `regionId`，揭示当前地图阶段中带 `hidden: true` 的区域，恢复其格子、贴图和地图边。操作进入同一批日志和撤销；重复揭示不再产生变化。 |

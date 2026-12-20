@@ -184,6 +184,8 @@ internal sealed partial class StoryEngine
             placed.Add(figure.Id, point);
         }
 
+        // 只带回这次换图收起的盟友，不能把更早离场的棋子从备战区带回。
+        state.StowedOpeningAllies.Clear();
         foreach (var (figure, origin, _, explicitMove, region) in landings)
         {
             (int X, int Y)? cell = placed.TryGetValue(figure.Id, out var point) ? point : null;
@@ -193,6 +195,8 @@ internal sealed partial class StoryEngine
                 occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));
                 cell = nearest;
             }
+            if (cell is null && figure.GroupId == state.OpeningAllyGroupId)
+                state.StowedOpeningAllies.Add(figure.Id);
             board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
         }
 
