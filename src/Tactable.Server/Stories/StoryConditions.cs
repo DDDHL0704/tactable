@@ -248,7 +248,8 @@ internal sealed partial class StoryEngine
         }
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
         if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
-            && condition.State is "wounded" or "inside" or "evacuated" or "heroCardsReleased")
+            && (condition.State is "wounded" or "inside" or "evacuated" or "heroCardsReleased"
+                || condition is { State: "adjacent", RegionId: not null }))
         {
             // 移除部署组只是桌面操作。全体条件仍以开场登记的英雄为准。
             return state.HeroGroups.Count > 0
@@ -264,6 +265,7 @@ internal sealed partial class StoryEngine
         var cells = condition.State switch
         {
             "inside" or "entered" => PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0),
+            "adjacent" when condition.RegionId is not null => PositionCells(condition.RegionId, null, 0),
             "lineOfSight" => PositionCells(null, condition.Refs, 0),
             _ => []
         };
@@ -272,7 +274,7 @@ internal sealed partial class StoryEngine
         var adjacentTargets = condition.State == "adjacent" && condition.Refs is { } refs
             ? GroundTokens(refs).Select(token => TableGeometry.TokenEndpoint(room, board, token)).Distinct().ToArray()
             : [];
-        var geometry = adjacentTargets.Length > 0 || condition.State == "lineOfSight" && cells.Count > 0
+        var geometry = adjacentTargets.Length > 0 || (condition.State is "adjacent" or "lineOfSight" && cells.Count > 0)
             ? TableGeometry.For(board, room.Package) : null;
         bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
         return figure => condition.State switch
@@ -285,6 +287,8 @@ internal sealed partial class StoryEngine
             "heroCardsReleased" => state.ReleasedHeroGroups.Contains(figure.GroupId),
             "inside" => AtPosition(figure),
             "entered" => EnteredPosition(figure, AtPosition),
+            "adjacent" when condition.RegionId is not null => geometry is not null && IsDeployed(figure)
+                && DistanceToRegion(geometry, figure, cells) == 1,
             "adjacent" => geometry is not null && IsDeployed(figure)
                 && adjacentTargets.Any(target => geometry.IsAdjacent(target, MeasureTarget.ForFigure(figure.Id))),
             "lineOfSight" => geometry is not null && IsDeployed(figure)
@@ -362,6 +366,11 @@ internal sealed partial class StoryEngine
             .TakeWhile(item => item.Distance <= within).Select(item => item.Cell));
         return cells;
     }
+
+    // 从棋子完整底座按数格顺序查找。区域不可达时没有距离，不能当作无限远。
+    private static int? DistanceToRegion(BoardGeometry geometry, FigureView figure, HashSet<Cell> cells) =>
+        geometry.CellsByDistance(MeasureTarget.ForFigure(figure.Id))
+            .Where(item => cells.Contains(item.Cell)).Select(item => (int?)item.Distance).FirstOrDefault();
 
     private bool IsAtPosition(FigureView? figure, HashSet<Cell> cells) => figure is not null && IsDeployed(figure)
         && BoardActions.OccupiedCells(board, figure).Any(cells.Contains);

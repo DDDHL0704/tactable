@@ -742,11 +742,14 @@ internal sealed partial class StoryEngine
             return null;
 
         var cells = PositionCells(action.RegionId, null, 0);
+        var geometry = TableGeometry.For(board, room.Package);
+        bool InRange(FigureView figure) => action.MinDistance is { } minimum
+            ? IsDeployed(figure) && DistanceToRegion(geometry, figure, cells) >= minimum
+            : IsAtPosition(figure, cells);
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
-            && IsAtPosition(figure, cells) && ActionEngine.CanGainMovementPoints(board, figure)).ToArray();
+            && InRange(figure) && ActionEngine.CanGainMovementPoints(board, figure)).ToArray();
         var nearby = action.ReduceByAdjacent is null ? [] : board.Figures
             .Where(figure => IsDeployed(figure) && SelectsFigure(action.ReduceByAdjacent, figure)).ToArray();
-        var geometry = TableGeometry.For(board, room.Package);
         // 先为全部棋子冻结额度，再交给玩家逐一选择，前一枚移动不会重算后一枚的额度。
         foreach (var figure in figures)
         {
@@ -759,7 +762,7 @@ internal sealed partial class StoryEngine
             else
                 batch!.InsertAction(new(figure.Id, "move", granted, null, ChooseSeat: action.ChooseSeat));
         }
-        return figures.Length == 0 ? null : new(action.Type, $"区域内 {figures.Length} 枚棋子获得至多 {points} 点移动点");
+        return figures.Length == 0 ? null : new(action.Type, $"符合条件的 {figures.Length} 枚棋子获得至多 {points} 点移动点");
     }
 
     private void AddActiveMovementPoints(int points) =>

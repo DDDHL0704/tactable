@@ -1424,6 +1424,8 @@ type StoryResultDef = {
 
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
 
+`figure` 的 `adjacent` 可用 `regionId` 代替标记物 `refs`。棋子底座到该区域最近格的数格距离须恰为 1。与区域重叠或无法到达均不算相邻。指定全体英雄时按开场登记的英雄检查。
+
 `figure` 的 `inside` 可加 `byActor: true`，只检查本批次的发起棋子是否符合 `selector` 并占据目标范围。适用于移动行动及互动，也包括标记物互动检定失败。剧情待选续跑时沿用同一发起棋子。此用法不能组合人数比较或 `match: "all"`，也不能用作互动入口的 `when`。
 
 `lineOfSight` 用 `refs` 指定观察标记。按当前地图的视线规则检查这些未被携带的在场标记所在格到棋子占格的视线。任一标记能看到在场棋子即匹配，多枚标记看到同一棋子也只计一次。没有可用标记时匹配零枚。
@@ -1510,7 +1512,7 @@ type StoryResultDef = {
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.recover` | `groupRef, index?`。清除在场棋子的全部伤害，省略编号时处理该组全部在场棋子。失能棋子同时解除失能并移除该棋子的激活限制，当前激活按基础行动差额调整。未失能棋子的行动限制保留。不会重新部署或改变组的横置状态，需要横置可再用 `group.setActivated`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式省略 `groupRef` 和 `index`。只填 `selector` 时，自动调整每枚符合条件的在场棋子。自动模式省略 `match`、`groupRef` 和 `index`。同一事件换图后调整时，按新图上的棋子及其当前机动状态筛选。 |
-| `figure.grantMovement` | `selector, regionId, movementPoints, chooseSeat?, reduceByAdjacent?`。给区域内符合筛选条件的每枚在场棋子指定数额的移动点。`reduceByAdjacent` 是不带 `match` 的棋子筛选器，按与受益棋子相邻且符合筛选的在场棋子数量逐枚扣点，最低为零。相邻按地图几何和完整底座判断，每枚只扣一次，排除自身。所有额度在本动作执行时冻结。`chooseSeat` 可为 `p1` 或 `p2`，由指定座位逐枚选择移动，控制权保留。省略时，当前激活棋子直接加点，其他棋子由各自控制方选择。通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
+| `figure.grantMovement` | `selector, regionId, movementPoints, chooseSeat?, reduceByAdjacent?`。默认给区域内符合筛选条件的每枚在场棋子指定数额的移动点。可填正整数 `minDistance`，改为只给到区域最近格的距离至少为该值的棋子。按底座和当前地图数格，区域不可达时不发点。`reduceByAdjacent` 是不带 `match` 的棋子筛选器，按与受益棋子相邻且符合筛选的在场棋子数量逐枚扣点，最低为零。相邻按地图几何和完整底座判断，每枚只扣一次，排除自身。所有额度在本动作执行时冻结。`chooseSeat` 可为 `p1` 或 `p2`，由指定座位逐枚选择移动，控制权保留。省略时，当前激活棋子直接加点，其他棋子由各自控制方选择。通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
 | `waitForInsertedActions` | 无参数。等本批规则钩子和插入行动结算完，再从下一步继续剧情动作。可让前一个事件用 `mission.event` 效果排入行动，再由独立的自动后续事件等待并按移动后的位置处理检定。任务已结束时跳过续跑。 |
 | `moveAction.reducePoints` | `value` 为正整数。在移动行动的剧情中减少本次发放的移动点。最多减去本次剩余新增点数，保留行动前的余额。选择、移动行动费用及后续剧情属于同一可撤销批次。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
