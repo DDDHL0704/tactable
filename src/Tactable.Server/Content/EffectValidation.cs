@@ -426,6 +426,12 @@ internal sealed partial class EffectValidation
             && (target.Limit is null || target.Limit > 0)
             && (target.MinCount is null || target.MinCount > 0),
             $"{label}的 range 必须是非负整数，limit 和 minCount 必须是正整数");
+        Require(target.MinRange is null || target.MinRange >= 0 && target.ObjectKind is "figure" or "hero"
+            && target.IncludeWithdrawn != true && (target.Range is null || target.MinRange <= target.Range)
+            && (target.Kind != "adjacent" || target.MinRange <= 1),
+            $"{label}的 minRange 需要在场棋子目标及不超过范围上限的非负距离");
+        Require(target.TokensOnly is null || target.ObjectKind == "damageable",
+            $"{label}的 tokensOnly 需要 damageable 目标");
         Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
         Require(target.TagsAny is null || ValidStrings(target.TagsAny), $"{label}的 tagsAny 需要非空且不重复的标签");
         Require(target.Faction is null || (target.ObjectKind is "figure" or "hero") && Text(target.Faction),
