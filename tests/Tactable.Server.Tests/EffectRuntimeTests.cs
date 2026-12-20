@@ -3739,6 +3739,52 @@ public sealed class EffectRuntimeTests
         }, token);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public async Task ExchangeRequiresAnAffordableUsedGroupOnTheSameSide(int difference, bool eligible)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("exchange", "scenario", "supplies", RuleTiming.ActivationBeforeStart,
+            """
+            {"type":"choose","choiceId":"first","source":{"kind":"playerChoice","seat":"p1",
+             "objectKind":"deploymentGroup","deploymentState":"readyForExchange"},"prompt":"选择待用组","required":true}
+            """);
+        var original = package.Units.Single(unit => unit.Id == Unit);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Units = [.. package.Units, original with { Id = "second-unit", Cost = original.Cost + difference }]
+        });
+        EffectValidation.Validate(room.Package, package.Dice.ToDictionary(die => die.Id));
+        room.Board.Groups.AddRange([
+            new("ready", "p1", Unit, "待用组", false, ["first"]),
+            new("used", "p1", "second-unit", "已用组", true, ["second"]),
+            new("empty", "p1", Unit, "离场组", true, []),
+            new("enemy", "p2", Unit, "对方组", true, ["third"])
+        ]);
+        room.Board.Figures.AddRange([
+            NoticeFigure("first", "ready", "p1", Unit, 1, 1),
+            NoticeFigure("second", "used", "p1", "second-unit", 2, 1),
+            NoticeFigure("third", "enemy", "p2", Unit, 3, 1)
+        ]);
+        var batch = new RuleBatch("exchange");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1");
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationBeforeStart, "exchange", null), new(Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        if (eligible)
+            Assert.Equal(["ready"], batch.Choice!.Options!.Select(option => option.Id));
+        else
+            Assert.Null(batch.Choice);
+    }
+
     [Fact]
     public async Task ReadyGroupOnlyOffersPublicUsedGroupsWithFiguresInPlay()
     {
