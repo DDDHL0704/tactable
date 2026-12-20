@@ -113,8 +113,10 @@ public sealed class CampaignPreparationTests
         Assert.Contains("场景 supplies 的奖励无效", await response.Content.ReadAsStringAsync());
     }
 
-    [Fact]
-    public async Task SetupRewardsAndOrderedTradesPersistAndKeepAgendaPrivate()
+    [Theory]
+    [InlineData(null, 50)]
+    [InlineData(25, 25)]
+    public async Task SetupRewardsAndOrderedTradesPersistAndKeepAgendaPrivate(int? sellFor, int proceeds)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -127,6 +129,8 @@ public sealed class CampaignPreparationTests
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
         var package = await PreparationPackage(officerHttp);
+        if (sellFor is { } price)
+            package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "hero-start")!["preparation"]!["sellFor"] = price;
         package["cards"]!.AsArray().Add(JsonNode.Parse(
             """{"id":"fixed-reward","name":"固定工具","deck":"奖励","cost":0,"side":"p2"}"""));
         package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"]!.AsArray().Add(JsonNode.Parse(
@@ -266,7 +270,7 @@ public sealed class CampaignPreparationTests
         var starterId = (string)setup["ownedCards"]!.AsArray().Single(card =>
             (string?)card!["cardDefId"] == "hero-start" && (string?)card["heroId"] == "scout")!["id"]!;
         var sold = await Change(heroHttp, "sell", new { version, ownedCardId = starterId });
-        Assert.Equal(125, Balance(sold, "p2", "credits"));
+        Assert.Equal(75 + proceeds, Balance(sold, "p2", "credits"));
         Assert.True((bool)sold["preparation"]!["canUndo"]!);
         Assert.DoesNotContain(sold["ownedCards"]!.AsArray(), card => (string?)card!["id"] == starterId);
         var saleUndone = await Change(heroHttp, "undo", new { version });
@@ -287,7 +291,7 @@ public sealed class CampaignPreparationTests
         Assert.Equal(85, Balance(afterBuyUndo, "p2", "credits"));
         Assert.DoesNotContain(afterBuyUndo["ownedCards"]!.AsArray(), card => (string?)card!["id"] == itemId);
         var soldAfterUndo = await Change(heroHttp, "sell", new { version, ownedCardId = starterId });
-        Assert.Equal(135, Balance(soldAfterUndo, "p2", "credits"));
+        Assert.Equal(85 + proceeds, Balance(soldAfterUndo, "p2", "credits"));
         await Change(heroHttp, "undo", new { version });
 
         var finished = await Change(heroHttp, "finish", new { version });
