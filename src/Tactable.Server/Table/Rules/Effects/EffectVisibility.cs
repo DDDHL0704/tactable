@@ -1,11 +1,48 @@
 using System.Text.Json;
 using Tactable.Geometry;
+using Tactable.Server.Content;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal static partial class EffectRuntime
 {
+    internal const string StartingSightRef = "attack.targetSawAttackerAtActivationStart";
+
+    internal static void CaptureStartingSight(RoomState room, BoardState board)
+    {
+        static bool UsesSight(ConditionExpr? condition) => condition is not null &&
+            (condition.Ref == StartingSightRef || UsesSight(condition.Not)
+                || condition.All?.Any(UsesSight) == true || condition.Any?.Any(UsesSight) == true);
+
+        if (room.Package.Effects?.Any(effect => UsesSight(effect.Conditions)
+                && (effect.Source.Kind != "card" || board.Zones.Any(zone => zone.Kind == "play" && !zone.Disabled
+                    && zone.Cards.Any(card => card.DefId == effect.Source.Ref && card.FaceUp && !card.Disabled)))) != true)
+            return;
+
+        // 插入攻击的攻击者可能不是激活者。按观察者保留当时能看到的棋子，不把后来部署算作被遮挡。
+        var figures = board.Figures.Where(InPlay).ToArray();
+        Dictionary<string, string[]> sight = [];
+        foreach (var observer in figures)
+        {
+            var geometry = TableGeometry.For(board, room.Package, observer);
+            var options = ObserverSight(room, board, geometry, observer);
+            sight[observer.Id] = figures.Where(subject => subject.Id != observer.Id
+                && options.CanSee(geometry, MeasureTarget.ForFigure(observer.Id), MeasureTarget.ForFigure(subject.Id))
+                && !BlocksFigureSight(room, board, geometry, observer, subject)).Select(subject => subject.Id).ToArray();
+        }
+        board.ActionState = board.ActionState with { StartingSight = sight };
+    }
+
+    internal static bool? StartingSight(BoardState board, string? observer, string attacker)
+    {
+        var state = board.ActionState;
+        while (state.IsInsertedAction && state.SuspendedActivation is { } suspended)
+            state = suspended.ActionState;
+        return observer is not null && state.StartingSight is { } sight && sight.ContainsKey(attacker)
+            && sight.TryGetValue(observer, out var subjects) ? subjects.Contains(attacker) : null;
+    }
+
     internal static bool CanFigureSee(RoomState room, BoardState board, FigureView observer, FigureView subject)
     {
         var geometry = TableGeometry.For(board, room.Package, observer);
