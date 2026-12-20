@@ -30,11 +30,14 @@ internal sealed partial class EffectValidation
                 {
                     "choose" => args["source"].ValueKind == JsonValueKind.Array,
                     "repeatChoice" => true,
+                    "chooseTargets" => String(args["chooseSeat"]) == "opponent"
+                        && args["target"].ValueKind == JsonValueKind.Object
+                        && args["target"].TryGetProperty("objectKind", out var kind) && String(kind) == "figure",
                     "chooseNextActivationGroup" => String(args["chooseSeat"]) is "p1" or "p2" or "opponent",
                     "rerollDie" => args.Has("choose") && OnlyAt(scope.Timing, RuleTiming.AttackRoll)
                         && String(args["pool"]) is "attack" or "defense" or "attackOrDefense",
                     _ => false
-                }, $"{args.Label}的 chooseSeat 需要显式选项、选择下一激活组或攻击掷骰时点的重掷待选");
+                }, $"{args.Label}的 chooseSeat 需要显式选项、对手选择棋子、选择下一激活组或攻击掷骰时点的重掷待选");
                 args.Check("chooseSeat", value => String(value) is { } selector
                     && (selector is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner"
                         || selector == "mission" && scope.MissionSource && operation.Type is "choose" or "repeatChoice"
@@ -887,6 +890,10 @@ internal sealed partial class EffectValidation
                     args.Check("shuffle", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
+                    break;
+                case "drawCommands":
+                    args.Check("count", value => Integer(value, 1));
+                    args.String("discardOnePrompt", optional: true);
                     break;
                 case "returnRandomCommand":
                     break;

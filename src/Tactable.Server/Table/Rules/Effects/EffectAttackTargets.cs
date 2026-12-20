@@ -130,8 +130,9 @@ internal static partial class EffectRuntime
         var position = candidate.Positions.Length == 1 ? candidate.Positions[0] : null;
         var targetFigure = candidate.Target.Kind == "figure"
             ? board.Figures.Find(figure => figure.Id == candidate.Target.Id) : null;
-        var targetHasMelee = targetFigure is not null
-            && new BoardActions(room, board, seat, default).TargetHasMelee(targetFigure);
+        var actions = new BoardActions(room, board, seat, default);
+        var targetHasMelee = targetFigure is not null && actions.HasAttackType(targetFigure, "melee");
+        var targetHasRanged = targetFigure is not null && actions.HasAttackType(targetFigure, "ranged");
         bool? targetCanSeeAttacker = targetFigure is null ? null
             : CanFigureSee(room, board, targetFigure, attacker);
         var distance = position?.Distance ?? (targetFigure is not null
@@ -145,7 +146,7 @@ internal static partial class EffectRuntime
             ("attack.controlled", seat != attacker.Owner),
             (StartingSightRef, StartingSight(board, targetFigure?.Id, attacker.Id)),
             ("attack.targetCanSeeAttacker", targetCanSeeAttacker),
-            ("attack.targetHasMelee", targetHasMelee),
+            ("attack.targetHasMelee", targetHasMelee), ("attack.targetHasRanged", targetHasRanged),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
             ("attack.sourceEffect", sourceEffectId),
             ("attack.weapon.traits", weapon?.Profile.Traits),
