@@ -4160,6 +4160,49 @@ public sealed class EffectRuntimeTests
         Assert.Equal(top.Id, drawn.Zones.Single(zone => zone.Id == "p2-hand").Cards.Last().Id);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task InspectionOnlyRevealsTheChosenDiscardAndUndoesItsCost(int count, bool discard)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("review", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"inspectCommandHand","mayDiscard":true,
+             "onSuccess":[{"type":"resource","target":"owner","resourceId":"vp-p1",
+             "delta":{"ref":"discardedCommand.cost"}}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        for (var i = 0; i < count; i++)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = $"p2-card-0{2+i}" }, token);
+        var seen = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var options = seen.Action.Choice!.Options!;
+        Assert.Equal(count + 1, options.Length);
+        Assert.Null((await blue.View(v => v.Seq == seen.Seq, token)).Action.Choice!.Options);
+        var result = await red.Apply(Choose(seen, discard ? options[1].Id : options[^1].Id), token);
+        Assert.Equal(discard ? 2 : 0, result.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var pile = result.Zones.Single(z => z.Id == "p2-discard").Cards;
+        if (discard)
+            Assert.Equal("p2-card-03", Assert.Single(pile).DefId);
+        else
+            Assert.Empty(pile);
+        Assert.All(result.Zones.Single(z => z.Id == "p2-hand").Cards, card => Assert.Null(card.DefId));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p2-discard").Cards);
+        var owner = await blue.View(v => v.Seq == undo.Seq, token);
+        Assert.Equal(Enumerable.Range(2, count).Select(i => $"p2-card-0{i}"),
+            owner.Zones.Single(z => z.Id == "p2-hand").Cards.Select(card => card.DefId));
+    }
+
     [Fact]
     public async Task PublicCommandDiscardCreditsItsActualCostAndUndoesWithIt()
     {

@@ -528,7 +528,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数）。`ifAvailable: true` 时若剩余张数不足则跳过这次抽取 |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组）。从手牌区公开弃置指令牌时，后续步骤可用 `discardedCommand.cost` 读取该牌登记的费用。 |
-| `inspectCommandHand` | 遭遇战中仅向效果所属方展示对手的指令手牌名称，确认后继续，不移动牌。 |
+| `inspectCommandHand` | 遭遇战中仅向效果所属方展示对手的指令手牌名称，默认确认后继续。可填 `mayDiscard: true` 允许查看者选择其中一张公开移到对手弃牌区。仅实际弃置后执行 `onSuccess` 操作数组，可用 `discardedCommand.cost` 读取费用。跳过或空手时不执行。 |
 | `exchangeCommandDiscards` | `prompt`、`paymentPrompt`。遭遇战中，效果所属方私下从对手手中选一张费用已登记的指令牌。再选自己手中费用等于或高于它的指令牌，也可跳过支付。支付时同时公开弃置两张牌，分别进入各自的弃牌区。 |
 | `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。可用正整数 `topCount` 替代 `cardDefIds`。英雄方按编号检索或从牌顶指定数量中选一张牌，放到该英雄的牌区，再洗剩余的牌 |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
