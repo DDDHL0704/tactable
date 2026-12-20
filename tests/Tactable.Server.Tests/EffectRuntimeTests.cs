@@ -4238,6 +4238,78 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("p1", 0, 1)]
+    [InlineData("p2", 3, 1)]
+    public async Task RedrawnCommandsStayPrivateUntilPlayed(string seat, int inHand, int inDeck)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("redraw", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"redrawCommandHand","count":2,"prompt":"选择阵营"}""");
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var owner = seat == "p1" ? red : blue;
+        var other = seat == "p1" ? blue : red;
+        for (var i = 1; i <= inHand + inDeck; i++)
+            await owner.Apply(new { type = "card.add", zoneId = seat + (i <= inHand ? "-hand" : "-deck"),
+                defId = $"{seat}-card-0{i}" }, token);
+        var prompt = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var result = await red.Apply(Choose(prompt, seat), token);
+        Assert.Null(result.Action.Choice);
+        var blueView = await blue.View(v => v.Seq == result.Seq && v.Action.Choice is null, token);
+        var (view, hidden) = seat == "p1" ? (result, blueView) : (blueView, result);
+        var cards = view.Zones.Single(z => z.Id == seat + "-hand").Cards;
+        Assert.Equal(Math.Min(2, inHand + inDeck), cards.Length);
+        Assert.Equal(inHand + inDeck - cards.Length, view.Zones.Single(z => z.Id == seat + "-deck").Count);
+        Assert.All(hidden.Zones.Single(z => z.Id == seat + "-hand").Cards, c => Assert.Null(c.DefId));
+        var played = await owner.Apply(new { type = "card.playCommands", plays = new[] { new { cardId = cards[0].Id } } }, token);
+        var seen = await other.View(v => v.Seq == played.Seq, token);
+        Assert.Equal(cards[0].DefId, Assert.Single(seen.Zones.Single(z => z.Id == seat + "-discard").Cards).DefId);
+        await owner.Apply(new { type = "undo" }, token);
+        var restored = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(inHand, restored.Zones.Single(z => z.Id == seat + "-hand").Count);
+        Assert.Equal(inDeck, restored.Zones.Single(z => z.Id == seat + "-deck").Count);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task RandomReturnPrecedesDeckDiscardAndRestoresHandOnUndo(int inHand)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("return", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"returnRandomCommand"}""", """{"type":"discardCommandTop","count":2}""");
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-deck", defId = "p2-card-03" }, token);
+        for (var i = 1; i <= inHand; i++)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = $"p2-card-0{i}" }, token);
+        var result = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var pile = result.Zones.Single(z => z.Id == "p2-discard").Cards;
+        Assert.Equal(inHand == 0 ? 1 : 2, pile.Length);
+        Assert.Equal("p2-card-03", pile[^1].DefId);
+        if (inHand > 0)
+            Assert.True(pile[0].DefId is "p2-card-01" or "p2-card-02");
+        var restored = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(inHand, restored.Zones.Single(z => z.Id == "p2-hand").Count);
+        Assert.Equal(1, restored.Zones.Single(z => z.Id == "p2-deck").Count);
+        Assert.Empty(restored.Zones.Single(z => z.Id == "p2-discard").Cards);
+    }
+
+    [Theory]
     [InlineData(1, false)]
     [InlineData(2, false)]
     [InlineData(3, true)]

@@ -888,6 +888,15 @@ internal sealed partial class EffectValidation
                         optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
+                case "returnRandomCommand":
+                    break;
+                case "discardCommandTop":
+                    args.Check("count", value => Integer(value, 1));
+                    break;
+                case "redrawCommandHand":
+                    args.Check("count", value => Integer(value, 1));
+                    args.String("prompt");
+                    break;
                 case "offerCommandDiscard":
                     args.Check("count", value => Integer(value, 1));
                     args.String("prompt");

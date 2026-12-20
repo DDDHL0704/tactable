@@ -155,6 +155,9 @@ public sealed class CommandPlayTests
     [InlineData("faction")]
     [InlineData("tag")]
     [InlineData("massive")]
+    [InlineData("large")]
+    [InlineData("wide")]
+    [InlineData("conflict")]
     [InlineData("neither")]
     [InlineData("second")]
     [InlineData("any")]
@@ -172,7 +175,8 @@ public sealed class CommandPlayTests
             mismatch == "faction" ? "field" : "station", ["guard", mismatch == "tag" ? "light" : "heavy"])
         {
             TagsAny = mismatch == "neither" ? ["light", "fast"] : ["fast", "heavy"],
-            Small = mismatch == "second",
+            Small = mismatch is "second" or "conflict",
+            Large = mismatch is "large" or "wide" or "conflict",
             Massive = mismatch == "massive"
         };
         if (mismatch is "any" or "missing")
@@ -182,11 +186,12 @@ public sealed class CommandPlayTests
         var package = demo with
         {
             Id = "command-user",
-            Units = demo.Units.Select(u => u == unit ? u with { Faction = "station", Tags = ["guard", "heavy"] } : u).ToArray(),
+            Units = demo.Units.Select(u => u == unit ? u with { Faction = "station", Tags = ["guard", "heavy"],
+                Size = mismatch == "wide" ? new(2, 1) : u.Size } : u).ToArray(),
             Cards = demo.Cards.Select(c => c.Id == "p1-card-01" ? c with { CommandUser = restrictions } : c).ToArray()
         };
         using var imported = await http.PutAsJsonAsync("/api/packages/command-user", package, token);
-        if (mismatch == "empty")
+        if (mismatch is "empty" or "conflict")
         {
             Assert.False(imported.IsSuccessStatusCode);
             Assert.Contains("指令牌使用条件无效", await imported.Content.ReadAsStringAsync(token));
@@ -202,7 +207,7 @@ public sealed class CommandPlayTests
         var hand = await player.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
         var cardId = Assert.Single(hand.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
         var result = await player.Do(new { type = "card.playCommands", plays = new[] { new { cardId, figureId = mismatch == "missing" ? null : figureId } } }, token);
-        if (mismatch is "second" or "any")
+        if (mismatch is "second" or "any" or "wide")
         {
             Assert.True(result.Ok, result.Error);
             var restored = await player.Apply(new { type = "undo" }, token);

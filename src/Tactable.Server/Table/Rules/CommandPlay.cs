@@ -34,7 +34,7 @@ internal static class CommandPlay
         {
             var fields = new OperationInput(item);
             var play = new Play(fields.Text("cardId"), fields.OptionalText("figureId"));
-            var card = hand.Cards.Find(c => c.Id == play.CardId && !c.Disabled && c.SecretOwner is null);
+            var card = HandCard(hand, play.CardId);
             if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
                 is not { Deck: "command" } definition)
                 throw new OperationError("只能打出本方手中的指令牌");
@@ -50,6 +50,10 @@ internal static class CommandPlay
         return $"{rules.Room.Seats[seat].Label} 打出 {plays.Count} 张指令牌";
     }
 
+    private static CardView? HandCard(ZoneState hand, string id) =>
+        hand.Cards.Find(card => card.Id == id && !card.Disabled
+            && (card.SecretOwner is null || card.SecretOwner == hand.Owner));
+
     private static bool Eligible(RuleBatchContext rules, string seat, string? id, CommandUserDef? user)
     {
         if (id is null)
@@ -61,6 +65,7 @@ internal static class CommandPlay
         return (user?.UnitName is null || user.UnitName == unit.Name)
             && (user?.Faction is null || user.Faction == unit.Faction)
             && (user?.Small != true || figure.W == 1 && figure.H == 1)
+            && (user?.Large != true || figure.W > 1 || figure.H > 1)
             && (user?.Massive != true || unit.Massive)
             && (user?.TagsAny is null || user.TagsAny.Any(tag => unit.Tags?.Contains(tag) == true))
             && (user?.Tags is null || user.Tags.All(tag => unit.Tags?.Contains(tag) == true));
@@ -74,13 +79,13 @@ internal static class CommandPlay
         var play = batch.Plays[0];
         var hand = Zone(rules, batch.Seat, "hand");
         var table = Zone(rules, batch.Seat, "play");
-        var card = hand.Cards.Find(c => c.Id == play.CardId && !c.Disabled && c.SecretOwner is null);
+        var card = HandCard(hand, play.CardId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null
             && Eligible(rules, batch.Seat, play.FigureId, definition.CommandUser))
         {
             hand.Cards.Remove(card);
-            var revealed = card with { FaceUp = true };
+            var revealed = card with { FaceUp = true, SecretOwner = null };
             table.Cards.Add(revealed);
             rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[batch.Seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
             EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, play.FigureId);
