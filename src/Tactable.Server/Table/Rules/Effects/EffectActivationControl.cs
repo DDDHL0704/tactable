@@ -21,6 +21,16 @@ internal sealed partial class EffectExecution
             && deployed.Contains(group.Id) && StoryVisibility.CanSeeGroup(Board, group.Id, null));
     }
 
+    private void PassActivationTurn()
+    {
+        if (Board.PendingGroupActivation is not { ChoosingTurn: true } pending || pending.Seat != Seat)
+            return;
+        Board.PendingGroupActivation = null;
+        Board.NextActivationSeat = EffectRuntime.Opponent(Seat);
+        state.Details.Add("让过本次激活机会，保留部署组的激活标记。");
+        state.Changed = true;
+    }
+
     private void ChooseNextActivationGroup()
     {
         if (ResolveChoiceSeat() is not { } chooser)
