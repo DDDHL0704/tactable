@@ -4238,6 +4238,64 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, "跳过")]
+    [InlineData(false, true, "对方")]
+    [InlineData(true, true, "己方")]
+    [InlineData(true, true, "对方")]
+    [InlineData(true, true, "跳过")]
+    public async Task BothCommandTopsOfferOnePrivateDiscardAndUndo(bool own, bool other, string? pick)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("survey", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"inspectBothCommandTops"}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        foreach (var (session, seat, present) in new[] { (red, "p1", own), (blue, "p2", other) })
+            if (present)
+                for (var i = 1; i <= 2; i++)
+                    await session.Apply(new { type = "card.add", zoneId = $"{seat}-deck", defId = $"{seat}-card-0{i}" }, token);
+
+        var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (pick is not null)
+        {
+            var choices = view.Action.Choice!.Options!;
+            Assert.Equal(own && other ? 3 : 2, choices.Length);
+            Assert.Null((await blue.View(v => v.Seq == view.Seq, token)).Action.Choice!.Options);
+            var selected = Assert.Single(choices, option => option.Label.StartsWith(pick, StringComparison.Ordinal));
+            view = await red.Apply(Choose(view, selected.Id), token);
+        }
+        Assert.Null(view.Action.Choice);
+        foreach (var (seat, label) in new[] { ("p1", "己方"), ("p2", "对方") })
+        {
+            var pile = view.Zones.Single(z => z.Id == $"{seat}-discard").Cards;
+            if (pick == label)
+                Assert.Equal($"{seat}-card-01", Assert.Single(pile).DefId);
+            else
+                Assert.Empty(pile);
+        }
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.All(undo.Zones.Where(z => z.Kind == "discard"), z => Assert.Empty(z.Cards));
+        foreach (var (session, seat, present) in new[] { (red, "p1", own), (blue, "p2", other) })
+        {
+            if (!present)
+                continue;
+            var drawn = await session.Apply(new { type = "card.draw", fromZoneId = $"{seat}-deck",
+                toZoneId = $"{seat}-hand", count = 2 }, token);
+            Assert.Equal(new[] { $"{seat}-card-01", $"{seat}-card-02" },
+                drawn.Zones.Single(z => z.Id == $"{seat}-hand").Cards.Select(c => c.DefId));
+        }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(3)]

@@ -372,6 +372,32 @@ internal sealed partial class EffectExecution
         !card.Disabled && card.AttachedToGroupId is null && (card.SecretOwner is null || card.SecretOwner == seat)
         && rules.Room.Package.Cards.Any(def => def.Id == card.DefId && def.Deck == "command");
 
+    private void InspectBothCommandTops()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+
+        // 只在发动者的私有选项中显示牌名。同名牌也要能按来源区分，单边有牌仍可跳过。
+        var tops = new List<(ZoneState Deck, ZoneState Discard, ChoiceOptionView Option)>();
+        foreach (var seat in new[] { Seat, EffectRuntime.Opponent(Seat) })
+        {
+            if (FindDeck($"{seat}-deck") is not { } deck || deck.Owner != seat
+                || deck.Cards.FirstOrDefault() is not { } card || !UsableCommand(card, seat)
+                || Board.Zones.Find(z => z.Id == $"{seat}-discard" && z.Owner == seat
+                    && z.Visibility == "all" && !z.Disabled) is not { } discard)
+                continue;
+            var definition = rules.Room.Package.Cards.Single(def => def.Id == card.DefId);
+            var label = seat == Seat ? "己方" : "对方";
+            tops.Add((deck, discard, new(card.Id, $"{label} · {ContentName.Display(definition.Name, definition.NameZh)}")));
+        }
+        if (Pick("inspectBothCommandTops", tops.Select(t => t.Option).ToArray(),
+                "查看双方指令牌堆顶，可弃置其中一张", optional: true) is { } selected)
+        {
+            var top = tops.Single(t => t.Option.Id == selected);
+            DiscardTop(top.Deck, top.Discard, 1);
+        }
+    }
+
     private void InspectCommandTop()
     {
         var opponent = EffectRuntime.Opponent(Seat);
