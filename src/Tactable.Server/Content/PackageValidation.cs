@@ -107,8 +107,19 @@ internal static partial class PackageValidation
             if (card.CommandLimit is { } limit)
                 Require(card.Deck == "command" && limit > 0, "指令牌份数上限须为正整数且只用于指令牌");
             if (card.SkirmishUpgrade is { } upgrade)
-                Require(card.Deck != "command" && card.Cost >= 0 && upgrade.Rank is null or "regular" or "elite"
+            {
+                Require(card.Deck != "command" && card.Cost is not null && upgrade.Rank is null or "regular" or "elite"
                     && (upgrade.Faction is null || !string.IsNullOrWhiteSpace(upgrade.Faction)), "遭遇战升级牌的牌堆、费用、级别或阵营无效");
+                Require(upgrade.CommandCostBonus >= 0, "指令牌费用上限加值不能为负数");
+                if (upgrade.Allies is { } allies)
+                    Require(upgrade.Faction is not null && !string.IsNullOrWhiteSpace(allies.Faction)
+                        && allies.Faction != upgrade.Faction && allies.Limit > 0, "混编升级牌须指定本方、另一阵营和正数上限");
+                if (upgrade.RequiredUnitId is { } id)
+                    Require(package.Units.Any(u => u.Id == id && u.Unique && u.HasDeploymentCard != false
+                        && (long)u.Cost + card.Cost >= 0), "专属升级牌需要有效的独特部署单位，抵扣不能超过单位费用");
+                else
+                    Require(card.Cost >= 0, "负费用升级牌必须指定专属单位");
+            }
             if (card.Modification is { } modification)
                 Require(card.ItemCategory is null && modification.WeaponType is "melee" or "ranged"
                     && modification.Traits is not null && modification.Traits.All(trait => !string.IsNullOrWhiteSpace(trait))
