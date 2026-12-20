@@ -148,6 +148,67 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    internal bool HasTemporaryDeploymentCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "deployTemporaryUnit" || TemporaryDeploymentPlan() is not null;
+
+    private sealed record TemporaryPlan(UnitDef Unit, FigureView Figure, Cell[]? Origins, ChoiceOptionView[] Links);
+
+    private TemporaryPlan? TemporaryDeploymentPlan()
+    {
+        if (Seat != "p1" || rules.Story is not { IsEnded: false } story
+            || story.AvailableAdditionalOpenDeploymentUnits([ArgText("unitDefId")!], 1).FirstOrDefault() is not { } unit)
+            return null;
+        var link = Read<TargetSpec>("linkTo");
+        ChoiceOptionView[] links = link is null ? [] : Candidates(link, limit: false)
+            .Where(target => target.Figure is { } figure && EffectRuntime.InPlay(figure))
+            .Select(target => new ChoiceOptionView(target.Id, target.Label)).ToArray();
+        if (link is not null && links.Length == 0)
+            return null;
+
+        // 先按底座试放。没有合法格时不公开议程，选完所有选项前也不创建部署组。
+        var figure = new FigureView("", "", "p1", unit.Id, ContentName.Display(unit.Name, unit.NameZh),
+            null, null, unit.Size.W, unit.Size.H, 0, 0, [], [], false);
+        var origins = BoardActions.FreeDeploymentOrigins(rules)?.Where(point =>
+            BoardActions.FreeDeploymentCells(rules.Room, Board, figure, 0, point).Length > 0).ToArray();
+        if (origins is { Length: 0 } || origins is null
+            && BoardActions.FreeDeploymentCells(rules.Room, Board, figure, 0, null).Length == 0)
+            return null;
+        return new(unit, figure, origins, links);
+    }
+
+    private void DeployTemporaryUnit()
+    {
+        if (TemporaryDeploymentPlan() is not { } plan)
+            return;
+        Cell? origin = null;
+        if (plan.Origins is { } origins)
+        {
+            origin = PickCell("temporaryPoint", origins, "选择部署点");
+            if (origin is null)
+                return;
+        }
+        var cells = BoardActions.FreeDeploymentCells(rules.Room, Board, plan.Figure, 0, origin);
+        if (PickCell("temporaryCell", cells, $"选择部署格（{plan.Figure.Label}）") is not { } cell)
+            return;
+        string? linkedId = null;
+        if (plan.Links.Length > 0)
+        {
+            linkedId = Pick("temporaryLink", plan.Links, ArgText("prompt")!);
+            if (linkedId is null)
+                return;
+        }
+
+        var group = BoardActions.AddGroup(Board, plan.Unit, Seat, plan.Figure.Label);
+        var figure = Board.Figures.Single(item => item.GroupId == group.Id);
+        Board.Story!.AdditionalOpenDeploymentGroups.Add(group.Id);
+        Board.Story.TemporaryDeployments[figure.Id] = new(linkedId, ArgText("attackRestriction"));
+        var log = BoardActions.PlaceFreeDeploymentGroup(rules, group.Id, [figure], [cell]);
+        if (linkedId is not null)
+            log += $"，关联{plan.Links.Single(option => option.Id == linkedId).Label}";
+        rules.Log("status.deploy", log);
+        state.Changed = true;
+    }
+
     private bool HasRequiredFreeDeploymentCandidate() =>
         state.Steps.FirstOrDefault()?.Operation.Type != "deployOpenGroupFree"
         || FreeDeploymentCandidates().Length > 0;

@@ -175,10 +175,25 @@ internal sealed partial class BoardActions
             ?.Cells.Any(pair => cells.Contains(new Cell(pair[0], pair[1]))) == true;
     }
 
+    private string? DeploymentAttackBlock(FigureView attacker, AttackTarget target)
+    {
+        var deployment = board.Story?.TemporaryDeployments.GetValueOrDefault(attacker.Id);
+        return deployment?.AttackRestriction switch
+        {
+            "noneAllowed" => "该棋子本任务不能宣告攻击",
+            "linkedFigureOnly" when target.Kind == "figure" && target.Id != deployment.LinkedFigureId
+                => "该棋子只能攻击关联的棋子",
+            _ => null
+        };
+    }
+
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
         bool figuresOnly = false, AttackWeapon? weapon = null, bool previewSight = false, AttackSight sight = default,
         bool ignoreRange = false, bool suppressAbilities = false)
     {
+        if (DeploymentAttackBlock(attacker, target) is { } blocked)
+            return new(target, "", [], blocked);
+
         AttackCandidate Assess(BoardActions actions, BoardGeometry map, FigureView actor) =>
             actions.AssessOnBoard(map, actor, attack, target, figuresOnly, weapon, previewSight, sight, ignoreRange, suppressAbilities);
 
