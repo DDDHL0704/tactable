@@ -140,11 +140,16 @@ internal static partial class PackageValidation
         foreach (var card in package.Cards)
         {
             if (card.CommandUser is { } user)
-                Require(card.Deck == "command" && (user.UnitName is not null || user.Faction is not null || user.Tags is not null)
+            {
+                static bool ValidTags(string[]? tags) => tags is null || tags.Length > 0
+                    && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length;
+                Require(card.Deck == "command" && !(user.Small && user.Massive)
+                    && (user.AnyFigure || user.Small || user.Massive || user.UnitName is not null
+                        || user.Faction is not null || user.Tags is not null || user.TagsAny is not null)
                     && (user.UnitName is null || !string.IsNullOrWhiteSpace(user.UnitName))
                     && (user.Faction is null || !string.IsNullOrWhiteSpace(user.Faction))
-                    && (user.Tags is null || user.Tags.Length > 0 && user.Tags.All(tag => !string.IsNullOrWhiteSpace(tag))
-                        && user.Tags.Distinct().Count() == user.Tags.Length), "指令牌使用条件无效");
+                    && ValidTags(user.Tags) && ValidTags(user.TagsAny), "指令牌使用条件无效");
+            }
             Require(PreparationEffect.IsValid(card), $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的整备效果无效");
             if (card.Preparation?.OtherSideMissionUnits is { } unitIds)
                 Require(card.Side == "p1" && card.Preparation is { AgendaKind: "sideMission", MissionId.Length: > 0 }

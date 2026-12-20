@@ -154,6 +154,12 @@ public sealed class CommandPlayTests
     [InlineData("unit")]
     [InlineData("faction")]
     [InlineData("tag")]
+    [InlineData("massive")]
+    [InlineData("neither")]
+    [InlineData("second")]
+    [InlineData("any")]
+    [InlineData("missing")]
+    [InlineData("empty")]
     public async Task EachPrintedRestrictionAppliesToTheChosenUser(string mismatch)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -163,7 +169,16 @@ public sealed class CommandPlayTests
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
         var unit = demo.Units.Single(u => u.Id == "p1-unit-3");
         var restrictions = new CommandUserDef(mismatch == "unit" ? "巡线员" : unit.Name,
-            mismatch == "faction" ? "field" : "station", ["guard", mismatch == "tag" ? "light" : "heavy"]);
+            mismatch == "faction" ? "field" : "station", ["guard", mismatch == "tag" ? "light" : "heavy"])
+        {
+            TagsAny = mismatch == "neither" ? ["light", "fast"] : ["fast", "heavy"],
+            Small = mismatch == "second",
+            Massive = mismatch == "massive"
+        };
+        if (mismatch is "any" or "missing")
+            restrictions = new(null, null, null) { AnyFigure = true };
+        if (mismatch == "empty")
+            restrictions = new(null, null, null) { TagsAny = [] };
         var package = demo with
         {
             Id = "command-user",
@@ -171,6 +186,12 @@ public sealed class CommandPlayTests
             Cards = demo.Cards.Select(c => c.Id == "p1-card-01" ? c with { CommandUser = restrictions } : c).ToArray()
         };
         using var imported = await http.PutAsJsonAsync("/api/packages/command-user", package, token);
+        if (mismatch == "empty")
+        {
+            Assert.False(imported.IsSuccessStatusCode);
+            Assert.Contains("指令牌使用条件无效", await imported.Content.ReadAsStringAsync(token));
+            return;
+        }
         imported.EnsureSuccessStatusCode();
         var room = await TableSession.Create(http, token, packageId: package.Id);
         await using var player = new TableSession(app);
@@ -180,7 +201,14 @@ public sealed class CommandPlayTests
         await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
         var hand = await player.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
         var cardId = Assert.Single(hand.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
-        var result = await player.Do(new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } }, token);
+        var result = await player.Do(new { type = "card.playCommands", plays = new[] { new { cardId, figureId = mismatch == "missing" ? null : figureId } } }, token);
+        if (mismatch is "second" or "any")
+        {
+            Assert.True(result.Ok, result.Error);
+            var restored = await player.Apply(new { type = "undo" }, token);
+            Assert.Equal(cardId, Assert.Single(restored.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
+            return;
+        }
         Assert.False(result.Ok);
         Assert.Contains("同时符合", result.Error);
     }
