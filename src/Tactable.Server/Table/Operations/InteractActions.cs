@@ -32,6 +32,7 @@ internal sealed partial class BoardActions
     private const string DropChoice = "token.chooseDropCell";
     internal const string DamageDropContinuation = "token.dropAfterDamage";
     private const string PickUp = "token.pickup";
+    private const string FlipControlToken = "control.flip";
     private const string InteractWithToken = "token.interact";
     private const string InteractWithFigure = "figure.interact";
     private const string BeforeInteractionContinuation = "interact.pipeline.beforeAction";
@@ -544,6 +545,10 @@ internal sealed partial class BoardActions
     private (InteractionRule Rule, string Label)[] TokenInteractionRules(
         FigureView actor, TokenView token, InteractionTargetKind kind, bool strict)
     {
+        if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
+            return control.BackPoints is not null && !board.ControlFlips.Contains(seat)
+                ? [(new(FlipControlToken, kind, FlipControlToken), $"翻面：{token.Label}")] : [];
+
         if (kind == InteractionTargetKind.Crate && CanCarrySupplyCrates(actor))
             return [(new(PickUp, kind, PickUp), $"拾取{TokenLabel(token)}")];
         if (kind == InteractionTargetKind.Crate && SupplyUnavailable(actor) is { } reason)
@@ -758,6 +763,14 @@ internal sealed partial class BoardActions
             context.Story?.AfterOperation(room.Board, seat);
             context.Log("interact", $"打开{DoorLabel.For(board.Map, door!)}");
         }
+        else if (candidate.Rule.ResultActionId == FlipControlToken)
+        {
+            var token = RequireInteractionToken(selected.Target.Id);
+            if (!board.ControlFlips.Add(seat))
+                throw new OperationError("本轮已翻过计分标记");
+            board.Tokens[board.Tokens.IndexOf(token)] = token with { FaceUp = !token.FaceUp };
+            context.Log("interact", $"{figure.Label} 翻转了{token.Label}");
+        }
         else if (candidate.Rule.ResultActionId == ClaimSupply)
         {
             StartSupplyClaim(context, figure, selected.Target.Id,
@@ -828,6 +841,8 @@ internal sealed partial class BoardActions
         var figure = RequireInteractingFigure(input.Text("figureId"));
         var token = RequireInteractionToken(input.Text("tokenId"));
         var crate = CampaignSupply.IsCrate(room.Package, token);
+        if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
+            throw new OperationError("计分标记不能拾取");
         if (crate ? !CanCarrySupplyCrates(figure)
             : token.Health is not null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
             throw new OperationError("这不是可携带的任务标记");
@@ -1090,6 +1105,8 @@ internal sealed partial class BoardActions
     private string? TokenInteractionAudience(string id)
     {
         var token = RequireInteractionToken(id);
+        if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
+            return null;
         return token.FaceUp ? board.Story?.Tokens.GetValueOrDefault(id)?.Audience : seat;
     }
 

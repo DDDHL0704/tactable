@@ -250,6 +250,15 @@ internal static partial class PackageValidation
                     && zone.Cells is not null && zone.Cells.All(cell =>
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
                 $"场景 {scenario.Id} 的标记物或部署区无效");
+
+            if (scenario.SkirmishControl is { } control)
+                Require(scenario.Tokens!.Any(t => t.DefId == control.TokenDefId && PackageEndpoints.IsPublicToken(t))
+                    && control.Points > 0 && control.BackPoints is null or >= 0
+                    && (control.Markers is not { } supply || control.BackPoints is null && supply.Count > 0
+                        && !string.IsNullOrWhiteSpace(supply.InitiativeLabel)
+                        && !string.IsNullOrWhiteSpace(supply.OpponentLabel)
+                        && supply.InitiativeLabel != supply.OpponentLabel),
+                    $"场景 {scenario.Id} 的遭遇战标记控制计分无效");
         }
 
         var scenarios = package.Scenarios.ToDictionary(s => s.Id);
