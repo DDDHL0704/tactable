@@ -532,6 +532,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组）。从手牌区公开弃置指令牌时，后续步骤可用 `discardedCommand.cost` 读取该牌登记的费用。 |
 | `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
+| `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |
 | `inspectCommandTop` | 遭遇战中，效果所属方私下从对手牌堆顶连续可用的前 `count` 张指令牌中选一张公开弃置。仅一张时自动弃置，余牌顺序不变。仅实际弃牌后执行可选的 `onSuccess`，其中可引用已登记的 `discardedCommand.cost`。 |
 | `discardRandomCommands` | 遭遇战中，从 `side` 指定方（`owner` 或 `opponent`）的可用指令手牌中随机公开弃置 `count` 张。不足时弃完，弃足才执行可选的 `onSuccess`。两种操作的 `count` 都是正整数。 |
 | `discardCommandTop` | 遭遇战中连续公开弃置对手牌堆顶的 `count` 张指令牌。遇到空堆或不可用的牌即停止。逐张触发弃牌，不触发抽牌。 |
