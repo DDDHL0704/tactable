@@ -12,6 +12,7 @@ internal sealed partial class BoardActions
     private const string EffectRerollChoice = "attack.effectReroll";
     private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false)
     {
+        public Dictionary<int, string> Replacements { get; init; } = [];
         public int[] Selected { get; init; } = [];
     }
     private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie", "setDiceFromAttribute"];
@@ -241,8 +242,8 @@ internal sealed partial class BoardActions
                 ? chooser.GetString()! : choice.Output.Seat ?? seat;
             if (args.ContainsKey("chooseSeat") && !StoryVisibility.CanSeeRoll(board, roll, choosingSeat))
                 return false;
-            var options = candidates.Select(item => Option(item.Index,
-                $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: args.ContainsKey("attackIcons"))}")).ToArray();
+            var options = candidates.SelectMany(item => RerollOptions(item.Index, item.Die,
+                choosingSeat, args.ContainsKey("attackIcons"))).ToArray();
             if (mode.GetString() == "optional")
                 options = [.. options, new(Pass, "结束重掷")];
             var poolName = pool switch
@@ -277,10 +278,13 @@ internal sealed partial class BoardActions
     {
         if (option != Pass)
         {
+            var (selected, replacement) = RerollSelection(option);
+            if (replacement is not null)
+                choice.Replacements.Add(selected, replacement);
             choice = choice with
             {
                 Remaining = choice.Remaining - 1,
-                Selected = [.. choice.Selected, ChoiceIndex(option)]
+                Selected = [.. choice.Selected, selected]
             };
             if (OfferEffectReroll(rules, choice))
                 return;
@@ -291,7 +295,7 @@ internal sealed partial class BoardActions
             var roll = CurrentAttackRoll;
             var dice = roll.Dice.ToArray();
             foreach (var index in choice.Selected)
-                RerollAttackDie(rules, roll, dice, dice[index], index);
+                RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index));
             SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         }
         if (choice.WithinWindow)

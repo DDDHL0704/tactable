@@ -67,8 +67,28 @@ internal sealed partial class BoardActions
         }
 
         rules.Ask(seat, RerollChoice, $"还可重掷 {CurrentAttack.Rerolls} 次，请选择一颗攻击骰",
-            [.. available.Select(item => Option(item.index, $"第 {item.index + 1} 颗，{DiceText([item.die])}")),
+            [.. available.SelectMany(item => RerollOptions(item.index, item.die, seat, false)),
                 new(Pass, "结束重掷")], RerollChoice);
+    }
+
+    private IEnumerable<ChoiceOptionView> RerollOptions(int index, RollDie die, string chooser, bool showResult)
+    {
+        var label = $"第 {index + 1} 颗，{DiceText([die], showResult: showResult)}";
+        var original = Option(index, label);
+        yield return original;
+        var id = die.Pool == "attack" ? CurrentAttack.AttackerId
+            : CurrentAttack.Position?.Target is { Kind: "figure" } target ? target.Id : null;
+        if (board.Figures.Find(f => f.Id == id && f.Owner == chooser) is not { } owner
+            || ActionEngine.Unit(room, owner).CanReplaceRerollDie != true)
+            yield break;
+        foreach (var other in room.Package.Dice.Where(d => d.Pool == die.Pool && d.Id != die.DieId))
+            yield return new($"{original.Id}:{other.Id}", $"{label}，换成{ContentName.Display(other.Name, other.NameZh)}重掷");
+    }
+
+    private static (int Index, string? Replacement) RerollSelection(string option)
+    {
+        var parts = option.Split(':', 2);
+        return (ChoiceIndex(parts[0]), parts.Length == 2 ? parts[1] : null);
     }
 
     private void ResolveReroll(RuleBatchContext rules, string option)
@@ -80,22 +100,23 @@ internal sealed partial class BoardActions
         }
 
         var roll = CurrentAttackRoll;
-        var index = ChoiceIndex(option);
+        var (index, replacement) = RerollSelection(option);
         var die = roll.Dice[index];
         if (die.Rerolled || die.Pool != "attack" || CurrentAttack.Rerolls <= 0)
             throw new OperationError("这颗骰不能再重掷");
 
         var dice = roll.Dice.ToArray();
-        RerollAttackDie(rules, roll, dice, die, index);
+        RerollAttackDie(rules, roll, dice, die, index, replacement);
         UpdateAttackRoll(roll with { Dice = dice });
         board.Attack = CurrentAttack with { Rerolls = CurrentAttack.Rerolls - 1 };
         OfferReroll(rules);
     }
 
-    private void RerollAttackDie(RuleBatchContext rules, RollView roll, RollDie[] dice, RollDie die, int index)
+    private void RerollAttackDie(RuleBatchContext rules, RollView roll, RollDie[] dice, RollDie die, int index,
+        string? replacement = null)
     {
         var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
-        var rerolled = CastAttackDie(die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
+        var rerolled = CastAttackDie(replacement ?? die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
         dice[index] = rerolled;
         rules.Log(RerollChoice, $"重掷 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([die], showResult: true)} → {DiceText([rerolled], showResult: true)}",
             roll.TargetAudience);

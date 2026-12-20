@@ -120,6 +120,9 @@ public sealed record UnitDef(
     public string? Rank { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CanReplaceRerollDie { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasDeploymentCard { get; init; }
 }
 
