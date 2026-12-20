@@ -69,7 +69,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public CampaignResolution? Resolution { get; set; }
 }
 
-internal sealed record TemporaryDeployment(string? LinkedFigureId, string? AttackRestriction);
+internal sealed record TemporaryDeployment(string? LinkedFigureId, string? AttackRestriction, string? SourceCardId);
 
 internal sealed record StoryDeploymentDiscount(int Amount, string[] TagsAny);
 

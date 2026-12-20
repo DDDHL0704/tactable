@@ -712,6 +712,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("activation.groupId")) is { } groupId
             && HeroPlayZone(Board, groupId) is { } heroZone)
             return JsonSerializer.SerializeToElement(heroZone);
+        if (key == "source.deploymentLink" && Source.CardId is { } sourceCard
+            && Board.Story?.TemporaryDeployments.Values.LastOrDefault(item => item.SourceCardId == sourceCard)
+                ?.LinkedFigureId is { } linkedFigure)
+            return JsonSerializer.SerializeToElement(linkedFigure);
         if (key == "source.attachedGroup" && FindCard(null)?.Card.AttachedToGroupId is { } attachedGroup
             && StoryVisibility.CanSeeGroup(Board, attachedGroup, Seat))
             return JsonSerializer.SerializeToElement(attachedGroup);

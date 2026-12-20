@@ -201,7 +201,7 @@ internal sealed partial class EffectExecution
         var group = BoardActions.AddGroup(Board, plan.Unit, Seat, plan.Figure.Label);
         var figure = Board.Figures.Single(item => item.GroupId == group.Id);
         Board.Story!.AdditionalOpenDeploymentGroups.Add(group.Id);
-        Board.Story.TemporaryDeployments[figure.Id] = new(linkedId, ArgText("attackRestriction"));
+        Board.Story.TemporaryDeployments[figure.Id] = new(linkedId, ArgText("attackRestriction"), Source.CardId);
         var log = BoardActions.PlaceFreeDeploymentGroup(rules, group.Id, [figure], [cell]);
         if (linkedId is not null)
             log += $"，关联{plan.Links.Single(option => option.Id == linkedId).Label}";

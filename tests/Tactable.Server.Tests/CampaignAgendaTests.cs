@@ -2062,12 +2062,21 @@ public sealed class CampaignAgendaTests
                 groups.Add(group);
             }
             script["setup"]!["groups"] = groups;
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"end-patrol","name":"演练结束","mode":"manual","when":{"type":"manual"},
+                 "hint":{"text":"结算巡逻组伤害"},"actions":[{"type":"figure.adjust","groupRef":"patrol","damage":20}]}
+                """));
             package["effects"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"dispatch","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
                  "mode":"triggered","timing":["round.end"],"operations":[
                    {"type":"deployTemporaryUnit","unitDefId":"p1-unit-2","prompt":"选择关联棋子",
-                    "linkTo":{"kind":"ally","objectKind":"figure","tags":["Commander"]}},
-                   {"type":"finishAgenda","action":"discard"}]}
+                    "linkTo":{"kind":"ally","objectKind":"figure","tags":["Commander"]}}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch-end","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                 "mode":"triggered","timing":["figure.defeated"],
+                 "conditions":{"type":"compare","ref":"defeat.figure","operator":"eq","value":{"ref":"source.deploymentLink"}},
+                 "operations":[{"type":"finishAgenda","action":"discard"}]}
                 """));
         });
         var cardId = await HoldSecretAgenda(game);
@@ -2090,11 +2099,13 @@ public sealed class CampaignAgendaTests
         var placing = await Choose(officer, offered, "play", token);
         Assert.Contains(Cards(placing, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
         var deployed = await Choose(officer, placing, placing.Action.Choice!.Options!.First().Id, token);
-        Assert.DoesNotContain(Cards(deployed, "p1-play"), card => card.OwnedCardId == cardId);
+        Assert.Contains(Cards(deployed, "p1-play"), card => card.OwnedCardId == cardId);
         var unit = Assert.Single(deployed.Figures, figure => figure.UnitDefId == "p1-unit-2");
         Assert.NotNull(unit.X);
         var linked = Assert.Single(initial.Figures, figure => figure.UnitDefId == "p1-unit-1");
-        var gone = await officer.Apply(new { type = "figure.defeat", figureId = linked.Id }, token);
+        var gone = await officer.Apply(new { type = "story.trigger", eventId = "end-patrol" }, token);
+        Assert.True(gone.Figures.Single(figure => figure.Id == linked.Id).Defeated);
+        Assert.DoesNotContain(Cards(gone, "p1-play"), card => card.OwnedCardId == cardId);
         Assert.Null(gone.Figures.Single(figure => figure.Id == unit.Id).X);
     }
 
