@@ -686,6 +686,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (key == "room.mode")
             return JsonSerializer.SerializeToElement(rules.Room.Mode);
+        // 同一场景在不同故事书中可以承担不同任务，按当前登记的任务判断。
+        if (key == "mission.kind" && Board.Story is { } story)
+        {
+            var book = rules.Room.Package.Storybooks.FirstOrDefault(item => item.Id == story.StorybookId);
+            return JsonSerializer.SerializeToElement(book?.Missions.FirstOrDefault(item => item.Id == story.MissionId)?.Kind);
+        }
         if (key == "mission.influence")
             return JsonSerializer.SerializeToElement(TaskInfluenceGained());
         if (key == "attack.blast" && state.Trigger.Timing == RuleTiming.AttackDamage
