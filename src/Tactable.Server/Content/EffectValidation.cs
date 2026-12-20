@@ -217,10 +217,16 @@ internal sealed partial class EffectValidation
                 $"{label}的 oncePerAttackChain 仅用于 attack.declare 或 attack.after");
         if (effect.Cost is { } cost)
         {
-            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && (cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
+            if (cost.MovementPoints is not null)
+                Require(cost.MovementPoints > 0 && effect.Mode == "activated" && !manual
+                    && effect.Timing is [RuleTiming.EffectActivate] && cost.Type != "surge"
+                    && !effect.Source.SecretAgenda,
+                    $"{label}的 cost.movementPoints 需要正整数，只用于激活期间的主动效果");
+            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0
+                    && (cost.MovementPoints > 0 || cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0
                 && cost.Damage is null or > 0 && (cost.Damage is null || cost.Strain is null),
-                $"{label}的 cost 需要费用类型和非负整数，或填写疲劳、伤害或横置费用。数值附加费用必须大于 0，疲劳和伤害费用只能填一项");
+                $"{label}的 cost 需要费用类型和非负整数，或填写移动点、疲劳、伤害或横置费用。数值附加费用必须大于 0，疲劳和伤害费用只能填一项");
             if (cost.Exhaust || cost.ExhaustForTask)
                 Require(!(cost.Exhaust && cost.ExhaustForTask)
                     && effect.Source is { Kind: "card", SecretAgenda: false }

@@ -2991,6 +2991,44 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, board.Tokens.Count(token => token is { DefId: "practice-beacon", X: 2, Y: 0 }));
     }
 
+    [Fact]
+    public async Task MovementPointCostChecksBalanceAndUndoesPaymentWithActivationLimit()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ability = Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Mode = "activated", Cost = new() { MovementPoints = 1 }, Limits = new(PerActivation: 2)
+        };
+        var room = await Create(http, token, [ability]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "巡查队", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        await Place(player, "p1", 2, 1, token);
+        var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        static ActionOptionView? Option(TableView view) =>
+            view.Action.Available.SingleOrDefault(item => item.Type == "effect.activate" && item.Enabled);
+        Assert.Null(Option(started));
+        var ready = await player.Apply(new { type = "action.move" }, token);
+        Assert.True(ready.Action.MovementPoints > 2);
+        var use = new { type = "effect.activate", effectId = Option(ready)!.Id };
+        var first = await player.Apply(use, token);
+        Assert.Equal(ready.Action.MovementPoints - 1, first.Action.MovementPoints);
+        Assert.NotNull(Option(first));
+        var second = await player.Apply(use, token);
+        Assert.Equal(ready.Action.ActionsLeft, second.Action.ActionsLeft);
+        Assert.Equal(ready.Action.MovementPoints - 2, second.Action.MovementPoints);
+        Assert.Equal(2, second.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Null(Option(second));
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(first.Action.MovementPoints, undone.Action.MovementPoints);
+        Assert.Equal(1, undone.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.NotNull(Option(undone));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(2)]
