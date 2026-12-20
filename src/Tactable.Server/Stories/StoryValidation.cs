@@ -171,6 +171,7 @@ internal static class StoryValidation
                 Require(setup.Round is null or > 0 && setup.OpenGroupCount is null or >= 0
                     && setup.Groups.All(group => IsGroupOwner(group.Seat) && group.UnitDefId is not null
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
+                        && (!group.RotateOnSetup || !group.Reserve && unit.Size.W != unit.Size.H)
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
                             : ValidPlacement(initial with { Map = initialMap }, group.RegionId, group.Cells)
                                 && (group.RegionId is null || initial.Regions?.Any(region => region.Id == group.RegionId && region.Hidden) != true))),
