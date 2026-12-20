@@ -127,6 +127,7 @@ internal static class FigureDamage
                     ? Math.Max(0, Math.Min(figure.Strain, limit) + strain) : 0 };
         }
 
+        EnqueueStrain(context, before, figure, audience);
         var conditions = Conditions(board, figure);
         if (!figure.IsIncapacitated)
             foreach (var id in added.Where(id => !ConditionBlocked(room, board, figure, id)))
@@ -150,9 +151,22 @@ internal static class FigureDamage
             return figure;
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(context.Board, figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
+        EnqueueStrain(context, figure, changed, audience);
         // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
         damageSuffered = Math.Max(0, changed.Damage - figure.Damage);
         return damageSuffered > 0 ? ResolveDamage(context, figure, changed, audience, sourceFigureId) : Store(context.Board, changed);
+    }
+
+    // 规则参考手册第 23 页。支付也算承受，转为伤害的部分不算。翻面前按本次实际增加量响应一次。
+    private static void EnqueueStrain(RuleBatchContext context, FigureView before, FigureView after, string? audience)
+    {
+        var amount = after.Strain - before.Strain;
+        if (amount <= 0)
+            return;
+        var visibility = StoryVisibility.Intersect(audience, Audience(context.Board, before.Id));
+        EffectRuntime.Enqueue(context, RuleTiming.FigureStrainSuffered, $"strain:{RoomState.NewId()}",
+            new(before.Owner, before.Id, Values: EffectRuntime.Fields(("strain.figure", before.Id),
+                ("strain.amount", amount), ("strain.audience", visibility))));
     }
 
     // 手动修正保留待确认流程。规则效果走带批次的重载。

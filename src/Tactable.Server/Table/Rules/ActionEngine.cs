@@ -748,15 +748,16 @@ internal static class ActionEngine
         return $"{figure.Label} 获得 {speed} 点移动";
     }
 
-    public static string BuyMovement(RoomState room, BoardState board, string seat)
+    public static string BuyMovement(RuleBatchContext rules, string seat)
     {
+        var room = rules.Room;
+        var board = rules.Board;
         var figure = RequireFigure(board, seat);
         var state = board.ActionState;
         var error = StrainMoveReason(room, board, figure);
         if (error is not null)
             throw new OperationError(error);
-        var index = board.Figures.FindIndex(item => item.Id == figure.Id);
-        board.Figures[index] = FigureRules.ChangeStrain(figure, Endurance(room, board, figure), StrainMode.Pay, 1);
+        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Pay, 1);
         board.ActionState = state with { MovementPoints = state.MovementPoints + 1, StrainMoveUses = state.StrainMoveUses + 1 };
         return $"{figure.Label} 支付 1 点疲劳，获得 1 点移动";
     }
