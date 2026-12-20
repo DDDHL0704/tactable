@@ -522,7 +522,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `exhaust` | `card`（卡牌引用）、`zone`（牌区引用）、`weaponOf`（英雄棋子引用）三选一。待选参数同 `readyCard`。`weaponOf` 可加 `weaponType?: "melee" \| "ranged"`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
 | `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
-| `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数） |
+| `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数）。`ifAvailable: true` 时若剩余张数不足则跳过这次抽取 |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组） |
 | `exchangeCommandDiscards` | `prompt`、`paymentPrompt`。遭遇战中，效果所属方私下从对手手中选一张费用已登记的指令牌。再选自己手中费用等于或高于它的指令牌，也可跳过支付。支付时同时公开弃置两张牌，分别进入各自的弃牌区。 |
 | `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。可用正整数 `topCount` 替代 `cardDefIds`。英雄方按编号检索或从牌顶指定数量中选一张牌，放到该英雄的牌区，再洗剩余的牌 |
@@ -1831,7 +1831,7 @@ type StoryPreparation = {
   startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[];
   startingUpgrade?: { shopTiers: string[] };
   sideDeck?: StorySideDeck;
-  supply?: { cardIds: string[]; creditsPerCrate: number };
+  supply?: { cardIds: string[]; creditsPerCrate: number; collection?: { cardIds: string[]; rewardCardDefId: string } };
 };
 type OwnedCard = {
   id: string; cardDefId: string;
@@ -1962,12 +1962,13 @@ type MissionLoadoutView = {
 #### 补给箱和补给牌
 
 - 启用整备的书可在 `preparation.supply` 配置补给牌堆，随故事书固定在存档中，通过 ZIP 更新。`cardIds` 按实体牌份数列定义 ID，同一 ID 可写多次。`creditsPerCrate` 是每箱团队信用点，为非负整数。补给牌用英雄方或不限阵营的卡定义，与同一本书的可购牌分开。
-- 开任务时洗好整副补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
+- `preparation.supply.collection` 可指定一组跨任务收集的补给和一张独立的团队奖励牌。组内至少两种，每种在牌堆中恰好一张。按结算预览时英雄区持有的牌记录进度，确认结算后才写入战役。未集齐的下关回原英雄区，不触发抽牌。首次集齐时发一次团队奖励，整组退出游戏。已收集的牌始终从补给堆排除。
+- 开任务时洗好本关可用的补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
 - `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志只写领取者，牌名在 `p2` 看到的英雄牌区显示。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
 - 单位定义的 `canCarrySupplyCrates: true` 让绑定英雄方棋子的同伴通过 `interact` 或 `token.pickup` 拾取普通补给箱。每次花一个互动行动，沿用同格和相邻判定。场景有专用互动时仍按场景处理。拾取时不抽牌也不记领取。箱子跟随同伴移动，英雄可在互动范围内领取，正常抽牌并记账。
 - `interact.supplyDraw` 的卡牌来源可用布尔引用 `source.isDrawnSupply` 判断本次抽到的是否为该牌实例。
 - 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。英雄方可用 `replaceSupplyDraw` 从牌堆顶限定张数中选匹配牌，代替默认抽牌。无匹配牌时仍抽牌堆顶。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，牌面仍只对英雄方可见。
-- 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
+- 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。只有明确允许转交的效果能转交补给。普通补给只在本任务使用，确认结算时收回并洗匀，含本局已经用掉的牌。
 - `chooseSupplyCard` 的候选只发给 `p2`。`topCount` 模式按牌顶顺序列出实例，余牌不足时列出剩余实例，选中的牌触发 `card.draw`，未选的不触发。按定义检索时每种牌只列一次，`choice.resolve.optionId` 填所选定义编号。筛不到牌时跳过待选并洗牌。领取沿用英雄牌区的保密规则，任务领取箱数和剧情箱子事件仍由箱子互动结算。
 - 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。该行的 `crateCount` 是领取箱数，零箱时也返回。默认金额为箱数乘每箱金额。编辑金额时箱数沿用原值。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
