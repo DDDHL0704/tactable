@@ -383,6 +383,9 @@ internal static class ActionEngine
             // 轮末待选及其后续钩子都在旧轮执行，跑完才进入新轮。
             if (rules.RoundEndPending)
             {
+                // 临时生命到期可能打开击败替代窗口。待选结束后再计分、换轮。
+                if (board.Story?.ResultId is null && EffectRuntime.ExpireRoundHealth(rules))
+                    continue;
                 rules.RoundEndPending = false;
                 if (board.Story?.ResultId is not null)
                     return;
