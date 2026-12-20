@@ -776,6 +776,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.ResultId = result.Id;
         state.UsesRewardChoices = batch is not null && !manual;
         state.StatusStartPending = false;
+        state.PendingRoundEndGroups = null;
         state.AdvanceAfterRoundEnd = false;
         state.DeploymentWindowOpen = false;
         state.DeploymentWindow = null;

@@ -32,6 +32,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public string? RotatingExtraGroupId { get; set; }
     public string? RoundInitiative { get; set; }
     public PriorityActivation? PriorityActivation { get; set; }
+    public HashSet<string> RoundEndGroups { get; init; } = [];
+    public HashSet<string>? PendingRoundEndGroups { get; set; }
     public HashSet<string> InsertOnlyGroups { get; init; } = [];
     public Dictionary<string, string> ActivationReplacements { get; init; } = [];
     public Dictionary<string, StoryToken> Tokens { get; init; } = [];
