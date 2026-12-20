@@ -535,7 +535,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底 |
 | `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序。设 `orderOnly: true` 时仅查看和排序，不可指定弃牌区。牌数不足时处理剩余牌。 |
 | `readyCard` | `zone`（牌区引用，可用 `source.cardZone`）或 `card`（卡牌引用，常用 `source.card`）二选一；按牌区待选可填 `deck?`（卡牌定义的牌种名称）、`deckKind?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）、`optional?`（布尔值）、`onSuccess?`（操作数组） |
-| `readyGroup` | `target`（`objectKind: "deploymentGroup"` 且 `deploymentState` 为 `used` 或 `spent`）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
+| `readyGroup` | `target`（选组时用 `objectKind: "deploymentGroup"` 且 `deploymentState` 为 `used` 或 `spent`。按在场棋子筛选时用 `objectKind: "figure"`，只列出可重置的已用非英雄组成员，选中后重置整组）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `reduceResourceIncrease` | `amount`（正整数或数值引用）。仅用于 `resource.beforeIncrease`，从本次待入账的增量中扣减，最低减到零。 |

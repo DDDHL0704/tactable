@@ -371,8 +371,9 @@ internal sealed partial class EffectValidation
                 var readyGroupTarget = args.Has("target")
                     ? ReadObject<TargetSpec>(args["target"], $"{args.Label}的参数「target」")
                     : scope.Target;
-                Require(readyGroupTarget is { ObjectKind: "deploymentGroup", DeploymentState: "used" or "spent" },
-                    $"{args.Label}的 target 必须选择 deploymentGroup 的 used 或 spent 候选");
+                Require(readyGroupTarget is { ObjectKind: "deploymentGroup", DeploymentState: "used" or "spent" }
+                        or { ObjectKind: "figure", DeploymentState: null },
+                    $"{args.Label}的 target 必须选择在场棋子或 deploymentGroup 的 used 或 spent 候选");
                 break;
             case "insertGroupActivation":
                 Require(OnlyAt(scope.Timing, RuleTiming.RoundStart, RuleTiming.ActivationGroupEnd),
