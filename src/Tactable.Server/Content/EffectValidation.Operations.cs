@@ -598,6 +598,8 @@ internal sealed partial class EffectValidation
                     Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "token",
                         args.Label + "的 target 必须筛选标记物");
                     args.Value("spaces", 0);
+                    args.Check("excludeSameDef", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     args.Check("allowOccupied", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     break;
