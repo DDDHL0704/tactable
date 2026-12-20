@@ -8,7 +8,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record AttackModifierOption(string Id, string Label, int? Reach, int Damage = 0,
-    int RecoverStrain = 0, int Cleave = 0, int Pierce = 0, string? ConditionId = null);
+    int RecoverStrain = 0, int Cleave = 0, int Pierce = 0, string? ConditionId = null, SurgeDef? Ability = null);
 
 internal sealed partial class EffectExecution
 {
@@ -691,6 +691,8 @@ internal sealed partial class EffectExecution
                 Pierce = checked(effects.Pierce + modifier.Pierce)
             }
         };
+        if (modifier.Ability is { } ability)
+            RecordOutput("addSurge", EffectRuntime.Fields(("ability", ability)));
         if (modifier.ConditionId is { } conditionId)
             Insert([new EffectOp("applyCondition")
             {

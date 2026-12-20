@@ -1140,6 +1140,46 @@ public sealed class AttackPipelineTests
         Assert.Equal(netDamage, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TargetingOptionOnlyGrantsTheSelectedSurgeAndRequiresPayment(bool spend)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["health"] = 10;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"attack-options","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.targeting"],
+                  "operations":[{"type":"modifyAttack","options":[
+                    {"id":"strike","label":"强化","ability":{"cost":1,"damage":3,"textZh":"强化打击"}},
+                    {"id":"pierce","label":"穿透","ability":{"cost":1,"pierce":1,"textZh":"穿透打击"}}]}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        view = await player.Apply(Choose(view, "activate"), token);
+        view = await player.Apply(Choose(view, "strike"), token);
+        Assert.Equal("surge", view.Action.Choice!.Kind);
+        var option = Assert.Single(view.Action.Choice.Options!, item => item.Id != "finish");
+        Assert.Contains("强化打击", option.Label);
+        view = await player.Apply(Choose(view, spend ? option.Id : "finish"), token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(spend ? 1 : 0, roll.Modifiers.SurgeSpent);
+        Assert.Equal(spend ? 4 : 1, view.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
     [Fact]
     public async Task ConditionalCombinedSurgeAppliesAllEffectsAsOnePurchase()
     {
