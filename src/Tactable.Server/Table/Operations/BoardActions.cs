@@ -25,7 +25,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.pass" => PassActivation(),
         "activation.passTurn" => SetActivationTurn(),
         "action.move" => ActionEngine.GrantMovement(room, board, seat),
-        "action.strainMove" => ActionEngine.BuyMovement(room, board, seat),
+        "action.strainMove" when rules is not null => ActionEngine.BuyMovement(rules, seat),
         "status.deploy" => DeployInStatus(reinforce: false),
         "status.deployDone" => seat == "p1" && rules?.Story is { } story
             ? story.CloseDeploymentWindow() : throw new OperationError("仅指挥官方可以关闭剧本部署窗口"),

@@ -68,6 +68,7 @@ internal static class RuleTiming
     public const string ConditionApplyCheck = "condition.applyCheck";
     public const string ConditionApplied = "condition.applied";
     public const string ConditionDiscarded = "condition.discarded";
+    public const string FigureStrainSuffered = "figure.strainSuffered";
     public const string FigureMarkerDiscarded = "figure.markerDiscarded";
 
     private static readonly HashSet<string> Names = [
@@ -76,7 +77,7 @@ internal static class RuleTiming
         VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,
         EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard, CommandCardPlay,
-        FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
+        FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureStrainSuffered, FigureMarkerDiscarded];
 
     public static bool IsInteractionResponse(string timing) => timing is InteractBefore or BeforeSupplyDraw or SupplyDraw;
 

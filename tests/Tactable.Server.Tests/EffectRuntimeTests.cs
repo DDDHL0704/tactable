@@ -11022,6 +11022,73 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MovementPaymentOpensOpponentResponseAndUndoRestoresBothFigures()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var reaction = Effect("advance", "unit", Unit, RuleTiming.FigureStrainSuffered,
+            """{"type":"extraMovement","target":{"kind":"self"},"points":1,"immediateOutsideActivation":true}""") with
+        {
+            Conditions = new("hasTargets") { Target = new("context") { Selector = "strain.figure", Relation = "enemy" } }
+        };
+        var room = await Create(http, token, [reaction], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray()
+        }, "campaign");
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var observer = (await Place(red, "p1", 2, 1, token)).FigureIds[0];
+        var actor = await Place(blue, "p2", 1, 1, token);
+        await blue.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var paid = await blue.Apply(new { type = "action.strainMove" }, token);
+        var prompt = await red.View(view => view.Seq == paid.Seq, token);
+        Assert.Contains(prompt.Action.Choice!.Options!, option => option.Id == "cell:3:1");
+        var complete = await red.Apply(Choose(prompt, "cell:3:1"), token);
+        Assert.Null(complete.Action.Choice);
+        Assert.Equal(3, complete.Figures.Single(f => f.Id == observer).X);
+        Assert.Equal(1, complete.Action.MovementPoints);
+        Assert.Equal(1, complete.Figures.Single(f => f.Id == actor.FigureIds[0]).Strain);
+
+        var undone = await blue.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, undone.Figures.Single(f => f.Id == observer).X);
+        Assert.Equal(0, undone.Action.MovementPoints);
+        Assert.Equal(0, undone.Figures.Single(f => f.Id == actor.FigureIds[0]).Strain);
+    }
+
+    [Fact]
+    public async Task ForcedStrainReportsOnlyActualIncreaseOnceAndIgnoresRecovery()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("burden", "unit", Enemy, RuleTiming.ActivationStart,
+                """{"type":"strain","target":{"kind":"self"},"amount":3}""",
+                """{"type":"strain","target":{"kind":"self"},"amount":1}""",
+                """{"type":"recover","resource":"strain","target":{"kind":"self"},"amount":1}"""),
+            Effect("count", "unit", Enemy, RuleTiming.FigureStrainSuffered,
+                """{"type":"extraMovement","target":{"kind":"self"},"points":{"ref":"strain.amount"}}""",
+                """{"type":"extraMovement","target":{"kind":"self"},"points":1}""")
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 2, Health = 6 } : unit).ToArray()
+        }, "campaign");
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(blue, "p2", 1, 1, token);
+        var started = await blue.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var hero = started.Figures.Single(f => f.Id == group.FigureIds[0]);
+        Assert.Equal(2, hero.Damage);
+        Assert.Equal(1, hero.Strain);
+        Assert.Equal(3, started.Action.MovementPoints);
+    }
+
+    [Fact]
     public async Task AttackEndsWithoutRerollOrDamageWhenAttackerLeavesDuringAttackRollWindow()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

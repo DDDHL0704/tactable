@@ -295,6 +295,7 @@ internal static partial class EffectRuntime
         ?? Text(window.Values!.GetValueOrDefault("test.audience"))
         ?? Text(window.Values!.GetValueOrDefault("roll.audience"))
         ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("strain.audience"))
         ?? Text(window.Values!.GetValueOrDefault("marker.audience"))
         ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
 
