@@ -266,6 +266,8 @@ internal sealed partial class StoryEngine
                     board.DoorObjects[doorId] = door with { Damage = damage };
             }
         }
+        if (reset)
+            state.HeroRoles.Clear();
         state.MapStageId = id;
         ClearSignals();
         return new("map.switch", $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」");

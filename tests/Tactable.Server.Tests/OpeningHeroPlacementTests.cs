@@ -112,6 +112,69 @@ public sealed class OpeningHeroPlacementTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AssignedRolesShareActivationSlotsAndTestBeforeReturningToMap(bool extra)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            foreach (var unit in package["units"]!.AsArray().Where(item => (string?)item!["id"] is "p2-unit-1" or "p2-unit-3"))
+            {
+                unit!["figures"] = 1;
+                unit["fixedAttributeSuccesses"] = 1;
+            }
+            if (extra)
+            {
+                package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"training","name":"实训","deck":"奖励","side":"p2","preparation":{"heroMods":{"activation":"extra"}}}
+                    """));
+                package["storybooks"]![0]!["preparation"]!["startingAwards"] = JsonNode.Parse("""
+                    [{"heroCount":2,"eachHeroCardIds":["training"]}]
+                    """);
+            }
+            var script = package["scenarios"]![0]!["script"]!;
+            script["mapStages"] = JsonNode.Parse("""
+                [{"id":"yard","map":{"id":"yard","name":"货场","width":6,"height":4,
+                  "terrain":["......","......","......","......"],"edges":[]}}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"return","name":"转场","audience":"p2","when":{"type":"round","timing":"statusStart"},
+                  "actions":[{"type":"map.switch","stageId":"yard","reset":true},
+                    {"type":"hero.assignRole","id":"sort","roleLabel":"分拣"},
+                    {"type":"hero.assignRole","id":"sort","roleLabel":"分拣"},
+                    {"type":"hero.assignRole","id":"check","roleLabel":"验货"},
+                    {"type":"hero.assignRole","id":"pack","roleLabel":"打包"},
+                    {"type":"hero.assignRole","id":"load","roleLabel":"搬运"}]}]
+                """);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"sort-check","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                  "mode":"passive","timing":["mission.event"],
+                  "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"return"},
+                  "operations":[{"type":"test","heroRole":"sort","attribute":"focus","difficulty":1},
+                                {"type":"test","heroRole":"check","attribute":"focus","difficulty":1}]}
+                """));
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        table = await hero.Apply(new { type = "round.end" }, game.Token);
+        var first = table.Action.Choice!.Options![0].Id;
+        var second = table.Action.Choice.Options[1].Id;
+        foreach (var id in extra ? new[] { first, first, second, second } : new[] { first, second })
+        {
+            Assert.Equal("story.assignRole", table.Action.Choice?.Kind);
+            if (id == second)
+                Assert.Equal(second, Assert.Single(table.Action.Choice!.Options!).Id);
+            table = await Pick(hero, table, id, game.Token);
+        }
+        Assert.All(table.Figures.Where(f => f.Owner == "p2"), f => Assert.Null(f.X));
+        Assert.Equal(new[] { first, extra ? first : second }, table.Rolls.Where(r => r.Test is not null).Select(r => r.AttackerFigureId));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MapSwitchReturnsTheOpeningAllyOnlyWhenRequested(bool include)

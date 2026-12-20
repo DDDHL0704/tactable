@@ -1034,7 +1034,14 @@ internal sealed partial class EffectValidation
                     }
                     else
                         args.String("attribute");
-                    args.Target("target", scope.Target);
+                    if (args.Has("heroRole"))
+                    {
+                        Require(!args.Has("target") && scope.Timing.All(timing => timing == RuleTiming.MissionEvent),
+                            $"{args.Label}的 heroRole 仅限剧情事件，不能与 target 同用");
+                        args.String("heroRole");
+                    }
+                    else
+                        args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
                     args.Check("strainBonus", value =>
                     {
