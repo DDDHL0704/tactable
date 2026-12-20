@@ -661,6 +661,8 @@ internal static class ActionEngine
 
     private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active, bool? hasAttacked = null)
     {
+        if (timing == RuleTiming.ActivationStart)
+            EffectRuntime.CaptureStartingSight(rules.Room, rules.Board);
         var key = $"{timing}:{active.Id ?? active.GroupId}";
         var data = JsonSerializer.SerializeToElement(
             new { active.Id, active.Seat, active.GroupId, active.FigureId, active.ActingGroupId,

@@ -34,6 +34,8 @@ internal sealed record ActivationState
     public bool MultipleAttacksAllowed { get; init; }
     public int? MultipleAttacksMinDamage { get; init; }
     public string[] StartingSpaces { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? StartingSight { get; init; }
     public bool LeftStartingSpace { get; init; }
     public string[] BlockedActions { get; init; } = [];
     public bool ActionsSpent { get; init; }

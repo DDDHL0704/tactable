@@ -135,6 +135,48 @@ public sealed class EffectRuntimeTests
     private const string Enemy = "p2-unit-1";
 
     [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task AttackChecksSightBeforeMovingPastABlocker(bool blocked, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("approach", "scenario", "supplies", RuleTiming.AttackDeclare,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("all")
+            {
+                All = [new("compare") { Ref = "attack.targetSawAttackerAtActivationStart", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(false) },
+                    new("compare") { Ref = "attack.targetCanSeeAttacker", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(true) }]
+            }
+        };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package) with
+        {
+            Maps = package.Maps.Select(map => map with { Edges = [],
+                Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 0, 1, token);
+        if (blocked)
+            await Place(red, "p1", 1, 1, token);
+        var target = await Place(red, "p2", 3, 1, token);
+        var figureId = actor.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1,
+            path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 } } }, token);
+        var result = await red.Apply(new { type = "attack.declare", attackerFigureId = figureId,
+            target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        Assert.True(Assert.Single(result.Rolls).Applied);
+        Assert.Equal(expected, result.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData("auxiliary", 3)]
     [InlineData("regular", 0)]
     [InlineData(null, 0)]
