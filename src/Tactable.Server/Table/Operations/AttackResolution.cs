@@ -78,17 +78,41 @@ internal sealed partial class BoardActions
         yield return original;
         var id = die.Pool == "attack" ? CurrentAttack.AttackerId
             : CurrentAttack.Position?.Target is { Kind: "figure" } target ? target.Id : null;
-        if (board.Figures.Find(f => f.Id == id && f.Owner == chooser) is not { } owner
-            || ActionEngine.Unit(room, owner).CanReplaceRerollDie != true)
+        if (board.Figures.Find(f => f.Id == id && f.Owner == chooser) is not { } owner)
+            yield break;
+        if (die.Pool == "attack" && StoryVisibility.CanSeeRoll(board, CurrentAttackRoll, chooser))
+        {
+            foreach (var zone in board.Zones.Where(zone => zone.Owner == chooser && zone.Kind == "play" && zone.Visibility == "all"))
+            foreach (var card in zone.Cards)
+            {
+                if (!card.FaceUp || card.SecretOwner is not null
+                    || CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null
+                    || room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId) is not { CanSetAttackRerollFace: true } source)
+                    continue;
+                foreach (var face in AttackDieFaces(index, includeCurrent: false))
+                    yield return new($"face:{index}:{face.Id}:{card.Id}",
+                        $"{label}，横置「{ContentName.Display(source.Name, source.NameZh)}」改为{face.Label}");
+            }
+        }
+        if (ActionEngine.Unit(room, owner).CanReplaceRerollDie != true)
             yield break;
         foreach (var other in room.Package.Dice.Where(d => d.Pool == die.Pool && d.Id != die.DieId))
             yield return new($"{original.Id}:{other.Id}", $"{label}，换成{ContentName.Display(other.Name, other.NameZh)}重掷");
     }
 
-    private static (int Index, string? Replacement) RerollSelection(string option)
+    private (int Index, string? Replacement, int? Face) RerollSelection(string option)
     {
+        if (option.StartsWith("face:", StringComparison.Ordinal))
+        {
+            // 选项已由当前待选限定。立即横置，连选多骰时不能再用同一张牌。
+            var fields = option.Split(':', 4);
+            var zone = board.Zones.Single(item => item.Cards.Any(card => card.Id == fields[3]));
+            var index = zone.Cards.FindIndex(card => card.Id == fields[3]);
+            zone.Cards[index] = CardLifecycle.Exhaust(CampaignCards.Lifecycle(board, zone, zone.Cards[index])).Card;
+            return (ChoiceIndex(fields[1]), null, ChoiceIndex(fields[2]));
+        }
         var parts = option.Split(':', 2);
-        return (ChoiceIndex(parts[0]), parts.Length == 2 ? parts[1] : null);
+        return (ChoiceIndex(parts[0]), parts.Length == 2 ? parts[1] : null, null);
     }
 
     private void ResolveReroll(RuleBatchContext rules, string option)
@@ -100,21 +124,29 @@ internal sealed partial class BoardActions
         }
 
         var roll = CurrentAttackRoll;
-        var (index, replacement) = RerollSelection(option);
+        var (index, replacement, face) = RerollSelection(option);
         var die = roll.Dice[index];
         if (die.Rerolled || die.Pool != "attack" || CurrentAttack.Rerolls <= 0)
             throw new OperationError("这颗骰不能再重掷");
 
         var dice = roll.Dice.ToArray();
-        RerollAttackDie(rules, roll, dice, die, index, replacement);
+        RerollAttackDie(rules, roll, dice, die, index, replacement, face);
         UpdateAttackRoll(roll with { Dice = dice });
         board.Attack = CurrentAttack with { Rerolls = CurrentAttack.Rerolls - 1 };
         OfferReroll(rules);
     }
 
     private void RerollAttackDie(RuleBatchContext rules, RollView roll, RollDie[] dice, RollDie die, int index,
-        string? replacement = null)
+        string? replacement = null, int? face = null)
     {
+        if (face is { } chosen)
+        {
+            dice[index] = die with { Face = chosen, Rerolled = true };
+            rules.Log("effect.chooseDieFace",
+                $"指定 {roll.Label} 的第 {index + 1} 颗重掷骰，{DiceText([die], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
+                roll.TargetAudience);
+            return;
+        }
         var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
         var rerolled = CastAttackDie(replacement ?? die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
         dice[index] = rerolled;

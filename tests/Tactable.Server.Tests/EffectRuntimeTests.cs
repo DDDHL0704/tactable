@@ -11403,6 +11403,64 @@ public sealed class EffectRuntimeTests
         Assert.Equal(3, started.Action.MovementPoints);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task FaceSelectionConsumesOneAvailableAttackReroll(bool fromEffect, bool hasReroll)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string cardId = "p1-card-01";
+        var reroll = Effect("retry", "unit", Unit, RuleTiming.AttackRoll,
+            """{"type":"rerollDie","pool":"attack","count":2,"choose":"required"}""");
+        var room = await Create(http, token, fromEffect ? [reroll] : [], package => package with
+        {
+            Cards = package.Cards.Select(c => c.Id == cardId ? c with { CanSetAttackRerollFace = true } : c).ToArray(),
+            Units = package.Units.Select(u => u.Id == Unit
+                ? u with { Attack = u.Attack with { Dice = ["strike", "strike"], Rerolls = hasReroll && !fromEffect ? 1 : 0 } }
+                : u).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = cardId }, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var view = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        var dice = Assert.Single(view.Rolls).Dice;
+        if (!hasReroll)
+        {
+            Assert.DoesNotContain(view.Action.Choice?.Options ?? [], option => option.Id.StartsWith("face:"));
+            Assert.False(Assert.Single(view.Zones.Single(z => z.Id == "p1-play").Cards).Exhausted);
+            Assert.DoesNotContain(dice, die => die.Rerolled);
+            return;
+        }
+        var index = Array.FindIndex(dice, die => die.Pool == "attack");
+        var options = view.Action.Choice!.Options!;
+        Assert.DoesNotContain(options, o => o.Id.StartsWith($"face:{index}:{dice[index].Face}:"));
+        var selected = options.First(o => o.Id.StartsWith($"face:{index}:"));
+        view = await red.Apply(Choose(view, selected.Id), token);
+        Assert.True(Assert.Single(view.Zones.Single(z => z.Id == "p1-play").Cards).Exhausted);
+        if (fromEffect)
+        {
+            var next = Assert.Single(view.Action.Choice!.Options!);
+            Assert.False(Assert.Single(view.Rolls).Dice[index].Rerolled);
+            view = await red.Apply(Choose(view, next.Id), token);
+        }
+        var final = Assert.Single(view.Rolls).Dice;
+        Assert.Equal(selected.Id.Split(':')[2], final[index].Face.ToString());
+        Assert.Equal(fromEffect ? 2 : 1, final.Count(die => die.Rerolled));
+    }
+
     [Fact]
     public async Task AttackEndsWithoutRerollOrDamageWhenAttackerLeavesDuringAttackRollWindow()
     {
