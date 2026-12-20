@@ -328,7 +328,11 @@ public sealed class StoryEngineTests
     [InlineData("attack")]
     [InlineData("move")]
     [InlineData("pass")]
-    public async Task RoundEndGeneralActionFinishesBeforeTheRoundAdvances(string action)
+    [InlineData("special", "moveAttackSpecial")]
+    [InlineData("move", "moveAttackSpecial")]
+    [InlineData("attack", "moveAttackSpecial")]
+    [InlineData("pass", "moveAttackSpecial")]
+    public async Task RoundEndGeneralActionFinishesBeforeTheRoundAdvances(string action, string kind = "general")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         var token = timeout.Token;
@@ -358,6 +362,7 @@ public sealed class StoryEngineTests
               "cost":{"type":"action","amount":2},
               "operations":[{"type":"extraAttack","attacker":{"kind":"self"}}]}]
             """);
+        package["effects"]![0]!["operations"]![0]!["actionKind"] = kind;
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
@@ -381,7 +386,8 @@ public sealed class StoryEngineTests
         var options = table.Action.Choice.Options!;
         var special = Assert.Single(options, option => option.Id.StartsWith("effect:", StringComparison.Ordinal));
         Assert.Contains("double-strike", special.Id);
-        Assert.Contains(options, option => option.Id == "interact");
+        Assert.Equal(kind == "general", options.Any(option => option.Id == "interact"));
+        Assert.DoesNotContain(options, option => option.Id == "rest");
         var selected = action switch { "special" => special.Id, "move" => "cell:6:5", _ => action };
         table = await Resolve(guard, table, selected);
 
