@@ -428,6 +428,19 @@ internal static class ActionEngine
                 continue;
             }
 
+            // 最后一组也可能在激活前的响应中离场。直接接回轮末，不再加威胁或复位。
+            if (board.Story is { PendingRoundEndGroups: not null, DeploymentWindowOpen: false } story
+                && board.Activation is null && board.ActionState.SuspendedActivation is null
+                && board.ActionState.QueuedCompanionActivation is null && BoardActions.ActivationTurn(board) is null)
+            {
+                story.PendingRoundEndGroups = null;
+                board.Phase = BoardState.StatusPhase;
+                board.NextActivationSeat = null;
+                board.ActionState = new();
+                rules.Log("round.statusDone", rules.Story!.FinishStatus());
+                continue;
+            }
+
             // 关窗后再交棒或进入状态阶段。新部署的小组也可能改变交棒结果。
             if (board.Story?.DeploymentWindowOpen == true || board.ActionState.EndingSeat is not { } endedSeat)
                 return;
@@ -475,6 +488,7 @@ internal static class ActionEngine
 
     internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
         group.Owner == seat && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
+        && board.Story?.PendingRoundEndGroups is null && board.Story?.RoundEndGroups.Contains(group.Id) != true
         && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
         && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
         && StoryVisibility.CanSeeGroup(board, group.Id, null)
@@ -621,6 +635,7 @@ internal static class ActionEngine
             }
 
             var group = board.Groups[index];
+            board.Story?.PendingRoundEndGroups?.Remove(group.Id);
             BoardActions.UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
         }
         board.Activation = null;
@@ -686,7 +701,18 @@ internal static class ActionEngine
         // 即使跳过了全部激活，回合开始时的限制也不能带到回合结束。
         rules.Board.ActionState = rules.Board.ActionState with { DisplacingFigures = [] };
         if (rules.Story is { } story)
+        {
+            var board = rules.Board;
+            // 部署完成后固定本轮名单。激活过程中新增的组留到下轮。
+            if (board.Story is { RoundEndGroups.Count: > 0 } state
+                && BoardActions.ReadyGroups(board, roundEnd: true) is { Length: > 0 } groups)
+            {
+                state.PendingRoundEndGroups = groups.Select(group => group.Id).ToHashSet();
+                board.Phase = BoardState.ActivationPhase;
+                return "部署和增援完成，请选择轮末激活组";
+            }
             return story.FinishStatus();
+        }
 
         if (rules.Room.Mode == "skirmish")
         {

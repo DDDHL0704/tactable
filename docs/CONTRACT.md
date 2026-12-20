@@ -1329,6 +1329,7 @@ type StoryRoute = {
 - `stats.suppressedEffectIds` 列出该组单位定义上要停用的效果 ID。任务期间按部署组实例生效。同定义的其他组保留这些效果。 剧本可先于效果导入。编号在当前单位定义下没有对应效果时不生效。
 - `stats.preventExitAdjacentTo` 可填 `p1` 或 `p2`。该组棋子与指定阵营的在场棋子相邻时不能主动离格或转向。按完整底座逐步检查，进入相邻格后可停下。墙和关门照常阻隔相邻。推动不受影响。
 - `stats.blockBonus` 可填整数，默认 0。该组的棋子在自动攻击中防御时，将此修正与防御骰及携带标记的格挡修正相加。
+- p1 剧本组可设 `activateAtRoundEnd: true`。该组不参加常规轮转和插入激活。确认部署后，按此时可行动的组生成名单，沿用 `activation.start` 选择顺序并逐组行动一次。离场组跳过，名单清空后才触发轮末条件。期间不能用 `round.end` 再次进入状态阶段。
 - `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
 - `script.movementLinks` 可填 `[{fromRef, toRef}]`。每项引用两个不同的任务标记物，两端都在地图上、公开朝上、未被携带且未失去功能时，单格棋子移动可从任一端直接走到另一端。跨区一步照常检查落格地形、占位和移动花费。可达格和提交的移动路线都用标记当前坐标。`TableView.movementLinks` 也发当前坐标，一条双向连接分别给出两个方向，可用于拼接拖动路径。没有可用连接时省略。具体棋子能否走这一步、能否停在终点，仍由服务端按该棋子的移动规则判断。数格、视线、互动和推动仍按地图本身判断。
@@ -1457,7 +1458,7 @@ type StoryResultDef = {
 
 `carried` 用 `seat, selector` 筛选在场的携带者。`byActor: true` 要求携带者就是本批次发起互动的棋子。`regionId` 检查携带者的占格是否落在当前地图的区域内。`nearby: {distance, figure}` 检查携带者到另一枚符合条件的在场棋子的距离，`figure` 使用互动资格的筛选写法。区域和距离条件可以同时用。`minCount` 按符合条件的不同 `ref` 数量计。
 
-`opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
+`opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 后，等轮末激活全部完成才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 
 `script.setup.sharedOpenSlotLimits` 可按指挥方非唯一单位定义编号填写正整数总份数。启用时必须指定 `openGroupCount`。指挥方通过 `group.create` 和 `plan.apply` 添加的名单内各组共占一个开放名额，其他组各占一个。初始组、预备组和额外组只占份数。移除手动组释放相应份数，移除共享名额内最后一组才释放该名额。整份方案超限时不生效。未配置时保留原手动建组流程。使用 `selectOpenDeploymentGroups` 的剧本仍由剧本选定阵容。
 
