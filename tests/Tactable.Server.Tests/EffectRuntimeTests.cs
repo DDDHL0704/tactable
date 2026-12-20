@@ -4300,6 +4300,55 @@ public sealed class EffectRuntimeTests
         Assert.Contains(Assert.Single(rolled.Rolls).Dice, die => die.Pool == "attack" && die.DieId == "strike");
     }
 
+    [Theory]
+    [InlineData("attack.strike", 2, true)]
+    [InlineData("attack.aim", 0, true)]
+    [InlineData("attack.aim", 1, false)]
+    [InlineData("defense.guard", 1, true)]
+    [InlineData("defense.strike", 0, true)]
+    [InlineData("attack", 2, true)]
+    public async Task DicePoolCountUsesTheCurrentPoolAndDieId(string selector, int expected, bool matches)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("swap", "unit", Enemy, RuleTiming.AttackDicePool,
+                """{"type":"replaceDie","pool":"attack","from":"aim","to":"strike"}"""),
+            Effect("trade", "unit", Unit, RuleTiming.AttackDicePool,
+                """{"type":"removeDie","pool":"attack","selector":"strike","count":1}""",
+                """{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}""") with
+            {
+                Conditions = new ConditionExpr("compare")
+                {
+                    Ref = $"attack.dicePool.{selector}", Operator = "eq", Value = JsonSerializer.SerializeToElement(expected)
+                }
+            }
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var view = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        if (view.Action.Choice is { Kind: "surge" } choice)
+            view = await blue.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "finish",
+                seq = view.Seq, requestId = "finish-surges" }, token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(matches ? 1 : 2, roll.Dice.Count(die => die.Pool == "attack"));
+        Assert.Equal(matches ? 1 : 0, roll.Modifiers.Damage);
+    }
+
     [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {
