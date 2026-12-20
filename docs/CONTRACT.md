@@ -893,6 +893,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 在 `attack.roll` 重掷攻击骰并指定 `choose` 时，可用 `countAttribute`（属性名）和 `attributeOwner`（唯一棋子的 TargetSpec）代替 `count`。按该棋子当前面的属性骰数计次，`excludeDie` 可排除指定骰种。没有唯一对象或可计骰时跳过。
 
+公开场上牌的 `canSetAttackRerollFace: true` 在己方棋子的攻击骰重掷待选中，允许该方横置这张牌，把所选骰改为另一面。此选项使用原有重掷次数，不单独提供重掷。普通重掷和效果选骰都适用。多骰时先横置，选齐后统一改骰，已改的骰视为重掷过。横置、停用和任务耗用的牌不提供此选项。
+
 单位的 `canReplaceRerollDie: true` 允许在攻防重掷待选时，把本方参战棋子自己的骰换为同一骰池的另一种骰。选项保留原骰，并提供各替换骰选项。选齐后统一掷骰，新骰直接占用该位置的重掷次数。客户端照常回传选项 ID。
 
 `rerollDie` 在 `attack.roll` 同时填写 `choose` 时也可填 `chooseSeat`，取值同显式选项待选。重掷须对该座位可见。攻击方可用主动效果确认是否发动，再用 `choose: "required"` 让防守棋子的所属座位选一颗防御骰。

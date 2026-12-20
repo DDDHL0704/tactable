@@ -13,6 +13,7 @@ internal sealed partial class BoardActions
     private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false)
     {
         public Dictionary<int, string> Replacements { get; init; } = [];
+        public Dictionary<int, int> Faces { get; init; } = [];
         public int[] Selected { get; init; } = [];
     }
     private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie", "setDiceFromAttribute"];
@@ -279,7 +280,9 @@ internal sealed partial class BoardActions
     {
         if (option != Pass)
         {
-            var (selected, replacement) = RerollSelection(option);
+            var (selected, replacement, face) = RerollSelection(option);
+            if (face is { } chosen)
+                choice.Faces.Add(selected, chosen);
             if (replacement is not null)
                 choice.Replacements.Add(selected, replacement);
             choice = choice with
@@ -296,7 +299,8 @@ internal sealed partial class BoardActions
             var roll = CurrentAttackRoll;
             var dice = roll.Dice.ToArray();
             foreach (var index in choice.Selected)
-                RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index));
+                RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index),
+                    choice.Faces.TryGetValue(index, out var face) ? face : null);
             SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         }
         if (choice.WithinWindow)
