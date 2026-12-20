@@ -402,8 +402,14 @@ public sealed record StoryFigureCount(StoryCondition Where, string? WeightBy);
 public sealed record StoryCardCount(string? ZoneId, string[]? Decks, string[]? CardDefIds, string? Side,
     int Multiplier = 1);
 
+public sealed record StoryTokenOption(string Ref, StoryCondition? When);
+
 public sealed record StoryAction(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryTokenOption[]? TokenOptions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Spaces { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? NearestToClaimedTokenRefs { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
