@@ -850,6 +850,76 @@ public sealed class CampaignSupplyTests
         }
     }
 
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public async Task HeldSupplyExtendsObjectInteractionUntilDiscard(int distance, bool inRange)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["cards"]!.AsArray().Last()!["supplyBonus"] = JsonNode.Parse("""{"objectRange":2}""");
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = new JsonArray("field-kit", "field-kit");
+        });
+        var scout = Hero(start, "scout");
+        var crate = start.Tokens[1];
+        var held = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id
+        }, token);
+        var kit = Assert.Single(HeroZone(held).Cards, card => card.Supply == true);
+        await game.Hero.Apply(new
+        {
+            type = "figure.move", figureId = scout.Id, x = crate.X - distance, crate.Y, reason = "布置互动桌面"
+        }, token);
+        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var interact = new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } };
+        if (inRange)
+        {
+            var result = await game.Hero.Apply(interact, token);
+            Assert.DoesNotContain(result.Tokens, item => item.Id == crate.Id);
+            await game.Hero.Apply(new { type = "undo" }, token);
+        }
+        else
+            Assert.False((await game.Hero.Do(interact, token)).Ok);
+        await game.Hero.Apply(new { type = "card.move", cardId = kit.Id, toZoneId = "p2-discard" }, token);
+        Assert.False((await game.Hero.Do(interact, token)).Ok);
+    }
+
+    [Fact]
+    public async Task SupplyStatsApplyOnlyOnTheWoundedFaceOfTheHolder()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!;
+            unit["strain"] = 3;
+            unit["speed"] = 5;
+            unit["wounded"] = JsonNode.Parse("""{"health":7,"speed":2,"strain":3}""");
+            package["cards"]!.AsArray().Last()!["supplyBonus"] =
+                JsonNode.Parse("""{"woundedSpeed":2,"woundedEndurance":1}""");
+        });
+        var figureId = Hero(start, "scout").Id;
+        var held = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId }, token);
+        Assert.Equal(5, Hero(held, "scout").Speed);
+        var pay = new { type = "figure.strain", figureId, amount = 4, mode = "pay" };
+        Assert.False((await game.Hero.Do(pay, token)).Ok);
+        await game.Hero.Apply(new { type = "figure.adjust", figureId, damage = 20 }, token);
+        await game.Hero.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        var restored = await game.ReconnectHero();
+        Assert.Equal(4, Hero(restored, "scout").Speed);
+        Assert.Equal(4, Hero(await game.Hero.Apply(pay, token), "scout").Strain);
+        await game.Hero.Apply(new { type = "undo" }, token);
+        var kit = Assert.Single(HeroZone(restored).Cards, card => card.Supply == true);
+        var discarded = await game.Hero.Apply(new { type = "card.move", cardId = kit.Id, toZoneId = "p2-discard" }, token);
+        Assert.Equal(2, Hero(discarded, "scout").Speed);
+        Assert.False((await game.Hero.Do(pay, token)).Ok);
+    }
+
     [Fact]
     public async Task ReconMarkerOnCrateMakesTheHeroInteractionFree()
     {

@@ -602,12 +602,13 @@ internal sealed partial class BoardActions
         return options.ToArray();
     }
 
-    private static InteractionCandidate[] LegalOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
+    private InteractionCandidate[] LegalOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget candidate,
         (InteractionRule Rule, string Label)[] choices)
     {
         var figure = new Figure(actor.Id, actor.Owner, []);
-        var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray());
+        var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
+        var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
         return choices.Where(choice => legal.Any(option => option.Rule.Id == choice.Rule.Id))
             .Select(choice => new InteractionCandidate(target, choice.Rule, choice.Label)).ToArray();
     }

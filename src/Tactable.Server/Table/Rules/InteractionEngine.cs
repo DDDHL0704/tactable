@@ -39,7 +39,7 @@ internal static class InteractionEngine
 {
     // 调用方沿用门、补给和剧本的可见性与资格判定，只传当前可用的目标和规则。
     public static IReadOnlyList<InteractionOption> LegalInteractions(BoardGeometry geometry, Figure figure,
-        IEnumerable<InteractionTarget> targets, IReadOnlyList<InteractionRule> rules)
+        IEnumerable<InteractionTarget> targets, IReadOnlyList<InteractionRule> rules, int objectRange = 1)
     {
         var origin = MeasureTarget.ForFigure(figure.Id);
         if (geometry.Distance(origin, origin) is null)
@@ -51,8 +51,14 @@ internal static class InteractionEngine
             var distance = target.TokenEndpoint is { } endpoint
                 ? geometry.Distance(origin, endpoint)
                 : target.Cells.Select(cell => geometry.Distance(origin, MeasureTarget.At(cell))).Min();
-            // 门的候选格是与门共边的格子，棋子必须占其中一格。标记物则允许隔一格边互动。
-            var inRange = target.Kind == InteractionTargetKind.Door ? distance == 0 : distance is 0 or 1;
+            // 门用共边格测距，门本身再占一格。物件距离加成不适用于棋子。
+            var limit = target.Kind switch
+            {
+                InteractionTargetKind.Door => objectRange - 1,
+                InteractionTargetKind.Figure => 1,
+                _ => objectRange
+            };
+            var inRange = distance <= limit;
             foreach (var rule in rules)
             {
                 if (rule.TargetKind == target.Kind && (rule.TargetId is null || rule.TargetId == target.Id)
