@@ -9677,6 +9677,52 @@ public sealed class EffectRuntimeTests
         Assert.Equal(applied[1].InstanceId, Assert.Single(room.Board.Effects.TimedConditions).InstanceId);
     }
 
+    [Theory]
+    [InlineData(false, "guard", true)]
+    [InlineData(true, "guard", false)]
+    [InlineData(false, "scout", false)]
+    public async Task CardImmunityChecksRecipientAndRemainsWhileExhausted(bool forTask, string tag, bool protectedNow)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string defId = "p1-card-01";
+        var ward = Effect("ward", "card", defId, RuleTiming.ConditionApplyCheck,
+            """{"type":"blockCondition","category":"harmful"}""") with
+        {
+            Mode = "passive",
+            Source = new("card", defId) { GrantTo = new("playerChoice") { ObjectKind = "figure", Tags = ["guard"] } }
+        };
+        var room = await Create(http, token, [ward], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Notes = tag } : unit).ToArray(),
+            Conditions = [.. package.Conditions,
+                new("jammed", "卡滞", "#885566") { Category = "harmful" },
+                new("steady", "稳固", "#558866") { Category = "beneficial" }]
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var figureId = group.FigureIds[0];
+        var added = await player.Apply(new { type = "card.add", zoneId = "p1-play", defId }, token);
+        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p1-play").Cards).Id;
+        await player.Apply(new { type = "card.exhaust", cardId, forTask }, token);
+        var adjusted = await player.Apply(new
+        {
+            type = "figure.adjust", figureId, conditionsAdd = new[] { "jammed", "steady" }
+        }, token);
+        var conditions = adjusted.Figures.Single(f => f.Id == figureId).Conditions;
+        Assert.Contains("steady", conditions);
+        Assert.Equal(!protectedNow, conditions.Contains("jammed"));
+        if (protectedNow)
+        {
+            await player.Apply(new { type = "card.move", cardId, toZoneId = "p1-discard" }, token);
+            var changed = await player.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "jammed" } }, token);
+            Assert.Contains("jammed", changed.Figures.Single(f => f.Id == figureId).Conditions);
+        }
+    }
+
     [Fact]
     public async Task ConditionCategoryImmunityFollowsCurrentFaceForEffectsAndAdjustments()
     {

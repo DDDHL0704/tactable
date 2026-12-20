@@ -300,7 +300,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - 卡牌定义可填 `retainAttachedConditionId`（包内状态编号）。正面启用且未耗尽的附属牌让该组保留指定状态，普通横置不影响。耗尽后即使小组离场，本关也不能重新附属。掷骰后、激活结束、主动弃置和效果移除都保留原状态实例。此字段不授予状态，也不阻止定时状态到期或离场清理。条件 `canDiscardCondition` 以 `ref` 指定棋子、`state` 指定状态编号，仅当棋子持有该状态且没有保留限制时成立。
-- `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
+- `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。场上牌也可填 `source.grantTo` 筛选本方在场棋子，使用相同的被动限制。牌须在场且正面朝上，横置不影响保护，停用、任务耗用或离开场上区后不再保护。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
 - `figure.defeatCheck` 与 `damage.recoverCheck` 是只读检查。单位来源填 `mode: "passive"`，时点只填其中一项，操作分别填 `deferDefeatUntilActivation` 或 `blockDamageRecovery`。可用 `source.face` 限定当前面。
 - `deferDefeatUntilActivation` 在来源棋子完成本轮任意一次棋子激活前延后规则击败和退出。伤害照常记到生命上限。棋子自己的 `activation.end` 响应结算后，若伤害仍达到生命上限，则进入常规击败窗口，沿用致命伤害的来源。下轮重新检查。棋子首次负伤照常翻面。
 - `blockDamageRecovery` 在规则效果、剧本扣减伤害和休息时阻止来源棋子恢复伤害，疲劳恢复照常结算。桌面手动修正可直接更正伤害或在场状态。
@@ -436,7 +436,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项，可用 `category` 筛选类别。默认由效果座位选择。填 `chooser: "targetOwner"` 时，由能看到效果和棋子的目标座位选择。填 `optional: true` 可跳过，即使只有一项也提问。必选且只有一项时直接弃置，没有候选时跳过。 |
 | `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |
-| `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子获得该类别的状态 |
+| `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子或获授能力的棋子获得该类别的状态 |
 | `setConditionImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除状态免疫。可填 `category` 仅操作指定类别。全部状态免疫和各类别免疫独立保存，任一命中就阻止新状态 |
 | `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `deferDefeatUntilActivation` | 无参数。用于 `figure.defeatCheck` |
