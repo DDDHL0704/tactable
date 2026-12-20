@@ -162,6 +162,7 @@ internal sealed partial class EffectValidation
                 && (effect.Source.GroupAttachment == "attached"
                     || effect.Mode == "activated" && (OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate)
                         || OnlyAt(effect.Timing ?? [], RuleTiming.AttackDicePool) && effect.Cost?.Type != "surge")
+                    || effect.Mode == "passive" && OnlyAt(effect.Timing ?? [], RuleTiming.ConditionApplyCheck)
                     || effect.Mode == "triggered" && OnlyAt(effect.Timing ?? [], RuleTiming.MoveAction)),
                 $"{label}的 source.grantTo 只用于场上牌授予能力，或附属牌按目标棋子提供效果");
             ValidateTarget(grant, $"{label}的 source.grantTo");
@@ -353,13 +354,14 @@ internal sealed partial class EffectValidation
         if (effectTimings.Contains(RuleTiming.ConditionApplyCheck))
         {
             Require(OnlyAt(effectTimings, RuleTiming.ConditionApplyCheck)
-                && effect.Source.Kind == "unit"
+                && (effect.Source.Kind == "unit"
+                    || effect.Source is { Kind: "card", GrantTo: not null, GroupAttachment: null })
                 && effect is
                 {
                     Mode: "passive", Fallback: null, Cost: null, Limits: null,
                     Duration: null, Choices: null, Target: null,
                     Operations: [{ Type: "blockCondition", Arguments.Count: 1 }]
-                }, $"{label}的 condition.applyCheck 只接受单位来源的单个被动状态限制");
+                }, $"{label}的 condition.applyCheck 只接受单位自身或场上牌授予的单个被动状态限制");
         }
         if (effectTimings.Contains(RuleTiming.InteractCheck))
         {
