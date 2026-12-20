@@ -25,6 +25,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     private const string EffectPrefix = "effect:";
     private const string ConditionPrefix = "condition:";
 
+    private bool UsesActionWindow => ActionKind is "general" or "moveAttackSpecial";
+
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
 
@@ -32,7 +34,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     {
         if (FindFigure(rules) is not { } figure)
             return;
-        if (ActionKind == "general")
+        if (UsesActionWindow)
         {
             if (!figure.Defeated)
             {
@@ -85,7 +87,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         var order = data!.Value.Deserialize<InsertedAction>(Database.Json)!;
         var figure = order.FindFigure(rules) ?? throw new OperationError("插入行动的棋子已离场");
-        if (order.ActionKind == "general")
+        if (order.UsesActionWindow)
         {
             if (figure.Defeated)
                 throw new OperationError("插入行动的棋子已被击败");
@@ -98,7 +100,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
         if (option == "attack")
         {
-            var attack = order.ActionKind == "general" ? order with { CountsAsAction = true } : order;
+            var attack = order.UsesActionWindow ? order with { CountsAsAction = true } : order;
             attack.StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "attack"));
             return;
         }
@@ -121,7 +123,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
         rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}", audience);
-        if (ActionKind == "general")
+        if (UsesActionWindow)
             ActionEngine.CompleteAction(rules, "action.move", default, board.Activation);
         else
             rules.Enqueue(RuleTiming.AfterAction, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "move"));
@@ -172,10 +174,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (CanDo("move"))
             foreach (var move in Reach(rules, figure))
                 yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}");
-        if (CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
+        if (ActionKind == "general" && CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
             && actions.InteractionTargetIds(figure).Length > 0)
             yield return new("interact", "互动");
-        if (CanDo("rest") && FigureDamage.IsHero(room, board, figure) && ActionEngine.Endurance(room, board, figure) is not null)
+        if (ActionKind == "general" && CanDo("rest") && FigureDamage.IsHero(room, board, figure) && ActionEngine.Endurance(room, board, figure) is not null)
             yield return new("rest", "休息");
         if (CanDo("special"))
             foreach (var id in FigureConditionHooks.Discardable(room.Package, figure))
