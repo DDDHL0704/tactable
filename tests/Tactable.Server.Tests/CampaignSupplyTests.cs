@@ -10,6 +10,34 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignSupplyTests
 {
     [Fact]
+    public async Task DrawingSupplyIntoEachHeroZoneRecordsItsOwnerWithoutClaimingCrates()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = new JsonArray("field-kit", "field-kit");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"draw-supply","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"triggered","timing":["mission.start"],"operations":[
+                    {"type":"draw","deck":"supply-deck","count":1,"visibility":"owner","destination":"source.cardZone"}]}]
+                """);
+        });
+        var restored = await game.ReconnectHero();
+        foreach (var heroId in new[] { "scout", "hero-2" })
+        {
+            var zoneId = $"p2-hero-{heroId}";
+            var drawn = Assert.Single(start.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true);
+            Assert.Equal(heroId, drawn.HeroId);
+            Assert.Equal(drawn, Assert.Single(restored.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true));
+            Assert.DoesNotContain(game.OfficerStart.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true);
+        }
+        Assert.Equal(0, game.SavedBoard().ClaimedSupplyCrates);
+        AssertHiddenDeck(restored, 0);
+    }
+
+    [Fact]
     public async Task ClaimKeepsDrawPrivateBelongsToOneHeroAndCanBeUndone()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

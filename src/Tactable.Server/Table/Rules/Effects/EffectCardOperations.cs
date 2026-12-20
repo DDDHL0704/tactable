@@ -5,6 +5,8 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private const string HeroZonePrefix = "p2-hero-";
+
     private string? CardReference(string? reference) =>
         reference is null or "self" && Source.CardId is { } cardId ? cardId : Reference(reference) ?? Source.CardId;
 
@@ -256,9 +258,8 @@ internal sealed partial class EffectExecution
         {
             // 补给回收仍是英雄方私牌。弃牌堆取回时按接收牌区登记新的持有者。
             moved = moved with { SecretOwner = "p2" };
-            const string heroZonePrefix = "p2-hero-";
-            if (entry.Zone.Kind == "discard" && destination.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
-                moved = moved with { HeroId = destination.Id[heroZonePrefix.Length..], Exhausted = false };
+            if (entry.Zone.Kind == "discard" && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
+                moved = moved with { HeroId = destination.Id[HeroZonePrefix.Length..], Exhausted = false };
         }
         destination.Cards.Add(moved);
         EffectRuntime.EnqueueCardMove(rules, entry.Zone, destination, moved);
@@ -467,6 +468,8 @@ internal sealed partial class EffectExecution
         for (var i = 0; i < cards.Length; i++)
         {
             var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" ? null : owner };
+            if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
+                card = card with { HeroId = destination.Id[HeroZonePrefix.Length..] };
             destination.Cards.Add(card);
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
             EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
