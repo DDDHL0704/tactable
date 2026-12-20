@@ -1034,6 +1034,8 @@ internal sealed partial class EffectValidation
                     }
                     else
                         args.String("attribute");
+                    args.Check("adjacentAllies", value => args.Has("heroRole") && value.ValueKind == JsonValueKind.True,
+                        optional: true);
                     if (args.Has("heroRole"))
                     {
                         Require(!args.Has("target") && scope.Timing.All(timing => timing == RuleTiming.MissionEvent),

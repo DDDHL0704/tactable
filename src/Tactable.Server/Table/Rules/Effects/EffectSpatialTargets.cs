@@ -71,6 +71,8 @@ internal sealed partial class EffectExecution
 
     private bool HasSight(BoardGeometry geometry, EffectTarget anchor, EffectTarget target, bool ignoreFigures)
     {
+        if (TestTeamDistance(anchor, target).HasValue)
+            return true;
         var sight = new AttackSight(IgnoreFigures: ignoreFigures);
         // 视线条件自身只检查几何，避免递归发现同一批被动效果。
         if (anchor.Figure is { } observer && state.Trigger.Timing != RuleTiming.VisibilityCheck)
