@@ -561,6 +561,17 @@ internal sealed partial class EffectExecution
             yield break;
         }
 
+        if (stateFilter == "readyForExchange")
+        {
+            // 在询问费用前排除无法配对的组。两组都选好后才消耗激活标记。
+            var used = UsedDeploymentGroups().ToArray();
+            foreach (var group in ReadyDeploymentGroups())
+                if (GroupCost(group.Id) is { } cost && used.Any(other => other.Owner == group.Owner
+                    && GroupCost(other.Id) <= cost))
+                    yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
+            yield break;
+        }
+
         if (stateFilter is "ready" or "all")
             foreach (var group in ReadyDeploymentGroups())
                 yield return DeploymentGroupTarget(group, group.Label);

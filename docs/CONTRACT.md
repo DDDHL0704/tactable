@@ -249,7 +249,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   sameGroupAs?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   emptySpaceOnly?: boolean; healthyOnly?: boolean; woundedOnly?: boolean; lowestBy?: "damage"; respectCardEffectImmunity?: boolean;
-  deploymentState?: "ready" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
+  deploymentState?: "ready" | "readyForExchange" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
   unitRank?: "regular" | "elite"; hasDeploymentCard?: boolean;
@@ -669,6 +669,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `exhaust` 和 `readyCard` 待选可用 `storeAs` 保存实际横置或重置的卡牌实例编号，可交给 `completion.targetRef`。跳过待选时不写入，也不执行 `onSuccess`。
 - 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。
 - `deploymentState: "spent"` 在 `used` 候选中加入至少用过一枚激活标记的公开在场英雄组。正在激活的组不进入候选。选中英雄时，`readyGroup` 只恢复一枚已用标记，组的标记总数不变。选中非英雄部署组时，重置整组。
+- 部署组目标的 `deploymentState: "readyForExchange"` 从 `ready` 候选中，只保留同一控制方有另一组满足 `used` 且部署费用不超过本组的组。可先选该组，再用 `used` 和 `maxDeploymentCostOf` 选择要重置的组，两次选择后再横置第一组。
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
 - `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
