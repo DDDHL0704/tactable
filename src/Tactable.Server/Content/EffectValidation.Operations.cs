@@ -897,6 +897,12 @@ internal sealed partial class EffectValidation
                     break;
                 case "returnRandomCommand":
                     break;
+                case "discardRandomCommands":
+                    args.Check("side", value => String(value) is "owner" or "opponent");
+                    goto case "inspectCommandTop";
+                case "inspectCommandTop":
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: true);
+                    goto case "discardCommandTop";
                 case "discardCommandTop":
                     args.Check("count", value => Integer(value, 1));
                     break;
@@ -1035,7 +1041,12 @@ internal sealed partial class EffectValidation
                 case "distributePowerMarkers":
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);
-                    if (operation.Type == "distributePowerMarkers")
+                    if (operation.Type == "distributePowerMarkers" && args.Has("powerId"))
+                    {
+                        args.Check("powerId", PowerMarkerId);
+                        Require(!args.Has("powerByDefenseDie"), $"{position}指定强化种类后不能再按防御骰选择");
+                    }
+                    else if (operation.Type == "distributePowerMarkers")
                         args.Check("powerByDefenseDie", value => value.ValueKind == JsonValueKind.Object
                             && value.EnumerateObject().Any()
                             && value.EnumerateObject().All(pair => defenseDice.Contains(pair.Name) && PowerMarkerId(pair.Value)),

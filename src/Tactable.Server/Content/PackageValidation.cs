@@ -144,7 +144,7 @@ internal static partial class PackageValidation
                 static bool ValidTags(string[]? tags) => tags is null || tags.Length > 0
                     && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length;
                 Require(card.Deck == "command" && !(user.Small && (user.Large || user.Massive))
-                    && (user.AnyFigure || user.Small || user.Large || user.Massive || user.UnitName is not null
+                    && (user.AnyFigure || user.Unique || user.Small || user.Large || user.Massive || user.UnitName is not null
                         || user.Faction is not null || user.Tags is not null || user.TagsAny is not null)
                     && (user.UnitName is null || !string.IsNullOrWhiteSpace(user.UnitName))
                     && (user.Faction is null || !string.IsNullOrWhiteSpace(user.Faction))

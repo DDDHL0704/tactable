@@ -432,7 +432,8 @@ internal sealed partial class EffectExecution
 
     private void DistributePowerMarkers()
     {
-        var amount = Math.Min(Number("amount"), InstanceMarkers.Power.Length);
+        var fixedPower = ArgText("powerId");
+        var amount = Math.Min(Number("amount"), fixedPower is null ? InstanceMarkers.Power.Length : InstanceMarkers.MaximumPowerLimit);
         if (amount == 0)
             return;
         var mapping = Read<Dictionary<string, string>>("powerByDefenseDie");
@@ -448,13 +449,13 @@ internal sealed partial class EffectExecution
                 return;
             // 普通分配要求种类各异，按防御骰分配时每枚独立选择。
             var types = recipients[recipient].Types.Where(option => !used.Contains(option.Id)).ToArray();
-            var type = Pick($"power.distribute.type.{index}", types, $"选择第 {index + 1}/{amount} 枚强化标记的种类");
+            var type = fixedPower ?? Pick($"power.distribute.type.{index}", types, $"选择第 {index + 1}/{amount} 枚强化标记的种类");
             if (type is null)
                 return;
             if (!grants.TryGetValue(recipient, out var granted))
                 grants[recipient] = granted = [];
             granted.Add(type);
-            if (mapping is null)
+            if (mapping is null && fixedPower is null)
                 used.Add(type);
         }
 

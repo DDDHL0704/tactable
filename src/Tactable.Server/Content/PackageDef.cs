@@ -203,6 +203,9 @@ public sealed record CommandUserDef(string? UnitName, string? Faction, string[]?
     public bool AnyFigure { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unique { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Small { get; init; }
 }
 
