@@ -281,6 +281,15 @@ internal sealed partial class EffectExecution
         if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
             return [];
 
+        string[]? attacked = null;
+        if (spec.AttackedByThisActivation is { } attacker)
+        {
+            if (Board.Activation?.FigureId is not { } active || Reference(attacker) != active ||
+                Board.ActionState.AttackedFigureIds is not { } recorded)
+                return [];
+            attacked = recorded;
+        }
+
         string? groupId = null;
         if (spec.SameGroupAs is { } groupReference)
         {
@@ -345,6 +354,7 @@ internal sealed partial class EffectExecution
                 (spec.HealthyOnly != true || item.Figure is { IsWounded: false, Defeated: false, IsIncapacitated: false }) &&
                 (spec.WoundedOnly != true || item.Figure is { IsWounded: true, Defeated: false, IsIncapacitated: false }) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
+                (attacked is null || item.Figure is { } previous && attacked.Contains(previous.Id)) &&
                 (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && state.Window.Participates(figure)) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||

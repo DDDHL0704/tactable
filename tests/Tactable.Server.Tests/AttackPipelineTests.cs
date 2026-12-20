@@ -650,6 +650,54 @@ public sealed class AttackPipelineTests
         Assert.True(followup.Rolls[^1].Measure!.Los);
     }
 
+    [Fact]
+    public async Task FollowUpUsesOnlyTheActiveFiguresPreviousTargets()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 6, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var source = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            source["surges"] = new JsonArray();
+            var ally = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!,
+                damage: 3, accuracy: 6);
+            ally["attack"] = source["attack"]!.DeepClone();
+            ally["surges"] = new JsonArray();
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 20;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"follow-up","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":0},
+                  "operations":[{"type":"extraAttack","requireCandidate":true,
+                    "attacker":{"kind":"range","relation":"ally","excludeRef":"source.figure","objectKind":"figure","range":3},
+                    "target":{"kind":"enemy","objectKind":"figure","attackedByThisActivation":"source.figure"}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var helper = await Deploy(player, "p1-unit-2", "p1", 1, 2, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await Deploy(opponent, "p2-unit-2", "p2", 3, 2, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.DoesNotContain(active.Action.Available, item => item.Type == "effect.activate");
+        var after = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Null(after.Action.Choice);
+        var special = Assert.Single(after.Action.Available, item => item.Type == "effect.activate");
+        var result = await player.Apply(new { type = "effect.activate", effectId = special.Id }, token);
+        Assert.Equal(helper.Id, result.Rolls[^1].AttackerFigureId);
+        Assert.Equal(target.Id, result.Rolls[^1].TargetFigureId);
+        await player.Apply(new { type = "undo" }, token);
+        var restored = await player.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(restored.Action.Available, item => item.Type == "effect.activate");
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
