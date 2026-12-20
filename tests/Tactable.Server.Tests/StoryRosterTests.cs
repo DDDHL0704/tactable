@@ -6,6 +6,64 @@ namespace Tactable.Server.Tests;
 public sealed class StoryRosterTests
 {
     [Fact]
+    public async Task ImportRejectsDeploymentWithoutReservation()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"ally.deploy","reservationId":"missing","placement":{"seat":"p2","regionId":"depot"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.False(imported.IsSuccessStatusCode);
+        Assert.Contains("ally.deploy", await imported.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task SelectedAllyExcludesOnlyItsUnitAndDeploysOnceForHeroes()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        foreach (var unit in package["units"]!.AsArray().Where(u => (string?)u!["id"] is "p1-unit-2" or "p1-unit-3"))
+        {
+            unit!["figures"] = 1;
+            unit["unique"] = true;
+            unit.AsObject().Remove("reinforceCost");
+        }
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"ally.reserve","reservationId":"escort","unitDefIds":["p1-unit-2","p1-unit-3"]}]
+            """);
+        script["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"ally.deploy","reservationId":"escort","placement":{"seat":"p2","regionId":"depot"}},
+             {"type":"ally.deploy","reservationId":"escort","placement":{"seat":"p2","regionId":"depot"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var opening = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var choice = opening.Action.Choice!;
+        Assert.Equal("story.reserveAlly", choice.Kind);
+        Assert.Equal(2, choice.Options!.Length);
+        await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "p1-unit-2",
+            seq = opening.Seq, requestId = Guid.NewGuid().ToString() }, token);
+        var after = await officer.View(v => v.Story?.RosterExclusions?.Length == 1, token);
+        Assert.Equal("p1-unit-2", Assert.Single(after.Story!.RosterExclusions!));
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
+        var deployed = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        var ally = Assert.Single(deployed.Figures, f => f.UnitDefId == "p1-unit-2");
+        Assert.Equal(("p2", 1, 1), (ally.Owner, ally.X, ally.Y));
+        Assert.Equal("p1-unit-2", Assert.Single(deployed.Story!.RosterExclusions!));
+        Assert.Null(deployed.Action.Choice);
+    }
+
+    [Fact]
     public async Task RestrictedUnitCanJoinThroughStoryButNotThroughPlayerRoster()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

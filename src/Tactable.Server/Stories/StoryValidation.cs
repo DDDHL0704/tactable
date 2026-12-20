@@ -262,7 +262,7 @@ internal static class StoryValidation
             Require(script.MobileDistanceEndpointRefs is null || ValidTokenRefs(script.MobileDistanceEndpointRefs),
                 $"场景 {scenario.Id} 的计距端点引用了无效标记物");
             ValidateInteractions();
-            ValidateActions(script.Setup?.Actions, [initial], "开局设置");
+            ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);
             foreach (var item in script.Events)
             {
                 Require(ValidCondition(item.When) && IsAudience(item.Audience)
@@ -497,14 +497,15 @@ internal static class StoryValidation
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 隐藏区域格子重叠或贴图引用无效");
         }
 
-        private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
+        private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label, bool setup = false)
         {
             foreach (var action in actions ?? [])
-                Require((action.Placement is null || action.Type is "deploy" or "deploy.defeated" or "deploy.reserved" or "hero.place"
+                Require((action.Placement is null || action.Type is "deploy" or "ally.deploy" or "deploy.defeated" or "deploy.reserved" or "hero.place"
                         or "figure.place" or "token.place" or "token.move")
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && (action.Placement?.PushSpaces is null || action.Type == "token.move")
                     && (action.DamageDice is null || action is { Type: "figure.adjust", ByActor: true })
+                    && (setup || action.Type != "ally.reserve")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
 
@@ -691,6 +692,15 @@ internal static class StoryValidation
 
         private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
+            "ally.reserve" => !string.IsNullOrWhiteSpace(action.ReservationId)
+                && script.Setup?.Actions?.Count(a => a.Type == "ally.reserve" && a.ReservationId == action.ReservationId) == 1
+                && action.UnitDefIds is { } ids && ValidNonEmptyIds(ids)
+                && ids.All(id => units.TryGetValue(id, out var u) && u is { Side: "p1", Mode: not "skirmish", Unique: true, Figures: 1 }),
+            "ally.deploy" => action.ReservationId is not null && script.Setup?.Actions?.Any(a =>
+                    a.Type == "ally.reserve" && a.ReservationId == action.ReservationId) == true
+                && action.Placement is { Seat: "p2", AllowOccupied: false } allyPlacement
+                && action.Cells is null && action.RegionId is null
+                && ValidDynamicPlacement(allyPlacement, allowedStages, deploy: true),
             "deploy" => ValidDeploy(action, allowedStages),
             "deploy.defeated" => action.Index is not null && ValidGroup(action.GroupRef, action.Index)
                 && action.Placement is not null && ValidDeploy(action, allowedStages),

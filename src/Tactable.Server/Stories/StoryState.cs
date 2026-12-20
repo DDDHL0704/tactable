@@ -8,6 +8,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public string MapStageId { get; set; } = StoryMapStage.Initial;
     public Dictionary<string, string> Groups { get; init; } = [];
     public Dictionary<string, string[]> UnrevealedReserveGroups { get; init; } = [];
+    public Dictionary<string, AllyReservation> SetAsideAllies { get; init; } = [];
     public HashSet<string> ManualOpenGroups { get; init; } = [];
     public HashSet<string>? OpenDeploymentGroups { get; set; }
     public HashSet<string> AdditionalOpenDeploymentGroups { get; init; } = [];

@@ -46,6 +46,8 @@ internal static class StoryBatch
             context.Story!.ResumeStoryChoice(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.PlacementChoiceKind, (context, option, data) =>
             context.Story!.ResumePlacement(option, data!.Value));
+        hooks.RegisterChoice(StoryEngine.AllyReservationChoice, (context, option, data) =>
+            context.Story!.ResumeAllyReservation(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.GroundTokenChoiceKind, (context, option, data) =>
             context.Story!.ResumeGroundToken(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.CarrierChoiceKind, (context, option, data) =>
