@@ -106,6 +106,19 @@ internal sealed partial class EffectValidation
                 && (duringActivation || duringDeployment || afterDefeat),
                 $"{label}的 available 需要无费用的部署触发效果、击败后附属或秘密议程主动附属");
         }
+        if (effect.Source.CommandResponse is { } role)
+        {
+            Require(role is "attacker" or "defender"
+                && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandResponse = role }
+                && cards.TryGetValue(effect.Source.Ref, out var command)
+                && command is { Deck: "command", CommandUser: not null }
+                && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
+                && effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
+                    or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve],
+                $"{label}的 commandResponse 需要指定使用者的指令牌、单一攻防时点及 attacker 或 defender");
+            Require(effects.Count(e => e?.Source?.CommandResponse is not null && e.Source.Ref == effect.Source.Ref) == 1,
+                $"{label}的指令牌只能绑定一个自动攻防响应");
+        }
         if (effect.Source.SecretAgenda)
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null
                 && (effect.Mode == "triggered" && !(effect.Timing ?? []).Contains(RuleTiming.CampaignSettle)

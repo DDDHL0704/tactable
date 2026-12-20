@@ -489,9 +489,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && preview.ChooseTargetOptions(target, id => id != excluded).Length > 0;
     }
 
+    private bool Revealed => state.CostPaid && (Definition.Source.SecretAgenda || Definition.Source.CommandResponse is not null);
+
     private string? Audience => Stories.StoryVisibility.Intersect(
         EffectRuntime.EventAudience(state.Window),
-        Source.Hidden && !(Definition.Source.SecretAgenda && state.CostPaid) ? StoryVisibility.Only(Seat) : Definition.Visibility switch
+        Source.Hidden && !Revealed ? StoryVisibility.Only(Seat) : Definition.Visibility switch
         {
             "owner" => Seat,
             "p1" or "p2" => Definition.Visibility,
@@ -520,6 +522,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         if (!state.CostPaid && !CanStart())
             return;
+        if (!state.CostPaid && Definition.Source.CommandResponse is not null)
+        {
+            if (Pick("playCommand", [new("play", "打出")], $"是否打出指令牌「{Source.Label}」？", optional: true) is null)
+                return;
+            CommandPlay.Respond(rules, Seat, Source.CardId!, Source.FigureId!);
+            state.Selections.Clear();
+            state.SkipOption = null;
+            state.CostPaid = true;
+        }
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;
         while (state.Steps.Count > 0)
