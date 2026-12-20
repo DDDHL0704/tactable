@@ -250,7 +250,7 @@ internal sealed partial class EffectExecution
             && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
             prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
         var remember = ArgText("remember");
-        var cardId = remember == "card" ? Source.CardId : null;
+        var cardId = remember is "card" or "campaignHero" ? Source.CardId : null;
         var previous = cardId is not null ? CardChoice(cardId, key)?.Value
             : oncePerOption ? null : PreviousChoice(key);
         // 轮初选择只在本轮首次匹配的激活中消费。消费后后续激活应跳过选择，
@@ -258,7 +258,16 @@ internal sealed partial class EffectExecution
         if (previous is null && remember == "round"
             && state.Trigger.Timing != Definition.Timing[0])
             return;
-        var choice = previous is not null && options.Any(option => option.Id == previous)
+        string? HeroId(string id) => Board.Figures.Find(figure => figure.Id == id) is { } figure
+            ? Board.Story?.HeroIdsByGroup.GetValueOrDefault(figure.GroupId) : null;
+
+        // 每次建房都会重建棋子。只按存档英雄编号恢复，原英雄不在候选中时不能改选别人。
+        var retained = remember == "campaignHero" && cardId is not null && previous is null
+            && FindCard(null)?.Card.OwnedCardId is { } ownedId
+            ? rules.Story?.TryActiveCampaign()?.OwnedCards.FirstOrDefault(card => card.Id == ownedId)
+                ?.AgendaHeroChoices?.GetValueOrDefault(ArgText("choiceId")!) : null;
+        var choice = retained is not null ? options.FirstOrDefault(option => HeroId(option.Id) == retained)?.Id
+            : previous is not null && options.Any(option => option.Id == previous)
             ? previous
             : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
                 choosingSeat: choosingSeat);
@@ -289,9 +298,10 @@ internal sealed partial class EffectExecution
             if (choice is not null)
                 Board.Effects.Choices.Add(new(Source.Id, Seat, key, choice, state.Trigger.Timing,
                     Board.Round, Board.Activation?.Id, state.Window.AttackId,
-                    PersistForTask: remember is "task" or "card")
+                    PersistForTask: remember is "task" or "card" or "campaignHero")
                 {
                     PersistForRound = remember == "round",
+                    CampaignHeroId = remember == "campaignHero" ? HeroId(choice) : null,
                     CardId = cardId
                 });
         }
