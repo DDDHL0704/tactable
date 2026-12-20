@@ -1173,6 +1173,21 @@ internal static partial class EffectRuntime
         board.Effects.Marks.RemoveAll(mark => !IsCurrentPeriod(board, mark.Scope, mark.Period));
     }
 
+    internal static bool ExpireRoundHealth(RuleBatchContext rules)
+    {
+        static bool Ends(EffectStat stat) => stat.Scope == "round" && stat.Stat == "health";
+        var board = rules.Board;
+        if (!board.Effects.Stats.Any(Ends))
+            return false;
+
+        var ids = board.Effects.Stats.Where(Ends).Select(stat => stat.FigureId).ToHashSet();
+        var affected = board.Figures.Where(figure => ids.Contains(figure.Id) && InPlay(figure)).ToArray();
+        ExpireStats(rules.Room, board, Ends);
+        foreach (var before in affected)
+            FigureDamage.RecheckHealthLoss(rules, before);
+        return true;
+    }
+
     internal static void ExpireAttachmentStats(RoomState room, BoardState board, string cardId) =>
         ExpireStats(room, board, stat => stat.Scope == "attachment" && stat.Period == cardId);
 

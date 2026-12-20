@@ -244,6 +244,15 @@ internal static class FigureDamage
     private static bool DefeatDeferred(RoomState room, BoardState board, FigureView figure) =>
         (figure.IsWounded || !IsHero(room, board, figure)) && EffectRuntime.DefeatDeferred(room, board, figure);
 
+    internal static void RecheckHealthLoss(RuleBatchContext context, FigureView before)
+    {
+        var package = context.Room.Package;
+        if (!HasLethalDamage(before, package)
+            && context.Board.Figures.Find(item => item.Id == before.Id) is { X: not null, Y: not null } after
+            && HasLethalDamage(after, package))
+            ResolveDamage(context, before, after, Audience(context.Board, after.Id));
+    }
+
     internal static void RecheckDeferredDefeat(RuleBatchContext context, string figureId)
     {
         if (context.Board.Effects.DeferredDefeats.Remove(figureId, out var deferred)
