@@ -125,6 +125,7 @@ internal sealed partial class EffectExecution
         ["card.move"] = effect => effect.MoveCard(),
         ["chooseMoveCard"] = effect => effect.ChooseMoveCard(),
         ["discardCommandTop"] = effect => effect.DiscardCommandTop(),
+        ["drawCommands"] = effect => effect.DrawCommands(),
         ["returnRandomCommand"] = effect => effect.ReturnRandomCommand(),
         ["redrawCommandHand"] = effect => effect.RedrawCommandHand(),
         ["offerCommandDiscard"] = effect => effect.OfferCommandDiscard(),
@@ -343,7 +344,12 @@ internal sealed partial class EffectExecution
 
     private void ChooseTargets()
     {
+        if (ResolveChoiceSeat() is not { } chooser)
+            return;
         var candidates = Candidates(Read<TargetSpec>("target")!, limit: true, targetable: true);
+        if (chooser != Seat)
+            candidates = candidates.Where(item => item.Figure is not null
+                && StoryVisibility.CanSeeFigure(Board, item.Id, chooser)).ToArray();
         var selected = new List<string>();
         var maxCount = Math.Min(Number("maxCount", 1), candidates.Length);
         for (var index = 0; index < maxCount; index++)
@@ -351,7 +357,7 @@ internal sealed partial class EffectExecution
             var options = candidates.Where(candidate => !selected.Contains(candidate.Id))
                 .Select(candidate => new ChoiceOptionView(candidate.Id, candidate.Label)).ToArray();
             // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
-            var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true);
+            var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true, choosingSeat: chooser);
             if (rules.IsPaused)
                 return;
             if (choice is null)

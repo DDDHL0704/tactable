@@ -774,6 +774,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == activeId && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } active)
             return JsonSerializer.SerializeToElement(key == "activation.strain"
                 ? active.Strain : FigureDamage.Conditions(Board, active).Length);
+        if (key is "source.speed" or "source.attackType"
+            && Board.Figures.Find(figure => figure.Id == Source.FigureId) is { } actor)
+            return key == "source.speed"
+                ? JsonSerializer.SerializeToElement(ActionEngine.Speed(rules.Room, Board, actor))
+                : JsonSerializer.SerializeToElement(FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, actor), actor.IsWounded).Attack.Type);
         if (key == "source.damage")
             return Source.FigureId is { } damageSourceId
                 && Board.Figures.Find(figure => figure.Id == damageSourceId) is { } damageSource

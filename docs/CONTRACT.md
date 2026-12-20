@@ -362,6 +362,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
 - `activation.end` 的 `activation.hasAttacked` 是布尔值。该棋子在自己的这次激活中进入过攻击掷骰步骤时为真，包含免费及插入攻击。掷骰前中止的攻击不计入。
 - `heroActivationsUsed.p1` 和 `heroActivationsUsed.p2` 汇总指定座位可见的战役英雄组已用激活标记数。每组按标记枚数计，同座位的盟友部署牌不计入。没有符合条件的组时为 0。
+- `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
@@ -528,6 +529,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数）。`ifAvailable: true` 时若剩余张数不足则跳过这次抽取 |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组）。从手牌区公开弃置指令牌时，后续步骤可用 `discardedCommand.cost` 读取该牌登记的费用。 |
+| `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
 | `discardCommandTop` | 遭遇战中连续公开弃置对手牌堆顶的 `count` 张指令牌。遇到空堆或不可用的牌即停止。逐张触发弃牌，不触发抽牌。 |
 | `redrawCommandHand` | 遭遇战中由效果所属方按 `prompt` 选择一个阵营。该方将手中可用指令牌洗回指令牌堆，再私下抽 `count` 张，牌不足时抽完。两项均必填，张数为正整数。 |
@@ -606,7 +608,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forceAttackMiss` | 无参数。用于 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。骰池、掷骰、花费涌动和独立于命中的效果照常结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
 | `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
-| `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。所属座位逐个选择，已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
+| `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。默认所属座位逐个选择。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
@@ -925,7 +927,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 在 `attack.roll` 用 `chooseDieFace` 选择一颗攻击骰并指定骰面。指定结果算作该骰已重掷，后续重掷窗口不会再次提供它。在 `attack.beforeSurges` 用 `chooseDieFace` 翻转一颗攻击骰，可用 `attackIcons` 筛选当前骰面，已重掷的骰也能翻。效果所属座位选择一颗骰，再从它的其他面中选一面。选定后按新骰面结算，保留该骰的重掷记录。需要允许跳过时填 `choose: "optional"`。省略 `choose` 时有候选就选一颗。
 
-在 `attack.roll`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.roll`、`compare` 和 `modifyRoll`。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
+在 `attack.roll`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.roll`、`compare` 和 `modifyRoll`。`attack.targetHasRanged` 对远程攻击类型使用与近战相同的判断。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
 攻击掷骰、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。
 
 `attack.beforeSurges` 在首次重掷流程全部结束后触发，每次自动攻击触发一次。`attack.result.accuracy`、`attack.result.damage`、`attack.result.surge`、`attack.result.block`、`attack.result.evade`、`attack.result.dodge` 分别读取当前各图标总数。数值包含当前骰面、状态和已生效的结果修正，最低为 0。格挡、闪避和伤害按各自图标读取。

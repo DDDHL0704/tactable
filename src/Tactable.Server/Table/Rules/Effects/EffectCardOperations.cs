@@ -416,6 +416,37 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void DrawCommands()
+    {
+        if (rules.Room.Mode != "skirmish" || FindDeck(SourceDeckId) is not { } deck
+            || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
+            return;
+        var prompt = ArgText("discardOnePrompt");
+        var discard = Board.Zones.Find(zone => zone.Id == $"{Seat}-discard" && zone.Visibility == "all" && !zone.Disabled);
+        if (prompt is not null && discard is null)
+            return;
+
+        // 待选恢复时仍在同一步，只从上次抽到的实例中选择，不能再抽一次。
+        if (!state.Selections.ContainsKey("drawn:0"))
+        {
+            var drawn = deck.Cards.Take(Number("count", 1)).TakeWhile(card => UsableCommand(card, Seat)).ToArray();
+            if (drawn.Length == 0)
+                return;
+            for (var i = 0; i < drawn.Length; i++)
+                state.Selections[$"drawn:{i}"] = drawn[i].Id;
+            DrawCards(deck, hand, drawn.Length, Seat, "owner");
+        }
+        if (prompt is null)
+            return;
+        var options = (from card in hand.Cards
+                       where state.Selections.Any(entry => entry.Key.StartsWith("drawn:", StringComparison.Ordinal)
+                           && entry.Value == card.Id)
+                       join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
+                       select new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh))).ToArray();
+        if (Pick("discardDrawn", options, prompt) is { } selected)
+            MoveSelectedCard(hand, discard!, selected, shuffle: false);
+    }
+
     private void RedrawCommandHand()
     {
         if (rules.Room.Mode != "skirmish")
