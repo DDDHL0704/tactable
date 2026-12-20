@@ -256,10 +256,14 @@ internal sealed partial class EffectExecution
         };
         if (moved.Supply == true)
         {
-            // 补给回收仍是英雄方私牌。弃牌堆取回时按接收牌区登记新的持有者。
+            // 直接转交不重置横置和标记。只有从弃牌堆取回才重置横置。
             moved = moved with { SecretOwner = "p2" };
-            if (entry.Zone.Kind == "discard" && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
-                moved = moved with { HeroId = destination.Id[HeroZonePrefix.Length..], Exhausted = false };
+            if (destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
+                moved = moved with
+                {
+                    HeroId = destination.Id[HeroZonePrefix.Length..],
+                    Exhausted = entry.Zone.Kind != "discard" && entry.Card.Exhausted
+                };
         }
         destination.Cards.Add(moved);
         EffectRuntime.EnqueueCardMove(rules, entry.Zone, destination, moved);
@@ -390,21 +394,36 @@ internal sealed partial class EffectExecution
         if (destination is null)
             return;
 
-        // 每种牌只列一次，选项顺序与牌堆顺序无关。
-        var allowed = Read<string[]>("cardDefIds")!;
-        var available = deck.Cards.Where(card => card.Supply == true && !card.Disabled)
-            .Select(card => card.DefId).ToHashSet();
-        var options = rules.Room.Package.Cards.Where(card => allowed.Contains(card.Id) && available.Contains(card.Id))
-            .OrderBy(card => card.Id, StringComparer.Ordinal)
-            .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh))).ToArray();
+        var top = Arg("topCount").ValueKind == JsonValueKind.Number;
+        ChoiceOptionView[] options;
+        if (top)
+        {
+            // 按实例选择，不能把牌顶两张同名牌合并，也不能从更深的位置补候选。
+            options = deck.Cards.Take(Arg("topCount").GetInt32())
+                .Where(card => card.Supply == true && !card.Disabled).Select(CardOption).ToArray();
+        }
+        else
+        {
+            // 每种牌只列一次，选项顺序与牌堆顺序无关。
+            var allowed = Read<string[]>("cardDefIds")!;
+            var available = deck.Cards.Where(card => card.Supply == true && !card.Disabled)
+                .Select(card => card.DefId).ToHashSet();
+            options = rules.Room.Package.Cards.Where(card => allowed.Contains(card.Id) && available.Contains(card.Id))
+                .OrderBy(card => card.Id, StringComparer.Ordinal)
+                .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh))).ToArray();
+        }
         var selected = Pick("chooseSupplyCard", options, ArgText("prompt")!, always: true);
         if (rules.IsPaused)
             return;
 
         if (selected is not null)
         {
-            var index = deck.Cards.FindIndex(card => card.DefId == selected && card.Supply == true && !card.Disabled);
-            CampaignSupply.Claim(deck, destination, heroId, index);
+            var index = deck.Cards.FindIndex(card => (top ? card.Id : card.DefId) == selected
+                && card.Supply == true && !card.Disabled);
+            var kept = CampaignSupply.Claim(deck, destination, heroId, index);
+            if (top)
+                EffectRuntime.EnqueueDraw(rules, state.Window.DrawEvent ?? $"supply:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}",
+                    Seat, kept.Id, deck.Id);
             rules.Log("supply.claim", $"领取补给牌「{options.Single(option => option.Id == selected).Label}」。", Seat);
         }
 
