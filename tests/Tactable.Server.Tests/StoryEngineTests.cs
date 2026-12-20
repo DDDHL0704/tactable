@@ -1492,12 +1492,12 @@ public sealed class StoryEngineTests
         Assert.Equal("done", finished.Story!.Result?.Id);
     }
 
-    internal static async Task<string> Start(HttpClient http, string hero, CancellationToken token, int heroCount = 2)
+    internal static async Task<string> Start(HttpClient http, string hero, CancellationToken token, int heroCount = 2, object? heroes = null)
     {
         http.DefaultRequestHeaders.Add("X-Player-Id", hero);
         var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
         using var response = await http.PostAsJsonAsync("/api/campaigns",
-            new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", heroes = StoryDataTests.Heroes(heroCount), sides = new { p1 = side, p2 = side } }, token);
+            new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", heroes = heroes ?? StoryDataTests.Heroes(heroCount), sides = new { p1 = side, p2 = side } }, token);
         response.EnsureSuccessStatusCode();
         var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(token))!;
         using var created = await http.PostAsJsonAsync("/api/rooms", new
