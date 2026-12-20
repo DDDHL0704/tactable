@@ -1690,16 +1690,21 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task OptionalDeploymentResponseSelectsEnemyAfterMovement(bool optional, bool storyWindow)
+    [InlineData(false, false, "side")]
+    [InlineData(true, false, "side")]
+    [InlineData(true, true, "side")]
+    [InlineData(true, true, "story")]
+    public async Task OptionalDeploymentResponseSelectsEnemyAfterMovement(bool optional, bool storyWindow, string missionKind)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
+        var book = package["storybooks"]![0]!;
+        book["missions"]![0]!["kind"] = missionKind;
+        if (missionKind == "story")
+            book["flow"] = JsonNode.Parse("""{"start":"patrol","steps":[{"id":"patrol","kind":"mission","missionId":"crate-run"}]}""");
         var script = package["scenarios"]![0]!["script"]!;
         script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":10}]""");
         script["statusPlacementAnywhere"] = true;
@@ -1718,7 +1723,9 @@ public sealed class StoryDeploymentTests
              {"id":"advance-support","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
               "mode":"triggered","timing":["deploy.after"],
               "cost":{"type":"action","amount":0,"optional":true},
-              "conditions":{"type":"compare","ref":"deploy.optional","operator":"eq","value":true},
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"deploy.optional","operator":"eq","value":true},
+                {"type":"compare","ref":"mission.kind","operator":"eq","value":"side"}]},
               "operations":[
                 {"type":"move","points":2,"allowStay":true,"resolveMovementHooks":true,
                   "target":{"kind":"context","selector":"deploy.figure"},
@@ -1756,7 +1763,8 @@ public sealed class StoryDeploymentTests
         }
         var deployed = await officer.Apply(new { type = "status.deploy", groupId = reserve.Id,
             cells = new[] { new { x = 0, y = 0 } } }, token);
-        if (optional)
+        var responds = optional && missionKind == "side";
+        if (responds)
         {
             var confirm = Assert.IsType<ChoiceView>(deployed.Action.Choice);
             deployed = await officer.Apply(new { type = "choice.resolve", choiceId = confirm.Id,
@@ -1773,9 +1781,9 @@ public sealed class StoryDeploymentTests
 
         Assert.Null(deployed.Action.Choice);
         Assert.Equal(optional ? 7 : 6, Threat(deployed));
-        Assert.Equal(optional ? 2 : 0, Assert.Single(deployed.Figures, figure => figure.GroupId == reserve.Id).X);
-        Assert.Equal(optional ? 1 : 0, deployed.Figures.Single(figure => figure.Id == heroFigure.Id).Damage);
-        Assert.Equal(optional, Assert.Single(deployed.Zones.Single(zone => zone.Id == "p1-play").Cards).Exhausted);
+        Assert.Equal(responds ? 2 : 0, Assert.Single(deployed.Figures, figure => figure.GroupId == reserve.Id).X);
+        Assert.Equal(responds ? 1 : 0, deployed.Figures.Single(figure => figure.Id == heroFigure.Id).Damage);
+        Assert.Equal(responds, Assert.Single(deployed.Zones.Single(zone => zone.Id == "p1-play").Cards).Exhausted);
     }
 
     private static int Threat(TableView view) => view.Trackers.Single(item => item.Id == "threat").Value;
