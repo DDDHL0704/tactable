@@ -81,6 +81,8 @@ type Run = (op: Op) => Promise<boolean>;
 const VICTORY = 40;
 /** 模式预设的计数器，显示在顶栏；其余自建计数器显示在各自座位面板里。 */
 const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
+/** 遭遇战控制标记的余量（#949）：服务器计分时扣，玩家不能加减、删除。 */
+const CONTROL_TRACKERS = new Set(["control-p1", "control-p2"]);
 
 export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
@@ -239,6 +241,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         : (pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? []),
     [storyZones, pkg, view.scenarioId],
   );
+  // 遭遇战按控制标记计分（#949）：实际抽到的场景（view.scenarioId 跟着抽取换）里配的那类标记，服务器不让手动翻面和拾取。
+  const controlTokenDef = view.mode === "skirmish" ? (pkg.scenarios.find((s) => s.id === view.scenarioId)?.skirmishControl?.tokenDefId ?? null) : null;
 
   // 遭遇战的胜负由服务器判（#889）：全灭对方的普通棋子，或胜利点到 40 且领先。在桌面上提示一次，点掉就不再挡着；
   // 撤销会把结果一起撤回，横幅跟着收起，之后再判出来照样提示。
@@ -558,9 +562,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         if (m) return [{ x: Number(m[1]), y: Number(m[2]), key: o.id }];
         // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
         const f = view.figures.find((x) => x.id === o.id && x.x !== null && x.y !== null);
-        return f ? [{ x: f.x!, y: f.y!, key: o.id }] : [];
+        if (f) return [{ x: f.x!, y: f.y!, key: o.id }];
+        // 选项编号就是标记物编号的（剧情选一枚地面标记拿取或移动，story.chooseToken #936）：准星画在那一枚上，点它就选；
+        // 同格别的标记不算（choiceOnToken）。被带着的标记不在地上，只留待选区的按钮。
+        const t = view.tokens.find((x) => x.id === o.id && !x.carrierFigureId);
+        return t ? [{ x: t.x, y: t.y, key: o.id, tokenId: t.id }] : [];
       }),
-    [myChoice, view.figures],
+    [myChoice, view.figures, view.tokens],
   );
   // 待选项里的落点（插入行动、剧情放置）：画成可落格，点格子就选它，不在待选区逐个列按钮。
   const choiceCells = useMemo(
@@ -1175,6 +1183,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               units={units}
               def={selectedToken.defId ? tokenDefs.get(selectedToken.defId) : undefined}
               story={Boolean(live.story)}
+              scoring={Boolean(controlTokenDef) && selectedToken.defId === controlTokenDef}
               lastFigure={lastFigure.current}
               onClose={() => setTokenId(null)}
               run={run}
@@ -2924,6 +2933,8 @@ function TokenInspector(p: {
   units: Map<string, UnitDef>;
   def: TokenDef | undefined;
   story: boolean;
+  /** 遭遇战计分用的控制标记（#949）：服务器不让手动翻面和拾取，这两个按钮不给；能翻面的走行动里的互动。 */
+  scoring: boolean;
   lastFigure: string | null;
   onClose: () => void;
   run: Run;
@@ -2933,7 +2944,7 @@ function TokenInspector(p: {
   const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
   const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
   // 任务标记（D 包）：能拾取、带着走；被带着时写出是谁带着，带着的是自己的棋子就能放下。
-  const objective = token.kind === "objective";
+  const objective = token.kind === "objective" && !p.scoring;
   const carrier = token.carrierFigureId ? view.figures.find((f) => f.id === token.carrierFigureId) : undefined;
   // 服务器管行动时，正在行动的自己的棋子走 interact：服务器查距离、扣行动，能领箱、拾取或按剧本检定。
   // 别的棋子（激活外补记）照旧用手动的互动、领取和拾取。
@@ -3036,7 +3047,7 @@ function TokenInspector(p: {
         )}
         {view.you && (
           <div className="actions">
-            <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>
+            {!p.scoring && <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>}
             {p.story ? (
               <>
                 <button className={removing ? "on" : broken ? "primary" : undefined} aria-expanded={removing || broken} onClick={() => setRemoving((v) => !v)}>
@@ -3574,7 +3585,7 @@ function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: R
   return (
     <div className="trackers">
       {list.map((t) => (
-        <TrackerChip key={t.id} tracker={t} editable={mine} removable={mine} paused={paused} run={run} />
+        <TrackerChip key={t.id} tracker={t} editable={mine && !CONTROL_TRACKERS.has(t.id)} removable={mine && !CONTROL_TRACKERS.has(t.id)} paused={paused} run={run} />
       ))}
       {mine &&
         (naming ? (
