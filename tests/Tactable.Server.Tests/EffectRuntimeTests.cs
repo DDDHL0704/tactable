@@ -5599,6 +5599,51 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, true)]
+    public async Task RoundHealthExpiryResolvesDefeatBeforeNextRound(int damage, bool replace)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var end = Effect("boost", "unit", Unit, RuleTiming.RoundEnd,
+            """{"type":"modifyStat","target":{"kind":"self"},"stat":"health","delta":2,"duration":{"type":"round"}}""",
+            $$"""{"type":"damage","target":{"kind":"self"},"amount":{{damage}}}""");
+        var rescue = Effect("rescue", "unit", Unit, RuleTiming.FigureBeforeDefeat,
+            """{"type":"choose","choiceId":"save","source":[{"id":"yes","label":"恢复"}],"required":false,"prompt":"是否恢复"}""",
+            """
+            {"type":"if","condition":{"type":"compare","ref":"choice.save","operator":"eq","value":"yes"},
+             "then":[{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":2}]}]}
+            """) with { Mode = "replacement" };
+        var room = await Create(http, token, replace ? [end, rescue] : [end]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var id = (await Place(red, "p1", 1, 1, token)).FigureIds[0];
+        await Place(blue, "p2", 3, 1, token);
+
+        var result = await red.Apply(new { type = "round.end" }, token);
+        if (replace)
+        {
+            Assert.Equal(1, result.Round);
+            result = await red.Apply(new { type = "choice.resolve", choiceId = result.Action.Choice!.Id,
+                optionId = "yes", seq = result.Seq, requestId = "recover" }, token);
+        }
+        Assert.Equal(2, result.Round);
+        var figure = result.Figures.Single(item => item.Id == id);
+        Assert.Null(figure.Health);
+        Assert.Equal(damage == 3, figure.Defeated);
+        if (!figure.Defeated)
+            Assert.Equal(2, figure.Damage);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal(0, undone.Figures.Single(item => item.Id == id).Damage);
+    }
+
     [Fact]
     public async Task RoundStartEffectExhaustsOnlyTheSelectedDeploymentGroupAndDiscardsItsSource()
     {
