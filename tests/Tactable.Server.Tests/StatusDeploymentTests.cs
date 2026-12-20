@@ -622,12 +622,16 @@ public sealed class StatusDeploymentTests
             [
               {"id":"deployment-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
                "mode":"triggered","timing":["deploy.cost"],"logZh":"部署费用已减免",
-               "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"deploy"},
+               "conditions":{"type":"all","all":[
+                 {"type":"compare","ref":"deploy.costKind","operator":"eq","value":"deploy"},
+                 {"type":"compare","ref":"deploy.optional","operator":"eq","value":true}]},
                "operations":[{"type":"modifyCost","costKind":"deploy","delta":-8,"limit":3,
                    "target":{"kind":"playerChoice","selector":"deploy.figure"}}]},
               {"id":"reinforcement-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
                "mode":"triggered","timing":["deploy.cost"],
-               "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"reinforce"},
+               "conditions":{"type":"all","all":[
+                 {"type":"compare","ref":"deploy.costKind","operator":"eq","value":"reinforce"},
+                 {"type":"compare","ref":"deploy.optional","operator":"eq","value":false}]},
                "operations":[{"type":"modifyCost","costKind":"reinforce","delta":-3,"limit":3,
                    "target":{"kind":"context","selector":"deploy.figure"}}]}
             ]
