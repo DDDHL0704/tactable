@@ -496,6 +496,10 @@ internal sealed partial class EffectValidation
             $"{label}的 attackReplacementIgnoreRange 需要 attackReplacement");
         Require(target.HealthyOnly is null || target.ObjectKind is "figure" or "hero",
             $"{label}的 healthyOnly 需要 figure 或 hero 目标");
+        Require(target.WoundedOnly is null || target.ObjectKind is "figure" or "hero",
+            $"{label}的 woundedOnly 需要 figure 或 hero 目标");
+        Require(target.WoundedOnly != true || target.HealthyOnly != true,
+            $"{label}不能同时要求健康和负伤");
         Require(target.LowestBy is null || target.LowestBy == "damage"
             && target.ObjectKind is "figure" or "hero",
             $"{label}的 lowestBy 目前只支持 figure 或 hero 目标的 damage");
