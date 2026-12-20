@@ -317,6 +317,72 @@ public sealed class CampaignSupplyTests
         Assert.Equal(originalDeck, game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards);
     }
 
+    [Theory]
+    [InlineData("interact")]
+    [InlineData("token.pickup")]
+    public async Task BoundCompanionCarriesCrateUntilHeroClaimsIt(string operation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var drone = units.Single(unit => (string?)unit!["id"] == "p2-unit-3")!.DeepClone();
+            drone["id"] = "carrier";
+            drone["name"] = "运输机";
+            drone["figures"] = 1;
+            drone["canCarrySupplyCrates"] = true;
+            units.Add(drone);
+            package["scenarios"]![0]!["tokens"]![1]!["x"] = 6;
+            package["scenarios"]![0]!["tokens"]![1]!["y"] = 2;
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = new JsonArray("field-kit", "field-kit");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"arrive","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","timing":["interact.supplyDraw"],
+                  "conditions":{"type":"compare","ref":"source.isDrawnSupply","operator":"eq","value":true},
+                  "operations":[{"type":"deployCompanion","unitDefId":"carrier",
+                    "owner":{"kind":"context","selector":"interact.figure"}}]},
+                 {"id":"transport","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","timing":["activation.start"],
+                  "operations":[{"type":"insertCompanionActivation","unitDefId":"carrier","oncePerHostActivation":true}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        var crate = start.Tokens[1];
+        await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, crate.X, crate.Y, reason = "布置桌面" }, token);
+        var received = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id }, token);
+        var carrier = Assert.Single(received.Figures, figure => figure.UnitDefId == "carrier");
+        var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        Assert.Equal(carrier.Id, active.Activation!.FigureId);
+        var pickup = operation == "interact"
+            ? (object)new { type = operation, figureId = carrier.Id, target = new { kind = "token", id = crate.Id } }
+            : new { type = operation, figureId = carrier.Id, tokenId = crate.Id };
+        var picked = await game.Hero.Apply(pickup, token);
+        Assert.Equal(1, picked.Activation!.ActionsLeft);
+        Assert.Equal(carrier.Id, picked.Tokens.Single(item => item.Id == crate.Id).CarrierFigureId);
+        Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
+        AssertHiddenDeck(picked, 1);
+        var moved = await game.Hero.Apply(new
+        {
+            type = "figure.move", figureId = carrier.Id, x = crate.X - 1, crate.Y, reason = "移动运输机"
+        }, token);
+        Assert.Equal(crate.X - 1, moved.Tokens.Single(item => item.Id == crate.Id).X);
+        var resumed = await game.Hero.Apply(new { type = "activation.end" }, token);
+        Assert.Equal(scout.Id, resumed.Activation!.FigureId);
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id }
+        }, token);
+        Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
+        Assert.Equal(2, game.SavedBoard().ClaimedSupplyCrates);
+        Assert.Empty(game.SavedBoard().Interaction.Carriers);
+        Assert.Equal(2, HeroZone(claimed).Cards.Count(item => item.Supply == true));
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(carrier.Id, undone.Tokens.Single(item => item.Id == crate.Id).CarrierFigureId);
+        AssertHiddenDeck(undone, 1);
+    }
+
     [Fact]
     public async Task CompanionSearchGivesItsHeroSupplyAndRemembersEachCrateAcrossRestartAndUndo()
     {

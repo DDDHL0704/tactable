@@ -106,7 +106,7 @@ internal sealed partial class BoardActions
     {
         var tokenId = input.Text("tokenId");
         var figure = RequireInteractingFigure(input.Text("figureId"));
-        if (HasMissionTokenInteraction(tokenId))
+        if (HasMissionTokenInteraction(tokenId) || IsCarriedToken(tokenId))
         {
             if (!CampaignSupply.IsCrate(room.Package, RequireInteractionToken(tokenId)))
                 throw new OperationError("请选择补给箱");
@@ -390,8 +390,14 @@ internal sealed partial class BoardActions
         var missionInteraction = HasMissionTokenInteraction(token.Id);
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
             && (token.FaceUp || seat == "p1" || missionInteraction);
-        if (!objective && IsCarriedToken(token.Id))
-            return [];
+        if (IsCarriedToken(token.Id) && (!objective || crate))
+        {
+            // 只有明确允许搬运补给箱的同伴能让英雄领取携带中的箱子。
+            if (!crate || !FigureDamage.IsHero(room, board, actor)
+                || board.Figures.Find(item => item.Id == board.Interaction.Carriers[token.Id]) is not { } carrier
+                || !CanCarrySupplyCrates(carrier))
+                return [];
+        }
         var kind = crate ? InteractionTargetKind.Crate
             : objective ? InteractionTargetKind.Objective : InteractionTargetKind.Terminal;
         var tokenTarget = new InteractionTarget(target.Id, kind, [new(token.X, token.Y)],
@@ -523,6 +529,8 @@ internal sealed partial class BoardActions
     private (InteractionRule Rule, string Label)[] TokenInteractionRules(
         FigureView actor, TokenView token, InteractionTargetKind kind, bool strict)
     {
+        if (kind == InteractionTargetKind.Crate && CanCarrySupplyCrates(actor))
+            return [(new(PickUp, kind, PickUp), $"拾取{TokenLabel(token)}")];
         if (kind == InteractionTargetKind.Crate && SupplyUnavailable(actor) is { } reason)
         {
             if (strict)
@@ -794,16 +802,22 @@ internal sealed partial class BoardActions
 
     private bool IsCarriedToken(string tokenId) => board.Interaction.Carriers.ContainsKey(tokenId);
 
+    private bool CanCarrySupplyCrates(FigureView actor) =>
+        board.Story is not null && actor.Owner == "p2"
+        && board.Groups.Find(group => group.Id == actor.GroupId)?.CompanionOfFigureId is not null
+        && room.Package.Units.Any(unit => unit.Id == actor.UnitDefId && unit.CanCarrySupplyCrates);
+
     private string PickUpToken()
     {
         var figure = RequireInteractingFigure(input.Text("figureId"));
         var token = RequireInteractionToken(input.Text("tokenId"));
-        if (CampaignSupply.IsCrate(room.Package, token)
-            || token.Health is not null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
+        var crate = CampaignSupply.IsCrate(room.Package, token);
+        if (crate ? !CanCarrySupplyCrates(figure)
+            : token.Health is not null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
             throw new OperationError("这不是可携带的任务标记");
 
         var target = new AttackTarget("token", token.Id);
-        if (HasMissionTokenInteraction(token.Id))
+        if (crate || HasMissionTokenInteraction(token.Id))
         {
             var candidates = InteractionOptions(figure, [target], strict: true)
                 .Where(candidate => candidate.Rule.ResultActionId == PickUp).ToArray();
