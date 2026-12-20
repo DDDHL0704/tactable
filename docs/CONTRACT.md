@@ -369,6 +369,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 攻击窗口可用 `attack.target.strain` 读取目标棋子的当前疲劳数。目标是门或标记物时引用缺失。可用 `hasTargets` 和 `objectKind: "hero"` 限定英雄，用 `if` 给疲劳换算的加值设上限。
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置，也支持事件字段里的 `{ "x": 数字, "y": 数字 }` 格坐标，例如 `attack.targetCell`。按格坐标作为中心时，以该格计算距离和视线，可用于按本次选中的目标占格判断相邻。`defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
+- `interact.after` 中可用 `interact.ruleId` 匹配本次成功互动的剧本规则 ID。
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
 - 在场棋子和英雄可用 `minRange` 限定最短距离，边界包含在内。可以只设下限。与 `range` 同用时下限不能超过上限，两个界限都按完整底座到中心的最短距离判断。
 - `objectKind: "damageable"` 默认包含棋子和可受伤的标记物。填 `tokensOnly: true` 时只选可见、正面、有生命值的标记物。
@@ -1294,6 +1295,8 @@ type StoryRoute = {
 
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.interactions[]` 使用 `{id, target: {kind, ref?, defId?, figure?}, actor?, noNearby?, check?, when?}`。门目标用 `ref` 引用门组或独立门边。棋子目标可用 `ref` 引用部署组，也可用 `figure` 按棋子筛选条件匹配所有在场棋子。筛选条件支持 `seat`、`groupRef`、`reservationIds`、`unitDefId`、`hero`、`wounded`、`incapacitated`、`carries`、`carriesNoneOf`、`markerCount`、`tags` 和 `tagsAny`。`tags` 要求全部单位标签匹配，`tagsAny` 至少匹配一个。标记物目标填 `ref` 或 `defId`，两者只能填一个。按定义指定时，所有匹配的明面标记物都可使用这条规则，包括动态放置的实例。累计成功数和通过记录按实例保存。暗面标记物用 `ref` 配置规则，避免互动选项暴露身份。棋子目标须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
+- 通过 `target: {kind: "token", defId}` 指定 `kind: "objective"` 的任务标记时，拾取规则可填正整数 `carryLimit`。发起者携带的同定义标记数达到上限后，这条拾取规则暂停可用，掉落或移除后重新计算。
+- 同一标记可另配 `carriedByActor: true` 的使用规则。只有实际携带者能使用，费用和资格按这条规则检查。不能同时填 `carryLimit`、`requireAdjacent: true` 或 `requireSameSpace: true`。使用时发出普通标记互动，是否移除由剧本决定。未配置时保留原先禁止再次互动的行为。
 - 同一目标有多种互动时可用 `label` 区分选项。标记物互动可填 `requireAdjacent: true`，要求发起棋子正好与标记相邻，同格不算。不能与 `requireSameSpace` 同时开启。
 - 标记物互动可设 `requireSameSpace: true`，要求发起棋子实际占据标记物所在格。棋子筛选可填 `small: true` 只匹配 1×1 底座，填 `false` 匹配其他底座。候选和提交都检查当前占格。
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动用完后，只要当前棋子还有付得起的互动，`action.available` 仍启用互动并列出对应目标。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
