@@ -193,7 +193,7 @@ internal sealed partial class EffectExecution
         if ((cost.Strain ?? cost.Damage) is not { } amount)
             return null;
         var figure = Board.Figures.Find(item => item.Id == Source.FigureId && item.Owner == Seat
-            && EffectRuntime.InPlay(item) && !item.IsIncapacitated);
+            && state.Window.Participates(item) && !item.IsIncapacitated);
         if (figure is null)
             return null;
         if (cost.Strain is not null)
