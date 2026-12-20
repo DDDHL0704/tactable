@@ -651,7 +651,8 @@ internal static class StoryValidation
                 && (condition.State switch
             {
                 "entered" or "inside" => ValidPosition(condition.RegionId, condition.Refs, condition.Within),
-                "adjacent" or "lineOfSight" => ValidTokenRefs(condition.Refs)
+                "adjacent" => condition.Within is null && ValidPosition(condition.RegionId, condition.Refs, null),
+                "lineOfSight" => ValidTokenRefs(condition.Refs)
                     && condition.RegionId is null && condition.Within is null,
                 "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
                 "heroCardsReleased" => condition.Selector?.Heroes == true,
@@ -832,6 +833,7 @@ internal static class StoryValidation
                         : ValidAmount(action.Delta)),
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.grantMovement" => ValidSelector(action.Selector) && action.Selector!.Match is null
+                && action.MinDistance is null or > 0
                 && Has(regions, action.RegionId) && action.MovementPoints.ValueKind != JsonValueKind.Undefined
                 && ValidMovementPoints(action.MovementPoints)
                 && (action.ChooseSeat is null || IsSeat(action.ChooseSeat))

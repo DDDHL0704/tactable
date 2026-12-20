@@ -512,6 +512,8 @@ public sealed record StoryAction(string Type)
     public int? MovementCost { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Within { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinDistance { get; init; }
     public bool? Active { get; init; }
     public string? Ref { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
