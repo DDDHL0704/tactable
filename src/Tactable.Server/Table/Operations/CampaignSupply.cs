@@ -1,5 +1,7 @@
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -8,7 +10,11 @@ internal static class CampaignSupply
     public const string ZoneId = "supply-deck";
 
     // 每次从当前英雄区读取，转交、弃牌和撤销都不额外保存派生值。
-    internal static IEnumerable<SupplyBonus> Bonuses(RoomState room, BoardState board, FigureView figure)
+    internal static IEnumerable<SupplyBonus> Bonuses(RoomState room, BoardState board, FigureView figure) =>
+        HeldBonuses(room, board, figure).Select(item => item.Bonus);
+
+    private static IEnumerable<(ZoneState Zone, CardView Card, SupplyBonus Bonus)> HeldBonuses(
+        RoomState room, BoardState board, FigureView figure)
     {
         if (!FigureDamage.IsHero(room, board, figure)
             || board.Groups.Find(group => group.Id == figure.GroupId)?.HeroId is not { } hero
@@ -18,7 +24,38 @@ internal static class CampaignSupply
             if (card.Supply == true && card.HeroId == hero && card.FaceUp && !card.Disabled
                 && !board.Interaction.ExhaustedCardIds.Contains(card.Id)
                 && room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId)?.SupplyBonus is { } bonus)
-                yield return bonus;
+                yield return (zone, card, bonus);
+    }
+
+    internal static FigureView StoreStrain(RoomState room, BoardState board, RuleBatchContext? rules,
+        FigureView before, FigureView after)
+    {
+        // 规则参考手册第 23 页。先检查费用和溢出伤害，只有实际承受的疲劳改变放置位置。
+        var amount = after.Strain - before.Strain;
+        if (amount <= 0)
+            return after;
+        foreach (var (zone, card, bonus) in HeldBonuses(room, board, before))
+        {
+            if (bonus.StoreStrainUntil is not { } threshold)
+                continue;
+            var markers = InstanceMarkers.Change(card.Markers, "strain", "疲劳", amount);
+            var count = InstanceMarkers.Count(markers, "strain");
+            var updated = card with { Markers = markers };
+            if (count >= threshold)
+            {
+                var discard = board.Zones.Single(item => item.Id == "p2-discard");
+                zone.Cards.Remove(card);
+                discard.Cards.Add(updated with { FaceUp = discard.Visibility == "all" });
+                if (rules is not null)
+                    EffectRuntime.EnqueueDiscard(rules, "p2", updated, zone.Id);
+            }
+            else
+                zone.Cards[zone.Cards.IndexOf(card)] = updated;
+            var result = count >= threshold ? "，弃置此牌" : "";
+            rules?.Log("supply.strain", $"补给牌放置 {amount} 点疲劳，累计 {count} 点{result}。", "p2");
+            return after with { Strain = before.Strain };
+        }
+        return after;
     }
 
     public static bool IsCrate(PackageDef package, TokenView token) =>

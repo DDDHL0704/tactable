@@ -185,6 +185,54 @@ public sealed class CampaignSupplyTests
     }
 
     [Fact]
+    public async Task SupplyStoresPaidAndSufferedStrainAndDiscardsWithTheWholeBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!;
+            unit["strain"] = 3;
+            package["cards"]!.AsArray().Last()!["supplyBonus"] = JsonNode.Parse("""{"storeStrainUntil":3}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"count","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"triggered","timing":["figure.strainSuffered"],
+                  "operations":[{"type":"extraMovement","target":{"kind":"self"},"points":{"ref":"strain.amount"}}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        var held = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id
+        }, token);
+        var kit = Assert.Single(HeroZone(held).Cards, c => c.Supply == true);
+        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var paid = await game.Hero.Apply(new { type = "action.strainMove" }, token);
+        Assert.Equal(0, Hero(paid, "scout").Strain);
+        Assert.Equal(2, paid.Action.MovementPoints);
+        Assert.Equal(1, Stored(HeroZone(paid)));
+        var restored = await game.ReconnectHero();
+        Assert.Equal(1, Stored(HeroZone(restored)));
+        var pay = new { type = "figure.strain", figureId = scout.Id, amount = 4, mode = "pay" };
+        Assert.False((await game.Hero.Do(pay, token)).Ok);
+        var suffered = await game.Hero.Apply(new { type = "figure.strain", figureId = scout.Id, amount = 4, mode = "suffer" }, token);
+        Assert.Equal(0, Hero(suffered, "scout").Strain);
+        Assert.Equal(1, Hero(suffered, "scout").Damage);
+        Assert.DoesNotContain(HeroZone(suffered).Cards, c => c.Id == kit.Id);
+        Assert.Equal(4, Stored(suffered.Zones.Single(z => z.Id == "p2-discard")));
+        var undo = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, Stored(HeroZone(undo)));
+        Assert.Equal(0, Hero(undo, "scout").Damage);
+        var exact = await game.Hero.Apply(pay with { amount = 2 }, token);
+        Assert.Equal(3, Stored(exact.Zones.Single(z => z.Id == "p2-discard")));
+        var after = await game.Hero.Apply(pay with { amount = 1 }, token);
+        Assert.Equal(1, Hero(after, "scout").Strain);
+
+        int Stored(ZoneView zone) => zone.Cards.Single(c => c.Id == kit.Id).Markers!.Single(m => m.Id == "strain").Count;
+    }
+
+    [Fact]
     public async Task DrawingSupplyIntoEachHeroZoneRecordsItsOwnerWithoutClaimingCrates()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

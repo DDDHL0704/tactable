@@ -192,7 +192,8 @@ public sealed record CommandUserDef(string? UnitName, string? Faction, string[]?
 
 public sealed record TimePeriodRange([property: JsonRequired] int Min, [property: JsonRequired] int Max);
 
-public sealed record SupplyBonus(int ObjectRange = 1, int WoundedSpeed = 0, int WoundedEndurance = 0);
+public sealed record SupplyBonus(int ObjectRange = 1, int WoundedSpeed = 0, int WoundedEndurance = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StoreStrainUntil = null);
 
 public sealed record FigureSpeedBonus(int Amount, string? Seat = null, string? Tag = null, bool RequiresAttachment = false);
 

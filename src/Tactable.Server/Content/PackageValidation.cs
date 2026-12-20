@@ -83,8 +83,9 @@ internal static partial class PackageValidation
         {
             Require(card.Preparation?.SellFor is not < 0, $"卡牌 {card.Id} 的 sellFor 不能为负数");
             if (card.SupplyBonus is { } bonus)
-                Require(bonus.ObjectRange > 0 && bonus.WoundedSpeed >= 0 && bonus.WoundedEndurance >= 0,
-                    $"卡牌 {card.Id} 的 supplyBonus 需要正整数物件互动距离和非负负伤加值");
+                Require(bonus.ObjectRange > 0 && bonus.WoundedSpeed >= 0 && bonus.WoundedEndurance >= 0
+                    && bonus.StoreStrainUntil is null or > 0,
+                    $"卡牌 {card.Id} 的 supplyBonus 需要正整数物件互动距离、非负负伤加值和可选的正整数疲劳阈值");
             if (card.FigureSpeedBonus is { } speed)
                 Require(speed.Amount > 0 && speed.Seat is null or "p1" or "p2"
                     && (speed.Tag is null || !string.IsNullOrWhiteSpace(speed.Tag)),
