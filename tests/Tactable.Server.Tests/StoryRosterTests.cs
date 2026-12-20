@@ -124,4 +124,81 @@ public sealed class StoryRosterTests
         Assert.False(imported.IsSuccessStatusCode);
         Assert.Contains("阵容限制", await imported.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task ManualAndPlannedGroupsShareOneSlotAndRespectReservedCopies()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var setup = package["scenarios"]![0]!["script"]!["setup"]!;
+        setup["openGroupCount"] = 2;
+        setup["sharedOpenSlotLimits"] = JsonNode.Parse("""{"p1-unit-1":2,"p1-unit-2":2}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var first = new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" };
+        var ordinary = new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" };
+        var shared = await officer.Apply(first, token);
+        Assert.Contains("份数", (await officer.Do(first, token)).Error);
+        var full = await officer.Apply(ordinary, token);
+        Assert.Contains("名额", (await officer.Do(ordinary, token)).Error);
+
+        using var officerHttp = app.CreateClient();
+        officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        async Task<string> Save(int count)
+        {
+            var planId = Guid.NewGuid().ToString();
+            using var saved = await officerHttp.PutAsJsonAsync($"/api/plans/{planId}", new
+            {
+                name = "联合支援", packageId = "story-test",
+                groups = new[] { new { unitDefId = "p1-unit-2", count } }, cards = Array.Empty<object>()
+            }, token);
+            saved.EnsureSuccessStatusCode();
+            return planId;
+        }
+
+        var invalid = await officer.Do(new { type = "plan.apply", planId = await Save(3) }, token);
+        Assert.Contains("份数", invalid.Error);
+        var plan = new { type = "plan.apply", planId = await Save(2) };
+        var applied = await officer.Apply(plan, token);
+        Assert.Equal(full.Groups.Count + 2, applied.Groups.Count);
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(full.Groups.Count, undone.Groups.Count);
+        var reapplied = await officer.Apply(plan, token);
+        var added = reapplied.Groups.Where(g => initial.Groups.All(old => old.Id != g.Id)
+            && g.UnitDefId != "p1-unit-3").ToArray();
+        Assert.Equal(3, added.Length);
+        foreach (var group in added)
+        {
+            Assert.Contains("名额", (await officer.Do(ordinary, token)).Error);
+            await officer.Apply(new { type = "group.remove", groupId = group.Id }, token);
+        }
+        var replaced = await officer.Apply(ordinary, token);
+        Assert.Equal(shared.Groups.Count + 1, replaced.Groups.Count);
+    }
+
+    [Theory]
+    [InlineData(null, "p1-unit-1", 1)]
+    [InlineData(2, "p2-unit-1", 1)]
+    [InlineData(2, "missing", 1)]
+    [InlineData(2, "p1-unit-1", 0)]
+    public async Task RejectInvalidSharedOpenSlot(int? count, string unit, int copies)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var setup = package["scenarios"]![0]!["script"]!["setup"]!;
+        setup["openGroupCount"] = count;
+        setup["sharedOpenSlotLimits"] = new JsonObject { [unit] = copies };
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.False(imported.IsSuccessStatusCode);
+        Assert.Contains("共享名额", await imported.Content.ReadAsStringAsync());
+    }
 }

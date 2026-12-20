@@ -81,8 +81,30 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var owner = Seat(input.Text("owner"));
         var label = input.OptionalText("label") ?? ContentName.Display(def.Name, def.NameZh);
         RequireRosterUnit(def, owner!);
-        AddGroup(board, def, owner!, label);
+        AddRosterGroup(def, owner!, label);
         return $"建立部署组 {label}，共 {def.Figures} 个棋子";
+    }
+
+    private void AddRosterGroup(UnitDef unit, string owner, string label)
+    {
+        if (owner != "p1" || board.Story is not { } story
+            || room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Script?.Setup
+                is not { SharedOpenSlotLimits: { } limits, OpenGroupCount: { } count } setup)
+        {
+            AddGroup(board, unit, owner, label);
+            return;
+        }
+
+        // 预备和额外部署只扣模型份数。手动建组和同一方案的各组共享名额。
+        if (limits.ContainsKey(unit.Id)
+            && StoryEngine.RemainingOpeningDeploymentCopies(board, setup, limits)[unit.Id] == 0)
+            throw new OperationError("该单位已无可用部署组份数");
+        var roster = board.Groups.Where(g => story.ManualOpenGroups.Contains(g.Id))
+            .Select(g => g.UnitDefId).Append(unit.Id).ToArray();
+        var shared = roster.Count(limits.ContainsKey);
+        if (roster.Length - shared + Math.Min(shared, 1) > count)
+            throw new OperationError("本任务的开放组名额已满");
+        story.ManualOpenGroups.Add(AddGroup(board, unit, owner, label).Id);
     }
 
     private void RequireRosterUnit(UnitDef unit, string owner)
@@ -126,6 +148,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         GroupAttachments.Return(board, group.Id);
         foreach (var figure in board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
             DropCarriedTokens(board, figure);
+        board.Story?.ManualOpenGroups.Remove(group.Id);
         board.Groups.RemoveAt(index);
         board.Figures.RemoveAll(figure => figure.GroupId == group.Id);
         if (board.Activation?.GroupId == group.Id)

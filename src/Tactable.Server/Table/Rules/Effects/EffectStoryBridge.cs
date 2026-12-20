@@ -38,15 +38,19 @@ internal sealed partial class StoryEngine
             && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).ToList();
     }
 
-    internal Dictionary<string, int> RemainingOpeningDeploymentCopies(Dictionary<string, int> limits)
+    internal Dictionary<string, int> RemainingOpeningDeploymentCopies(Dictionary<string, int> limits) =>
+        RemainingOpeningDeploymentCopies(board, script.Setup, limits);
+
+    internal static Dictionary<string, int> RemainingOpeningDeploymentCopies(BoardState board,
+        StorySetup? setup, Dictionary<string, int> limits)
     {
         if (limits.Count == 0)
             return [];
         var existingGroups = board.Groups.Where(group => group.Owner == "p1").ToArray();
         var existingIds = existingGroups.Select(group => group.Id).ToHashSet();
         // 已建立的剧本组与只在布置中预留的组各占一份。
-        var assigned = (script.Setup?.Groups ?? [])
-            .Where(group => group.Seat == "p1" && !existingIds.Contains(state.Groups.GetValueOrDefault(group.Ref) ?? ""))
+        var assigned = (setup?.Groups ?? [])
+            .Where(group => group.Seat == "p1" && !existingIds.Contains(board.Story!.Groups.GetValueOrDefault(group.Ref) ?? ""))
             .Select(group => group.UnitDefId)
             .Concat(existingGroups.Select(group => group.UnitDefId)).CountBy(id => id).ToDictionary();
         return limits.ToDictionary(pair => pair.Key,

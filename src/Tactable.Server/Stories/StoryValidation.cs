@@ -175,6 +175,11 @@ internal static class StoryValidation
                             : ValidPlacement(initial with { Map = initialMap }, group.RegionId, group.Cells)
                                 && (group.RegionId is null || initial.Regions?.Any(region => region.Id == group.RegionId && region.Hidden) != true))),
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
+                Require(setup.SharedOpenSlotLimits is not { } limits
+                    || setup.OpenGroupCount is not null && limits.Count > 0 && limits.All(pair =>
+                        pair.Value > 0 && units.TryGetValue(pair.Key, out var candidate)
+                        && candidate is { Unique: false, Side: "p1", Mode: not "skirmish" }),
+                    $"场景 {scenario.Id} 的开放组共享名额或份数无效");
                 Require(setup.RoundCardCount is not { } roundCards || ValidCardCount(roundCards),
                     $"场景 {scenario.Id} 的开局轮次牌数无效");
                 Require(setup.RoundByHeroCount is not { } rounds || rounds.All(entry =>
