@@ -371,6 +371,8 @@ internal sealed partial class EffectExecution
                     && GroupAttachments.HasAttachment(Board, member.GroupId) == spec.HasGroupAttachment) &&
                 (spec.HasDeploymentCard is null || item.Figure is { } deploymentFigure
                     && HasDeploymentCard(deploymentFigure) == spec.HasDeploymentCard) &&
+                (spec.UnitUnique is null || item.Figure is { } figureWithUnit
+                    && ActionEngine.Unit(rules.Room, figureWithUnit).Unique == spec.UnitUnique) &&
                 (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId
                     && unit.Rank == spec.UnitRank)) &&
                 (spec.SurgeDeployment is null
