@@ -111,6 +111,36 @@ public sealed class SpatialEffectTests
         Assert.Contains("hidden", batch.Choice!.Options!.Select(option => option.Id));
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task DefeatObserversUseSightBeforeOtherFiguresLeave(bool blocked, int expected)
+    {
+        var room = await Create("""
+            {"id":"signal","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+             "mode":"triggered","timing":["figure.defeated"],
+             "conditions":{"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":"p1"},
+             "operations":[{"type":"forEachTarget","limit":8,
+               "target":{"kind":"context","selector":"defeat.observers","objectKind":"figure","seat":"p1"},
+               "operations":[{"type":"damage","amount":1}]}]}
+            """);
+        var board = room.Board;
+        board.Figures.AddRange([Figure("signal", 0, 1) with { Health = 1 }, Figure("far", 3, 1),
+            Figure("near", 0, 0), Figure("other", 0, 2, "p2")]);
+        if (blocked)
+            board.Figures.Add(Figure("screen", 1, 1, "p2") with { Health = 1 });
+        var rules = Batch(room, new("defeat"));
+        FigureDamage.ApplyDamage(rules, "signal", 1);
+        if (blocked)
+            FigureDamage.ApplyDamage(rules, "screen", 1);
+        rules.Drain();
+
+        Assert.Null(board.Figures[0].X);
+        Assert.Equal(expected, board.Figures[1].Damage);
+        Assert.Equal(1, board.Figures[2].Damage);
+        Assert.Equal(0, board.Figures[3].Damage);
+    }
+
     [Fact]
     public async Task DefeatedFigureRollsOnceFromItsLastFootprint()
     {

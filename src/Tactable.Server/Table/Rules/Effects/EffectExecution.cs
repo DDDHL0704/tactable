@@ -181,6 +181,8 @@ internal static partial class EffectRuntime
             }));
             if (defeat.ActivationTokens is { } tokens)
                 values.TryAdd("defeat.activationTokens", JsonSerializer.SerializeToElement(tokens));
+            if (defeat.Observers is { } observers)
+                values.TryAdd("defeat.observers", JsonSerializer.SerializeToElement(observers));
             if (defeat.Cells is { Length: > 0 } cells)
                 values.TryAdd("defeat.origin", JsonSerializer.SerializeToElement(CellRefs(cells)));
         }
