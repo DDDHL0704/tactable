@@ -133,7 +133,8 @@ internal static class FigureDamage
         if (!figure.IsIncapacitated)
             foreach (var id in added.Where(id => !ConditionBlocked(room, board, figure, id)))
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
-        figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
+        figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)
+            || FigureConditionHooks.Retained(board, room.Package, figure, condition.Id)).ToArray());
         if (figure.Damage > before.Damage || damage > 0 && AllowsNeutralDamage(board, figure)
             && AllowsOrdinaryDamage(board, figure)
             && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id))
@@ -227,6 +228,8 @@ internal static class FigureDamage
     internal static FigureView RemoveCondition(RuleBatchContext context, string figureId, string conditionId)
     {
         var figure = RequireFigure(context.Board, figureId);
+        if (FigureConditionHooks.Retained(context.Board, context.Room.Package, figure, conditionId))
+            return figure;
         return SetConditions(context.Board, figure, Conditions(context.Board, figure)
             .Where(condition => condition.Id != conditionId).ToArray());
     }

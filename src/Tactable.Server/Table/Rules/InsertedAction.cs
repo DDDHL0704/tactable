@@ -180,7 +180,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (ActionKind == "general" && CanDo("rest") && FigureDamage.IsHero(room, board, figure) && ActionEngine.Endurance(room, board, figure) is not null)
             yield return new("rest", "休息");
         if (CanDo("special"))
-            foreach (var id in FigureConditionHooks.Discardable(room.Package, figure))
+            foreach (var id in FigureConditionHooks.Discardable(board, room.Package, figure))
                 yield return new(ConditionPrefix + id, $"弃置{FigureConditionHooks.ConditionName(room.Package, id)}");
         foreach (var effect in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
             yield return new(EffectPrefix + effect.Id, effect.PromptLabel);

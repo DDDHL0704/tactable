@@ -566,7 +566,7 @@ internal sealed partial class EffectValidation
             "round" => expression.Round.HasValue,
             "distance" => expression.Distance.HasValue,
             "lineOfSight" => expression.LineOfSight.HasValue,
-            "figureState" or "cardState" => Text(expression.State),
+            "figureState" or "cardState" or "canDiscardCondition" => Text(expression.State),
             "activationMovement" => expression.State is "leftStartingSpace" or "atStartingSpace",
             "missionEvent" => Text(expression.Ref) && expression.Scope is null or "round",
             "actionHistory" => expression.Scope is "figure" or "group" or "seat"
@@ -596,7 +596,7 @@ internal sealed partial class EffectValidation
             && (expression.Action is null || expression.Type == "actionHistory")
             && (expression.TargetRef is null || expression.Type is "actionHistory" or "canAttack")
             && (expression.ZoneOwner is null || expression.Type == "deploymentZone")
-            && (expression.State is null || expression.Type is "figureState" or "cardState" or "activationMovement"),
+            && (expression.State is null || expression.Type is "figureState" or "cardState" or "canDiscardCondition" or "activationMovement"),
             $"{label}的 scope、action 或 targetRef 与 type 不符");
 
         if (expression.Target is { } target)

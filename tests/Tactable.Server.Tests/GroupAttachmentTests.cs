@@ -70,6 +70,80 @@ public sealed class GroupAttachmentTests
         Assert.DoesNotContain(attached, board.Zones.SelectMany(zone => zone.Cards));
     }
 
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("stun")]
+    public async Task AttachmentProtectsOnlyTheCurrentGroupWhileInPlay(string id)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var attachment = new CardDef("keeper", "训练护具", "小组装备", null, null, null, "p1")
+            { RetainAttachedConditionId = id };
+        var package = demo with
+        {
+            Cards = [.. demo.Cards, attachment],
+            Effects = [new("equip", 1, new("card", attachment.Id) { GroupAttachment = "available" },
+                "triggered", [RuleTiming.DeployAfter], [JsonSerializer.Deserialize<EffectOp>(
+                    """{"type":"attachToGroup"}""", Database.Json)!])],
+            Conditions = [.. demo.Conditions.Where(c => c.Id != id), new(id, "训练状态", "#bb2222")]
+        };
+        PackageValidation.Validate(package);
+        Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with
+        {
+            Cards = [.. demo.Cards, attachment with { RetainAttachedConditionId = "absent" }]
+        }));
+        var room = new RoomState("test-room", "code", "测试房间", "skirmish",
+            package, demo.Scenarios[0].Id, DateTimeOffset.UtcNow, [], new(demo.Maps[0], 1, "p1"));
+        var board = room.Board;
+        var unit = new FigureView("first", "patrol", "p1", "p1-unit-1", "步兵", 0, 0, 1, 1, 0, 0, [], [], false);
+        var other = unit with { Id = "other", GroupId = "other-group", X = 1 };
+        var group = new GroupView(unit.GroupId, "p1", unit.UnitDefId, "巡逻组", false, [unit.Id]);
+        board.Figures.AddRange([unit, other]);
+        board.Groups.Add(group);
+        var play = board.Zones.Single(zone => zone.Id == "p1-play");
+        var card = new CardView("keeper-instance", attachment.Id, true, true);
+        play.Cards.Add(card);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("attach"));
+        GroupAttachments.Attach(rules, group, (play, 0, card), null, new(Seat: "p1"));
+        rules.Drain();
+        unit = FigureDamage.AddCondition(rules, unit.Id, id);
+        FigureDamage.AddCondition(rules, other.Id, id);
+        var effect = new EffectDef("exchange", 1, new("unit", unit.UnitDefId), "triggered", [RuleTiming.ActivationStart], []);
+        var source = new ActiveEffect("exchange", RuleHookScope.P1, 0, effect, "训练", "p1", unit.Id);
+        var window = new EffectWindow("p1", unit.Id, Values: EffectRuntime.Fields(("activation.figure", unit.Id)));
+        var execution = new EffectExecution(rules, new(source, new(RuleTiming.ActivationStart, "activation", null), window));
+        var check = new ConditionExpr("canDiscardCondition") { Ref = "activation.figure", State = id };
+        Assert.False(execution.Matches(check));
+        Assert.Same(unit, FigureDamage.RemoveCondition(rules, unit.Id, id));
+        Assert.Empty(FigureDamage.RemoveCondition(rules, other.Id, id).Conditions);
+        if (id == "hidden")
+        {
+            var snapshot = FigureConditionHooks.CaptureRoll(rules, unit.Id, ConditionRollRole.Attack);
+            Assert.Equal(1, snapshot.Modifier.Surge);
+            FigureConditionHooks.ResolveRoll(rules, unit.Id, snapshot);
+            Assert.Contains(id, board.Figures[0].Conditions);
+            board.Interaction.ExhaustedCardIds.Add(card.Id);
+            Assert.True(execution.Matches(check));
+            FigureConditionHooks.ResolveRoll(rules, unit.Id, snapshot);
+            Assert.Empty(board.Figures[0].Conditions);
+            GroupAttachments.Return(board, group.Id);
+            var deployed = new RuleTrigger(RuleTiming.DeployAfter, "next",
+                JsonSerializer.SerializeToElement(new EffectWindow("p1", unit.Id), Database.Json));
+            Assert.Empty(EffectRuntime.Discover(rules, deployed));
+            board.Interaction.ExhaustedCardIds.Clear();
+            Assert.Single(EffectRuntime.Discover(rules, deployed));
+        }
+        else
+        {
+            Assert.Empty(FigureConditionHooks.Discardable(board, package, unit));
+            Assert.Throws<OperationError>(() => FigureConditionHooks.Discard(board, package, unit, id));
+            GroupAttachments.Return(board, group.Id);
+            Assert.True(execution.Matches(check));
+            Assert.Empty(FigureConditionHooks.Discard(board, package, unit, id).Conditions);
+        }
+    }
+
     [Fact]
     public async Task AttachmentSuppressesOnlyItsGroupAcrossRoundsAndReinforcements()
     {

@@ -434,7 +434,7 @@ public sealed class FigureWiringTests
         Assert.Equal("眩晕不能攻击", FigureConditionHooks.AttackBlocked(package, figure));
         Assert.Equal("眩晕不能主动离格", FigureConditionHooks.MoveBlocked(package, figure, voluntary: true));
         Assert.Null(FigureConditionHooks.MoveBlocked(package, figure, voluntary: false));
-        Assert.Equal(new[] { "stun", "bleed" }, FigureConditionHooks.Discardable(package, figure));
+        Assert.Equal(new[] { "stun", "bleed" }, FigureConditionHooks.Discardable(board, package, figure));
         Assert.Equal("这个状态不能用特殊行动弃置",
             Assert.Throws<OperationError>(() => FigureConditionHooks.Discard(board, package, figure, "focus")).Message);
         figure = FigureConditionHooks.Discard(board, package, figure, "stun");
