@@ -520,11 +520,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceSupplyDraw` | `count?`（正整数，默认 1）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。只用于 `interact.beforeSupplyDraw`。英雄方从牌堆顶 `count` 张中筛选匹配牌定义，选一张代替默认抽牌并放入本次领取者的英雄牌区，然后洗匀剩余牌。没有匹配项时不待选，默认抽牌照常完成。候选只发给英雄方。 |
 | `exhaust` | `card`（卡牌引用）、`zone`（牌区引用）、`weaponOf`（英雄棋子引用）三选一。待选参数同 `readyCard`。`weaponOf` 可加 `weaponType?: "melee" \| "ranged"`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
-| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
+| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数） |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组） |
 | `exchangeCommandDiscards` | `prompt`、`paymentPrompt`。遭遇战中，效果所属方私下从对手手中选一张费用已登记的指令牌。再选自己手中费用等于或高于它的指令牌，也可跳过支付。支付时同时公开弃置两张牌，分别进入各自的弃牌区。 |
-| `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。英雄方按编号在补给牌堆中筛选一张牌，选定后放到该英雄的牌区，再洗剩余的牌 |
+| `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。可用正整数 `topCount` 替代 `cardDefIds`。英雄方按编号检索或从牌顶指定数量中选一张牌，放到该英雄的牌区，再洗剩余的牌 |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
 | `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底 |
 | `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序 |
@@ -1965,7 +1965,7 @@ type MissionLoadoutView = {
 - `interact.supplyDraw` 的卡牌来源可用布尔引用 `source.isDrawnSupply` 判断本次抽到的是否为该牌实例。
 - 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。英雄方可用 `replaceSupplyDraw` 从牌堆顶限定张数中选匹配牌，代替默认抽牌。无匹配牌时仍抽牌堆顶。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，牌面仍只对英雄方可见。
 - 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
-- `chooseSupplyCard` 的候选只发给 `p2`，每种牌只列一次，`choice.resolve.optionId` 填所选定义编号。筛不到牌时跳过待选并洗牌。领取沿用英雄牌区的保密规则，任务领取箱数和剧情箱子事件仍由箱子互动结算。
+- `chooseSupplyCard` 的候选只发给 `p2`。`topCount` 模式按牌顶顺序列出实例，余牌不足时列出剩余实例，选中的牌触发 `card.draw`，未选的不触发。按定义检索时每种牌只列一次，`choice.resolve.optionId` 填所选定义编号。筛不到牌时跳过待选并洗牌。领取沿用英雄牌区的保密规则，任务领取箱数和剧情箱子事件仍由箱子互动结算。
 - 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。该行的 `crateCount` 是领取箱数，零箱时也返回。默认金额为箱数乘每箱金额。编辑金额时箱数沿用原值。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 
