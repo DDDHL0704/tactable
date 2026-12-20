@@ -9,6 +9,74 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignSupplyTests
 {
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(true, 0)]
+    [InlineData(false, -1)]
+    public async Task HeroKeepsOneSupplyAndReturnsTheOtherToTheBottom(bool direct, int keep)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
+                keep < 0 ? new JsonArray("field-kit") : new JsonArray("field-kit", "field-kit", "field-kit", "field-kit");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"supply-pair","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"triggered","timing":["interact.beforeSupplyDraw","card.draw"],
+                  "operations":[{"type":"chooseSupplyPair","prompt":"选择保留的牌"}]},
+                 {"id":"direct-supply","nameZh":"领取物品","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                  "operations":[{"type":"draw","deck":"supply-deck","count":1,"visibility":"owner","destination":"source.cardZone"}]}]
+                """);
+        });
+        var hero = Hero(start, "scout");
+        string[] Order() => game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(c => c.Id).ToArray();
+        var original = Order();
+        TableView waiting;
+        if (direct)
+        {
+            var active = await game.Hero.Apply(new { type = "activation.start", groupId = hero.GroupId }, token);
+            var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate"
+                && option.Label == "领取物品");
+            waiting = await game.Hero.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        }
+        else
+            waiting = await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = hero.Id }, token);
+
+        if (keep < 0)
+        {
+            Assert.Null(waiting.Action.Choice);
+            Assert.Equal(original[0], Assert.Single(HeroZone(waiting).Cards, c => c.Supply == true).Id);
+            Assert.Empty(Order());
+            return;
+        }
+        var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Equal(original[..2], choice.Options!.Select(option => option.Id));
+        var other = await game.Officer.View(view => view.Action.Choice is not null, token);
+        Assert.Null(other.Action.Choice!.Options);
+        var restored = await game.ReconnectHero();
+        var result = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = original[keep],
+            seq = restored.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        var card = Assert.Single(HeroZone(result).Cards, c => c.Supply == true);
+        Assert.Equal(original[keep], card.Id);
+        Assert.Equal("scout", card.HeroId);
+        Assert.Equal([original[2], original[3], original[1 - keep]], Order());
+        Assert.Equal(direct ? 0 : 1, game.SavedBoard().ClaimedSupplyCrates);
+        var officer = await game.Officer.View(view => view.Seq == result.Seq, token);
+        Assert.DoesNotContain(HeroZone(officer).Cards, c => c.Supply == true);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(HeroZone(undone).Cards, c => c.Supply == true);
+        Assert.Equal(original, Order());
+    }
+
     [Fact]
     public async Task DrawingSupplyIntoEachHeroZoneRecordsItsOwnerWithoutClaimingCrates()
     {
@@ -383,8 +451,10 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(undone, 1);
     }
 
-    [Fact]
-    public async Task CompanionSearchGivesItsHeroSupplyAndRemembersEachCrateAcrossRestartAndUndo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompanionSearchGivesItsHeroSupplyAndRemembersEachCrateAcrossRestartAndUndo(bool chooseSupply)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -411,6 +481,12 @@ public sealed class CampaignSupplyTests
                   "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
                   "operations":[{"type":"searchSupplyCrate"}]}]
                 """);
+            if (chooseSupply)
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"choose-pair","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                     "mode":"triggered","timing":["card.draw"],
+                     "operations":[{"type":"chooseSupplyPair","prompt":"选择保留的牌"}]}
+                    """));
         });
         var scout = Hero(start, "scout");
         var firstCrate = start.Tokens[0];
@@ -432,6 +508,13 @@ public sealed class CampaignSupplyTests
             type = "choice.resolve", choiceId = choice.Id, optionId = firstCrate.Id,
             seq = reconnected.Seq, requestId = Guid.NewGuid().ToString()
         }, token);
+        if (chooseSupply)
+        {
+            var pair = Assert.IsType<ChoiceView>(searched.Action.Choice);
+            var second = pair.Options![1].Id;
+            searched = await game.Hero.Apply(new { type = "choice.resolve", choiceId = pair.Id, optionId = second, seq = searched.Seq, requestId = Guid.NewGuid().ToString() }, token);
+            Assert.Contains(HeroZone(searched).Cards, card => card.Id == second);
+        }
         var drawn = Assert.Single(HeroZone(searched).Cards, card => card.Supply == true);
         Assert.Equal(scout.Id, searched.Groups.Single(group => group.Id == searched.Activation!.GroupId).CompanionOfFigureId);
         Assert.Equal("scout", drawn.HeroId);
@@ -447,6 +530,8 @@ public sealed class CampaignSupplyTests
         Assert.Equal(2, undone.Activation!.ActionsLeft);
         AssertHiddenDeck(undone, 2);
         Assert.Empty(game.SavedBoard().Interaction.SearchedSupplyCrateIds);
+        if (chooseSupply)
+            return;
         var moved = await game.Hero.Apply(new
         {
             type = "figure.move", figureId = undone.Activation.FigureId, x = firstCrate.X - 1, firstCrate.Y, reason = "布置桌面"
