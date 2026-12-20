@@ -30,6 +30,7 @@ public sealed class CampaignSupplyTests
             var zoneId = $"p2-hero-{heroId}";
             var drawn = Assert.Single(start.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true);
             Assert.Equal(heroId, drawn.HeroId);
+            Assert.True(drawn.FaceUp);
             Assert.Equal(drawn, Assert.Single(restored.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true));
             Assert.DoesNotContain(game.OfficerStart.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true);
         }

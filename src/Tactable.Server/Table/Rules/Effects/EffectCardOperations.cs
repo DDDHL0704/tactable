@@ -469,7 +469,10 @@ internal sealed partial class EffectExecution
         {
             var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" ? null : owner };
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
-                card = card with { HeroId = destination.Id[HeroZonePrefix.Length..] };
+            {
+                // 和领取补给一样，英雄可使用场上的牌，另一方仍由 SecretOwner 隔离。
+                card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = card.FaceUp || card.SecretOwner == "p2" };
+            }
             destination.Cards.Add(card);
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
             EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
