@@ -848,6 +848,11 @@ internal sealed partial class EffectValidation
                     Require(scope.Timing.All(timing => timing == RuleTiming.SupplyDraw),
                         $"{args.Label}只能拦截本次领取抽出的补给牌");
                     break;
+                case "chooseSupplyPair":
+                    Require(scope.Timing.All(timing => timing is RuleTiming.BeforeSupplyDraw or RuleTiming.CardDraw),
+                        $"{args.Label}只能用于领取补给前或直接抽牌时");
+                    args.String("prompt");
+                    break;
                 case "replaceSupplyDraw":
                     Require(OnlyAt(scope.Timing, RuleTiming.BeforeSupplyDraw),
                         $"{args.Label}只能在补给抽牌前替换本次抽牌");

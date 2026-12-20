@@ -125,6 +125,7 @@ internal sealed partial class EffectExecution
         ["chooseMoveCard"] = effect => effect.ChooseMoveCard(),
         ["exchangeCommandDiscards"] = effect => effect.ExchangeCommandDiscards(),
         ["chooseSupplyCard"] = effect => effect.ChooseSupplyCard(),
+        ["chooseSupplyPair"] = effect => effect.ChooseSupplyPair(),
         ["replaceSupplyDraw"] = effect => effect.ReplaceSupplyDraw(),
         ["draw"] = effect => effect.Draw(),
         ["peekDeck"] = effect => effect.PeekDeck(),
