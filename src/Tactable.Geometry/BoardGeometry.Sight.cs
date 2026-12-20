@@ -64,9 +64,12 @@ public sealed partial class BoardGeometry
         // 阻挡地形只对作为这条视线端点的机动棋子开放。
         bool AllowEndpoint(Cell cell) => cell == source && MobileEndpoint(cell, sourceId)
             || cell == target && MobileEndpoint(cell, targetId);
+        // 只遮挡视线的格子可以是端点。射线内部和共角判定使用同一份遮挡信息。
+        bool BlocksSight(Cell cell) => BlocksStep(cell, moving: false, AllowEndpoint)
+            || cell != source && cell != target && _sightBlockers?.Contains(cell) == true;
         if (_settings.BlockLosCorners &&
-            (!CornersAreOpen(sight.Start, sight.First, source, target, AllowEndpoint) ||
-             !CornersAreOpen(sight.Start, sight.Second, source, target, AllowEndpoint)))
+            (!CornersAreOpen(sight.Start, sight.First, source, target, BlocksSight) ||
+             !CornersAreOpen(sight.Start, sight.Second, source, target, BlocksSight)))
         {
             return false;
         }
@@ -95,7 +98,7 @@ public sealed partial class BoardGeometry
                     && !(ignoreSourceCellOccupants && cell == source) &&
                     _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId
                         && ignoredFigureIds?.Contains(figure.Id) != true);
-                if ((BlocksStep(cell, moving: false, AllowEndpoint) || figureBlocks) &&
+                if ((BlocksSight(cell) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {
                     return false;
@@ -112,12 +115,12 @@ public sealed partial class BoardGeometry
          (TouchesOpenSegment(sight.Start, sight.First, obstacle) ||
           TouchesOpenSegment(sight.Start, sight.Second, obstacle)));
 
-    private bool CornersAreOpen(Cell start, Cell end, Cell source, Cell target, Func<Cell, bool> allowEndpoint)
+    private bool CornersAreOpen(Cell start, Cell end, Cell source, Cell target, Func<Cell, bool> blocksSight)
     {
         var direction = new Cell(Math.Sign(end.X - start.X), Math.Sign(end.Y - start.Y));
         var reverse = new Cell(-direction.X, -direction.Y);
-        if (!CanJoinAtVertex(start, TowardCell(start, source), direction, allowEndpoint) ||
-            !CanJoinAtVertex(end, reverse, TowardCell(end, target), allowEndpoint))
+        if (!CanJoinAtVertex(start, TowardCell(start, source), direction, blocksSight) ||
+            !CanJoinAtVertex(end, reverse, TowardCell(end, target), blocksSight))
         {
             return false;
         }
@@ -129,7 +132,7 @@ public sealed partial class BoardGeometry
         var stepY = dy / steps;
         for (var step = 1; step < steps; step++)
         {
-            if (!CanJoinAtVertex(new(start.X + stepX * step, start.Y + stepY * step), reverse, direction, allowEndpoint))
+            if (!CanJoinAtVertex(new(start.X + stepX * step, start.Y + stepY * step), reverse, direction, blocksSight))
             {
                 return false;
             }
@@ -138,7 +141,7 @@ public sealed partial class BoardGeometry
         return true;
     }
 
-    private bool CanJoinAtVertex(Cell vertex, Cell from, Cell to, Func<Cell, bool> allowEndpoint)
+    private bool CanJoinAtVertex(Cell vertex, Cell from, Cell to, Func<Cell, bool> blocksSight)
     {
         // A ray along a grid edge can use either quadrant touching that side.
         // Figures do not seal the corners of walls or blocked terrain.
@@ -151,7 +154,7 @@ public sealed partial class BoardGeometry
         Span<bool> reached = stackalloc bool[4];
         for (var i = 0; i < cells.Length; i++)
         {
-            open[i] = !BlocksStep(cells[i], moving: false, allowEndpoint);
+            open[i] = !blocksSight(cells[i]);
             reached[i] = open[i] && MatchesDirection(TowardCell(vertex, cells[i]), from);
         }
 
