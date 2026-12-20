@@ -95,6 +95,8 @@ internal static partial class EffectRuntime
             var manual = effect.Fallback == "manual";
             foreach (var source in Sources(effect))
             {
+                if (trigger.Timing == RuleTiming.ActivationTurn && source.Seat != window.Seat)
+                    continue;
                 if (source.FigureId is { } sourceFigureId && IsAbilitySuppressed(board, sourceFigureId, effect.Id))
                     continue;
                 var activationChoice = offerActivationChoices && trigger.Timing == RuleTiming.ActivationStart

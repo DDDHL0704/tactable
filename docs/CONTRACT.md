@@ -212,7 +212,7 @@ type EffectDef = {
     groupAttachmentSeat?: "source"; roundGrant?: true; activationGrant?: true; activationActor?: true;
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
-  timing: ("round.start" | "activation.beforeStart" | "activation.start" | "action.after" | "attack.declare" |
+  timing: ("round.start" | "activation.turn" | "activation.beforeStart" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
@@ -352,6 +352,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
 - `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。
+- `activation.turn` 仅在对方也有可激活组时，在本方选定常规组后、`activation.beforeStart` 前触发。提供 `activation.seat` 和 `activation.groupId`。插入和轮末激活不触发。未让过时继续原组的激活前响应。
+- `activation.start` 的 `activation.firstGroup` 表示本次是该方本轮第一次组激活。同组换棋子时仍为真。重置后再次激活同一组为假。
 - `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。激活时还提供 `activation.seat`、`activation.groupId` 和 `activation.hero`。`activation.seat` 是开始激活的一方，`activation.hero` 表示该组是否为战役英雄组。`activation.start` 另提供布尔值 `activation.firstFigure`，只在组内第一枚棋子开始激活时为真。`mode: "activated"` 配在 `activation.start` 时，效果所属方可选择发动或跳过，不论刚开始激活的是哪一方；可比较 `activation.seat` 和 `source.seat` 来区分自己的激活与敌方响应。`source.activationTokens`、`source.activationsUsed` 和 `source.availableActivationTokens` 分别读取来源棋子所在组的激活标记总数、已用数和剩余数。`forEachTarget` 的遍历目标是棋子时，也可用 `iteration.target.activationTokens`、`iteration.target.activationsUsed` 和 `iteration.target.availableActivationTokens` 读取该棋子所在组的对应数量。剩余数最低为零。用比较 `activation.figure` 和 `source.figure` 的条件，可以限定效果只在来源棋子自己的激活时触发。
 - 英雄开始激活时，`activation.heroPlayZone` 指该英雄的场上牌区。可比较 `source.cardZone` 与该值，只在来源牌放在当次英雄场上区时响应。
@@ -616,6 +618,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
 | `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
 | `chooseNextActivationGroup` | `prompt`、`chooseSeat?`（`p1`、`p2` 或 `opponent`，默认效果所属座位）。用于 `activation.start` 或 `activation.groupEnd` |
+| `passActivationTurn` | 仅在 `activation.turn` 使用。本方让过，交给对方，不消耗激活标记，不触发所选组的激活前或开始效果。 |
 | `setNextActivationGroup` | `target`（棋子或部署组）。指定目标所属方下次常规激活的组，复用下一激活组优先权。 |
 | `setRegularActivation` | `groupRef`（同上）、`enabled`（布尔值） |
 | `setGroupController` | `groupRef`（剧本组引用）、`seat`（`p1` 或 `p2`）。改变公开非英雄组及其棋子的控制方 |

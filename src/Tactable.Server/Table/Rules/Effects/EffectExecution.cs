@@ -88,7 +88,7 @@ internal static partial class EffectRuntime
             }
             raw = raw with { TestSeed = raw.TestSeed ?? Text(Field(data, "seed")) };
         }
-        if (trigger.Timing is RuleTiming.ActivationBeforeStart or RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
+        if (trigger.Timing is RuleTiming.ActivationTurn or RuleTiming.ActivationBeforeStart or RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
             && Text(Field(data, "groupId")) is { } groupId)
         {
             var story = rules.Board.Story;
@@ -96,8 +96,14 @@ internal static partial class EffectRuntime
             values["activation.groupId"] = JsonSerializer.SerializeToElement(groupId);
             values["activation.seat"] = JsonSerializer.SerializeToElement(raw.Seat);
             if (trigger.Timing == RuleTiming.ActivationStart)
+            {
                 values["activation.firstFigure"] = JsonSerializer.SerializeToElement(
                     Field(data, "firstFigure").ValueKind == JsonValueKind.True);
+                // 第二次激活同一组也算新的一次，不能只比较组编号。
+                values["activation.firstGroup"] = JsonSerializer.SerializeToElement(
+                    rules.Board.Effects.Activations.Count(item => item.Round == rules.Board.Round
+                        && item.Seat == raw.Seat && item.StartsGroup) == 1);
+            }
             values["activation.hero"] = JsonSerializer.SerializeToElement(
                 story?.HeroGroups.Contains(groupId) == true || activationGroup?.HeroId is not null);
             if (story?.Groups.FirstOrDefault(pair => pair.Value == groupId).Key is { } groupRef)
@@ -220,6 +226,8 @@ internal static partial class EffectRuntime
     // 排序只预检来源、条件和费用，实际执行仍重新检查，前一个效果可能让余项失效。
     internal static EffectContinuation? Prepare(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
     {
+        if (hook.Trigger.Timing == RuleTiming.ActivationTurn && rules.Board.PendingGroupActivation?.ChoosingTurn != true)
+            return null;
         if (hook.Trigger.Timing == RuleTiming.AttackReplaceTarget && rules.Board.Attack?.TargetReplaced == true)
             return null;
         // 入队后可能先执行弃牌或移除棋子的效果。

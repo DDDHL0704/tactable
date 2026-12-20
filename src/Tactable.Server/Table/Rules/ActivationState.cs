@@ -4,7 +4,8 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table.Rules;
 
 internal sealed record QueuedGroupActivation(string GroupId, string? OncePerRoundKey, string? SuppressGroupKey);
-internal sealed record PendingGroupActivation(string GroupId, string Seat, string? FigureId, QueuedGroupActivation? Inserted);
+internal sealed record PendingGroupActivation(string GroupId, string Seat, string? FigureId, QueuedGroupActivation? Inserted,
+    bool ChoosingTurn = false);
 internal enum RoundStartActivationStage { Queued, Active, Completed, Skipped }
 internal sealed record RoundStartActivationContinuation(string GroupId, string StoreAs, EffectContinuation Effect,
     RoundStartActivationStage Stage = RoundStartActivationStage.Queued);
