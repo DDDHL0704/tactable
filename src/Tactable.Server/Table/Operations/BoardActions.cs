@@ -368,7 +368,11 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             verb = TokenRemovalVerb(input.OptionalText("reason"));
         }
         else if (verb == "翻面")
+        {
+            if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
+                throw new OperationError("计分标记不能手动翻面");
             board.Tokens[index] = token with { FaceUp = !token.FaceUp };
+        }
         else
         {
             var (x, y) = Cell();
@@ -421,6 +425,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Trackers, input.Text("trackerId"), tracker => tracker.Id, "计数器");
         var tracker = board.Trackers[index];
+        if (tracker.Id is "control-p1" or "control-p2")
+            throw new OperationError("计分标记余量由任务自动结算");
         if (verb == "移除")
         {
             if (ModePreset.IsPresetTracker(tracker.Id))

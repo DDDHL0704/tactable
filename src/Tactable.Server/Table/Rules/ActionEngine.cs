@@ -390,6 +390,7 @@ internal static class ActionEngine
                     var room = rules.Room;
                     var before = room.PendingBatch is { } batch && room.UndoSnapshots.LastOrDefault() is { } undo
                         && undo.BatchId == batch.Id ? undo.Board : room.Board;
+                    SkirmishControl.Score(rules);
                     SkirmishScoring.Update(rules, before, onlyIfEnding: true);
                     if (board.SkirmishResult is not null)
                         return;
