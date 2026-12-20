@@ -112,6 +112,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "attachToGroup":
                     Require(scope.GroupAttachment == "available", $"{args.Label}需要 source.groupAttachment 为 available");
+                    args.Check("remainingFigures", value => Integer(value, 1)
+                        && OnlyAt(scope.Timing, RuleTiming.FigureDefeated, RuleTiming.EffectActivate, RuleTiming.DeployAfter), optional: true);
                     args.Check("tags", value => ArrayOf(value, tag => Text(String(tag))), optional: true);
                     args.Check("tagsAny", value => ArrayOf(value, tag => Text(String(tag)))
                         && value.GetArrayLength() > 0, optional: true);
