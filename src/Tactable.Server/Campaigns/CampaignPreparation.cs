@@ -413,10 +413,14 @@ internal static class PreparationRules
             || !(definition.Preparation?.Sellable ?? shopCard))
             throw Conflict("这张牌不能出售");
 
-        var amount = definition.Preparation?.SellUnpriced == true ? settings.SellUnpricedFor
-            : definition.Cost is >= 0 and var cost
-                ? checked((int)(Math.Ceiling(cost / (2d * settings.SellRoundUpTo)) * settings.SellRoundUpTo))
-                : throw Conflict("这张牌缺少出售价格");
+        var amount = definition.Preparation switch
+        {
+            { SellFor: { } price } => price,
+            { SellUnpriced: true } => settings.SellUnpricedFor,
+            _ when definition.Cost is >= 0 and var cost =>
+                checked((int)(Math.Ceiling(cost / (2d * settings.SellRoundUpTo)) * settings.SellRoundUpTo)),
+            _ => throw Conflict("这张牌缺少出售价格")
+        };
         var sides = AddBalance(campaign, campaign.Sides, seat, "credits", null, amount);
         var removedFromShop = shopCard && campaign.Preparation!.SoldShopCards.Add(card.CardDefId);
         var trade = new PreparationTrade(card, "credits", null, amount, false, removedFromShop);
