@@ -1475,6 +1475,8 @@ type StoryResultDef = {
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.addOpen` | `groupRef` 指向 `script.setup.groups` 中 `seat: "p1", reserve: true` 的组。公开加入备战区，走常规部署流程和费用。已公开的同组再次执行会跳过。可用 `rosterExclusions` 阻止玩家自行加入同定义，剧本动作仍可建立该组。 |
+| `ally.reserve` | 仅用于 `setup.actions`。填唯一的 `reservationId` 和非空 `unitDefIds`，候选为 p1 的单棋子独特战役单位。p2 用 `story.reserveAlly` 选择未编组的单位编号。选择公开，棋子暂置，p1 的自选组排除所选单位。 |
+| `ally.deploy` | 填上述 `reservationId` 和 p2 的 `placement`。沿用部署选点和 `story.placeCell`，由 p2 控制。成功落位后重复执行无效。 |
 | `deploy.openWindow` | `regionId?, regionIds?, nearestToClaimedTokenRefs?, optionalDeployment?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?, strictRegion?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.defeated` | `groupRef, index, placement`。在后续剧情中免费重新部署原组已击败的一枚棋子。`index` 从 1 开始，按原组顺序编号。在场、撤离、退出或尚未创建的棋子跳过。落点按普通剧情部署规则选择，保留组和棋子编号，清除伤害、疲劳、状态和旗标。每枚可单独指定起点。此动作不受组的常规增援和重新部署禁令影响，也不解除禁令。 |
