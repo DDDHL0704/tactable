@@ -699,6 +699,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(blast);
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
+        if (key == "source.isDrawnSupply" && state.Trigger.Timing == RuleTiming.SupplyDraw
+            && Source.CardId is { } supplyId)
+            return JsonSerializer.SerializeToElement(supplyId == state.Window.CardId);
         if (key == "source.card" && Source.CardId is { } cardId)
             return JsonSerializer.SerializeToElement(cardId);
         if (key == "source.cardZone" && CardZoneReference(key) is { } sourceZone)
