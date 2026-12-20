@@ -594,6 +594,60 @@ public sealed class SpatialEffectTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TokenPushCanExcludeVisibleMatchingGroundDestinations(bool excludeSameDef)
+    {
+        var room = await Create($$$"""
+            {
+              "id":"delivery","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "operations":[
+                {"type":"pushToken","spaces":4,"allowOccupied":true,
+                 "excludeSameDef":{{{JsonSerializer.Serialize(excludeSameDef)}}},
+                 "target":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["practice-crate"]}}
+              ]
+            }
+            """, tokenDefs: [new("practice-crate", "物资箱", "#aabbcc", null)]);
+        var board = room.Board;
+        var box = new TokenView("box", "practice-crate", "物资箱", null, 0, 1, true, null);
+        board.Tokens.AddRange([
+            box,
+            box with { Id = "other", X = 1 },
+            box with { Id = "private", X = 2 },
+            box with { Id = "down", X = 3, FaceUp = false },
+            box with { Id = "carried", X = 4 },
+            box with { Id = "different", DefId = null, Y = 0 }
+        ]);
+        board.Story!.Tokens.Add("private", new("supplies", "p1"));
+        board.Figures.Add(Figure("carrier", 4, 1));
+        board.Interaction.Carriers["carried"] = "carrier";
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+
+        var targets = Assert.IsType<PendingChoice>(batch.Choice).Options;
+        Assert.Equal(2, targets.Length);
+        Assert.Equal(new Cell(0, 1), targets.Single(item => item.Id == "box").Cell);
+        Assert.NotEqual(targets[0].Label, targets[1].Label);
+        rules.Resolve("box");
+        rules.Drain();
+
+        var ids = Assert.IsType<PendingChoice>(batch.Choice).Options.Select(item => item.Id).ToArray();
+        Assert.Equal(!excludeSameDef, ids.Contains("cell:1:1"));
+        Assert.Contains("cell:0:0", ids);
+        Assert.Contains("cell:2:1", ids);
+        Assert.Contains("cell:3:1", ids);
+        Assert.Contains("cell:4:1", ids);
+        Assert.DoesNotContain("cell:5:1", ids);
+        rules.Resolve("cell:4:1");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(4, board.Tokens.Single(item => item.Id == "box").X);
+    }
+
+    [Theory]
     [InlineData(0, 2)]
     [InlineData(2, 4)]
     public async Task TokenPushUsesStoredTestSuccesses(int successes, int finalX)

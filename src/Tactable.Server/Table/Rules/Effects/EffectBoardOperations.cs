@@ -431,9 +431,14 @@ internal sealed partial class EffectExecution
             PushSpaces = spaces,
             AllowOccupied = Read<bool>("allowOccupied")
         };
+        // 同类标记只限制终点。按选择方可见的正面判断，避免从缺失的选项推断暗面内容。
+        var blocked = Read<bool>("excludeSameDef") && target.TokenDefId is { } defId
+            ? SpatialObjects("token").Where(item => item.TokenDefId == defId && item.Id != token.Id
+                && !Board.Interaction.Carriers.ContainsKey(item.Id)).Select(item => item.Point.Cell).ToHashSet()
+            : null;
         // 与剧情推动共用通行规则。跳过表示保持原格，后续效果照常结算。
         var cells = StoryPlacement.Candidates(rules.Room, Board, placement, null, [], null, movingToken: token)
-            .Where(cell => cell.X != token.X || cell.Y != token.Y)
+            .Where(cell => (cell.X != token.X || cell.Y != token.Y) && blocked?.Contains(cell) != true)
             .Select(cell => Space(cell.X, cell.Y)).ToArray();
         var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
             ? "暗面标记" : target.Label;
