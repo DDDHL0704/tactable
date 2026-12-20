@@ -2022,6 +2022,93 @@ public sealed class CampaignAgendaTests
             .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
     }
 
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("reserve")]
+    [InlineData("open")]
+    [InlineData("initial")]
+    [InlineData("missingLink")]
+    [InlineData("noPoint")]
+    public async Task TemporaryDeploymentChecksRosterLinkAndSpaceBeforeRevealing(string scenario)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var leader = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            leader["figures"] = 1;
+            if (scenario != "missingLink")
+                leader["tags"] = new JsonArray("Commander");
+            var guest = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+            guest["figures"] = 1;
+            guest["cost"] = 9;
+            var script = package["scenarios"]![0]!["script"]!;
+            script["statusPlacementAnywhere"] = scenario != "noPoint";
+            if (scenario == "noPoint")
+                script["regions"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"inactive","name":"封闭区","cells":[[2,0]],"deployment":{"seat":"p1","active":false}}
+                    """));
+            var groups = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """)!.AsArray();
+            if (scenario is "initial" or "reserve")
+            {
+                var group = new JsonObject { ["ref"] = "guest", ["unitDefId"] = "p1-unit-2", ["seat"] = "p1" };
+                if (scenario == "reserve")
+                    group["reserve"] = true;
+                else
+                    group["cells"] = JsonNode.Parse("[[0,0]]");
+                groups.Add(group);
+            }
+            script["setup"]!["groups"] = groups;
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"end-patrol","name":"演练结束","mode":"manual","when":{"type":"manual"},
+                 "hint":{"text":"结算巡逻组伤害"},"actions":[{"type":"figure.adjust","groupRef":"patrol","damage":20}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["round.end"],"operations":[
+                   {"type":"deployTemporaryUnit","unitDefId":"p1-unit-2","prompt":"选择关联棋子",
+                    "linkTo":{"kind":"ally","objectKind":"figure","tags":["Commander"]}}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch-end","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                 "mode":"triggered","timing":["figure.defeated"],
+                 "conditions":{"type":"compare","ref":"defeat.figure","operator":"eq","value":{"ref":"source.deploymentLink"}},
+                 "operations":[{"type":"finishAgenda","action":"discard"}]}
+                """));
+        });
+        var cardId = await HoldSecretAgenda(game);
+        var room = await game.Open("first");
+        var token = game.Token;
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", token);
+        await hero.Join(room, "运输队", "p2", token);
+        if (scenario == "open")
+            await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var offered = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
+        if (scenario != "ready")
+        {
+            Assert.Null(offered.Action.Choice);
+            return;
+        }
+        var placing = await Choose(officer, offered, "play", token);
+        Assert.Contains(Cards(placing, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+        var deployed = await Choose(officer, placing, placing.Action.Choice!.Options!.First().Id, token);
+        Assert.Contains(Cards(deployed, "p1-play"), card => card.OwnedCardId == cardId);
+        var unit = Assert.Single(deployed.Figures, figure => figure.UnitDefId == "p1-unit-2");
+        Assert.NotNull(unit.X);
+        var linked = Assert.Single(initial.Figures, figure => figure.UnitDefId == "p1-unit-1");
+        var gone = await officer.Apply(new { type = "story.trigger", eventId = "end-patrol" }, token);
+        Assert.True(gone.Figures.Single(figure => figure.Id == linked.Id).Defeated);
+        Assert.DoesNotContain(Cards(gone, "p1-play"), card => card.OwnedCardId == cardId);
+        Assert.Null(gone.Figures.Single(figure => figure.Id == unit.Id).X);
+    }
+
     private static async Task<string> HoldSecretAgenda(PreparationGame game)
     {
         var campaign = await game.Change(game.OfficerHttp, "adjust", new

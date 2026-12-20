@@ -499,6 +499,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     // 排序和实际执行共用首步候选检查。预览不扣费，也不公开秘密牌。
     internal bool CanStart() =>
         !OnlyChangesLockedAttackResults() && HasRequiredMovementCandidate() && HasRequiredFreeDeploymentCandidate()
+        && HasTemporaryDeploymentCandidate()
         && HasDefeatedFigureDeploymentCandidate() && HasSeatCompanionDeploymentCandidate()
         && HasSecretAgendaOpenDeploymentCandidate() && HasRequiredInteractionCandidate()
         && HasRequiredPowerRecipient() && HasRequiredWeaponExhaustCandidate()
@@ -711,6 +712,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("activation.groupId")) is { } groupId
             && HeroPlayZone(Board, groupId) is { } heroZone)
             return JsonSerializer.SerializeToElement(heroZone);
+        if (key == "source.deploymentLink" && Source.CardId is { } sourceCard
+            && Board.Story?.TemporaryDeployments.Values.LastOrDefault(item => item.SourceCardId == sourceCard)
+                ?.LinkedFigureId is { } linkedFigure)
+            return JsonSerializer.SerializeToElement(linkedFigure);
         if (key == "source.attachedGroup" && FindCard(null)?.Card.AttachedToGroupId is { } attachedGroup
             && StoryVisibility.CanSeeGroup(Board, attachedGroup, Seat))
             return JsonSerializer.SerializeToElement(attachedGroup);

@@ -28,6 +28,8 @@ internal sealed partial class BoardActions
             if (!legacy && input.Property("targetFigureId").ValueKind != System.Text.Json.JsonValueKind.Undefined)
                 throw new OperationError("一次只能指定一个攻击目标");
             target = legacy ? new("figure", input.Text("targetFigureId")) : AttackTarget.Read(input);
+            if (DeploymentAttackBlock(attacker, target) is { } blocked)
+                throw new OperationError(blocked);
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
             var geometry = TableGeometry.For(board, room.Package, attacker);
             var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;

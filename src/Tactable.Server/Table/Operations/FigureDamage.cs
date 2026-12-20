@@ -335,6 +335,7 @@ internal static class FigureDamage
 
         if (result.Kind == FigureDefeatKind.Defeated)
             result = result with { Figure = result.Figure with { Strain = 0 } };
+        RemoveLinkedFigures(board, figure.Id);
         Store(board, result.Figure);
         if (result.Kind != FigureDefeatKind.Wounded)
             board.FigureConditions.Instances.Remove(figure.Id);
@@ -361,8 +362,30 @@ internal static class FigureDamage
     {
         var changed = Store(board, figure with { Defeated = defeated, X = null, Y = null });
         if (defeated)
+        {
+            RemoveLinkedFigures(board, figure.Id);
             StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
+        }
         return changed;
+    }
+
+    private static void RemoveLinkedFigures(BoardState board, string defeatedId)
+    {
+        if (board.Story is not { } story)
+            return;
+        foreach (var (id, deployment) in story.TemporaryDeployments)
+        {
+            if (deployment.LinkedFigureId != defeatedId || board.Figures.Find(item => item.Id == id) is not { } figure
+                || !story.EvacuatedFigures.Add(id))
+                continue;
+            // 关联结束是离场，不再次触发击败，也不把携带的物件算成交付。
+            BoardActions.DropCarriedTokens(board, figure);
+            GroupAttachments.Return(board, figure.GroupId);
+            board.StoredMovementPoints.Remove(id);
+            Store(board, figure with { X = null, Y = null, EvacuatedRound = board.Round });
+            if (board.Activation?.FigureId == id)
+                board.Activation = null;
+        }
     }
 
     internal static void RepairLegacyWithdrawals(BoardState board)
