@@ -56,6 +56,12 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public List<string> SetupNotes { get; init; } = [];
     public bool OpeningRulesPending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? OpeningAllyUnitDefId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string? OpeningAllyGroupId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long AllyThreatPayments { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OpeningAllyDeploymentPending { get; set; }
     public bool SkipStatusThreatIncrease { get; set; }
     public bool BlockStatusDeployment { get; set; }

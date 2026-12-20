@@ -117,8 +117,9 @@ internal static partial class PackageValidation
         {
             if (card.Preparation is { } preparation
                 && (preparation.AllyUnitDefId is not null || preparation.AllyEliteUnitDefId is not null))
-                Require(card.Deck == "奖励" && card.Side == "p2" && preparation.DeploymentOnly == true
+                Require(card.Side == "p2" && preparation.DeploymentOnly == true
                     && preparation.AllyUnitDefId is { } regular && allyUnits.Contains(regular)
+                    && (card.Deck == "奖励" || package.Units.Any(u => u.Id == regular && u.CardId == card.Id))
                     && (preparation.AllyEliteUnitDefId is not { } elite || elite != regular && allyUnits.Contains(elite)),
                     $"奖励牌「{ContentName.Display(card.Name, card.NameZh)}」的盟友部署定义无效");
         }

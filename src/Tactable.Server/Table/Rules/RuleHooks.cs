@@ -44,6 +44,7 @@ internal sealed class RuleHooks
         Stories.OpeningHeroPlacement.Register(this);
         SkirmishOpening.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
+        continuations.Add(ModePreset.AllyThreatContinuation, ModePreset.AfterRegularThreat);
         continuations.Add(ModePreset.StatusReadyContinuation, ModePreset.ReadyAfterStatusThreat);
         continuations.Add(ResourceIncrease.Continuation, ResourceIncrease.Complete);
         continuations.Add(EffectExecution.ResourceContinuation, EffectExecution.ContinueAfterResource);

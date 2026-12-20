@@ -52,10 +52,19 @@ public sealed record StoryStep(
 public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
 
 public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
+public sealed record StoryOpeningAlly(string[]? RequiredUnitDefIds = null, bool UnusedOnly = false,
+    bool LoanIfUnowned = false, bool Disabled = false, bool SplitCost = false, string? StorybookId = null)
+{
+    internal StoryOpeningAlly? ForBook(string id) => StorybookId is null || StorybookId == id ? this : null;
+}
+
 public sealed record MissionScript(
     StoryText Briefing, Objective[] Objectives, StoryRegion[]? Regions, StoryDoor[]? Doors, StorySetup? Setup,
     StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryOpeningAlly? OpeningAlly { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryMapStage[]? MapStages { get; init; }
 

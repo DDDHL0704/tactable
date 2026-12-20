@@ -10,6 +10,7 @@ internal static class ModePreset
     private const string BlueScore = "vp-p2";
     public const string Threat = "threat";
     internal const string StatusContinuation = "round.status.continue";
+    internal const string AllyThreatContinuation = "round.status.ally";
     internal const string StatusReadyContinuation = "round.status.ready";
     internal const string ThreatLevel = "threat-level";
 
@@ -72,13 +73,35 @@ internal static class ModePreset
         var level = EffectRuntime.TrackerValue(board, ThreatLevel);
         if (board.Story?.SkipStatusThreatIncrease != true && ResourceIncrease.CanRespond(rules, threat, level, "status"))
         {
-            ResourceIncrease.Begin(rules, threat, level, "status", StatusReadyContinuation);
+            ResourceIncrease.Begin(rules, threat, level, "status", AllyThreatContinuation);
             return $"第 {board.Round} 回合开始发放威胁";
         }
 
-        var text = StartStatus(rules.Room, board);
-        EnqueueStatusForStandaloneRoom(rules);
-        return text;
+        return StartStatus(rules.Room, board, rules);
+    }
+
+    internal static void AfterRegularThreat(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        if (!GrantAllyThreat(rules.Room, rules.Board, rules))
+            ReadyAfterStatusThreat(rules, trigger);
+    }
+
+    // 盟友的追加威胁有独立的响应窗口，常规威胁结算后再消耗一次。
+    private static bool GrantAllyThreat(RoomState room, BoardState board, RuleBatchContext? rules)
+    {
+        if (board.Story is not { AllyThreatPayments: > 0 } story)
+            return false;
+        story.AllyThreatPayments--;
+        var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
+        var tracker = board.Trackers[index];
+        rules?.Log(RuleTiming.RoundStatus, $"盟友追加 2 点威胁，剩余 {story.AllyThreatPayments} 次。");
+        if (rules is not null && ResourceIncrease.CanRespond(rules, tracker, 2, "allyStatus"))
+        {
+            ResourceIncrease.Begin(rules, tracker, 2, "allyStatus", StatusReadyContinuation);
+            return true;
+        }
+        SetTracker(room, board, index, (long)tracker.Value + 2);
+        return false;
     }
 
     internal static void ReadyAfterStatusThreat(RuleBatchContext rules, RuleTrigger trigger)
@@ -93,7 +116,7 @@ internal static class ModePreset
             rules.Enqueue(RuleTiming.RoundStatus, $"round:{rules.Board.Round}");
     }
 
-    public static string StartStatus(RoomState room, BoardState board)
+    public static string StartStatus(RoomState room, BoardState board, RuleBatchContext? rules = null)
     {
         var threatLog = "跳过按威胁等级增加威胁";
         if (board.Story?.SkipStatusThreatIncrease != true)
@@ -104,7 +127,12 @@ internal static class ModePreset
             var updated = SetTracker(room, board, index, (long)threat.Value + level);
             threatLog = $"按威胁等级增加 {level} 点威胁，{threat.Value} → {updated.Value}";
         }
-        return $"{EnterDeploymentPhase(board)}，{threatLog}。";
+        if (GrantAllyThreat(room, board, rules))
+            return threatLog;
+        var text = $"{EnterDeploymentPhase(board)}，{threatLog}。";
+        if (rules is not null)
+            EnqueueStatusForStandaloneRoom(rules);
+        return text;
     }
 
     private static string EnterDeploymentPhase(BoardState board)

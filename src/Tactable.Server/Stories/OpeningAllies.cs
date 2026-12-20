@@ -42,10 +42,11 @@ internal static class OpeningAllies
 
     internal static bool Offer(RuleBatchContext rules, Campaign? campaign)
     {
-        if (campaign is null)
+        var rule = Scenario(rules).Script?.OpeningAlly?.ForBook(rules.Board.Story!.StorybookId);
+        if (campaign is null || rule?.Disabled == true)
             return false;
         var origins = OpeningDeployment.For(rules, true, Origins).Origins;
-        if (origins.Length == 0)
+        if (origins.Length == 0 && rule?.RequiredUnitDefIds is null)
             return false;
 
         var owned = from card in campaign.OwnedCards
@@ -57,13 +58,26 @@ internal static class OpeningAllies
             new[] { awards.Key }.Concat(awards.Skip(1).Any()
                 ? awards.Select(item => item.AllyEliteUnitDefId).OfType<string>() : []))
             .ToHashSet();
+        if (rule?.RequiredUnitDefIds is { } required)
+        {
+            eligible.IntersectWith(required);
+            // 只有尚未获得任何指定盟友时才可借用。出场限制和禁用名单不能触发借用。
+            if (eligible.Count == 0 && rule.LoanIfUnowned)
+                eligible.UnionWith(required);
+            if (rule.UnusedOnly)
+                eligible.RemoveWhere(id => campaign.Tasks.Any(task =>
+                    task.Status == "settled" && task.OpeningAllyUnitDefId == id));
+        }
         var excluded = Scenario(rules).Script?.RosterExclusions?.GetValueOrDefault(Seat) ?? [];
         var options = rules.Room.Package.Units.Where(unit => eligible.Contains(unit.Id) && !excluded.Contains(unit.Id)
                 && CanDeploy(rules, unit, origins))
             .Select(unit => new ChoiceOptionView($"unit:{unit.Id}", ContentName.Display(unit.Name, unit.NameZh))).ToArray();
+        if (rule?.RequiredUnitDefIds is not null && options.Length == 0)
+            throw new OperationError("本任务必须部署盟友，但没有符合条件且能落位的小组");
         if (options.Length == 0)
             return false;
-        rules.Ask(Seat, ChooseAlly, "选择开场部署的盟友", [.. options, new(Skip, "不部署盟友")], ChooseAlly);
+        rules.Ask(Seat, ChooseAlly, "选择开场部署的盟友",
+            rule?.RequiredUnitDefIds is null ? [.. options, new(Skip, "不部署盟友")] : options, ChooseAlly);
         return true;
     }
 
@@ -117,17 +131,25 @@ internal static class OpeningAllies
         }
         var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat);
         var tracker = board.Trackers[index];
-        if (ResourceIncrease.CanRespond(rules, tracker, cost.Total, "openingAlly"))
+        var story = board.Story!;
+        story.OpeningAllyGroupId = group.Id;
+        story.OpeningAllyUnitDefId = unit.Id;
+        story.AllyThreatPayments = Scenario(rules).Script?.OpeningAlly?.ForBook(story.StorybookId)?.SplitCost == true
+            ? cost.Total / 2 : 0;
+        var immediate = cost.Total - story.AllyThreatPayments;
+        if (story.AllyThreatPayments > 0)
+            rules.Log("deploy", $"盟友部署后剩余 {story.AllyThreatPayments} 次状态阶段追加威胁。");
+        if (ResourceIncrease.CanRespond(rules, tracker, immediate, "openingAlly"))
         {
-            ResourceIncrease.Begin(rules, tracker, cost.Total, "openingAlly");
+            ResourceIncrease.Begin(rules, tracker, immediate, "openingAlly");
             rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}。");
         }
         else
         {
-            var updated = ModePreset.SetTracker(rules.Room, board, index, (long)tracker.Value + cost.Total);
+            var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + immediate);
             rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}，威胁 {tracker.Value} → {updated.Value}。");
         }
-        board.Story!.OpeningAllyDeploymentPending = true;
+        story.OpeningAllyDeploymentPending = true;
         GroupAttachments.Deployed(rules, group, cost.Cards);
     }
 

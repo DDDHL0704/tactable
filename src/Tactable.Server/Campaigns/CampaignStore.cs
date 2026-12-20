@@ -564,7 +564,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (settlement is not null)
             logs = [.. logs, .. CampaignSettlementLog.Balances(before, after, room)];
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
-            room.UpdatedAt, settlement?.Notes, before, after) { MissionId = room.MissionId };
+            room.UpdatedAt, settlement?.Notes, before, after)
+        {
+            MissionId = room.MissionId,
+            OpeningAllyUnitDefId = settlement is null ? null : room.Board.Story?.OpeningAllyUnitDefId
+        };
         var story = campaign.Story is { } current ? current with { ActiveMissionId = null, ActiveAgendaSide = false } : null;
         if (settlement is null && story is not null && campaign.Preparation is { } abandoning)
         {
