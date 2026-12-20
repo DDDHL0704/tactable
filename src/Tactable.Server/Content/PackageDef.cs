@@ -266,7 +266,22 @@ public sealed record CardDef(
     public WeaponModificationDef? Modification { get; init; }
 }
 
-public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Unique = false);
+public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Unique = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequiredUnitId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int CommandCostBonus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UniqueArmy { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AlliedDeploymentsDef? Allies { get; init; }
+}
+
+public sealed record AlliedDeploymentsDef(string Faction, int Limit);
 
 public sealed record CardWeaponDef(AttackDef Attack, SurgeDef[]? Surges = null, int ModificationSlots = 0)
 {

@@ -19,6 +19,8 @@ internal static class SkirmishRoster
         var cards = package.Cards.ToDictionary(card => card.Id);
         ZoneState Zone(string kind) => board.Zones.Single(zone => zone.Id == $"{seat}-{kind}");
         var deployments = units.Select(unit => new Deployment(unit.Name, unit.Faction, unit.Rank, unit.Unique, unit.Cost)).ToList();
+        var upgrades = new List<SkirmishUpgradeDef>();
+        var assigned = new HashSet<string>();
         foreach (var card in Zone("play").Cards)
         {
             if (card.DefId is null || cards[card.DefId].SkirmishUpgrade is not { } upgrade)
@@ -26,8 +28,18 @@ internal static class SkirmishRoster
             var definition = cards[card.DefId];
             if (!card.FaceUp || card.Disabled || card.SecretOwner is not null)
                 throw new OperationError($"{label} 的升级牌必须公开生效");
+            if (upgrade.RequiredUnitId is { } id)
+            {
+                if (!units.Any(unit => unit.Id == id))
+                    throw new OperationError($"{label} 缺少专属升级牌指定的部署单位");
+                if (!assigned.Add(id))
+                    throw new OperationError($"{label} 同一单位只能使用一张专属升级牌");
+            }
+            upgrades.Add(upgrade);
             deployments.Add(new(definition.Name, upgrade.Faction, upgrade.Rank, upgrade.Unique, definition.Cost!.Value));
         }
+        if (upgrades.Any(u => u.UniqueArmy) && deployments.Any(d => !d.Unique))
+            throw new OperationError($"{label} 的部署牌必须全部独特");
         var cost = deployments.Sum(d => (long)d.Cost);
         if (cost > 40)
             throw new OperationError($"{label} 的部署总费用不能超过 40");
@@ -43,7 +55,11 @@ internal static class SkirmishRoster
 
         // 带混编规则的单位仍由开场效果核对可加入的阵营、标签和数量。
         var factions = deployments.Select(d => d.Faction).OfType<string>().Distinct().ToArray();
-        if (factions.Length > 1 && !(package.Effects ?? []).Any(effect =>
+        // 升级牌也算部署牌。按单张授权核对完整阵容，不能借外援继续引入第三个阵营。
+        if (factions.Length > 1 && !upgrades.Any(u => u.Allies is { } allies
+                && factions.All(f => f == u.Faction || f == allies.Faction)
+                && deployments.Count(d => d.Faction == allies.Faction) <= allies.Limit)
+            && !(package.Effects ?? []).Any(effect =>
             effect.Source.Kind == "unit" && effect.Conditions is null && effect.Mode == "triggered"
             && effect.Timing.Contains(RuleTiming.SkirmishSetupComplete)
             && effect.Operations.Any(op => op.Type == "validateRoster"
@@ -60,8 +76,9 @@ internal static class SkirmishRoster
                 || card.SecretOwner is { } owner && owner != seat || cards[card.DefId] is not { Deck: "command", Cost: >= 0 }))
             throw DeckError("须准备 15 张有费用的指令牌，手牌和弃牌区须为空");
         var commands = deck.Cards.Select(card => cards[card.DefId!]).ToArray();
-        if (commands.Sum(card => (long)card.Cost!.Value) > 15)
-            throw DeckError("的指令牌总费用不能超过 15");
+        var budget = 15 + upgrades.Sum(u => (long)u.CommandCostBonus);
+        if (commands.Sum(card => (long)card.Cost!.Value) > budget)
+            throw DeckError($"的指令牌总费用不能超过 {budget}");
         foreach (var copies in commands.GroupBy(card => card.Name).Where(group => group.Count() > 1))
         {
             if (copies.Any(card => card.CommandLimit is null))
