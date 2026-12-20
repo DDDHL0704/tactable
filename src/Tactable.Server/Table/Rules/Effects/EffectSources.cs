@@ -331,7 +331,8 @@ internal static partial class EffectRuntime
                             var activeModification = def?.Modification is not null
                                 && effect.Mode == "activated" && trigger.Timing == RuleTiming.EffectActivate;
                             var grantAttackDice = source.GrantTo is not null && trigger.Timing == RuleTiming.AttackDicePool;
-                            var checkCard = activeModification || holderWeapon || manual || selectingSight || checkingTarget
+                            var grantsImmunity = trigger.Timing == RuleTiming.ConditionApplyCheck;
+                            var checkCard = grantsImmunity || activeModification || holderWeapon || manual || selectingSight || checkingTarget
                                 || grantAttackDice || onDeclaration || effect.Cost?.Type == "surge"
                                 || interactionBefore && effect.Mode == "activated";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
@@ -346,7 +347,7 @@ internal static partial class EffectRuntime
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
                                     || (holderWeapon || !checkingTarget)
                                         && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card),
-                                            source.AllowExhausted) is not null)
+                                            grantsImmunity || source.AllowExhausted) is not null)
                                     continue;
 
                                 if (heroId is not null && zone.Id != heroZonePrefix + heroId)
