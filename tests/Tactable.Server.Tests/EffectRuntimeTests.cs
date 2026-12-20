@@ -4119,6 +4119,72 @@ public sealed class EffectRuntimeTests
         static int Score(TableView table) => table.Trackers.Single(tracker => tracker.Id == "vp-p1").Value;
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task PrivateCommandInspectionAndReorderingNeverExposeOptionsOrDiscard(int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var look = Effect("review", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"inspectCommandHand"}""",
+            """{"type":"arrangeDeck","deck":"p2-deck","count":3,"orderOnly":true}""");
+        var room = await Create(http, token, [look]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-01" }, token);
+        for (var i = 1; i <= count; i++)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-deck", defId = $"p2-card-0{i}" }, token);
+
+        var seen = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var option = Assert.Single(seen.Action.Choice!.Options!);
+        Assert.Equal(demo.Cards.Single(card => card.Id == "p2-card-01").Name, option.Label);
+        Assert.Null((await blue.View(view => view.Seq == seen.Seq, token)).Action.Choice!.Options);
+        var arrange = await red.Apply(Choose(seen, option.Id), token);
+        Assert.Equal(count, arrange.Action.Choice!.Options!.Length);
+        Assert.Null((await blue.View(view => view.Seq == arrange.Seq, token)).Action.Choice!.Options);
+        var top = arrange.Action.Choice.Options[^1];
+        var result = await red.Apply(Choose(arrange, top.Id), token);
+        if (count == 3)
+            result = await red.Apply(Choose(result, result.Action.Choice!.Options![0].Id), token);
+        Assert.Null(result.Action.Choice);
+        Assert.Empty(result.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        var drawn = await blue.Apply(new { type = "card.draw", fromZoneId = "p2-deck", toZoneId = "p2-hand", count = 1 }, token);
+        Assert.Equal(top.Id, drawn.Zones.Single(zone => zone.Id == "p2-hand").Cards.Last().Id);
+    }
+
+    [Fact]
+    public async Task PublicCommandDiscardCreditsItsActualCostAndUndoesWithIt()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("trade", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"chooseMoveCard","zone":"owner.hand","destination":"owner.discard","deck":"command",
+             "prompt":"选择指令牌","onSuccess":[{"type":"resource","target":"owner","resourceId":"vp-p1",
+             "delta":{"ref":"discardedCommand.cost"}}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-03" }, token);
+        var offer = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var result = await red.Apply(Choose(offer, Assert.Single(offer.Action.Choice!.Options!).Id), token);
+        Assert.Equal(2, result.Trackers.Single(item => item.Id == "vp-p1").Value);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undo.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Single(undo.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+    }
+
     [Fact]
     public async Task ExchangeCommandDiscardsKeepsOpponentHandPrivateAndUsesMinimumCost()
     {

@@ -323,9 +323,31 @@ internal sealed partial class EffectExecution
             destination.Cards.AddRange(shuffled);
         }
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
+        state.Values.Remove("discardedCommand.cost");
+        if (source.Kind == "hand" && destination.Kind == "discard" && moved.FaceUp
+            && rules.Room.Package.Cards.FirstOrDefault(item => item.Id == moved.DefId)
+                is { Deck: "command", Cost: { } cost })
+            state.Values["discardedCommand.cost"] = JsonSerializer.SerializeToElement(cost);
 
         state.Changed = true;
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    private void InspectCommandHand()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        var opponent = EffectRuntime.Opponent(Seat);
+        if (Board.Zones.Find(zone => zone.Id == $"{opponent}-hand" && !zone.Disabled) is not { } hand)
+            return;
+        var names = (from card in hand.Cards
+                     where !card.Disabled && card.AttachedToGroupId is null
+                     join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
+                     where definition.Deck == "command"
+                     select ContentName.Display(definition.Name, definition.NameZh)).ToArray();
+        // 牌名只能写在查看者的私有选项，公开提示和确认编号均不含手牌信息。
+        var label = names.Length == 0 ? "没有指令牌" : string.Join("、", names);
+        Pick("inspectCommandHand", [new("confirm", label)], "查看对方指令牌后确认", always: true);
     }
 
     private void ExchangeCommandDiscards()
@@ -648,14 +670,23 @@ internal sealed partial class EffectExecution
             && zone.Kind == "deck" && !zone.Disabled)
             ?? throw new OperationError("找不到效果的牌堆");
         var count = Number("count", 1);
+        var orderOnly = Read<bool>("orderOnly");
+        if (orderOnly)
+            count = Math.Min(count, deck.Cards.Count);
         if (count > deck.Cards.Count || deck.Cards.Take(count).Any(card => card.Disabled))
             throw new OperationError("牌堆没有足够可处理的牌");
         var viewed = deck.Cards.Take(count).ToArray();
+        if (orderOnly && viewed.Length == 1)
+        {
+            Pick("inspectTop", [CardOption(viewed[0])], "查看牌堆顶牌后确认", always: true,
+                choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
+            return;
+        }
         var discarded = state.Selections
             .Where(item => item.Key.StartsWith("arrange.discard.") && item.Value != "@arrange.done")
             .Select(item => viewed.FirstOrDefault(card => card.Id == item.Value))
             .Where(card => card is not null).Cast<CardView>().DistinctBy(card => card.Id).ToArray();
-        if (!state.Selections.ContainsKey("arrange.discard.done"))
+        if (!orderOnly && !state.Selections.ContainsKey("arrange.discard.done"))
         {
             var options = viewed.Where(card => !discarded.Any(item => item.Id == card.Id))
                 .Select(CardOption).Append(new("@arrange.done", "完成弃牌选择")).ToArray();
@@ -679,7 +710,7 @@ internal sealed partial class EffectExecution
             var options = remaining.Where(card => !ordered.Any(item => item.Id == card.Id))
                 .Select(CardOption).ToArray();
             var selected = Pick($"arrange.order.{ordered.Count}", options, "选择下一张放在牌堆顶的牌",
-                always: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
+                always: !orderOnly, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
             if (selected is null || rules.IsPaused)
                 return;
             ordered.Add(remaining.Single(card => card.Id == selected));

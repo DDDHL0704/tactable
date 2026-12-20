@@ -888,6 +888,8 @@ internal sealed partial class EffectValidation
                         optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
+                case "inspectCommandHand":
+                    break;
                 case "exchangeCommandDiscards":
                     args.String("prompt");
                     args.String("paymentPrompt");
@@ -929,6 +931,10 @@ internal sealed partial class EffectValidation
                     args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
                     break;
                 case "arrangeDeck":
+                    args.Check("orderOnly", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    Require(!args.Has("destination") || args["orderOnly"].ValueKind != JsonValueKind.True,
+                        $"{args.Label}只排序时不能指定弃牌区");
                     args.String("deck");
                     args.Value("count", 1);
                     args.String("destination", optional: true);
