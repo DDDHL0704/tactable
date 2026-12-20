@@ -226,13 +226,14 @@ internal sealed partial class EffectValidation
                 Require(effect.Source is { Kind: "card", SecretAgenda: false }
                     && effect.Mode is "activated" or "triggered" && !manual && cost.Type != "surge",
                     $"{label}的 cost.claimedCrate 只用于场上补给牌的主动或触发效果");
-            if (cost.MovementPoints is not null)
-                Require(cost.MovementPoints > 0 && effect.Mode == "activated" && !manual
+            if (cost.MovementPoints is not null || cost.ChooseMovementPoints)
+                Require((cost.ChooseMovementPoints ? cost.MovementPoints is null : cost.MovementPoints > 0)
+                    && effect.Mode == "activated" && !manual
                     && effect.Timing is [RuleTiming.EffectActivate] && cost.Type != "surge"
                     && !effect.Source.SecretAgenda,
-                    $"{label}的 cost.movementPoints 需要正整数，只用于激活期间的主动效果");
+                    $"{label}的 cost.movementPoints 需要正整数，与 chooseMovementPoints 二选一，只用于激活期间的主动效果");
             Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0
-                    && (cost.ClaimedCrate || cost.MovementPoints > 0 || cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
+                    && (cost.ClaimedCrate || cost.ChooseMovementPoints || cost.MovementPoints > 0 || cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0
                 && cost.Damage is null or > 0 && (cost.Damage is null || cost.Strain is null),
                 $"{label}的 cost 需要费用类型和非负整数，或填写补给箱、移动点、疲劳、伤害或横置费用。数值附加费用必须大于 0，疲劳和伤害费用只能填一项");
@@ -314,8 +315,8 @@ internal sealed partial class EffectValidation
                 && effect.Source.GroupAttachment != "available";
             var surge = effect.Cost?.Type == "surge"
                 && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve);
-            Require(effect.Source.Kind == "card" && (notice || surge),
-                $"{label}的 source.allowExhausted 只用于场上牌的无费用手动提醒或付涌动效果");
+            Require(effect.Source.Kind == "card" && (notice || surge || effect.Cost?.ChooseMovementPoints == true),
+                $"{label}的 source.allowExhausted 只用于场上牌的无费用手动提醒、付涌动或自选移动点费用效果");
         }
         if (effectTimings.Contains(RuleTiming.VisibilityCheck))
         {
