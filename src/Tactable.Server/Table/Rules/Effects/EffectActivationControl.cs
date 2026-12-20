@@ -205,9 +205,14 @@ internal sealed partial class EffectExecution
         var reference = ArgText("groupRef");
         var includeHeroTokens = reference is null && TargetSpecFor("target")?.DeploymentState == "spent";
         var eligibleGroups = UsedDeploymentGroups(includeHeroTokens).ToDictionary(group => group.Id);
+        var byFigure = reference is null && TargetSpecFor("target")?.ObjectKind == "figure";
+        // 距离与特性按棋子筛选，重置资格和消耗的激活标记仍按组判断。
         var id = reference is not null ? Reference(reference)
-            : Target(legal: item => item.Kind == "deploymentGroup" && eligibleGroups.ContainsKey(item.Id),
-                prompt: "选择一个要重置的部署组")?.Id;
+            : byFigure
+                ? Target(legal: item => item.Figure is { } figure && eligibleGroups.ContainsKey(figure.GroupId),
+                    prompt: "选择一枚棋子重置其部署组")?.Figure?.GroupId
+                : Target(legal: item => item.Kind == "deploymentGroup" && eligibleGroups.ContainsKey(item.Id),
+                    prompt: "选择一个要重置的部署组")?.Id;
         if (id is null || !eligibleGroups.TryGetValue(id, out var group))
             return;
         var restoreOne = includeHeroTokens && Board.Figures.Any(figure => figure.GroupId == group.Id

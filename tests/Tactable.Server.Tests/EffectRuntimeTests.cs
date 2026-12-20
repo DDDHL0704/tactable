@@ -3973,6 +3973,40 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ReadyGroupByFigureOnlyOffersNearbyUsedAlliesAndRestoresTheGroupOnUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("signal", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"readyGroup","target":{"kind":"adjacent","objectKind":"figure","relation":"ally"}}""") with
+        {
+            Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+        };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var first = await Place(red, "p1", 2, 1, token);
+        var second = await Place(red, "p1", 1, 2, token);
+        var far = await Place(red, "p1", 4, 1, token);
+        await Place(red, "p1", 2, 2, token);
+        foreach (var group in new[] { first, second, far })
+            await red.Apply(new { type = "group.setActivated", groupId = group.Id, activated = true }, token);
+        var seen = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.Equal(new[] { first.FigureIds[0], second.FigureIds[0] }.Order(),
+            seen.Action.Choice!.Options!.Select(option => option.Id).Order());
+        var done = await red.Apply(Choose(seen, second.FigureIds[0]), token);
+        Assert.False(done.Groups.Single(g => g.Id == second.Id).Activated);
+        Assert.True(done.Groups.Single(g => g.Id == first.Id).Activated);
+        Assert.True(done.Groups.Single(g => g.Id == far.Id).Activated);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.True(undo.Groups.Single(g => g.Id == second.Id).Activated);
+    }
+
+    [Fact]
     public async Task ReadyGroupOnlyOffersPublicUsedGroupsWithFiguresInPlay()
     {
         await using var app = new TactableApp();
