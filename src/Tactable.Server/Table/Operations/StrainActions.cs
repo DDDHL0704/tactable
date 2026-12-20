@@ -19,7 +19,7 @@ internal sealed partial class BoardActions
             "recover" => (StrainMode.Recover, "恢复"),
             _ => throw new OperationError("疲劳模式无效")
         };
-        var changed = FigureDamage.AdjustStrain(room, board, figure, mode, amount);
+        var changed = FigureDamage.AdjustStrain(room, board, rules, figure, mode, amount);
         return StrainDescription(figure, changed, $"{verb} {amount} 点疲劳");
     }
 
