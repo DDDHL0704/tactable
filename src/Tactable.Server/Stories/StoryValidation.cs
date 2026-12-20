@@ -518,6 +518,8 @@ internal static class StoryValidation
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && (action.Placement?.PushSpaces is null || action.Type == "token.move")
                     && (action.DamageDice is null || action is { Type: "figure.adjust", ByActor: true })
+                    && (!action.IncludeOpeningAlly || !setup && action is
+                        { Type: "hero.place", OffMapOnly: true, HeroId: null, UnitDefId: null, Damage: null })
                     && (setup || action.Type != "ally.reserve")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }

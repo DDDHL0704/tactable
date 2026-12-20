@@ -77,6 +77,89 @@ public sealed class OpeningHeroPlacementTests
         Assert.Equal(placedFigures.Length, placedFigures.Select(figure => $"{figure.X},{figure.Y}").Distinct().Count());
     }
 
+    [Fact]
+    public async Task IncludingAnOpeningAllyRequiresOffMapPlacement()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"hero.place","includeOpeningAlly":true,"placement":{"seat":"p2"}}]
+            """);
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains("hero.place", await response.Content.ReadAsStringAsync());
+    }
+
+    private static void ConfigureAlly(JsonObject package)
+    {
+        var units = package["units"]!.AsArray();
+        units.Single(item => (string?)item!["id"] == "p2-unit-1")!["figures"] = 2;
+        units.Single(item => (string?)item!["id"] == "p2-unit-2")!["figures"] = 1;
+        package["cards"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"survey-crew-clearance","name":"测绘队通行证","deck":"奖励","side":"p2",
+             "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
+            """));
+    }
+
+    private static async Task AwardAlly(PreparationGame game)
+    {
+        await game.JoinHero();
+        await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记已获盟友", addCards = new[] { new { cardDefId = "survey-crew-clearance" } }
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MapSwitchReturnsTheOpeningAllyOnlyWhenRequested(bool include)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureAlly(package);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse("""
+                {"ref":"clerk","unitDefId":"p2-unit-4","seat":"p2","cells":[[2,2]]}
+                """));
+            script["mapStages"] = JsonNode.Parse("""
+                [{"id":"yard","map":{"id":"yard","name":"货场","width":6,"height":4,
+                  "terrain":["......","......","......","......"],"edges":[]}}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"return","name":"转场","when":{"type":"round","timing":"statusStart"},
+                  "actions":[{"type":"map.switch","stageId":"yard","reset":true},
+                    {"type":"hero.place","offMapOnly":true,"placement":{"seat":"p2","nearest":true,
+                      "origin":{"kind":"cell","cell":[2,2]}}}]}]
+                """);
+            script["events"]![0]!["actions"]![1]!["includeOpeningAlly"] = include;
+        });
+        await AwardAlly(game);
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        Assert.Equal("story.openingAlly", table.Action.Choice?.Kind);
+        table = await Pick(hero, table, "unit:p2-unit-2", game.Token);
+        table = await PlaceRemaining(hero, table, game.Token);
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        await officer.Apply(new { type = "status.deployDone" }, game.Token);
+        var ally = Assert.Single(table.Figures, f => f.UnitDefId == "p2-unit-2");
+        Assert.NotNull(ally.X);
+        await hero.Apply(new { type = "figure.adjust", figureId = ally.Id, damage = 1 }, game.Token);
+        table = await hero.Apply(new { type = "round.end" }, game.Token);
+        table = await PlaceRemaining(hero, table, game.Token);
+        Assert.Equal("yard", table.Map.Id);
+        var returned = Assert.Single(table.Figures, f => f.Id == ally.Id);
+        Assert.Null(Assert.Single(table.Figures, f => f.UnitDefId == "p2-unit-4").X);
+        Assert.Equal(1, returned.Damage);
+        Assert.Equal(include, returned.X.HasValue);
+        Assert.Equal(include ? 4 : 3, table.Figures.Count(f => f.Owner == "p2" && f.X.HasValue));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -202,19 +285,9 @@ public sealed class OpeningHeroPlacementTests
                 script["setup"]!["actions"] = JsonNode.Parse("""
                     [{"type":"region.setActive","regionId":"east","active":false}]
                     """);
-            var units = package["units"]!.AsArray();
-            units.Single(item => (string?)item!["id"] == "p2-unit-1")!["figures"] = 2;
-            units.Single(item => (string?)item!["id"] == "p2-unit-2")!["figures"] = 1;
-            package["cards"]!.AsArray().Add(JsonNode.Parse("""
-                {"id":"survey-crew-clearance","name":"测绘队通行证","deck":"奖励","side":"p2",
-                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
-                """));
+            ConfigureAlly(package);
         });
-        await game.JoinHero();
-        await game.Change(game.HeroHttp, "adjust", new
-        {
-            reason = "补记已获盟友", addCards = new[] { new { cardDefId = "survey-crew-clearance" } }
-        });
+        await AwardAlly(game);
         var room = await game.Open("first");
         await using var hero = new TableSession(app, game.HeroId);
         var table = await hero.Connect(room, "运输队", game.Token);

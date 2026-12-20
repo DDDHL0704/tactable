@@ -127,7 +127,8 @@ internal sealed partial class StoryEngine
                     : figure.Id == interactingFigureId)).ToArray(),
             "hero.place" => board.Figures.Where(figure => !figure.Defeated && !figure.IsWithdrawn
                 && !state.EvacuatedFigures.Contains(figure.Id)
-                && state.HeroGroups.Contains(figure.GroupId)
+                && (state.HeroGroups.Contains(figure.GroupId) || action.IncludeOpeningAlly
+                    && figure.Owner == "p2" && state.StowedOpeningAllies.Contains(figure.Id))
                 && (!action.OffMapOnly || figure.X is null && figure.Y is null)
                 && (action.HeroId is null || state.HeroIdsByGroup.GetValueOrDefault(figure.GroupId) == action.HeroId)
                 && (action.UnitDefId is null || action.UnitDefId == figure.UnitDefId)).ToArray(),
