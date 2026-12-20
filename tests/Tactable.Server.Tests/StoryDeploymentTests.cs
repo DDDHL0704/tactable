@@ -1703,11 +1703,18 @@ public sealed class StoryDeploymentTests
         var script = package["scenarios"]![0]!["script"]!;
         script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":10}]""");
         script["statusPlacementAnywhere"] = true;
-        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["figures"] = 1;
+        var support = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+        support["figures"] = 1;
+        support["cost"] = 4;
         package["effects"] = JsonNode.Parse("""
             [{"id":"call-support","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
               "mode":"script","timing":["activation.groupEnd"],
               "operations":[{"type":"openDeploymentWindow"}]},
+             {"id":"support-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["deploy.cost"],
+              "conditions":{"type":"compare","ref":"deploy.optional","operator":"eq","value":true},
+              "operations":[{"type":"modifyCost","costKind":"deploy","delta":-1,"limit":1,
+                "target":{"kind":"context","selector":"deploy.figure"}}]},
              {"id":"advance-support","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
               "mode":"triggered","timing":["deploy.after"],
               "cost":{"type":"action","amount":0,"optional":true},
@@ -1765,6 +1772,7 @@ public sealed class StoryDeploymentTests
         }
 
         Assert.Null(deployed.Action.Choice);
+        Assert.Equal(optional ? 7 : 6, Threat(deployed));
         Assert.Equal(optional ? 2 : 0, Assert.Single(deployed.Figures, figure => figure.GroupId == reserve.Id).X);
         Assert.Equal(optional ? 1 : 0, deployed.Figures.Single(figure => figure.Id == heroFigure.Id).Damage);
         Assert.Equal(optional, Assert.Single(deployed.Zones.Single(zone => zone.Id == "p1-play").Cards).Exhausted);
