@@ -15,10 +15,15 @@ internal sealed record EffectWindow(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? TestTeam { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlayedCommand[]? Commands { get; init; }
+
     public bool Participates(FigureView figure) => EffectRuntime.InPlay(figure)
         || TestTeam is not null && !figure.Defeated && !figure.IsWithdrawn
             && figure.Owner == Seat && TestTeam.Contains(figure.Id);
 }
+
+internal sealed record PlayedCommand(string DefId, string CardId, string Seat, string FigureId);
 
 internal sealed record AttackFlag(string SourceKind, string SourceRef, string? CardId, string? FigureId, string Key);
 

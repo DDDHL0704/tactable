@@ -1272,7 +1272,8 @@ public sealed class AttackPipelineTests
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus)
+    [InlineData(false, true, true)]
+    public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus, bool atPool = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -1292,6 +1293,8 @@ public sealed class AttackPipelineTests
                   "timing":["attack.beforeDeclare"],
                   "operations":[{"type":"modifySurgeUses","amount":1}]}]
                 """);
+            if (atPool)
+                package["effects"]![0]!["timing"]![0] = "attack.dicePool";
             if (!grantBonus)
                 package["effects"] = new JsonArray();
             if (fromEffect)

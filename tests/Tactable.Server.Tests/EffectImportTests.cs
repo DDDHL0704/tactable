@@ -277,6 +277,34 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task CommandFollowUpRequiresEarlierResponseFromSameCard()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        var follow = Effect("card", "p1-card-01", """{"type":"damage","amount":1}""");
+        follow["timing"] = new JsonArray("attack.after");
+        follow["source"]!["commandFollowUp"] = true;
+        package["effects"] = new JsonArray(follow);
+        Assert.Contains("commandFollowUp", await Error(http, package));
+
+        var response = follow.DeepClone();
+        response["id"] = "response";
+        response["source"] = JsonNode.Parse("""{"kind":"card","ref":"p1-card-01","commandResponse":"attacker"}""");
+        package["effects"]!.AsArray().Add(response);
+        Assert.Contains("commandFollowUp", await Error(http, package));
+
+        response["timing"] = new JsonArray("attack.roll");
+        follow["timing"] = new JsonArray("attack.dicePool");
+        Assert.Contains("commandFollowUp", await Error(http, package));
+
+        response["timing"] = new JsonArray("attack.declare");
+        using var valid = await StoryDataTests.Import(http, package);
+        Assert.True(valid.IsSuccessStatusCode, await valid.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task ImportAcceptsSecondBatchTimingsAndManualReason()
     {
         using var http = app.CreateClient();
