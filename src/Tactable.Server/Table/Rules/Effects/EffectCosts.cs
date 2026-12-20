@@ -60,7 +60,9 @@ internal sealed partial class EffectExecution
                 && exhaust is null && actions == 0 && markerHolder is null && resourcePayments.Count == 0 && cost.Type != "surge")
             {
                 var name = GroupDisplay.Figure(Board, payer);
-                label = $"{name}支付 {strain} 点疲劳（{payer.Strain} → {payer.Strain + strain}/{max}）";
+                label = CampaignSupply.Bonuses(rules.Room, Board, payer).Any(bonus => bonus.StoreStrainUntil is not null)
+                    ? $"{name}支付 {strain} 点疲劳"
+                    : $"{name}支付 {strain} 点疲劳（{payer.Strain} → {payer.Strain + strain}/{max}）";
             }
             if (cost.ClaimedCrate)
                 label = $"弃掉自己的 1 个补给箱，{label}";
