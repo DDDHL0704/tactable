@@ -46,7 +46,7 @@ internal sealed partial class StoryEngine
     {
         var audience = state.Tokens[token.Id].Audience;
         RemoveStoryToken(token, "claimed", action.ChooseSeat);
-        return new(action.Type, $"{action.ChooseSeat} 拿取{token.Label} {CellLabel.For(token.X, token.Y)}", audience);
+        return new(action.Type, $"{room.Seats[action.ChooseSeat!].Label} 拿取{token.Label} {CellLabel.For(token.X, token.Y)}", audience);
     }
 
     private Cell[] GroundDestinations(StoryAction action, TokenView moving)

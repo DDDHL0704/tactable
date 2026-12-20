@@ -12,6 +12,11 @@ internal static class GroupAttachments
 {
     internal const string ReturnContinuation = "group.returnAttachments";
 
+    internal static bool HasAttachment(BoardState board, string groupId) =>
+        board.Zones.Any(zone => !zone.Disabled && zone.Kind == "play" && zone.Visibility == "all"
+            && zone.Cards.Any(card => !card.Disabled && card.FaceUp && card.SecretOwner is null
+                && card.AttachedToGroupId == groupId));
+
     internal static void Deployed(RuleBatchContext rules, GroupView group, string[]? costCards = null,
         bool optionalDeployment = false)
     {

@@ -73,6 +73,7 @@ public sealed class StoryGroundTokenTests
         Assert.Equal("story.chooseToken", pick.Action.Choice!.Kind);
         Assert.Equal([ids[3], ids[4]], pick.Action.Choice.Options!.Select(o => o.Id));
         var move = await officer.Apply(Choose(pick, ids[3]), token);
+        Assert.Contains(move.Log, entry => entry.Text.Contains("守卫 拿取"));
         Assert.DoesNotContain(move.Tokens, t => t.Id == ids[3]);
         var cell = await officer.Apply(Choose(move, ids[4]), token);
         Assert.Equal("story.placeCell", cell.Action.Choice!.Kind);
@@ -111,6 +112,7 @@ public sealed class StoryGroundTokenTests
         var finished = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
         Assert.Null(finished.Action.Choice);
         Assert.Equal(3, finished.Tokens.Count);
+        Assert.Contains(finished.Log, entry => entry.Text.Contains("运输队 拿取"));
         Assert.Contains(finished.Story!.Events, e => e.Id == "counted");
     }
 }
