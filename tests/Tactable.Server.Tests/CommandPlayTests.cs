@@ -9,6 +9,52 @@ namespace Tactable.Server.Tests;
 
 public sealed class CommandPlayTests
 {
+    [Theory]
+    [InlineData("p1", 3, 7, 4)]
+    [InlineData("p2", 7, 3, 4)]
+    [InlineData("p1", 4, 7, 4)]
+    [InlineData("p2", 3, 7, 7)]
+    public async Task CommandScoreLeadIsRelativeToPlayerAndUpdatedBetweenCards(
+        string seat, int redScore, int blueScore, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var tracker = $"vp-{seat}";
+        var award = JsonSerializer.Deserialize<EffectOp>($$"""
+            {"type":"resource","target":"{{seat}}","resourceId":"{{tracker}}","delta":1}
+            """, Database.Json)!;
+        var effects = new[] { "01", "02" }.Select(id =>
+            new EffectDef($"award-{id}", 1, new("card", $"{seat}-card-{id}"), "triggered",
+                [RuleTiming.CommandCardPlay], [award])
+            {
+                Conditions = new("compare") { Ref = "card.opponentScoreLead", Operator = "gte",
+                    Value = JsonSerializer.SerializeToElement(4) }
+            }).ToArray();
+        var package = demo with { Id = "score-test", Effects = effects };
+        using var imported = await http.PutAsJsonAsync("/api/packages/score-test", package, token);
+        imported.EnsureSuccessStatusCode();
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红队", "p1", token);
+        await blue.Join(room, "蓝队", "p2", token);
+        await red.Apply(new { type = "tracker.set", trackerId = "vp-p1", value = redScore }, token);
+        await blue.Apply(new { type = "tracker.set", trackerId = "vp-p2", value = blueScore }, token);
+        var player = seat == "p1" ? red : blue;
+        var zoneId = $"{seat}-hand";
+        await player.Apply(new { type = "card.add", defId = $"{seat}-card-01", zoneId }, token);
+        var hand = await player.Apply(new { type = "card.add", defId = $"{seat}-card-02", zoneId }, token);
+        var plays = hand.Zones.Single(z => z.Id == zoneId).Cards.Select(c => new { cardId = c.Id }).ToArray();
+        var done = await player.Apply(new { type = "card.playCommands", plays }, token);
+        Assert.Equal(expected, done.Trackers.Single(t => t.Id == tracker).Value);
+        var undo = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(seat == "p1" ? redScore : blueScore, undo.Trackers.Single(t => t.Id == tracker).Value);
+        Assert.Equal(2, undo.Zones.Single(z => z.Id == zoneId).Cards.Length);
+    }
+
     [Fact]
     public async Task CommandsRequireOneEligibleFigureStayPublicUntilResolvedThenDiscardAndUndoTogether()
     {
