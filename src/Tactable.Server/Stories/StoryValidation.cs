@@ -523,12 +523,13 @@ internal static class StoryValidation
             var regionId = action.RegionId ?? (action.Cells is null ? group.RegionId : null);
             return action.Placement is { } placement
                 ? !placement.AllowOccupied && placement.Seat == group.Seat && action.RegionId is null && action.Cells is null
-                    && ValidDynamicPlacement(placement, allowedStages, deploy: true)
+                    && ValidDynamicPlacement(placement, allowedStages, deploy: true,
+                        deploymentSize: action.Type == "deploy" ? units[group.UnitDefId].Figures : null)
                 : allowedStages.Any(stage => ValidPlacement(stage, regionId, cells));
         }
 
         private bool ValidDynamicPlacement(StoryPlacementDef placement, IEnumerable<StoryMapStage> allowedStages,
-            bool deploy = false, bool placeToken = false)
+            bool deploy = false, bool placeToken = false, int? deploymentSize = null)
         {
             if (!IsSeat(placement.Seat)
                 || placement.StrictRegion && placement.RegionId is null
@@ -536,6 +537,7 @@ internal static class StoryValidation
                 || (placement.Origin is not null) != (placement.Within.HasValue || placement.Nearest)
                 || placement.Within < 0
                 || (placement.Origin?.Kind == "deploymentRegions") != (placement.Origin?.RegionIds is not null)
+                || placement.Origin is { Cells: not null, Kind: not "figureCells" }
                 || placement.Origin is { NearestToOpenedDoor: true, Kind: not "deploymentRegions" }
                 || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
@@ -547,6 +549,8 @@ internal static class StoryValidation
                 {
                     null => true,
                     { Kind: "cell", Ref: null, Cell: [var x, var y] } => IsPlayableCell(stage.Map, x, y),
+                    { Kind: "figureCells", Ref: null, Cell: null, Cells: { } cells } =>
+                        placement.Nearest && cells.Length == deploymentSize && ValidCells(stage.Map, cells),
                     { Kind: "activeDeployment", Ref: null, Cell: null } =>
                         deploy && placement.Nearest || placeToken && placement.Within.HasValue && !placement.Nearest,
                     { Kind: "deploymentRegions", Ref: null, Cell: null, RegionIds: { Length: > 0 } regionIds } =>

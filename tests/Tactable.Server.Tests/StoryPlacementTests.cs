@@ -466,6 +466,48 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task DeploymentUsesEachFiguresOriginAndResumesAtBlockedPoint()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var guardId = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            await Import(http, """
+                {"id":"arrival","name":"增援抵达","when":{"type":"round","timing":"end","rounds":[1]},
+                 "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","nearest":true,
+                    "origin":{"kind":"figureCells","cells":[[0,0],[11,0],[11,0]]}}}]}
+                """);
+            room = await StoryEngineTests.Start(http, heroId, token);
+            await using var hero = new TableSession(app, heroId);
+            await using var guard = new TableSession(app, guardId);
+            await guard.Join(room, "守卫", "p1", token);
+            await hero.Connect(room, "运输队", token);
+            await guard.Apply(new { type = "round.end" }, token);
+            var pending = await guard.Apply(new { type = "round.statusDone" }, token);
+            var placement = Assert.IsType<PlacementChoiceView>(pending.Action.Choice!.Placement);
+            Assert.Equal(3, placement.Index);
+            Assert.Equal(new[] { new Cell(0, 0), new Cell(11, 0) }, placement.SelectedCells);
+            Assert.DoesNotContain(pending.Figures, f => f.Owner == "p1" && f.X is not null);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var guardAgain = new TableSession(restarted, guardId);
+        var restored = await guardAgain.Connect(room, "守卫", token);
+        Assert.Equal(new[] { "10,0", "10,1", "11,1" }, restored.Action.Choice!.Options!.Select(option => option.Id));
+        var placed = await guardAgain.Apply(Resolve(restored, "10,0"), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal(new (int?, int?)[] { (0, 0), (11, 0), (10, 0) },
+            placed.Figures.Where(f => f.Owner == "p1").Select(f => (f.X, f.Y)));
+        var undone = await guardAgain.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(undone.Figures, f => f.Owner == "p1" && f.X is not null);
+    }
+
+    [Fact]
     public async Task GroupRelocationUsesOneActivePointAndCommitsAllPositionsTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
