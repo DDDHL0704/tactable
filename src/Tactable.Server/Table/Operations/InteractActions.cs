@@ -404,8 +404,18 @@ internal sealed partial class BoardActions
             TokenEndpoint: TableGeometry.TokenEndpoint(room, board, token));
         if (missionInteraction)
         {
-            if (crate && SupplyUnavailable(actor) is not null || kind == InteractionTargetKind.Objective && IsCarriedToken(token.Id))
+            if (crate && SupplyUnavailable(actor) is not null)
                 return [];
+            if (kind == InteractionTargetKind.Objective && board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId))
+            {
+                if (carrierId != actor.Id)
+                    return [];
+                // 标记坐标可能还没跟随本次移动刷新，使用携带者本身作为互动终点。
+                return MissionOptions(geometry, actor, target, tokenTarget with
+                    { Cells = OccupiedCells(board, actor), TokenEndpoint = MeasureTarget.ForFigure(actor.Id) },
+                    MissionInteractions.TokenRef(board, token.Id), InteractWithToken, $"使用{TokenLabel(token)}", strict,
+                    asHero: asHero, carried: true) ?? [];
+            }
             var result = kind switch
             {
                 InteractionTargetKind.Crate => ClaimSupply,
@@ -420,7 +430,7 @@ internal sealed partial class BoardActions
 
     private InteractionCandidate[]? MissionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget position, string? reference, string result, string label, bool strict,
-        FigureView? targetFigure = null, string? closedDoorLabel = null, bool asHero = false)
+        FigureView? targetFigure = null, string? closedDoorLabel = null, bool asHero = false, bool carried = false)
     {
         var definitions = (targetFigure is null
             ? MissionInteractions.For(room, board, target.Kind, reference, target.Id)
@@ -431,6 +441,11 @@ internal sealed partial class BoardActions
         var choices = new List<(InteractionRule Rule, string Label)>();
         foreach (var definition in definitions)
         {
+            if (definition.CarriedByActor != carried)
+                continue;
+            if (definition.CarryLimit is { } limit && (result != PickUp || board.Tokens.Count(t =>
+                    t.DefId == definition.Target.DefId && board.Interaction.Carriers.GetValueOrDefault(t.Id) == actor.Id) >= limit))
+                continue;
             var normallyAllowed = MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition);
             if (!normallyAllowed && !MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition, allowHero: true))
                 continue;
@@ -746,7 +761,7 @@ internal sealed partial class BoardActions
         else if (candidate.Rule.ResultActionId == ClaimSupply)
         {
             StartSupplyClaim(context, figure, selected.Target.Id,
-                InteractionWindow(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses),
+                InteractionWindow(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses, candidate.Rule.MissionInteractionId),
                 selected.Continuation);
             return;
         }
@@ -777,22 +792,23 @@ internal sealed partial class BoardActions
         }
 
         var hookStart = context.AppendedHookIndex;
-        EnqueueInteractionAfter(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses);
+        EnqueueInteractionAfter(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses,
+            candidate.Rule.MissionInteractionId);
         if (selected.Continuation is { } continuation)
             context.ContinueAfterAppendedHooks(hookStart, EffectRuntime.MovementContinuationId,
                 JsonSerializer.SerializeToElement(continuation, Database.Json));
     }
 
     private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, AttackTarget target,
-        Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null) =>
+        Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null, string? ruleId = null) =>
         EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}",
-            InteractionWindow(context, figureId, target, cells, audience, tokenRef, testSuccesses));
+            InteractionWindow(context, figureId, target, cells, audience, tokenRef, testSuccesses, ruleId));
 
     private static EffectWindow InteractionWindow(RuleBatchContext context, string figureId, AttackTarget target,
-        Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null) => new(context.Seat, figureId,
+        Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null, string? ruleId = null) => new(context.Seat, figureId,
             Values: EffectRuntime.Fields(("interact.target", target.Id), ("interact.targetKind", target.Kind),
                 ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience),
-                ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses)));
+                ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses), ("interact.ruleId", ruleId)));
 
     private static string ActivationCheckKey(string figureId, string ruleId) =>
         $"{figureId.Length}:{figureId}{ruleId}";

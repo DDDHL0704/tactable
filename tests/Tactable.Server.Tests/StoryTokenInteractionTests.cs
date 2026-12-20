@@ -29,6 +29,10 @@ public sealed class StoryTokenInteractionTests
 
     [Theory]
     [InlineData("wrongRule")]
+    [InlineData("limitOnReference")]
+    [InlineData("zeroLimit")]
+    [InlineData("mixedRules")]
+    [InlineData("carriedOnGround")]
     [InlineData("conflictingRange")]
     [InlineData("unknownGroup")]
     public async Task RejectsInvalidInteractionLinksAndModifiers(string error)
@@ -41,6 +45,18 @@ public sealed class StoryTokenInteractionTests
             [{"id":"shift","target":{"kind":"token","ref":"cart"},"requireAdjacent":true}]
             """);
         var rule = script["interactions"]![0]!;
+        if (error is "zeroLimit" or "mixedRules")
+        {
+            package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "beacon")!["kind"] = "objective";
+            rule["target"] = JsonNode.Parse("""{"kind":"token","defId":"beacon"}""");
+            rule["requireAdjacent"] = false;
+            rule["carryLimit"] = error == "zeroLimit" ? 0 : 1;
+            rule["carriedByActor"] = error == "mixedRules";
+        }
+        if (error == "limitOnReference")
+            rule["carryLimit"] = 2;
+        if (error == "carriedOnGround")
+            rule["carriedByActor"] = true;
         if (error == "conflictingRange")
             rule["requireSameSpace"] = true;
         if (error == "unknownGroup")
@@ -54,6 +70,62 @@ public sealed class StoryTokenInteractionTests
                 """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
+    [Fact]
+    public async Task UseCarriedObjectiveSpendsMovementAndFreesOneSlot()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http);
+        package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "beacon")!["kind"] = "objective";
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"ref":"one","defId":"beacon","x":3,"y":1},{"ref":"two","defId":"beacon","x":3,"y":2},
+             {"ref":"three","defId":"beacon","x":2,"y":1}]
+            """);
+        var script = scenario["script"]!;
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"take","target":{"kind":"token","defId":"beacon"},"carryLimit":2,"movementPointCost":1},
+             {"id":"use","target":{"kind":"token","defId":"beacon"},"carriedByActor":true,"movementPointCost":1}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"used","name":"回收","when":{"type":"token","state":"interacted","defId":"beacon","interactionId":"use"},
+              "actions":[{"type":"token.remove","byActor":true}]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"signal","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"passive","timing":["interact.after"],
+              "conditions":{"type":"compare","ref":"interact.ruleId","operator":"eq","value":"use"},
+              "operations":[{"type":"extraMovement","points":1,"target":{"kind":"context","selector":"interact.figure","objectKind":"figure"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var player = Guid.NewGuid().ToString();
+        await using var hero = new TableSession(app, player);
+        var room = await StoryEngineTests.Start(http, player, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var actor = initial.Figures.First(item => item.Owner == "p2");
+        var ids = initial.Tokens.Where(t => t.DefId == "beacon").Select(t => t.Id).ToArray();
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var ready = await hero.Apply(new { type = "action.move" }, token);
+        Task<TableView> Interact(string id) => hero.Apply(new { type = "interact", figureId = actor.Id,
+            target = new { kind = "token", id } }, token);
+        await Interact(ids[0]);
+        var full = await Interact(ids[1]);
+        Assert.Equal(ready.Action.MovementPoints - 2, full.Action.MovementPoints);
+        Assert.Equal(2, full.Tokens.Count(t => t.CarrierFigureId == actor.Id));
+        Assert.DoesNotContain(ids[2], full.Action.Available.Single(a => a.Type == "interact").TargetIds!);
+        var used = await Interact(ids[1]);
+        Assert.Equal(full.Action.MovementPoints, used.Action.MovementPoints);
+        Assert.Equal(ready.Action.ActionsLeft, used.Action.ActionsLeft);
+        Assert.DoesNotContain(used.Tokens, t => t.Id == ids[1]);
+        Assert.Contains(used.Tokens, t => t.Id == ids[0] && t.CarrierFigureId == actor.Id);
+        Assert.Contains(ids[2], used.Action.Available.Single(a => a.Type == "interact").TargetIds!);
+        var refilled = await Interact(ids[2]);
+        Assert.Equal(2, refilled.Tokens.Count(t => t.CarrierFigureId == actor.Id));
     }
 
     [Theory]
