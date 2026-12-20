@@ -922,6 +922,14 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void RevealOpenDeploymentGroups()
+    {
+        if (rules.Story is not { IsEnded: false } story)
+            return;
+        story.RevealOpenDeploymentGroups();
+        state.Changed = true;
+    }
+
     private void SetOpenDeploymentEligibility()
     {
         var story = rules.Story;

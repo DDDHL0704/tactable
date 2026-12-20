@@ -948,6 +948,55 @@ public sealed class StoryDeploymentTests
         Assert.All(revealed.Figures.Where(figure => figure.GroupId == patrol.Id), figure => Assert.NotNull(figure.X));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task PublicOpenGroupsExcludePrivateReservationsRegardlessOfSelectionOrder(int revealIndex)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"open-roster","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"selectOpenDeploymentGroups","prompt":"选开放组","unitDefIds":["p1-unit-2"],"count":1},
+               {"type":"reserveDeploymentGroups","reservationId":"north","prompt":"选预留组",
+                "unitDefIds":["p1-unit-3"],"maxTotalCost":20},
+               {"type":"addOpenDeploymentGroup","prompt":"选支援组","unitDefIds":["p1-unit-4"]}]}]
+            """);
+        package["effects"]![0]!["operations"]!.AsArray().Insert(revealIndex,
+            new JsonObject { ["type"] = "revealOpenDeploymentGroups" });
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        Assert.Null((await hero.Connect(room, "运输队", token)).Action.Choice?.Options);
+        var view = await officer.Join(room, "指挥员", "p1", token);
+        foreach (var id in new[] { "unit:p1-unit-2", "unit:p1-unit-3" })
+        {
+            view = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = id,
+                seq = view.Seq, requestId = $"select-{id}"
+            }, token);
+            Assert.Null((await hero.View(v => v.Seq == view.Seq, token)).Action.Choice?.Options);
+        }
+
+        var visible = await hero.Invoke<TableView>("JoinRoom", [room, hero.PlayerId, "运输队"], token);
+        var reserved = Assert.Single(view.Groups, g => g.UnitDefId == "p1-unit-3");
+        Assert.DoesNotContain(visible.Groups, g => g.Id == reserved.Id);
+        Assert.DoesNotContain(visible.Figures, f => f.GroupId == reserved.Id);
+        foreach (var unit in new[] { "p1-unit-2", "p1-unit-4" })
+        {
+            var group = Assert.Single(visible.Groups, g => g.UnitDefId == unit);
+            Assert.Equal(group.FigureIds.Length, visible.Figures.Count(f => f.GroupId == group.Id && f.X is null));
+        }
+    }
+
     [Fact]
     public async Task OpenDeploymentGroupsStaySecretUntilDeployedAndAreExcludedFromReservations()
     {

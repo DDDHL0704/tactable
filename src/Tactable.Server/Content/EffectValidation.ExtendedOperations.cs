@@ -280,6 +280,10 @@ internal sealed partial class EffectValidation
                     : restrictionDuration.Type is "round" or "task"),
                     $"{args.Label}在附属时限于所附组及附属期间，其他时点限于轮次或任务");
                 break;
+            case "revealOpenDeploymentGroups":
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
+                    $"{args.Label}只能用于任务开始时点");
+                break;
             case "setOpenDeploymentEligibility":
                 Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
                     $"{args.Label}只能用于任务开始时点");
