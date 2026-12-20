@@ -193,6 +193,11 @@ select {
   place-items: center;
   height: 100%;
 }
+.load-fail {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
 
 /* ---- 大厅 ---- */
 
@@ -1432,6 +1437,58 @@ select {
 .peek.pinned {
   pointer-events: auto;
 }
+/* 指令牌的使用者（#901）：大图按钮上面单独一行，选中的那枚按下去。 */
+.command-users {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-basis: 100%;
+}
+.command-users button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 同一时点排着的指令牌（#901）：手牌左边一小块，按顺序一行一张（牌名后跟使用者），下面一排打出、清空。高度不超过一张小卡。 */
+.command-queue {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  width: 168px;
+  max-height: 106px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--seat-soft);
+  border: 1px solid color-mix(in srgb, var(--seat) 50%, transparent);
+  font-size: 12px;
+}
+.command-queue ol {
+  margin: 0;
+  padding: 0;
+  list-style-position: inside;
+  overflow-y: auto;
+}
+.command-queue li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.command-queue small {
+  margin-left: 6px;
+  color: var(--text-2);
+}
+.command-queue div {
+  display: flex;
+  gap: 6px;
+}
+.command-queue button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.command-queue button.primary {
+  flex: 1;
+}
 .peek-tools {
   display: flex;
   flex-wrap: wrap;
@@ -1680,6 +1737,14 @@ button.initiative:hover {
   background: linear-gradient(180deg, color-mix(in srgb, var(--seat) 85%, #fff), var(--seat));
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(255, 255, 255, 0.12);
   cursor: pointer;
+  text-align: center;
+}
+.victory small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.85;
 }
 
 /* ---- 日志 ---- */

@@ -427,7 +427,9 @@ export function Journey(props: {
   const registered = progress.sideChoices ?? null;
   const chooser = progress.choicesBy ?? null;
   // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
-  const finished = !activeRoomId && !chooser && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
+  // 终局还有延后的奖励没领（#905）：服务器领完才公布胜方和尾声，这期间不算打完，等的一方在星图上面写在等谁。
+  const claiming = !activeRoomId && !chooser && progress.next.length === 0 && Boolean(progress.waitingFor || progress.choice);
+  const finished = !activeRoomId && !chooser && !claiming && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
   // 当前这一站：下一站（或进行中的任务），战役打完了就是最后打的那站。
   const here = firstNext ?? stops[stops.length - 1];
@@ -461,8 +463,9 @@ export function Journey(props: {
    * 真正的按钮还在星图的站点上（开始任务、跳过），这里只说一句话。任务进行中、整备没做完时不说（站点上已经写了）。
    */
   const forced = progress.forcedQueue ?? [];
-  const nowText =
-    activeRoomId || hold
+  const nowText = claiming
+    ? progress.waitingFor && `等${sideName(book, progress.waitingFor)}领取奖励`
+    : activeRoomId || hold
       ? null
       : progress.choice?.id && progress.choice.prompt
         ? progress.choice.prompt

@@ -43,6 +43,14 @@ export function StoryLayer({
   const key = `${view.roomId}:${story?.missionId ?? view.scenarioId}`;
 
   const [brief, setBrief] = useState(() => !settled && !localStorage.getItem(`story-brief:${key}`));
+  // 遭遇战标准开场按先手方的任务牌堆抽到任务后，场景编号跟着桌面快照变（#903）：换成新任务的简报，没看过就再弹一次。
+  // 撤销回到抽取前，原来那份已经看过，不再弹。
+  const lastKey = useRef(key);
+  useEffect(() => {
+    if (key === lastKey.current) return;
+    lastKey.current = key;
+    setBrief(!settled && !localStorage.getItem(`story-brief:${key}`));
+  }, [key, settled]);
 
   // 回合横幅：回合数变大才出（撤销结束回合不出），开局那一回合在关简报时出。威胁值取结束回合前后两次推送的差。
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? null;

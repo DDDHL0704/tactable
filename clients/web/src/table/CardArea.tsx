@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
-import type { CardDef, CardInstance, ContentPackage, Group, Op, Seat, TableView, Zone } from "../api/types";
+import type { CardDef, CardInstance, ContentPackage, Group, Op, Seat, TableView, UnitDef, Zone } from "../api/types";
 import { useArm, useEsc } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
-import { markerText, origName, zhName } from "./labels";
+import { figureName, markerText, origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
 
 type Run = (op: Op) => Promise<unknown>;
@@ -12,6 +12,19 @@ type Run = (op: Op) => Promise<unknown>;
 export const SUPPLY_DECK = "supply-deck";
 export type AgendaAction = "reveal" | "discard";
 type OnAgenda = (ownedCardId: string, action: AgendaAction) => void;
+/** 遭遇战打出指令牌（#901）：一条是一张牌，有使用条件的带上用它的棋子。 */
+type CommandPlay = { cardId: string; figureId?: string };
+/**
+ * 遭遇战手里的指令牌走 card.playCommands：服务器公开、结算、再弃掉，前端不挪牌。
+ * 同一时点要打几张时先排进 queue，按排的顺序一起交；同名的不能排两张。
+ * users 是这张牌能由谁打出：没有使用条件是 null；有条件时是本方在场、没失能、名字阵营标签都对得上的棋子。
+ */
+type Commands = {
+  queue: CommandPlay[];
+  setQueue: (q: CommandPlay[]) => void;
+  users: (def: CardDef) => { id: string; name: string }[] | null;
+  play: (plays: CommandPlay[]) => void;
+};
 type Kind = Zone["kind"];
 type Shown = Exclude<Kind, "deck">;
 
@@ -87,6 +100,22 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   const mine = view.you === seat;
   // 有待选时服务器只收选择和撤销（choicePending），牌区只留看，抽牌、洗牌和牌上的按钮先收起。
   const act = mine && !view.action?.choice;
+  const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
+  const [queue, setQueue] = useState<CommandPlay[]>([]);
+  // 排着的牌离开了手牌（打出去了、弃掉了、撤销）就从队里拿掉。
+  const handIds = hand?.cards.map((c) => c.id).join(",") ?? "";
+  useEffect(() => {
+    setQueue((q) => (q.every((x) => handIds.split(",").includes(x.cardId)) ? q : q.filter((x) => handIds.split(",").includes(x.cardId))));
+  }, [handIds]);
+  const commands: Commands | undefined =
+    view.mode === "skirmish" && mine
+      ? {
+          queue,
+          setQueue,
+          users: (def) => (def.commandUser ? commandUsers(view, seat, units, def.commandUser) : null),
+          play: (plays) => void run({ type: "card.playCommands", plays }),
+        }
+      : undefined;
   // 对手手牌里公开过的牌（撤销打出后回到手牌的议程，#310）服务器照给牌面，照公开牌画；其余只画牌背。
   const shownHand = !mine && hand ? hand.cards.filter((c) => c.defId) : [];
   const hiddenHand = hand ? hand.count - shownHand.length : 0;
@@ -121,6 +150,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
         onExhaust={exhaust}
         onRemove={remove}
         onAgenda={onAgenda}
+        commands={kind === "hand" ? commands : undefined}
         disabled={z.disabled}
       />
     ) : null;
@@ -161,7 +191,10 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       </div>
       {showDiscard && row("discard", discard)}
       {mine ? (
-        row("hand", hand)
+        <>
+          {act && queue.length > 0 && <CommandQueue queue={queue} hand={hand} defs={defs} view={view} units={units} onPlay={() => commands?.play(queue)} onClear={() => setQueue([])} />}
+          {row("hand", hand)}
+        </>
       ) : (
         <>
           {row("hand", hand && { ...hand, cards: shownHand })}
@@ -199,6 +232,43 @@ function revealX(el: HTMLElement) {
     if (r.left < b.left) box.scrollLeft -= b.left - r.left + 8;
     else if (r.right > b.right) box.scrollLeft += r.right - b.right + 8;
   }
+}
+
+/** 能用这张指令牌的本方棋子（#901）：在场、没失能、没退出，单位名字、阵营和全部标签都对得上；服务器按同样的条件再查一次。 */
+function commandUsers(view: TableView, seat: Seat, units: Map<string, UnitDef>, user: NonNullable<CardDef["commandUser"]>) {
+  return view.figures
+    .filter((f) => {
+      const u = units.get(f.unitDefId);
+      if (f.owner !== seat || f.defeated || f.x === null || f.flags.withdrawn || f.flags.incapacitated || !u) return false;
+      return (!user.unitName || user.unitName === u.name) && (!user.faction || user.faction === u.faction) && (user.tags ?? []).every((t) => u.tags?.includes(t));
+    })
+    .map((f) => ({ id: f.id, name: figureName(f, units) }));
+}
+
+/** 同一时点排好的指令牌：按顺序列出，一起打出或清空。 */
+function CommandQueue(p: { queue: CommandPlay[]; hand: Zone | undefined; defs: Map<string, CardDef>; view: TableView; units: Map<string, UnitDef>; onPlay: () => void; onClear: () => void }) {
+  const cardName = (id: string) => {
+    const def = p.defs.get(p.hand?.cards.find((c) => c.id === id)?.defId ?? "");
+    return def ? zhName(def) : "?";
+  };
+  return (
+    <div className="command-queue">
+      <ol>
+        {p.queue.map((q) => (
+          <li key={q.cardId}>
+            {cardName(q.cardId)}
+            {q.figureId && <small>{figureName(p.view.figures.find((f) => f.id === q.figureId), p.units)}</small>}
+          </li>
+        ))}
+      </ol>
+      <div>
+        <button className="primary" onClick={p.onPlay}>
+          打出 {p.queue.length} 张
+        </button>
+        <button onClick={p.onClear}>清空</button>
+      </div>
+    </div>
+  );
 }
 
 /** 组卡旁边的附属牌：紧挨着组卡，操作和场上牌一样；没有附属牌就什么都不画。 */
@@ -255,6 +325,8 @@ export function CardRow(p: {
   onExhaust: (c: CardInstance, forTask?: boolean) => void;
   onRemove: (c: CardInstance) => void;
   onAgenda?: OnAgenda;
+  /** 遭遇战自己的手牌：指令牌改走打出操作（#901）。 */
+  commands?: Commands;
   /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
   disabled?: boolean;
 }) {
@@ -263,6 +335,8 @@ export function CardRow(p: {
   const [pinned, setPinned] = useState<{ id: string; rect: DOMRect } | null>(null);
   const openCard = pinned ? p.cards.find((c) => c.id === pinned.id) : undefined;
   const { armed, press } = useArm();
+  // 有使用条件、能用的棋子不止一枚的指令牌：在大图里点选由哪一枚打出（#901）。
+  const [userOf, setUserOf] = useState<Record<string, string>>({});
   useEffect(() => {
     if (pinned && !openCard) setPinned(null);
   }, [pinned, openCard]);
@@ -301,13 +375,69 @@ export function CardRow(p: {
         </button>
       </>
     );
+  /**
+   * 遭遇战手里的指令牌（#901）：打出、排进同一时点、从队里拿掉，弃掉和放回照旧。
+   * 有使用条件时：能用的只有一枚就是它；有几枚要在大图里点选（悬停时点“打出”先打开大图）；一枚都没有就不能打。
+   */
+  const commandTools = (c: CardInstance, def: CardDef, cmd: Commands, big: boolean): ReactNode => {
+    const users = cmd.users(def);
+    const figureId = users === null ? undefined : users.length === 1 ? users[0].id : users.find((u) => u.id === userOf[c.id])?.id;
+    const ready = users === null || Boolean(figureId);
+    const none = users !== null && users.length === 0 ? "没有能用这张牌的本方棋子" : undefined;
+    const queued = cmd.queue.some((q) => q.cardId === c.id);
+    const sameName = !queued && cmd.queue.some((q) => p.defs.get(p.cards.find((x) => x.id === q.cardId)?.defId ?? "")?.name === def.name);
+    const play: CommandPlay = { cardId: c.id, ...(figureId ? { figureId } : {}) };
+    // 悬停时还没选使用者：先打开大图选。
+    const open = () => {
+      const el = document.querySelector(`[data-card="${c.id}"]`);
+      if (el) setPinned({ id: c.id, rect: el.getBoundingClientRect() });
+    };
+    const act = (f: () => void) => (ready ? f : open);
+    return (
+      <>
+        {big && users && users.length > 1 && (
+          <span className="command-users">
+            {users.map((u) => (
+              <button key={u.id} aria-pressed={figureId === u.id} onClick={() => setUserOf((m) => ({ ...m, [c.id]: u.id }))}>
+                {u.name}
+              </button>
+            ))}
+          </span>
+        )}
+        {cmd.queue.length === 0 ? (
+          <>
+            <button disabled={Boolean(none) || (big && !ready)} title={none} onClick={act(() => cmd.play([play]))}>
+              打出
+            </button>
+            <button disabled={Boolean(none) || (big && !ready)} title={none} onClick={act(() => cmd.setQueue([play]))}>
+              同时打出
+            </button>
+          </>
+        ) : queued ? (
+          <button onClick={() => cmd.setQueue(cmd.queue.filter((q) => q.cardId !== c.id))}>移出同时打出</button>
+        ) : (
+          <button disabled={Boolean(none) || sameName || (big && !ready)} title={none ?? (sameName ? "同一时点不能打出两张同名指令牌" : undefined)} onClick={act(() => cmd.setQueue([...cmd.queue, play]))}>
+            加入同时打出
+          </button>
+        )}
+        {moves.hand
+          .filter((m) => m.to !== "play")
+          .map((m) => (
+            <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
+              {m.label}
+            </button>
+          ))}
+      </>
+    );
+  };
   /** 一张牌能做的事：悬停时盖在小卡上，点开时放在大图下面，两处同一组按钮。没有能做的就是 null。 */
-  const toolsFor = (c: CardInstance): ReactNode => {
+  const toolsFor = (c: CardInstance, big = false): ReactNode => {
     const def = c.defId ? p.defs.get(c.defId) : undefined;
     const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
     const spent = Boolean(c.exhaustedForTask);
     if (!p.mine || p.disabled || c.disabled) return null;
     if (agenda) return agendaTools(c, agenda);
+    if (p.commands && p.kind === "hand" && def?.deck === "command") return commandTools(c, def, p.commands, big);
     return (
       <>
         {p.kind === "play" && !spent && (
@@ -392,7 +522,7 @@ export function CardRow(p: {
         })}
       </ul>
       {openCard && openDef && pinned ? (
-        <CardPeek def={openDef} rect={pinned.rect} seat={p.seat} manual={openCard.fallback === "manual" || Boolean(openCard.supply)} tools={toolsFor(openCard)} />
+        <CardPeek def={openDef} rect={pinned.rect} seat={p.seat} manual={openCard.fallback === "manual" || Boolean(openCard.supply)} tools={toolsFor(openCard, true)} />
       ) : (
         peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} />
       )}
