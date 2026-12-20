@@ -12,6 +12,35 @@ namespace Tactable.Server.Tests;
 
 public sealed class EffectRuntimeTests
 {
+    [Theory]
+    [InlineData("holder", true, 1)]
+    [InlineData("holder", false, 0)]
+    [InlineData("other", true, 0)]
+    public async Task HeroCardConditionRequiresOwnFaceUpPlayCard(string zoneOwner, bool faceUp, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var bonus = Effect("bonus", "unit", Enemy, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"charge","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Conditions = new("compare") { Ref = "source.hasHeroCard.p2-card-01", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(true) }
+        };
+        package = package with { Effects = [bonus] };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var holder = NoticeFigure("holder", "holder-group", "p2", Enemy, 1, 1);
+        room.Board.Figures.Add(holder);
+        room.Board.Groups.Add(new(holder.GroupId, "p2", Enemy, "支援组", false, [holder.Id]) { HeroId = "holder" });
+        room.Board.Zones.Add(new("p2-hero-" + zoneOwner, "p2", "play", "演习牌区", "all",
+            [new("support", "p2-card-01", faceUp, false)]));
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new RuleBatch("practice"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "practice", new("p2", holder.Id));
+        rules.Drain();
+        Assert.Equal(expected, InstanceMarkers.Count(room.Board.Figures.Single().Markers, "charge"));
+    }
+
     [Fact]
     public async Task InterruptedMoveBacktracksToLegalStopWithoutRefundingEnteredSpaces()
     {

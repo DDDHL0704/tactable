@@ -716,6 +716,19 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(supplyId == state.Window.CardId);
         if (key == "source.card" && Source.CardId is { } cardId)
             return JsonSerializer.SerializeToElement(cardId);
+        const string heroCardPrefix = "source.hasHeroCard.";
+        if (key.StartsWith(heroCardPrefix, StringComparison.Ordinal))
+        {
+            // 只检查来源英雄自己的正面场上牌，同阵营其他英雄的能力不能借用。
+            var present = Source.FigureId is { } ownerId
+                && Board.Figures.Find(item => item.Id == ownerId && item.Owner == Seat) is { } owner
+                && HeroPlayZone(Board, owner.GroupId) is { } zoneId
+                && Board.Zones.Find(item => item.Id == zoneId && item.Kind == "play" && item.Owner == Seat) is { } zone
+                && zone.Cards.Any(card => card.DefId == key[heroCardPrefix.Length..] && card.FaceUp
+                    && CanSeeCard(zone, card) && CardLifecycle.UnavailableReason(
+                        CampaignCards.Lifecycle(Board, zone, card), allowExhausted: true) is null);
+            return JsonSerializer.SerializeToElement(present);
+        }
         if (key == "source.cardZone" && CardZoneReference(key) is { } sourceZone)
             return JsonSerializer.SerializeToElement(sourceZone);
         if (key == "activation.heroPlayZone" && state.Trigger.Timing == RuleTiming.ActivationStart
