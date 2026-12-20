@@ -2577,18 +2577,22 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
-    [InlineData("patrol", true, true)]
-    [InlineData("extra", true, false)]
-    [InlineData("patrol", false, false)]
-    public async Task OtherSideRewardConsumesOnlyConfiguredUnplayedAgendas(string mission, bool configured, bool rewarded)
+    [InlineData("patrol", "unit", true)]
+    [InlineData("extra", "unit", false)]
+    [InlineData("patrol", "card", true)]
+    [InlineData("extra", "card", false)]
+    [InlineData("patrol", null, false)]
+    public async Task OtherSideRewardConsumesOnlyConfiguredUnplayedAgendas(string mission, string? kind, bool rewarded)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         await game.Setup(agendaMissions: true, configure: package =>
         {
-            if (configured)
-                package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "side-agenda")!
-                    ["preparation"]!["otherSideMissionVillainUnitDefId"] = "p1-unit-2";
+            var agenda = package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "side-agenda")!["preparation"]!;
+            if (kind == "unit")
+                agenda["otherSideMissionVillainUnitDefId"] = "p1-unit-2";
+            if (kind == "card")
+                agenda["otherSideMissionRewardCardDefId"] = "deployment-award";
         });
         await using var officer = new TableSession(app, game.OfficerId);
         await using var hero = new TableSession(app, game.HeroId);
@@ -2610,7 +2614,13 @@ public sealed class CampaignAgendaTests
         await side.Connect(await game.Open(mission, game.HeroHttp), "守卫", game.Token);
         var ended = await side.Apply(new { type = "story.end", resultId = "done" }, game.Token);
         var preview = ended.Story!.Result!.RewardPreview!;
-        if (rewarded)
+        var grantsUnit = rewarded && kind == "unit";
+        var grantsCard = rewarded && kind == "card";
+        if (grantsCard)
+            Assert.Equal("deployment-award", Assert.Single(preview.CardGrants!).CardDefId);
+        else
+            Assert.Null(preview.CardGrants);
+        if (grantsUnit)
             Assert.Equal(new[] { "p1-unit-2" }, preview.EarnedVillainUnitDefIds);
         else
             Assert.Null(preview.EarnedVillainUnitDefIds);
@@ -2618,7 +2628,9 @@ public sealed class CampaignAgendaTests
 
         await side.Apply(new { type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides }, game.Token);
         var after = await game.Read(game.OfficerHttp);
-        var retained = mission == "patrol" && !configured;
+        var retained = mission == "patrol" && kind is null;
+        var awards = after["ownedCards"]!.AsArray().Where(card => (string?)card!["cardDefId"] == "deployment-award");
+        Assert.Equal(grantsCard ? 1 : 0, awards.Count());
         Assert.Equal(retained, after["ownedCards"]!.AsArray().Any(card => (string?)card!["id"] == cardId));
         Assert.Equal(retained, after["story"]!["resolvedAgendaCardIds"]?.AsArray().Any(id => (string?)id == cardId) == true);
         await using var connection = new SqliteConnection($"Data Source={Path.Combine(app.DataPath, "tactable.db")}");
@@ -2626,8 +2638,8 @@ public sealed class CampaignAgendaTests
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT json_extract(document, '$.story.earnedVillains') FROM campaigns";
         var earned = JsonNode.Parse((string)(await command.ExecuteScalarAsync(game.Token))!)!.AsArray();
-        Assert.Equal(rewarded ? 1 : 0, earned.Count);
-        if (rewarded)
+        Assert.Equal(grantsUnit ? 1 : 0, earned.Count);
+        if (grantsUnit)
             Assert.Equal("p1-unit-2", (string?)earned[0]!["unitDefId"]);
     }
 
