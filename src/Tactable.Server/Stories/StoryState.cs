@@ -22,6 +22,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> HeroGroups { get; init; } = [];
     public HashSet<string> DeployedFigures { get; init; } = [];
     public Dictionary<string, string[]> DeploymentReservations { get; init; } = [];
+    public Dictionary<string, TemporaryDeployment> TemporaryDeployments { get; init; } = [];
     public HashSet<string> EvacuatedFigures { get; init; } = [];
     public Dictionary<string, string> HeroIdsByGroup { get; init; } = [];
     public string? RotatingExtraGroupId { get; set; }
@@ -67,6 +68,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public StoryText? Opening { get; set; }
     public CampaignResolution? Resolution { get; set; }
 }
+
+internal sealed record TemporaryDeployment(string? LinkedFigureId, string? AttackRestriction, string? SourceCardId);
 
 internal sealed record StoryDeploymentDiscount(int Amount, string[] TagsAny);
 

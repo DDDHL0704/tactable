@@ -152,6 +152,21 @@ internal sealed partial class EffectValidation
                     faction => units.Any(unit => unit.Faction == String(faction)), maximum: units.Length)
                     && ValidStrings(value.EnumerateArray().Select(String).ToArray()!), optional: true);
                 break;
+            case "deployTemporaryUnit":
+                Require(OnlyAt(scope.Timing, RuleTiming.RoundStart, RuleTiming.RoundEnd),
+                    $"{args.Label}只能用于轮初或轮末");
+                args.Check("unitDefId", value => String(value) is { } id && units.Any(unit =>
+                    unit.Id == id && unit.Side == "p1" && unit.Figures == 1 && unit.Mode is null or "campaign"));
+                if (args.Has("linkTo"))
+                {
+                    args.Target("linkTo");
+                    Require(ReadObject<TargetSpec>(args["linkTo"], args.Label).ObjectKind is "figure" or "hero",
+                        $"{args.Label}只能关联棋子");
+                    args.String("prompt");
+                }
+                args.Check("attackRestriction", value => String(value) == "noneAllowed"
+                    || String(value) == "linkedFigureOnly" && args.Has("linkTo"), optional: true);
+                break;
             case "deployOpenGroupFree":
                 Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus, RuleTiming.RoundEnd,
                     RuleTiming.ActivationEnd, RuleTiming.ActivationBeforeStart),
