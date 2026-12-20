@@ -774,6 +774,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == activeId && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } active)
             return JsonSerializer.SerializeToElement(key == "activation.strain"
                 ? active.Strain : FigureDamage.Conditions(Board, active).Length);
+        if (key is "source.speed" or "source.attackType"
+            && Board.Figures.Find(figure => figure.Id == Source.FigureId) is { } actor)
+            return key == "source.speed"
+                ? JsonSerializer.SerializeToElement(ActionEngine.Speed(rules.Room, Board, actor))
+                : JsonSerializer.SerializeToElement(FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, actor), actor.IsWounded).Attack.Type);
         if (key == "source.damage")
             return Source.FigureId is { } damageSourceId
                 && Board.Figures.Find(figure => figure.Id == damageSourceId) is { } damageSource
@@ -821,6 +826,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(key == "source.activationsUsed"
                 ? sourceGroup.ActivationsUsed
                 : Math.Max(0, sourceGroup.ActivationTokens - sourceGroup.ActivationsUsed));
+        if (key == "iteration.target" && DefaultTarget is { } iterationId)
+            return JsonSerializer.SerializeToElement(iterationId);
         if (key == "iteration.target.endurance" && FindTarget(DefaultTarget)?.Figure is { } iterationFigure
             && FigureDamage.Endurance(rules.Room, Board, iterationFigure) is { } endurance)
             return JsonSerializer.SerializeToElement(endurance);

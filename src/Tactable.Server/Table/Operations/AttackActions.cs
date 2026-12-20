@@ -373,7 +373,8 @@ internal sealed partial class BoardActions
         var target = position.Target.Kind == "figure"
             ? board.Figures.Find(figure => figure.Id == position.Target.Id)
             : null;
-        var targetHasMelee = target is not null && TargetHasMelee(target);
+        var targetHasMelee = target is not null && HasAttackType(target, "melee");
+        var targetHasRanged = target is not null && HasAttackType(target, "ranged");
         var values = EffectRuntime.Fields(
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
@@ -384,7 +385,7 @@ internal sealed partial class BoardActions
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),
             ("attack.weaponCardId", state.Weapon?.CardId),
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId),
-            ("attack.targetHasMelee", targetHasMelee), ("attack.seat", state.Seat),
+            ("attack.targetHasMelee", targetHasMelee), ("attack.targetHasRanged", targetHasRanged), ("attack.seat", state.Seat),
             (EffectRuntime.StartingSightRef, EffectRuntime.StartingSight(board, target?.Id, state.AttackerId)),
             ("attack.targetCanSeeAttacker", attacker is not null && target is not null
                 ? EffectRuntime.CanFigureSee(room, board, target, attacker) : (bool?)null),

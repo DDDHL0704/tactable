@@ -4238,6 +4238,97 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(3, false)]
+    public async Task CommandDrawOnlyOffersFreshCardsAndResumesOnce(int count, bool discard)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("study", "unit", Unit, RuleTiming.ActivationStart, discard
+            ? """{"type":"drawCommands","count":2,"discardOnePrompt":"选择弃牌"}"""
+            : """{"type":"drawCommands","count":2}""");
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var old = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01" }, token);
+        var original = Assert.Single(old.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+        for (var i = 1; i <= count; i++)
+            await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = $"p1-card-0{i}" }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (discard && count > 1)
+        {
+            var other = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Null(other.Action.Choice!.Options);
+            Assert.All(other.Zones.Single(z => z.Id == "p1-hand").Cards, c => Assert.Null(c.DefId));
+            var options = view.Action.Choice!.Options!;
+            Assert.Equal(2, options.Length);
+            Assert.DoesNotContain(options, option => option.Id == original);
+            view = await red.Apply(Choose(view, options[0].Id), token);
+            Assert.Equal(options[0].Id, Assert.Single(view.Zones.Single(z => z.Id == "p1-discard").Cards).Id);
+        }
+        Assert.Null(view.Action.Choice);
+        var hand = view.Zones.Single(z => z.Id == "p1-hand");
+        Assert.Contains(hand.Cards, c => c.Id == original);
+        Assert.Equal(Math.Max(0, count - 2), view.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Equal(1 + Math.Min(2, count) - (discard && count > 0 ? 1 : 0), hand.Count);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(original, Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
+        Assert.Equal(count, undo.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p1-discard").Cards);
+    }
+
+    [Fact]
+    public async Task OpponentPicksFiguresWithoutChangingTheSourceOrItsModifiedSpeed()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("relay", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"modifyStat","stat":"speed","delta":1,"duration":{"type":"round"},"target":{"kind":"self"}}""",
+            """
+            {"type":"chooseTargets","target":{"kind":"enemy","objectKind":"figure"},"chooseSeat":"opponent",
+             "maxCount":2,"storeAs":"picked","prompt":"选择棋子"}
+            """,
+            """
+            {"type":"forEachTarget","target":{"kind":"context","selector":"picked"},"limit":2,
+             "operations":[{"type":"if","condition":{"type":"compare","ref":"iteration.target",
+               "operator":"in","value":{"ref":"picked"}},"then":[{"type":"damage","amount":1}]}]}
+            """,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"source.attackType","operator":"eq","value":"ranged"},
+             "then":[{"type":"extraMovement","target":{"kind":"self"},"points":{"sum":[{"ref":"source.speed"},2]}}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var source = await Place(red, "p1", 1, 1, token);
+        var target = await Place(blue, "p2", 2, 1, token);
+        await Place(blue, "p2", 3, 1, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = source.Id }, token);
+        Assert.Null(start.Action.Choice!.Options);
+        var first = await blue.View(v => v.Seq == start.Seq, token);
+        var id = target.FigureIds[0];
+        var second = await blue.Apply(Choose(first, id), token);
+        var options = second.Action.Choice!.Options!;
+        Assert.DoesNotContain(options, option => option.Id == id);
+        var result = await blue.Apply(Choose(second, options.Single(o => o.Label == "跳过").Id), token);
+        Assert.Equal(7, result.Action.MovementPoints);
+        Assert.Equal(id, Assert.Single(result.Figures, f => f.Damage == 1).Id);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.All(undo.Figures, f => Assert.Equal(0, f.Damage));
+    }
+
+    [Theory]
     [InlineData("p1", 0, 1)]
     [InlineData("p2", 3, 1)]
     public async Task RedrawnCommandsStayPrivateUntilPlayed(string seat, int inHand, int inDeck)

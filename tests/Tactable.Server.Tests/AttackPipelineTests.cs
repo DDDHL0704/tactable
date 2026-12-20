@@ -1778,7 +1778,9 @@ public sealed class AttackPipelineTests
                   "timing":["attack.roll"],"operations":[
                     {"type":"rerollDie","pool":"defense","count":1,"choose":"required"},
                     {"type":"convertRoll","pool":"defense","from":"evade","to":["block","block","evade"],"count":1},
-                    {"type":"if","condition":{"type":"compare","ref":"attack.targetHasMelee","operator":"eq","value":false},
+                    {"type":"if","condition":{"type":"all","all":[
+                       {"type":"compare","ref":"attack.targetHasMelee","operator":"eq","value":false},
+                       {"type":"compare","ref":"attack.targetHasRanged","operator":"eq","value":true}]},
                      "then":[{"type":"modifyRoll","roll":"current","field":"block","delta":1}]}] }]
                 """);
         });
