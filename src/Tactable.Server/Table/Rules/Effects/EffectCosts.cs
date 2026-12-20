@@ -27,7 +27,7 @@ internal sealed partial class EffectExecution
             return false;
         var actions = ActionCost(cost);
         var active = Board.Activation;
-        if (!CanPayActionCost(actions))
+        if (!CanPayActionCost(actions) || !CanPayMovementPoints(cost))
             return false;
         var markerHolder = cost.Marker is { } marker ? MarkerPayer(marker) : null;
         if (cost.Marker is { } markerCost && (markerHolder is null ||
@@ -66,6 +66,12 @@ internal sealed partial class EffectExecution
             && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
             return false;
 
+        if (cost.MovementPoints is { } points)
+        {
+            var remaining = Board.ActionState.MovementPoints - points;
+            Board.ActionState = Board.ActionState with { MovementPoints = remaining };
+            rules.Log("effect.cost", $"使用{EffectLabel}，花费 {points} 个移动点，剩余 {remaining} 个。", Audience);
+        }
         if (exhaust is { } entry)
         {
             if (cost.ExhaustForTask)
@@ -121,7 +127,7 @@ internal sealed partial class EffectExecution
             Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{EffectLabel}？", optional: true) is not null;
 
     internal bool CanPayPreviewCosts() =>
-        CanPayActionCost(ActionCost(Definition.Cost))
+        CanPayActionCost(ActionCost(Definition.Cost)) && CanPayMovementPoints(Definition.Cost)
         && (Definition.Cost is not ({ Exhaust: true } or { ExhaustForTask: true })
             || ExhaustCostCard(Definition.Cost.ExhaustForTask) is not null)
         && TryGetResourcePayments(Definition.Cost, out _)
@@ -171,6 +177,13 @@ internal sealed partial class EffectExecution
 
     internal static int ActionCost(CostSpec? cost) => cost is null
         ? 0 : checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
+
+    // 移动点只属于当前激活棋子，不能用同组其他棋子或尚未激活的暂存点代付。
+    private bool CanPayMovementPoints(CostSpec? cost) =>
+        cost?.MovementPoints is not { } points
+        || Board.ActionState.MovementPoints >= points && ActionEngine.CurrentFigure(Board) is { } actor
+            && actor.Id == Source.FigureId && actor.Owner == Seat && !actor.IsIncapacitated
+            && !ActionEngine.StoppedByPush(Board, actor);
 
     private bool CanPayActionCost(int actions)
     {
