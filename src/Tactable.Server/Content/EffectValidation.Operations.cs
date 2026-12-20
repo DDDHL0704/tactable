@@ -888,6 +888,12 @@ internal sealed partial class EffectValidation
                         optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
+                case "offerCommandDiscard":
+                    args.Check("count", value => Integer(value, 1));
+                    args.String("prompt");
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: true);
+                    ValidateBranch(args, "onFailure", scope, depth, optional: true);
+                    break;
                 case "inspectCommandHand":
                     args.Check("mayDiscard", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);

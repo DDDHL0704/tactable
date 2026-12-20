@@ -4237,6 +4237,57 @@ public sealed class EffectRuntimeTests
             owner.Zones.Single(z => z.Id == "p2-hand").Cards.Select(card => card.DefId));
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public async Task CommandDeckPaymentIsPrivateAllOrNothingAndUndoable(int count, bool pay)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("offer", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"offerCommandDiscard","count":2,"prompt":"是否支付？",
+             "onSuccess":[{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}],
+             "onFailure":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        for (var i = 1; i <= count; i++)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-deck", defId = $"p2-card-0{i}" }, token);
+        var seen = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var result = seen;
+        if (count >= 2)
+        {
+            Assert.Null(seen.Action.Choice!.Options);
+            var request = await blue.View(v => v.Seq == seen.Seq, token);
+            var options = request.Action.Choice!.Options!;
+            Assert.Equal(2, options.Length);
+            Assert.Equal("从牌堆顶弃置 2 张指令牌", options[0].Label);
+            result = await blue.Apply(Choose(request, pay ? "pay" : options[1].Id), token);
+        }
+        Assert.Null(result.Action.Choice);
+        Assert.Equal(pay ? 0 : 1, result.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(pay ? 1 : 0, result.Trackers.Single(t => t.Id == "vp-p2").Value);
+        var pile = result.Zones.Single(z => z.Id == "p2-discard").Cards;
+        Assert.Equal(pay ? 2 : 0, pile.Length);
+        Assert.All(pile, card => Assert.True(card.FaceUp));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p2-discard").Cards);
+        Assert.Equal(count, undo.Zones.Single(z => z.Id == "p2-deck").Count);
+        Assert.All(undo.Trackers.Where(t => t.Id is "vp-p1" or "vp-p2"), t => Assert.Equal(0, t.Value));
+        if (pay)
+        {
+            var drawn = await blue.Apply(new { type = "card.draw", fromZoneId = "p2-deck", toZoneId = "p2-hand", count = 2 }, token);
+            Assert.Equal(pile.Select(card => card.Id), drawn.Zones.Single(z => z.Id == "p2-hand").Cards.Select(card => card.Id));
+        }
+    }
+
     [Fact]
     public async Task PublicCommandDiscardCreditsItsActualCostAndUndoesWithIt()
     {
