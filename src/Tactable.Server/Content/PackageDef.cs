@@ -254,6 +254,9 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
     public string? AllyUnitDefId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ExtraAllyUnitDefIds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AllyEliteUnitDefId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

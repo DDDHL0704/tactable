@@ -391,6 +391,9 @@ internal sealed partial class RuleBatchContext
                 return true;
         }
 
+        if (Story?.IsEnded == false && OpeningAllies.OfferExtra(this, Story.TryActiveCampaign(), batch.OfferedAllyRewards))
+            return true;
+
         // 开场效果和它们的待选都跑完后，再询问额外开放组。
         batch.PendingMissionStart = start with { Timing = RuleTiming.MissionOpenDeployment, Key = start.Key + ":open-deployment" };
         Enqueue(start.Timing, start.Key, start.Data);

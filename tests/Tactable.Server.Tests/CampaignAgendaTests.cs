@@ -737,6 +737,65 @@ public sealed class CampaignAgendaTests
         Assert.Contains(Cards(otherDeployment, "p1-play"), card => card.OwnedCardId == cardId);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ExtraAllySpendsOnlyItsRewardAndPreservesOrdinaryDeployment(bool regular, bool useReward)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var cards = package["cards"]!.AsArray();
+            cards.Add(JsonNode.Parse("""
+                {"id":"escort","name":"随行队","deck":"奖励","side":"p2",
+                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
+                """));
+            cards.Add(JsonNode.Parse("""
+                {"id":"pass","name":"通行证","deck":"奖励","side":"p2",
+                 "preparation":{"extraAllyUnitDefIds":["p2-unit-2","p2-unit-4"]}}
+                """));
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-2")!;
+            unit["unique"] = true;
+            unit["figures"] = 1;
+            unit["cost"] = 5;
+        });
+        await game.JoinHero();
+        await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记已获援军", addCards = new[] { new { cardDefId = "escort" }, new { cardDefId = "pass" } }
+        });
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        table = await Pick(hero, table, regular ? "unit:p2-unit-2" : "skip", game.Token);
+        while (table.Action.Choice is { Kind: "story.placeCell" } cell)
+            table = await Pick(hero, table, cell.Options![0].Id, game.Token);
+        Assert.Equal("story.openingAlly", table.Action.Choice?.Kind);
+        Assert.Equal(!regular, table.Action.Choice!.Options!.Any(o => o.Id == "unit:p2-unit-2"));
+        table = await Pick(hero, table, useReward ? "unit:p2-unit-4" : "skip", game.Token);
+        while (table.Action.Choice is { Kind: "story.placeCell" } extra)
+            table = await Pick(hero, table, extra.Options![0].Id, game.Token);
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(regular ? 5 : 0, Threat(table));
+        Assert.Equal(regular, table.Figures.Any(f => f.UnitDefId == "p2-unit-2" && f.X != null));
+        Assert.Equal(useReward, table.Figures.Any(f => f.UnitDefId == "p2-unit-4" && f.X != null));
+        var owned = (await game.Read(game.HeroHttp))["ownedCards"]!.AsArray();
+        Assert.Equal(!useReward, owned.Any(c => (string?)c!["cardDefId"] == "pass"));
+        Assert.Contains(owned, c => (string?)c!["cardDefId"] == "escort");
+        Assert.Equal(regular ? "p1" : null, table.Action.DeploymentWindowSeat);
+        if (useReward)
+        {
+            var undone = await hero.Apply(new { type = "undo" }, game.Token);
+            Assert.Equal("story.openingAlly", undone.Action.Choice?.Kind);
+            Assert.DoesNotContain(undone.Groups, g => g.UnitDefId == "p2-unit-4");
+            Assert.Equal(regular ? 5 : 0, Threat(undone));
+            Assert.Contains((await game.Read(game.HeroHttp))["ownedCards"]!.AsArray(),
+                c => (string?)c!["cardDefId"] == "pass");
+        }
+    }
+
     private static Task<TableView> Pick(TableSession session, TableView view, string optionId, CancellationToken token) =>
         session.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
             view.Seq, requestId = Guid.NewGuid() }, token);
