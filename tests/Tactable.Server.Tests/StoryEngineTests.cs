@@ -1081,6 +1081,45 @@ public sealed class StoryEngineTests
     }
 
     [Fact]
+    public async Task RoundEndTrackerCountsDeployedFiguresAtTheirIndividualCost()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["reinforceCost"] = 2;
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-3")!["cost"] = 7;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"squad","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1],[2,1],[3,1]]},
+             {"ref":"guard","unitDefId":"p1-unit-3","seat":"p1","cells":[[1,2]]},
+             {"ref":"reserve","unitDefId":"p1-unit-4","seat":"p1","reserve":true}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"inventory","name":"轮末清点","repeat":"perRound","when":{"type":"round","timing":"end"},
+              "actions":[{"type":"tracker.adjust","id":"threat","figureCount":{
+                "where":{"type":"figure","selector":{"seat":"p1"},"state":"deployed"},
+                "weightBy":"figureCost"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var member = initial.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        await guard.Apply(new { type = "figure.defeat", figureId = member.Id }, token);
+        var status = await hero.Apply(new { type = "round.end" }, token);
+        var advanced = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(7 + 2 * 2, advanced.Trackers.Single(tracker => tracker.Id == "threat").Value
+            - status.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
+    [Fact]
     public async Task TrackerAdjustmentCountsEnabledMatchingCardsInTheSelectedZone()
     {
         await using var app = new TactableApp();
