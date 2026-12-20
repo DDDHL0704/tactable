@@ -265,10 +265,17 @@ internal static class FigureDamage
         room.Mode == "campaign" && figure.Owner == "p2"
         && (board.Story?.HeroGroups.Contains(figure.GroupId) ?? Unit(room.Package, figure).Strain is not null);
 
-    internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
-        FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure)) is { } endurance
-            ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance)
-            : null;
+    internal static int? Endurance(RoomState room, BoardState board, FigureView figure)
+    {
+        if (FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure)) is not { } endurance)
+            return null;
+        if (figure.IsWounded)
+        {
+            var bonus = CampaignSupply.Bonuses(room, board, figure).Sum(item => (long)item.WoundedEndurance);
+            endurance = (int)Math.Min(int.MaxValue, endurance + bonus);
+        }
+        return EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance);
+    }
 
     internal static string? Audience(BoardState board, string figureId) =>
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
