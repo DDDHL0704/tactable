@@ -216,6 +216,14 @@ internal sealed partial class StoryEngine
 
         var unit = room.Package.Units.Single(item => item.Id == definition.UnitDefId);
         var group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
+        // 只在建组时调整初始朝向。再次部署沿用棋子当前的底座。
+        if (definition.RotateOnSetup)
+            foreach (var id in group.FigureIds)
+            {
+                var index = board.Figures.FindIndex(f => f.Id == id);
+                var figure = board.Figures[index];
+                board.Figures[index] = figure with { W = figure.H, H = figure.W };
+            }
         state.Groups[definition.Ref] = group.Id;
         if (definition.Reserve)
             state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
