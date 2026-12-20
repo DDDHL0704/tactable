@@ -3021,6 +3021,48 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ChosenMovementPointCostUsesCurrentBalanceAndUndoesAsOneBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ability = Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":{"ref":"cost.movementPoints"}}""") with
+        {
+            Mode = "activated", Cost = new() { ChooseMovementPoints = true }
+        };
+        var room = await Create(http, token, [ability]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "巡查队", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        static ActionOptionView? Option(TableView view) =>
+            view.Action.Available.SingleOrDefault(item => item.Type == "effect.activate" && item.Enabled);
+        Assert.Null(Option(started));
+        var ready = await player.Apply(new { type = "action.move" }, token);
+        var balance = ready.Action.MovementPoints;
+        Assert.True(balance > 2);
+        var use = new { type = "effect.activate", effectId = Option(ready)!.Id };
+        var choice = await player.Apply(use, token);
+        Assert.Equal(balance, choice.Action.MovementPoints);
+        Assert.Equal(Enumerable.Range(1, balance).Select(n => n.ToString()),
+            choice.Action.Choice!.Options!.Select(option => option.Id));
+        var first = await player.Apply(Choose(choice, "2"), token);
+        Assert.Equal(balance - 2, first.Action.MovementPoints);
+        Assert.Equal(2, first.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var rest = await player.Apply(use, token);
+        if (balance > 3)
+            rest = await player.Apply(Choose(rest, (balance - 2).ToString()), token);
+        Assert.Null(Option(rest));
+        Assert.Equal(0, rest.Action.MovementPoints);
+        Assert.Equal(balance, rest.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(balance - 2, undone.Action.MovementPoints);
+        Assert.Equal(2, undone.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Fact]
     public async Task MovementPointCostChecksBalanceAndUndoesPaymentWithActivationLimit()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));

@@ -73,13 +73,25 @@ internal sealed partial class EffectExecution
             && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
             return false;
 
+        var movementCost = cost.MovementPoints;
+        if (cost.ChooseMovementPoints)
+        {
+            // 待选恢复前不扣任何费用。后续步骤沿用实际支付值，不能再读剩余点数。
+            var options = Enumerable.Range(1, Board.ActionState.MovementPoints)
+                .Select(n => new ChoiceOptionView(n.ToString(), $"花费 {n} 个移动点")).ToArray();
+            if (Pick("movementCost", options, "选择支付多少移动点") is not { } selected)
+                return false;
+            movementCost = int.Parse(selected);
+            state.Values["cost.movementPoints"] = JsonSerializer.SerializeToElement(movementCost.Value);
+        }
+
         if (crateHero is not null)
         {
             Board.SupplyCratesByHero[crateHero]--;
             Board.ClaimedSupplyCrates--;
             rules.Log("effect.cost", $"使用{EffectLabel}，弃掉 1 个补给箱。", Audience);
         }
-        if (cost.MovementPoints is { } points)
+        if (movementCost is { } points)
         {
             var remaining = Board.ActionState.MovementPoints - points;
             Board.ActionState = Board.ActionState with { MovementPoints = remaining };
@@ -198,8 +210,8 @@ internal sealed partial class EffectExecution
 
     // 移动点只属于当前激活棋子，不能用同组其他棋子或尚未激活的暂存点代付。
     private bool CanPayMovementPoints(CostSpec? cost) =>
-        cost?.MovementPoints is not { } points
-        || Board.ActionState.MovementPoints >= points && ActionEngine.CurrentFigure(Board) is { } actor
+        cost is null || !cost.ChooseMovementPoints && cost.MovementPoints is null
+        || Board.ActionState.MovementPoints >= (cost.MovementPoints ?? 1) && ActionEngine.CurrentFigure(Board) is { } actor
             && actor.Id == Source.FigureId && actor.Owner == Seat && !actor.IsIncapacitated
             && !ActionEngine.StoppedByPush(Board, actor);
 

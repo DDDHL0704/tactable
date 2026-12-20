@@ -226,7 +226,7 @@ type EffectDef = {
   recordDefeatAtMissionEnd?: boolean;
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type?: string; amount?: number; actions?: number; movementPoints?: number; repeatable?: boolean; strain?: number; damage?: number; exhaust?: boolean; exhaustForTask?: boolean; optional?: boolean; countsAsAttack?: boolean;
+  cost?: { type?: string; amount?: number; actions?: number; movementPoints?: number; chooseMovementPoints?: boolean; repeatable?: boolean; strain?: number; damage?: number; exhaust?: boolean; exhaustForTask?: boolean; optional?: boolean; countsAsAttack?: boolean;
            marker?: { id: string; figure?: string; card?: string }; resource?: { id: string; amount: number; target?: "owner" | "p1" | "p2" } };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   completion?: { targetRef?: string };
@@ -404,6 +404,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
+- `cost.chooseMovementPoints: true` 与固定移动点费用二选一。发动者在 1 到当前余额之间选择支付点数。后续操作用 `{"ref":"cost.movementPoints"}` 读取实际支付量。允许来源场上牌用 `source.allowExhausted` 在横置期间继续提供这项能力。
 - `cost.movementPoints` 填正整数，用于激活期间的 `activated` 效果，时点为 `effect.activate`。仅当前激活的来源棋子可支付，不能使用暂存移动点。点数不足、棋子失去行动能力或推离后禁止花点时不提供发动选项。确认时复查全部费用。支付移动点本身不扣行动，与效果及限次一起撤销。不能用于手动提示、秘密议程或涌动购买。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `cost.exhaust: true` 可让场上牌的主动或触发效果支付横置来源牌的费用。来源牌须正面朝上且可用。可以只填这项费用，也可以和疲劳等费用一起结算。用 `cost.optional: true` 让所属座位确认。首步若为带 `requireCandidate: true` 的 `extraAttack`，先检查追加攻击是否合法，再询问并横置。
