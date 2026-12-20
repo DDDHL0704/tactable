@@ -386,6 +386,7 @@ internal sealed partial class BoardActions
             ("attack.weaponCardId", state.Weapon?.CardId),
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId),
             ("attack.targetHasMelee", targetHasMelee), ("attack.targetHasRanged", targetHasRanged), ("attack.seat", state.Seat),
+            ("attack.attackerActive", IsAttackerActive()),
             (EffectRuntime.StartingSightRef, EffectRuntime.StartingSight(board, target?.Id, state.AttackerId)),
             ("attack.targetCanSeeAttacker", attacker is not null && target is not null
                 ? EffectRuntime.CanFigureSee(room, board, target, attacker) : (bool?)null),
@@ -393,6 +394,15 @@ internal sealed partial class BoardActions
         foreach (var payment in state.PowerMarkerPayments)
             values[$"attack.powerMarker.{payment.Key}"] = JsonSerializer.SerializeToElement(payment.Value);
         return new(seat, state.AttackerId, AttackId: state.Id, Values: values);
+
+        bool IsAttackerActive()
+        {
+            var active = board.Activation;
+            for (var action = board.ActionState; action.IsInsertedAction && action.SuspendedActivation is { } suspended;
+                action = suspended.ActionState)
+                active = suspended.Activation;
+            return active?.FigureId == state.AttackerId;
+        }
     }
 
     private void PrepareDeclaredAttack(RuleBatchContext rules)

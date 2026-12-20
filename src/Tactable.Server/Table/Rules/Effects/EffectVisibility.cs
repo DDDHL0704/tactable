@@ -15,8 +15,10 @@ internal static partial class EffectRuntime
             (condition.Ref == StartingSightRef || UsesSight(condition.Not)
                 || condition.All?.Any(UsesSight) == true || condition.Any?.Any(UsesSight) == true);
 
+        // 响应牌可能在移动后才抽到，不能按激活开始时的手牌预筛。
         if (room.Package.Effects?.Any(effect => UsesSight(effect.Conditions)
-                && (effect.Source.Kind != "card" || board.Zones.Any(zone => zone.Kind == "play" && !zone.Disabled
+                && (effect.Source.Kind != "card" || effect.Source.CommandResponse is not null && room.Mode == "skirmish"
+                    || board.Zones.Any(zone => zone.Kind == "play" && !zone.Disabled
                     && zone.Cards.Any(card => card.DefId == effect.Source.Ref && card.FaceUp && !card.Disabled)))) != true)
             return;
 

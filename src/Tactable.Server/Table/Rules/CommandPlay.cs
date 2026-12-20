@@ -38,6 +38,8 @@ internal static class CommandPlay
             if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
                 is not { Deck: "command" } definition)
                 throw new OperationError("只能打出本方手中的指令牌");
+            if (rules.Room.Package.Effects?.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id) == true)
+                throw new OperationError("这张指令牌须在攻击流程中响应");
             if (!names.Add(definition.Name))
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
@@ -75,7 +77,16 @@ internal static class CommandPlay
     private static ZoneState Zone(RuleBatchContext rules, string seat, string kind) =>
         rules.Board.Zones.Single(zone => zone.Id == $"{seat}-{kind}");
 
-    private static void Reveal(RuleBatchContext rules, Batch batch)
+    internal static bool CanRespond(RuleBatchContext rules, ZoneState hand, CardView card, CardDef definition,
+        string seat, string figureId) =>
+        rules.Room.Mode == "skirmish" && hand.Id == $"{seat}-hand" && hand.Owner == seat
+        && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
+        && HandCard(hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
+
+    internal static void Respond(RuleBatchContext rules, string seat, string cardId, string figureId) =>
+        Reveal(rules, new(seat, [new(cardId, figureId)]), response: true);
+
+    private static void Reveal(RuleBatchContext rules, Batch batch, bool response = false)
     {
         var play = batch.Plays[0];
         var hand = Zone(rules, batch.Seat, "hand");
@@ -89,10 +100,18 @@ internal static class CommandPlay
             var revealed = card with { FaceUp = true, SecretOwner = null };
             table.Cards.Add(revealed);
             rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[batch.Seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
+            var start = rules.AppendedHookIndex;
             EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, play.FigureId);
-            rules.EnqueueContinuation(Discard, JsonSerializer.SerializeToElement(batch, Database.Json));
+            var data = JsonSerializer.SerializeToElement(batch, Database.Json);
+            // 攻防响应嵌在原攻击内，必须在下一个攻防效果前结清公开和弃牌。
+            if (response)
+                rules.ContinueAfterAppendedHooks(start, Discard, data);
+            else
+                rules.EnqueueContinuation(Discard, data);
             return;
         }
+        if (response)
+            throw new OperationError("指令牌或参战棋子已不符合响应条件");
         // 上一张的效果可能已移走手牌或让使用者离场，此时不能公开下一张牌的身份。
         rules.Log(RuleTiming.CommandCardPlay, "下一张指令牌已不满足打出条件，跳过");
         Continue(rules, batch);

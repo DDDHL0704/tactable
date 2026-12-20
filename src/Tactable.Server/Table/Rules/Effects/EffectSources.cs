@@ -81,6 +81,7 @@ internal static partial class EffectRuntime
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         IReadOnlyList<OwnedCard>? ownedCards = null;
         var definitions = package.Effects ?? [];
+        HashSet<(string Seat, string Name)>? responses = null;
 
         for (var order = 0; order < definitions.Length; order++)
         {
@@ -242,6 +243,18 @@ internal static partial class EffectRuntime
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
                             var label = def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh);
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
+                            if (source.CommandResponse is { } role)
+                            {
+                                var user = role == "attacker" ? attacker : participants.FirstOrDefault(f => f.Id == targetId);
+                                if (role == "attacker" && controlled)
+                                    continue;
+                                // 规则参考手册第 8 页。同名手牌在本窗口只排入一次。
+                                if (user is not null && user.Owner == seat && def is not null
+                                    && CommandPlay.CanRespond(rules, zone, card, def, seat, user.Id)
+                                    && (responses ??= []).Add((seat, def.Name)))
+                                    yield return Entry(card.Id, label, seat, user.Id, card.Id, hidden: true);
+                                continue;
+                            }
                             if (source.SecretAgenda)
                             {
                                 if (board.Story is { ResultId: null } && seat == "p1"
