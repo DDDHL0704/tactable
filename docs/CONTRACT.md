@@ -1123,7 +1123,7 @@ type Roll = {
 
 遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 点胜利点。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
 
-遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。以下两种选项互斥。
+遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。处于阻挡地形时，该标记可作为互动和判断控制的量距端点，不能借此穿过阻挡格。以下两种选项互斥。
 
 - `backPoints` 为非负整数。棋子可通过 `interact` 翻转该类标记，每方每轮合计一次。反面也参与控制，按 `backPoints` 计分。
 - `markers` 让双方开局各领 `count` 枚标记（正整数）。首轮先手和对手分别使用两个不同的非空标签。只读计数器 `control-p1`、`control-p2` 记录余量。每方在同一目标上只得分一次，须有余量。得分后将一枚本方标记移到目标的 `markers`，编号与该方计数器相同。交换先手不交换标记。

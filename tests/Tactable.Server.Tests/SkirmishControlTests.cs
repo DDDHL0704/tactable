@@ -23,6 +23,29 @@ public sealed class SkirmishControlTests
     private static int Value(TableView view, string id) => view.Trackers.Single(t => t.Id == id).Value;
 
     [Fact]
+    public async Task ControlledTokenOnBlockedTerrainIsAnInteractionAndScoringEndpoint()
+    {
+        await using var game = new Game();
+        var package = await Package(game, new("beacon", 6, 3));
+        var mapId = package.Scenarios.Single(s => s.Id == "supplies").MapId;
+        var map = package.Maps.Single(m => m.Id == mapId);
+        map.Terrain[1] = ".###" + map.Terrain[1][4..];
+        await game.Join(package);
+        var group = await game.Group("p1", 3);
+        var figureId = group.FigureIds.Single();
+        await game.Red.Apply(new { type = "figure.move", figureId, x = 0, y = 1 }, game.Token);
+        var start = await game.Red.Apply(new { type = "activation.start", groupId = group.Id }, game.Token);
+        var id = start.Tokens.Single(t => t.X == 1).Id;
+        var action = Assert.Single(start.Action.Available, a => a.Type == "interact");
+        Assert.Contains(id, action.TargetIds!);
+        Assert.DoesNotContain(start.Tokens.Single(t => t.X == 2).Id, action.TargetIds!);
+        await game.Red.Apply(new { type = "interact", figureId, target = new { kind = "token", id } }, game.Token);
+        await game.Red.Apply(new { type = "activation.end" }, game.Token);
+        var next = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal(3, Value(next, "vp-p1"));
+    }
+
+    [Fact]
     public async Task FlipsShareOneAllowancePerSeatAndScoreBeforeChangingInitiative()
     {
         await using var game = new Game();

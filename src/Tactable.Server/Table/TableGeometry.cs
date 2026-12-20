@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
@@ -71,6 +72,9 @@ internal static partial class TableGeometry
     public static MeasureTarget TokenEndpoint(RoomState room, BoardState board, TokenView token)
     {
         var cell = new Cell(token.X, token.Y);
+        // 仅将计分物件所在格作为量距端点，阻挡格本身仍不能穿过。
+        if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
+            return MeasureTarget.ForMobileObject(cell);
         var mobile = MissionInteractions.TokenRef(board, token.Id) is { } reference
             && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
                 .Script?.MobileDistanceEndpointRefs?.Contains(reference) == true;
