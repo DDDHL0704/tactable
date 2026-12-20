@@ -549,6 +549,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
         var card = CampaignSupply.Draw(board, heroId, selectedCardId);
         board.Tokens.Remove(token);
+        board.Interaction.Carriers.Remove(tokenId);
         if (!discardCrate)
             board.ClaimedSupplyCrates++;
         interacted = tokenId;
