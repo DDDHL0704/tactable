@@ -235,7 +235,10 @@ internal sealed partial class EffectExecution
                 state.Selections[key] = id = candidates[ReplayRandom.Next(candidates.Length)].Id;
             return candidates.FirstOrDefault(item => item.Id == id);
         }
-        var selected = Pick(key, candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+        var selected = Pick(key, candidates.Select(item => item.Kind == "token"
+            ? new ChoiceOptionView(item.Id, $"{item.Label} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
+                { Cell = item.Point.Cell }
+            : new ChoiceOptionView(item.Id, item.Label)).ToArray(),
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
             always: spec.Kind == "playerChoice", optional: optional);
         return candidates.FirstOrDefault(item => item.Id == selected);
