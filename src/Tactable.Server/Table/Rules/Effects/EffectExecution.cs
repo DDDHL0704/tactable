@@ -737,6 +737,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 .Any(condition => condition.GetString() == key[appliedConditionPrefix.Length..]));
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key == "source.groupId" && Source.FigureId is { } memberId
+            && Board.Figures.Find(item => item.Id == memberId) is { } member)
+            return JsonSerializer.SerializeToElement(member.GroupId);
         if (key is "activation.strain" or "activation.conditionCount"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("activation.figure")) is { } activeId
             && Board.Figures.Find(figure => figure.Id == activeId && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } active)
