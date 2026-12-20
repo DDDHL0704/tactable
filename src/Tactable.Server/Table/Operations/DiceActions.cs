@@ -98,7 +98,12 @@ internal sealed partial class BoardActions
     {
         // 两种掷骰入口都在实际产生攻击掷骰后记录，其他棋子的插入攻击不计。
         if (board.Activation?.FigureId is { } activeFigureId && activeFigureId == roll.AttackerFigureId)
-            board.ActionState = board.ActionState with { HasAttacked = true };
+        {
+            var targets = board.ActionState.AttackedFigureIds;
+            if (roll.TargetFigureId is { } target && targets?.Contains(target) != true)
+                targets = [.. targets ?? [], target];
+            board.ActionState = board.ActionState with { HasAttacked = true, AttackedFigureIds = targets };
+        }
         board.RecordRoll(roll, rules);
     }
 

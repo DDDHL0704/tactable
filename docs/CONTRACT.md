@@ -246,7 +246,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; minRange?: number; tokensOnly?: boolean; selector?: string; anchor?: string;
   tokenDefIds?: string[]; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
-  sameGroupAs?: string; attackableBy?: string[]; limit?: number;
+  sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   emptySpaceOnly?: boolean; healthyOnly?: boolean; woundedOnly?: boolean; lowestBy?: "damage"; respectCardEffectImmunity?: boolean;
   deploymentState?: "ready" | "readyForExchange" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
@@ -393,6 +393,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `recordDefeatAtMissionEnd: true` 允许已经入队的 `figure.defeated` 记账在判定任务结局后继续，并先于 `mission.end` 完成。可以无费用地用 `changeMarker` 调整 `source.card` 的标记。持续议程也可以用 `cost.exhaustForTask` 耗尽自身，并执行一次 `grantCampaignResource` 增加影响力，或一次 `resource` 调整威胁轨。调整威胁时，`resourceId` 填 `threat`，`target` 填 `p1` 或 `owner`。结局已确定时直接入账，条件和限次照常校验。
 - `figure.beforeDefeat` 和 `figure.defeated` 可用 `defeat.source` 引用造成这次击败的棋子，并用 `defeat.source.owner` 读取该棋子的控制方。攻击伤害、攻击附带伤害和攻击疲劳溢出记录攻击者。棋子来源的伤害、击败和疲劳效果记录该来源棋子。任务或环境伤害没有棋子来源时，这两个字段都为空。用 `context` 目标引用时，仍会检查该棋子是否可见且在场。
 
+- `attackedByThisActivation` 仅用于棋子目标，引用必须指向当前激活棋子。只匹配该棋子在本次激活中已掷攻击骰的直接目标，包含未命中，不含波及对象和其他棋子的攻击。
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
 - 棋子目标可用 `hasGroupAttachment` 筛选当前小组是否有至少一张公开、正面、未停用的场上附属牌。多张也只匹配一次。
 - `supplyBonus.storeStrainUntil` 为正整数。仍先按英雄耐力检查支付或计算强制疲劳溢出伤害。原本会增加到英雄身上的疲劳整批改放到持有的补给牌上，沿用 `strain` 标记。累计达到或超过阈值即弃置。规则承受窗口仍按实际承受量触发，手动 `figure.strain` 不额外触发该窗口。
