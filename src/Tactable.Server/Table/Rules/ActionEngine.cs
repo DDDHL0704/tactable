@@ -781,6 +781,7 @@ internal static class ActionEngine
     {
         var printed = FigureRules.CurrentFace(unit, figure.IsWounded).Speed;
         long speed = MissionValues.Speed(room, board, figure, printed);
+        speed -= SkirmishControl.DeliveryPenalty(room, board, figure);
         if (figure.IsWounded)
             speed += CampaignSupply.Bonuses(room, board, figure).Sum(bonus => (long)bonus.WoundedSpeed);
         // 按当前组和牌区计算，增援与退还附属牌不需要另外同步修正。

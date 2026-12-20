@@ -481,10 +481,14 @@ public sealed record ScenarioDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkirmishControlRule? SkirmishControl { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishDeliveryRule? SkirmishDelivery { get; init; }
+
     internal bool HasSkirmishZones() => Zones is { Length: 2 } && Zones.All(z => z.Cells.Length > 0)
         && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
 
+public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int SpeedPenalty = 0);
 public sealed record SkirmishControlRule(string TokenDefId, int Points, int? BackPoints = null,
     ControlMarkerSupply? Markers = null);
 public sealed record ControlMarkerSupply(int Count, string InitiativeLabel, string OpponentLabel);

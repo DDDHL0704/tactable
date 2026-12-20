@@ -1,12 +1,58 @@
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
 internal static class SkirmishControl
 {
-    internal static SkirmishControlRule? Rule(RoomState room, BoardState board) => room.Mode == "skirmish"
-        ? room.Package.Scenarios.Single(s => s.Id == (board.SkirmishScenarioId ?? room.ScenarioId)).SkirmishControl
+    private static ScenarioDef? Scenario(RoomState room, BoardState board) => room.Mode == "skirmish"
+        ? room.Package.Scenarios.FirstOrDefault(s => s.Id == (board.SkirmishScenarioId ?? room.ScenarioId))
         : null;
+
+    internal static SkirmishControlRule? Rule(RoomState room, BoardState board) =>
+        Scenario(room, board)?.SkirmishControl;
+
+    internal static bool InZone(ScenarioDef scenario, BoardState board, FigureView figure, string seat)
+    {
+        if (board.SkirmishZonesSwapped)
+            seat = EffectRuntime.Opponent(seat);
+        var zones = scenario.Zones.Where(zone => zone.Seat == seat);
+        return BoardActions.OccupiedCells(board, figure).Any(cell =>
+            zones.Any(zone => zone.Cells.Any(point => point is [var x, var y] && x == cell.X && y == cell.Y)));
+    }
+
+    private static IEnumerable<TokenView> Cargo(BoardState board, FigureView figure, SkirmishDeliveryRule rule) =>
+        board.Tokens.Where(token => token.DefId == rule.TokenDefId
+            && board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id);
+
+    internal static int DeliveryPenalty(RoomState room, BoardState board, FigureView figure) =>
+        board.Interaction.Carriers.Count > 0 && Scenario(room, board)?.SkirmishDelivery is { } rule
+            && Cargo(board, figure, rule).Any() ? rule.SpeedPenalty : 0;
+
+    private static void ScoreDeliveries(RuleBatchContext rules, ScenarioDef scenario, SkirmishDeliveryRule rule)
+    {
+        var board = rules.Board;
+        // 按携带者计分。同一枚棋子带回多个标记时一起交付，速度也只减一次。
+        foreach (var figure in board.Figures.Where(EffectRuntime.InPlay))
+        {
+            var cargo = Cargo(board, figure, rule).ToArray();
+            if (cargo.Length == 0 || !InZone(scenario, board, figure, figure.Owner))
+                continue;
+            var actions = new BoardActions(rules.Room, board, figure.Owner, default);
+            foreach (var token in cargo)
+                actions.RemoveBoardToken(token);
+            Award(rules, figure.Owner, rule.Points, $"交付 {cargo.Length} 枚{cargo[0].Label}");
+        }
+    }
+
+    private static void Award(RuleBatchContext rules, string seat, int points, string reason)
+    {
+        var board = rules.Board;
+        var score = board.Trackers.FindIndex(t => t.Id == $"vp-{seat}");
+        var tracker = board.Trackers[score];
+        board.Trackers[score] = ModePreset.WithTrackerValue(tracker, (long)tracker.Value + points);
+        rules.Log("skirmish.score", $"{rules.Room.Seats[seat].Label} {reason}，获得 {points} 胜利点");
+    }
 
     internal static void Setup(RuleBatchContext rules)
     {
@@ -25,7 +71,11 @@ internal static class SkirmishControl
     internal static void Score(RuleBatchContext rules)
     {
         var board = rules.Board;
-        if (!board.SkirmishSetupCompleted || Rule(rules.Room, board) is not { } rule)
+        if (!board.SkirmishSetupCompleted || Scenario(rules.Room, board) is not { } scenario)
+            return;
+        if (scenario.SkirmishDelivery is { } delivery)
+            ScoreDeliveries(rules, scenario, delivery);
+        if (scenario.SkirmishControl is not { } rule)
             return;
 
         board.ControlFlips.Clear();
@@ -49,10 +99,7 @@ internal static class SkirmishControl
             }
 
             var points = token.FaceUp ? rule.Points : rule.BackPoints!.Value;
-            var score = board.Trackers.FindIndex(t => t.Id == $"vp-{seat}");
-            var tracker = board.Trackers[score];
-            board.Trackers[score] = ModePreset.WithTrackerValue(tracker, (long)tracker.Value + points);
-            rules.Log("skirmish.score", $"{rules.Room.Seats[seat].Label} 控制{token.Label}，获得 {points} 胜利点");
+            Award(rules, seat, points, $"控制{token.Label}");
         }
     }
 }
