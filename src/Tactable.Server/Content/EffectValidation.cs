@@ -305,8 +305,9 @@ internal sealed partial class EffectValidation
                 {
                     Mode: "passive", Fallback: null, Cost: null, Limits: null, Duration: null,
                     Choices: null, Target: null, Completion: null,
-                    Operations: [{ Type: "blockFigureSight", Arguments: null or { Count: 0 } }]
-                }, $"{label}的 visibility.check 只接受单位、状态或附属牌来源的单个 blockFigureSight 被动操作");
+                    Operations: [{ Type: "blockFigureSight" } op]
+                } && (op.Arguments is null or { Count: 0 } || op.Arguments.Count == 1
+                    && op.Arguments.TryGetValue("transparent", out var value) && value.ValueKind == JsonValueKind.True), $"{label}的 visibility.check 只接受单位、状态或附属牌来源的单个 blockFigureSight 被动操作");
             return;
         }
         if (effectTimings.Contains(RuleTiming.AttackTargetCheck))
@@ -401,7 +402,8 @@ internal sealed partial class EffectValidation
                 && reward.Deck == "奖励",
             effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,
             CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda,
-            MissionSource: missionSource);
+            MissionSource: missionSource, UnitActivation: effect.Source.Kind == "unit" && effect.Mode == "activated"
+                && effectTimings is [RuleTiming.EffectActivate]);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

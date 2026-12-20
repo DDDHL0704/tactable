@@ -69,10 +69,20 @@ internal sealed partial class EffectExecution
     private static IEnumerable<MeasureTarget> Points(EffectTarget target) => target.Cells is { } cells
         ? cells.Select(MeasureTarget.At) : [target.Point];
 
-    private static bool HasSight(BoardGeometry geometry, EffectTarget anchor, EffectTarget target, bool ignoreFigures) =>
-        Points(anchor).Any(origin => Points(target).Any(destination =>
-            geometry.HasSight(origin, destination, ignoreFigures: ignoreFigures,
-                ignoreTargetCellOccupants: target.Kind is "token" or "damageable")));
+    private bool HasSight(BoardGeometry geometry, EffectTarget anchor, EffectTarget target, bool ignoreFigures)
+    {
+        var sight = new AttackSight(IgnoreFigures: ignoreFigures);
+        // 视线条件自身只检查几何，避免递归发现同一批被动效果。
+        if (anchor.Figure is { } observer && state.Trigger.Timing != RuleTiming.VisibilityCheck)
+        {
+            if (target.Figure is { } subject && observer.Id != subject.Id
+                && EffectRuntime.BlocksFigureSight(rules.Room, Board, geometry, observer, subject))
+                return false;
+            sight = EffectRuntime.ObserverSight(rules.Room, Board, geometry, observer, sight);
+        }
+        return Points(anchor).Any(origin => Points(target).Any(destination =>
+            sight.CanSee(geometry, origin, destination, ignoreTargetOccupants: target.Kind is "token" or "damageable")));
+    }
 }
 
 internal static partial class EffectRuntime
