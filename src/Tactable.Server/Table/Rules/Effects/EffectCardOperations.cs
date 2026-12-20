@@ -338,6 +338,45 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
+    private void OfferCommandDiscard()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        var opponent = EffectRuntime.Opponent(Seat);
+        var deck = Board.Zones.Find(z => z.Id == $"{opponent}-deck" && z.Owner == opponent && !z.Disabled);
+        var discard = Board.Zones.Find(z => z.Id == $"{opponent}-discard" && z.Owner == opponent
+            && z.Visibility == "all" && !z.Disabled);
+        var count = Number("count", 1);
+        // 只允许从顶部连续支付全额。确认前不显示牌名，也不触发抽牌。
+        if (deck is null || discard is null || deck.Cards.Count < count
+            || deck.Cards.Take(count).Any(card => card.Disabled
+                || !rules.Room.Package.Cards.Any(def => def.Id == card.DefId && def.Deck == "command")))
+        {
+            Insert(Read<EffectOp[]>("onFailure") ?? []);
+            return;
+        }
+        var payment = Pick("offerCommandDiscard", [new("pay", $"从牌堆顶弃置 {count} 张指令牌")],
+            ArgText("prompt")!, optional: true, choosingSeat: opponent);
+        if (rules.IsPaused)
+            return;
+        if (payment is null)
+        {
+            Insert(Read<EffectOp[]>("onFailure") ?? []);
+            return;
+        }
+        for (var i = 0; i < count; i++)
+        {
+            var card = deck.Cards[0];
+            Remember(deck, 0, card);
+            deck.Cards.RemoveAt(0);
+            var moved = card with { FaceUp = true, SecretOwner = null };
+            discard.Cards.Add(moved);
+            EffectRuntime.EnqueueCardMove(rules, deck, discard, moved);
+        }
+        state.Changed = true;
+        Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
     private void InspectCommandHand()
     {
         if (rules.Room.Mode != "skirmish")
