@@ -11,7 +11,7 @@ namespace Tactable.Server.Table;
 internal sealed record FigureDefeatEvent(
     string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin,
     Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null, bool LastInGroup = false,
-    AttackDef? Attack = null, string? SourceFigureId = null);
+    AttackDef? Attack = null, string? SourceFigureId = null, string[]? Observers = null);
 
 internal sealed record FigureConditionState
 {
@@ -320,8 +320,15 @@ internal static class FigureDamage
     private static FigureView Defeat(RuleBatchContext context, FigureView figure, string? audience, string? sourceFigureId)
     {
         var tokens = context.Board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens;
+        // 同批次的其他击败也会移走遮挡，响应时再测会把原来看不到的棋子算进去。
+        var observers = EffectRuntime.InPlay(figure)
+            && context.Room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.FigureDefeated)) == true
+            ? context.Board.Figures.Where(other => other.Id != figure.Id && EffectRuntime.InPlay(other)
+                && EffectRuntime.CanFigureSee(context.Room, context.Board, other, figure))
+                .Select(other => other.Id).ToArray()
+            : null;
         var result = ResolveDefeat(context.Room, context.Board, figure);
-        EnqueueDefeat(context, figure, result, audience, tokens, sourceFigureId);
+        EnqueueDefeat(context, figure, result, audience, tokens, sourceFigureId, observers);
         return result.Figure;
     }
 
@@ -424,7 +431,7 @@ internal static class FigureDamage
     }
 
     private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result,
-        string? audience, int? activationTokens, string? sourceFigureId)
+        string? audience, int? activationTokens, string? sourceFigureId, string[]? observers)
     {
         var lastDefeated = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
         var release = lastDefeated || result.Kind != FigureDefeatKind.Wounded && GroupAttachments.OffMap(context.Board, before.GroupId);
@@ -435,7 +442,7 @@ internal static class FigureDamage
             : null;
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
             result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience,
-            activationTokens, lastDefeated, attack, sourceFigureId);
+            activationTokens, lastDefeated, attack, sourceFigureId, observers);
         var key = $"defeat:{before.Id}:{RoomState.NewId()}";
         var queued = context.Enqueue(RuleTiming.FigureDefeated, key,
             JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);
