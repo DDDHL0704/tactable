@@ -86,6 +86,14 @@ internal static class PreparationValidation
                     && card.Side is null or "" or "p2" && card.Preparation is not { AgendaKind: not null }
                     && !deckCards.Contains(id)),
                 $"{label}.supply 的 cardIds 或 creditsPerCrate 无效");
+            if (supply.Collection is { } collection)
+                Require(collection.CardIds is { Length: >= 2 }
+                    && collection.CardIds.Distinct().Count() == collection.CardIds.Length
+                    && collection.CardIds.All(id => supply.CardIds.Count(cardId => cardId == id) == 1)
+                    && collection.RewardCardDefId is { } rewardId && !supply.CardIds.Contains(rewardId)
+                    && cards.TryGetValue(rewardId, out var reward) && reward.Side is null or "" or "p2"
+                    && reward.Preparation?.AgendaKind is null,
+                    $"{label}.supply.collection 需要至少两种各一张的补给牌和一张独立的英雄方奖励牌");
         }
 
         var awards = config.StartingAwards ?? [];

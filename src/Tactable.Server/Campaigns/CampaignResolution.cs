@@ -9,6 +9,7 @@ internal sealed record CampaignResolution(
     StoryText? After, StoryText? Epilogue, RewardPreview RewardPreview)
 {
     // 将弃置实例与奖励预览一起保存，重连或确认结算时不重新匹配本次新发的牌。
+    public Dictionary<string, string>? CollectedSupplies { get; init; }
     public string[] CompletedAgendaCardIds { get; init; } = [];
 
     public static CampaignResolution Build(Campaign campaign, BoardState board, StoryResultDef result,
@@ -36,10 +37,28 @@ internal sealed record CampaignResolution(
             .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")))
             .Concat((board.Story?.EffectRewards ?? []).Select(reward => (reward, "效果")))
             .Concat(agendas.Select(item => (item.Reward, "其他支线议程")));
+        Dictionary<string, string>? collected = null;
+        if (campaign.Preparation is { } prep && flow.Book.Preparation?.Supply?.Collection is { } collection)
+        {
+            // 冻结结算时仍在英雄区的实例。预览不改变存档，集齐后保留记录以免重新入堆或重复发奖。
+            collected = new(prep.CollectedSupplies);
+            foreach (var zone in board.Zones.Where(zone => zone.Kind == "play" && zone.Owner == "p2"))
+                foreach (var card in zone.Cards)
+                    if (card is { Supply: true, DefId: { } id, HeroId: { } hero }
+                        && zone.Id == $"p2-hero-{hero}" && collection.CardIds.Contains(id))
+                        collected[id] = hero;
+            if (collection.CardIds.All(collected.ContainsKey) && !collection.CardIds.All(prep.CollectedSupplies.ContainsKey))
+            {
+                var reward = flow.Package.Cards.Single(item => item.Id == collection.RewardCardDefId);
+                rewards = rewards.Append((new Reward("p2", "item", reward.Name, reward.NameZh,
+                    1, null, null, null, reward.Id, null, null, null, null), "补给收集"));
+            }
+        }
         var preview = CampaignRewards.Apply(campaign, rewards, board,
             mayDefer: rewardChoices && (next is not null || forced.Length > 0));
         return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview)
         {
+            CollectedSupplies = collected,
             CompletedAgendaCardIds = agendas.Select(item => item.CardId).Distinct().ToArray()
         };
     }

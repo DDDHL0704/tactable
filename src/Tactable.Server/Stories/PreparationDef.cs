@@ -60,7 +60,13 @@ public sealed record PreparationDeck(string Id, string Kind, string Currency, st
     public Dictionary<string, string[]>? Prerequisites { get; init; }
 }
 
-public sealed record PreparationSupply(string[] CardIds, [property: JsonRequired] int CreditsPerCrate);
+public sealed record PreparationSupply(string[] CardIds, [property: JsonRequired] int CreditsPerCrate)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SupplyCollection? Collection { get; init; }
+}
+
+public sealed record SupplyCollection(string[] CardIds, string RewardCardDefId);
 
 public sealed record PreparationAgenda(
     [property: JsonRequired] int SetsToChoose, [property: JsonRequired] int CardsPerSet, [property: JsonRequired] int Draw);
