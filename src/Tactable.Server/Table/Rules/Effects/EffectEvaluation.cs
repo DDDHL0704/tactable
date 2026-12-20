@@ -340,6 +340,7 @@ internal sealed partial class EffectExecution
                 (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.HealthyOnly != true || item.Figure is { IsWounded: false, Defeated: false, IsIncapacitated: false }) &&
+                (spec.WoundedOnly != true || item.Figure is { IsWounded: true, Defeated: false, IsIncapacitated: false }) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
                 (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && state.Window.Participates(figure)) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||

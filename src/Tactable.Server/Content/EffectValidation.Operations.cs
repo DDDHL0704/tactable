@@ -155,6 +155,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "restoreHeroFace":
                     args.Target("target", scope.Target);
+                    args.Check("allowDamaged", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     if (args.Has("remainingHealth"))
                         args.Value("remainingHealth", 1);
                     break;

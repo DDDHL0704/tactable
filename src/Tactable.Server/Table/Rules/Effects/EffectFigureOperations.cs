@@ -75,7 +75,9 @@ internal sealed partial class EffectExecution
 
     private void RestoreHeroFace()
     {
-        if (Target(legal: item => item.Figure is { IsWounded: true, IsIncapacitated: false, Damage: 0 } candidate
+        var allowDamaged = Arg("allowDamaged").ValueKind == JsonValueKind.True;
+        if (Target(legal: item => item.Figure is { IsWounded: true, IsIncapacitated: false, Defeated: false } candidate
+            && (allowDamaged || candidate.Damage == 0)
             && FigureDamage.IsHero(rules.Room, Board, candidate))?.Figure is not { } figure)
             return;
 

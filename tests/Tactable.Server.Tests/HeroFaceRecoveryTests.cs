@@ -86,4 +86,76 @@ public sealed class HeroFaceRecoveryTests
 
         FigureView Current(TableView view) => view.Figures.Single(item => item.Id == figureId);
     }
+
+    [Fact]
+    public async Task AllyCanRestoreAWoundedHeroWithExistingDamageOnce()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        unit["health"] = 12;
+        unit["wounded"] = JsonNode.Parse("""{"health":9}""");
+        package["effects"] = JsonNode.Parse("""
+            [{
+              "id":"assist","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+              "mode":"activated","timing":["effect.activate"],"nameZh":"协助队友",
+              "limits":{"perTask":1},"cost":{"type":"action","amount":1},
+              "operations":[
+                {"type":"choose","choiceId":"aid","required":true,"prompt":"选择协助方式","source":[
+                  {"id":"treat","label":"救护","condition":{"type":"hasTargets",
+                    "target":{"kind":"ally","objectKind":"hero","woundedOnly":true}}},
+                  {"id":"rest","label":"休息"}]},
+                {"type":"if","condition":{"type":"compare","ref":"choice.aid","operator":"eq","value":"treat"},
+                 "then":[{"type":"restoreHeroFace","target":{"kind":"playerChoice","relation":"ally",
+                     "objectKind":"hero","woundedOnly":true},"allowDamaged":true,"remainingHealth":8}],
+                 "else":[{"type":"recover","target":{"kind":"self"},"resource":"strain","amount":2}]}
+              ]
+            }]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var board = await hero.Connect(room, "运输队", token);
+        var members = board.Figures.Where(item => item.Owner == "p2").ToArray();
+        var figureId = members[1].Id;
+        var active = await hero.Apply(new { type = "activation.start", groupId = members[0].GroupId }, token);
+        var ability = Assert.Single(active.Action.Available, item => item.Type == "effect.activate");
+        var use = new { type = "effect.activate", effectId = ability.Id };
+        var healthy = await hero.Apply(use, token);
+        Assert.Equal("rest", Assert.Single(healthy.Action.Choice!.Options!).Id);
+        await hero.Apply(new { type = "undo" }, token);
+
+        await hero.Apply(new { type = "figure.adjust", figureId, flags = new { wounded = true } }, token);
+        await hero.Apply(new { type = "figure.adjust", figureId, damage = 2 }, token);
+        var prompt = await hero.Apply(use, token);
+        Assert.Equal(2, prompt.Action.Choice!.Options!.Length);
+        var target = await Choose(prompt, "treat");
+        Assert.Equal(figureId, Assert.Single(target.Action.Choice!.Options!).Id);
+        var done = await Choose(target, figureId);
+        var restored = done.Figures.Single(f => f.Id == figureId);
+        Assert.False(restored.IsWounded);
+        Assert.Equal(12, restored.Health);
+        Assert.Equal(6, restored.Damage);
+        Assert.Equal(1, done.Action.ActionsLeft);
+        Assert.DoesNotContain(done.Action.Available, item => item.Type == "effect.activate");
+
+        await hero.Apply(new { type = "activation.end" }, token);
+        await hero.Apply(new { type = "round.end" }, token);
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "round.statusDone" }, token);
+        var next = await hero.Apply(new { type = "activation.start", groupId = members[0].GroupId }, token);
+        Assert.DoesNotContain(next.Action.Available, item => item.Type == "effect.activate");
+        Assert.False((await hero.Do(use, token)).Ok);
+
+        Task<TableView> Choose(TableView view, string optionId) => hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
+            seq = view.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+    }
 }
