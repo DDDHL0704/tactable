@@ -304,6 +304,11 @@ internal sealed partial class EffectExecution
         if (Pick("chooseMoveCard", options, ArgText("prompt")!, always: true, optional: Read<bool>("optional")) is not { } selected)
             return;
 
+        MoveSelectedCard(source, destination, selected, shuffle);
+    }
+
+    private void MoveSelectedCard(ZoneState source, ZoneState destination, string selected, bool shuffle)
+    {
         var index = source.Cards.FindIndex(card => card.Id == selected);
         var moving = source.Cards[index];
         Remember(source, index, moving);
@@ -340,13 +345,21 @@ internal sealed partial class EffectExecution
         var opponent = EffectRuntime.Opponent(Seat);
         if (Board.Zones.Find(zone => zone.Id == $"{opponent}-hand" && !zone.Disabled) is not { } hand)
             return;
-        var names = (from card in hand.Cards
+        var cards = (from card in hand.Cards
                      where !card.Disabled && card.AttachedToGroupId is null
                      join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
                      where definition.Deck == "command"
-                     select ContentName.Display(definition.Name, definition.NameZh)).ToArray();
-        // 牌名只能写在查看者的私有选项，公开提示和确认编号均不含手牌信息。
-        var label = names.Length == 0 ? "没有指令牌" : string.Join("、", names);
+                     select new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh))).ToArray();
+        // 牌名只进查看者的私有选项。选中后才把这一张公开到原持有者的弃牌区。
+        if (Read<bool>("mayDiscard") && cards.Length > 0)
+        {
+            if (Board.Zones.Find(zone => zone.Id == $"{opponent}-discard" && zone.Owner == opponent
+                    && zone.Kind == "discard" && zone.Visibility == "all" && !zone.Disabled) is { } discard
+                && Pick("inspectCommandHand", cards, "可选择一张对方指令牌弃置", optional: true) is { } selected)
+                MoveSelectedCard(hand, discard, selected, shuffle: false);
+            return;
+        }
+        var label = cards.Length == 0 ? "没有指令牌" : string.Join("、", cards.Select(card => card.Label));
         Pick("inspectCommandHand", [new("confirm", label)], "查看对方指令牌后确认", always: true);
     }
 

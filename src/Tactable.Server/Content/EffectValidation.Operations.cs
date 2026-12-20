@@ -889,6 +889,11 @@ internal sealed partial class EffectValidation
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
                 case "inspectCommandHand":
+                    args.Check("mayDiscard", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    Require(!args.Has("onSuccess") || args.Has("mayDiscard") && args["mayDiscard"].ValueKind == JsonValueKind.True,
+                        $"{args.Label}的 onSuccess 需要允许弃牌");
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
                 case "exchangeCommandDiscards":
                     args.String("prompt");
