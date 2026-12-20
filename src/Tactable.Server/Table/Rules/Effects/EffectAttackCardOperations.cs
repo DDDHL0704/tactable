@@ -23,6 +23,43 @@ internal sealed partial class EffectExecution
             yield return group;
     }
 
+    private void ShowDeploymentRoster()
+    {
+        if (Board.Story is not { } story || rules.Room.Mode != "campaign")
+            return;
+
+        // 开放组和效果预留组共用隐藏名单。只报告牌名，保留同名副本，不改变原组的可见性和部署资格。
+        var hand = new List<string>();
+        var reserve = new List<string>();
+        foreach (var group in Board.Groups.Where(group => group.Owner == "p1" && !group.SeatCompanion))
+        {
+            var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
+            var name = ContentName.Display(unit.Name, unit.NameZh);
+            if (story.UnrevealedReserveGroups.ContainsKey(group.Id)
+                && story.OpenDeploymentGroups?.Contains(group.Id) != true
+                && !story.AdditionalOpenDeploymentGroups.Contains(group.Id))
+                reserve.Add(name);
+            else if (StatusDeployment.Options(Board, rules.Room.Package, group, unit,
+                         Board.Figures.Where(f => f.GroupId == group.Id).ToArray()).Deploy)
+                hand.Add(name);
+        }
+
+        // 剧本预备组在首次进场前没有组实例。
+        var scenario = rules.Room.Package.Scenarios.Single(item => item.Id == rules.Room.ScenarioId);
+        foreach (var group in scenario.Script?.Setup?.Groups ?? [])
+        {
+            if (group.Seat != "p1" || !group.Reserve || story.Groups.ContainsKey(group.Ref))
+                continue;
+            var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
+            reserve.Add(ContentName.Display(unit.Name, unit.NameZh));
+        }
+
+        static string Names(List<string> names) => names.Count == 0 ? "无" : string.Join("、", names);
+        rules.Log("effect.showDeploymentRoster",
+            $"{rules.Room.Seats["p1"].Label}展示部署牌。手牌区「{Names(hand)}」，预备区「{Names(reserve)}」。");
+        state.Changed = true;
+    }
+
     private void RevealDeploymentGroup()
     {
         var groups = RevealableGroups().ToArray();
