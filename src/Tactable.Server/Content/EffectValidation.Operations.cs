@@ -1159,7 +1159,9 @@ internal sealed partial class EffectValidation
             && (!option.TryGetProperty("pierce", out var pierce) || Integer(pierce, 0))
             && (!option.TryGetProperty("conditionId", out var condition)
                 || String(condition) is { } conditionId && conditions.Contains(conditionId))
-            && (option.TryGetProperty("reach", out _) || option.TryGetProperty("damage", out _)
+            && (!option.TryGetProperty("ability", out var ability)
+                || ReadObject<SurgeDef>(ability, "攻击修正的涌动能力") is { Cost: > 0 } surge && ValidSurges([surge], conditions))
+            && (option.TryGetProperty("ability", out _) || option.TryGetProperty("reach", out _) || option.TryGetProperty("damage", out _)
                 || option.TryGetProperty("recoverStrain", out _) || option.TryGetProperty("cleave", out _)
                 || option.TryGetProperty("pierce", out _) || option.TryGetProperty("conditionId", out _)));
     }
