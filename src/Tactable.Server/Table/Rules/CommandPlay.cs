@@ -60,6 +60,9 @@ internal static class CommandPlay
         var unit = rules.Room.Package.Units.Single(u => u.Id == figure.UnitDefId);
         return (user?.UnitName is null || user.UnitName == unit.Name)
             && (user?.Faction is null || user.Faction == unit.Faction)
+            && (user?.Small != true || figure.W == 1 && figure.H == 1)
+            && (user?.Massive != true || unit.Massive)
+            && (user?.TagsAny is null || user.TagsAny.Any(tag => unit.Tags?.Contains(tag) == true))
             && (user?.Tags is null || user.Tags.All(tag => unit.Tags?.Contains(tag) == true));
     }
 

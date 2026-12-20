@@ -188,7 +188,20 @@ public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
     public string? TextZh { get; init; }
 }
 
-public sealed record CommandUserDef(string? UnitName, string? Faction, string[]? Tags);
+public sealed record CommandUserDef(string? UnitName, string? Faction, string[]? Tags)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TagsAny { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Massive { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AnyFigure { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Small { get; init; }
+}
 
 public sealed record TimePeriodRange([property: JsonRequired] int Min, [property: JsonRequired] int Max);
 
