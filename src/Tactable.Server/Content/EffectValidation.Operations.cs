@@ -9,7 +9,7 @@ internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
-        string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false);
+        string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false, bool UnitActivation = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -326,6 +326,9 @@ internal sealed partial class EffectValidation
                     }
                     else
                         args.Target("target", scope.Target);
+                    break;
+                case "ignoreFiguresForActivation":
+                    Require(scope.UnitActivation, $"{position}需要单位在自身激活期间主动发动");
                     break;
                 case "modifyAttackSight":
                     var activeSight = OnlyAt(scope.Timing, RuleTiming.AttackTargeting)

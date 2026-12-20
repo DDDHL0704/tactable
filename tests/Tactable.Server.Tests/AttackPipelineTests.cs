@@ -786,6 +786,77 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    public async Task SightChangesApplyToAttacksAndOtherAbilities(bool activate, bool distant, bool wall)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            foreach (var unit in package["units"]!.AsArray())
+                unit!["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["attack"] =
+                JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+            if (wall)
+                package["maps"]![0]!["edges"] = JsonNode.Parse("""
+                    [{"id":"v:4,0","kind":"wall"},{"id":"v:4,1","kind":"wall"},{"id":"v:4,2","kind":"wall"}]
+                    """);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"spot","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],
+                  "conditions":{"type":"hasTargets","target":{"kind":"range","range":5,"relation":"enemy",
+                    "objectKind":"figure","lineOfSight":true,"minRange":4}},
+                  "operations":[{"type":"damage","amount":1,"target":{"kind":"self"}}]},
+                 {"id":"look-through","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],"limits":{"perActivation":1},
+                  "operations":[{"type":"ignoreFiguresForActivation"}]},
+                 {"id":"hidden","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-2"},
+                  "mode":"passive","timing":["visibility.check"],
+                  "conditions":{"type":"all","all":[
+                    {"type":"compare","ref":"visibility.observer.owner","operator":"neq","value":{"ref":"visibility.subject.owner"}},
+                    {"type":"compare","ref":"visibility.distance","operator":"gte","value":2}]},
+                  "operations":[{"type":"blockFigureSight","transparent":true}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var blocker = await Deploy(opponent, "p2-unit-2", "p2", distant ? 3 : 2, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.Equal(!distant, active.Action.Available.Any(action => action.Type == "attack"
+            && action.TargetIds?.Contains(blocker.Id) == true));
+        Assert.Equal(distant, active.Action.Available.Any(action => action.Id?.Contains("spot") == true));
+        if (activate)
+        {
+            var option = Assert.Single(active.Action.Available, action => action.Id?.Contains("look-through") == true);
+            active = await player.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        }
+
+        var visible = distant || activate && !wall;
+        Assert.Equal(visible, active.Action.Available.Any(action => action.Id?.Contains("spot") == true));
+        Assert.Equal(visible, active.Action.Available.Any(action => action.Type == "attack"
+            && action.TargetIds?.Contains(target.Id) == true));
+        if (visible)
+        {
+            var result = await player.Apply(Attack(attacker.Id, target.Id), token);
+            Assert.True(Assert.Single(result.Rolls).Measure!.Los);
+            while (result.Action.Choice is { } choice)
+                result = await player.Apply(Choose(result, choice.Options![0].Id), token);
+        }
+        await player.Apply(new { type = "activation.end" }, token);
+        var reverse = await opponent.Apply(new { type = "activation.start", groupId = target.GroupId }, token);
+        Assert.DoesNotContain(reverse.Action.Available, action => action.Type == "attack"
+            && action.TargetIds?.Contains(attacker.Id) == true);
+    }
+
+    [Theory]
     [InlineData("p1-unit-1", false, true)]
     [InlineData("p1-unit-2", false, false)]
     [InlineData("p1-unit-1", true, false)]
