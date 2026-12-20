@@ -432,6 +432,86 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RequiredOpeningAllyOnlyLoansWhenNoneOwnedAndSplitsCost(bool owned, bool disabled)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
+            scenario["script"]!["openingAlly"] = JsonNode.Parse(disabled ? """{"disabled":true}""" : """
+                {"requiredUnitDefIds":["p2-unit-2","p2-unit-4"],"loanIfUnowned":true,"splitCost":true,"storybookId":"depot"}
+                """);
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"scout-pass","name":"巡查许可","deck":"部署","side":"p2",
+                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
+                """));
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-2")!;
+            unit["cost"] = 5;
+            unit["cardId"] = "scout-pass";
+        });
+        await game.JoinHero();
+        if (owned)
+            await game.Change(game.HeroHttp, "adjust", new
+            {
+                reason = "补记巡查许可", addCards = new[] { new { cardDefId = "scout-pass" } }
+            });
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        if (disabled)
+        {
+            Assert.Null(table.Action.Choice);
+            return;
+        }
+        string[] expected = owned ? ["unit:p2-unit-2"] : ["unit:p2-unit-2", "unit:p2-unit-4"];
+        Assert.Equal(expected, table.Action.Choice!.Options!.Select(o => o.Id));
+        table = await Pick(hero, table, expected[0], game.Token);
+        while (table.Action.Choice is { Kind: "story.placeCell" } cell)
+            table = await Pick(hero, table, cell.Options![0].Id, game.Token);
+        Assert.Equal(3, Threat(table));
+        await officer.Connect(room, "守卫", game.Token);
+        await officer.Apply(new { type = "status.deployDone" }, game.Token);
+        await hero.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 1 }, game.Token);
+        var status = await hero.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal(6, Threat(status));
+    }
+
+    [Fact]
+    public async Task SettledAllyIsExcludedFromNextUnusedSelection()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["storybooks"]![0]!["flow"]!["steps"]![0]!.AsObject().Remove("preparationAfter");
+            package["scenarios"]![0]!["script"]!["openingAlly"] = JsonNode.Parse("""
+                {"requiredUnitDefIds":["p2-unit-2","p2-unit-4"],"loanIfUnowned":true,"unusedOnly":true}
+                """);
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "运输队", game.Token);
+        table = await Pick(hero, table, "unit:p2-unit-2", game.Token);
+        while (table.Action.Choice is { Kind: "story.placeCell" } cell)
+            table = await Pick(hero, table, cell.Options![0].Id, game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        await officer.Apply(new { type = "status.deployDone" }, game.Token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+        var saved = await game.Read(game.HeroHttp);
+        Assert.Equal("p2-unit-2", (string?)saved["tasks"]![0]!["openingAllyUnitDefId"]);
+        await using var next = new TableSession(app, game.HeroId);
+        var opening = await next.Connect(await game.Open("next"), "运输队", game.Token);
+        Assert.Equal("unit:p2-unit-4", Assert.Single(opening.Action.Choice!.Options!).Id);
+    }
+
+    [Theory]
     [InlineData("p2-unit-2", "p2-unit-4")]
     [InlineData("p2-unit-4", "p2-unit-2")]
     [InlineData("both", null)]

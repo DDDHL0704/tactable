@@ -128,7 +128,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             {
                 state.OpeningAllyDeploymentPending = false;
                 logs.Add(OpenDeploymentWindow(null, null, null, null, allowInactiveRegion: false,
-                    allowReinforcement: false, exhaustGroups: false, strictRegion: false));
+                    allowReinforcement: false, exhaustGroups: false, strictRegion: false,
+                    optionalDeployment: script.OpeningAlly?.ForBook(state.StorybookId)?.SplitCost == true));
                 return false;
             }
 

@@ -101,7 +101,11 @@ internal static class GroupAttachments
     internal static void AfterDefeat(BoardState board, string groupId, FigureDefeatKind kind)
     {
         if (kind == FigureDefeatKind.Defeated && LastDefeated(board, groupId))
+        {
+            if (board.Story?.OpeningAllyGroupId == groupId)
+                board.Story.AllyThreatPayments = 0;
             Return(board, groupId);
+        }
         else if (kind != FigureDefeatKind.Wounded && OffMap(board, groupId))
             ReturnSupply(board, groupId);
     }

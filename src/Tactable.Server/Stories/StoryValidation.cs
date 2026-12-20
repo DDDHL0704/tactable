@@ -141,6 +141,13 @@ internal static class StoryValidation
                 && entry.Value.All(id => id is not null && units.ContainsKey(id))
                 && entry.Value.Distinct().Count() == entry.Value.Length) != false,
                 $"场景 {scenario.Id} 的阵容限制座位或单位无效");
+            if (script.OpeningAlly is { } ally)
+                Require((ally.StorybookId is null || Has(books, ally.StorybookId))
+                    && (ally.RequiredUnitDefIds is { } ids
+                    ? !ally.Disabled && ValidNonEmptyIds(ids)
+                        && ids.All(id => units.TryGetValue(id, out var unit) && unit is { Side: "p2", Mode: not "skirmish" })
+                    : !ally.LoanIfUnowned && !ally.UnusedOnly && !(ally.Disabled && ally.SplitCost)),
+                    $"场景 {scenario.Id} 的开场盟友规则无效");
             Require(script.OpenDeploymentExcludedTags is null || ValidTags(script.OpenDeploymentExcludedTags),
                 $"场景 {scenario.Id} 的开放部署组标签限制无效");
             Require(script.OpenDeploymentExcludedFactions is null || ValidTags(script.OpenDeploymentExcludedFactions),
