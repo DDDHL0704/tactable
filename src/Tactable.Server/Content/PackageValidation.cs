@@ -82,6 +82,10 @@ internal static partial class PackageValidation
         foreach (var card in package.Cards)
         {
             Require(card.Preparation?.SellFor is not < 0, $"卡牌 {card.Id} 的 sellFor 不能为负数");
+            if (card.FigureSpeedBonus is { } speed)
+                Require(speed.Amount > 0 && speed.Seat is null or "p1" or "p2"
+                    && (speed.Tag is null || !string.IsNullOrWhiteSpace(speed.Tag)),
+                    $"卡牌 {card.Id} 的 figureSpeedBonus 需要正整数加值、有效座位和非空标签");
             if (card.RetainAttachedConditionId is { } retained)
                 Require(conditions.Contains(retained), $"卡牌 {card.Id} 的 retainAttachedConditionId 需要包内状态编号");
             if (card.TimePeriod is { } period)
