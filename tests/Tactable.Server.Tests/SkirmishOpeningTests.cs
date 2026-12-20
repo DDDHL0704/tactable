@@ -51,6 +51,111 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(0, again.Trackers.Single(t => t.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData("valid", null)]
+    [InlineData("over", "不能超过 18")]
+    [InlineData("regular", "全部独特")]
+    [InlineData("foreign", "同一阵营")]
+    [InlineData("third", "同一阵营")]
+    public async Task PublicUpgradesChangeArmyAndDeckLimits(string kind, string? error)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var card = new CardDef("allies", "联合编队", "upgrade", 1, null, null, "p1")
+        {
+            SkirmishUpgrade = new("field", "regular", true)
+                { CommandCostBonus = 3, UniqueArmy = true, Allies = new("station", 1) }
+        };
+        var extra = new CardDef("shield", "盾牌", "upgrade", 1, null, null, "p1")
+            { SkirmishUpgrade = new(kind == "third" ? "sea" : "station", "regular", true) };
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Unique = kind != "regular", Faction = u.Id == "p1-unit-3" ? "station" : "field"
+            }).ToArray(),
+            Cards = [.. demo.Cards.Select(c => c.Id == "p1-card-01" ? c with { Cost = kind == "over" ? 4 : 3 } : c),
+                card, extra]
+        });
+        await game.Group("p1", 3);
+        await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "card.add", defId = "allies", zoneId = "p1-play" }, game.Token);
+        if (kind is "third" or "foreign")
+            await game.Red.Apply(new { type = "card.add", defId = "shield", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        var result = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
+        if (error is null)
+            Assert.True(result.Ok, result.Error);
+        else
+        {
+            Assert.False(result.Ok);
+            Assert.Contains(error, result.Error);
+        }
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("opponent")]
+    [InlineData("duplicate")]
+    public async Task DiscountRequiresOwnUniqueUnitAndAppliesOnceBeforeInitiative(string kind)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var card = new CardDef("kit", "轻装", "upgrade", -3, null, null, "p1")
+        {
+            SkirmishUpgrade = new(null, "regular", true)
+            {
+                RequiredUnitId = kind == "opponent" ? "p2-unit-3" : "p1-unit-3"
+            }
+        };
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Unique = true, Cost = u.Id == "p2-unit-3" ? 40 : 21
+            }).ToArray(),
+            Cards = [.. demo.Cards, card, card with { Id = "extra", Name = "减重" }]
+        });
+        await game.Group("p1", 3);
+        await game.Group("p1", 2);
+        await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        if (kind == "duplicate")
+            await game.Red.Apply(new { type = "card.add", defId = "extra", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        if (kind == "valid")
+        {
+            var view = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+            Assert.Contains("部署费用较低", view.Action.Choice!.Prompt);
+            Assert.NotNull(view.Action.Choice.Options);
+            return;
+        }
+        var rejected = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
+        Assert.False(rejected.Ok);
+        Assert.Contains(kind == "opponent" ? "指定的部署单位" : "一张专属升级牌", rejected.Error);
+    }
+
+    [Theory]
+    [InlineData(null, true, -1)]
+    [InlineData("unknown", true, -1)]
+    [InlineData("p1-unit-3", false, -1)]
+    [InlineData("p1-unit-3", true, -6)]
+    public async Task InvalidUpgradeDiscountDoesNotImport(string? unitId, bool unique, int cost)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = new CardDef("kit", "轻装", "upgrade", cost, null, null, "p1")
+            { SkirmishUpgrade = new(null, "regular") { RequiredUnitId = unitId } };
+        var package = demo with
+        {
+            Id = "invalid-discount", Cards = [.. demo.Cards, card],
+            Units = demo.Units.Select(u => u with { Unique = unique, Cost = 5 }).ToArray()
+        };
+        using var result = await http.PutAsJsonAsync("/api/packages/invalid-discount", package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
+    }
+
     [Fact]
     public async Task LowerCostChoosesInitiativeAndFirstPlayerChoosesZoneBeforeDeploymentAndDraw()
     {
