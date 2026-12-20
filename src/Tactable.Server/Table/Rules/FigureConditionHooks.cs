@@ -26,10 +26,17 @@ internal static class FigureConditionHooks
         ConditionEngine.CanLeaveSpace(ForQuery(figure), Definitions(package, figure), voluntary)
             ? null : "眩晕不能主动离格";
 
-    internal static string[] Discardable(PackageDef package, FigureView figure)
+    internal static bool Retained(BoardState board, PackageDef package, FigureView figure, string id) =>
+        board.Zones.Any(zone => !zone.Disabled && zone.Kind == "play" && zone.Cards.Any(card =>
+            card.AttachedToGroupId == figure.GroupId && !card.Disabled && card.FaceUp
+            && !board.Interaction.ExhaustedCardIds.Contains(card.Id)
+            && package.Cards.Any(def => def.Id == card.DefId && def.RetainAttachedConditionId == id)));
+
+    internal static string[] Discardable(BoardState board, PackageDef package, FigureView figure)
     {
         var definitions = Definitions(package, figure);
-        return figure.Conditions.Where(id => definitions[id].SpecialActionDiscard).ToArray();
+        return figure.Conditions.Where(id => definitions[id].SpecialActionDiscard
+            && !Retained(board, package, figure, id)).ToArray();
     }
 
     internal static ConditionRollSnapshot CaptureRoll(RuleBatchContext context, string figureId, ConditionRollRole role,
@@ -121,7 +128,7 @@ internal static class FigureConditionHooks
 
     internal static FigureView Discard(BoardState board, PackageDef package, FigureView figure, string conditionId)
     {
-        if (!Discardable(package, figure).Contains(conditionId))
+        if (!Discardable(board, package, figure).Contains(conditionId))
             throw new OperationError("这个状态不能用特殊行动弃置");
 
         // 先弃置，之后 A 包派发行动结束。解除流血的行动不会再次受流血疲劳。
@@ -146,10 +153,13 @@ internal static class FigureConditionHooks
         var result = ConditionEngine.ResolveEvent(applied, Definitions(context.Room.Package, figure), ruleEvent);
         audience ??= FigureDamage.Audience(context.Board, figure.Id);
 
-        if (result.RemovedInstanceIds.Length != 0)
+        // 保留原实例，不触发弃置后再添加的连锁效果。
+        var removed = applied.Where(item => result.RemovedInstanceIds.Contains(item.InstanceId)
+            && !Retained(context.Board, context.Room.Package, figure, item.Id)).ToArray();
+        if (removed.Length != 0)
         {
-            FigureDamage.SetConditions(context.Board, figure, result.Conditions);
-            foreach (var condition in applied.Where(item => result.RemovedInstanceIds.Contains(item.InstanceId)))
+            FigureDamage.SetConditions(context.Board, figure, applied.Except(removed).ToArray());
+            foreach (var condition in removed)
             {
                 NotifyConditionChange(context, figure, condition.Id, applied: false);
                 context.Log("figure.conditionDiscard",

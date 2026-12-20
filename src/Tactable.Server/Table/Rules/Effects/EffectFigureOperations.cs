@@ -259,6 +259,7 @@ internal sealed partial class EffectExecution
 
             var category = ArgText("category");
             var options = FigureDamage.Conditions(Board, figure)
+                .Where(condition => !FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id))
                 .Where(condition => category is null || rules.Room.Package.Conditions.Any(
                     definition => definition.Id == condition.Id && definition.Category == category))
                 .Select(condition => new ChoiceOptionView(condition.Id,
@@ -286,11 +287,12 @@ internal sealed partial class EffectExecution
         var conditions = FigureDamage.Conditions(Board, figure);
         var ids = rules.Room.Package.Conditions.Where(definition => definition.Category == category)
             .Select(definition => definition.Id).ToHashSet(StringComparer.Ordinal);
-        var removed = category is null ? conditions : conditions.Where(condition => ids.Contains(condition.Id)).ToArray();
+        var removed = conditions.Where(condition => (category is null || ids.Contains(condition.Id))
+            && !FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id)).ToArray();
         var removedInstances = removed.Select(condition => condition.InstanceId).ToHashSet(StringComparer.Ordinal);
         // 按实例清理到期记录。保留类别外的状态及其原有到期时间。
         Board.Effects.TimedConditions.RemoveAll(item => item.FigureId == figure.Id
-            && (category is null || removedInstances.Contains(item.InstanceId)));
+            && removedInstances.Contains(item.InstanceId));
         if (removed.Length == 0)
             return;
 

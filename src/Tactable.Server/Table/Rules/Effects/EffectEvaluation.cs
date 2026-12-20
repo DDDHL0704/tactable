@@ -33,6 +33,9 @@ internal sealed partial class EffectExecution
             "distance" => DistanceTo(expression.Ref) is { } distance && distance <= expression.Distance,
             "lineOfSight" => SightTo(expression.Ref) is { } sight && sight == expression.LineOfSight,
             "figureState" => FigureHasState(expression.Ref, expression.State!),
+            "canDiscardCondition" => FindTarget(Reference(expression.Ref))?.Figure is { } holder
+                && holder.Conditions.Contains(expression.State!)
+                && !FigureConditionHooks.Retained(Board, rules.Room.Package, holder, expression.State!),
             "cardState" => CardHasState(expression.Ref, expression.State!),
             "missionEvent" when expression.Scope == "round" =>
                 Board.Story?.LastTriggered.GetValueOrDefault(expression.Ref!, -1) == Board.Round,

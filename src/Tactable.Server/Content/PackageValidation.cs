@@ -82,6 +82,8 @@ internal static partial class PackageValidation
         foreach (var card in package.Cards)
         {
             Require(card.Preparation?.SellFor is not < 0, $"卡牌 {card.Id} 的 sellFor 不能为负数");
+            if (card.RetainAttachedConditionId is { } retained)
+                Require(conditions.Contains(retained), $"卡牌 {card.Id} 的 retainAttachedConditionId 需要包内状态编号");
             if (card.TimePeriod is { } period)
                 Require(period.Min <= period.Max, $"卡牌 {card.Id} 的 timePeriod 起点不能晚于终点");
             if (card.Weapon is { } weapon)
