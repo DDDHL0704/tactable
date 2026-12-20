@@ -7,6 +7,20 @@ internal static class CampaignSupply
 {
     public const string ZoneId = "supply-deck";
 
+    // 每次从当前英雄区读取，转交、弃牌和撤销都不额外保存派生值。
+    internal static IEnumerable<SupplyBonus> Bonuses(RoomState room, BoardState board, FigureView figure)
+    {
+        if (!FigureDamage.IsHero(room, board, figure)
+            || board.Groups.Find(group => group.Id == figure.GroupId)?.HeroId is not { } hero
+            || board.Zones.Find(zone => zone.Id == $"p2-hero-{hero}" && !zone.Disabled) is not { } zone)
+            yield break;
+        foreach (var card in zone.Cards)
+            if (card.Supply == true && card.HeroId == hero && card.FaceUp && !card.Disabled
+                && !board.Interaction.ExhaustedCardIds.Contains(card.Id)
+                && room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId)?.SupplyBonus is { } bonus)
+                yield return bonus;
+    }
+
     public static bool IsCrate(PackageDef package, TokenView token) =>
         package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "crate");
 

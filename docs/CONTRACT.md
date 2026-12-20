@@ -395,6 +395,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
 - 棋子目标可用 `hasGroupAttachment` 筛选当前小组是否有至少一张公开、正面、未停用的场上附属牌。多张也只匹配一次。
+- 补给牌可填 `supplyBonus: {objectRange?, woundedSpeed?, woundedEndurance?}`。仅当前英雄区的有效补给实例生效。物件互动距离为正整数，默认 1，多张取最大值。门从共边格再算一格，不放宽棋子距离和剧本额外相邻条件。负伤时速度、耐力加值为非负整数，默认 0，多张相加。
 - 卡牌可填 `figureSpeedBonus: {amount, seat?, tag?, requiresAttachment?}`。该定义有公开、正面、未停用且未耗尽的场上牌时，符合所有条件的棋子速度增加正整数 `amount`，每种定义只计一次。横置仍生效。`seat` 限 p1 或 p2，省略时双方均可。`tag` 匹配单位标签。`requiresAttachment: true` 要求当前小组有附属牌，判定与 `hasGroupAttachment` 相同。
 - 棋子目标可用 `hasDeploymentCard` 筛选是否有对应部署牌。填 `true` 只选有部署牌的棋子。填 `false` 可选英雄、同伴和单位定义标为无部署牌的棋子。可用于 `source.grantTo`。
 - 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
