@@ -858,15 +858,22 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(cardChoice.Value);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
             return JsonSerializer.SerializeToElement(choice);
-        var dicePool = key switch
+        if (key.StartsWith("attack.dicePool.", StringComparison.Ordinal))
         {
-            "attack.dicePool.attack" when state.Trigger.Timing == RuleTiming.AttackDicePool => "attack",
-            "attack.dicePool.defense" when state.Trigger.Timing is
-                RuleTiming.AttackDeclare or RuleTiming.AttackPowerMarker or RuleTiming.AttackDicePool => "defense",
-            _ => null
-        };
-        if (dicePool is not null)
-            return JsonSerializer.SerializeToElement(PreviewAttackDicePool(dicePool).Length);
+            var parts = key.Split('.', 4);
+            var available = parts[2] switch
+            {
+                "attack" => state.Trigger.Timing == RuleTiming.AttackDicePool,
+                "defense" => state.Trigger.Timing is RuleTiming.AttackDeclare
+                    or RuleTiming.AttackPowerMarker or RuleTiming.AttackDicePool,
+                _ => false
+            };
+            if (available && (parts.Length == 3 || parts[3].Length > 0))
+            {
+                var dice = PreviewAttackDicePool(parts[2]);
+                return JsonSerializer.SerializeToElement(parts.Length == 3 ? dice.Length : dice.Count(id => id == parts[3]));
+            }
+        }
         const string resultPrefix = "attack.result.";
         if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges && key.StartsWith(resultPrefix, StringComparison.Ordinal))
         {
