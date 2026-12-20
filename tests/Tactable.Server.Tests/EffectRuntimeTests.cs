@@ -4812,7 +4812,10 @@ public sealed class EffectRuntimeTests
     [InlineData(false, null)]
     [InlineData(true, "pay")]
     [InlineData(true, "@skip")]
-    public async Task RerollCostIsOfferedOnlyWhenTheEarlierEffectLeavesACandidate(bool extraDie, string? decision)
+    [InlineData(true, "pay", "guard")]
+    [InlineData(true, null, "shield")]
+    public async Task RerollCostIsOfferedOnlyWhenTheEarlierEffectLeavesACandidate(bool extraDie, string? decision,
+        string? filter = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -4827,14 +4830,19 @@ public sealed class EffectRuntimeTests
                     Cost = new("vp-p1", 1) { Optional = true },
                     Conditions = new("compare")
                     {
-                        Ref = "attack.rerollable.defense", Operator = "gt", Value = JsonSerializer.SerializeToElement(0)
+                        Ref = filter is null ? "attack.rerollable.defense" : $"attack.rerollable.defense.die.{filter}",
+                        Operator = "gt", Value = JsonSerializer.SerializeToElement(0)
                     }
                 }
         ];
         if (extraDie)
             effects.Add(Effect("reserve-guard", "unit", Unit, RuleTiming.AttackDicePool,
                 """{"type":"addDie","pool":"defense","die":"guard","count":1}"""));
-        var room = await Create(http, token, [.. effects]);
+        var room = await Create(http, token, [.. effects], package => filter is null ? package : package with
+        {
+            Dice = [.. package.Dice, package.Dice.Single(die => die.Id == "guard") with { Id = "shield" }],
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Defense = ["shield"] } : unit).ToArray()
+        });
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
@@ -4854,7 +4862,8 @@ public sealed class EffectRuntimeTests
         var pending = await red.View(item => item.Seq == view.Seq, token);
         var firstChoice = Assert.IsType<ChoiceView>(pending.Action.Choice);
         Assert.Equal(extraDie ? 2 : 1, firstChoice.Options!.Length);
-        var priorDie = firstChoice.Options![0].Id;
+        var priorDie = filter is null ? firstChoice.Options![0].Id
+            : Array.FindIndex(Assert.Single(pending.Rolls).Dice, die => die.DieId == "shield").ToString();
         pending = await red.Apply(Choose(pending, priorDie), token);
         if (decision is not null)
         {

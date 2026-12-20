@@ -110,12 +110,13 @@ internal sealed partial class BoardActions
         }
     }
 
-    internal static int CountRerollableDice(RuleBatchContext rules, string? attackId, string pool, int? attackIcons = null)
+    internal static int CountRerollableDice(RuleBatchContext rules, string? attackId, string pool, int? attackIcons = null,
+        string? dieId = null)
     {
         var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
         if (roll is null)
             return 0;
-        var candidates = RerollCandidates(roll, pool, null);
+        var candidates = RerollCandidates(roll, pool, dieId);
         if (attackIcons is { } count)
         {
             var actions = ResumeAttack(rules);

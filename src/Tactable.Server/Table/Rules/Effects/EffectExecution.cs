@@ -906,6 +906,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             "roll.rerollable" when state.Trigger.Timing == RuleTiming.DiceRoll => "free",
             _ => null
         };
+        if (state.Trigger.Timing == RuleTiming.AttackRoll && key.StartsWith("attack.rerollable.", StringComparison.Ordinal)
+            && key.Split('.', 5) is [_, _, "attack" or "defense", "die", { Length: > 0 } rerollDieId] rerollParts)
+            return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId,
+                rerollParts[2], dieId: rerollDieId));
         const string rerollAttackIconsPrefix = "attack.rerollable.attack.attackIcons.";
         if (state.Trigger.Timing == RuleTiming.AttackRoll && key.StartsWith(rerollAttackIconsPrefix, StringComparison.Ordinal)
             && int.TryParse(key.AsSpan(rerollAttackIconsPrefix.Length), out var attackIcons) && attackIcons >= 0)
