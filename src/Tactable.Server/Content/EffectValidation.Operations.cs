@@ -895,6 +895,7 @@ internal sealed partial class EffectValidation
                     args.Check("count", value => Integer(value, 1));
                     args.String("discardOnePrompt", optional: true);
                     break;
+                case "inspectBothCommandTops":
                 case "returnRandomCommand":
                     break;
                 case "discardRandomCommands":
