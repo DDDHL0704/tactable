@@ -896,7 +896,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `rerollDie` 在 `attack.roll` 可填 `recordFlag`。至少实际重掷一颗骰时登记该键，沿用 `recordAttackFlag` 的来源作用域。跳过待选或没有合格骰时，跳过登记。即使另一座位选择骰子，后续攻击窗口仍可由原效果来源通过 `attack.flag.<键>` 读取标记。
 
-`attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
+`attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。在引用末尾加 `.die.<骰子编号>` 时只计符合该编号的骰子，和 `rerollDie.selector` 的候选一致。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
 
 在 `attack.roll` 重掷攻击骰时可填 `attackIcons`，只保留当前骰面伤害与涌动图标总数正好等于该值的骰。精度单独计算。用 `attack.rerollable.attack.attackIcons.<数量>` 读取符合该图标数且仍可重掷的骰子颗数，再决定是否询问发动或付款。
 
