@@ -183,8 +183,19 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { } figure)
             return;
+        var enabled = Read<bool>("enabled");
         var immune = Board.FigureConditions.ImmuneFigureIds;
-        state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
+        if (ArgText("category") is { } category)
+        {
+            var categories = Board.FigureConditions.ImmuneByCategory;
+            if (!categories.TryGetValue(category, out immune))
+            {
+                if (!enabled)
+                    return;
+                categories[category] = immune = [];
+            }
+        }
+        state.Changed |= enabled ? immune.Add(figure.Id) : immune.Remove(figure.Id);
     }
 
     private void SetDamageImmunity()
