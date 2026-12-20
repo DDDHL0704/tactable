@@ -60,11 +60,7 @@ internal sealed partial class EffectExecution
             return false;
 
         var zoneSeat = expression.ZoneOwner == "opponent" ? EffectRuntime.Opponent(figure.Owner) : figure.Owner;
-        if (Board.SkirmishZonesSwapped)
-            zoneSeat = EffectRuntime.Opponent(zoneSeat);
-        var zones = scenario.Zones.Where(zone => zone.Seat == zoneSeat);
-        return BoardActions.OccupiedCells(Board, figure).Any(cell =>
-            zones.Any(zone => zone.Cells.Any(point => point is [var x, var y] && x == cell.X && y == cell.Y)));
+        return SkirmishControl.InZone(scenario, Board, figure, zoneSeat);
     }
 
     private bool CanAttack(ConditionExpr expression)
