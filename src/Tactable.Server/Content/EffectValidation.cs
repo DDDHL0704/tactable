@@ -482,7 +482,7 @@ internal sealed partial class EffectValidation
         Require(target.ExcludeRef is null || Text(target.ExcludeRef), $"{label}的 excludeRef 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",
             $"{label}的 objectKind 无效");
-        Require(target.DeploymentState is null or "ready" or "used" or "spent" or "deployed" or "open" or "reserve" or "all",
+        Require(target.DeploymentState is null or "ready" or "readyForExchange" or "used" or "spent" or "deployed" or "open" or "reserve" or "all",
             $"{label}的 deploymentState 无效");
         Require(target.SurgeDeployment is null || target.ObjectKind == "deploymentGroup" && (target.SurgeDeployment switch
         {
