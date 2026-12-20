@@ -4299,7 +4299,8 @@ public sealed class EffectRuntimeTests
             """,
             """
             {"type":"forEachTarget","target":{"kind":"context","selector":"picked"},"limit":2,
-             "operations":[{"type":"damage","amount":1}]}
+             "operations":[{"type":"if","condition":{"type":"compare","ref":"iteration.target",
+               "operator":"in","value":{"ref":"picked"}},"then":[{"type":"damage","amount":1}]}]}
             """,
             """
             {"type":"if","condition":{"type":"compare","ref":"source.attackType","operator":"eq","value":"ranged"},
