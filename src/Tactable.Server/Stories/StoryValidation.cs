@@ -907,7 +907,7 @@ internal static class StoryValidation
             && offset.EnumerateArray().All(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _));
 
         private bool ValidFigureCount(StoryFigureCount count) =>
-            count.WeightBy is null or "heroActivationTokens"
+            count.WeightBy is null or "heroActivationTokens" or "figureCost"
             && count.Where is { Type: "figure", Op: null, Value.ValueKind: JsonValueKind.Undefined, Selector.Match: null } where
             && ValidCondition(where) && IsBoardCondition(where);
 

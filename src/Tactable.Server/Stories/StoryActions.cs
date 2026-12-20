@@ -571,6 +571,8 @@ internal sealed partial class StoryEngine
         var figures = board.Figures.Where(figure => SelectsFigure(count.Where.Selector!, figure) && match(figure));
         if (count.WeightBy is null)
             return figures.Count();
+        if (count.WeightBy == "figureCost")
+            return figures.Sum(figure => (long)(EffectRuntime.FigureCost(room, board, figure) ?? 0));
 
         return figures.Sum(figure => state.HeroGroups.Contains(figure.GroupId)
             ? (long)(board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens ?? 1)
