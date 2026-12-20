@@ -16,6 +16,7 @@ internal sealed record FigureDefeatEvent(
 internal sealed record FigureConditionState
 {
     public Dictionary<string, Dictionary<string, string>> Instances { get; init; } = [];
+    public Dictionary<string, HashSet<string>> ImmuneByCategory { get; init; } = [];
     public HashSet<string> ImmuneFigureIds { get; init; } = [];
     public HashSet<string> DamageImmuneFigureIds { get; init; } = [];
 }
@@ -220,7 +221,8 @@ internal static class FigureDamage
     internal static bool ConditionBlocked(RoomState room, BoardState board, FigureView figure, string conditionId) =>
         board.FigureConditions.ImmuneFigureIds.Contains(figure.Id)
         || room.Package.Conditions.FirstOrDefault(condition => condition.Id == conditionId)?.Category is { } category
-            && EffectRuntime.ConditionBlocked(room, board, figure, conditionId, category);
+            && (board.FigureConditions.ImmuneByCategory.GetValueOrDefault(category)?.Contains(figure.Id) == true
+                || EffectRuntime.ConditionBlocked(room, board, figure, conditionId, category));
 
     internal static FigureView RemoveCondition(RuleBatchContext context, string figureId, string conditionId)
     {

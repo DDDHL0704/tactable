@@ -952,8 +952,10 @@ internal static class ActionEngine
                     MeasureTarget.ForFigure(target.Id)));
         }
         var traversal = TableGeometry.TraversalOverride(board, figure);
+        // 仅在自愿移动的路径图中放行。门仍阻挡视线、计距和推动。
+        var throughDoors = voluntary && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.MoveThroughDoors == true;
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
-            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
+            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open || throughDoors && edge.Kind == "door")),
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
                 settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),

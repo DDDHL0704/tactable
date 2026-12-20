@@ -391,6 +391,37 @@ public sealed class TerrainRuleTests
         Assert.False(expired.GetProperty("figures")[0].TryGetProperty("mobile", out _));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GroupPassageAffectsMovementButKeepsDoorClosed(bool passage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        var group = package["scenarios"]![0]!["script"]!["setup"]!["groups"]![0]!;
+        group["reserve"] = false;
+        group["cells"] = JsonNode.Parse("[[5,4]]");
+        group["stats"] = new JsonObject { ["moveThroughDoors"] = passage };
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await officer.Join(room, "守卫", "p1", token);
+        var mover = Assert.Single(view.Figures, f => f.UnitDefId == "p1-unit-1");
+        var reach = await officer.Invoke<ReachView>("QueryReach", [mover.Id, 1], token);
+        Assert.Equal(passage, reach.Cells.Any(cell => cell is { X: 6, Y: 4, Cost: 1, CanEnd: true }));
+        Assert.False((await officer.Invoke<MeasureResult>("QueryMeasure",
+            [new { figureId = mover.Id }, new { x = 6, y = 4 }], token)).Los);
+        Assert.False(view.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+    }
+
     [Fact]
     public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
     {
