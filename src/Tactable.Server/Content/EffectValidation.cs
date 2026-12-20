@@ -167,6 +167,11 @@ internal sealed partial class EffectValidation
                 $"{label}的 source.grantTo 只用于场上牌授予能力，或附属牌按目标棋子提供效果");
             ValidateTarget(grant, $"{label}的 source.grantTo");
         }
+        if (effect.Source.DuringAnyActivation)
+            Require(effect.Source is { Kind: "card", GrantTo: null, GroupAttachment: null, SecretAgenda: false, WeaponScope: null }
+                && !manual && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate]
+                && effect.Cost == new CostSpec { ExhaustForTask = true },
+                $"{label}的 source.duringAnyActivation 只用于持牌方耗尽至任务结束的主动效果");
         if (effect.Source.GrantToAnySeat)
             Require(effect.Source is { Kind: "card", GrantTo: not null, GroupAttachment: null }
                 && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate],

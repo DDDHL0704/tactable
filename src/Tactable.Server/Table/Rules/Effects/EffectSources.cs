@@ -149,7 +149,8 @@ internal static partial class EffectRuntime
                 {
                     if (window.EffectId is null && !offerActivated && window.PurchasedEffectId != source.Id
                         || source.Seat != window.Seat
-                        || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId)
+                        || !effect.Source.DuringAnyActivation && window.FigureId is not null
+                            && source.FigureId is not null && source.FigureId != window.FigureId)
                         continue;
                 }
                 else if (effect.Mode == "activated" && attackWindow && offerActivated
