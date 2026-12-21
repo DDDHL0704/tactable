@@ -277,6 +277,20 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task BorrowCommandRequiresUserAndAction()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        var effect = Effect("card", "p1-card-01", """{"type":"borrowCommand"}""");
+        effect["timing"] = new JsonArray("card.commandPlay");
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("借牌", await Error(http, package));
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        Assert.Contains("借牌", await Error(http, package));
+    }
+
+    [Fact]
     public async Task MoverCommandRequiresMassiveUserAndDisplacementWindow()
     {
         using var http = app.CreateClient();

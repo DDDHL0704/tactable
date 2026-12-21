@@ -38,10 +38,10 @@ internal static partial class CommandPlay
         if (Blocked(rules.Board, seat) || hand.Disabled || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             yield break;
         var names = new HashSet<string>();
-        foreach (var card in hand.Cards)
+        foreach (var card in PlayableCards(rules, hand))
         {
             if (rules.Room.Package.Cards.FirstOrDefault(c => c.Id == card.DefId) is not { CommandCancel: { } cancel } def
-                || cancel.OpponentOnly && owner == seat || HandCard(hand, card.Id) is null)
+                || cancel.OpponentOnly && owner == seat || HandCard(rules, hand, card.Id) is null)
                 continue;
             var limit = cancel.MaxCost ?? rules.Board.Figures
                 .Where(f => f.Owner == seat && EffectRuntime.InPlay(f)
@@ -95,7 +95,7 @@ internal static partial class CommandPlay
         {
             var seat = Responder(rules, window.Stack[^1].Checked);
             // 待选期间桌面锁定，只能提交本次列出的手牌实例。
-            var card = HandCard(Zone(rules, seat, "hand"), option) ?? throw new OperationError("响应牌已不在手中");
+            var card = HandCard(rules, Zone(rules, seat, "hand"), option) ?? throw new OperationError("响应牌已不在手中");
             var def = rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
             Publish(rules, seat, card, def, null);
             window = window with { Stack = [.. window.Stack, new(seat, card.Id)] };

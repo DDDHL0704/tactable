@@ -158,6 +158,13 @@ internal sealed record RoomState(
             .Select(effect => effect.Source.Ref).ToHashSet();
         var visibleGroups = groups.Select(group => group.Id).ToHashSet();
         var zones = Board.Zones.Select(zone => zone.View(seat, Board.Interaction.ExhaustedCardIds, manualCardDefIds, visibleGroups)).ToArray();
+        if (seat is "p1" or "p2" && Board.Effects.CommandLoans.Count > 0)
+        {
+            var hand = Array.FindIndex(zones, zone => zone.Id == $"{seat}-hand");
+            var ids = CommandPlay.BorrowedCards(this, Board, seat).Select(card => card.Id).ToArray();
+            if (hand >= 0 && ids.Length > 0)
+                zones[hand] = zones[hand] with { BorrowedCommandIds = ids };
+        }
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         var action = ActionProjection.Create(this, seat, canCompleteDeployment);
