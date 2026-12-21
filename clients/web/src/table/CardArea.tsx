@@ -105,8 +105,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   // 带临时特性的状态（#999）：状态编号到它给的特性。
   const granted = useMemo(() => new Map(pkg.conditions.flatMap((c) => (c.grantedTags?.length ? [[c.id, c.grantedTags] as const] : []))), [pkg]);
-  // 配了攻防或掷骰响应的指令牌（效果来源 commandResponse 指向牌编号），服务器在攻击流程里询问。
-  const responders = useMemo(() => new Set((pkg.effects ?? []).flatMap((e) => (e.source.commandResponse ? [e.source.ref] : []))), [pkg]);
+  const { responders, actionCosts } = useMemo(() => commandEffects(pkg.effects ?? []), [pkg]);
   const [queue, setQueue] = useState<CommandPlay[]>([]);
   // 排着的牌离开了手牌（打出去了、弃掉了、撤销）就从队里拿掉。
   const handIds = hand?.cards.map((c) => c.id).join(",") ?? "";
@@ -118,7 +117,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       ? {
           queue,
           setQueue,
-          users: (def) => (def.commandUser ? commandUsers(view, seat, units, granted, def.commandUser) : null),
+          users: (def) => (def.commandUser ? commandUsers(view, seat, units, granted, def.commandUser, actionCosts.get(def.id) ?? 0) : null),
           answerOnly: (def) => answerOnly(def, responders),
           play: (plays) => void run({ type: "card.playCommands", plays }),
         }
@@ -243,7 +242,8 @@ function revealX(el: HTMLElement) {
 
 /**
  * 能用这张指令牌的本方棋子（#901、#981、#987）：在场、没失能、没退出，名字、阵营、全部标签、任选标签、大小和独特都对得上。
- * 标签是单位卡上的加上身上状态给的临时特性（#999）。要求在激活中的，只认本方正在激活的那枚（#1000）。
+ * 标签是单位卡上的加上身上状态给的临时特性（#999）。要求在激活中的，只认本方正在激活的那枚（#1000）；
+ * 打出要付行动的（actions > 0）也只认它，且剩下的行动要够（服务器按同样的条件收）。
  * 和终端或敌人相邻、看得到敌我棋子要按地图和视线算，这里不筛，由服务器在公开前核对；其余条件服务器也会再查一次。
  */
 function commandUsers(
@@ -252,7 +252,9 @@ function commandUsers(
   units: Map<string, UnitDef>,
   granted: Map<string, readonly string[]>,
   user: NonNullable<CardDef["commandUser"]>,
+  actions: number,
 ) {
+  const a = view.activation;
   return view.figures
     .filter((f) => {
       const u = units.get(f.unitDefId);
@@ -262,7 +264,7 @@ function commandUsers(
       return (
         (!user.unitName || user.unitName === u.name) &&
         (!user.faction || user.faction === u.faction) &&
-        (!user.duringActivation || (view.activation?.seat === seat && view.activation.figureId === f.id)) &&
+        (!(user.duringActivation || actions > 0) || (a?.seat === seat && a.figureId === f.id && a.actionsLeft >= actions)) &&
         (user.tags ?? []).every((t) => tags.has(t)) &&
         (!user.tagsAny || user.tagsAny.some((t) => tags.has(t))) &&
         (!user.small || one) &&
@@ -272,6 +274,27 @@ function commandUsers(
       );
     })
     .map((f) => ({ id: f.id, name: figureName(f, units) }));
+}
+
+/**
+ * 从效果定义里挑出指令牌的两类信息：
+ * responders 是只能在攻防或掷骰时响应的牌编号。同一编号另有 commandAction 行动用法的（#1004）不算，手牌上照样能打出。
+ * actionCosts 是打出时（card.commandPlay）要付的行动数，和服务器一样把同一张牌的几条效果加起来。
+ */
+function commandEffects(effects: NonNullable<ContentPackage["effects"]>) {
+  const respond = new Set<string>();
+  const asAction = new Set<string>();
+  const actionCosts = new Map<string, number>();
+  for (const e of effects) {
+    const ref = e.source.ref;
+    if (e.source.commandResponse) respond.add(ref);
+    if (e.source.commandAction) asAction.add(ref);
+    if (e.source.kind === "card" && e.timing?.includes("card.commandPlay")) {
+      const n = (e.cost?.actions ?? 0) + (e.cost?.type === "action" ? (e.cost.amount ?? 0) : 0);
+      if (n > 0) actionCosts.set(ref, (actionCosts.get(ref) ?? 0) + n);
+    }
+  }
+  return { responders: new Set([...respond].filter((r) => !asAction.has(r))), actionCosts };
 }
 
 /**
@@ -367,7 +390,11 @@ export function CardRow(p: {
   /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
   disabled?: boolean;
 }) {
-  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect; manual: boolean } | null>(null);
+  const [peek, setPeek] = useState<{ id: string; def: CardDef; rect: DOMRect; manual: boolean } | null>(null);
+  // 悬停着的牌被挪出这一排（打出、弃掉、放回牌库）时收不到 mouseleave，悬停放大层也要跟着关。
+  useEffect(() => {
+    if (peek && !p.cards.some((c) => c.id === peek.id)) setPeek(null);
+  }, [p.cards, peek]);
   // 点开的大图：按钮都在大图里，触屏也能用；牌被挪出这一排（打出、弃掉、撤销）大图就跟着关。
   const [pinned, setPinned] = useState<{ id: string; rect: DOMRect } | null>(null);
   const openCard = pinned ? p.cards.find((c) => c.id === pinned.id) : undefined;
@@ -529,7 +556,7 @@ export function CardRow(p: {
                 .join(" ")}
               tabIndex={def ? 0 : undefined}
               aria-expanded={def ? pinned?.id === c.id : undefined}
-              onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect(), manual })}
+              onMouseEnter={(e) => def && setPeek({ id: c.id, def, rect: e.currentTarget.getBoundingClientRect(), manual })}
               onMouseLeave={() => setPeek(null)}
               onClick={(e) => !(e.target instanceof Element && e.target.closest("button")) && toggle(e.currentTarget)}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), toggle(e.currentTarget))}
