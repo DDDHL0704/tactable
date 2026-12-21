@@ -46,6 +46,7 @@ internal sealed class MovementEngine
     private readonly Cell[] _offsets;
     private readonly int _difficultTerrainCost;
     private readonly bool _ignoreHostileMovementCost;
+    private readonly bool _restrictTerrainEnd;
     private readonly bool _mobile;
     private readonly HashSet<Cell>? _forbiddenCells;
     private readonly HashSet<Cell> _startingCells;
@@ -64,7 +65,8 @@ internal sealed class MovementEngine
         bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null,
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
-        HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null)
+        HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null,
+        bool restrictTerrainEnd = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -72,6 +74,7 @@ internal sealed class MovementEngine
         _terrain = terrain.ToArray();
         _difficultTerrainCost = difficultTerrainCost;
         _ignoreHostileMovementCost = ignoreHostileMovementCost || mobile;
+        _restrictTerrainEnd = restrictTerrainEnd;
         _mobile = mobile;
         _forbiddenCells = forbiddenCells;
         _ignoreEdge = ignoreEdge;
@@ -391,6 +394,9 @@ internal sealed class MovementEngine
 
     private bool CanOccupy(Cell[] cells, bool leavingOrigin = false)
     {
+        // 路过时按机动处理，落地时检查整个底座，包括原本就有机动的棋子。
+        if (_restrictTerrainEnd && !leavingOrigin && cells.Any(cell => TerrainAt(cell) is '#' or 'x'))
+            return false;
         if (_forbiddenCells?.Overlaps(cells) == true)
             return false;
         if (cells.Any(cell => TerrainAt(cell) is not ('.' or '~')

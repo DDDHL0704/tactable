@@ -5,6 +5,22 @@ namespace Tactable.Server.Tests;
 
 public sealed class MovementEngineTests
 {
+    [Theory]
+    [InlineData('#')]
+    [InlineData('x')]
+    public void MobileTransitRequiresTheWholeBaseToLandOnOpenTerrain(char terrain)
+    {
+        var mover = new Figure("重装兵", "p1", [new(0, 0), new(1, 0)]);
+        var engine = new MovementEngine(6, 1, [$"..{terrain}..."], [], mover, [mover],
+            mobile: true, restrictTerrainEnd: true);
+        var reach = engine.Reach(3, countSpaces: true);
+        Assert.False(reach.Single(c => c.Cell == new Cell(1, 0)).CanEnd);
+        Assert.False(reach.Single(c => c.Cell == new Cell(2, 0)).CanEnd);
+        Assert.True(reach.Single(c => c.Cell == new Cell(3, 0)).CanEnd);
+        Assert.NotNull(engine.ValidatePath([new(1, 0)], 3).Reason);
+        Assert.Null(engine.ValidatePath([new(1, 0), new(2, 0), new(3, 0)], 3).Reason);
+    }
+
     [Fact]
     public void ReturnsCheapestPathAndValidatesAnAlternativeRoute()
     {

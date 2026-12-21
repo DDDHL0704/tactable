@@ -111,11 +111,12 @@ internal static class FigureConditionHooks
     }
 
     internal const string ResumePath = "movement.resumePath";
-    private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push, InsertedAction? Order);
+    private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push,
+        InsertedAction? Order, bool MobileTransit = false);
 
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
     internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
-        bool push, InsertedAction? order = null, bool resuming = false)
+        bool push, InsertedAction? order = null, bool resuming = false, bool mobileTransit = false)
     {
         if (!resuming && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
             return false;
@@ -129,7 +130,7 @@ internal static class FigureConditionHooks
             var start = rules.AppendedHookIndex;
             if ((!resuming || i > 0) && InterruptExit(rules, current, origin with { Cell = path[i] }, mode))
             {
-                var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order);
+                var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order, mobileTransit);
                 var data = JsonSerializer.SerializeToElement(remaining, Database.Json);
                 if (resuming)
                     rules.ContinueAfterAppendedHooks(start, ResumePath, data);
@@ -155,14 +156,14 @@ internal static class FigureConditionHooks
         if (mover is null || !EffectRuntime.InPlay(mover) || MovementFootprint.Of(mover) != path.From)
             return;
         var movement = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: path.Order is not null,
-            allowMovementLinks: !path.Push, voluntary: !path.Push);
+            allowMovementLinks: !path.Push, voluntary: !path.Push, mobileTransit: path.MobileTransit);
         if (MoveBlocked(rules.Room.Package, mover, voluntary: !path.Push) is not null
             || movement.ValidatePath(path.Steps, int.MaxValue).Reason is not null)
         {
             path.Order?.CompleteMove(rules, mover);
             return;
         }
-        InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true);
+        InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit);
     }
 
     private static Dictionary<string, JsonElement> StepValues(RuleBatchContext context, FigureView figure,
