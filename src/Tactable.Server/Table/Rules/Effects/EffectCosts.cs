@@ -73,6 +73,17 @@ internal sealed partial class EffectExecution
             && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
             return false;
 
+        if (cost.ActionOptions is { } labels)
+        {
+            // 只在取消窗口结束后选择，限类行动不能拿来支付特殊行动。
+            var options = labels.Take(ActionEngine.UnrestrictedActions(Board, active!))
+                .Select((label, i) => new ChoiceOptionView((i + 1).ToString(), $"花费 {i + 1} 个行动，{label}")).ToArray();
+            if (Pick("actionCost", options, "选择行动费用") is not { } selected)
+                return false;
+            actions = int.Parse(selected);
+            state.Values["cost.actions"] = JsonSerializer.SerializeToElement(actions);
+        }
+
         var movementCost = cost.MovementPoints;
         if (cost.ChooseMovementPoints)
         {
