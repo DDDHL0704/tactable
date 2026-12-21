@@ -384,7 +384,7 @@ internal sealed partial class EffectExecution
                     spec.ObjectKind == "figure" && item.Figure is not null ||
                     spec.ObjectKind == "token" && item.Kind == "damageable" ||
                     spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero" ||
-                    spec.AttackTargetRadius.HasValue && item.Kind == "door") &&
+                    spec.ObjectKind == "damageable" && spec.AttackTargetRadius.HasValue && item.Kind == "door") &&
                 (relation switch
                 {
                     "self" => item.Id == (Source.FigureId ?? state.Window.FigureId),

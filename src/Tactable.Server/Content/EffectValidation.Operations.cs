@@ -30,7 +30,7 @@ internal sealed partial class EffectValidation
                 Require(operation.Type switch
                 {
                     "choose" => args["source"].ValueKind == JsonValueKind.Array,
-                    "repeatChoice" => true,
+                    "repeatChoice" or "gainConditions" => true,
                     "chooseTargets" => String(args["chooseSeat"]) == "opponent"
                         && args["target"].ValueKind == JsonValueKind.Object
                         && args["target"].TryGetProperty("objectKind", out var kind) && String(kind) == "figure",
@@ -210,6 +210,11 @@ internal sealed partial class EffectValidation
                     if (args.Has("duration"))
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
+                    break;
+                case "gainConditions":
+                    args.Target("target", scope.Target);
+                    args.String("category");
+                    args.Value("count", 1);
                     break;
                 case "removeCondition":
                     args.Target("target", scope.Target);

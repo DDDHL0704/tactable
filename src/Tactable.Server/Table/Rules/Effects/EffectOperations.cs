@@ -175,6 +175,7 @@ internal sealed partial class EffectExecution
         ["restoreHeroFace"] = effect => effect.RestoreHeroFace(),
         ["setConditionImmunity"] = effect => effect.SetConditionImmunity(),
         ["setDamageImmunity"] = effect => effect.SetDamageImmunity(),
+        ["gainConditions"] = effect => effect.GainConditions(),
         ["applyCondition"] = effect => effect.ApplyCondition(),
         ["removeCondition"] = effect => effect.RemoveCondition(),
         ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
@@ -366,6 +367,17 @@ internal sealed partial class EffectExecution
         state.Changed |= removed > 0;
     }
 
+    private int SelectionLimit()
+    {
+        if (ArgText("maxCount") != "printedAttackDice")
+            return Number("maxCount", 1);
+        if (Board.Figures.Find(f => f.Id == Reference("attack.attacker") && EffectRuntime.InPlay(f)) is not { } attacker)
+            return 0;
+        // 本次掷骰可能有临时增减，按攻击者当前面的基础骰池计数。
+        var attack = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, attacker), attacker.IsWounded).Attack;
+        return attack.DiceChoice?.Count ?? attack.Dice.Length;
+    }
+
     private void ChooseTargets()
     {
         if (ResolveChoiceSeat() is not { } chooser)
@@ -375,11 +387,13 @@ internal sealed partial class EffectExecution
             candidates = candidates.Where(item => item.Figure is not null
                 && StoryVisibility.CanSeeFigure(Board, item.Id, chooser)).ToArray();
         var selected = new List<string>();
-        var maxCount = Math.Min(Number("maxCount", 1), candidates.Length);
+        var maxCount = Math.Min(SelectionLimit(), candidates.Length);
         for (var index = 0; index < maxCount; index++)
         {
             var options = candidates.Where(candidate => !selected.Contains(candidate.Id))
-                .Select(TargetOption).ToArray();
+                .Select(item => item.Figure is { X: int x, Y: int y }
+                    ? new ChoiceOptionView(item.Id, item.Label) { Cell = new(x, y) }
+                    : TargetOption(item)).ToArray();
             // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
             var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true, choosingSeat: chooser);
             if (rules.IsPaused)
@@ -389,7 +403,10 @@ internal sealed partial class EffectExecution
             selected.Add(choice);
         }
 
-        state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(selected, Database.Json);
+        var key = ArgText("storeAs")!;
+        state.Values[key] = JsonSerializer.SerializeToElement(selected, Database.Json);
+        // 后续伤害可能移除目标，保留当时实际选择的数量。
+        state.Values[key + ".count"] = JsonSerializer.SerializeToElement(selected.Count);
         state.Changed |= selected.Count > 0;
     }
 
@@ -1105,6 +1122,8 @@ internal sealed partial class EffectExecution
     internal bool HasRequiredAttackCandidate()
     {
         var operation = state.Steps.FirstOrDefault()?.Operation.Type;
+        if (operation == "chooseTargets" && ArgText("maxCount") == "printedAttackDice")
+            return SelectionLimit() > 0 && Candidates(Read<TargetSpec>("target")!, limit: true, targetable: true).Length > 0;
         if (operation == "revealDeploymentGroup")
             return RevealableGroups().Any();
         if (operation == "replaceAttackDiceFromOpenGroup")
