@@ -106,6 +106,13 @@ internal sealed partial class EffectValidation
                 && (duringActivation || duringDeployment || afterDefeat),
                 $"{label}的 available 需要无费用的部署触发效果、击败后附属或秘密议程主动附属");
         }
+        if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" }])
+            Require(effect.Source == new EffectSource("card", effect.Source.Ref)
+                && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser: not null,
+                    CommandWindow: null, CommandAttachToUserGroup: false }
+                && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
+                && effect.Cost == new CostSpec("action", 1),
+                $"{label}的敌方组附属需要指定使用者的指令牌，打出时消耗一次行动");
         if (effect.Source.CommandResponse is { } role)
         {
             Require(role is "attacker" or "defender" or "support"

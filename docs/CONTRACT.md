@@ -338,6 +338,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- `attachCommandToEnemyGroup` 是无参数操作。仅用于指定使用者的遭遇战指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动，操作序列只含这一项。公开前须有可见且有组员在场的敌方组。未被取消时由出牌方选组，仅一个候选时自动选择。牌在本方场上区正面留场，`commandAttachment` 为真，`attachedToGroupId` 保存敌方组实例。用 `source.attachedGroup` 核对攻击目标或被击败的组。全组被击败后先结算击败效果再弃牌，直接移除组则只弃牌。
 - 遭遇战指令牌可设 `cards[].commandAttachToUserGroup: true`，须同时设 `commandUser.duringActivation: true`。成功结算后在本方场上区正面保留，实例标记 `commandAttachment: true`，`attachedToGroupId` 指向使用者所在组。被取消则不附属。可用 `source.groupAttachment: "attached"` 为该组配置能力。该组被消灭或移除时解除附属并弃牌。
 - `cards[].commandCancelNext: true` 仅限 `round.start`。若打出后未被取消，该牌正面留场，自动取消任一方下一张指令牌，先弃目标牌再弃本牌。没有新牌时继续留场。使用行动支付的指令牌由当前激活棋子打出，服务端在公开前核对行动余额。
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
