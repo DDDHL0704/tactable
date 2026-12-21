@@ -314,6 +314,9 @@ public sealed class EffectRuntimeTests
                     Value = JsonSerializer.SerializeToElement(new { @ref = role == "attacker" ? "attack.attacker" : "attack.target" })
                 }
             });
+        if (after)
+            effects.Add(Effect("bonus", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"surge","delta":3}"""));
         var room = await Create(http, token, [.. effects],
             demo => demo with
             {
@@ -326,7 +329,6 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "红方", "p1", token);
         await blue.Join(room, "蓝方", "p2", token);
         var actor = seat == "p1" ? red : blue;
-        var other = seat == "p1" ? blue : red;
         var attacker = await Place(red, "p1", 1, 1, token);
         var defender = await Place(red, "p2", 2, 1, token);
         var add = new { type = "card.add", defId = id, zoneId = $"{seat}-hand" };
@@ -361,8 +363,11 @@ public sealed class EffectRuntimeTests
             Assert.True(Assert.Single(result.Rolls).Applied);
             return;
         }
-        var visible = seat == "p1" ? result : await actor.View(v => v.Seq == result.Seq, token);
-        var hidden = seat == "p2" ? result : await other.View(v => v.Seq == result.Seq, token);
+        // 同一攻击的涌动和后置响应共用序号。另一方也要读到伤害结算后的视图。
+        var counterpart = await blue.View(v => v.Seq == result.Seq && v.Action.Choice is not null
+            && (!after || v.Rolls is [{ Applied: true }]), token);
+        var visible = seat == "p1" ? result : counterpart;
+        var hidden = seat == "p2" ? result : counterpart;
         Assert.Null(hidden.Action.Choice!.Options);
         Assert.Null(hidden.Action.Choice.Prompt);
         Assert.All(hidden.Zones.Single(z => z.Id == add.zoneId).Cards, c => Assert.Null(c.DefId));
