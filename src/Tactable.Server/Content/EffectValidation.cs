@@ -135,6 +135,8 @@ internal sealed partial class EffectValidation
         if (effect.Operations is [{ Type: "exchangeGroupReadiness" }])
             Require(effect.Source.CommandResponse == "groupEnd",
                 $"{label}的 exchangeGroupReadiness 需要整组激活结束响应");
+        if (effect.Operations is [{ Type: "payOpponentScore" }, ..])
+            Require(effect.Source.CommandResponse == "defender", $"{label}的计分支付需要防守方响应");
         if (effect.Operations is [{ Type: "reduceDefeatPoints" }])
             Require(effect.Source.CommandResponse == "nonUniqueGroupDefeated",
                 $"{label}的 reduceDefeatPoints 需要非唯一组全灭响应");

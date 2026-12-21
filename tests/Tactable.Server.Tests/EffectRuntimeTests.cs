@@ -15884,6 +15884,95 @@ public sealed class EffectRuntimeTests
         Assert.DoesNotContain("ready", undo.Figures.Single(f => f.Id == figureId).Conditions);
     }
 
+    [Theory]
+    [InlineData(0, "none", 0)]
+    [InlineData(1, "play", 1)]
+    [InlineData(3, "play", 1)]
+    [InlineData(3, "play", 3)]
+    [InlineData(3, "skip", 0)]
+    [InlineData(3, "cancel", 0)]
+    [InlineData(39, "play", 39)]
+    [InlineData(2, "win", 1)]
+    public async Task DefenderScorePaymentUsesChosenAmountAndUndoesTogether(int balance, string mode, int paid)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var response = Effect("trade", "card", card, RuleTiming.AttackBeforeSurges,
+            """{"type":"payOpponentScore","storeAs":"paid"}""",
+            """{"type":"modifyRoll","roll":"current","field":"damage","delta":{"ref":"paid","multiplier":-1}}""",
+            """{"type":"applyCondition","target":{"kind":"self"},"conditionId":"ready"}""") with
+        {
+            Source = new("card", card) { CommandResponse = "defender" }
+        };
+        var room = await Create(http, token, [response], demo =>
+        {
+            var configured = NestedAttackPackage(demo, blueHealth: 20);
+            return configured with
+            {
+                Conditions = [.. demo.Conditions, new("ready", "准备", "#8866aa")],
+                Units = configured.Units.Select(u => u with { Figures = 1, Size = new(1, 1),
+                    Attack = u.Attack with { Dice = ["strike"], Rerolls = 0 } }).ToArray(),
+                Cards = demo.Cards.Select(c => c.Id == card
+                    ? c with { Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true } }
+                    : mode == "cancel" && c.Id == "p1-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) }
+                    : c).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var victim = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        await blue.Apply(new { type = "card.add", defId = card, zoneId = "p2-hand" }, token);
+        if (mode == "cancel")
+            await red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, token);
+        if (balance > 0)
+            await blue.Apply(new { type = "tracker.set", trackerId = "vp-p2", value = balance }, token);
+        if (mode == "win")
+            await red.Apply(new { type = "tracker.set", trackerId = "vp-p1", value = 39 }, token);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = victim } }, token);
+        if (balance > 0)
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var prompt = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+            view = await blue.Apply(Choose(prompt, mode == "skip" ? "@skip" : "play"), token);
+            if (mode == "cancel")
+            {
+                var cancel = await red.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+                view = await red.Apply(Choose(cancel, cancel.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+            }
+            if (paid > 0)
+            {
+                Assert.Equal(Enumerable.Range(1, balance).Select(n => n.ToString()),
+                    view.Action.Choice!.Options!.Select(o => o.Id));
+                Assert.Equal(balance, view.Trackers.Single(t => t.Id == "vp-p2").Value);
+                Assert.DoesNotContain("ready", view.Figures.Single(f => f.Id == victim).Conditions);
+                view = await blue.Apply(Choose(view, paid.ToString()), token);
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode == "win", view.SkirmishResult is not null);
+        Assert.Equal((mode == "win" ? 39 : 0) + paid, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(balance - paid, view.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.Equal(-paid, Assert.Single(view.Rolls).Modifiers.Damage);
+        var target = view.Figures.Single(f => f.Id == victim);
+        Assert.Equal(Math.Max(0, 2 - paid), target.Damage);
+        Assert.Equal(paid > 0, target.Conditions.Contains("ready"));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Null(undo.SkirmishResult);
+        Assert.Equal(mode == "win" ? 39 : 0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(balance, undo.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.DoesNotContain("ready", undo.Figures.Single(f => f.Id == victim).Conditions);
+        Assert.Single(undo.Zones.Single(z => z.Id == "p2-hand").Cards);
+    }
+
     private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects,
         Func<PackageDef, PackageDef>? configure = null, string mode = "skirmish")
     {

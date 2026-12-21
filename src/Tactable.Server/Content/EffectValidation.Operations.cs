@@ -1170,6 +1170,11 @@ internal sealed partial class EffectValidation
                     else
                         args.Check("target", value => String(value) is "p1" or "p2" or "owner");
                     break;
+                case "payOpponentScore":
+                    Require(depth == 0 && index == 0 && OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{args.Label}只能在 attack.beforeSurges 作为首步支付");
+                    args.String("storeAs");
+                    break;
                 case "transferScore":
                     args.Value("amount", 1);
                     Require(OnlyAt(scope.Timing, RuleTiming.RoundEnd, RuleTiming.AttackDeclare),
