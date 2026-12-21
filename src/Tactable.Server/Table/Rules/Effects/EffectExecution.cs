@@ -935,6 +935,17 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == referencedFigureId && state.Window.Participates(figure)
                 && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } strainFigure)
             return JsonSerializer.SerializeToElement(strainFigure.Strain);
+        if (key is "source.figureCost" or "attack.target.figureCost")
+        {
+            if (rules.Room.Mode != "skirmish" || key == "attack.target.figureCost" && Reference("attack.targetKind") != "figure")
+                return default;
+            var id = key == "source.figureCost" ? Source.FigureId : Reference("attack.target");
+            // 多人组没有增援费时，不能把未知费用当作零参与比较。
+            return Board.Figures.Find(f => f.Id == id && EffectRuntime.InPlay(f)
+                    && StoryVisibility.CanSeeFigure(Board, f.Id, Seat)) is { } priced
+                && EffectRuntime.FigureCost(rules.Room, Board, priced) is { } cost
+                ? JsonSerializer.SerializeToElement(cost) : default;
+        }
         if (key == "attack.target.isHighestCostEnemy")
             return JsonSerializer.SerializeToElement(TargetHasHighestEnemyCost());
         if (key == "attack.target.strain"

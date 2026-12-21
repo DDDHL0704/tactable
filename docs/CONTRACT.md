@@ -429,6 +429,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.strain.<棋子引用>` 读取在场可见棋子的当前疲劳。例如 `{"ref":"figure.strain.choice.neighbor"}` 读取 `choose` 保存的 `neighbor`，可作为另一枚棋子的效果数值。没有选到棋子时，可用 `hasTargets` 配合 `kind: "context"` 跳过依赖该引用的操作。
 - 战役效果可通过 `mission.kind` 读取当前故事书中登记的任务种类，取值为 `intro`、`story`、`side`、`forced` 或 `finale`。共用场景按本次任务判断。
 - `hand.p1.commandCount` 和 `hand.p2.commandCount` 只提供双方手上可用指令牌的数量。`threat-level` 可由双方读取。`mission.influence` 读取本任务累计获得的影响力，按当前战役存档余额减去任务开始余额，再加上当前桌面尚未确认的影响力奖励和本批次尚未同步的持续议程收益计算。
+- 遭遇战可用 `source.figureCost` 读取效果来源棋子的单体费用，攻击窗口可用 `attack.target.figureCost` 读取目标棋子的单体费用。单人组取部署费，多人组取增援费，同伴为 0。棋子须在场且对效果座位可见。非棋子目标或缺少费用时对应引用无值，数值比较不成立。在目标费用上限等数值表达式里引用前，先用条件确认费用存在。
 - 遭遇战攻击窗口可用布尔值 `attack.target.isHighestCostEnemy` 判断目标是否为全图在场敌方中单体费用最高的棋子。并列最高也满足。单人组按部署费用，多人组按增援费用，搭档按 0 计。已击败、已撤退或未放到地图上的棋子不参与比较。目标不是在场敌方棋子或有在场敌方棋子缺少单体费用时返回 `false`。
 - 攻击窗口可用 `attack.target.strain` 读取目标棋子的当前疲劳数。目标是门或标记物时引用缺失。可用 `hasTargets` 和 `objectKind: "hero"` 限定英雄，用 `if` 给疲劳换算的加值设上限。
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
