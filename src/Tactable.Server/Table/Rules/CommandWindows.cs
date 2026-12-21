@@ -29,7 +29,8 @@ internal static partial class CommandPlay
             return "没有可附属的敌方部署组";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
-        foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true))
+        foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true
+            || e.Operations.FirstOrDefault()?.Type == "reinforceAdjacent"))
         {
             var source = new ActiveEffect(play.CardId, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
                 0, effect, definition.Name, seat, play.FigureId, play.CardId);
@@ -37,6 +38,8 @@ internal static partial class CommandPlay
             var state = new EffectContinuation(source, new(RuleTiming.CommandCardPlay, play.CardId, null, seat), window);
             state.Steps.Add(new(effect.Operations[0], null));
             var preview = new EffectExecution(rules, state);
+            if (!preview.HasAdjacentReinforcementCandidate())
+                return "没有可增援的棋子、相邻空格或可用的指令牌堆";
             if (!preview.CanPayPreviewCosts() || !preview.HasRequiredAttackCandidate())
                 return actionError;
         }
