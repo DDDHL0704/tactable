@@ -192,6 +192,12 @@ internal sealed partial class EffectValidation
                 && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser: not null, CommandWindow: null }
                 && effects.Any(e => e?.Source?.Ref == effect.Source.Ref && e.Source.CommandResponse is not null),
                 $"{label}的 commandAction 需要可响应的指令牌和打出时支付的行动费用");
+        if (effect.Source.CommandRedrawOnDefeat is { } tags)
+            Require(ValidStrings(tags) && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandRedrawOnDefeat = tags }
+                && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command" }
+                && effect is { Mode: "triggered", Timing: [RuleTiming.FigureDefeated], Fallback: null,
+                    Cost: null, Choices: null, Operations: [{ Type: "redrawSourceCommand" }] },
+                $"{label}的 commandRedrawOnDefeat 需要友方特性列表和击败时抽回自身的指令牌效果");
         if (effect.Source.CommandDiscardFor is { } tag)
             Require(Text(tag) && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandDiscardFor = tag }
                 && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command" }
@@ -338,10 +344,13 @@ internal sealed partial class EffectValidation
                     $"{label}的 cost.claimedCrate 只用于场上补给牌的主动或触发效果");
             if (cost.MovementPoints is not null || cost.ChooseMovementPoints)
                 Require((cost.ChooseMovementPoints ? cost.MovementPoints is null : cost.MovementPoints > 0)
-                    && effect.Mode == "activated" && !manual
-                    && effect.Timing is [RuleTiming.EffectActivate] && cost.Type != "surge"
-                    && !effect.Source.SecretAgenda,
-                    $"{label}的 cost.movementPoints 需要正整数，与 chooseMovementPoints 二选一，只用于激活期间的主动效果");
+                    && !manual && !effect.Source.SecretAgenda
+                    && (effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate] && cost.Type != "surge"
+                        || effect.Mode == "triggered" && effect.Timing is [RuleTiming.CommandCardPlay]
+                        && effect.Source.Kind == "card" && cost.MovementPoints is { } points
+                        && cost == new CostSpec { MovementPoints = points }
+                        && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser.DuringActivation: true }),
+                    $"{label}的 cost.movementPoints 需要正整数，用于激活期间的主动效果或当前激活棋子打出的固定移动点费用指令牌");
             Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0
                     && (cost.ClaimedCrate || cost.ChooseMovementPoints || cost.MovementPoints > 0 || cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0
@@ -541,7 +550,8 @@ internal sealed partial class EffectValidation
             effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,
             CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda,
             MissionSource: missionSource, UnitActivation: effect.Source.Kind == "unit" && effect.Mode == "activated"
-                && effectTimings is [RuleTiming.EffectActivate], DiscardCommand: effect.Source.CommandDiscardFor is not null);
+                && effectTimings is [RuleTiming.EffectActivate], DiscardCommand: effect.Source.CommandDiscardFor is not null
+                    || effect.Source.CommandRedrawOnDefeat is not null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

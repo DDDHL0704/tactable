@@ -11,7 +11,7 @@ namespace Tactable.Server.Table;
 internal sealed record FigureDefeatEvent(
     string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin,
     Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null, bool LastInGroup = false,
-    AttackDef? Attack = null, string? SourceFigureId = null, string[]? Observers = null);
+    AttackDef? Attack = null, string? SourceFigureId = null, string[]? Observers = null, string[]? Tags = null);
 
 internal sealed record FigureConditionState
 {
@@ -480,7 +480,8 @@ internal static class FigureDamage
             : null;
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
             result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience,
-            activationTokens, lastDefeated, attack, sourceFigureId, observers);
+            activationTokens, lastDefeated, attack, sourceFigureId, observers,
+            context.Room.Mode == "skirmish" ? EffectRuntime.FigureTags(context.Room.Package, before, includeNotes: false) : null);
         var key = $"defeat:{before.Id}:{RoomState.NewId()}";
         var queued = context.Enqueue(RuleTiming.FigureDefeated, key,
             JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);

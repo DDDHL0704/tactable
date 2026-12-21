@@ -592,9 +592,13 @@ internal sealed partial class EffectExecution
 
     private void RedrawSourceCommand()
     {
-        if (Definition.Source.CommandDiscardFor is null || CommandPlay.DrawBlocked(Board)
+        if (CommandPlay.DrawBlocked(Board)
             || FindCard(null) is not { } entry || entry.Zone.Id != $"{Seat}-discard"
             || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
+            return;
+
+        if (Definition.Source.CommandRedrawOnDefeat is not null
+            && Pick("redraw", [new("draw", "抽回")], $"是否抽回指令牌「{Source.Label}」？", optional: true) is null)
             return;
 
         // 抽回原实例，保留其余弃牌顺序。和从牌堆抽取一样触发抽牌窗口。

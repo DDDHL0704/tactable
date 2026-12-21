@@ -210,20 +210,36 @@ internal static partial class EffectRuntime
                     case "card":
                         if (source.CommandAction && values.GetValueOrDefault("card.asAction").ValueKind != JsonValueKind.True)
                             break;
-                        if (source.CommandDiscardFor is { } tag)
+                        if (source.CommandDiscardFor is not null || source.CommandRedrawOnDefeat is not null)
                         {
-                            if (rules.Room.Mode != "skirmish" || attacker is null || controlled || CommandPlay.DrawBlocked(board)
-                                || !FigureTags(package, attacker, includeNotes: false).Contains(tag)
-                                || !board.Zones.Any(z => z.Id == $"{attacker.Owner}-hand" && !z.Disabled))
+                            if (rules.Room.Mode != "skirmish" || CommandPlay.DrawBlocked(board))
                                 break;
-                            var discard = board.Zones.Find(z => z.Id == $"{attacker.Owner}-discard" && !z.Disabled);
-                            if (discard is null)
+                            string owner;
+                            if (source.CommandRedrawOnDefeat is { } tags)
+                            {
+                                // 击败时棋子可能已清除状态，按离场前的特性和所属座位判断。
+                                if (Text(values.GetValueOrDefault("defeat.kind")) != "defeated"
+                                    || window.Seat is not ("p1" or "p2")
+                                    || Field(trigger.Data, "tags") is not { ValueKind: JsonValueKind.Array } traits
+                                    || !traits.EnumerateArray().Any(t => tags.Contains(t.GetString())))
+                                    break;
+                                owner = window.Seat;
+                            }
+                            else
+                            {
+                                if (attacker is null || controlled
+                                    || !FigureTags(package, attacker, includeNotes: false).Contains(source.CommandDiscardFor))
+                                    break;
+                                owner = attacker.Owner;
+                            }
+                            var discard = board.Zones.Find(z => z.Id == $"{owner}-discard" && !z.Disabled);
+                            if (discard is null || !board.Zones.Any(z => z.Id == $"{owner}-hand" && !z.Disabled))
                                 break;
                             var command = package.Cards.Single(item => item.Id == source.Ref);
                             foreach (var copy in discard.Cards.Where(card => card.DefId == source.Ref && !card.Disabled
                                 && card.FaceUp && card.SecretOwner is null))
                                 yield return Entry(copy.Id, ContentName.Display(command.Name, command.NameZh),
-                                    attacker.Owner, attacker.Id, copy.Id);
+                                    owner, source.CommandDiscardFor is null ? null : attackerId, copy.Id);
                             break;
                         }
                         if (source.CommandFollowUp || source.CommandThisRound)

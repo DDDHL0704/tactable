@@ -400,6 +400,27 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task CommandRedrawRequiresDefeatAndFixedMovementNeedsActiveUser()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        var play = Effect("card", "p1-card-01", """{"type":"extraMovement","points":1}""");
+        play["timing"] = new JsonArray("card.commandPlay");
+        play["cost"] = new JsonObject { ["movementPoints"] = 2 };
+        package["effects"] = new JsonArray(play);
+        Assert.Contains("movementPoints", await Error(http, package));
+        var redraw = Effect("card", "p1-card-01", """{"type":"redrawSourceCommand"}""");
+        redraw["source"]!["commandRedrawOnDefeat"] = new JsonArray("guard");
+        package["effects"] = new JsonArray(redraw);
+        Assert.Contains("commandRedrawOnDefeat", await Error(http, package));
+        redraw["timing"] = new JsonArray("figure.defeated");
+        redraw["source"]!["commandRedrawOnDefeat"] = new JsonArray("guard", "guard");
+        Assert.Contains("commandRedrawOnDefeat", await Error(http, package));
+    }
+
+    [Fact]
     public async Task ReadySupportCannotRequireTheActiveFigureAsItsUser()
     {
         using var http = app.CreateClient();

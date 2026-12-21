@@ -95,6 +95,9 @@ public sealed record EffectSource(string Kind, string Ref)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CommandDiscardFor { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? CommandRedrawOnDefeat { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CommandFollowUp { get; init; }
 

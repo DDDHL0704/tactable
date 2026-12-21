@@ -35,7 +35,9 @@ internal static partial class CommandPlay
             return "没有相邻的友方棋子";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
-        foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true
+        if (effects.Sum(e => (long)(e.Cost?.MovementPoints ?? 0)) > rules.Board.ActionState.MovementPoints)
+            return "当前激活棋子的移动点不足";
+        foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true || e.Cost?.MovementPoints is not null
             || e.Operations.FirstOrDefault()?.Type == "reinforceAdjacent"))
         {
             var source = new ActiveEffect(play.CardId, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
@@ -47,7 +49,7 @@ internal static partial class CommandPlay
             if (!preview.HasAdjacentReinforcementCandidate())
                 return "没有可增援的棋子、相邻空格或可用的指令牌堆";
             if (!preview.CanPayPreviewCosts())
-                return actionError;
+                return effect.Cost?.MovementPoints is null ? actionError : "当前激活棋子无法支付移动点";
             if (!preview.HasRequiredAttackCandidate())
                 return effect.Operations[0].Type == "extraAttack" ? "当前没有可用的攻击或合法目标" : actionError;
         }
