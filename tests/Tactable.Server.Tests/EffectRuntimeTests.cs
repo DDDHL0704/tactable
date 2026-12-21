@@ -3582,6 +3582,101 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("default")]
+    [InlineData("printed")]
+    [InlineData("round")]
+    [InlineData("skip")]
+    [InlineData("cancel")]
+    [InlineData("wrong")]
+    [InlineData("free")]
+    public async Task RepeatSpecialCommandOnlyChangesTheActivePaidAbilityLimit(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var response = Effect("repeat", "card", card, RuleTiming.ActivationStart,
+            """{"type":"allowRepeatSpecialAction"}""") with
+        {
+            Source = new("card", card) { CommandResponse = "active" }
+        };
+        var ability = Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Mode = "activated", Cost = mode == "free" ? null : new("action", 1),
+            Limits = mode switch
+            {
+                "printed" or "free" => new(PerActivation: 1),
+                "round" => new(PerRound: 1),
+                _ => null
+            }
+        };
+        var room = await Create(http, token, [response, ability], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true } }
+                : mode == "cancel" && c.Id == "p2-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) }
+                : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        if (mode == "cancel")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
+        var owner = mode == "wrong" ? blue : red;
+        var hand = mode == "wrong" ? "p2-hand" : "p1-hand";
+        var added = await owner.Apply(new { type = "card.add", zoneId = hand, defId = card, count = 2 }, token);
+        var id = added.Zones.Single(z => z.Id == hand).Cards[0].Id;
+        Assert.False((await owner.Do(new { type = "card.playCommands",
+            plays = new[] { new { cardId = id, figureId = group.FigureIds[0] } } }, token)).Ok);
+        var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (mode != "wrong")
+        {
+            var hidden = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Null(hidden.Action.Choice!.Prompt);
+            Assert.Null(hidden.Action.Choice.Options);
+            view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : "play"), token);
+            if (mode == "cancel")
+            {
+                var pending = await blue.View(v => v.Action.Choice?.Options is not null, token);
+                var option = pending.Action.Choice!.Options!.Single(o => o.Id != "@skip");
+                var cancelled = await blue.Apply(Choose(pending, option.Id), token);
+                view = await red.View(v => v.Seq == cancelled.Seq && v.Action.Choice is null, token);
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode is "skip" or "wrong" ? 2 : 1, view.Zones.Single(z => z.Id == hand).Cards.Length);
+        Assert.Equal(2, view.Action.ActionsLeft);
+        static ActionOptionView? Option(TableView v) =>
+            v.Action.Available.SingleOrDefault(o => o.Type == "effect.activate" && o.Enabled);
+        var use = new { type = "effect.activate", effectId = Option(view)!.Id };
+        var first = await red.Apply(use, token);
+        Assert.Equal(mode == "free" ? 2 : 1, first.Action.ActionsLeft);
+        if (mode is not ("default" or "printed"))
+        {
+            Assert.Null(Option(first));
+            Assert.False((await red.Do(use, token)).Ok);
+            return;
+        }
+
+        await red.Apply(new { type = "activation.setActions", actionsLeft = 2 }, token);
+        var second = await red.Apply(use, token);
+        Assert.Equal(2, second.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(1, second.Action.ActionsLeft);
+        Assert.Null(Option(second));
+        Assert.False((await red.Do(use, token)).Ok);
+        Assert.NotNull(Option(await red.Apply(new { type = "undo" }, token)));
+        await red.Apply(new { type = "activation.end" }, token);
+        await red.Apply(new { type = "round.statusDone" }, token);
+        var next = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        await red.Apply(Choose(next, "@skip"), token);
+        Assert.Null(Option(await red.Apply(use, token)));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData(2)]
     public async Task PaidSpecialActionDefaultsToOncePerActivationAndHonorsExplicitLimit(int? limit)

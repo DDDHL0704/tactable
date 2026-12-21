@@ -347,7 +347,16 @@ internal static partial class EffectRuntime
                                         yield return Entry(card.Id, label, seat, users[0], card.Id, hidden: true) with { CommandUsers = users };
                                     continue;
                                 }
-                                var user = role == "attacker" ? attacker : participants.FirstOrDefault(f => f.Id == targetId);
+                                var user = role switch
+                                {
+                                    "active" when !board.ActionState.IsInsertedAction
+                                        && board.Activation is { FigureId: not null } active
+                                        && active.Id == Text(Field(trigger.Data, "id")) && active.FigureId == window.FigureId
+                                        => board.Figures.Find(f => f.Id == active.FigureId),
+                                    "attacker" => attacker,
+                                    "defender" => participants.FirstOrDefault(f => f.Id == targetId),
+                                    _ => null
+                                };
                                 if (role == "attacker" && controlled)
                                     continue;
                                 // 规则参考手册第 8 页。同名手牌在本窗口只排入一次。
