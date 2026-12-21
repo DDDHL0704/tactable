@@ -201,6 +201,14 @@ internal sealed partial class BoardActions
     {
         ApplyAttackResultModifiers(rules);
         var roll = RefreshResultConditions(rules, CurrentAttackRoll);
+        if (FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId)))
+        {
+            var available = SurgeAbilities(roll.Target!.Kind == "figure");
+            var tally = ResolveAttack(roll, available, CurrentAttack.Purchases);
+            UpdateAttackRoll(WithAttackTally(roll, tally, available));
+            CloseSurges(rules, tally.Surges);
+            return;
+        }
         var remainingSurges = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"),
             CurrentAttack.Purchases).Surges.Remaining;
         var unavailableDeployments = new HashSet<string>();

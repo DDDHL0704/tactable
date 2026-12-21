@@ -12480,6 +12480,123 @@ public sealed class EffectRuntimeTests
         Assert.Contains(await Reach(enemy, 1), c => c.Cost > 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PairRestrictionOnlyBlocksDeclarationsBetweenTheChosenFigures(bool expire)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("truce", "card", "p1-card-01", RuleTiming.CommandCardPlay,
+                """{"type":"preventMutualAttacks"}""") with { Cost = new("action", 1) },
+            Effect("boost", "unit", "p2-unit-1", RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"surge","delta":1}""")
+        ], demo => demo with
+        {
+            Units = demo.Units.Select(u => u.Id == "p1-unit-1" ? u with { Health = 20, Defense = [] }
+                : u.Id == "p2-unit-1" ? u with { Attack = new("melee", ["strike"]),
+                    Surges = [new(1, 1, 0, null) { Cleave = 1 }] } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == "p1-card-01"
+                ? c with { CommandUser = new(null, null, null) { VisibleOpposingPair = true } } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var ally = await Place(red, "p1", 2, 1, token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var enemy = created.Groups[^1];
+        var hand = await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.False((await red.Do(play, token)).Ok);
+        await red.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 1, y = 2, reason = "调整站位" }, token);
+        var a = ally.FigureIds[0];
+        var b = enemy.FigureIds[0];
+        var first = await red.Apply(play, token);
+        var second = await red.Apply(Choose(first, b), token);
+        var applied = await red.Apply(Choose(second, a), token);
+        Assert.Equal(1, applied.Action.ActionsLeft);
+        await red.Apply(new { type = "activation.end" }, token);
+        if (expire)
+            await red.Apply(new { type = "round.end" }, token);
+        var options = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        var targets = options.Action.Available.Single(action => action.Type == "attack").TargetIds!;
+        Assert.Contains(actor.FigureIds[0], targets);
+        Assert.Equal(expire, targets.Contains(a));
+        if (expire)
+            return;
+        object Attack(string from, string to) => new { type = "attack.declare", attackerFigureId = from,
+            target = new { kind = "figure", id = to } };
+        Assert.False((await blue.Do(Attack(b, a), token)).Ok);
+        var roll = await blue.Apply(Attack(b, actor.FigureIds[0]), token);
+        var surge = roll.Action.Choice!.Options!.First(o => o.Id != "finish");
+        var cleave = await blue.Apply(Choose(roll, surge.Id), token);
+        Assert.Equal("attack.cleave", cleave.Action.Choice?.Kind);
+        var resolved = await blue.Apply(Choose(cleave, cleave.Action.Choice!.Options![0].Id), token);
+        Assert.Equal(1, resolved.Figures.Single(f => f.Id == a).Damage);
+        await blue.Apply(new { type = "activation.end" }, token);
+        await red.Apply(new { type = "activation.start", groupId = ally.Id }, token);
+        Assert.False((await red.Do(Attack(a, b), token)).Ok);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SpecialActionAndSurgeRestrictionLeavesOrdinaryAttacksAvailable(bool expire)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("limit", "card", "p1-card-01", RuleTiming.CommandCardPlay, """
+                {"type":"applyCondition","conditionId":"limited","target":{"kind":"adjacent","objectKind":"figure","relation":"enemy"},"duration":{"type":"round"}}
+                """) with { Cost = new("action", 1) },
+            Effect("score", "card", "p2-card-01", RuleTiming.CommandCardPlay,
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""") with { Cost = new("action", 1) },
+            Effect("boost", "unit", "p2-unit-1", RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"surge","delta":3}""")
+        ], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("limited", "限制", "#334455")
+                { PreventSurgeAbilities = true, PreventSpecialActions = true }],
+            Cards = demo.Cards.Select(c => c.Id is "p1-card-01" or "p2-card-01"
+                ? c with { CommandUser = new(null, null, null) { AdjacentEnemy = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u.Id == "p1-unit-1" ? u with { Health = 20, Defense = [] } : u).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(red, "p2", 2, 1, token);
+        async Task<object> Play(TableSession player, string seat, GroupView group)
+        {
+            var zoneId = seat + "-hand";
+            var view = await player.Apply(new { type = "card.add", defId = seat + "-card-01", zoneId }, token);
+            var cardId = view.Zones.Single(z => z.Id == zoneId).Cards.Single().Id;
+            return new { type = "card.playCommands", plays = new[] { new { cardId, figureId = group.FigureIds[0] } } };
+        }
+        var limit = await Play(red, "p1", actor);
+        var score = await Play(blue, "p2", enemy);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        await red.Apply(limit, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        if (expire)
+            await red.Apply(new { type = "round.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        Assert.Equal(expire, (await blue.Do(score, token)).Ok);
+        var attack = await blue.Apply(new { type = "attack.declare", attackerFigureId = enemy.FigureIds[0],
+            target = new { kind = "figure", id = actor.FigureIds[0] } }, token);
+        Assert.Equal(expire, attack.Action.Choice?.Kind == "surge");
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, params string[] operations) =>
         new(id, 1, new(kind, source), "triggered", [timing],
             operations.Select(operation => JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!).ToArray());

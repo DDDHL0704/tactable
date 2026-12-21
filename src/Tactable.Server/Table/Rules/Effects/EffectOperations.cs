@@ -131,6 +131,7 @@ internal sealed partial class EffectExecution
         ["discardRandomCommands"] = effect => effect.DiscardRandomCommands(),
         ["discardCommandTop"] = effect => effect.DiscardCommandTop(),
         ["claimTerminals"] = effect => effect.ClaimTerminals(),
+        ["preventMutualAttacks"] = effect => effect.PreventMutualAttacks(),
         ["reduceOpponentControl"] = effect => effect.ReduceOpponentControl(),
         ["preventCommandDraw"] = effect => effect.PreventCommands(draw: true),
         ["preventOpponentCommands"] = effect => effect.PreventCommands(draw: false),

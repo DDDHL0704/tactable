@@ -214,6 +214,7 @@ internal sealed partial class BoardActions
         IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null, AttackActionCharge? actionCharge = null,
         AttackWeapon[]? borrowedWeapons = null)
     {
+        CheckDeclaration(attacker, target);
         var profile = borrowedWeapons is null ? ScenarioAttack(attacker) : null;
         var weapons = borrowedWeapons ?? (effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : []);
         var hadCarriedWeapons = weapons.Length > 0;
