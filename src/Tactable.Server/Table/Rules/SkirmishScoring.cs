@@ -30,7 +30,7 @@ internal static class SkirmishScoring
 
         bool Eliminated(string seat)
         {
-            var groups = board.Groups.Where(g => g.Owner == seat && !g.IsCompanion).Select(g => g.Id).ToHashSet();
+            var groups = board.Groups.Where(g => g.Owner == seat && !g.IsCompanion && !g.SetAside).Select(g => g.Id).ToHashSet();
             var army = board.Figures.Where(f => groups.Contains(f.GroupId)).ToArray();
             return army.Length > 0 && army.All(f => f.Defeated);
         }
