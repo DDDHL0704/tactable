@@ -489,7 +489,12 @@ internal static class FigureDamage
         if (queued && result.Kind != FigureDefeatKind.Wounded)
             context.DefeatedMarkers[key] = before.Markers ?? [];
         if (release && !queued)
-            GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
+        {
+            if (SkirmishAttachments.Transferable(context, data) is not null)
+                context.EnqueueContinuation(GroupAttachments.ReturnContinuation, JsonSerializer.SerializeToElement(data, Database.Json));
+            else
+                GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
+        }
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
             StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)));
     }
