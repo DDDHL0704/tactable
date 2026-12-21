@@ -1200,6 +1200,12 @@ select {
   overflow-x: auto;
   scrollbar-width: thin;
 }
+/* 本轮借来的对手指令牌（#1034）：紧跟手牌，虚线框是对手的颜色，一眼看出不是自己的手牌。 */
+.card-row.borrowed {
+  padding: 4px 4px 6px;
+  border-radius: var(--radius);
+  border: 1px dashed color-mix(in srgb, var(--seat) 55%, transparent);
+}
 .card-row.discard {
   padding: 6px;
   border-radius: var(--radius);
