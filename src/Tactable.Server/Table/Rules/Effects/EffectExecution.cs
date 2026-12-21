@@ -8,7 +8,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
-    int AbilityDepth = 0);
+    int AbilityDepth = 0, int? AttacksLeft = null);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
