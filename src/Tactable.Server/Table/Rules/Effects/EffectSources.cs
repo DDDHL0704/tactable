@@ -200,6 +200,18 @@ internal static partial class EffectRuntime
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
                     case "card":
+                        if (source.CommandFollowUp)
+                        {
+                            foreach (var played in window.Commands ?? [])
+                            {
+                                if (played.DefId != source.Ref)
+                                    continue;
+                                var command = package.Cards.Single(item => item.Id == played.DefId);
+                                yield return Entry(played.CardId, ContentName.Display(command.Name, command.NameZh),
+                                    played.Seat, played.FigureId, played.CardId);
+                            }
+                            break;
+                        }
                         if (source.RoundGrant || source.ActivationGrant)
                         {
                             if (window.FigureId is not { } actorId

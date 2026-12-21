@@ -114,10 +114,21 @@ internal sealed partial class EffectValidation
                 && command is { Deck: "command", CommandUser: not null }
                 && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
                 && effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
-                    or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve],
+                    or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter],
                 $"{label}的 commandResponse 需要指定使用者的指令牌、单一攻防时点及 attacker 或 defender");
             Require(effects.Count(e => e?.Source?.CommandResponse is not null && e.Source.Ref == effect.Source.Ref) == 1,
                 $"{label}的指令牌只能绑定一个自动攻防响应");
+        }
+        if (effect.Source.CommandFollowUp)
+        {
+            Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandFollowUp = true }
+                && effect.Mode == "triggered" && effect.Timing is [RuleTiming.AttackAfter or RuleTiming.AttackDicePool]
+                && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
+                && effects.Any(e => e?.Source?.CommandResponse is not null && e.Source.Ref == effect.Source.Ref
+                    && (effect.Timing is [RuleTiming.AttackDicePool]
+                        ? e.Timing is [RuleTiming.AttackDeclare]
+                        : e.Timing is [not RuleTiming.AttackAfter])),
+                $"{label}的 commandFollowUp 需要同牌的前序攻防响应和无费用的 attack.dicePool 或 attack.after 触发效果");
         }
         if (effect.Source.SecretAgenda)
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null

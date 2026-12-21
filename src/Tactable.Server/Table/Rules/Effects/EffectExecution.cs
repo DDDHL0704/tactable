@@ -527,6 +527,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (Pick("playCommand", [new("play", "打出")], $"是否打出指令牌「{Source.Label}」？", optional: true) is null)
                 return;
             CommandPlay.Respond(rules, Seat, Source.CardId!, Source.FigureId!);
+            // 弃牌后仍按本次攻击的出牌记录处理，插入攻击用独立的记录。
+            if (Board.Attack is { } attack && state.Window.AttackId == attack.Id)
+                Board.Attack = attack with
+                {
+                    Commands = [.. attack.Commands, new(Definition.Source.Ref, Source.CardId!, Seat, Source.FigureId!)]
+                };
             state.Selections.Clear();
             state.SkipOption = null;
             state.CostPaid = true;

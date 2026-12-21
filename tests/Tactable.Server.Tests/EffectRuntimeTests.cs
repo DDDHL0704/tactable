@@ -278,14 +278,18 @@ public sealed class EffectRuntimeTests
     [InlineData("p2", "defender", true)]
     [InlineData("p2", "defender", false)]
     [InlineData("p1", "defender", false)]
-    public async Task AttackCommandUsesOnlyTheParticipantsHandAndResumesOnce(string seat, string role, bool accept)
+    [InlineData("p2", "defender", true, true)]
+    [InlineData("p1", "attacker", false, true)]
+    public async Task AttackCommandUsesOnlyTheParticipantsHandAndResumesOnce(string seat, string role, bool accept,
+        bool after = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var id = $"{seat}-card-01";
-        var response = Effect("support", "card", id, RuleTiming.AttackRoll,
+        var response = Effect("support", "card", id, after ? RuleTiming.AttackAfter : RuleTiming.AttackRoll,
+            after ? """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""" :
             """{"type":"modifyRoll","roll":"current","field":"accuracy","delta":3}""") with
         {
             Source = new("card", id) { CommandResponse = role },
@@ -296,11 +300,27 @@ public sealed class EffectRuntimeTests
                         Value = JsonSerializer.SerializeToElement(true) }]
             }
         };
-        var room = await Create(http, token, [response,
+        List<EffectDef> effects = [response,
             Effect("observe", "card", id, RuleTiming.CommandCardPlay,
-                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")],
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")];
+        if (!after)
+            effects.Add(Effect("later", "card", id, RuleTiming.AttackAfter,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""") with
+            {
+                Source = new("card", id) { CommandFollowUp = true },
+                Conditions = new("compare")
+                {
+                    Ref = "source.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = role == "attacker" ? "attack.attacker" : "attack.target" })
+                }
+            });
+        if (after)
+            effects.Add(Effect("bonus", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"surge","delta":3}"""));
+        var room = await Create(http, token, [.. effects],
             demo => demo with
             {
+                Units = demo.Units.Select(u => u.Id == Enemy ? u with { Health = 20 } : u).ToArray(),
                 Cards = demo.Cards.Select(c => c.Id == id
                     ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
             });
@@ -309,7 +329,6 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "红方", "p1", token);
         await blue.Join(room, "蓝方", "p2", token);
         var actor = seat == "p1" ? red : blue;
-        var other = seat == "p1" ? blue : red;
         var attacker = await Place(red, "p1", 1, 1, token);
         var defender = await Place(red, "p2", 2, 1, token);
         var add = new { type = "card.add", defId = id, zoneId = $"{seat}-hand" };
@@ -335,6 +354,8 @@ public sealed class EffectRuntimeTests
             return await red.Apply(new { type = "choice.resolve", choiceId = surge.Id, optionId = "finish",
                 seq = current.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
         }
+        if (after && result.Action.Choice?.Kind == "surge")
+            result = await FinishSurges(result);
         if (seat == "p1" && role == "defender")
         {
             result = await FinishSurges(result);
@@ -342,8 +363,11 @@ public sealed class EffectRuntimeTests
             Assert.True(Assert.Single(result.Rolls).Applied);
             return;
         }
-        var visible = seat == "p1" ? result : await actor.View(v => v.Seq == result.Seq, token);
-        var hidden = seat == "p2" ? result : await other.View(v => v.Seq == result.Seq, token);
+        // 同一攻击的涌动和后置响应共用序号。另一方也要读到伤害结算后的视图。
+        var counterpart = await blue.View(v => v.Seq == result.Seq && v.Action.Choice is not null
+            && (!after || v.Rolls is [{ Applied: true }]), token);
+        var visible = seat == "p1" ? result : counterpart;
+        var hidden = seat == "p2" ? result : counterpart;
         Assert.Null(hidden.Action.Choice!.Options);
         Assert.Null(hidden.Action.Choice.Prompt);
         Assert.All(hidden.Zones.Single(z => z.Id == add.zoneId).Cards, c => Assert.Null(c.DefId));
@@ -353,8 +377,8 @@ public sealed class EffectRuntimeTests
         done = await FinishSurges(done);
         Assert.Null(done.Action.Choice);
         Assert.True(Assert.Single(done.Rolls).Applied);
-        Assert.Equal(accept ? 3 : 0, done.Rolls[0].Modifiers.Accuracy);
-        Assert.Equal(accept ? 1 : 0, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(accept && !after ? 3 : 0, done.Rolls[0].Modifiers.Accuracy);
+        Assert.Equal(accept ? 3 : 0, done.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Equal(accept ? 1 : 2, done.Zones.Single(z => z.Id == add.zoneId).Cards.Length);
         Assert.Equal(accept ? 1 : 0, done.Zones.Single(z => z.Id == $"{seat}-discard").Cards.Length);
         var undo = await red.Apply(new { type = "undo" }, token);
