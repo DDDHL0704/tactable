@@ -111,6 +111,51 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private bool HasAdjacentReinforcementCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "reinforceAdjacent" || AdjacentReinforcements().Any();
+
+    private IEnumerable<(FigureView Figure, Cell[] Cells)> AdjacentReinforcements()
+    {
+        if (rules.Room.Mode != "skirmish")
+            yield break;
+        var limit = Number("maxReinforceCost");
+        var tag = ArgText("tag");
+        foreach (var figure in Board.Figures.Where(f => f.Owner == Seat && f.Defeated))
+        {
+            var unit = FigureDamage.Unit(rules.Room.Package, figure);
+            if (unit.ReinforceCost is not { } cost || cost > limit || unit.Tags?.Contains(tag) != true)
+                continue;
+            // 同名的另一组不能提供落点。用完整底座判断相邻，不向外扩到最近空格。
+            var members = Board.Figures.Where(f => f.GroupId == figure.GroupId && EffectRuntime.InPlay(f))
+                .Select(f => MeasureTarget.ForFigure(f.Id)).ToArray();
+            if (members.Length == 0)
+                continue;
+            var geometry = Geometry(figure);
+            var cells = StoryPlacement.Candidates(rules.Room, Board, new(Seat), null, [], figure)
+                .Where(anchor => MovementFootprint.Of(figure with { X = anchor.X, Y = anchor.Y }).Cells()
+                    .Any(point => members.Any(member => geometry.IsAdjacent(member, MeasureTarget.At(point)))))
+                .ToArray();
+            if (cells.Length > 0)
+                yield return (figure, cells);
+        }
+    }
+
+    private void ReinforceAdjacent()
+    {
+        var candidates = AdjacentReinforcements().ToArray();
+        var options = candidates.Select(item => new ChoiceOptionView(item.Figure.Id,
+            GroupDisplay.Figure(Board, item.Figure))).ToArray();
+        if (Pick("reinforceFigure", options, "选择要增援的已击败棋子") is not { } id)
+            return;
+        var (figure, cells) = candidates.Single(item => item.Figure.Id == id);
+        var label = GroupDisplay.Figure(Board, figure);
+        if (PickCell("reinforceCell", cells, $"选择 {label} 的同组相邻格", new(id, label, 1, 1, [])) is not { } cell)
+            return;
+        BoardActions.RestoreDefeatedFigure(rules, figure, cell);
+        rules.Log("figure.reinforce", $"将 {label} 增援到{CellLabel.For(cell.X, cell.Y)}。", Audience);
+        state.Changed = true;
+    }
+
     private bool HasDefeatedFigureDeploymentCandidate() =>
         state.Steps.FirstOrDefault()?.Operation.Type != "redeployDefeatedFigure"
         || DefeatedFigureForDeployment() is { } figure && DefeatedDeploymentPoints(figure).Any();

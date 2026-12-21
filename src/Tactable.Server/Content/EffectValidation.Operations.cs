@@ -114,6 +114,14 @@ internal sealed partial class EffectValidation
                     Require(scope.CampaignReward && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以奖励牌为来源，并在当前任务结算前执行");
                     break;
+                case "reinforceAdjacent":
+                    Require(depth == 0 && index == 0 && scope.CardRef is { } cardId
+                        && cards.GetValueOrDefault(cardId) is { Deck: "command", CommandWindow: "round.start", CommandRequiresMatch: true }
+                        && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),
+                        $"{args.Label}只能用于轮初出牌前检查条件的指令牌");
+                    args.String("tag");
+                    args.Check("maxReinforceCost", value => Integer(value, 0));
+                    break;
                 case "attachCommandToEnemyGroup":
                     Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),
                         $"{position}只能作为打出指令牌时的唯一操作");
