@@ -128,6 +128,8 @@ internal sealed partial class EffectExecution
         ["inspectCommandTop"] = effect => effect.InspectCommandTop(),
         ["discardRandomCommands"] = effect => effect.DiscardRandomCommands(),
         ["discardCommandTop"] = effect => effect.DiscardCommandTop(),
+        ["preventCommandDraw"] = effect => effect.PreventCommands(draw: true),
+        ["preventOpponentCommands"] = effect => effect.PreventCommands(draw: false),
         ["drawCommands"] = effect => effect.DrawCommands(),
         ["returnRandomCommand"] = effect => effect.ReturnRandomCommand(),
         ["redrawCommandHand"] = effect => effect.RedrawCommandHand(),

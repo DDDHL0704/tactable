@@ -35,6 +35,8 @@ internal sealed partial class BoardActions
         if (from == to || drawn.Length < count || drawn.Any(card => card.Disabled))
             throw new OperationError("抽牌区域或张数无效");
 
+        if (CommandPlay.DrawBlocked(board) && drawn.Any(card => CommandPlay.IsCommand(room, card)))
+            throw new OperationError("本轮不能抽取指令牌");
         if (drawn.Any(card => card.Supply == true))
             throw new OperationError("补给牌只能由领取的英雄使用或弃置");
         if (drawn.Any(card => card.SupplyAttachment))
@@ -161,6 +163,16 @@ internal sealed partial class BoardActions
 
     private void ValidateDestination(CardView card, ZoneState from, ZoneState to)
     {
+        if (CommandPlay.DrawBlocked(board) && from.Kind == "deck" && to.Kind == "hand" && CommandPlay.IsCommand(room, card))
+            throw new OperationError("本轮不能抽取指令牌");
+        if (room.Mode == "skirmish" && from.Kind == "hand" && to.Kind == "play"
+            && room.Package.Cards.SingleOrDefault(def => def.Id == card.DefId) is { Deck: "command" } command)
+        {
+            if (CommandPlay.Blocked(board, from.Owner!))
+                throw new OperationError("本轮不能打出指令牌");
+            if (command.CommandWindow is not null)
+                throw new OperationError("这张指令牌只能在指定阶段响应");
+        }
         if (room.Mode == "skirmish" && from.Kind == "hand" && to.Kind == "play"
             && room.Package.Cards.Any(def => def.Id == card.DefId && def.CommandCancel is not null))
             throw new OperationError("这张指令牌只能响应已公开的指令牌");

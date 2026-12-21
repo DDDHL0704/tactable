@@ -305,6 +305,7 @@ internal static class ActionEngine
                 round = board.Round;
                 EffectRuntime.Expire(rules.Room, board);
                 rules.Enqueue(RuleTiming.RoundStart, $"round-start:{round}");
+                CommandPlay.QueueWindow(rules, RuleTiming.RoundStart);
             }
 
             var active = board.ActionState.IsInsertedAction ? null : board.Activation ?? previous;
@@ -708,6 +709,7 @@ internal static class ActionEngine
         if (rules.Room.Mode != "campaign")
         {
             board.Phase = BoardState.StatusPhase;
+            CommandPlay.QueueWindow(rules, RuleTiming.RoundStatus);
             rules.Enqueue(RuleTiming.RoundStatus, $"round:{board.Round}");
         }
         return text;
@@ -733,6 +735,13 @@ internal static class ActionEngine
 
         if (rules.Room.Mode == "skirmish")
         {
+            // 直接结束回合也要让状态阶段的响应先于自动抽牌。
+            if (rules.Board.Phase != BoardState.StatusPhase && CommandPlay.QueueWindow(rules, RuleTiming.RoundStatus))
+            {
+                rules.Board.Phase = BoardState.StatusPhase;
+                rules.EnqueueContinuation(CommandPlay.EndAfterStatus, JsonSerializer.SerializeToElement(true));
+                return $"第 {rules.Board.Round} 回合进入状态阶段";
+            }
             // 复位、抽牌、轮末效果、交接先手。轮末效果新横置的牌不能再复位一次。
             ModePreset.ReadySkirmish(rules.Board);
             if (rules.Board.SkirmishSetupCompleted)

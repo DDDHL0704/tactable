@@ -111,7 +111,7 @@ internal sealed partial class EffectValidation
             Require(role is "attacker" or "defender" or "support"
                 && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandResponse = role }
                 && cards.TryGetValue(effect.Source.Ref, out var command)
-                && command is { Deck: "command", CommandUser: not null }
+                && command is { Deck: "command", CommandUser: not null, CommandWindow: null }
                 && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
                 && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
                     or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
