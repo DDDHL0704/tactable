@@ -16,8 +16,13 @@ internal static class SkirmishScoring
         fallen.ExceptWith(previous.Figures.Where(f => f.Defeated).Select(f => f.Id));
         var awards = board.Groups.Where(group => !group.IsCompanion && group.FigureIds.Any(fallen.Contains)
                 && GroupAttachments.LastDefeated(board, group.Id))
-            .Select(group => (Group: group, Seat: group.Owner == "p1" ? "p2" : "p1",
-                Points: room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost)).ToArray();
+            .Select(group =>
+            {
+                var cost = room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost;
+                // 同分比较累计击败费用。只调整胜利点，不改部署费用。
+                var points = rules.HalfVictoryPointGroups.Contains(group.Id) ? cost / 2 : cost;
+                return (Group: group, Seat: group.Owner == "p1" ? "p2" : "p1", Cost: cost, Points: points);
+            }).ToArray();
 
         bool Eliminated(string seat)
         {
@@ -38,9 +43,9 @@ internal static class SkirmishScoring
         // 旧房间第一次记账时按操作前仍保留的全灭组补记。此后删组或改分都不改击败费用。
         board.SkirmishDefeatedCosts ??= previous.SkirmishSetupCompleted
             ? PreviousCosts(room, previous) : [];
-        foreach (var (group, opponent, points) in awards)
+        foreach (var (group, opponent, cost, points) in awards)
         {
-            board.SkirmishDefeatedCosts[opponent] = board.SkirmishDefeatedCosts.GetValueOrDefault(opponent) + points;
+            board.SkirmishDefeatedCosts[opponent] = board.SkirmishDefeatedCosts.GetValueOrDefault(opponent) + cost;
             var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
             var score = board.Trackers[index];
             board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
