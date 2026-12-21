@@ -258,6 +258,22 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>(passed ? "onSuccess" : "onFailure") ?? [], figureId);
     }
 
+    private void ChooseReplacementFace()
+    {
+        var data = state.Trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json)!;
+        var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+        var die = Pick("replacementDie", actions.ReplacementDice(data, Source.FigureId!), "请选择换入的骰子");
+        if (die is null)
+            return;
+        var index = int.Parse(die, CultureInfo.InvariantCulture);
+        var face = Pick("replacementFace", actions.ReplacementFaces(index), "请选择新的骰面", optional: true);
+        if (face is null)
+            return;
+        actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture),
+            consumesReroll: false, requireRerollable: false);
+        state.Changed = true;
+    }
+
     private void RemoveRerolledResult()
     {
         var data = state.Trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json)!;

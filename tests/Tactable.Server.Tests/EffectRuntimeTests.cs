@@ -12707,6 +12707,92 @@ public sealed class EffectRuntimeTests
 
     [Theory]
     [InlineData("attack")]
+    [InlineData("defense")]
+    [InlineData("ordinary")]
+    [InlineData("pass")]
+    [InlineData("removed")]
+    public async Task ReplacementFaceBelongsOnlyToTheReplacingFigure(string scenario)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01", counter = "p2-card-01";
+        var defending = scenario is "defense" or "removed";
+        var pool = defending ? "defense" : "attack";
+        var replacement = new DieDef("extra", "备用骰", "gray", pool, Enumerable.Range(0, 6)
+            .Select(i => defending ? new DieFace(0, 0, 0, i % 3, 0, 0, null)
+                : new DieFace(i % 3, 0, 5, 0, 0, 0, null)).ToArray());
+        var room = await Create(http, token, [
+            Effect("change", "card", card, RuleTiming.DiceReroll, """{"type":"chooseReplacementFace"}""") with
+                { Source = new("card", card) { CommandResponse = "support" } },
+            Effect("remove", "card", counter, RuleTiming.DiceReroll, """{"type":"removeRerolledResult"}""") with
+                { Source = new("card", counter) { CommandResponse = "support" } },
+            Effect("retry", "unit", Unit, RuleTiming.AttackRoll,
+                $$"""{"type":"rerollDie","pool":"{{pool}}","count":1,"choose":"required"}""")
+        ], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id is card or counter
+                ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Health = 20, Surges = [], CanReplaceRerollDie = true,
+                Attack = new("ranged", ["aim"]), Defense = ["guard"] }).ToArray(),
+            Dice = [.. demo.Dice.Select(d => d with { Faces = Enumerable.Repeat(d.Pool == "defense"
+                ? new DieFace(0, 0, 0, 0, 0, 0, null) : new DieFace(2, 0, 5, 0, 0, 0, null), 6).ToArray() }), replacement]
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var user = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        if (scenario == "removed")
+            await blue.Apply(new { type = "card.add", defId = counter, zoneId = "p2-hand" }, token);
+        await red.Apply(new { type = "activation.start", groupId = user.Id }, token);
+        if (defending)
+        {
+            await red.Apply(new { type = "activation.end" }, token);
+            await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        }
+        var actor = defending ? blue : red;
+        var view = await actor.Apply(new { type = "attack.declare", attackerFigureId = (defending ? enemy : user).FigureIds[0],
+            target = new { kind = "figure", id = (defending ? user : enemy).FigureIds[0] } }, token);
+        if (defending)
+            view = await red.View(v => v.Action.Choice?.Options is not null, token);
+        var index = defending ? 1 : 0;
+        view = await red.Apply(Choose(view, scenario == "ordinary" ? "0" : $"{index}:extra"), token);
+        var rolled = Assert.Single(view.Rolls).Dice[index];
+        Assert.True(rolled.Rerolled);
+        if (scenario == "removed")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var remove = await blue.View(v => v.Action.Choice?.Options is not null, token);
+            view = await blue.Apply(Choose(remove, enemy.FigureIds[0]), token);
+            Assert.True(Assert.Single(view.Rolls).Dice[index].ResultRemoved);
+        }
+        else if (scenario != "ordinary")
+        {
+            Assert.Equal("extra", rolled.DieId);
+            view = await red.Apply(Choose(view, user.FigureIds[0]), token);
+            var faces = view.Action.Choice!.Options!.Where(o => o.Id != "@skip").Select(o => int.Parse(o.Id)).ToArray();
+            Assert.Equal(2, faces.Length);
+            Assert.All(faces, i => Assert.NotEqual(replacement.Faces[rolled.Face], replacement.Faces[i]));
+            view = await red.Apply(Choose(view, scenario == "pass" ? "@skip" : faces[0].ToString()), token);
+            var final = Assert.Single(view.Rolls);
+            var chosen = scenario == "pass" ? rolled.Face : faces[0];
+            Assert.Equal(rolled with { Face = chosen }, final.Dice[index]);
+            Assert.Equal(chosen % 3, defending ? final.Tally!.Block : final.Tally!.Damage);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.True(Assert.Single(view.Rolls).Applied);
+        Assert.Equal(scenario is "ordinary" or "removed", view.Zones.Single(z => z.Id == "p1-discard").Cards.Length == 0);
+        var undo = await actor.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p1-discard").Cards);
+    }
+
+    [Theory]
+    [InlineData("attack")]
     [InlineData("skip")]
     [InlineData("public")]
     [InlineData("private")]

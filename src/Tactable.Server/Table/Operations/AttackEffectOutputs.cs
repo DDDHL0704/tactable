@@ -350,7 +350,8 @@ internal sealed partial class BoardActions
             SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
             var roller = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
                 ? chooser.GetString()! : choice.Output.Seat ?? seat;
-            if (OfferRerollResponse(rules, roll, roller, choice.Selected, choice.Timing, choice.WithinWindow))
+            if (OfferRerollResponse(rules, roll, roller, choice.Selected, choice.Timing, choice.WithinWindow,
+                choice.Replacements.Count == 0 ? null : [.. choice.Replacements.Keys]))
                 return;
         }
         ContinueEffectReroll(rules, choice.Timing, choice.WithinWindow);
