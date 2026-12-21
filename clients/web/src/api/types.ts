@@ -137,6 +137,8 @@ export type ItemCategory = "armor" | "weapon" | "equipment";
 export type CardPreparation = {
   sellable?: boolean | null;
   sellUnpriced?: boolean | null;
+  /** 固定售价（#915）：填了就按它卖，不再按半价或无标价默认值算。 */
+  sellFor?: number | null;
   agendaKind?: "secret" | "ongoing" | "sideMission" | "forcedMission" | null;
   missionId?: string | null;
   /** 只用于部署选择的奖励，开任务时不上桌。 */
@@ -171,6 +173,16 @@ export type ScenarioDef = {
   notes?: string;
   /** 场景带剧本（剧本正文不随 GET 返回）。保存时服务器按原样保留它的初始标记物，删场景要走 ZIP（CONTRACT 第 6 节）。 */
   hasScript?: boolean;
+  /**
+   * 遭遇战按控制标记计分（#949）：tokenDefId 这类标记由服务器轮末自动计分，不能手动翻面或拾取；
+   * 能翻面的（backPoints）走行动里的互动。markers 模式下双方的余量记在只读计数器 control-p1、control-p2。
+   */
+  skirmishControl?: {
+    tokenDefId: string;
+    points: number;
+    backPoints?: number | null;
+    markers?: { count: number; initiativeLabel: string; opponentLabel: string } | null;
+  } | null;
 };
 export type ContentPackage = {
   id: string;
