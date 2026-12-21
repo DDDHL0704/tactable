@@ -989,7 +989,8 @@ internal static class ActionEngine
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
         bool allowMassivePush = true, bool allowMovementLinks = true, bool voluntary = true,
-        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null, HashSet<string>? allowEndOnFigureIds = null)
+        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null, HashSet<string>? allowEndOnFigureIds = null,
+        bool mobileTransit = false)
     {
         var canPush = allowMassivePush && IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
@@ -1001,19 +1002,19 @@ internal static class ActionEngine
             .Select(other => other.Id).ToHashSet() : [];
         if (allowEndOnFigureIds is not null)
             pushableIds.UnionWith(allowEndOnFigureIds);
-        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks, voluntary, extraTraversal);
+        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks, voluntary, extraTraversal, mobileTransit);
     }
 
     internal static MovementEngine MovementFor(RoomState room, BoardState board, FigureView figure, Figure[] figures,
         HashSet<string>? pushableIds = null, bool allowMovementLinks = true, bool voluntary = true,
-        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null)
+        Func<string, IReadOnlyList<Cell>, bool>? extraTraversal = null, bool mobileTransit = false)
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
         var unit = room.Package.Units.FirstOrDefault(item => item.Id == figure.UnitDefId);
         var exemptions = unit?.MovementCostExemptions;
         var massive = unit?.Massive == true;
-        var mobile = massive || EffectRuntime.IsMobile(board, figure);
+        var mobile = mobileTransit || massive || EffectRuntime.IsMobile(board, figure);
         HashSet<Cell>? forbidden = null;
         if (massive)
         {
@@ -1062,7 +1063,7 @@ internal static class ActionEngine
             mobile: mobile, forbiddenCells: forbidden,
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
-            blocksExit: blocksExit);
+            blocksExit: blocksExit, restrictTerrainEnd: mobileTransit);
     }
 
     private static Func<Cell, bool>? ExitRestriction(RoomState room, BoardState board, FigureView mover,
