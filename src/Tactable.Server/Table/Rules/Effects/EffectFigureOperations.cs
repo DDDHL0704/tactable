@@ -258,6 +258,35 @@ internal sealed partial class EffectExecution
         state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
     }
 
+    private void GainConditions()
+    {
+        var count = Number("count");
+        if (count == 0 || ResolveChoiceSeat() is not { } chooser
+            || FigureTarget() is not { IsIncapacitated: false } figure
+            || !StoryVisibility.CanSeeFigure(Board, figure.Id, chooser))
+            return;
+
+        var category = ArgText("category");
+        var held = FigureDamage.Conditions(Board, figure);
+        var options = rules.Room.Package.Conditions
+            .Where(c => c.Category == category && held.All(h => h.Id != c.Id)
+                && !FigureDamage.ConditionBlocked(rules.Room, Board, figure, c.Id))
+            .Select(c => new ChoiceOptionView(c.Id, FigureConditionHooks.ConditionName(rules.Room.Package, c.Id)))
+            .ToList();
+        var grants = new List<EffectOp>();
+        var total = Math.Min(options.Count, count);
+        for (var i = 0; i < total; i++)
+        {
+            var id = Pick($"gainCondition:{i}", options.ToArray(),
+                $"为{GroupDisplay.Figure(Board, figure)}选择第 {i + 1}/{total} 个状态", choosingSeat: chooser);
+            if (id is null)
+                return;
+            options.RemoveAll(option => option.Id == id);
+            grants.Add(new("applyCondition") { Arguments = EffectRuntime.Fields(("conditionId", id)) });
+        }
+        Insert(grants, figure.Id);
+    }
+
     private void ApplyCondition()
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
