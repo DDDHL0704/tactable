@@ -65,8 +65,13 @@ internal static partial class PackageValidation
         var diceDefinitions = package.Dice.ToDictionary(die => die.Id);
         var conditions = Ids(package.Conditions, condition => condition.Id);
         foreach (var condition in package.Conditions)
+        {
             Require(condition.Category is null || !string.IsNullOrWhiteSpace(condition.Category),
                 $"状态 {condition.Id} 的类别编号无效");
+            Require(condition.GrantedTags is null || condition.GrantedTags is { Length: > 0 } tags
+                && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length,
+                $"状态 {condition.Id} 的临时特性无效");
+        }
         if (package.Settings?.SkirmishInitiativeDie is { } initiativeDie)
             Require(diceDefinitions.GetValueOrDefault(initiativeDie) is { Pool: "attack", Faces: { } faces }
                 && faces.All(face => face is not null) && faces.Select(face => face.Accuracy).Distinct().Count() > 1,

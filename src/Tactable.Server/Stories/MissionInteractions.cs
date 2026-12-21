@@ -52,8 +52,8 @@ internal static class MissionInteractions
         && (selector.Carries is null || CarriesAny(board, figure, selector.Carries))
         && (selector.CarriesNoneOf is null || !CarriesAny(board, figure, selector.CarriesNoneOf))
         && (selector.MarkerCount is null || MatchesMarkerCount(figure, selector.MarkerCount))
-        && (selector.Tags is null || selector.Tags.All(EffectRuntime.UnitTags(package, figure.UnitDefId).Contains))
-        && (selector.TagsAny is null || selector.TagsAny.Any(EffectRuntime.UnitTags(package, figure.UnitDefId).Contains));
+        && (selector.Tags is null || selector.Tags.All(EffectRuntime.FigureTags(package, figure).Contains))
+        && (selector.TagsAny is null || selector.TagsAny.Any(EffectRuntime.FigureTags(package, figure).Contains));
 
     private static bool MatchesMarkerCount(FigureView figure, StoryInteractionMarkerCount condition)
     {

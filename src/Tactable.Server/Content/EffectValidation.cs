@@ -122,6 +122,13 @@ internal sealed partial class EffectValidation
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))) == 1,
                 $"{label}的指令牌在攻防、检定、效果掷骰三类窗口各限一个自动响应");
         }
+        if (effect.Source.CommandThisRound)
+            Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandThisRound = true }
+                && cards.TryGetValue(effect.Source.Ref, out var roundCard)
+                && roundCard is { Deck: "command", CommandWindow: RuleTiming.RoundStart, CommandUser: not null, CommandCancelNext: false }
+                && effect.Mode == "triggered" && effect.Timing is [RuleTiming.AttackRoll]
+                && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null,
+                $"{label}的 commandThisRound 需要指定使用者的轮初指令牌和无费用的 attack.roll 触发效果");
         if (effect.Source.CommandFollowUp)
         {
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandFollowUp = true }
