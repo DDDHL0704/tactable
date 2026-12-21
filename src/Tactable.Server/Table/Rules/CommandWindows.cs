@@ -21,8 +21,21 @@ internal static partial class CommandPlay
 
     private static bool CanPayCommand(RuleBatchContext rules, string seat, Play play, CardDef definition)
     {
-        var cost = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
-            && e.Timing.Contains(RuleTiming.CommandCardPlay)).Sum(e => EffectExecution.ActionCost(e.Cost)) ?? 0;
+        var effects = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
+            && e.Timing.Contains(RuleTiming.CommandCardPlay)).ToArray() ?? [];
+        var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
+        // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
+        foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true))
+        {
+            var source = new ActiveEffect(play.CardId, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
+                0, effect, definition.Name, seat, play.FigureId, play.CardId);
+            var window = new EffectWindow(seat, play.FigureId, play.CardId, Values: EffectRuntime.Fields(("card.id", play.CardId)));
+            var state = new EffectContinuation(source, new(RuleTiming.CommandCardPlay, play.CardId, null, seat), window);
+            state.Steps.Add(new(effect.Operations[0], null));
+            var preview = new EffectExecution(rules, state);
+            if (!preview.CanPayPreviewCosts() || !preview.HasRequiredAttackCandidate())
+                return false;
+        }
         return cost == 0 || rules.Board.Activation is { FigureId: not null } active && active.Seat == seat
             && !FigureConditionHooks.PreventsSpecialActions(rules.Room.Package, ActionEngine.CurrentFigure(rules.Board))
             && active.FigureId == play.FigureId && ActionEngine.UnrestrictedActions(rules.Board, active) >= cost;

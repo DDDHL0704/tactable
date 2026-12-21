@@ -10,7 +10,7 @@ namespace Tactable.Server.Table.Rules;
 internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0, int Pierce = 0,
     string[]? AttackDice = null, string[]? DefenseDice = null, SurgeDef[]? Surges = null,
     bool RemoveAttackDie = false, bool SuppressAbilities = false, int Surge = 0, int Blast = 0,
-    bool ClearDefenseDice = false, bool IgnoreFigureBlockers = false);
+    bool ClearDefenseDice = false, bool IgnoreFigureBlockers = false, bool SuppressAttackerAbilities = false);
 
 internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivation, InsertedActionFrame? Parent,
     InsertedAction[] FollowingActions, QueuedRuleHook[]? FollowingEffects);

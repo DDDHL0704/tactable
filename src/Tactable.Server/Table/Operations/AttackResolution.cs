@@ -201,7 +201,8 @@ internal sealed partial class BoardActions
     {
         ApplyAttackResultModifiers(rules);
         var roll = RefreshResultConditions(rules, CurrentAttackRoll);
-        if (FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId)))
+        if (CurrentAttack.SuppressAttackerAbilities
+            || FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId)))
         {
             var available = SurgeAbilities(roll.Target!.Kind == "figure");
             var tally = ResolveAttack(roll, available, CurrentAttack.Purchases);

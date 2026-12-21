@@ -277,9 +277,12 @@ internal sealed partial class EffectValidation
                     && effect.Mode is "activated" or "triggered" && cost.Type != "surge",
                     $"{label}的 cost.exhaust 和 cost.exhaustForTask 二选一，只用于场上牌的主动或触发效果");
             if (cost.CountsAsAttack)
-                Require(cost is { Type: "action", Amount: > 0 } && effect.Mode == "activated"
-                    && effect.Timing is [RuleTiming.EffectActivate],
-                    $"{label}的 countsAsAttack 需要正数行动费用，只用于主动效果");
+                Require(cost is { Type: "action", Amount: > 0 }
+                    && (effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate]
+                        || effect.Mode == "triggered" && effect.Timing is [RuleTiming.CommandCardPlay]
+                        && effect.Source.Kind == "card" && cards.GetValueOrDefault(effect.Source.Ref) is
+                            { Deck: "command", CommandUser: not null, CommandWindow: null }),
+                    $"{label}的 countsAsAttack 需要正数行动费用，只用于主动效果或指定使用者的指令牌");
             Require(cost.Marker is null ||
                 cost is { Type: "marker", Amount: > 0, Marker: { } marker }
                 && MarkerId(marker.Id) && (Text(marker.Figure) && marker.Card is null

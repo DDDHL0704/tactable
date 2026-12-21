@@ -503,7 +503,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool AttackResultChangeBlocked(string operation) =>
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
-            or "chooseDieFace" or "lockAttackResults";
+            or "chooseDieFace" or "removeDefenseDieResult" or "lockAttackResults";
 
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
@@ -959,6 +959,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (pool is null or "attack" or "defense" && field is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge")
                 return JsonSerializer.SerializeToElement(BoardActions.ReadAttackResultIcon(rules, state.Window.AttackId, field, pool));
         }
+        if (key == "attack.remainingDefenseDice" && state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
+            return JsonSerializer.SerializeToElement(new BoardActions(rules.Room, Board, Seat, default, rules)
+                .DefenseResultOptions().Length);
         const string rolledPrefix = "attack.rolled.";
         if ((state.Trigger.Timing is RuleTiming.AttackBeforeSurges or RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
                 || state.Trigger.Timing == RuleTiming.AttackSurgeAfter
