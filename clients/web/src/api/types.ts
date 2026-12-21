@@ -130,8 +130,29 @@ export type CardDef = {
   weapon?: { attack: UnitDef["attack"]; surges?: SurgeOption[] | null; modificationSlots?: number | null } | null;
   /** 改装（#274）：只能装到同类型的武器上，同一件武器上的改装特性不能重复。不计携带上限。 */
   modification?: { weaponType: "melee" | "ranged"; traits: string[] } | null;
-  /** 遭遇战指令牌的使用条件（#901）：打出时要指定一枚本方在场、未失能、名字阵营标签都对得上的棋子。 */
-  commandUser?: { unitName?: string | null; faction?: string | null; tags?: string[] | null } | null;
+  /**
+   * 遭遇战指令牌的使用条件（#901、#981、#987）：打出时要指定一枚本方在场、未失能、各项条件都对得上的棋子。
+   * tagsAny 命中一项即可；small 只占一格、large 占多格、massive 巨型、unique 独特单位；anyFigure 只要求选一枚棋子；
+   * adjacentTerminal 要与公开的终端相邻，量距要看地图，只由服务器核对。
+   */
+  commandUser?: {
+    unitName?: string | null;
+    faction?: string | null;
+    tags?: string[] | null;
+    tagsAny?: string[] | null;
+    small?: boolean | null;
+    large?: boolean | null;
+    massive?: boolean | null;
+    unique?: boolean | null;
+    anyFigure?: boolean | null;
+    adjacentTerminal?: boolean | null;
+  } | null;
+  /** 只在轮初或状态阶段由服务器私下询问的指令牌（#996），不能主动打出。 */
+  commandWindow?: "round.start" | "round.status" | null;
+  /** 取消牌（#995）：只能在对方公开指令牌后的询问里用，不能主动打出。 */
+  commandCancel?: { maxCost?: number | null; friendlyGroupTag?: string | null; opponentOnly?: boolean | null } | null;
+  /** 遭遇战升级牌（#989）：开场正面放在本方场上区，费用计入 40 点部署费；commandCostBonus 加到指令牌的 15 点预算上。 */
+  skirmishUpgrade?: { faction?: string | null; rank?: string | null; unique?: boolean | null; commandCostBonus?: number | null } | null;
 };
 export type ItemCategory = "armor" | "weapon" | "equipment";
 export type CardPreparation = {
@@ -200,6 +221,8 @@ export type ContentPackage = {
   scenarios: ScenarioDef[];
   /** 故事书（CONTRACT 第 11 节，见 campaign/story.ts）。 */
   storybooks?: Storybook[];
+  /** 效果定义。前端只看来源：哪些指令牌配置了攻防或掷骰响应（#992），由服务器在攻击流程里询问。 */
+  effects?: { id: string; source: { kind: string; ref: string; commandResponse?: string | null } }[] | null;
 };
 export type PackageSummary = { id: string; name: string; nameZh?: string | null; version: number };
 
@@ -286,6 +309,8 @@ export type Figure = {
   markers?: InstanceMarker[];
   /** 当前有机动（#722），和换图时服务器的判定一致；没有就省略。 */
   mobile?: true;
+  /** 部分部署时还没上场的组员（#954）：等增援，不算被击败；没有就省略。 */
+  awaitingReinforcement?: true;
 };
 /** 棋子或牌实例上的一种标记（#276）：每个编号一项，数量是正整数；名字是服务器给的中文。 */
 export type InstanceMarker = { id: string; label: string; count: number };
