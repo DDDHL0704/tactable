@@ -218,7 +218,10 @@ internal sealed partial class EffectExecution
             $"{entry.Zone.Owner ?? Seat}-discard")) ?? throw new OperationError("找不到效果的弃牌区");
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
-        destination.Cards.Add(entry.Card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
+        destination.Cards.Add(entry.Card with
+        {
+            FaceUp = destination.Visibility == "all", AttachedToGroupId = null, CommandAttachment = false
+        });
         if (destination.Kind == "discard")
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card, entry.Zone.Id);
         state.Changed = true;
