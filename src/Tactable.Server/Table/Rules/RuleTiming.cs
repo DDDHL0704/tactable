@@ -57,6 +57,7 @@ internal static class RuleTiming
     public const string MissionOpenDeployment = "mission.openDeployment";
     public const string MissionEvent = "mission.event";
     public const string EffectActivate = "effect.activate";
+    public const string SpecialAfter = "special.after";
     public const string EffectAfter = "effect.after";
     public const string DeployCost = "deploy.cost";
     public const string DeployAfter = "deploy.after";
@@ -80,7 +81,7 @@ internal static class RuleTiming
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeModifiers, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, DiceReroll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,
-        EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard, CommandCardPlay,
+        EffectAfter, SpecialAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard, CommandCardPlay,
         FigureBeforeLeaveSpace, FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureStrainSuffered, FigureMarkerDiscarded];
 
     public static bool IsInteractionResponse(string timing) => timing is InteractBefore or BeforeSupplyDraw or SupplyDraw;

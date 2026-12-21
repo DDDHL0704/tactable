@@ -25,7 +25,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     private const string EffectPrefix = "effect:";
     private const string ConditionPrefix = "condition:";
 
-    private bool UsesActionWindow => ActionKind is "general" or "moveAttackSpecial" or "attackSpecial";
+    private bool Unrestricted => ActionKind is "general" or "additional";
+    private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
@@ -36,7 +37,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         if (UsesActionWindow)
         {
-            if (!figure.Defeated)
+            if (!figure.Defeated && (ActionKind != "additional"
+                || !rules.Board.ActionState.IsInsertedAction && rules.Board.Activation?.FigureId == figure.Id))
             {
                 var previous = OpenAction(rules.Board, figure);
                 try
@@ -91,7 +93,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         {
             if (figure.Defeated)
                 throw new OperationError("插入行动的棋子已被击败");
-            rules.BeginGeneralAction(figure);
+            rules.BeginGeneralAction(figure, order);
             if (!order.GeneralOptions(rules, figure).Any(candidate => candidate.Id == option))
                 throw new OperationError("这项插入行动已不可用");
             if (ResolveGeneral(rules, figure, option))
@@ -135,9 +137,19 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             rules.InsertAction(this with { ActionKind = "attack", FollowUpAttack = true }, next: true);
     }
 
-    internal static SuspendedActivation OpenAction(BoardState board, FigureView figure)
+    internal SuspendedActivation OpenAction(BoardState board, FigureView figure)
     {
         var previous = new SuspendedActivation(board.Activation, board.ActionState);
+        if (ActionKind == "additional" && board.Activation is { } active && active.FigureId == figure.Id)
+        {
+            // 追加行动仍属原激活。只隔离行动余额，沿用本次激活的攻击和能力限次。
+            board.Activation = active with { ActionsLeft = 1 };
+            board.ActionState = board.ActionState with
+            {
+                IsInsertedAction = true, SuspendedActivation = previous, ActionsSpent = false, RestrictedActions = []
+            };
+            return previous;
+        }
         board.Activation = new(figure.GroupId, figure.Owner, figure.Id, 1, []) { Id = RoomState.NewId() };
         board.ActionState = new()
         {
@@ -153,6 +165,18 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
 
     internal static void RestoreAction(BoardState board, SuspendedActivation previous, bool missionEnded = false)
     {
+        if (!missionEnded && previous.Activation is { Id: not null } active && board.Activation?.Id == active.Id)
+        {
+            board.Activation = active;
+            board.ActionState = board.ActionState with
+            {
+                IsInsertedAction = previous.ActionState.IsInsertedAction,
+                SuspendedActivation = previous.ActionState.SuspendedActivation,
+                ActionsSpent = previous.ActionState.ActionsSpent,
+                RestrictedActions = previous.ActionState.RestrictedActions
+            };
+            return;
+        }
         board.Activation = missionEnded && !previous.ActionState.IsInsertedAction ? null : previous.Activation;
         var stopped = board.ActionState.DisplacingFigures;
         board.ActionState = missionEnded && !previous.ActionState.IsInsertedAction ? new() : previous.ActionState with
@@ -179,10 +203,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (ActionKind != "attackSpecial" && CanDo("move"))
             foreach (var move in Reach(rules, figure))
                 yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}");
-        if (ActionKind == "general" && CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
+        if (Unrestricted && CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
             && actions.InteractionTargetIds(figure).Length > 0)
             yield return new("interact", "互动");
-        if (ActionKind == "general" && CanDo("rest") && FigureDamage.IsHero(room, board, figure) && ActionEngine.Endurance(room, board, figure) is not null)
+        if (Unrestricted && CanDo("rest") && FigureDamage.IsHero(room, board, figure) && ActionEngine.Endurance(room, board, figure) is not null)
             yield return new("rest", "休息");
         if (CanDo("special"))
             foreach (var id in FigureConditionHooks.Discardable(board, room.Package, figure))

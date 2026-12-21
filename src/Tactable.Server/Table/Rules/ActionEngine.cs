@@ -220,6 +220,8 @@ internal static class ActionEngine
         if (!emitAfterAction)
             return;
 
+        if (operation == "figure.conditionDiscard")
+            EnqueueSpecialAfter(rules, before.FigureId);
         var triggerKey = $"action:{before.Id}:{RoomState.NewId()}";
         MoveActionGrant? moveGrant = null;
         if (operation == "action.move" && before.FigureId is { } mover)
@@ -236,6 +238,14 @@ internal static class ActionEngine
             rules.DeferAfterAction(triggerKey, data);
         else
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
+    }
+
+    internal static void EnqueueSpecialAfter(RuleBatchContext rules, string? actor)
+    {
+        if (rules.Room.Mode == "skirmish" && !rules.Board.ActionState.IsInsertedAction
+            && rules.Board.Activation is { FigureId: not null } active && active.FigureId == actor)
+            EffectRuntime.Enqueue(rules, RuleTiming.SpecialAfter, $"special:{active.Id}:{RoomState.NewId()}",
+                new(active.Seat, actor));
     }
 
     private static void RecordAction(BoardState board, ActivationView active, string kind, string? target)

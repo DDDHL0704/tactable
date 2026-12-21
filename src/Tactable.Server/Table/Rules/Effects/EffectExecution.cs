@@ -401,7 +401,7 @@ internal static partial class EffectRuntime
             ? board.Groups.Find(group => group.Id == figure.GroupId) : null;
 
     // 规则参考手册第 2、3 页。只限制牌面特殊行动。任务本身的互动或检定可以重试。
-    private static bool IsSpecialAction(EffectDef definition) =>
+    internal static bool IsSpecialAction(EffectDef definition) =>
         definition.Source.Kind is "unit" or "card" or "condition" && definition.Mode == "activated"
         && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0;
 
@@ -583,6 +583,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
         if (Definition.Completion is { } completion)
             EnqueueCompletion(completion);
+        // 等整项能力的攻击、移动和待选完成。指令牌被取消时不会走到这里。
+        if (EffectRuntime.IsSpecialAction(Definition)
+            || state.Trigger.Timing == RuleTiming.CommandCardPlay && Definition.Source.Kind == "card"
+                && Source.CardId == state.Window.CardId && ActionCost(Definition.Cost) > 0)
+            ActionEngine.EnqueueSpecialAfter(rules, Source.FigureId);
         // 两次弃牌事件和完成响应按原顺序先结算，再询问剩余涌动。
         if (exchangeStart >= 0)
             rules.PrioritizeAppendedHooks(exchangeStart);
