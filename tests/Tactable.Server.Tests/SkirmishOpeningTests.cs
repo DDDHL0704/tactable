@@ -311,6 +311,56 @@ public sealed class SkirmishOpeningTests
         }
     }
 
+    [Theory]
+    [InlineData(false, "p1")]
+    [InlineData(false, "p2")]
+    [InlineData(true, "p1")]
+    public async Task ZoneUpgradeKeepsDrawnMissionButOpponentDeploysFirstUnlessBothHaveIt(bool both, string zone)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var upgrade = new CardDef("scout", "侦察", "upgrade", 1, null, null, null)
+            { SkirmishUpgrade = new(null, "regular") { ChooseZoneDeployLast = true } };
+        var start = demo.Scenarios.Single(s => s.Id == "supplies") with
+        {
+            SkirmishMissionDecks = new() { ["p1"] = ["supplies"], ["p2"] = ["signals"] }
+        };
+        var mission = demo.Scenarios.Single(s => s.Id == "signals") with
+        {
+            Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
+        };
+        await game.Join(demo with
+        {
+            Cards = [.. demo.Cards, upgrade], Scenarios = [start, mission],
+            Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray()
+        });
+        var red = await game.Group("p1", 3);
+        var blue = await game.Group("p2", 3);
+        await game.Blue.Apply(new { type = "card.add", defId = "scout", zoneId = "p2-play" }, game.Token);
+        if (both)
+            await game.Red.Apply(new { type = "card.add", defId = "scout", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        var startView = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var drawn = await game.Choose(game.Red, startView, "p2");
+        Assert.Equal("signals", drawn.ScenarioId);
+        Assert.Equal(both ? "p2" : "p1", drawn.Initiative);
+        Assert.Null(drawn.Action.Choice!.Options);
+        var restored = await game.Restart();
+        var selected = await game.Choose(game.Blue, restored, zone);
+        var first = both ? game.Blue : game.Red;
+        var second = both ? game.Red : game.Blue;
+        var prompt = both ? selected : await game.Pending(first, selected);
+        Assert.Equal((both ? blue : red).FigureIds[0], prompt.Action.Choice!.Placement!.FigureId);
+        var north = (zone == "p1") == both;
+        var placed = await game.Choose(first, prompt, north ? "0,0" : "11,9");
+        var done = await game.Choose(second, await game.Pending(second, placed), north ? "11,9" : "0,0");
+        Assert.Equal(both ? "p2" : "p1", done.ActivationTurn);
+        Assert.Single(done.Log, entry => entry.Text.Contains("抽到任务"));
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal("supplies", undo.ScenarioId);
+        Assert.All(undo.Figures, f => Assert.Null(f.X));
+    }
+
     [Fact]
     public async Task WinnerDrawsFromOwnMissionDeckBeforeZoneChoiceAndRestartAndUndoKeepTheRightMap()
     {

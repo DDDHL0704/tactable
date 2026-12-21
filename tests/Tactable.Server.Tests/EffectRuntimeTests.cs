@@ -8216,16 +8216,24 @@ public sealed class EffectRuntimeTests
     [InlineData(2, 0)]
     [InlineData(1, 1)]
     [InlineData(3, 2)]
-    public async Task SkirmishStrainAllowsAttackerToDiscardBeforeResolvingDamage(int deckCount, int discarded)
+    [InlineData(1, 0, "p2")]
+    [InlineData(3, 2, "p2")]
+    [InlineData(4, 4, "p2")]
+    [InlineData(4, 0, "p2")]
+    [InlineData(1, 1, "p1")]
+    public async Task SkirmishStrainAllowsAttackerToDiscardBeforeResolvingDamage(int deckCount, int discarded, string? upgradeSeat = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
+        var upgrade = new CardDef("pressure", "压制", "upgrade", 1, null, null, null)
+            { SkirmishUpgrade = new(null, "regular") { DoubleEnemyStrainDiscard = true } };
+        var cost = upgradeSeat == "p2" ? 2 : 1;
         var room = await Create(http, token, [
             Effect("defensive-pressure", "unit", Enemy, RuleTiming.AttackDeclare,
                 """{"type":"strain","amount":2,"target":{"kind":"attacker"}}""")
-        ], package => NestedAttackPackage(package, redHealth: 2));
+        ], package => NestedAttackPackage(package, redHealth: 2) with { Cards = [.. package.Cards, upgrade] });
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
         await using var blue = new TableSession(app);
@@ -8233,7 +8241,9 @@ public sealed class EffectRuntimeTests
         var attacker = await Place(red, "p1", 1, 1, token);
         var attackerId = attacker.FigureIds[0];
         var defenderId = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
-        var cards = new[] { "p1-card-01", "p1-card-02", "p1-card-03" }.Take(deckCount).ToArray();
+        if (upgradeSeat is not null)
+            await (upgradeSeat == "p1" ? red : blue).Apply(new { type = "card.add", zoneId = $"{upgradeSeat}-play", defId = "pressure" }, token);
+        var cards = new[] { "p1-card-01", "p1-card-02", "p1-card-03", "p1-card-04" }.Take(deckCount).ToArray();
         foreach (var defId in cards)
             await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId }, token);
         await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
@@ -8242,10 +8252,10 @@ public sealed class EffectRuntimeTests
             type = "attack.declare", attackerFigureId = attackerId, target = new { kind = "figure", id = defenderId }
         }, token);
 
-        if (deckCount > 0)
+        if (deckCount >= cost)
         {
             var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
-            var options = Enumerable.Range(1, Math.Min(deckCount, 2)).Select(n => n.ToString()).Append("@skip");
+            var options = Enumerable.Range(1, Math.Min(deckCount / cost, 2)).Select(n => (n * cost).ToString()).Append("@skip");
             Assert.Equal(options, choice.Options!.Select(option => option.Id));
             Assert.All(view.Zones.Single(zone => zone.Id == "p1-deck").Cards, card => Assert.Null(card.DefId));
             Assert.Empty(view.Rolls);
@@ -8259,7 +8269,7 @@ public sealed class EffectRuntimeTests
 
         Assert.Null(view.Action.Choice);
         var after = view.Figures.Single(figure => figure.Id == attackerId);
-        Assert.Equal(discarded == 1 ? 1 : 0, after.Damage);
+        Assert.Equal(discarded / cost == 1 ? 1 : 0, after.Damage);
         Assert.Equal(0, after.Strain);
         Assert.Equal(discarded == 0, after.Defeated);
         Assert.Equal(discarded == 0 ? 0 : 1, view.Rolls.Count);

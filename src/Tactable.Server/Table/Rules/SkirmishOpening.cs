@@ -28,14 +28,15 @@ internal static class SkirmishOpening
     internal static void Register(RuleHooks hooks)
     {
         hooks.RegisterChoice(Initiative, (rules, option, _) => ChooseZone(rules, option));
-        hooks.RegisterChoice(Zone, (rules, option, _) =>
+        hooks.RegisterChoice(Zone, (rules, option, data) =>
         {
-            var seat = rules.Board.Initiative;
+            var first = rules.Board.Initiative;
+            var seat = data?.GetString() ?? first;
             var zone = Scenario(rules.Room).Zones.Single(z => z.Seat == option);
             // 部署区按首轮选择固定，轮末交接先手不能把区域也换回去。
             rules.Board.SkirmishZonesSwapped = seat != option;
             rules.Log(Zone, $"{rules.Room.Seats[seat].Label} 选择部署区 {zone.Name}");
-            ChooseFigure(rules, seat, option);
+            ChooseFigure(rules, first, seat == first ? option : Other(option));
         });
         hooks.RegisterChoice(Figure, (rules, option, data) =>
         {
@@ -96,8 +97,18 @@ internal static class SkirmishOpening
         rules.Board.NextActivationSeat = null;
         rules.Log(Initiative, $"{rules.Room.Seats[seat].Label} 获得首轮先手");
         var scenario = DrawMission(rules, seat);
-        rules.Ask(seat, "effect", "先手选择部署区", scenario.Zones
-            .Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(), Zone);
+        // 任务已经抽取。只有一方持有选区升级时，选区者和先部署者才会分开。
+        var red = SkirmishRoster.HasUpgrade(rules, "p1", u => u.ChooseZoneDeployLast);
+        var blue = SkirmishRoster.HasUpgrade(rules, "p2", u => u.ChooseZoneDeployLast);
+        var chooser = seat;
+        if (red != blue)
+        {
+            chooser = red ? "p1" : "p2";
+            rules.Board.Initiative = Other(chooser);
+            rules.Log(Initiative, $"升级生效，{rules.Room.Seats[chooser].Label} 选区，{rules.Room.Seats[Other(chooser)].Label} 先部署并持有首轮先手");
+        }
+        rules.Ask(chooser, "effect", red != blue ? "选择本方部署区，对方先部署" : "先手选择部署区", scenario.Zones
+            .Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(), Zone, JsonSerializer.SerializeToElement(chooser));
     }
 
     private static ScenarioDef DrawMission(RuleBatchContext rules, string seat)
