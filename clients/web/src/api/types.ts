@@ -396,7 +396,8 @@ export type Zone = {
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
 export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
-export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1 };
+/** resultRemoved（#1006）：对手在重掷后移除了这颗的结果。骰面和重掷记录照旧保留，不再计入任何图标；缺省为假。 */
+export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1; resultRemoved?: boolean };
 /**
  * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个（扣分前），
  * penalty 这次被扣掉几个（发起棋子附近有剧本指定的棋子，#201），total 扣分后再加上同一目标上次留下的和效果修正，
