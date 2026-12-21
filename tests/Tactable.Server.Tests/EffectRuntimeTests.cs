@@ -2991,6 +2991,66 @@ public sealed class EffectRuntimeTests
         Assert.Null(started.Action.Choice);
     }
 
+    [Theory]
+    [InlineData("play")]
+    [InlineData("skip")]
+    [InlineData("friendly")]
+    public async Task MovementCommandOffersAdjacentUsersForEachEnemyStep(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var friendly = mode == "friendly";
+        var card = friendly ? "p1-card-01" : "p2-card-01";
+        var effect = Effect("entry", "card", card, RuleTiming.FigureEnterSpace,
+            """{"type":"changeMarker","markerId":"watch","delta":1,"target":{"kind":"self"}}""",
+            """{"type":"changeMarker","markerId":"seen","delta":1,"target":{"kind":"context","selector":"movement.figure"}}""") with
+        {
+            Source = new("card", card) { CommandResponse = "support" },
+            Conditions = new("hasTargets")
+            {
+                Target = new("adjacent") { Anchor = "movement.enteredSpaces", Relation = "self", ObjectKind = "figure" }
+            }
+        };
+        var room = await Create(http, token, [effect], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var owner = friendly ? "p1" : "p2";
+        var mover = (await Place(red, "p1", 1, 1, token)).Id;
+        var near = await Place(red, owner, 2, 2, token);
+        await Place(red, owner, 6, 2, token);
+        var holder = friendly ? red : blue;
+        await holder.Apply(new { type = "card.add", defId = card, zoneId = owner + "-hand" }, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = mover }, token);
+        var figureId = start.Groups.Single(g => g.Id == mover).FigureIds[0];
+        await red.Apply(new { type = "action.move" }, token);
+        var view = await red.Apply(new
+        {
+            type = "figure.move", figureId, x = 4, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } }
+        }, token);
+        if (!friendly)
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var prompt = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Equal(new[] { "@skip", near.FigureIds[0] }.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
+            view = await blue.Apply(Choose(prompt, mode == "play" ? near.FigureIds[0] : "@skip"), token);
+            if (mode == "skip")
+                view = await blue.Apply(Choose(view, "@skip"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == figureId).Markers?.Any(m => m.Id == "seen") == true);
+        Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == near.FigureIds[0]).Markers?.Any(m => m.Id == "watch") == true);
+    }
+
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {
