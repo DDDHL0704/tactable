@@ -12583,6 +12583,109 @@ public sealed class EffectRuntimeTests
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoundCommandChecksConditionsBeforeOfferingTheHand(bool eligible)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var award = Effect("award", "card", card, RuleTiming.CommandCardPlay,
+            """{"type":"resource","resourceId":"vp-p1","target":"owner","delta":1}""") with
+        {
+            Conditions = new("all") { All = [
+                new("compare") { Ref = "card.firstPlayThisRound", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) },
+                new("hasTargets") { Target = new("ally") { ObjectKind = "figure", IncludeSelf = true, Tags = ["guard"] } }
+            ] }
+        };
+        var room = await Create(http, token, [award], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandWindow = RuleTiming.RoundStart, CommandRequiresMatch = true } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Tags = eligible ? ["guard"] : [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await Place(red, "p1", 1, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var view = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        Assert.Equal(eligible, view.Action.Choice is not null);
+        if (eligible)
+            view = await red.Apply(Choose(view, "play"), token);
+        Assert.Equal(eligible ? 1 : 0, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(!eligible, view.Zones.Single(z => z.Id == "p1-hand").Cards.Any(c => c.DefId == card));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoundCommandRemainsAttachedUntilDefeatOrRoundEnd(bool attack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        const string heal = """{"type":"recover","resource":"damage","amount":2,"target":{"kind":"self","objectKind":"figure"}}""";
+        const string discard = """{"type":"discard","card":"source.card"}""";
+        var source = new EffectSource("card", card) { GroupAttachment = "attached" };
+        var room = await Create(http, token, [
+            Effect("save", "card", card, RuleTiming.FigureBeforeDefeat,
+                $$"""{"type":"replaceDefeat","operations":[{{heal}},{{discard}}]}""") with
+            {
+                Mode = "replacement", Source = source,
+                Conditions = new("compare") { Ref = "defeat.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            },
+            Effect("expire", "card", card, RuleTiming.RoundEnd, heal, discard) with { Source = source }
+        ], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandWindow = RuleTiming.RoundStart,
+                CommandAttachToUserGroup = true, CommandUser = new(null, null, null) { Unique = true } } : c).ToArray(),
+            Dice = demo.Dice.Select(d => d.Id == "strike" ? d with
+                { Faces = Enumerable.Repeat(new DieFace(1, 0, 0, 0, 0, 0, null), 6).ToArray() } : d).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Health = 5, Figures = 1, Unique = true,
+                Attack = new("melee", ["strike"]), Defense = [], Surges = [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var group = await Place(blue, "p2", 2, 1, token);
+        var figureId = group.FigureIds[0];
+        await blue.Apply(new { type = "figure.adjust", figureId, damage = 4 }, token);
+        var hand = await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = card }, token);
+        var id = hand.Zones.Single(z => z.Id == "p2-hand").Cards.Single(c => c.DefId == card).Id;
+        var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        var request = await blue.View(v => v.Seq == start.Seq, token);
+        var view = await blue.Apply(Choose(request, figureId), token);
+        CardView In(TableView state, string kind) => state.Zones.Single(z => z.Id == "p2-" + kind).Cards.Single(c => c.Id == id);
+        Assert.Equal(group.Id, In(view, "play").AttachedToGroupId);
+        if (attack)
+        {
+            await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+            view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+                target = new { kind = "figure", id = figureId } }, token);
+        }
+        else
+        {
+            view = await red.Apply(new { type = "round.end" }, token);
+            Assert.Equal(2, view.Round);
+        }
+        var saved = view.Figures.Single(f => f.Id == figureId);
+        Assert.False(saved.Defeated);
+        Assert.Equal(attack ? 3 : 2, saved.Damage);
+        Assert.Null(In(view, "discard").AttachedToGroupId);
+        Assert.False(In(view, "discard").CommandAttachment);
+        var restored = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(group.Id, In(restored, "play").AttachedToGroupId);
+        Assert.Equal(4, restored.Figures.Single(f => f.Id == figureId).Damage);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
