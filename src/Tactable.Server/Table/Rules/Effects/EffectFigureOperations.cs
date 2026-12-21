@@ -140,13 +140,15 @@ internal sealed partial class EffectExecution
         // 只展示张数。不能查看牌堆顶的牌，也不能跳过不符合条件的牌。
         var commandCards = rules.Room.Package.Cards.Where(card => card.Deck == "command")
             .Select(card => card.Id).ToHashSet();
-        var cards = deck.Cards.Take(amount)
+        var cost = SkirmishRoster.HasUpgrade(rules, EffectRuntime.Opponent(figure.Owner), u => u.DoubleEnemyStrainDiscard) ? 2 : 1;
+        var cards = deck.Cards.Take((int)Math.Min(deck.Cards.Count, (long)amount * cost))
             .TakeWhile(card => !card.Disabled && card.DefId is { } defId && commandCards.Contains(defId)).ToArray();
-        if (cards.Length == 0)
+        var limit = cards.Length / cost;
+        if (limit == 0)
             return 0;
 
-        var options = Enumerable.Range(1, cards.Length)
-            .Select(count => new ChoiceOptionView(count.ToString(), $"弃置 {count} 张")).ToArray();
+        var options = Enumerable.Range(1, limit)
+            .Select(points => new ChoiceOptionView((points * cost).ToString(), $"弃置 {points * cost} 张，抵消 {points} 点")).ToArray();
         var option = Pick("preventStrain", options, $"{GroupDisplay.Figure(Board, figure)} 承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。",
             optional: true, choosingSeat: figure.Owner);
         if (option is null)
@@ -160,8 +162,9 @@ internal sealed partial class EffectExecution
             discard.Cards.Add(card with { FaceUp = true, SecretOwner = null, AttachedToGroupId = null });
         }
         deck.Cards.RemoveRange(0, count);
-        LogFigureResult(figure, $"从牌堆顶弃置 {count} 张指令牌，抵消 {count} 点疲劳。");
-        return count;
+        var prevented = count / cost;
+        LogFigureResult(figure, $"从牌堆顶弃置 {count} 张指令牌，抵消 {prevented} 点疲劳。");
+        return prevented;
     }
 
     private void Recover()
