@@ -113,15 +113,27 @@ internal static class SkirmishAttachments
         GroupAttachments.Attach(rules, group, (play, index, play.Cards[index]), null, new(Seat: group.Owner, FigureId: member.Id));
     }
 
-    internal static int Cost(RoomState room, BoardState board, GroupView group)
+    internal static int Cost(RoomState room, BoardState board, GroupView group) =>
+        AttachedUpgrade(room, board, group.Owner, group.Id)?.Cost ?? 0;
+
+    // 只替换单位面上的涌动。临时攻击和武器自带的能力仍由各自的定义提供。
+    internal static SurgeDef[] UnitSurges(RoomState room, BoardState board, FigureView figure)
     {
-        var play = board.Zones.Find(z => z.Id == $"{group.Owner}-play" && !z.Disabled);
+        if (room.Mode == "skirmish" && AttachedUpgrade(room, board, figure.Owner, figure.GroupId)?.SkirmishUpgrade
+                is { RequiredUnitId: { } id, Attachment.Surges: { } surges } && id == figure.UnitDefId)
+            return surges;
+        return FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded).Surges;
+    }
+
+    private static CardDef? AttachedUpgrade(RoomState room, BoardState board, string owner, string groupId)
+    {
+        var play = board.Zones.Find(z => z.Id == $"{owner}-play" && !z.Disabled);
         if (play is null)
-            return 0;
+            return null;
         foreach (var card in play.Cards)
-            if (card.AttachedToGroupId == group.Id && !card.Disabled && card.FaceUp && card.SecretOwner is null
+            if (card.AttachedToGroupId == groupId && !card.Disabled && card.FaceUp && card.SecretOwner is null
                 && room.Package.Cards.FirstOrDefault(d => d.Id == card.DefId) is { SkirmishUpgrade.Attachment: not null } def)
-                return def.Cost ?? 0;
-        return 0;
+                return def;
+        return null;
     }
 }

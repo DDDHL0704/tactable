@@ -456,7 +456,11 @@ internal static partial class EffectRuntime
                                     && (groupOwner is null || item.Owner == groupOwner)
                                     && (window.Participates(item) || item.Id == departingFigure));
                                 if (attackWindow)
-                                    members = members.Where(item => participants.Any(figure => figure.Id == item.Id));
+                                {
+                                    // 显式范围由外层按每枚来源棋子检查，允许未参战的组员支援友军。
+                                    if (source.AttackScope is null && source.AttackScopes is null)
+                                        members = members.Where(item => participants.Any(figure => figure.Id == item.Id));
+                                }
                                 else if (trigger.Timing == RuleTiming.ActivationGroupEnd)
                                 {
                                     var actingGroup = Text(Field(trigger.Data, "actingGroupId"))

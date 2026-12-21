@@ -407,6 +407,7 @@ internal sealed partial class EffectExecution
                 (spec.NearToken is null || nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
+                (spec.MinDamage is null || item.Figure is { } damaged && damaged.Damage >= spec.MinDamage) &&
                 (spec.MinStrain is null || item.Figure is { } strained && strained.Strain >= spec.MinStrain) &&
                 (spec.StrainBelowEndurance != true || item.Figure is { } hero
                     && FigureDamage.Endurance(rules.Room, Board, hero) is { } endurance && hero.Strain < endurance) &&

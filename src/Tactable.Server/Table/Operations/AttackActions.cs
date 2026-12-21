@@ -585,7 +585,6 @@ internal sealed partial class BoardActions
             return;
         var state = CurrentAttack;
         var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
-        var attackFace = AttackFace(attacker);
         var attack = CurrentAttackDefinition(attacker);
         var position = state.Position!;
         var target = position.Target;
@@ -623,9 +622,9 @@ internal sealed partial class BoardActions
             .Sum(output => output.Arguments["amount"].GetInt32());
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
             ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
-                : state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
+                : state.AttackOverride?.Unarmed == true ? [] : SkirmishAttachments.UnitSurges(room, board, attacker));
         var companionSurges = !ControlsHostileAttacker(attacker) && CompanionSurgeProvider(board, attacker) is { } provider
-            ? AttackFace(provider).Surges : [];
+            ? SkirmishAttachments.UnitSurges(room, board, provider) : [];
         SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
             .. extraSurges];
         var seed = ReplayRandom.GetBytes(32);
