@@ -155,6 +155,10 @@ internal static partial class PackageValidation
         }
         foreach (var card in package.Cards)
         {
+            if (card.CommandStayInPlay)
+                Require(card is { Deck: "command", CommandUser.DuringActivation: true, CommandWindow: null,
+                    CommandCancel: null, CommandCancelNext: false, CommandAttachToUserGroup: false },
+                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」独立留场须由激活棋子打出，不能同时附属或取消其他牌");
             if (card.CommandAttachToUserGroup)
                 Require(card is { Deck: "command", CommandCancel: null, CommandCancelNext: false }
                     && card is { CommandUser.DuringActivation: true, CommandWindow: null }

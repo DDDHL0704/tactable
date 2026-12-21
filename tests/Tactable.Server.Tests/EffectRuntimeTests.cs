@@ -5193,6 +5193,94 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("pay")]
+    [InlineData("discard")]
+    [InlineData("cancel")]
+    [InlineData("wrongTag")]
+    [InlineData("ordinary")]
+    public async Task CommandPlayAreaGrantsAnExhaustibleAbilityOnlyAfterResolution(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var room = await Create(http, token, [
+            Effect("deploy", "card", card, RuleTiming.CommandCardPlay,
+                """{"type":"strain","target":{"kind":"self"},"amount":1}""") with { Cost = new("action", 1) },
+            Effect("support", "card", card, RuleTiming.EffectActivate,
+                """{"type":"extraMovement","target":{"kind":"self"},"points":1}""") with
+            {
+                Mode = "activated", Cost = new() { Exhaust = true },
+                Source = new("card", card) { GrantTo = new("playerChoice") { ObjectKind = "figure", Tags = ["guard"] } }
+            }
+        ], demo => demo with
+        {
+            Units = demo.Units.Select(u => u.Id == Unit ? u with
+                { Tags = mode == "wrongTag" ? ["scout"] : ["guard"], Health = 10 } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                card => c with { CommandStayInPlay = mode != "ordinary", Cost = 1,
+                    CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } },
+                "p2-card-03" => c with { CommandCancel = new(true, 3, null) },
+                _ => c
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        static CardView[] Cards(TableView v, string zone) => v.Zones.Single(z => z.Id == zone).Cards;
+        async Task<string> Add(TableSession player, string zoneId, string defId) =>
+            Cards(await player.Apply(new { type = "card.add", zoneId, defId }, token), zoneId).Last().Id;
+        var id = await Add(red, "p1-hand", card);
+        var other = await Add(red, "p1-hand", "p1-card-02");
+        var counter = mode == "cancel" ? await Add(blue, "p2-hand", "p2-card-03") : null;
+        if (mode == "discard")
+            await Add(red, "p1-deck", "p1-card-03");
+        var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var view = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId = id, figureId } } }, token);
+        if (counter is not null)
+        {
+            var offered = await blue.View(v => v.Seq == view.Seq, token);
+            var canceled = await blue.Apply(Choose(offered, counter), token);
+            view = await red.View(v => v.Seq == canceled.Seq, token);
+        }
+        if (mode == "discard")
+            view = await red.Apply(Choose(view, "1"), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(start.Action.ActionsLeft - (counter is null ? 1 : 0), view.Action.ActionsLeft);
+        Assert.Equal(mode is "cancel" or "discard" ? 0 : 1, view.Figures.Single(f => f.Id == figureId).Damage);
+        if (mode is "cancel" or "ordinary")
+        {
+            Assert.Contains(Cards(view, "p1-discard"), c => c.Id == id);
+            Assert.DoesNotContain(Cards(view, "p1-play"), c => c.Id == id);
+            return;
+        }
+        CardView Held(TableView v) => Cards(v, "p1-play").Single(c => c.Id == id);
+        Assert.True(Held(view).FaceUp);
+        Assert.Null(Held(view).AttachedToGroupId);
+        var next = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId = other } } }, token);
+        Assert.Equal(view.Action.ActionsLeft, next.Action.ActionsLeft);
+        if (mode == "wrongTag")
+        {
+            Assert.DoesNotContain(next.Action.Available, a => a.Type == "effect.activate" && a.Enabled);
+            return;
+        }
+        var option = Assert.Single(next.Action.Available, a => a.Type == "effect.activate" && a.Enabled);
+        var used = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        Assert.True(Held(used).Exhausted);
+        Assert.Equal(next.Action.MovementPoints + 1, used.Action.MovementPoints);
+        Assert.Equal(next.Action.ActionsLeft, used.Action.ActionsLeft);
+        Assert.DoesNotContain(used.Action.Available, a => a.Type == "effect.activate" && a.Enabled);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.False(Held(undo).Exhausted);
+        Assert.Equal(next.Action.MovementPoints, undo.Action.MovementPoints);
+    }
+
+    [Theory]
     [InlineData("play")]
     [InlineData("empty")]
     [InlineData("blocked")]
