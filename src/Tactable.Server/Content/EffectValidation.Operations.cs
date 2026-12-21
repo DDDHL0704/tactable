@@ -221,6 +221,10 @@ internal sealed partial class EffectValidation
                     args.String("category");
                     args.Value("count", 1);
                     break;
+                case "discardConditionOrPower":
+                    args.Target("target", scope.Target);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    break;
                 case "removeCondition":
                     args.Target("target", scope.Target);
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id), optional: true);
@@ -336,6 +340,14 @@ internal sealed partial class EffectValidation
                                     RuleTiming.AttackDeclare, RuleTiming.AttackPowerMarker, RuleTiming.AttackDicePool),
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 或 attack.powerMarker 时选择");
                         }
+                    }
+                    if (operation.Type == "rerollDie" && args.Has("opponentRerolls"))
+                    {
+                        args.Check("opponentRerolls", value => value.ValueKind == JsonValueKind.True);
+                        Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll) && String(args["pool"]) == "attack"
+                            && args.Has("choose") && String(args["choose"]) == "required" && !args.Has("chooseSeat")
+                            && args.Has("count") && Integer(args["count"], 1) && args["count"].GetInt32() == 1,
+                            $"{position}的对手重掷要求效果方选定一颗攻击骰");
                     }
                     if (operation.Type == "rerollDie" && args.Has("attackIcons"))
                     {

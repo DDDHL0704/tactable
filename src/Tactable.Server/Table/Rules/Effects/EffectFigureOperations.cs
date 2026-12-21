@@ -379,8 +379,41 @@ internal sealed partial class EffectExecution
                 $"选择要弃置的状态（{GroupDisplay.Figure(Board, figure)}）",
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
         }
-        if (id is null)
+        if (id is not null)
+            DiscardCondition(figure, id);
+    }
+
+    private void DiscardConditionOrPower()
+    {
+        IEnumerable<ChoiceOptionView> Options(FigureView figure)
+        {
+            foreach (var condition in FigureDamage.Conditions(Board, figure))
+                if (!FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id))
+                    yield return new("condition:" + condition.Id, FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id));
+            foreach (var marker in InstanceMarkers.Power)
+                if (InstanceMarkers.Count(figure.Markers, marker.Id) > 0)
+                    yield return new(marker.Id, marker.Label);
+        }
+
+        var target = Target(legal: item => item.Figure is { } f && CanReceiveCardEffect(f) && Options(f).Any(),
+            prompt: $"使用{EffectLabel}，选择要弃置状态或强化标记的棋子", optional: Read<bool>("optional"));
+        if (target?.Figure is not { } figure)
             return;
+        var selected = Pick("discardItem", Options(figure).ToArray(),
+            $"选择要弃置的状态或强化标记（{GroupDisplay.Figure(Board, figure)}）");
+        if (selected is null)
+            return;
+        if (selected.StartsWith("condition:", StringComparison.Ordinal))
+            DiscardCondition(figure, selected["condition:".Length..]);
+        else if (FindMarkerFigure(figure.Id) is { } holder)
+        {
+            RemoveMarker(holder, selected, InstanceMarkers.Label(holder.Markers, selected), 1, "effect.result");
+            state.Changed = true;
+        }
+    }
+
+    private void DiscardCondition(FigureView figure, string id)
+    {
         var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
         if (!ReferenceEquals(changed, figure))
         {

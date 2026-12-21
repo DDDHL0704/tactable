@@ -190,9 +190,12 @@ internal sealed partial class EffectExecution
     }
 
     private void SpendMarkers(MarkerHolder holder, string id, string label, int amount)
+        => RemoveMarker(holder, id, label, amount, "effect.cost");
+
+    private void RemoveMarker(MarkerHolder holder, string id, string label, int amount, string type)
     {
         StoreMarkers(holder, InstanceMarkers.Change(holder.Markers, id, label, -amount));
-        LogMarkerChange(holder, id, label, -amount, "effect.cost");
+        LogMarkerChange(holder, id, label, -amount, type);
         NotifyMarkerDiscard(holder, id, amount);
     }
 

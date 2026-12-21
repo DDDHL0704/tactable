@@ -178,6 +178,7 @@ internal sealed partial class EffectExecution
         ["replaceAppliedCondition"] = effect => effect.ReplaceAppliedCondition(),
         ["gainConditions"] = effect => effect.GainConditions(),
         ["applyCondition"] = effect => effect.ApplyCondition(),
+        ["discardConditionOrPower"] = effect => effect.DiscardConditionOrPower(),
         ["removeCondition"] = effect => effect.RemoveCondition(),
         ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
         ["defeat"] = effect => effect.Defeat(),
