@@ -440,10 +440,10 @@ internal sealed partial class RuleBatchContext
         return true;
     }
 
-    internal void BeginGeneralAction(FigureView figure)
+    internal void BeginGeneralAction(FigureView figure, InsertedAction order)
     {
         // 特殊行动可能排入自己的攻击或后续效果。先结清它们，再恢复外层队列。
-        batch.GeneralAction = new(InsertedAction.OpenAction(Board, figure), batch.GeneralAction,
+        batch.GeneralAction = new(order.OpenAction(Board, figure), batch.GeneralAction,
             [.. batch.InsertedActions], batch.AfterInsertedActions?.ToArray());
         batch.InsertedActions.Clear();
         batch.AfterInsertedActions = null;
