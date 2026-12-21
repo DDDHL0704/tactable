@@ -34,7 +34,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
+import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
@@ -556,6 +556,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const choiceMarks = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
+        // 落点选项（编号 cell:x:y）由 choiceCells 画成可落格。#1052 起这类选项也带 cell，这里再画准星就重了一层，
+        // 落点上站着棋子时还和 occupiedChoice 的框同键。
+        if (optionCell(myChoice?.kind, o.id)) return [];
         // 服务器给了零基坐标就用它（目标改向，#251）；旧格式的标签“（x，y）”只作兜底。
         // 剧情检定选目标标记还带标记实例（#666）：准星画在那一枚上，点哪枚选哪项。
         if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(o.tokenId ? { tokenId: o.tokenId } : {}) }];
@@ -563,6 +566,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         if (target) return [{ ...target, key: o.id }];
         const m = /（(\d+)，(\d+)）/.exec(o.label);
         if (m) return [{ x: Number(m[1]), y: Number(m[2]), key: o.id }];
+        // #1051 起攻击目标、顺劈、掉落标记这些选项改写成日志的“第 N 行第 M 列”（从 1 数），编号仍是序号、不带 cell，准星靠它定位。
+        const rc = /第 (\d+) 行第 (\d+) 列/.exec(o.label);
+        if (rc) return [{ x: Number(rc[2]) - 1, y: Number(rc[1]) - 1, key: o.id }];
         // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
         const f = view.figures.find((x) => x.id === o.id && x.x !== null && x.y !== null);
         if (f) return [{ x: f.x!, y: f.y!, key: o.id }];
@@ -1144,7 +1150,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               figure={selected}
               view={view}
               pkg={pkg}
-              unit={faceOf(units.get(selected.unitDefId), selected)}
+              unit={figureFace(units.get(selected.unitDefId), selected, view, pkg)}
               reachOn={reach !== null}
               measure={measure}
               onReach={() => showReach(selected)}

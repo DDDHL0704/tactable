@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, RollTest, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
-import { faceOf } from "./activation";
+import { figureFace } from "./activation";
 import { hintsFor } from "./conditionHints";
 import { attributeName, figureName, zhName } from "./labels";
 import { targetName } from "./objects";
@@ -470,8 +470,8 @@ function RollCard(p: {
   const locked = !p.seated || r.applied || Boolean(r.automatic) || Boolean(p.view.action?.choice);
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
-  // 负伤的英雄用负伤面的涌动效果。
-  const unit = attacker ? faceOf(units.get(attacker.unitDefId), attacker) : undefined;
+  // 负伤的英雄用负伤面的涌动效果；遭遇战附了专属升级牌的用牌上换的涌动（#1056）。
+  const unit = attacker ? figureFace(units.get(attacker.unitDefId), attacker, p.view, p.pkg) : undefined;
   const t = r.tally;
   const pools = r.kind === "attack" ? (["attack", "defense"] as const) : r.kind === "test" ? (["test"] as const) : (["free"] as const);
   const [adding, setAdding] = useState<"attack" | "defense" | "free" | "test" | null>(null);
