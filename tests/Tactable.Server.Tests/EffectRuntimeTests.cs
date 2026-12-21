@@ -14540,6 +14540,99 @@ public sealed class EffectRuntimeTests
             $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""") with { LogZh = label };
 
     [Theory]
+    [InlineData("single")]
+    [InlineData("multiple")]
+    [InlineData("miss")]
+    [InlineData("empty")]
+    [InlineData("blocked")]
+    [InlineData("isolated")]
+    public async Task SearchCommandByAllyRevealsOnlyDrawnNameAndUndoes(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string source = "p1-card-01", name = "轻步兵";
+        var effects = new List<EffectDef>
+        {
+            Effect("search", "card", source, RuleTiming.CommandCardPlay,
+                """{"type":"searchCommandByFigureName"}""") with { Cost = new("action", 1) },
+            Effect("draw", "card", "p1-card-02", RuleTiming.CardDraw,
+                """{"type":"resource","target":"owner","resourceId":"vp-p1","delta":1}""")
+        };
+        if (mode == "blocked")
+            effects.Add(Effect("block", "unit", Unit, RuleTiming.ActivationStart, """{"type":"preventCommandDraw"}"""));
+        var room = await Create(http, token, effects.ToArray(), demo => demo with
+        {
+            Units = demo.Units.Select(u => u.Id == Unit ? u with { PrintedName = name, Figures = 1 } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                source => c with { CommandUser = new(null, null, null) { AnyFigure = true } },
+                "p1-card-02" => c with { NameZh = "演习甲", CommandUser = new(name, null, null) },
+                "p1-card-03" => c with { NameZh = "演习乙", CommandUser = new(name, null, null) },
+                "p1-card-04" => c with { NameZh = "演习丙", CommandUser = new(null, null, [name]) },
+                _ => c
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var ally = await Place(red, "p1", mode == "isolated" ? 5 : 2, 1, token);
+        await Place(blue, "p2", 1, 2, token);
+        var extra = mode == "multiple" ? await Place(red, "p1", 2, 2, token) : null;
+        static ZoneView Zone(TableView v, string kind) => v.Zones.Single(z => z.Id == "p1-" + kind);
+        var before = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = source }, token);
+        var cardId = Zone(before, "hand").Cards.Single().Id;
+        if (mode != "empty")
+            await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-04" }, token);
+        if (mode is not ("empty" or "miss"))
+            await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-02" }, token);
+        if (extra is not null)
+            await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-03" }, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        if (mode == "isolated")
+        {
+            Assert.Equal("没有相邻的友方棋子", (await red.Do(play, token)).Error);
+            return;
+        }
+        var view = await red.Apply(play, token);
+        if (extra is not null)
+        {
+            Assert.Equal(new[] { ally.FigureIds[0], extra.FigureIds[0] }.Order(),
+                view.Action.Choice!.Options!.Select(o => o.Id).Order());
+            view = await red.Apply(Choose(view, extra.FigureIds[0]), token);
+            var options = view.Action.Choice!.Options!;
+            Assert.Equal(2, options.Length);
+            var hidden = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Null(hidden.Action.Choice!.Options);
+            view = await red.Apply(Choose(view, options.Single(o => o.Label.Contains("演习甲")).Id), token);
+        }
+        var drew = mode is "single" or "multiple";
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(1, view.Action.ActionsLeft);
+        Assert.Equal(drew ? 1 : 0, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(Zone(start, "deck").Count - (drew ? 1 : 0), Zone(view, "deck").Count);
+        // 连续待选沿用同一序号，等对方收到最后一次选择后的快照。
+        var other = await blue.View(v => v.Seq == view.Seq && v.Action.Choice is null, token);
+        Assert.Equal(drew, other.Log.Any(l => l.Text.Contains("演习甲")));
+        Assert.Contains(other.Log, l => l.Text.Contains("洗混指令牌堆"));
+        Assert.DoesNotContain(other.Log, l => l.Text.Contains("演习乙") || l.Text.Contains("演习丙"));
+        Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
+        if (drew)
+            Assert.Equal("p1-card-02", Zone(view, "hand").Cards.Single().DefId);
+        else
+            Assert.Empty(Zone(view, "hand").Cards);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(cardId, Zone(undo, "hand").Cards.Single().Id);
+        Assert.Equal(Zone(start, "deck").Count, Zone(undo, "deck").Count);
+        Assert.Equal(2, undo.Action.ActionsLeft);
+        Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData("empty")]
     [InlineData("single")]
     [InlineData("choose")]

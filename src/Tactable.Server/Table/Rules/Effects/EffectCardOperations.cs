@@ -337,12 +337,7 @@ internal sealed partial class EffectExecution
         };
         destination.Cards.Add(moved);
         if (shuffle)
-        {
-            var shuffled = destination.Cards.ToArray();
-            ReplayRandom.Shuffle(shuffled);
-            destination.Cards.Clear();
-            destination.Cards.AddRange(shuffled);
-        }
+            ShuffleDeck(destination);
         EffectRuntime.EnqueueCardMove(rules, source, destination, moved);
         state.Values.Remove("discardedCommand.cost");
         if ((source.Kind == "hand" || state.Steps[0].Operation.Type == "inspectCommandTop")
@@ -515,6 +510,53 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SearchCommandByFigureName()
+    {
+        if (rules.Room.Mode != "skirmish" || FindDeck(SourceDeckId) is not { } deck
+            || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
+            return;
+
+        // 先选棋子，再查私有牌堆。即使没有匹配牌也要洗牌。
+        var allies = SkirmishCommandCards.AdjacentAllies(rules, Seat, Source.FigureId)
+            .Select(f => new ChoiceOptionView(f.Id, GroupDisplay.Figure(Board, f))).ToArray();
+        if (Pick("searchAlly", allies, "选择相邻友方棋子") is not { } id)
+            return;
+        var unit = ActionEngine.Unit(rules.Room, Board.Figures.Single(f => f.Id == id));
+        var name = unit.PrintedName ?? unit.Name;
+        if (!CommandPlay.DrawBlocked(Board))
+        {
+            var matches = (from card in deck.Cards
+                           where UsableCommand(card, Seat)
+                           join def in rules.Room.Package.Cards on card.DefId equals def.Id
+                           where def.CommandUser?.UnitName == name
+                           select new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh))).ToArray();
+            if (matches.Length > 0)
+            {
+                if (Pick("searchCard", matches, "选择要抽取并展示的指令牌") is not { } selected)
+                    return;
+                var index = deck.Cards.FindIndex(c => c.Id == selected);
+                var card = deck.Cards[index];
+                Remember(deck, index, card);
+                deck.Cards.RemoveAt(index);
+                hand.Cards.Add(card with { FaceUp = false, SecretOwner = Seat, Exhausted = false });
+                EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{Source.Id}", Seat, selected, deck.Id);
+                var label = matches.Single(option => option.Id == selected).Label;
+                rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」");
+            }
+        }
+        ShuffleDeck(deck);
+        rules.Log("card.shuffle", "洗混指令牌堆");
+        state.Changed = true;
+    }
+
+    private static void ShuffleDeck(ZoneState deck)
+    {
+        var shuffled = deck.Cards.ToArray();
+        ReplayRandom.Shuffle(shuffled);
+        deck.Cards.Clear();
+        deck.Cards.AddRange(shuffled);
+    }
+
     private void DrawCommands()
     {
         if (CommandPlay.DrawBlocked(Board))
@@ -582,10 +624,7 @@ internal sealed partial class EffectExecution
         }
         if (deck.Cards.Count == 0)
             return;
-        var shuffled = deck.Cards.ToArray();
-        ReplayRandom.Shuffle(shuffled);
-        deck.Cards.Clear();
-        deck.Cards.AddRange(shuffled);
+        ShuffleDeck(deck);
         DrawCards(deck, hand, Math.Min(Number("count", 1), deck.Cards.Count), seat, "owner");
     }
 
@@ -713,10 +752,7 @@ internal sealed partial class EffectExecution
             rules.Log("supply.claim", $"领取补给牌「{options.Single(option => option.Id == selected).Label}」。", Seat);
         }
 
-        var shuffled = deck.Cards.ToArray();
-        ReplayRandom.Shuffle(shuffled);
-        deck.Cards.Clear();
-        deck.Cards.AddRange(shuffled);
+        ShuffleDeck(deck);
         state.Changed = true;
     }
 
@@ -899,12 +935,7 @@ internal sealed partial class EffectExecution
             }
         }
         if (Arg("shuffle").ValueKind == JsonValueKind.True)
-        {
-            var shuffled = deck.Cards.ToArray();
-            ReplayRandom.Shuffle(shuffled);
-            deck.Cards.Clear();
-            deck.Cards.AddRange(shuffled);
-        }
+            ShuffleDeck(deck);
         state.Changed = true;
     }
 

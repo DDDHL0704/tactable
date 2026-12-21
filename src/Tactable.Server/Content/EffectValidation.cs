@@ -118,13 +118,13 @@ internal sealed partial class EffectValidation
                     && effect.Cost == new CostSpec("action", 1),
                 $"{label}的相邻增援在轮初须限定增援费用，激活中须由使用者花一次行动并洗回来源牌");
         }
-        if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" or "borrowCommand" }])
+        if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" or "borrowCommand" or "searchCommandByFigureName" }])
             Require(effect.Source == new EffectSource("card", effect.Source.Ref)
                 && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser: not null,
                     CommandWindow: null, CommandAttachToUserGroup: false }
                 && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
                 && effect.Cost == new CostSpec("action", 1),
-                $"{label}的敌方组附属或借牌需要指定使用者的指令牌，打出时消耗一次行动");
+                $"{label}的敌方组附属、借牌或按名称检索需要指定使用者的指令牌，打出时消耗一次行动");
         if (effect.Operations is [{ Type: "allowRepeatSpecialAction" }])
             Require(effect.Source.CommandResponse == "active", $"{label}的重复特殊行动需要激活开始响应");
         if (effect.Operations is [{ Type: "exchangeGroupReadiness" }])

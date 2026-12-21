@@ -340,6 +340,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。两步各仅有一个候选时自动选中。
+- 选牌仅出牌方可见。抽取所选实例到本方手牌并触发 `card.draw`，在公开日志中展示该牌名称，手牌保持私有。检索完成后洗牌。没有匹配牌或本轮禁止抽牌时只洗牌。被取消时不检索也不洗牌。
 - `borrowCommand` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。公开前对手弃牌区须有可用的公开指令牌。打出且未被取消后选择一个实例，只有一个时自动选中。牌仍在原弃牌区，不计入手牌，也不能作为手牌支付费用。
 - 本方手牌区快照可带 `borrowedCommandIds?: string[]`，仅本人可见。用编号在对手公开弃牌区查牌。主动打出仍提交 `card.playCommands`，阶段、响应和取消仍走原询问，按借用方校验时点、使用者和费用。只有仍在原弃牌区且公开可用的实例可打出。每次借用限本轮一次，公开即消耗，被取消也不退回。换轮清除未用许可。打出时原实例进入借用方场上区，`commandReturnSeat` 指明原属方，通常弃置、被取消或解除附属时回原属方弃牌区。显式移牌效果按指定去向处理。
 - `attachCommandToEnemyGroup` 是无参数操作。仅用于指定使用者的遭遇战指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动，操作序列只含这一项。公开前须有可见且有组员在场的敌方组。未被取消时由出牌方选组，仅一个候选时自动选择。牌在本方场上区正面留场，`commandAttachment` 为真，`attachedToGroupId` 保存敌方组实例。用 `source.attachedGroup` 核对攻击目标或被击败的组。全组被击败后先结算击败效果再弃牌，直接移除组则只弃牌。
