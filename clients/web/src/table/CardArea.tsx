@@ -19,10 +19,12 @@ type CommandPlay = { cardId: string; figureId?: string };
  * 同一时点要打几张时先排进 queue，按排的顺序一起交；同名的不能排两张。
  * users 是这张牌能由谁打出：没有使用条件是 null；有条件时是本方在场、没失能、各项条件都对得上的棋子。
  * answerOnly 的牌只能等服务器询问时用（见 answerOnly），手牌上不给打出。
+ * cards 是能打的全部牌：手牌加本轮借来的（#1034），排队查同名、写牌名都按它找。
  */
 type Commands = {
   queue: CommandPlay[];
   setQueue: (q: CommandPlay[]) => void;
+  cards: CardInstance[];
   users: (def: CardDef) => { id: string; name: string }[] | null;
   answerOnly: (def: CardDef) => boolean;
   play: (plays: CommandPlay[]) => void;
@@ -106,9 +108,17 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   // 带临时特性的状态（#999）：状态编号到它给的特性。
   const granted = useMemo(() => new Map(pkg.conditions.flatMap((c) => (c.grantedTags?.length ? [[c.id, c.grantedTags] as const] : []))), [pkg]);
   const { responders, actionCosts } = useMemo(() => commandEffects(pkg.effects ?? []), [pkg]);
+  /**
+   * 本轮借来的指令牌（#1034）：服务器在本方手牌区给编号，牌还在对手的公开弃牌区里，按编号去那儿找。
+   * 只能打出（照旧 card.playCommands），不算手牌数，也不给弃掉、放回这些手牌操作；牌离开那个弃牌区就不再列出。
+   */
+  const other: Seat = seat === "p1" ? "p2" : "p1";
+  const lent = view.zones.find((z) => z.id === `${other}-discard`);
+  const borrowed = mine && hand?.borrowedCommandIds?.length ? hand.borrowedCommandIds.flatMap((id) => lent?.cards.find((c) => c.id === id) ?? []) : [];
+  const playable = borrowed.length ? [...(hand?.cards ?? []), ...borrowed] : (hand?.cards ?? []);
   const [queue, setQueue] = useState<CommandPlay[]>([]);
-  // 排着的牌离开了手牌（打出去了、弃掉了、撤销）就从队里拿掉。
-  const handIds = hand?.cards.map((c) => c.id).join(",") ?? "";
+  // 排着的牌离开了手牌或借用（打出去了、弃掉了、撤销、换轮）就从队里拿掉。
+  const handIds = playable.map((c) => c.id).join(",");
   useEffect(() => {
     setQueue((q) => (q.every((x) => handIds.split(",").includes(x.cardId)) ? q : q.filter((x) => handIds.split(",").includes(x.cardId))));
   }, [handIds]);
@@ -117,6 +127,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       ? {
           queue,
           setQueue,
+          cards: playable,
           users: (def) => (def.commandUser ? commandUsers(view, seat, units, granted, def.commandUser, actionCosts.get(def.id) ?? 0) : null),
           answerOnly: (def) => answerOnly(def, responders),
           play: (plays) => void run({ type: "card.playCommands", plays }),
@@ -198,8 +209,12 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       {showDiscard && row("discard", discard)}
       {mine ? (
         <>
-          {act && queue.length > 0 && <CommandQueue queue={queue} hand={hand} defs={defs} view={view} units={units} onPlay={() => commands?.play(queue)} onClear={() => setQueue([])} />}
+          {act && queue.length > 0 && <CommandQueue queue={queue} cards={playable} defs={defs} view={view} units={units} onPlay={() => commands?.play(queue)} onClear={() => setQueue([])} />}
           {row("hand", hand)}
+          {/* 借来的牌紧跟手牌，用对手的颜色画，和自己的手牌分开。 */}
+          {borrowed.length > 0 && (
+            <CardRow kind="hand" borrowed cards={borrowed} defs={defs} seat={other} mine={act} onMove={move} onExhaust={exhaust} onRemove={remove} commands={commands} />
+          )}
         </>
       ) : (
         <>
@@ -307,9 +322,9 @@ function answerOnly(def: CardDef, responders: Set<string>) {
 }
 
 /** 同一时点排好的指令牌：按顺序列出，一起打出或清空。 */
-function CommandQueue(p: { queue: CommandPlay[]; hand: Zone | undefined; defs: Map<string, CardDef>; view: TableView; units: Map<string, UnitDef>; onPlay: () => void; onClear: () => void }) {
+function CommandQueue(p: { queue: CommandPlay[]; cards: CardInstance[]; defs: Map<string, CardDef>; view: TableView; units: Map<string, UnitDef>; onPlay: () => void; onClear: () => void }) {
   const cardName = (id: string) => {
-    const def = p.defs.get(p.hand?.cards.find((c) => c.id === id)?.defId ?? "");
+    const def = p.defs.get(p.cards.find((c) => c.id === id)?.defId ?? "");
     return def ? zhName(def) : "?";
   };
   return (
@@ -388,6 +403,8 @@ export function CardRow(p: {
   onAgenda?: OnAgenda;
   /** 遭遇战自己的手牌：指令牌改走打出操作（#901）。 */
   commands?: Commands;
+  /** 本轮借来的对手指令牌（#1034）：只给打出，没有弃掉、放回这些手牌操作。 */
+  borrowed?: boolean;
   /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
   disabled?: boolean;
 }) {
@@ -445,20 +462,23 @@ export function CardRow(p: {
    * 有使用条件时：能用的只有一枚就是它；有几枚要在大图里点选（悬停时点“打出”先打开大图）；一枚都没有就不能打。
    */
   const commandTools = (c: CardInstance, def: CardDef, cmd: Commands, big: boolean): ReactNode => {
-    const handMoves = moves.hand
-      .filter((m) => m.to !== "play")
-      .map((m) => (
-        <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
-          {m.label}
-        </button>
-      ));
-    if (cmd.answerOnly(def)) return <>{handMoves}</>;
+    const handMoves = p.borrowed
+      ? null
+      : moves.hand
+          .filter((m) => m.to !== "play")
+          .map((m) => (
+            <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
+              {m.label}
+            </button>
+          ));
+    // 只能等询问的牌：自己手里的只留弃掉、放回；借来的什么按钮都没有。
+    if (cmd.answerOnly(def)) return handMoves && <>{handMoves}</>;
     const users = cmd.users(def);
     const figureId = users === null ? undefined : users.length === 1 ? users[0].id : users.find((u) => u.id === userOf[c.id])?.id;
     const ready = users === null || Boolean(figureId);
     const none = users !== null && users.length === 0 ? "没有能用这张牌的本方棋子" : undefined;
     const queued = cmd.queue.some((q) => q.cardId === c.id);
-    const sameName = !queued && cmd.queue.some((q) => p.defs.get(p.cards.find((x) => x.id === q.cardId)?.defId ?? "")?.name === def.name);
+    const sameName = !queued && cmd.queue.some((q) => p.defs.get(cmd.cards.find((x) => x.id === q.cardId)?.defId ?? "")?.name === def.name);
     const play: CommandPlay = { cardId: c.id, ...(figureId ? { figureId } : {}) };
     // 悬停时还没选使用者：先打开大图选。
     const open = () => {
@@ -536,7 +556,7 @@ export function CardRow(p: {
   const openDef = openCard?.defId ? p.defs.get(openCard.defId) : undefined;
   return (
     <>
-      <ul className={`card-row ${p.kind}`}>
+      <ul className={p.borrowed ? `card-row ${p.kind} borrowed ${p.seat}` : `card-row ${p.kind}`}>
         {p.cards.map((c) => {
           const def = c.defId ? p.defs.get(c.defId) : undefined;
           const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
@@ -545,6 +565,8 @@ export function CardRow(p: {
           const manual = c.fallback === "manual" || Boolean(c.supply);
           // 横置（这一轮用过，激活开始时自动复位）和本任务用掉（到任务结束都不能再用）分开画。
           const spent = Boolean(c.exhaustedForTask);
+          // 借来打出、还在本方场上的牌（#1034）照原属方的颜色画。
+          const color = c.commandReturnSeat ?? p.seat;
           const tools = toolsFor(c);
           // 点牌开大图（再点一下关）；点的是小卡上悬停出来的按钮就只做那件事。暗牌没有牌面，不开。
           const toggle = (el: HTMLElement) => def && setPinned(pinned?.id === c.id ? null : { id: c.id, rect: el.getBoundingClientRect() });
@@ -552,7 +574,7 @@ export function CardRow(p: {
             <li
               key={c.id}
               data-card={c.id}
-              className={["mini-card", p.seat, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", pinned?.id === c.id && "open"]
+              className={["mini-card", color, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", pinned?.id === c.id && "open"]
                 .filter(Boolean)
                 .join(" ")}
               tabIndex={def ? 0 : undefined}

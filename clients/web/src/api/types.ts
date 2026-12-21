@@ -383,6 +383,8 @@ export type CardInstance = {
   markers?: InstanceMarker[];
   /** 附在哪个部署组上（#288），只发给看得见那一组的座位；解除附属后省略。 */
   attachedToGroupId?: string;
+  /** 借来打出的指令牌（#1034）在场上时记着原属方，结算完回那一方的弃牌堆。 */
+  commandReturnSeat?: Seat;
 };
 export type Zone = {
   id: string;
@@ -394,6 +396,8 @@ export type Zone = {
   cards: CardInstance[];
   /** 退出任务的英雄的个人卡区：牌照常显示，操作停用。 */
   disabled?: boolean;
+  /** 本轮借来的指令牌（#1034）：只在本方手牌区、只发给本人。编号指向对手公开弃牌区里的牌，牌不在手牌里，也不算手牌数。 */
+  borrowedCommandIds?: string[];
 };
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
