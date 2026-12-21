@@ -175,6 +175,15 @@ internal sealed partial class BoardActions
             ?.Cells.Any(pair => cells.Contains(new Cell(pair[0], pair[1]))) == true;
     }
 
+    private bool DeclarationBlocked(FigureView attacker, string target) =>
+        board.Effects.AttackProhibitions.Any(pair => pair.Matches(attacker.Id, target));
+
+    private void CheckDeclaration(FigureView attacker, AttackTarget? target)
+    {
+        if (target is { Kind: "figure" } && DeclarationBlocked(attacker, target.Id))
+            throw new OperationError("本轮不能对该棋子宣告攻击");
+    }
+
     private string? DeploymentAttackBlock(FigureView attacker, AttackTarget target)
     {
         var deployment = board.Story?.TemporaryDeployments.GetValueOrDefault(attacker.Id);
@@ -357,6 +366,8 @@ internal sealed partial class BoardActions
     {
         foreach (var figure in board.Figures)
             if (IsHostileAttackTarget(attacker, figure) && CanBeAttacked(figure) && figure.Id != excluded?.Id
+                // 指定原目标时只是在选择顺劈对象，不会宣告新攻击。
+                && (excluded is not null || !DeclarationBlocked(attacker, figure.Id))
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);

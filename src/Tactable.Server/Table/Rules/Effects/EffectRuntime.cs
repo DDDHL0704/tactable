@@ -4,6 +4,12 @@ using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
+internal sealed record AttackProhibition(string First, string Second)
+{
+    internal bool Matches(string attacker, string target) =>
+        attacker == First && target == Second || attacker == Second && target == First;
+}
+
 // 窗口数据随队列和待选存档。对象引用使用桌面的实例 ID。
 internal sealed record EffectWindow(
     string? Seat = null, string? FigureId = null, string? CardId = null,
@@ -160,6 +166,7 @@ internal sealed record EffectRoomState
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
     public string? TerminalController { get; set; }
     public List<PlayedCommand> RoundCommands { get; init; } = [];
+    public List<AttackProhibition> AttackProhibitions { get; init; } = [];
     public List<ControlReduction> ControlReductions { get; init; } = [];
     public int? CommandDrawBlockedRound { get; set; }
     public Dictionary<string, int> CommandPlayBlockedRound { get; init; } = [];

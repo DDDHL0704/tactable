@@ -238,6 +238,8 @@ internal static class ActionEngine
 
     internal static string? ActionReason(RoomState room, BoardState board, ActivationView active, FigureView figure, string kind)
     {
+        if (kind == "special" && FigureConditionHooks.PreventsSpecialActions(room.Package, figure))
+            return "当前状态不能使用特殊行动";
         if (board.ActionState.BlockedActions.Contains(kind))
             return "本次激活不能执行该行动";
         if (active.ActionsLeft <= 0)
