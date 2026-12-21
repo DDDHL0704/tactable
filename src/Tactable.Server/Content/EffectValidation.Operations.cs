@@ -114,6 +114,10 @@ internal sealed partial class EffectValidation
                     Require(scope.CampaignReward && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以奖励牌为来源，并在当前任务结算前执行");
                     break;
+                case "attachCommandToEnemyGroup":
+                    Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),
+                        $"{position}只能作为打出指令牌时的唯一操作");
+                    break;
                 case "attachToGroup":
                     Require(scope.GroupAttachment == "available", $"{args.Label}需要 source.groupAttachment 为 available");
                     args.Check("remainingFigures", value => Integer(value, 1)

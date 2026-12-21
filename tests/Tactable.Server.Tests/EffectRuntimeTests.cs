@@ -12822,6 +12822,88 @@ public sealed class EffectRuntimeTests
         Assert.Equal(expire, attack.Action.Choice?.Kind == "surge");
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public async Task EnemyGroupCommandTracksOneInstanceUntilLastDefeat(bool chosen, bool anotherMember, bool noTarget)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        static ConditionExpr Matches(string field, object value) => new("compare")
+        {
+            Ref = field, Operator = "eq", Value = JsonSerializer.SerializeToElement(value)
+        };
+        var attached = new { @ref = "source.attachedGroup" };
+        var room = await Create(http, token, [
+            Effect("attach", "card", card, RuleTiming.CommandCardPlay,
+                """{"type":"attachCommandToEnemyGroup"}""") with
+            {
+                Cost = new("action", 1), Conditions = Matches("card.id", new { @ref = "source.card" })
+            },
+            Effect("bonus", "card", card, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}""") with
+            {
+                Mode = "passive", Conditions = Matches("attack.target.groupId", attached)
+            },
+            Effect("reward", "card", card, RuleTiming.FigureDefeated,
+                """{"type":"resource","target":"owner","resourceId":"vp-p1","delta":4}""") with
+            {
+                Conditions = new("all") { All = [Matches("defeat.groupId", attached), Matches("defeat.lastInGroup", true)] }
+            }
+        ], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Dice = demo.Dice.Select(d => d.Id == "strike" ? d with
+                { Faces = Enumerable.Repeat(new DieFace(2, 0, 0, 0, 0, 0, null), 6).ToArray() } : d).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Health = 1,
+                Figures = anotherMember && u.Id == "p2-unit-1" ? 2 : 1,
+                Attack = new("melee", ["strike"]), Defense = [], Surges = [], Cost = 0 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = noTarget ? actor : await Place(red, "p2", 2, 1, token);
+        var other = noTarget ? actor : await Place(red, "p2", 1, 2, token);
+        if (anotherMember)
+            await red.Apply(new { type = "figure.move", figureId = target.FigureIds[1], x = 3, y = 1 }, token);
+        var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        Assert.False((await red.Do(play, token)).Ok);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (noTarget)
+        {
+            Assert.Equal("没有可附属的敌方部署组", (await red.Do(play, token)).Error);
+            return;
+        }
+        var request = await red.Apply(play, token);
+        Assert.Equal(new[] { target.Id, other.Id }.Order(), request.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var bound = chosen ? target.Id : other.Id;
+        var played = await red.Apply(Choose(request, bound), token);
+        Assert.Equal(1, played.Action.ActionsLeft);
+        CardView In(TableView view, string kind) => view.Zones.Single(z => z.Id == "p1-" + kind).Cards.Single(c => c.Id == cardId);
+        Assert.Equal(bound, In(played, "play").AttachedToGroupId);
+        var result = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        Assert.Equal(chosen ? 1 : 0, Assert.Single(result.Rolls).Modifiers.Damage);
+        Assert.True(result.Figures.Single(f => f.Id == target.FigureIds[0]).Defeated);
+        var last = chosen && !anotherMember;
+        Assert.Equal(last ? 4 : 0, result.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(last ? null : bound, In(result, last ? "discard" : "play").AttachedToGroupId);
+        var restored = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(bound, In(restored, "play").AttachedToGroupId);
+        Assert.Equal(0, restored.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Null(In(undone, "hand").AttachedToGroupId);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
     [Fact]
     public async Task CommandAttachesToActingGroupAndExhaustsForOneAttack()
     {

@@ -406,6 +406,9 @@ internal static partial class EffectRuntime
                             if (zone.Kind is "hand" or "discard" &&
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
+                            // 留场的指令牌不能在打出下一张时再次支付附属费用。
+                            if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" }] && window.CardId != card.Id)
+                                continue;
                             if (trigger.Timing == RuleTiming.CommandCardPlay && window.CardId == card.Id
                                 && window.FigureId is { } userId)
                             {

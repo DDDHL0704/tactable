@@ -5,6 +5,23 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    internal static IEnumerable<GroupView> EnemyCommandGroups(BoardState board, string seat) =>
+        board.Groups.Where(group => group.Owner == EffectRuntime.Opponent(seat)
+            && Stories.StoryVisibility.CanSeeGroup(board, group.Id, seat) && !GroupAttachments.OffMap(board, group.Id));
+
+    private void AttachCommandToEnemyGroup()
+    {
+        if (Source.CardId != state.Window.CardId || FindCard(null) is not { } entry
+            || entry.Zone.Kind != "play" || entry.Card.AttachedToGroupId is not null)
+            return;
+        var options = EnemyCommandGroups(Board, Seat)
+            .Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(Board, group))).ToArray();
+        if (Pick("enemyGroup", options, $"将「{Source.Label}」附到哪个敌方部署组？") is not { } groupId)
+            return;
+        entry.Zone.Cards[entry.Index] = entry.Card with { AttachedToGroupId = groupId, CommandAttachment = true };
+        state.Changed = true;
+    }
+
     private void ChooseGroupAttachment()
     {
         var figure = Board.Figures.Find(item => item.Id == Source.FigureId);
