@@ -340,6 +340,9 @@ public sealed record SkirmishAttachmentDef(string[]? TagsAny = null, bool? Uniqu
     public bool TransferOnDefeat { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DeployAfterSpentGroups { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OpeningCommandId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

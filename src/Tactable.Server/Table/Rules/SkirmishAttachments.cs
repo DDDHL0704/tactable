@@ -8,7 +8,7 @@ namespace Tactable.Server.Table.Rules;
 internal static class SkirmishAttachments
 {
     private const string Choice = "skirmish.attach";
-    private sealed record Pending(string Seat, string CardId, string? NextZone, bool Transfer = false);
+    private sealed record Pending(string Seat, string CardId, string? NextZone, bool Transfer = false, string? FirstZone = null);
     private sealed record Slot(CardView Card, CardDef Definition, GroupView[] Candidates);
 
     internal static void Register(RuleHooks hooks) => hooks.RegisterChoice(Choice, (rules, option, data) =>
@@ -18,7 +18,9 @@ internal static class SkirmishAttachments
             return;
         var group = rules.Board.Groups.Single(g => g.Id == option && g.Owner == pending.Seat);
         Attach(rules, pending.CardId, group);
-        if (pending.Transfer)
+        if (pending.FirstZone is { } firstZone)
+            SkirmishOpening.BeginPlacement(rules, firstZone);
+        else if (pending.Transfer)
             rules.TransferredAttachmentCosts[group.Id] = Cost(rules.Room, rules.Board, group);
         else if (pending.NextZone is { } zone)
             SkirmishOpening.DeploySecond(rules, zone);
@@ -58,11 +60,20 @@ internal static class SkirmishAttachments
         if (upgrades.Length == 0)
             return [];
         var used = upgrades.Select(x => x.Card.AttachedToGroupId).ToHashSet();
-        var groups = board.Groups.Where(g => g.Owner == seat && !g.IsCompanion && !used.Contains(g.Id)
-            && (beforeDeployment || !GroupAttachments.OffMap(board, g.Id))).ToArray();
+        var groups = board.Groups.Where(g => g.Owner == seat && !g.IsCompanion && !g.SetAside && !used.Contains(g.Id)).ToArray();
+        bool Eligible(GroupView group, SkirmishUpgradeDef upgrade)
+        {
+            if (!Matches(package.Units.Single(u => u.Id == group.UnitDefId), upgrade))
+                return false;
+            // 标准开场尚未摆放任何组。自由开场只能从整组未上场的棋子中留组。
+            if (upgrade.Attachment!.DeployAfterSpentGroups is not null)
+                return group.FigureIds.Length > 0
+                    && group.FigureIds.All(id => board.Figures.Any(f => f.Id == id && f.X is null && !f.Defeated));
+            return beforeDeployment || !GroupAttachments.OffMap(board, group.Id);
+        }
         return upgrades.Where(x => x.Card.AttachedToGroupId is null)
-            .Select(x => new Slot(x.Card, x.Def!, groups.Where(g =>
-                Matches(package.Units.Single(u => u.Id == g.UnitDefId), x.Def!.SkirmishUpgrade!)).ToArray())).ToArray();
+            .OrderByDescending(x => x.Def!.SkirmishUpgrade!.Attachment!.DeployAfterSpentGroups is not null)
+            .Select(x => new Slot(x.Card, x.Def!, groups.Where(g => Eligible(g, x.Def!.SkirmishUpgrade!)).ToArray())).ToArray();
     }
 
     private static bool Matches(UnitDef unit, SkirmishUpgradeDef upgrade)
@@ -104,21 +115,27 @@ internal static class SkirmishAttachments
             throw Invalid(rules, seat);
     }
 
-    internal static bool Assign(RuleBatchContext rules, string seat, string? nextZone = null)
+    internal static bool Assign(RuleBatchContext rules, string seat, string? nextZone = null, string? firstZone = null)
     {
-        var slots = Slots(rules, seat, beforeDeployment: false);
+        var slots = Slots(rules, seat, beforeDeployment: firstZone is not null);
         for (var i = 0; i < slots.Length; i++)
         {
             var slot = slots[i];
+            var delayed = slot.Definition.SkirmishUpgrade!.Attachment!.DeployAfterSpentGroups is not null;
+            if (firstZone is not null && !delayed)
+                break;
+            if (delayed && SkirmishControl.Scenario(rules.Room, rules.Board)?.HasSkirmishZones() != true)
+                throw new OperationError("延迟部署需要两个部署区");
             var options = slot.Candidates.Where(g => CanAssign(slots.Skip(i + 1), g.Id)).ToArray();
             if (options.Length == 0)
                 throw Invalid(rules, seat);
             if (options.Length > 1)
             {
                 var label = ContentName.Display(slot.Definition.Name, slot.Definition.NameZh);
-                rules.Ask(seat, "effect", $"将「{label}」附到哪个部署组？",
+                var prompt = delayed ? $"为「{label}」选择留在场外的部署组" : $"将「{label}」附到哪个部署组？";
+                rules.Ask(seat, "effect", prompt,
                     options.Select(g => new ChoiceOptionView(g.Id, GroupDisplay.Group(rules.Board, g))).ToArray(),
-                    Choice, JsonSerializer.SerializeToElement(new Pending(seat, slot.Card.Id, nextZone), Database.Json));
+                    Choice, JsonSerializer.SerializeToElement(new Pending(seat, slot.Card.Id, nextZone, FirstZone: firstZone), Database.Json));
                 return false;
             }
             Attach(rules, slot.Card.Id, options[0]);
@@ -132,6 +149,15 @@ internal static class SkirmishAttachments
     {
         var play = rules.Board.Zones.Single(z => z.Id == $"{group.Owner}-play");
         var index = play.Cards.FindIndex(c => c.Id == cardId);
+        var card = play.Cards[index];
+        if (rules.Room.Package.Cards.Single(c => c.Id == card.DefId).SkirmishUpgrade?.Attachment?.DeployAfterSpentGroups is not null)
+        {
+            var groups = rules.Board.Groups;
+            groups[groups.IndexOf(group)] = group with { SetAside = true };
+            play.Cards[index] = card with { AttachedToGroupId = group.Id };
+            rules.Log(Choice, $"{GroupDisplay.Group(rules.Board, group)} 留在场外，延迟部署");
+            return;
+        }
         var member = rules.Board.Figures.First(f => f.GroupId == group.Id && EffectRuntime.InPlay(f));
         GroupAttachments.Attach(rules, group, (play, index, play.Cards[index]), null, new(Seat: group.Owner, FigureId: member.Id));
     }
