@@ -401,13 +401,15 @@ internal static partial class EffectRuntime
             ? board.Groups.Find(group => group.Id == figure.GroupId) : null;
 
     // 规则参考手册第 2、3 页。只限制牌面特殊行动。任务本身的互动或检定可以重试。
+    private static bool IsSpecialAction(EffectDef definition) =>
+        definition.Source.Kind is "unit" or "card" or "condition" && definition.Mode == "activated"
+        && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0;
+
     internal static EffectLimits? EffectiveLimits(EffectDef definition)
     {
         var limits = definition.Limits;
         // 整组每轮限一次已覆盖单次激活，不额外登记一条个人使用记录。
-        if (limits?.PerActivation is null && limits?.PerRoundPerGroup != 1
-            && definition.Source.Kind is "unit" or "card" or "condition" && definition.Mode == "activated"
-            && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0)
+        if (limits?.PerActivation is null && limits?.PerRoundPerGroup != 1 && IsSpecialAction(definition))
             return (limits ?? new EffectLimits()) with { PerActivation = 1 };
         return limits;
     }
@@ -421,6 +423,11 @@ internal static partial class EffectRuntime
     {
         if (EffectiveLimits(source.Definition) is not { } limit)
             return false;
+        // 仅放宽当前棋子的特殊行动。轮次、整组及任务限次仍单独检查。
+        if (board.ActionState.RepeatSpecialActionAllowed && limit.PerActivation == 1
+            && board.Activation is { FigureId: not null } active && active.FigureId == source.FigureId
+            && IsSpecialAction(source.Definition))
+            limit = limit with { PerActivation = 2 };
         if (limit.PerRoundPerGroup is { } groupLimit)
         {
             var group = ActivationGroup(board, source.FigureId);

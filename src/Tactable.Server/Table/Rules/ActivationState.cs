@@ -39,6 +39,8 @@ internal sealed record ActivationState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AttackedFigureIds { get; init; }
     public bool IgnoreAttackFigureBlockers { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RepeatSpecialActionAllowed { get; init; }
     public bool MultipleAttacksAllowed { get; init; }
     public int? MultipleAttacksMinDamage { get; init; }
     public string[] StartingSpaces { get; init; } = [];
