@@ -331,6 +331,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.start` 在任务布置完毕后发一次。其效果和待选全部完成后发 `mission.openDeployment`，使用同一组任务上下文。常规开放组在 `mission.start` 选，按战役取得记录补选的组在 `mission.openDeployment` 选。两个时点及其待选都结算后才进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `cards[].commandUser?: {unitName?: string; faction?: string; tags?: string[]; tagsAny?: string[]; small?: boolean; large?: boolean; massive?: boolean; unique?: boolean; anyFigure?: boolean}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。`tagsAny` 需要至少符合其中一个标签，两个标签数组都不能传空、空白项或重复项。`small: true` 要求只占一格，`large: true` 要求占多格，`massive: true` 要求巨型。小型不能与大型或巨型同时启用。`unique: true` 只允许独特单位。`anyFigure: true` 单独使用时只要求选棋子，和其他限制同时出现时仍须满足其他限制。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
+- 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- `cards[].commandCancelNext: true` 仅限 `round.start`。若打出后未被取消，该牌正面留场，自动取消任一方下一张指令牌，先弃目标牌再弃本牌。没有新牌时继续留场。使用行动支付的指令牌由当前激活棋子打出，服务端在公开前核对行动余额。
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
 - 普通打出、从手中公开移入打出区、攻防及掷骰响应都在公开后、执行前按先攻顺序私下询问。沿用 `effect` 待选，选手牌实例编号或 `@skip`。取消牌只能在这里使用，也能被另一张取消牌响应。由最后公开的牌开始结算，取消成功时双方牌均公开弃置，被取消的牌仍计入出牌次数，但不执行效果，也不参加本次攻击的后续结算。
 - 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌最多配置一个攻防响应，须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
@@ -538,6 +540,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数）。`ifAvailable: true` 时若剩余张数不足则跳过这次抽取 |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组）。从手牌区公开弃置指令牌时，后续步骤可用 `discardedCommand.cost` 读取该牌登记的费用。 |
+| `preventCommandDraw` | 遭遇战本轮双方不能抽取指令牌。包括手动抽牌、效果抽牌和状态阶段自动抽牌。 |
+| `preventOpponentCommands` | 遭遇战本轮对方不能打出指令牌，包括手动打出、阶段、攻防、掷骰和取消响应。 |
 | `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
 | `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |

@@ -11,8 +11,23 @@ internal static partial class CommandPlay
     private sealed record Pending(string Seat, string CardId, int Checked = 0);
     private sealed record Window(Pending[] Stack, EffectContinuation? Response);
 
-    internal static void OfferCancel(RuleBatchContext rules, string seat, CardView card, EffectContinuation? response = null) =>
+    internal static void OfferCancel(RuleBatchContext rules, string seat, CardView card, EffectContinuation? response = null)
+    {
+        // 留场牌强制结算，不向手牌持有者泄露多余的响应机会。
+        foreach (var owner in new[] { rules.Board.Initiative, EffectRuntime.Opponent(rules.Board.Initiative) })
+        {
+            var zone = Zone(rules, owner, "play");
+            if (zone.Disabled || zone.Cards.Find(c => c.Id != card.Id && c.FaceUp && !c.Disabled
+                && c.SecretOwner is null && rules.Room.Package.Cards.Any(d => d.Id == c.DefId && d.CommandCancelNext))
+                is not { } interceptor)
+                continue;
+            rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[owner].Label} 的留场牌取消了{rules.Room.Seats[seat].Label}的指令牌");
+            DiscardPlayed(rules, seat, card.Id);
+            DiscardPlayed(rules, owner, interceptor.Id);
+            return;
+        }
         Advance(rules, new([new(seat, card.Id)], response));
+    }
 
     private static string Responder(RuleBatchContext rules, int order) =>
         order == 1 ? rules.Board.Initiative : EffectRuntime.Opponent(rules.Board.Initiative);
@@ -20,7 +35,7 @@ internal static partial class CommandPlay
     private static IEnumerable<ChoiceOptionView> Options(RuleBatchContext rules, string seat, string owner, int cost)
     {
         var hand = Zone(rules, seat, "hand");
-        if (hand.Disabled || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
+        if (Blocked(rules.Board, seat) || hand.Disabled || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             yield break;
         var names = new HashSet<string>();
         foreach (var card in hand.Cards)

@@ -488,8 +488,21 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void PreventCommands(bool draw)
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        if (draw)
+            Board.Effects.CommandDrawBlockedRound = Board.Round;
+        else
+            Board.Effects.CommandPlayBlockedRound[EffectRuntime.Opponent(Seat)] = Board.Round;
+        state.Changed = true;
+    }
+
     private void DrawCommands()
     {
+        if (CommandPlay.DrawBlocked(Board))
+            return;
         if (rules.Room.Mode != "skirmish" || FindDeck(SourceDeckId) is not { } deck
             || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
             return;
@@ -772,6 +785,12 @@ internal sealed partial class EffectExecution
 
     private void DrawCards(ZoneState deck, ZoneState destination, int number, string owner, string? visibility)
     {
+        if (CommandPlay.DrawBlocked(Board))
+        {
+            number = deck.Cards.Take(number).TakeWhile(c => !CommandPlay.IsCommand(rules.Room, c)).Count();
+            if (number == 0)
+                return;
+        }
         var cards = deck.Cards.Take(number).ToArray();
         for (var i = 0; i < cards.Length; i++)
             Remember(deck, i, cards[i]);

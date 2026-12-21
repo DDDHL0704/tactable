@@ -150,6 +150,11 @@ internal static partial class PackageValidation
         }
         foreach (var card in package.Cards)
         {
+            if (card.CommandWindow is not null || card.CommandCancelNext)
+                Require(card.Deck == "command" && card.CommandCancel is null
+                    && card.CommandWindow is "round.start" or "round.status"
+                    && (!card.CommandCancelNext || card.CommandWindow == "round.start"),
+                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」的使用时点或留场设置无效");
             if (card.CommandCancel is { } cancel)
                 Require(card.Deck == "command" && card.CommandUser is null
                     && (cancel is { MaxCost: >= 0, FriendlyGroupTag: null }
