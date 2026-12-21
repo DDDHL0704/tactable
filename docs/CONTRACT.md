@@ -458,8 +458,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
 - `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。标准开场按实际选择的部署区判断。换先手不交换部署区。旧存档没有选区记录时沿用原座位。
-- 在剧本区域填 `controlTile: true` 表示可单独选择的板块。选择范围包含同格和相邻格，判定板块控制只算实际占格。未标注板块时提供手动结算选项，不从背景图推算。标记按实例编号处理，仅选未被携带的正面标记或可计分的背面任务标记。先排除不参与控制的棋子再扣减，双方都还有人就继续争夺。轮末效果、控制计分和补抽完成后，换轮清除控制修正。
-- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断当前地图上已揭示的指定剧本区域是否由该方独占。用剧本区域的格子定义地图板块。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
+- 遭遇战中，地图 `tileCells` 的每个实例和剧本标有 `controlTile: true` 的区域都可单独选择。编号冲突时只使用剧本定义，未揭示的区域不会从地图补回。选择范围包含同格和相邻格，判定板块控制只算实际占格。未标注板块时提供手动结算选项，不从背景图推算。标记按实例编号处理，仅选未被携带的正面标记或可计分的背面任务标记。先排除不参与控制的棋子再扣减，双方都还有人就继续争夺。轮末效果、控制计分和补抽完成后，换轮清除控制修正。
+- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断指定剧本区域是否已揭示且由该方独占。遭遇战也可用地图 `tileCells` 的实例编号作为 `ref`。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
 - `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`sharedTag` 需要 `ref` 和 `otherRef`，两者可引用可见棋子或本效果刚展示的部署组 `revealedGroup`；至少有一个单位特性同时存在于两项引用时成立。`otherRef` 仅用于 `sharedTag`。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
 **冻结的操作参数**

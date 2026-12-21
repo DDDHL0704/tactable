@@ -14,6 +14,11 @@ public sealed class ControlCommandTests
     [InlineData("claim", 2, 0)]
     [InlineData("token", 1, 0)]
     [InlineData("tile", 0, 1)]
+    [InlineData("map", 0, 1)]
+    [InlineData("map-two", 0, 0)]
+    [InlineData("map-adjacent", 0, 0)]
+    [InlineData("map-token", 1, 0)]
+    [InlineData("overlap", 0, 1)]
     [InlineData("two", 0, 0)]
     [InlineData("same", 0, 0)]
     [InlineData("hidden", 0, 0)]
@@ -27,6 +32,7 @@ public sealed class ControlCommandTests
         var tile = new StoryRegion("dock", "平台", null, [[1, 1], [2, 1], [2, 2]], null) { ControlTile = true };
         var other = new StoryRegion("exit", "出口", null, [[1, 1]], null);
         var script = new MissionScript(new("练习", null), [], [tile, other], null, null, [], [], null);
+        var fromMap = mode.StartsWith("map", StringComparison.Ordinal);
         var claim = mode is "claim" or "same" or "hidden";
         var award = new EffectDef("award", 1, new("scenario", "supplies"), "triggered", [RuleTiming.RoundEnd],
             [JsonSerializer.Deserialize<EffectOp>("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""", Database.Json)!])
@@ -38,7 +44,17 @@ public sealed class ControlCommandTests
         var package = demo with
         {
             Id = "control-command",
-            Scenarios = demo.Scenarios.Select(s => s.Id == "supplies" ? s with { Script = script } : s).ToArray(),
+            Maps = demo.Maps.Select(m => fromMap || mode == "overlap" ? m with
+            {
+                TileCells = new()
+                {
+                    ["dock"] = mode == "overlap" ? [[4, 1]] : tile.Cells,
+                    ["near"] = [[1, 2]],
+                    ["far"] = [[5, 1]],
+                    ["exit"] = [[1, 3]]
+                }
+            } : m).ToArray(),
+            Scenarios = demo.Scenarios.Select(s => s.Id == "supplies" && !fromMap ? s with { Script = script } : s).ToArray(),
             Tokens = [.. demo.Tokens, new("panel", "面板", null, null) { Kind = "terminal" },
                 new("terminal", "终端", null, null)],
             Cards = demo.Cards.Select(c => c.Id != "p1-card-01" ? c : c with
@@ -56,7 +72,7 @@ public sealed class ControlCommandTests
         await blue.Join(room, "蓝队", "p2", token);
         var actor = await Place(red, "p1", 1, 1);
         await Place(blue, "p2", 2, 1);
-        if (mode == "two")
+        if (mode is "two" or "map-two")
             await Place(blue, "p2", 2, 2);
         var panel = await red.Apply(new { type = "token.place", defId = "panel", x = 1, y = mode == "same" ? 1 : 2,
             faceUp = mode != "hidden" }, token);
@@ -78,9 +94,18 @@ public sealed class ControlCommandTests
         if (!claim)
         {
             var choice = played.Action.Choice!;
-            Assert.Equal(new[] { "tile:dock", "token:" + panelId }, choice.Options!.Select(o => o.Id).Order());
+            var expected = new List<string> { "tile:dock", "token:" + panelId };
+            if (fromMap || mode == "overlap")
+                expected.Add("tile:near");
+            Assert.Equal(expected.Order(), choice.Options!.Select(o => o.Id).Order());
+            var selected = mode switch
+            {
+                "tile" or "map" or "map-two" or "overlap" => "tile:dock",
+                "map-adjacent" => "tile:near",
+                _ => "token:" + panelId
+            };
             played = await red.Apply(new { type = "choice.resolve", choiceId = choice.Id,
-                optionId = mode == "tile" ? "tile:dock" : "token:" + panelId, seq = played.Seq,
+                optionId = selected, seq = played.Seq,
                 requestId = Guid.NewGuid().ToString("N") }, token);
         }
         Assert.Equal(1, played.Activation!.ActionsLeft);

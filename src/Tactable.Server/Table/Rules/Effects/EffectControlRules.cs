@@ -48,6 +48,23 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    // 选择和判定使用同一组区域。剧本保留同名区域的定义，未揭示的区域也不能由地图补回。
+    private IEnumerable<StoryRegion> ControlRegions()
+    {
+        var stage = CurrentStage();
+        foreach (var region in StoryDeploymentCells.ResolveRegions(stage, Board))
+            yield return region;
+        if (rules.Room.Mode != "skirmish" || Board.Map.TileCells is not { } tiles)
+            yield break;
+        foreach (var (id, cells) in tiles)
+        {
+            if (stage?.Regions?.Any(region => region.Id == id) == true)
+                continue;
+            var label = $"{id}（{CellLabel.For(cells[0][0], cells[0][1])}）";
+            yield return new StoryRegion(id, label, null, cells, null) { ControlTile = true };
+        }
+    }
+
     private void ReduceOpponentControl()
     {
         if (rules.Room.Mode != "skirmish" || Source.FigureId is not { } actor)
@@ -66,7 +83,7 @@ internal sealed partial class EffectExecution
             options.Add(new($"token:{token.Id}", $"{label}（{token.X}, {token.Y}）"));
         }
 
-        var tiles = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).Where(region => region.ControlTile).ToArray();
+        var tiles = ControlRegions().Where(region => region.ControlTile).ToArray();
         foreach (var tile in tiles)
             if (tile.Cells.Any(cell => geometry.Distance(from, MeasureTarget.At(new Cell(cell[0], cell[1]))) is 0 or 1))
                 options.Add(new($"tile:{tile.Id}", $"板块「{ContentName.Display(tile.Name, tile.NameZh)}」"));
