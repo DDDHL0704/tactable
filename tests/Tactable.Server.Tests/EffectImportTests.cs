@@ -277,6 +277,22 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task GroupExchangeRequiresResponseAndNonemptyTags()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var response = Effect("card", "p1-card-01", """{"type":"exchangeGroupReadiness","sharedTags":[]}""");
+        response.Remove("target");
+        response["timing"] = new JsonArray("activation.groupEnd");
+        package["effects"] = new JsonArray(response);
+        Assert.Contains("整组激活结束响应", await Error(http, package));
+        response["source"]!["commandResponse"] = "groupEnd";
+        Assert.Contains("sharedTags", await Error(http, package));
+        response["operations"]![0]!["sharedTags"] = new JsonArray(" ");
+        Assert.Contains("sharedTags", await Error(http, package));
+    }
+
+    [Fact]
     public async Task GroupEndCommandRequiresGroupTimingAndValidCombinedCost()
     {
         using var http = app.CreateClient();

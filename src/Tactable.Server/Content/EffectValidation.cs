@@ -127,6 +127,9 @@ internal sealed partial class EffectValidation
                 $"{label}的敌方组附属需要指定使用者的指令牌，打出时消耗一次行动");
         if (effect.Operations is [{ Type: "allowRepeatSpecialAction" }])
             Require(effect.Source.CommandResponse == "active", $"{label}的重复特殊行动需要激活开始响应");
+        if (effect.Operations is [{ Type: "exchangeGroupReadiness" }])
+            Require(effect.Source.CommandResponse == "groupEnd",
+                $"{label}的 exchangeGroupReadiness 需要整组激活结束响应");
         if (effect.Operations is [{ Type: "reduceDefeatPoints" }])
             Require(effect.Source.CommandResponse == "nonUniqueGroupDefeated",
                 $"{label}的 reduceDefeatPoints 需要非唯一组全灭响应");
@@ -149,7 +152,7 @@ internal sealed partial class EffectValidation
                         && effect.Operations is [{ Type: "reduceDefeatPoints" }]
                     : role == "groupEnd"
                     ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.ActivationGroupEnd]
-                        && effect.Choices is null && effect.Operations is [{ Type: "insertGroupActivation" }]
+                        && effect.Choices is null && effect.Operations is [{ Type: "insertGroupActivation" or "exchangeGroupReadiness" }]
                     : role == "active"
                     ? command.CommandUser is not null && effect.Timing is [RuleTiming.ActivationStart]
                     : role is "attacker" or "defender" or "support" && command.CommandUser is not null

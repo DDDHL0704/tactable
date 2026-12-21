@@ -14525,6 +14525,97 @@ public sealed class EffectRuntimeTests
         Assert.Single(undone.Zones.Single(z => z.Id == "p1-hand").Cards);
     }
 
+    [Theory]
+    [InlineData("equal")]
+    [InlineData("cheaper")]
+    [InlineData("over")]
+    [InlineData("unrelated")]
+    [InlineData("skip")]
+    [InlineData("cancel")]
+    public async Task GroupExchangeRequiresAnAffordablePairWithAnAllowedTag(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var effect = Effect("exchange", "card", card, RuleTiming.ActivationGroupEnd,
+            """{"type":"exchangeGroupReadiness","sharedTags":["guard","scout"]}""") with
+        {
+            Source = new("card", card) { CommandResponse = "groupEnd" }
+        };
+        var room = await Create(http, token, [effect], demo =>
+        {
+            var source = demo.Units.Single(u => u.Id == Unit) with
+            {
+                Cost = mode switch { "cheaper" => 3, "over" => 5, _ => 4 },
+                Figures = 1, Tags = ["standard", "guard"]
+            };
+            return demo with
+            {
+                Cards = demo.Cards.Select(c => c.Id == card ? c with { Cost = 1 }
+                    : c.Id == "p2-card-01" ? c with { CommandCancel = new(true, 1, null) } : c).ToArray(),
+                Units = [.. demo.Units.Select(u => u.Id == Unit ? source : u),
+                    source with { Id = "reserve", Cost = 4, Notes = "guard",
+                        Tags = mode == "unrelated" ? ["standard", "scout"] : ["guard", "scout"] },
+                    source with { Id = "small", Cost = 2 }]
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var first = await Place(red, "p1", 1, 1, token);
+        await Place(blue, "p2", 4, 1, token);
+        async Task<string> Deploy(string unitDefId, int x)
+        {
+            var group = (await red.Apply(new { type = "group.create", unitDefId, owner = "p1" }, token)).Groups[^1];
+            await red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
+            return group.Id;
+        }
+        var reserve = await Deploy("reserve", 2);
+        await Deploy("small", 3);
+        await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        if (mode == "cancel")
+            await blue.Apply(new { type = "card.add", defId = "p2-card-01", zoneId = "p2-hand" }, token);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        await red.Apply(new { type = "activation.start", groupId = first.Id }, token);
+        var view = await red.Apply(new { type = "activation.end" }, token);
+        static bool Spent(TableView table, string id) => table.Groups.Single(g => g.Id == id).Activated;
+        if (mode is not ("over" or "unrelated"))
+        {
+            Assert.Equal(["play", "@skip"], view.Action.Choice!.Options!.Select(o => o.Id));
+            var hidden = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Null(hidden.Action.Choice!.Options);
+            view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : "play"), token);
+            if (mode == "cancel")
+            {
+                var cancel = await blue.View(v => v.Seq == view.Seq, token);
+                var id = Assert.Single(cancel.Zones.Single(z => z.Id == "p2-hand").Cards).Id;
+                var done = await blue.Apply(Choose(cancel, id), token);
+                view = await red.View(v => v.Seq == done.Seq, token);
+            }
+            else if (mode != "skip")
+            {
+                Assert.Equal(reserve, Assert.Single(view.Action.Choice!.Options!).Id);
+                view = await red.Apply(Choose(view, reserve), token);
+                Assert.False(Spent(view, reserve));
+                Assert.True(Spent(view, first.Id));
+                Assert.Equal(first.Id, Assert.Single(view.Action.Choice!.Options!).Id);
+                view = await red.Apply(Choose(view, first.Id), token);
+            }
+        }
+        var swapped = mode is "equal" or "cheaper";
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(swapped, Spent(view, reserve));
+        Assert.Equal(!swapped, Spent(view, first.Id));
+        Assert.Single(view.Zones.Single(z => z.Id == (swapped || mode == "cancel" ? "p1-discard" : "p1-hand")).Cards);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(first.Id, undo.Activation?.GroupId);
+        Assert.False(Spent(undo, reserve));
+        Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards);
+    }
+
     private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects,
         Func<PackageDef, PackageDef>? configure = null, string mode = "skirmish")
     {

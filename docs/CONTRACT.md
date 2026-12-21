@@ -357,7 +357,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `attack.replaceTarget` 响应。使用 `hasTargets` 和 `attackReplacement: true` 逐个检查使用者能否成为替代目标。可将 `anchor` 设为 `attack.target`，以 `kind: "adjacent"` 和 `relation: "self"` 限制到原目标相邻的使用者。`replaceAttackTarget` 可通过 `source.figure` 引用选中的使用者。成功替代后不再提供本窗口的后续响应。
 - `source.commandResponse: "nonUniqueGroupDefeated"` 在 `figure.defeated` 响应。遭遇战开场完成后，本方非唯一普通部署组的最后一枚棋子被击败时，持牌方可选 `play` 或 `@skip`。不指定 `commandUser`。即使本方场上已无棋子，也先处理响应再计分和判胜。每次全灭同名牌只问一次，沿用指令牌取消和撤销流程。此响应的唯一操作是 `reduceDefeatPoints`。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `figure.beforeDefeat` 响应本方棋子受到的致命伤害。直接击败不触发。用 `commandUser` 和条件筛选使用者，`source.figure` 是使用者，`defeat.figure` 是即将被击败的棋子。普通响应结算后继续击败流程。替代响应须用 `mode: "replacement"` 和单个 `replaceDefeat`，其子操作默认作用于受伤棋子。替代成功后跳过本次击败的其余手牌响应。双方沿用支援响应的可见性和取消流程。
-- 遭遇战指令牌可用 `source.commandResponse: "groupEnd"` 在 `activation.groupEnd` 响应本方普通部署组激活结束。开场完成后，若尚未排入其他组且有合法候选，持牌方收到一次私有待选。选 `play` 公开，选 `@skip` 保留手牌。不指定 `commandUser`，使用 `triggered` 和单个 `insertGroupActivation` 操作。取消后不插入激活。
+- 遭遇战指令牌可用 `source.commandResponse: "groupEnd"` 在 `activation.groupEnd` 响应本方普通部署组激活结束。开场完成后，有合法候选时持牌方收到一次私有待选。选 `play` 公开，选 `@skip` 保留手牌。不指定 `commandUser`，使用 `triggered`，唯一操作为 `insertGroupActivation` 或 `exchangeGroupReadiness`。前者要求尚未排入其他组。取消后不执行操作。
 - 遭遇战指令牌可用 `source.commandResponse: "support"` 响应 `figure.beforeLeaveSpace`。普通移动、插入移动和效果路径逐步检查可见的敌方棋子。用 `movement.leftSpaces` 筛选相邻使用者，用 `movement.figure` 指定攻击目标。首项为 `extraAttack` 且 `requireCandidate: true` 时仅列出当前能攻击目标的棋子。响应时移动者仍在原格，本步还没扣移动点。响应结束后重新检查移动者与路径。已离场则不再移动。巨型棋子进入重叠格前也逐步检查离格，整批推离另按下文处理。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
@@ -686,6 +686,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）、`placement?`（`adjacent`）、`sharedActivationWith?`（共享激活的单位定义编号，非空数组）。部署组记录主人棋子编号 |
 | `deploySeatCompanion` | `unitDefId`（单棋子单位定义）。在战役开场部署一枚所属座位的同伴。也可作为公开场上牌的 `effect.activate` 首步，在指挥官方的可选部署期间重新部署。 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
+| `exchangeGroupReadiness` | `sharedTags`（允许配对的单位特性，非空字符串数组）。仅用于遭遇战指令牌的整组激活结束响应。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
 | `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`maxCombinedCost?`（两组部署费上限）、`samePrintedName?`、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?`、`storeAs?`（仅 `round.start`） |
 | `insertCompanionActivation` | `hostScope?`（`owner`、`otherFriendly`、`friendly`）、`unitDefId?`（单棋子同伴定义编号）、`oncePerHostActivation?: boolean`、`optional?: boolean`。在 `activation.start`、`activation.end` 或 `activation.groupEnd` 插入同伴独立激活。 |
@@ -746,6 +747,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
 - `chooseNextActivationGroup` 让指定座位从该方公开、在场且还有常规激活标记的组中选一组。正在激活的组不列入候选。只有一项时直接选定，零项时跳过。该座位下次开始常规激活时，所选组可激活就只能选择该组，否则沿用常规候选。剧本指定的轮首激活优先。每座位保存最近一次的有效选择，随该座位下次成功开始常规激活消耗，待选和结果随批次保存及撤销。
 - `setNextActivationGroup` 可在攻击后用 `target: {kind: "target"}` 指定实际防守棋子所属组。登记时只接受公开、在场、有常规激活标记且当前未激活的组。零项时跳过。生效、失效和消耗规则沿用 `chooseNextActivationGroup`，命中等前提由效果条件声明。
+- `exchangeGroupReadiness` 在公开指令牌前检查本方是否有可交换的两组。先选就绪组，再选部署费用不高于它的已用组。两组都须公开、有棋子在场且不是同伴。两组单位的 `tags` 必须有至少一项相同且列入 `sharedTags` 的特性，不读取备注。每步只列能完成配对的组。选完后同时横置第一组、重置第二组，不插入激活。
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
 - `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。

@@ -111,6 +111,7 @@ internal sealed partial class EffectExecution
         ["deployCompanion"] = effect => effect.DeployCompanion(),
         ["deploySeatCompanion"] = effect => effect.DeploySeatCompanion(),
         ["returnGroup"] = effect => effect.ReturnGroup(),
+        ["exchangeGroupReadiness"] = effect => effect.ExchangeGroupReadiness(),
         ["exhaustGroup"] = effect => effect.ExhaustGroup(),
         ["setGroupController"] = effect => effect.SetGroupController(),
         ["replaceActivation"] = effect => effect.ReplaceActivation(),
