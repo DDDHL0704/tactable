@@ -152,10 +152,10 @@ internal sealed partial class EffectValidation
         if (effect.Source.CommandThisRound)
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandThisRound = true }
                 && cards.TryGetValue(effect.Source.Ref, out var roundCard)
-                && roundCard is { Deck: "command", CommandWindow: RuleTiming.RoundStart, CommandUser: not null, CommandCancelNext: false }
-                && effect.Mode == "triggered" && effect.Timing is [RuleTiming.AttackRoll]
+                && roundCard is { Deck: "command", CommandWindow: RuleTiming.RoundStart, CommandCancelNext: false }
+                && effect.Mode == "triggered" && effect.Timing is [RuleTiming.AttackRoll or RuleTiming.RoundEnd]
                 && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null,
-                $"{label}的 commandThisRound 需要指定使用者的轮初指令牌和无费用的 attack.roll 触发效果");
+                $"{label}的 commandThisRound 需要轮初指令牌和无费用的 attack.roll 或 round.end 触发效果");
         if (effect.Source.CommandFollowUp)
         {
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandFollowUp = true }
@@ -570,6 +570,8 @@ internal sealed partial class EffectValidation
         Require(target.AttackedByThisActivation is null ||
             Text(target.AttackedByThisActivation) && target.ObjectKind == "figure",
             $"{label}的 attackedByThisActivation 需要棋子引用和 figure 目标");
+        Require(!target.OnCommandTile && target.Exterior is null || target.ObjectKind == "figure",
+            $"{label}的板块或室外格筛选需要指定棋子目标");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");
         Require(target.ExcludeRef is null || Text(target.ExcludeRef), $"{label}的 excludeRef 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",

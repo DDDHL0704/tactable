@@ -69,6 +69,8 @@ internal static partial class CommandPlay
     private static IEnumerable<ChoiceOptionView> PhaseOptions(RuleBatchContext rules, string seat, CardView card, CardDef def)
     {
         var hand = Zone(rules, seat, "hand");
+        if (def.CommandChooseTile && rules.Board.Map.TileCells is not { Count: > 0 })
+            yield break;
         if (Blocked(rules.Board, seat) || hand.Disabled || HandCard(hand, card.Id) is null
             || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             yield break;

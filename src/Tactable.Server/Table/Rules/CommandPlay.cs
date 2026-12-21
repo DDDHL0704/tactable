@@ -9,12 +9,15 @@ internal static partial class CommandPlay
 {
     internal const string Discard = "command.discardAfterPlay";
     internal const string Next = "command.next";
+    private const string TileChoice = "command.tile";
     private sealed record Play(string CardId, string? FigureId);
     private sealed record Batch(string Seat, Play[] Plays);
 
     internal static void Register(RuleHooks hooks)
     {
         hooks.RegisterChoice(CancelChoice, ResolveCancel);
+        hooks.RegisterChoice(TileChoice, (rules, option, data) =>
+            Finish(rules, data!.Value.Deserialize<Batch>(Database.Json)!, option));
         hooks.RegisterChoice(PhaseChoice, ResolvePhase);
         hooks.RegisterContinuation(PhaseChoice, (rules, trigger) => AskPhase(rules, trigger.Data!.Value));
         hooks.RegisterContinuation(EndAfterStatus, (rules, _) => ActionEngine.EndRound(rules));
@@ -148,15 +151,27 @@ internal static partial class CommandPlay
         return revealed;
     }
 
-    private static void Finish(RuleBatchContext rules, Batch batch)
+    private static void Finish(RuleBatchContext rules, Batch batch, string? tile = null)
     {
         var id = batch.Plays[0].CardId;
         var table = Zone(rules, batch.Seat, "play");
         var played = table.Cards.Find(card => card.Id == id);
         // 被取消的牌已离开场上区。记录成功结算的实例，后续攻击不依赖使用者仍在场。
-        if (played?.DefId is { } defId && batch.Plays[0].FigureId is { } user
+        if (played?.DefId is { } defId
             && rules.Room.Package.Effects?.Any(e => e.Source.CommandThisRound && e.Source.Ref == defId) == true)
-            rules.Board.Effects.RoundCommands.Add(new(defId, id, batch.Seat, user));
+        {
+            if (tile is null && rules.Room.Package.Cards.Single(c => c.Id == defId).CommandChooseTile)
+            {
+                var options = rules.Board.Map.TileCells!.Select(pair =>
+                    new ChoiceOptionView(pair.Key, $"{pair.Key}（{CellLabel.For(pair.Value[0][0], pair.Value[0][1])}）")).ToArray();
+                rules.Ask(batch.Seat, "effect", "选择本轮生效的地图板块", options, TileChoice,
+                    JsonSerializer.SerializeToElement(batch, Database.Json), resumeSeat: rules.Seat);
+                return;
+            }
+            if (tile is not null)
+                rules.Log("command.tile", $"选择地图板块 {tile}。");
+            rules.Board.Effects.RoundCommands.Add(new(defId, id, batch.Seat, batch.Plays[0].FigureId, tile));
+        }
         if (played is { CommandAttachment: false })
         {
             var definition = rules.Room.Package.Cards.Single(c => c.Id == played.DefId);

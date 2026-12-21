@@ -12641,6 +12641,100 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("west", false, true)]
+    [InlineData("east", false, false)]
+    [InlineData("west", true, false)]
+    [InlineData(null, false, false)]
+    public async Task RoundCommandUsesChosenTileAtRoundEnd(string? tile, bool move, bool attacks)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var later = Effect("late", "card", card, RuleTiming.RoundEnd,
+            """
+            {"type":"extraAttack","attacker":{"kind":"ally","objectKind":"figure","onCommandTile":true},
+             "target":{"kind":"enemy","objectKind":"figure","onCommandTile":true},"requireCandidate":true}
+            """) with { Source = new("card", card) { CommandThisRound = true } };
+        var room = await Create(http, token, [later], demo => demo with
+        {
+            Maps = demo.Maps.Select(m => m with { TileCells = tile is null ? null : new()
+                { ["west"] = [[1, 1], [2, 1]], ["east"] = [[1, 2], [2, 2]] } }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandWindow = RuleTiming.RoundStart, CommandChooseTile = true } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Health = 30, Size = new(1, 1), Surges = [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var ally = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        if (tile is null)
+        {
+            Assert.Null(start.Action.Choice);
+            return;
+        }
+        var pick = await red.Apply(Choose(start, "play"), token);
+        Assert.Equal(2, pick.Action.Choice!.Options!.Length);
+        var played = await red.Apply(Choose(pick, tile), token);
+        Assert.Contains(played.Zones.Single(z => z.Id == "p1-discard").Cards, c => c.DefId == card);
+        if (move)
+        {
+            await red.Apply(new { type = "activation.start", groupId = ally.Id }, token);
+            await red.Apply(new { type = "action.move" }, token);
+            await red.Apply(new { type = "figure.move", figureId = ally.FigureIds[0], x = 1, y = 2 }, token);
+            await red.Apply(new { type = "activation.end" }, token);
+        }
+        var end = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(attacks ? 1 : 0, end.Rolls.Count);
+        if (attacks)
+            Assert.Equal(enemy.FigureIds[0], end.Rolls.Single().Target!.Id);
+        Assert.Equal(2, end.Round);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undo.Round);
+        Assert.Empty(undo.Rolls);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task RoundCommandChecksWholeDefenderFootprint(int width, bool inside)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        EffectDef Bonus(bool exterior, int amount) => Effect($"cover-{amount}", "card", card, RuleTiming.AttackRoll,
+            $$"""{"type":"modifyRoll","field":"block","roll":"attack","delta":{{amount}}}""") with
+        {
+            Source = new("card", card) { CommandThisRound = true },
+            Conditions = new("hasTargets") { Target = new("target") { ObjectKind = "figure", Exterior = exterior } }
+        };
+        var room = await Create(http, token, [Bonus(false, 1), Bonus(true, 2)], demo => demo with
+        {
+            Maps = demo.Maps.Select(m => m with { InteriorCells = [[2, 1]] }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandWindow = RuleTiming.RoundStart } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(u.Id == "p2-unit-1" ? width : 1, 1), Health = 30 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var ally = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        await red.Apply(Choose(start, "play"), token);
+        await red.Apply(new { type = "activation.start", groupId = ally.Id }, token);
+        var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = ally.FigureIds[0],
+            target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
+        if (width > 1)
+            attack = await red.Apply(Choose(attack, "0"), token);
+        Assert.Equal(inside ? 1 : 2, Assert.Single(attack.Rolls).Modifiers.Block);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task RoundCommandChecksConditionsBeforeOfferingTheHand(bool eligible)
