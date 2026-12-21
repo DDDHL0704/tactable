@@ -646,7 +646,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
-`replaceDie` 可用 `chooseFrom` 让效果所属座位先从当前攻击骰池选择一颗匹配 `from` 的骰子，省略 `from` 时可选任意骰子。`optional` 允许跳过替换。`chooseTo: true` 再让该座位从包内攻击骰定义选择替换骰，此时可省略 `to`。同时使用 `chooseFrom` 和 `chooseTo: true` 时可填 `differentFrom: true`，替换候选排除原骰的编号，内容包须有至少两种攻击骰。骰子待选只用于 `attack.dicePool`。
+`replaceDie` 可用 `chooseFrom` 让效果所属座位先从当前指定的攻击或防御骰池选择一颗匹配 `from` 的骰子，省略 `from` 时可选任意骰子。`optional` 允许跳过替换。`chooseTo: true` 再让该座位从包内同骰池的定义选择替换骰，此时可省略 `to`。同时使用 `chooseFrom` 和 `chooseTo: true` 时可填 `differentFrom: true`，替换候选排除原骰的编号，对应骰池须有至少两种骰子。骰子待选用于 `attack.dicePool`，防御骰也可在 `attack.declare` 选择。待选替换防御骰时，指定的 `to` 也须为防御骰。
 
 棋子、牌、部署组和标记物的标记按房间实例记录，可用 `source.card` 引用来源牌。标记物的实例标记随标记物投影提供。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
 
@@ -1232,11 +1232,13 @@ type Roll = {
 
 双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
 
-1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
+1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
 3. 部署费用低的一方选择首轮先手。同费双方各掷一次先手骰，精度高的一方先手，平手重掷。骰子取 `settings.skirmishInitiativeDie`，省略取 `blue`，没有时兼容演示包的 `aim`。须为精度有变化的攻击骰。日志记录每次精度。
 4. 开房场景可声明 `skirmishMissionDecks?: {p1: string[]; p2: string[]}`。双方各一份非空场景编号列表，同一份内不重复，所有候选都须有双方部署区。确定先手后从该方列表等概率抽一个场景，按所抽场景的地图、门、公开标记和部署区重新布置。只抽一次，不递归使用抽到的场景所带牌堆。未配置时沿用开房场景。当前任务编号、棋盘、待选随快照恢复，撤销标准开场会回到抽取前。
 5. 通常由先手选区并部署本方全部棋子，再由另一方部署在另一区。若仅一方场上区有公开生效的 `skirmishUpgrade.chooseZoneDeployLast: true`，抽取任务后由该方选本方部署区，对手取得首轮先手并在剩余区先部署。双方都有时仍按通常顺序。选区不会重抽任务。选择棋子和朝向用 `effect` 待选，选格用 `story.placeCell`，均提交服务端给出的选项编号。服务端保留能尽量填满部署区的合法落位。区内放不下剩余底座时按数格距离提供最近合法格。双方完成后自动发起手牌并处理开场效果。待选期间沿用座位、版本和请求编号检查，撤销回到本次标准开场前。
+
+遭遇战附属牌的 `skirmishUpgrade.attachment.grantedTags` 给所附部署组及组内每枚棋子增加特性。数组非空，编号非空且不重复。只计本方场上正面朝上、公开且未禁用的附属牌，横置仍生效。效果、指令牌使用资格与按特性统计的友方组数均计入。棋子状态给的特性仍只对单枚生效。组军和开场附属资格按原单位定义判断。
 
 遭遇战附属牌可填 `skirmishUpgrade.attachment.allyRange`（正整数）。仅在单位能力的目标规格中显式填写 `useAttachmentRange: true` 时，才把原有的相邻或较短距离扩展到该范围。目标须为以来源为中心的其他友军（`relation: "ally"`），保留特性等其他筛选条件。未附属时沿用原距离。
 

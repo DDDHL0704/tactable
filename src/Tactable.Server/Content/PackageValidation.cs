@@ -12,6 +12,9 @@ internal static partial class PackageValidation
     [GeneratedRegex(@"\A([hv]):([0-9]+),([0-9]+)\z")]
     private static partial Regex EdgeId();
 
+    private static bool ValidTags(string[]? tags) => tags is null || tags.Length > 0
+        && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length;
+
     public static void Require(bool condition, string message)
     {
         if (!condition)
@@ -68,8 +71,7 @@ internal static partial class PackageValidation
         {
             Require(condition.Category is null || !string.IsNullOrWhiteSpace(condition.Category),
                 $"状态 {condition.Id} 的类别编号无效");
-            Require(condition.GrantedTags is null || condition.GrantedTags is { Length: > 0 } tags
-                && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length,
+            Require(ValidTags(condition.GrantedTags),
                 $"状态 {condition.Id} 的临时特性无效");
         }
         if (package.Settings?.SkirmishInitiativeDie is { } initiativeDie)
@@ -116,9 +118,8 @@ internal static partial class PackageValidation
                 Require(card.Deck != "command" && card.Cost is not null && upgrade.Rank is null or "regular" or "elite"
                     && (upgrade.Faction is null || !string.IsNullOrWhiteSpace(upgrade.Faction)), "遭遇战升级牌的牌堆、费用、级别或阵营无效");
                 Require(upgrade.CommandCostBonus >= 0, "指令牌费用上限加值不能为负数");
-                if (upgrade.Attachment?.TagsAny is { } traits)
-                    Require(traits.Length > 0 && traits.All(t => !string.IsNullOrWhiteSpace(t))
-                        && traits.Distinct().Count() == traits.Length, "附属升级牌特性须非空且不重复");
+                Require(ValidTags(upgrade.Attachment?.TagsAny) && ValidTags(upgrade.Attachment?.GrantedTags),
+                    "附属升级牌特性须非空且不重复");
                 if (upgrade.Attachment is { } attachment)
                     Require(attachment.AllyRange is null or > 0 && attachment.OutsideActivationMoveBonus >= 0,
                         "附属升级牌的友军范围须为正整数，激活外移动加值不能为负数");
@@ -199,8 +200,6 @@ internal static partial class PackageValidation
                     $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」的 commandCancel 需要固定费用上限或友方组特性，不指定使用棋子");
             if (card.CommandUser is { } user)
             {
-                static bool ValidTags(string[]? tags) => tags is null || tags.Length > 0
-                    && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length;
                 Require(card.Deck == "command" && !(user.Small && (user.Large || user.Massive))
                     && (!user.DuringActivation || card.CommandWindow is null)
                     && (user.AnyFigure || user.AdjacentTerminal || user.DuringActivation || user.AdjacentEnemy || user.VisibleOpposingPair || user.Unique || user.Small || user.Large || user.Massive || user.UnitName is not null

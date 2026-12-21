@@ -481,7 +481,7 @@ internal static class FigureDamage
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
             result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience,
             activationTokens, lastDefeated, attack, sourceFigureId, observers,
-            context.Room.Mode == "skirmish" ? EffectRuntime.FigureTags(context.Room.Package, before, includeNotes: false) : null);
+            context.Room.Mode == "skirmish" ? EffectRuntime.FigureTags(context.Room, context.Board, before, includeNotes: false) : null);
         var key = $"defeat:{before.Id}:{RoomState.NewId()}";
         var queued = context.Enqueue(RuleTiming.FigureDefeated, key,
             JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);

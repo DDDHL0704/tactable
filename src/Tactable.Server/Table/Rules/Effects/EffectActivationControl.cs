@@ -117,11 +117,13 @@ internal sealed partial class EffectExecution
         foreach (var ready in ReadyDeploymentGroups().Where(group => group.Owner == Seat))
         {
             var source = units[ready.UnitDefId];
-            var tags = (source.Tags ?? []).Where(allowed.Contains).ToHashSet();
+            var tags = SkirmishAttachments.GroupTags(rules.Room, Board, ready.Owner, ready.Id, source.Tags ?? [])
+                .Where(allowed.Contains).ToHashSet();
             foreach (var used in spent)
             {
                 var target = units[used.UnitDefId];
-                if (target.Cost <= source.Cost && tags.Overlaps(target.Tags ?? []))
+                if (target.Cost <= source.Cost
+                    && tags.Overlaps(SkirmishAttachments.GroupTags(rules.Room, Board, used.Owner, used.Id, target.Tags ?? [])))
                     yield return (ready, used);
             }
         }

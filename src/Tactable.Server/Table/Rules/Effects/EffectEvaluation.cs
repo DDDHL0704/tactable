@@ -160,12 +160,12 @@ internal sealed partial class EffectExecution
 
         if (state.Trigger.Timing == RuleTiming.DeployCost && id == Reference("deploy.figure")
             && Board.Figures.Find(item => item.Id == id && StoryVisibility.CanSeeFigure(Board, item.Id, Seat)) is { } placing)
-            return EffectRuntime.FigureTags(rules.Room.Package, placing).Contains(tag);
+            return EffectRuntime.FigureTags(rules.Room, Board, placing).Contains(tag);
 
         // 被击败的棋子已离开普通候选，击败窗口仍可检查它的单位特性。
         return state.Trigger.Timing == RuleTiming.FigureDefeated && id == Reference("defeat.figure")
             && Board.Figures.Find(item => item.Id == id && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } figure
-            && EffectRuntime.FigureTags(rules.Room.Package, figure).Contains(tag);
+            && EffectRuntime.FigureTags(rules.Room, Board, figure).Contains(tag);
     }
 
     private bool SharesTag(string? reference, string? otherReference)
@@ -534,11 +534,11 @@ internal sealed partial class EffectExecution
         // 费用还未确认，待部署棋子没有落点。仅改价操作可引用它。
         if (state.Trigger.Timing == RuleTiming.DeployCost && state.Steps.FirstOrDefault()?.Operation.Type == "modifyCost"
             && id == Reference("deploy.figure") && StoryVisibility.CanSeeFigure(Board, id, Seat) && Board.Figures.Find(figure => figure.Id == id) is { } deployment)
-            return new(id, deployment.Label, "figure", deployment.Owner, default, EffectRuntime.FigureTags(rules.Room.Package, deployment), deployment);
+            return new(id, deployment.Label, "figure", deployment.Owner, default, EffectRuntime.FigureTags(rules.Room, Board, deployment), deployment);
         if (state.Trigger.Timing == RuleTiming.FigureDefeated && state.Steps.FirstOrDefault()?.Operation is { Type: "modifyCost" }
             && Arg("duration").ValueKind == JsonValueKind.Object && id == Reference("defeat.figure")
             && Board.Figures.Find(figure => figure.Id == id && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat)) is { } defeated)
-            return new(id, defeated.Label, "figure", defeated.Owner, default, EffectRuntime.FigureTags(rules.Room.Package, defeated), defeated);
+            return new(id, defeated.Label, "figure", defeated.Owner, default, EffectRuntime.FigureTags(rules.Room, Board, defeated), defeated);
         foreach (var zone in Board.Zones)
         {
             var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));
@@ -583,7 +583,7 @@ internal sealed partial class EffectExecution
                 rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
             yield return new(figure.Id, GroupDisplay.Figure(Board, figure), hero ? "hero" : "figure", figure.Owner,
                 figure.IsWithdrawn ? default : MeasureTarget.ForFigure(figure.Id),
-                EffectRuntime.FigureTags(rules.Room.Package, figure), figure, UnitDefId: figure.UnitDefId);
+                EffectRuntime.FigureTags(rules.Room, Board, figure), figure, UnitDefId: figure.UnitDefId);
         }
         if (kind == "damageable")
             foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
@@ -658,7 +658,7 @@ internal sealed partial class EffectExecution
     }
 
     private EffectTarget DeploymentGroupTarget(GroupView group, string label) =>
-        new(group.Id, label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId), UnitDefId: group.UnitDefId);
+        new(group.Id, label, "deploymentGroup", group.Owner, default, GroupTags(group), UnitDefId: group.UnitDefId);
 
     private bool DeploymentWindowAllows(string unitDefId)
     {
@@ -668,6 +668,9 @@ internal sealed partial class EffectExecution
         return window?.Allows(unitDefId) != false
             && (window?.MaxGroups is not { } maximum || window.DeployedGroups < maximum);
     }
+
+    private string[] GroupTags(GroupView group) =>
+        SkirmishAttachments.GroupTags(rules.Room, Board, group.Owner, group.Id, UnitTags(group.UnitDefId));
 
     private string[] UnitTags(string unitDefId) =>
         EffectRuntime.UnitTags(rules.Room.Package, unitDefId);
