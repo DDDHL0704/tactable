@@ -385,6 +385,20 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         Assert.Contains("commandResponse", await Error(http, package));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task CommandPlayAreaRequiresAnActiveUserWithoutAttachment(bool active, bool attached)
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true, ["duringActivation"] = active };
+        card["commandStayInPlay"] = true;
+        card["commandAttachToUserGroup"] = attached;
+        Assert.Contains("独立留场", await Error(http, package));
+    }
+
     [Fact]
     public async Task DefeatActionRequiresActiveCommandUserAndUnrestrictedActions()
     {
