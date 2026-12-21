@@ -993,6 +993,10 @@ internal sealed partial class EffectValidation
                         $"{args.Label}的 onSuccess 需要允许弃牌");
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
+                case "returnExchangePayment":
+                    Require(depth == 0 && index == 0
+                        && OnlyAt(scope.Timing, RuleTiming.EffectAfter), $"{position}只能作为效果完成响应的第一步");
+                    break;
                 case "exchangeCommandDiscards":
                     args.String("prompt");
                     args.String("paymentPrompt");

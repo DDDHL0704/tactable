@@ -558,6 +558,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;
+        var exchangeStart = Definition.Completion?.TargetRef == "exchange.payment" ? rules.AppendedHookIndex : -1;
         while (state.Steps.Count > 0)
         {
             if (state.StepsRun >= 4096)
@@ -582,6 +583,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
         if (Definition.Completion is { } completion)
             EnqueueCompletion(completion);
+        // 两次弃牌事件和完成响应按原顺序先结算，再询问剩余涌动。
+        if (exchangeStart >= 0)
+            rules.PrioritizeAppendedHooks(exchangeStart);
     }
 
     private void EnqueueCompletion(EffectCompletion completion)
