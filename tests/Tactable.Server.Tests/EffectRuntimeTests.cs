@@ -9615,6 +9615,94 @@ public sealed class EffectRuntimeTests
         Assert.Empty(undo.Figures.Single(f => f.Id == figureId).Conditions);
     }
 
+    [Theory]
+    [InlineData("draw", 2)]
+    [InlineData("skip", 0)]
+    [InlineData("other", 1)]
+    [InlineData("empty", 1)]
+    [InlineData("borrow", 2)]
+    [InlineData("blocked", 1)]
+    [InlineData("noDeck", 0)]
+    public async Task RemoveOpponentCommandDiscardPreservesOtherZonesAndUndoes(string mode, int prevented)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string source = "p1-card-01", borrow = "p1-card-02";
+        var effects = new List<EffectDef>
+        {
+            Effect("clear", "card", source, RuleTiming.CommandCardPlay,
+                """{"type":"strain","amount":2,"target":{"kind":"self"}}""",
+                """{"type":"removeOpponentCommandDiscard"}""",
+                """
+                {"type":"if","condition":{"type":"tag","ref":"source.figure","tag":"scout"},
+                 "then":[{"type":"drawCommands","count":1}]}
+                """),
+            Effect("borrow", "card", borrow, RuleTiming.CommandCardPlay, """{"type":"borrowCommand"}""")
+                with { Cost = new("action", 1) }
+        };
+        if (mode == "blocked")
+            effects.Add(Effect("block", "unit", Unit, RuleTiming.ActivationStart, """{"type":"preventCommandDraw"}"""));
+        var room = await Create(http, token, effects.ToArray(), demo => demo with
+        {
+            Units = demo.Units.Select(u => u with { Health = 8, Tags = mode == "other" ? [] : ["scout"] }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id is source or borrow
+                ? c with { CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        static ZoneView Zone(TableView v, string id) => v.Zones.Single(z => z.Id == id);
+        object Play(string cardId) => new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } };
+        if (mode != "empty")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-discard", defId = "p2-card-02" }, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-01" }, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-deck", defId = "p2-card-03" }, token);
+        if (mode != "noDeck")
+            await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-03", count = 3 }, token);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "borrow")
+        {
+            var hand = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = borrow }, token);
+            var loan = await red.Apply(Play(Zone(hand, "p1-hand").Cards.Single().Id), token);
+            Assert.Single(Zone(loan, "p1-hand").BorrowedCommandIds!);
+        }
+        if (mode != "empty")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-discard", defId = "p2-card-03" }, token);
+        var before = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = source }, token);
+        var ids = Zone(before, "p2-discard").Cards.Select(c => c.Id).ToArray();
+        var cardId = Zone(before, "p1-hand").Cards.Single().Id;
+        var view = await red.Apply(Play(cardId), token);
+        if (mode != "noDeck")
+        {
+            Assert.Equal(ids, Zone(view, "p2-discard").Cards.Select(c => c.Id));
+            Assert.Null((await blue.View(v => v.Seq == view.Seq, token)).Action.Choice!.Options);
+            view = await red.Apply(Choose(view, prevented == 0 ? "@skip" : prevented.ToString()), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Empty(Zone(view, "p2-discard").Cards);
+        Assert.Null(Zone(view, "p1-hand").BorrowedCommandIds);
+        Assert.Single(Zone(view, "p2-deck").Cards);
+        Assert.Single(Zone(view, "p2-hand").Cards);
+        var drawn = mode is "other" or "blocked" or "noDeck" ? 0 : 1;
+        Assert.Equal(drawn, Zone(view, "p1-hand").Cards.Length);
+        Assert.Equal(Zone(before, "p1-deck").Cards.Length - prevented - drawn, Zone(view, "p1-deck").Cards.Length);
+        Assert.Equal(Zone(before, "p1-discard").Cards.Length + prevented + 1, Zone(view, "p1-discard").Cards.Length);
+        Assert.Equal(2 - prevented, view.Figures.Single(f => f.Id == figureId).Damage);
+        Assert.Equal(before.Action.ActionsLeft, view.Action.ActionsLeft);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(ids, Zone(undo, "p2-discard").Cards.Select(c => c.Id));
+        Assert.Equal(cardId, Zone(undo, "p1-hand").Cards.Single().Id);
+        Assert.Equal(Zone(before, "p1-deck").Cards.Length, Zone(undo, "p1-deck").Cards.Length);
+        Assert.Equal(0, undo.Figures.Single(f => f.Id == figureId).Damage);
+        if (mode == "borrow")
+            Assert.Equal(ids[0], Assert.Single(Zone(undo, "p1-hand").BorrowedCommandIds!));
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
