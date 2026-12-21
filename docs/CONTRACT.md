@@ -418,7 +418,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `board.round` 读取当前轮号，`source.unitDefId` 读取来源棋子的单位定义编号。遭遇战的卡牌来源可用 `source.discardCopies` 统计己方公开弃牌区中相同定义的其他正面牌。`source.discardCommandTag.<特性>` 统计该区其他正面指令牌中使用者条件 `tags` 或 `tagsAny` 列出该特性的牌数。每次 `removeAllConditions` 后可用 `removedConditions.count` 读取这一步实际移除的状态数，没有移除时为零。
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
-- `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
+- `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。遭遇战中 `source.canDrawCommand` 为布尔值，按 `drawCommands` 的禁抽、牌区和顶牌条件判断能否抽一张指令牌。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象，也可在 `compare` 中按编号与已选数组比较。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
@@ -444,7 +444,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。 `defeat.groupId` 是被击败棋子所在组的实例编号，开放组也提供。`setDeploymentGroupRestrictions.groupRef` 可直接引用它。若该部署组由剧本引用，`defeat.groupRef` 是该实例的剧本组编号，可用 `compare` 筛选。同单位定义的其他部署组各有自己的编号。击败响应结束后，若全组仍然被击败，其余附属牌留在持有方场上区并解除附属。
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
-- `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
+- `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
 - `minDamage` 按棋子当前已承受的伤害筛选 `figure` 或 `hero`。下限为非负整数，填 1 可只列出有伤害的棋子。
@@ -599,7 +599,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reduceOpponentControl` | 遭遇战中由使用者选所在或相邻的一个标记实例或一块已标注板块，本轮只对所选对象少计对方一枚参与控制的棋子。 |
 | `preventCommandDraw` | 遭遇战本轮双方不能抽取指令牌。包括手动抽牌、效果抽牌和状态阶段自动抽牌。 |
 | `preventOpponentCommands` | 遭遇战本轮对方不能打出指令牌，包括手动打出、阶段、攻防、掷骰和取消响应。 |
-| `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
+| `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。对手能看到增加的手牌背面和数量，看不到牌面。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
 | `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |
 | `inspectCommandTop` | 遭遇战中，效果所属方私下从对手牌堆顶连续可用的前 `count` 张指令牌中选一张公开弃置。仅一张时自动弃置，余牌顺序不变。仅实际弃牌后执行可选的 `onSuccess`，其中可引用已登记的 `discardedCommand.cost`。 |
@@ -774,7 +774,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `setNextActivationGroup` 可在攻击后用 `target: {kind: "target"}` 指定实际防守棋子所属组。登记时只接受公开、在场、有常规激活标记且当前未激活的组。零项时跳过。生效、失效和消耗规则沿用 `chooseNextActivationGroup`，命中等前提由效果条件声明。
 - `exchangeGroupReadiness` 在公开指令牌前检查本方是否有可交换的两组。先选就绪组，再选部署费用不高于它的已用组。两组都须公开、有棋子在场且不是同伴。两组单位的 `tags` 必须有至少一项相同且列入 `sharedTags` 的特性，不读取备注。每步只列能完成配对的组。选完后同时横置第一组、重置第二组，不插入激活。
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
-- `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
+- `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。移入牌库默认放在堆底。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
 - `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`weaponOf` 只列出指定英雄实际带入任务、可见且当前可横置的武器。可用 `weaponType` 筛选近战或远程。`forTask` 只用于直接牌引用。
 - `exhaust` 和 `readyCard` 待选可用 `storeAs` 保存实际横置或重置的卡牌实例编号，可交给 `completion.targetRef`。跳过待选时不写入，也不执行 `onSuccess`。
