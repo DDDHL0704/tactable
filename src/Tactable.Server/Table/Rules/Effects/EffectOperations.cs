@@ -135,6 +135,7 @@ internal sealed partial class EffectExecution
         ["inspectBothCommandTops"] = effect => effect.InspectBothCommandTops(),
         ["inspectCommandTop"] = effect => effect.InspectCommandTop(),
         ["discardRandomCommands"] = effect => effect.DiscardRandomCommands(),
+        ["removeOpponentCommandDiscard"] = effect => effect.RemoveOpponentCommandDiscard(),
         ["discardCommandTop"] = effect => effect.DiscardCommandTop(),
         ["claimTerminals"] = effect => effect.ClaimTerminals(),
         ["preventMutualAttacks"] = effect => effect.PreventMutualAttacks(),

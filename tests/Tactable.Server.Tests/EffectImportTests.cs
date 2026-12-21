@@ -297,6 +297,20 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task RemoveOpponentCommandDiscardRequiresCommandSourceAndPlayWindow()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var effect = Effect("card", "p1-card-01", """{"type":"removeOpponentCommandDiscard"}""");
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("移除对手指令弃牌", await Error(http, package));
+        effect["timing"] = new JsonArray("card.commandPlay");
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["deck"] = "普通";
+        Assert.Contains("移除对手指令弃牌", await Error(http, package));
+    }
+
+    [Fact]
     public async Task CommandActionOptionsRequireDistinctLabelsAndAnActiveUser()
     {
         using var http = app.CreateClient();

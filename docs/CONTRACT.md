@@ -595,6 +595,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |
 | `inspectCommandTop` | 遭遇战中，效果所属方私下从对手牌堆顶连续可用的前 `count` 张指令牌中选一张公开弃置。仅一张时自动弃置，余牌顺序不变。仅实际弃牌后执行可选的 `onSuccess`，其中可引用已登记的 `discardedCommand.cost`。 |
 | `discardRandomCommands` | 遭遇战中，从 `side` 指定方（`owner` 或 `opponent`）的可用指令手牌中随机公开弃置 `count` 张。不足时弃完，弃足才执行可选的 `onSuccess`。两种操作的 `count` 都是正整数。 |
+| `removeOpponentCommandDiscard` | 无参数。限遭遇战指令牌的 `card.commandPlay`。移除对手公开弃牌区内的可用指令牌实例，同时清除这些实例的借用资格。不触发弃牌，不撤回本轮已结算的效果。空堆仍继续后续操作。 |
 | `discardCommandTop` | 遭遇战中连续公开弃置对手牌堆顶的 `count` 张指令牌。遇到空堆或不可用的牌即停止。逐张触发弃牌，不触发抽牌。 |
 | `redrawSourceCommand` | 用于 `source.commandDiscardFor` 或 `source.commandRedrawOnDefeat` 的单操作效果。支付涌动或确认抽回后，从己方弃牌堆将原牌盖回手牌，保留其他弃牌顺序并触发抽牌窗口。 |
 | `redrawCommandHand` | 遭遇战中由效果所属方按 `prompt` 选择一个阵营。该方将手中可用指令牌洗回指令牌堆，再私下抽 `count` 张，牌不足时抽完。两项均必填，张数为正整数。 |

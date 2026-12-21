@@ -125,6 +125,11 @@ internal sealed partial class EffectValidation
                     args.Check("maxReinforceCost", value => Integer(value, 0), optional: true);
                     args.Check("shuffleSource", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
+                case "removeOpponentCommandDiscard":
+                    Require(scope.CardRef is { } sourceId && cards.GetValueOrDefault(sourceId) is { Deck: "command" }
+                        && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),
+                        $"{position}只能用于指令牌打出时移除对手指令弃牌");
+                    break;
                 case "searchCommandByFigureName":
                 case "borrowCommand":
                 case "attachCommandToEnemyGroup":
