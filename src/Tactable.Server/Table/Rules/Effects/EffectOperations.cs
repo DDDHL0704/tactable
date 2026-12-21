@@ -1078,7 +1078,7 @@ internal sealed partial class EffectExecution
         if (!borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
             && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
-        if (!TryGetExtraAttackDefinition(out var attack))
+        if (!TryGetExtraAttackDefinition(out var attack, out _))
             return false;
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
@@ -1091,14 +1091,28 @@ internal sealed partial class EffectExecution
         (Read<string[]>("excludeTargetRefs") ?? []).Append(ArgText("excludeTargetRef"))
             .Select(Reference).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
-    private bool TryGetExtraAttackDefinition(out AttackDef? attack)
+    private bool TryGetExtraAttackDefinition(out AttackDef? attack, out int count)
     {
+        count = 1;
         if (ArgText("attackFrom") == "defeat.figure")
         {
             attack = DefeatedAttack();
             return attack is not null;
         }
         attack = Read<AttackDef>("attack");
+        if (Arg("perAttackDie").ValueKind == JsonValueKind.True)
+        {
+            if (attack is null || Board.Figures.Find(f => f.Id == Source.FigureId) is not { } figure)
+                return false;
+            var original = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Attack;
+            count = Step.AttacksLeft ?? original.DiceChoice?.Count ?? original.Dice.Length;
+            attack = attack with
+            {
+                Reach = attack.Reach ?? (attack.Type == "melee" ? original.Reach : null),
+                Rerolls = original.Rerolls, FocusDie = original.FocusDie
+            };
+            return count > 0;
+        }
         if (attack?.DiceChoice is not { } choice || Read<string[]>("excludeDiceRefs") is not { } refs)
             return true;
 
@@ -1182,7 +1196,7 @@ internal sealed partial class EffectExecution
         var weaponAttackType = ArgText("attackType");
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
-        if (!TryGetExtraAttackDefinition(out var attack))
+        if (!TryGetExtraAttackDefinition(out var attack, out var count))
         {
             EffectRuntime.StoreNestedAttackResult(state, storeAs);
             return;
@@ -1243,6 +1257,9 @@ internal sealed partial class EffectExecution
         var surges = Read<SurgeDef[]>("surges");
         var excludedTargetIds = ExcludedAttackTargets();
         var borrowedWeapons = BorrowedWeapons();
+        // 首击锁定次数。每次只排下一击，重新挑选合法目标，无目标时自然结束。
+        if (count > 1)
+            state.Steps.Insert(1, Step with { AttacksLeft = count - 1 });
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,

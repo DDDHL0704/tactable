@@ -692,6 +692,12 @@ internal sealed partial class EffectValidation
                     break;
                 case "extraAttack":
                     args.Target("attacker", scope.Target);
+                    args.Check("perAttackDie", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    var perAttackDie = args["perAttackDie"].ValueKind == JsonValueKind.True;
+                    if (perAttackDie)
+                        Require(args.Has("attack") && args.Has("attacker")
+                            && ReadObject<TargetSpec>(args["attacker"], args.Label + "的 attacker")?.Kind == "self",
+                            args.Label + "的 perAttackDie 需要自身发起的临时攻击");
                     args.Check("controlAttacker", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     args.Target("target", optional: true);
@@ -714,6 +720,9 @@ internal sealed partial class EffectValidation
                         Require(!args.Has("weapon") && !args.Has("attackFrom")
                             && PackageValidation.ValidAttack(attack, dice, attackOnly: true),
                             args.Label + "的临时攻击定义无效，且不能同时配置 weapon 或 attackFrom");
+                        if (perAttackDie)
+                            Require(attack is { Dice.Length: > 0, DiceChoice: null, Rerolls: 0, FocusDie: null },
+                                args.Label + "的 perAttackDie 需要固定骰池，重掷和专注骰沿用单位配置");
                         Require(!args.Has("excludeDiceRefs") || attack?.DiceChoice is not null,
                             args.Label + "的 excludeDiceRefs 需要临时攻击的 diceChoice");
                     }
