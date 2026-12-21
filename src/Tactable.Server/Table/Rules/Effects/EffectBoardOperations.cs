@@ -100,8 +100,12 @@ internal sealed partial class EffectExecution
         return FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: mode != "push");
     }
 
-    private int MovementPoints(FigureView figure) => Number("points",
-        fallback: ActionEngine.Speed(rules.Room, Board, figure));
+    private int MovementPoints(FigureView figure)
+    {
+        var points = Number("points", fallback: ActionEngine.Speed(rules.Room, Board, figure));
+        return Arg("points").ValueKind == JsonValueKind.Undefined && ArgText("mode") is null or "voluntary"
+            ? SkirmishAttachments.MoveBudget(rules.Room, Board, figure, points) : points;
+    }
 
     private Dictionary<Cell, MovementReach> MovementDestinations(FigureView figure, string? mode,
         HashSet<string>? allowEndOnFigureIds = null)

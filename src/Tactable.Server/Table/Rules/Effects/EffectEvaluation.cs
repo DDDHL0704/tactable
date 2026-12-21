@@ -327,6 +327,13 @@ internal sealed partial class EffectExecution
             ? (long?)null : NumberValue(spec.MaxFigureCost, 0);
         var minimumFigureCost = spec.MinFigureCost.ValueKind == JsonValueKind.Undefined
             ? (long?)null : NumberValue(spec.MinFigureCost, 0);
+        // 只扩展单位能力明确指定的友军目标，不改变其他相邻判定。
+        if (spec.UseAttachmentRange && Definition.Source.Kind == "unit"
+            && Board.Figures.Find(f => f.Id == Source.FigureId) is { } holder
+            && SkirmishAttachments.ForFigure(rules.Room, Board, holder)?.AllyRange is { } extended
+            && extended > (spec.Range ?? 1))
+            spec = spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
+
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
             || spec.MinRange.HasValue || spec.LineOfSight.HasValue;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
