@@ -12641,6 +12641,68 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(5, true)]
+    [InlineData(null, true)]
+    [InlineData(2, false)]
+    public async Task ActiveReinforcementShufflesPlayedCopyOnlyAfterPlacement(int? cost, bool defeated)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var reinforce = Effect("restore", "card", card, RuleTiming.CommandCardPlay,
+            """{"type":"reinforceAdjacent","tag":"guard","shuffleSource":true}""") with
+        {
+            Cost = new("action", 1),
+            Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+        };
+        var room = await Create(http, token, [reinforce], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Figures = 2, Size = new(1, 1), Cost = 10,
+                ReinforceCost = cost, Tags = ["guard"] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var actor = await Place(red, "p1", 5, 1, token);
+        var lost = group.FigureIds[1];
+        if (defeated)
+            await red.Apply(new { type = "figure.defeat", figureId = lost }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-02", count = 4 }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card, count = 2 }, token);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var hand = start.Zones.Single(z => z.Id == "p1-hand").Cards;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId = hand[1].Id, figureId = actor.FigureIds[0] } } };
+        if (!defeated)
+        {
+            Assert.Contains("没有可增援", (await red.Do(play, token)).Error);
+            return;
+        }
+        var cells = await red.Apply(play, token);
+        Assert.Equal(lost, cells.Action.Choice!.Placement!.FigureId);
+        Assert.Single(cells.Zones.Single(z => z.Id == "p1-play").Cards, c => c.Id == hand[1].Id);
+        var placed = await red.Apply(Choose(cells, "cell:1:2"), token);
+        Assert.False(placed.Figures.Single(f => f.Id == lost).Defeated);
+        Assert.Equal(1, placed.Action.ActionsLeft);
+        Assert.Empty(placed.Zones.Single(z => z.Id == "p1-discard").Cards);
+        Assert.Empty(placed.Zones.Single(z => z.Id == "p1-play").Cards);
+        Assert.Equal(hand[0].Id, Assert.Single(placed.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
+        var deck = placed.Zones.Single(z => z.Id == "p1-deck").Cards;
+        Assert.Equal(5, deck.Length);
+        Assert.All(deck, c => Assert.Null(c.DefId));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.True(undo.Figures.Single(f => f.Id == lost).Defeated);
+        Assert.Equal(2, undo.Action.ActionsLeft);
+        Assert.Equal(hand, undo.Zones.Single(z => z.Id == "p1-hand").Cards);
+        Assert.Equal(start.Zones.Single(z => z.Id == "p1-deck").Cards, undo.Zones.Single(z => z.Id == "p1-deck").Cards);
+    }
+
+    [Theory]
     [InlineData("west", false, true)]
     [InlineData("east", false, false)]
     [InlineData("west", true, false)]
