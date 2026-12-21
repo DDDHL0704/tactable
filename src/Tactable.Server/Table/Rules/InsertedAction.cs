@@ -18,7 +18,7 @@ internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivatio
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
     string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null,
-    bool CountsAsAttack = false, string? SourceEffectId = null, string? ChooseSeat = null)
+    bool CountsAsAttack = false, string? SourceEffectId = null, string? ChooseSeat = null, bool MovementPointsOnly = false)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -124,6 +124,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
         rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}", audience);
+        if (MovementPointsOnly)
+            return;
         if (UsesActionWindow)
             ActionEngine.CompleteAction(rules, "action.move", default, board.Activation);
         else
