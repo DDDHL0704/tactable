@@ -128,6 +128,8 @@ internal sealed partial class EffectValidation
         if (effect.Operations is [{ Type: "reduceDefeatPoints" }])
             Require(effect.Source.CommandResponse == "nonUniqueGroupDefeated",
                 $"{label}的 reduceDefeatPoints 需要非唯一组全灭响应");
+        if (effect.Timing?.Contains(RuleTiming.FigureBeforeLeaveSpace) == true)
+            Require(effect.Source.CommandResponse == "support", $"{label}的离格前窗口仅用于支援响应");
         if (effect.Source.CommandResponse is { } role)
         {
             var groupLoss = role == "nonUniqueGroupDefeated";
@@ -145,14 +147,14 @@ internal sealed partial class EffectValidation
                             or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
                             || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
                                 or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget
-                                or RuleTiming.FigureBeforeDefeat])),
+                                or RuleTiming.FigureBeforeLeaveSpace or RuleTiming.FigureBeforeDefeat])),
                 $"{label}的 commandResponse 需要匹配的使用者、响应时点和操作");
             Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
                 && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
                 && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
                     && timing == responseTiming)) == 1,
-                $"{label}的指令牌在攻防、检定、效果掷骰、重掷、击败前、全组击败和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
+                $"{label}的指令牌在攻防、检定、效果掷骰、重掷、击败前、全组击败、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
             Require(effect.Source.CommandResponse == "support" && effect.Operations is
