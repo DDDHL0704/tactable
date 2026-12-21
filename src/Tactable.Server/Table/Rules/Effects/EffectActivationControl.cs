@@ -99,9 +99,53 @@ internal sealed partial class EffectExecution
         effect.Values[$"{storeAs}.status"] = JsonSerializer.SerializeToElement(status);
     }
 
-    private bool HasGroupResponseCandidate() =>
-        Definition.Source.CommandResponse != "groupEnd" || GroupActivationFilter() is { } legal
-            && TargetCandidates(TargetSpecFor("target"), legal).Length > 0;
+    private bool HasGroupResponseCandidate()
+    {
+        if (Definition.Source.CommandResponse != "groupEnd")
+            return true;
+        if (Step.Operation.Type == "exchangeGroupReadiness")
+            return GroupExchanges().Any();
+        return GroupActivationFilter() is { } legal && TargetCandidates(TargetSpecFor("target"), legal).Length > 0;
+    }
+
+    private IEnumerable<(GroupView Ready, GroupView Used)> GroupExchanges()
+    {
+        // 只比较指定的牌面特性，忽略备注和内容包用于分类的辅助标签。
+        var allowed = Read<string[]>("sharedTags")!.ToHashSet();
+        var units = rules.Room.Package.Units.ToDictionary(unit => unit.Id);
+        var spent = UsedDeploymentGroups().Where(group => group.Owner == Seat && !group.IsCompanion).ToArray();
+        foreach (var ready in ReadyDeploymentGroups().Where(group => group.Owner == Seat))
+        {
+            var source = units[ready.UnitDefId];
+            var tags = (source.Tags ?? []).Where(allowed.Contains).ToHashSet();
+            foreach (var used in spent)
+            {
+                var target = units[used.UnitDefId];
+                if (target.Cost <= source.Cost && tags.Overlaps(target.Tags ?? []))
+                    yield return (ready, used);
+            }
+        }
+    }
+
+    private void ExchangeGroupReadiness()
+    {
+        ChoiceOptionView Option(GroupView group) => new(group.Id, GroupDisplay.Group(Board, group));
+        var pairs = GroupExchanges().ToArray();
+        var choices = pairs.Select(pair => pair.Ready).DistinctBy(group => group.Id).Select(Option).ToArray();
+        if (Pick("exhaust", choices, "选择要横置的部署组", always: true) is not { } first)
+            return;
+        var matches = pairs.Where(pair => pair.Ready.Id == first).ToArray();
+        if (Pick("restore", matches.Select(pair => Option(pair.Used)).ToArray(), "选择要重置的部署组",
+                always: true) is not { } second)
+            return;
+
+        // 取消或仍在选组时不改动任何一组。两项变更随本次激活结束一起撤销。
+        var (ready, used) = matches.Single(pair => pair.Used.Id == second);
+        BoardActions.UpdateActivations(Board, Board.Groups.IndexOf(ready), ready.ActivationTokens, ready.ActivationTokens);
+        BoardActions.UpdateActivations(Board, Board.Groups.IndexOf(used), used.ActivationTokens, 0);
+        state.Details.Add($"横置「{GroupDisplay.Group(Board, ready)}」，重置「{GroupDisplay.Group(Board, used)}」。");
+        state.Changed = true;
+    }
 
     // 公开手牌前和实际选择部署组时使用同一套条件。
     private Func<EffectTarget, bool>? GroupActivationFilter()
