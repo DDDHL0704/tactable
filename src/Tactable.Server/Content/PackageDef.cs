@@ -336,6 +336,12 @@ public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Uniq
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UniqueArmy { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChooseZoneDeployLast { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DoubleEnemyStrainDiscard { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AlliedDeploymentsDef? Allies { get; init; }
 }

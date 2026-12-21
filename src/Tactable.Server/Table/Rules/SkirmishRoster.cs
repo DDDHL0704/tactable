@@ -6,6 +6,14 @@ internal static class SkirmishRoster
 {
     private sealed record Deployment(string Name, string? Faction, string? Rank, bool Unique, int Cost);
 
+    internal static bool HasUpgrade(RuleBatchContext rules, string seat, Func<SkirmishUpgradeDef, bool> matches)
+    {
+        var play = rules.Board.Zones.Find(zone => zone.Id == $"{seat}-play" && !zone.Disabled);
+        return play is not null && play.Cards.Any(card => card.FaceUp && !card.Disabled && card.SecretOwner is null
+            && card.DefId is { } id && rules.Room.Package.Cards.FirstOrDefault(c => c.Id == id)?.SkirmishUpgrade is { } upgrade
+            && matches(upgrade));
+    }
+
     internal static int Validate(RuleBatchContext rules, string seat)
     {
         var package = rules.Room.Package;

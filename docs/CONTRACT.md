@@ -497,7 +497,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `distributeStrain` | `amount`（非负整数或数值表达式）和 `target`。沿用 `distributeDamage` 的英雄筛选、分配待选和激活标记上限。选完后，每名英雄所分到的疲劳合成一笔按普通疲劳结算，超出耐力的部分转为伤害。 |
 | `destroyToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物并清理其互动记录。剧本按 `destroyed` 记录，供标记物移除事件使用。 |
 | `removeToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物、清理互动记录，剧本原因记为 `removed`。移除物资箱时不抽补给牌，领取计数不增加。 |
-| `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。每张抵消 1 点疲劳，剩余疲劳转为伤害。待选只显示可弃张数，确认后公开弃置。没有可弃牌时直接结算。 |
+| `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。通常每张抵消 1 点疲劳。对方场上区有公开生效的 `skirmishUpgrade.doubleEnemyStrainDiscard: true` 时，每两张抵消 1 点，不叠加。只列牌堆顶连续可弃的完整组数对应的张数与抵消点数，选项编号为弃牌张数，确认后公开弃置。凑不足一组或跳过时不弃，剩余疲劳转为伤害。 |
 | `cleave` | `amount` ≥ 0、`target` |
 | `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、净伤害为零或顺劈被禁止时均不询问。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
@@ -1229,11 +1229,11 @@ type Roll = {
 
 双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
 
-1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
+1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
 3. 部署费用低的一方选择首轮先手。同费双方各掷一次先手骰，精度高的一方先手，平手重掷。骰子取 `settings.skirmishInitiativeDie`，省略取 `blue`，没有时兼容演示包的 `aim`。须为精度有变化的攻击骰。日志记录每次精度。
 4. 开房场景可声明 `skirmishMissionDecks?: {p1: string[]; p2: string[]}`。双方各一份非空场景编号列表，同一份内不重复，所有候选都须有双方部署区。确定先手后从该方列表等概率抽一个场景，按所抽场景的地图、门、公开标记和部署区重新布置。只抽一次，不递归使用抽到的场景所带牌堆。未配置时沿用开房场景。当前任务编号、棋盘、待选随快照恢复，撤销标准开场会回到抽取前。
-5. 先手选区并部署本方全部棋子，再由另一方部署在另一区。选择棋子和朝向用 `effect` 待选，选格用 `story.placeCell`，均提交服务端给出的选项编号。服务端保留能尽量填满部署区的合法落位。区内放不下剩余底座时按数格距离提供最近合法格。双方完成后自动发起手牌并处理开场效果。待选期间沿用座位、版本和请求编号检查，撤销回到本次标准开场前。
+5. 通常由先手选区并部署本方全部棋子，再由另一方部署在另一区。若仅一方场上区有公开生效的 `skirmishUpgrade.chooseZoneDeployLast: true`，抽取任务后由该方选本方部署区，对手取得首轮先手并在剩余区先部署。双方都有时仍按通常顺序。选区不会重抽任务。选择棋子和朝向用 `effect` 待选，选格用 `story.placeCell`，均提交服务端给出的选项编号。服务端保留能尽量填满部署区的合法落位。区内放不下剩余底座时按数格距离提供最近合法格。双方完成后自动发起手牌并处理开场效果。待选期间沿用座位、版本和请求编号检查，撤销回到本次标准开场前。
 
 遭遇战确认开场布置时（包括首次激活或手动结束首轮自动确认），每方分别检查自己的牌库。手牌为空且牌库正好有 15 张可抽的 `deck: "command"` 指令牌时，自动洗匀并抽 3 张，再处理开场效果。已手抽和不完整的自由牌库不自动发起手牌。
 
