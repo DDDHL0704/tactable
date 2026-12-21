@@ -157,7 +157,7 @@ internal sealed partial class BoardActions
         }
     }
 
-    private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius,
+    internal IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius,
         string? excludedId = null, bool includeCenter = false, bool mobileOrigin = false)
     {
         if (cell is null)
@@ -211,16 +211,16 @@ internal sealed partial class BoardActions
         if (cell is null || damage <= 0)
             return;
         foreach (var target in BlastTargets(center, cell, radius, excludedId, includeCenter, mobileOrigin).ToArray())
-        {
-            if (target.Kind == "figure")
-            {
-                ApplyEffectFigureDamage(target.Id, damage, audience, sourceFigureId, damageLabel);
-                continue;
-            }
+            ApplyAreaTargetDamage(target, damage, audience, sourceFigureId, damageLabel);
+    }
 
-            var targetAudienceForObject = StoryVisibility.Intersect(audience, ObjectAudience(board, target));
-            ApplyObjectAttackDamage(rules!, target, damage, damageLabel, targetAudienceForObject);
-        }
+    internal void ApplyAreaTargetDamage(AttackTarget target, int damage, string? audience, string? sourceFigureId, string damageLabel)
+    {
+        if (target.Kind == "figure")
+            ApplyEffectFigureDamage(target.Id, damage, audience, sourceFigureId, damageLabel);
+        else
+            ApplyObjectAttackDamage(rules!, target, damage, damageLabel,
+                StoryVisibility.Intersect(audience, ObjectAudience(board, target)));
     }
 
     internal void ApplyEffectFigureDamage(string figureId, int damage, string? audience, string? sourceFigureId, string label)

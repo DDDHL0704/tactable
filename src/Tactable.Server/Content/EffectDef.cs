@@ -171,6 +171,9 @@ public sealed record TargetSpec(string Kind)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? TokensOnly { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AttackTargetRadius { get; init; }
+
     public int? Range { get; init; }
     public string? Selector { get; init; }
 

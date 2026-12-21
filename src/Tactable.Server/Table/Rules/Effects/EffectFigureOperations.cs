@@ -14,12 +14,17 @@ internal sealed partial class EffectExecution
 
     private void Damage()
     {
-        if (Target(legal: item => item.Figure is not null || item.Kind == "damageable") is not { } target)
+        var area = TargetSpecFor("target")?.AttackTargetRadius is not null;
+        if (Target(legal: item => item.Figure is not null || item.Kind == "damageable"
+            || area && item.Kind == "door") is not { } target)
             return;
         var amount = Number("amount");
         var resolveHooks = Arg("resolveDamageHooks").ValueKind == JsonValueKind.True;
         var start = resolveHooks ? rules.AppendedHookIndex : 0;
-        if (target.Figure is { } figure)
+        if (area)
+            new BoardActions(rules.Room, Board, Seat, default, rules)
+                .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "效果");
+        else if (target.Figure is { } figure)
             ApplyFigureDamage(figure, amount);
         else
             new BoardActions(rules.Room, Board, Seat, default).ApplyEffectTokenDamage(target.Id, amount);

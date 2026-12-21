@@ -512,6 +512,10 @@ internal sealed partial class EffectValidation
             && target.IncludeWithdrawn != true && (target.Range is null || target.MinRange <= target.Range)
             && (target.Kind != "adjacent" || target.MinRange <= 1),
             $"{label}的 minRange 需要在场棋子目标及不超过范围上限的非负距离");
+        Require(target.AttackTargetRadius is null || target is
+            { AttackTargetRadius: > 0, Kind: "playerChoice", ObjectKind: "damageable", Selector: null,
+              Anchor: null, Range: null, LineOfSight: null, LineOfSightTo: null },
+            $"{label}的 attackTargetRadius 需要正整数和独立的 playerChoice 受伤目标筛选");
         Require(target.TokensOnly is null || target.ObjectKind == "damageable",
             $"{label}的 tokensOnly 需要 damageable 目标");
         Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
