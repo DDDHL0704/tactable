@@ -135,6 +135,11 @@ internal static class SkirmishAttachments
         room.Mode == "skirmish"
             ? AttachedUpgrade(room, board, figure.Owner, figure.GroupId)?.SkirmishUpgrade?.Attachment : null;
 
+    // 按当前附属关系读取，组军限制仍按单位定义检查。
+    internal static string[] GroupTags(RoomState room, BoardState board, string owner, string groupId, string[] tags) =>
+        room.Mode == "skirmish" && AttachedUpgrade(room, board, owner, groupId)?.SkirmishUpgrade?.Attachment?.GrantedTags is { } extra
+            ? tags.Union(extra).ToArray() : tags;
+
     private static CardDef? AttachedUpgrade(RoomState room, BoardState board, string owner, string groupId)
     {
         var play = board.Zones.Find(z => z.Id == $"{owner}-play" && !z.Disabled);

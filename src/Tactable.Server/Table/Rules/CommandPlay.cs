@@ -108,7 +108,7 @@ internal static partial class CommandPlay
         if (figure is null)
             return false;
         var unit = rules.Room.Package.Units.Single(u => u.Id == figure.UnitDefId);
-        var tags = EffectRuntime.FigureTags(rules.Room.Package, figure, includeNotes: false);
+        var tags = EffectRuntime.FigureTags(rules.Room, rules.Board, figure, includeNotes: false);
         return (user?.UnitName is null || user.UnitName == unit.Name)
             && (user?.UnitDefIds is null || user.UnitDefIds.Contains(unit.Id))
             && (user?.Faction is null || user.Faction == unit.Faction)

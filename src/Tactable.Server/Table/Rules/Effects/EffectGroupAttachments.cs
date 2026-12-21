@@ -95,7 +95,7 @@ internal sealed partial class EffectExecution
         if (requiredTags is null && tagsAny is null)
             return true;
 
-        var tags = UnitTags(group.UnitDefId);
+        var tags = GroupTags(group);
         return (requiredTags is null || requiredTags.All(tags.Contains))
             && (tagsAny is null || tagsAny.Any(tags.Contains));
     }

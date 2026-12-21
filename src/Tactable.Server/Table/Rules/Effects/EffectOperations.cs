@@ -1034,7 +1034,7 @@ internal sealed partial class EffectExecution
         if (Arg("chooseTo").ValueKind == JsonValueKind.True)
         {
             var differentFrom = Arg("differentFrom").ValueKind == JsonValueKind.True;
-            var options = rules.Room.Package.Dice.Where(die => die.Pool == "attack" && (!differentFrom || die.Id != from))
+            var options = rules.Room.Package.Dice.Where(die => die.Pool == pool && (!differentFrom || die.Id != from))
                 .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh))).ToArray();
             var selected = Pick("replaceDie.to", options, "请选择替换骰", always: true);
             if (rules.IsPaused || selected is null)
