@@ -438,7 +438,7 @@ internal sealed partial class BoardActions
         IsAttackFigure(figure) && !figure.IsIncapacitated;
 
     private static string TargetChoiceLabel(AttackCandidate candidate) =>
-        candidate.Positions[0].Cell is { } cell ? $"{candidate.Label}（{cell.X}，{cell.Y}）" : candidate.Label;
+        candidate.Positions[0].Cell is { } cell ? $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）" : candidate.Label;
 
     private string? AttackAudience(string attackerId, AttackTarget target) =>
         !StoryVisibility.CanSeeFigure(board, attackerId, null)

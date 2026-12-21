@@ -431,6 +431,9 @@ public sealed class AttackPipelineTests
         {
             Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
             Assert.Contains("1 点伤害", view.Action.Choice!.Prompt);
+            var targets = view.Action.Choice.Options!;
+            Assert.Contains(targets, o => o.Label.EndsWith("（第 3 行第 2 列）"));
+            Assert.Contains(targets, o => o.Label.EndsWith("（第 1 行第 2 列）"));
             view = await player.Apply(Choose(view, mode == "skipFirst" ? "finish" : "0"), token);
             Assert.All(view.Figures, f => Assert.Equal(0, f.Damage));
             Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
@@ -495,7 +498,7 @@ public sealed class AttackPipelineTests
 
         var selecting = await player.Apply(Attack(attacker.Id, target.Id), token);
         var selected = Assert.Single(selecting.Action.Choice!.Options!, option =>
-            option.Label.Contains($"（{cellX}，{cellY}）", StringComparison.Ordinal));
+            option.Label.Contains($"第 {cellY + 1} 行第 {cellX + 1} 列，", StringComparison.Ordinal));
         var result = await player.Apply(Choose(selecting, selected.Id), token);
         if (skipsBeforeActivation is { } skips)
         {
@@ -557,7 +560,7 @@ public sealed class AttackPipelineTests
         var selecting = await player.Apply(Attack(attacker.Id, target.Id), token);
         var cellChoice = selecting.Action.Choice!;
         var selectedCell = Assert.Single(cellChoice.Options!, option =>
-            option.Label.Contains($"（{cellX}，{cellY}）", StringComparison.Ordinal));
+            option.Label.Contains($"第 {cellY + 1} 行第 {cellX + 1} 列，", StringComparison.Ordinal));
         var resolved = await player.Apply(Choose(selecting, selectedCell.Id), token);
         while (resolved.Action.Choice?.Kind == "surge")
             resolved = await player.Apply(Choose(resolved, "finish"), token);
@@ -3285,7 +3288,7 @@ public sealed class AttackPipelineTests
         var resumed = await restored.Connect(roomId, "运输队", token);
         Assert.Equal(waiting.Seq, resumed.Seq);
         Assert.Equal("token.chooseDropCell", resumed.Action.Choice?.Kind);
-        Assert.Equal(new[] { "坐标（3，1）", "坐标（4，1）" },
+        Assert.Equal(new[] { "第 2 行第 4 列", "第 2 行第 5 列" },
             resumed.Action.Choice!.Options!.Select(option => option.Label));
         var dropped = await restored.Apply(Choose(resumed, "1"), token);
         Assert.Null(dropped.Action.Choice);
@@ -3334,6 +3337,8 @@ public sealed class AttackPipelineTests
             var selecting = await player.Apply(Attack(attacker, defender), token);
             var choice = Assert.IsType<ChoiceView>(selecting.Action.Choice);
             Assert.Equal("attack.cell", choice.Kind);
+            Assert.StartsWith("第 2 行第 4 列，距离 ", choice.Options![0].Label);
+            Assert.StartsWith("第 2 行第 5 列，距离 ", choice.Options[1].Label);
             Assert.Equal(2, choice.OptionCount);
             Assert.Equal(1, selecting.Action.ActionsLeft);
             Assert.Empty(selecting.Rolls);

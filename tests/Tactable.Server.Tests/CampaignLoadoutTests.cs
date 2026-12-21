@@ -549,7 +549,7 @@ public sealed class CampaignLoadoutTests
         }
         Assert.Equal("attack.weapon", table.Action.Choice?.Kind);
         table = await officer.Apply(ResolveChoice(table, weapon.Id), game.Token);
-        foreach (var (target, cell) in new[] { (scout, "（5，4）"), (ally, "（4，5）") })
+        foreach (var (target, cell) in new[] { (scout, "（第 5 行第 6 列）"), (ally, "（第 6 行第 5 列）") })
         {
             Assert.Equal("attack.target", table.Action.Choice?.Kind);
             var option = Assert.Single(table.Action.Choice!.Options!, item => item.Label.EndsWith(cell));

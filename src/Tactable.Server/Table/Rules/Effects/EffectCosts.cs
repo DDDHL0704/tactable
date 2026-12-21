@@ -12,10 +12,10 @@ internal sealed partial class EffectExecution
             return true;
 
         var onDeclaration = EffectRuntime.OffersOnDeclaration(Definition, state.Trigger.Timing);
-        if (cost is null)
+        if (cost is null || cost == CostSpec.ConfirmOnly)
         {
             // 确认随批次保存，多步效果中间再次待选时沿用这次确认。
-            state.CostPaid = !onDeclaration || ConfirmUse("使用");
+            state.CostPaid = (cost is null && !onDeclaration) || ConfirmUse("使用");
             return state.CostPaid;
         }
         // 涨落与每次选购次数由攻击流水线核算。只接收已购买的涌动效果。
