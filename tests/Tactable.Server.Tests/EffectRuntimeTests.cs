@@ -12822,6 +12822,58 @@ public sealed class EffectRuntimeTests
         Assert.Equal(expire, attack.Action.Choice?.Kind == "surge");
     }
 
+    [Fact]
+    public async Task CommandAttachesToActingGroupAndExhaustsForOneAttack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var sight = Effect("scope", "card", card, RuleTiming.AttackTargeting,
+            """{"type":"modifyAttackSight","ignoreFigures":true}""",
+            """{"type":"exhaust","card":"source.card"}""") with
+        {
+            Source = new("card", card) { GroupAttachment = "attached" }, Mode = "activated"
+        };
+        var room = await Create(http, token, [sight], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+            {
+                CommandAttachToUserGroup = true,
+                CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true }
+            } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Health = 20,
+                Attack = new("ranged", ["strike"]), Surges = [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var other = await Place(red, "p1", 2, 1, token);
+        var target = await Place(red, "p2", 3, 1, token);
+        var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        object Play(GroupView group) => new { type = "card.playCommands",
+            plays = new[] { new { cardId, figureId = group.FigureIds[0] } } };
+        CardView Attached(TableView view) => view.Zones.Single(z => z.Id == "p1-play").Cards.Single(c => c.Id == cardId);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var attack = new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } };
+        Assert.False((await red.Do(attack, token)).Ok);
+        Assert.False((await red.Do(Play(other), token)).Ok);
+        var played = await red.Apply(Play(actor), token);
+        Assert.Equal(actor.Id, Attached(played).AttachedToGroupId);
+        var choose = await red.Apply(attack, token);
+        var result = await red.Apply(Choose(choose, "activate"), token);
+        Assert.True(Attached(result).Exhausted);
+        Assert.True(Assert.Single(result.Rolls).Applied);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.False(Attached(undo).Exhausted);
+        Assert.Empty(undo.Rolls);
+        var restored = await red.Apply(new { type = "undo" }, token);
+        Assert.Null(restored.Zones.Single(z => z.Id == "p1-hand").Cards.Single().AttachedToGroupId);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -12870,6 +12922,13 @@ public sealed class EffectRuntimeTests
         var roll = Assert.Single(view.Rolls);
         Assert.True(roll.Applied);
         Assert.Equal(defense, roll.Dice.Count(d => d.Pool == "defense"));
+        var marked = roll.Dice.Select(d => d.ResultRemoved).ToArray();
+        Assert.Equal(defense > 0 ? 1 : 0, marked.Count(value => value));
+        if (defense > 0)
+            Assert.True(roll.Dice.Last(d => d.Pool == "defense").ResultRemoved);
+        await using var opponent = new TableSession(app);
+        var history = await opponent.Join(room, "蓝方", "p2", token);
+        Assert.Equal(marked, Assert.Single(history.Rolls).Dice.Select(d => d.ResultRemoved));
         Assert.Equal(1 + 2 * Math.Max(0, defense - 1), roll.Tally!.Block);
         Assert.Equal(Math.Max(0, defense - 1), roll.Tally.Evade);
         Assert.Equal(defense == 0, view.Zones.Single(z => z.Id == "p1-hand").Cards.Length == 1);

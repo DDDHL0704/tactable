@@ -122,8 +122,17 @@ internal static class GroupAttachments
         for (var index = 0; index < zone.Cards.Count; index++)
         {
             var card = zone.Cards[index];
-            if (card.AttachedToGroupId == groupId)
-                zone.Cards[index] = card with { AttachedToGroupId = null };
+            if (card.AttachedToGroupId != groupId)
+                continue;
+            var detached = card with { AttachedToGroupId = null };
+            if (card.CommandAttachment)
+            {
+                zone.Cards.RemoveAt(index--);
+                board.Zones.Single(z => z.Id == $"{zone.Owner}-discard").Cards.Add(
+                    detached with { CommandAttachment = false, Exhausted = false });
+            }
+            else
+                zone.Cards[index] = detached;
         }
     }
 

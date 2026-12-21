@@ -338,6 +338,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- 遭遇战指令牌可设 `cards[].commandAttachToUserGroup: true`，须同时设 `commandUser.duringActivation: true`。成功结算后在本方场上区正面保留，实例标记 `commandAttachment: true`，`attachedToGroupId` 指向使用者所在组。被取消则不附属。可用 `source.groupAttachment: "attached"` 为该组配置能力。该组被消灭或移除时解除附属并弃牌。
 - `cards[].commandCancelNext: true` 仅限 `round.start`。若打出后未被取消，该牌正面留场，自动取消任一方下一张指令牌，先弃目标牌再弃本牌。没有新牌时继续留场。使用行动支付的指令牌由当前激活棋子打出，服务端在公开前核对行动余额。
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
 - 普通打出、从手中公开移入打出区、攻防及掷骰响应都在公开后、执行前按先攻顺序私下询问。沿用 `effect` 待选，选手牌实例编号或 `@skip`。取消牌只能在这里使用，也能被另一张取消牌响应。由最后公开的牌开始结算，取消成功时双方牌均公开弃置，被取消的牌仍计入出牌次数，但不执行效果，也不参加本次攻击的后续结算。
@@ -345,7 +346,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌可用 `source.commandResponse: "support"` 配置 `dice.reroll`，限一个操作。同一效果的多颗骰全部重掷后才询问。跳过出牌保留手牌。攻击中双方都有响应时，攻击方先结算。
   - `removeRerolledResult` 由看得见本次掷骰的对手响应，选一颗移除结果。单颗自动选定。
   - `chooseReplacementFace` 仅在参战棋子用 `canReplaceRerollDie` 换骰并掷出新骰后由该棋子响应。从本批次自己换入且结果仍有效的骰中选一颗，单颗自动选定。选择该骰不同于当前结果的一个骰面，相同结果只列一次。也可选 `@skip` 放弃改面，已打出的牌照常弃置。改面不增加重掷次数，不再触发重掷响应。
-- 移除重掷骰的结果时，`rolls[].dice[].resultRemoved` 为 `true`，缺省为 `false`。实体骰面和重掷记录保留，该骰不再贡献图标，不算空白骰，不能再被选来翻面或扣除防御结果。固定修正不受影响。
+- 移除重掷骰或指定防御骰的结果时，`rolls[].dice[].resultRemoved` 为 `true`，缺省为 `false`。掷骰历史保留此标记。实体骰面和重掷记录保留，该骰不再贡献图标，不算空白骰，不能再被选来翻面或扣除防御结果。固定修正不受影响。
 - 同一张响应牌有独立行动用法时，在单独的 `card.commandPlay` 触发效果上配置 `source.commandAction: true` 和正数行动费用。手动打出走 `card.playCommands`，要求当前激活棋子能支付行动。攻防响应不扣这笔行动，也不执行行动效果。只有响应的牌仍不能主动打出。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `attack.replaceTarget` 响应。使用 `hasTargets` 和 `attackReplacement: true` 逐个检查使用者能否成为替代目标。可将 `anchor` 设为 `attack.target`，以 `kind: "adjacent"` 和 `relation: "self"` 限制到原目标相邻的使用者。`replaceAttackTarget` 可通过 `source.figure` 引用选中的使用者。成功替代后不再提供本窗口的后续响应。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
