@@ -1013,19 +1013,7 @@ internal static class ActionEngine
                 && room.Package.Tokens.Any(def => def.Id == token.DefId && def.PreventVoluntaryStop))
                 .Select(token => new Cell(token.X, token.Y)).ToHashSet()
             : null;
-        // 用每一步的出发格检查相邻，避免整条路径一次提交时越过限制。推动不受影响。
-        Func<Cell, bool>? blocksExit = null;
-        if (voluntary && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.PreventExitAdjacentTo is { } seat)
-        {
-            var targets = figures.Where(other => other.Id != figure.Id && other.Owner == seat
-                && board.Figures.Find(item => item.Id == other.Id) is { } target
-                && MissionAffiliation.Seat(room.Package, target) == seat).ToArray();
-            var geometry = TableGeometry.For(board, room.Package);
-            blocksExit = cell => targets.Any(target =>
-                target.Cells.Any(other => Math.Abs(other.X - cell.X) <= 1 && Math.Abs(other.Y - cell.Y) <= 1)
-                && geometry.IsAdjacent(mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell),
-                    MeasureTarget.ForFigure(target.Id)));
-        }
+        var blocksExit = voluntary ? ExitRestriction(room, board, figure, figures, mobile) : null;
         var traversal = TableGeometry.TraversalOverride(board, figure);
         // 仅在自愿移动的路径图中放行。门仍阻挡视线、计距和推动。
         var throughDoors = voluntary && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.MoveThroughDoors == true;
@@ -1043,5 +1031,32 @@ internal static class ActionEngine
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
             blocksExit: blocksExit);
+    }
+
+    private static Func<Cell, bool>? ExitRestriction(RoomState room, BoardState board, FigureView mover,
+        Figure[] figures, bool mobile)
+    {
+        var conditions = room.Package.Conditions;
+        if (mover.Conditions.Length > 0 && conditions.Any(c => c.PreventVoluntaryExit && mover.Conditions.Contains(c.Id)))
+            return _ => true;
+
+        var seat = board.Story?.GroupStats.GetValueOrDefault(mover.GroupId)?.PreventExitAdjacentTo;
+        var small = mover.W == 1 && mover.H == 1 && mover.Owner is "p1" or "p2";
+        if (seat is null && !(small && conditions.Any(c => c.PreventAdjacentSmallEnemyExit)))
+            return null;
+
+        // 预览只用当前可见棋子。按每一步的出发格检查，走进相邻格后不能继续穿过。
+        var targets = figures.Where(other => other.Id != mover.Id
+            && board.Figures.Find(item => item.Id == other.Id) is { } target
+            && (seat is not null && other.Owner == seat && MissionAffiliation.Seat(room.Package, target) == seat
+                || small && other.Owner == EffectRuntime.Opponent(mover.Owner) && EffectRuntime.InPlay(target)
+                    && conditions.Any(c => c.PreventAdjacentSmallEnemyExit && target.Conditions.Contains(c.Id)))).ToArray();
+        if (targets.Length == 0)
+            return null;
+        var geometry = TableGeometry.For(board, room.Package);
+        return cell => targets.Any(target =>
+            target.Cells.Any(other => Math.Abs(other.X - cell.X) <= 1 && Math.Abs(other.Y - cell.Y) <= 1)
+            && geometry.IsAdjacent(mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell),
+                MeasureTarget.ForFigure(target.Id)));
     }
 }
