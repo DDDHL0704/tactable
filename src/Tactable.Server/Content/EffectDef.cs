@@ -284,6 +284,8 @@ public sealed record TokenProximitySpec(string[]? DefIds, int? Range);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CostSpec(string? Type = null, int Amount = 0)
 {
+    internal static readonly CostSpec ConfirmOnly = new() { Optional = true };
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ClaimedCrate { get; init; }
 

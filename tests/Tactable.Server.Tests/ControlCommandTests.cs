@@ -98,6 +98,8 @@ public sealed class ControlCommandTests
             if (fromMap || mode == "overlap")
                 expected.Add("tile:near");
             Assert.Equal(expected.Order(), choice.Options!.Select(o => o.Id).Order());
+            var tokenOption = Assert.Single(choice.Options!, o => o.Id == "token:" + panelId);
+            Assert.EndsWith(mode == "same" ? "（第 2 行第 2 列）" : "（第 3 行第 2 列）", tokenOption.Label);
             var selected = mode switch
             {
                 "tile" or "map" or "map-two" or "overlap" => "tile:dock",
