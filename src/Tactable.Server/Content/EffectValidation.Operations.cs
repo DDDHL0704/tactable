@@ -224,6 +224,13 @@ internal sealed partial class EffectValidation
                     break;
                 case "defeat":
                     args.Target("target", scope.Target);
+                    if (args.Has("halfVictoryPoints"))
+                    {
+                        args.Check("halfVictoryPoints", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                        Require(scope.CardRef is { } defeatCard && cards.GetValueOrDefault(defeatCard) is { Deck: "command" }
+                            && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),
+                            $"{args.Label}的 halfVictoryPoints 只用于指令牌打出时的击败");
+                    }
                     break;
                 case "addDie":
                 case "removeDie":

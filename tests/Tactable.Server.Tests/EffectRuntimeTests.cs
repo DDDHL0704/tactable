@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
@@ -12700,6 +12701,86 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, undo.Action.ActionsLeft);
         Assert.Equal(hand, undo.Zones.Single(z => z.Id == "p1-hand").Cards);
         Assert.Equal(start.Zones.Single(z => z.Id == "p1-deck").Cards, undo.Zones.Single(z => z.Id == "p1-deck").Cards);
+    }
+
+    [Theory]
+    [InlineData(5, 36, false, false)]
+    [InlineData(6, 37, false, false)]
+    [InlineData(1, 39, false, false)]
+    [InlineData(5, 0, true, false)]
+    [InlineData(5, 0, false, true)]
+    public async Task HalfVictoryPointsApplyOnlyToConfirmedGroupLoss(int cost, int initial, bool replace, bool multi)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var command = Effect("retire", "card", card, RuleTiming.CommandCardPlay,
+            """
+            {"type":"defeat","halfVictoryPoints":true,
+             "target":{"kind":"playerChoice","objectKind":"figure","relation":"ally","includeSelf":true,"range":2}}
+            """) with
+        {
+            Cost = new("action", 1),
+            Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+        };
+        var rescue = Effect("rescue", "unit", Unit, RuleTiming.FigureBeforeDefeat,
+            """{"type":"choose","choiceId":"save","source":[{"id":"yes","label":"恢复"}],"required":false,"prompt":"是否恢复"}""",
+            """
+            {"type":"if","condition":{"type":"compare","ref":"choice.save","operator":"eq","value":"yes"},
+             "then":[{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":2}]}]}
+            """) with
+        {
+            Mode = "replacement",
+            Conditions = new("compare") { Ref = "source.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "defeat.figure" }) }
+        };
+        var room = await Create(http, token, [command, rescue], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Figures = multi ? 2 : 1, Size = new(1, 1), Cost = cost }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var group = await Place(red, "p1", 3, 1, token);
+        var target = group.FigureIds[0];
+        if (multi)
+            await red.Apply(new { type = "figure.move", figureId = group.FigureIds[1], x = 4, y = 1 }, token);
+        await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        if (initial > 0)
+            await red.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = initial }, token);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var cardId = Assert.Single(start.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+        var pick = await red.Apply(new { type = "card.playCommands",
+            plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } }, token);
+        Assert.Equal(new[] { actor.FigureIds[0], target }.Order(), pick.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var pending = await red.Apply(Choose(pick, target), token);
+        var done = await red.Apply(Choose(pending, replace ? "yes" : "@skip"), token);
+        Assert.Null(done.Action.Choice);
+        var points = initial + (replace || multi ? 0 : cost / 2);
+        Assert.Equal(points, done.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.Equal(points >= 40, done.SkirmishResult is not null);
+        Assert.Equal(!replace, done.Figures.Single(f => f.Id == target).Defeated);
+        var board = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive()).Board;
+        Assert.Equal(replace || multi ? 0L : cost, board.SkirmishDefeatedCosts!.GetValueOrDefault("p2"));
+        if (multi)
+        {
+            var later = await red.Apply(new { type = "figure.defeat", figureId = group.FigureIds[1] }, token);
+            Assert.Equal(cost, later.Trackers.Single(t => t.Id == "vp-p2").Value);
+            await red.Apply(new { type = "undo" }, token);
+        }
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(initial, undo.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.False(undo.Figures.Single(f => f.Id == target).Defeated);
+        Assert.Null(undo.SkirmishResult);
+        Assert.Equal(2, undo.Action.ActionsLeft);
+        Assert.Contains(undo.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.Id == cardId);
     }
 
     [Theory]

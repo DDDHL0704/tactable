@@ -101,7 +101,7 @@ internal sealed record RecordedActivation(int Round, string ActivationId, string
         _ => false
     };
 }
-internal sealed record DeferredDefeat(string? Audience, string? SourceFigureId);
+internal sealed record DeferredDefeat(string? Audience, string? SourceFigureId, bool HalfVictoryPoints = false);
 internal sealed record EffectMark(string? EffectId, string Key, string Scope, string Period,
     string? GroupId = null, string? TargetId = null);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period)
