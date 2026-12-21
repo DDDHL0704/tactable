@@ -247,11 +247,17 @@ internal sealed partial class RuleBatchContext
 
     internal void ContinueAfterAppendedHooks(int start, string handler, JsonElement data)
     {
+        var count = PrioritizeAppendedHooks(start);
+        batch.Queue.Insert(count, new(handler, new(handler, handler, data, Seat), Continuation: true));
+    }
+
+    internal int PrioritizeAppendedHooks(int start)
+    {
         // 当前操作的响应先于原时点剩下的效果及攻击收尾。
         var appended = batch.Queue.GetRange(start, AppendedHookIndex - start);
         batch.Queue.RemoveRange(start, appended.Count);
         batch.Queue.InsertRange(0, appended);
-        batch.Queue.Insert(appended.Count, new(handler, new(handler, handler, data, Seat), Continuation: true));
+        return appended.Count;
     }
 
     private int HookInsertionIndex(string? parentTiming)

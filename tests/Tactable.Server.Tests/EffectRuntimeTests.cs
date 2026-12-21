@@ -5201,6 +5201,7 @@ public sealed class EffectRuntimeTests
     [InlineData("cancel")]
     [InlineData("wrongUser")]
     [InlineData("noExport")]
+    [InlineData("surge")]
     public async Task CommandExchangeReturnsOnlyPaymentBeforeDrawing(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -5208,9 +5209,14 @@ public sealed class EffectRuntimeTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         const string response = "p1-card-01", payment = "p1-card-02";
-        var exchange = Effect("exchange", "unit", Unit, RuleTiming.ActivationStart, """
+        var surge = mode == "surge";
+        var exchange = Effect("exchange", "unit", Unit, surge ? RuleTiming.AttackSurgeResolve : RuleTiming.ActivationStart, """
             {"type":"exchangeCommandDiscards","prompt":"选择对方手牌","paymentPrompt":"选择支付"}
-            """) with { Completion = mode == "noExport" ? null : new("exchange.payment") };
+            """) with
+        {
+            Completion = mode == "noExport" ? null : new("exchange.payment"),
+            NameZh = "演习弃牌", Cost = surge ? new("surge", 1) : null
+        };
         var follow = Effect("recover", "card", response, RuleTiming.EffectAfter,
             """{"type":"returnExchangePayment"}""", """{"type":"drawCommands","count":1}""") with
         {
@@ -5222,6 +5228,9 @@ public sealed class EffectRuntimeTests
         foreach (var card in new[] { payment, "p1-card-03" })
             effects.Add(Effect($"count-{card}", "card", card, RuleTiming.CardDraw,
                 """{"type":"resource","target":"owner","resourceId":"vp-p1","delta":1}"""));
+        if (surge)
+            effects.Add(Effect("bonus", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"surge","delta":4}"""));
         if (mode == "blocked")
             effects.Insert(0, Effect("block", "unit", Unit, RuleTiming.ActivationStart, """{"type":"preventCommandDraw"}"""));
         var room = await Create(http, token, effects.ToArray(), demo => demo with
@@ -5239,6 +5248,7 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "甲", "p1", token);
         await blue.Join(room, "乙", "p2", token);
         var group = await Place(red, "p1", 1, 1, token);
+        var defender = surge ? await Place(blue, "p2", 2, 1, token) : null;
         static CardView[] Cards(TableView v, string id) => v.Zones.Single(z => z.Id == id).Cards;
         async Task<string> Add(TableSession seat, string zoneId, string defId) =>
             Cards(await seat.Apply(new { type = "card.add", zoneId, defId }, token), zoneId).Last().Id;
@@ -5250,6 +5260,13 @@ public sealed class EffectRuntimeTests
         if (mode != "empty")
             await Add(red, "p1-deck", "p1-card-03");
         var look = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (defender is not null)
+        {
+            var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = group.FigureIds[0],
+                target = new { kind = "figure", id = defender.FigureIds[0] } }, token);
+            var option = attack.Action.Choice!.Options!.Single(o => o.Label.Contains("演习弃牌"));
+            look = await red.Apply(Choose(attack, option.Id), token);
+        }
         var cost = await red.Apply(Choose(look, target), token);
         var result = await red.Apply(Choose(cost, mode == "unpaid" ? "@skip" : pay), token);
         var offered = mode is not ("unpaid" or "wrongUser" or "noExport");
@@ -5268,14 +5285,20 @@ public sealed class EffectRuntimeTests
                 result = await red.View(v => v.Seq == cancel.Seq && v.Action.Choice is null, token);
             }
         }
+        if (surge)
+        {
+            Assert.Equal("surge", result.Action.Choice?.Kind);
+            Assert.Contains(Cards(result, "p1-hand"), c => c.Id == pay);
+            result = await red.Apply(Choose(result, "finish"), token);
+        }
         Assert.Null(result.Action.Choice);
-        var success = mode is "play" or "empty" or "blocked";
+        var success = mode is "play" or "empty" or "blocked" or "surge";
         Assert.Equal(success || mode == "unpaid", Cards(result, "p1-hand").Any(c => c.Id == pay));
         Assert.Contains(Cards(result, "p1-discard"), c => c.Id == old);
         Assert.Equal(offered && mode != "skip", Cards(result, "p1-discard").Any(c => c.Id == command));
         Assert.Equal(mode != "unpaid", Cards(result, "p2-discard").Any(c => c.Id == target));
-        Assert.Equal(mode == "play", Cards(result, "p1-hand").Any(c => c.DefId == "p1-card-03"));
-        Assert.Equal(mode == "play" ? 1 : 0, result.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(mode is "play" or "surge", Cards(result, "p1-hand").Any(c => c.DefId == "p1-card-03"));
+        Assert.Equal(mode is "play" or "surge" ? 1 : 0, result.Trackers.Single(t => t.Id == "vp-p1").Value);
         var undo = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(new[] { pay, command }, Cards(undo, "p1-hand").Select(c => c.Id));
         Assert.Equal(old, Assert.Single(Cards(undo, "p1-discard")).Id);
