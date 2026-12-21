@@ -71,11 +71,14 @@ internal sealed partial class BoardActions
                 new(Pass, "结束重掷")], RerollChoice);
     }
 
-    private IEnumerable<ChoiceOptionView> RerollOptions(int index, RollDie die, string chooser, bool showResult)
+    private IEnumerable<ChoiceOptionView> RerollOptions(int index, RollDie die, string chooser, bool showResult,
+        bool allowReplacement = true)
     {
         var label = $"第 {index + 1} 颗，{DiceText([die], showResult: showResult)}";
         var original = Option(index, label);
         yield return original;
+        if (!allowReplacement)
+            yield break;
         var id = die.Pool == "attack" ? CurrentAttack.AttackerId
             : CurrentAttack.Position?.Target is { Kind: "figure" } target ? target.Id : null;
         if (board.Figures.Find(f => f.Id == id && f.Owner == chooser) is not { } owner)

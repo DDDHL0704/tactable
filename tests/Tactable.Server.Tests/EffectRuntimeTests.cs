@@ -15218,6 +15218,60 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForcedRerollSeparatesDieSelectionFromReplacementAndResponse(bool replace)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var room = await Create(http, token, [
+            Effect("response", "card", card, RuleTiming.DiceReroll, """{"type":"removeRerolledResult"}""") with
+                { Source = new("card", card) { CommandResponse = "support" } },
+            Effect("retry", "unit", "p2-unit-1", RuleTiming.AttackRoll,
+                """{"type":"rerollDie","pool":"attack","count":1,"choose":"required","opponentRerolls":true}""")
+        ], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Health = 20, Surges = [], CanReplaceRerollDie = replace,
+                Attack = new("ranged", ["aim", "aim"]) }).ToArray(),
+            Dice = [.. demo.Dice, new DieDef("extra", "备用骰", "gray", "attack",
+                Enumerable.Repeat(new DieFace(1, 0, 4, 0, 0, 0, null), 6).ToArray())]
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var user = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(red, "p2", 2, 1, token);
+        await blue.Apply(new { type = "card.add", defId = card, zoneId = "p2-hand" }, token);
+        await red.Apply(new { type = "activation.start", groupId = user.Id }, token);
+        var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = user.FigureIds[0],
+            target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
+        Assert.Null(attack.Action.Choice!.Options);
+        var view = await blue.View(v => v.Seq == attack.Seq, token);
+        Assert.Equal(["0", "1"], view.Action.Choice!.Options!.Select(o => o.Id));
+        view = await blue.Apply(Choose(view, "1"), token);
+        if (replace)
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var prompt = await red.View(v => v.Seq == view.Seq, token);
+            Assert.All(prompt.Action.Choice!.Options!, o => Assert.StartsWith("1", o.Id));
+            var changed = await red.Apply(Choose(prompt, "1:extra"), token);
+            view = await blue.View(v => v.Seq == changed.Seq, token);
+        }
+        var resolved = await blue.Apply(Choose(view, enemy.FigureIds[0]), token);
+        var dice = Assert.Single(resolved.Rolls).Dice;
+        Assert.False(dice[0].Rerolled);
+        Assert.True(dice[1].Rerolled);
+        Assert.Equal(replace ? "extra" : "aim", dice[1].DieId);
+        Assert.True(dice[1].ResultRemoved);
+        Assert.Empty((await red.Apply(new { type = "undo" }, token)).Rolls);
+    }
+
+    [Theory]
     [InlineData("attack")]
     [InlineData("skip")]
     [InlineData("public")]

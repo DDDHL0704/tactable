@@ -225,7 +225,11 @@ internal sealed partial class EffectExecution
         ? HasSight(Geometry(from.Figure), from, to, ignoreFigures: false) : null;
 
     private static ChoiceOptionView TargetOption(EffectTarget item) =>
-        new(item.Id, item.Label) { Cell = item.Kind == "space" ? item.Point.Cell : null };
+        new(item.Id, item.Label)
+        {
+            Cell = item.Figure is { X: { } x, Y: { } y } ? new(x, y)
+                : item.Kind == "space" ? item.Point.Cell : null
+        };
 
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null,
         bool optional = false)

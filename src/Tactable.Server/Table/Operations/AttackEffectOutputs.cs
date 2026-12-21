@@ -12,6 +12,7 @@ internal sealed partial class BoardActions
     private const string EffectRerollChoice = "attack.effectReroll";
     private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false)
     {
+        public string? Roller { get; init; }
         public Dictionary<int, string> Replacements { get; init; } = [];
         public Dictionary<int, int> Faces { get; init; } = [];
         public int[] Selected { get; init; } = [];
@@ -290,10 +291,13 @@ internal sealed partial class BoardActions
         {
             var choosingSeat = args.TryGetValue("chooseSeat", out var chooser)
                 ? chooser.GetString()! : choice.Output.Seat ?? seat;
-            if (args.ContainsKey("chooseSeat") && !StoryVisibility.CanSeeRoll(board, roll, choosingSeat))
+            var forced = args.ContainsKey("opponentRerolls");
+            if ((forced || args.ContainsKey("chooseSeat")) && !StoryVisibility.CanSeeRoll(board, roll, choosingSeat))
                 return false;
+            if (forced)
+                choice = choice with { Roller = choosingSeat == "p1" ? "p2" : "p1" };
             var options = candidates.SelectMany(item => RerollOptions(item.Index, item.Die,
-                choosingSeat, args.ContainsKey("attackIcons"))).ToArray();
+                choosingSeat, forced || args.ContainsKey("attackIcons"), allowReplacement: !forced)).ToArray();
             if (mode.GetString() == "optional" || mode.GetString() == "oneOrMore" && choice.Selected.Length > 0)
                 options = [.. options, new(Pass, "结束重掷")];
             var poolName = pool switch
@@ -304,7 +308,7 @@ internal sealed partial class BoardActions
             };
             rules.Ask(choosingSeat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
                 JsonSerializer.SerializeToElement(choice, Database.Json),
-                resumeSeat: chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id);
+                resumeSeat: forced || chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id);
             return true;
         }
 
@@ -331,6 +335,19 @@ internal sealed partial class BoardActions
         if (option != Pass)
         {
             var (selected, replacement, face) = RerollSelection(option);
+            // 选骰方只指定骰子。若实际重掷方有换骰或指定骰面的能力，由其决定是否使用。
+            if (choice.Roller is { } roller && choice.Selected.Length == 0)
+            {
+                var roll = CurrentAttackRoll;
+                var options = RerollOptions(selected, roll.Dice[selected], roller, true).ToArray();
+                if (options.Length > 1)
+                {
+                    rules.Ask(roller, "effect", "请选择这颗攻击骰的重掷方式", options, EffectRerollChoice,
+                        JsonSerializer.SerializeToElement(choice with { Selected = [selected] }, Database.Json),
+                        resumeSeat: rules.Seat, rollId: roll.Id);
+                    return;
+                }
+            }
             if (face is { } chosen)
                 choice.Faces.Add(selected, chosen);
             if (replacement is not null)
@@ -338,7 +355,7 @@ internal sealed partial class BoardActions
             choice = choice with
             {
                 Remaining = choice.Remaining - 1,
-                Selected = [.. choice.Selected, selected]
+                Selected = choice.Roller is null ? [.. choice.Selected, selected] : [selected]
             };
             if (OfferEffectReroll(rules, choice))
                 return;
@@ -354,7 +371,7 @@ internal sealed partial class BoardActions
             SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
             var roller = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
                 ? chooser.GetString()! : choice.Output.Seat ?? seat;
-            if (OfferRerollResponse(rules, roll, roller, choice.Selected, choice.Timing, choice.WithinWindow,
+            if (OfferRerollResponse(rules, roll, choice.Roller ?? roller, choice.Selected, choice.Timing, choice.WithinWindow,
                 choice.Replacements.Count == 0 ? null : [.. choice.Replacements.Keys]))
                 return;
         }
