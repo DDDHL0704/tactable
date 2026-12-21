@@ -352,6 +352,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 移除重掷骰或指定防御骰的结果时，`rolls[].dice[].resultRemoved` 为 `true`，缺省为 `false`。掷骰历史保留此标记。实体骰面和重掷记录保留，该骰不再贡献图标，不算空白骰，不能再被选来翻面或扣除防御结果。固定修正不受影响。
 - 同一张响应牌有独立行动用法时，在单独的 `card.commandPlay` 触发效果上配置 `source.commandAction: true` 和正数行动费用。手动打出走 `card.playCommands`，要求当前激活棋子能支付行动。攻防响应不扣这笔行动，也不执行行动效果。只有响应的牌仍不能主动打出。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `attack.replaceTarget` 响应。使用 `hasTargets` 和 `attackReplacement: true` 逐个检查使用者能否成为替代目标。可将 `anchor` 设为 `attack.target`，以 `kind: "adjacent"` 和 `relation: "self"` 限制到原目标相邻的使用者。`replaceAttackTarget` 可通过 `source.figure` 引用选中的使用者。成功替代后不再提供本窗口的后续响应。
+- `source.commandResponse: "nonUniqueGroupDefeated"` 在 `figure.defeated` 响应。遭遇战开场完成后，本方非唯一普通部署组的最后一枚棋子被击败时，持牌方可选 `play` 或 `@skip`。不指定 `commandUser`。即使本方场上已无棋子，也先处理响应再计分和判胜。每次全灭同名牌只问一次，沿用指令牌取消和撤销流程。此响应的唯一操作是 `reduceDefeatPoints`。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
@@ -486,6 +487,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `deferDefeatUntilActivation` | 无参数。用于 `figure.defeatCheck` |
 | `blockDamageRecovery` | 无参数。用于 `damage.recoverCheck` |
+| `reduceDefeatPoints` | `amount` 为正整数。仅限 `nonUniqueGroupDefeated` 响应。该组本次全灭的胜利点价值减少指定数值，最低为 0。若同时有 `halfVictoryPoints`，先减少部署牌分值，再将所得胜利点减半向下取整。原部署费用仍用于同分判定。 |
 | `defeat` | `target`。可选布尔值 `halfVictoryPoints` 仅用于指令牌的 `card.commandPlay`，为真时本次击败若使部署组全灭，对方获得的该组胜利点减半并向下取整。击败被替代或仍有组员时不影响后续计分。 |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |

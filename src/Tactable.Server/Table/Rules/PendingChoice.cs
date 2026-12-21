@@ -71,6 +71,7 @@ internal sealed record RuleBatch(string Id)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InsertedActionFrame? GeneralAction { get; set; }
     public bool InsertedAttack { get; set; }
+    public Dictionary<string, long> DefeatPointReductions { get; init; } = [];
     public HashSet<string> HalfVictoryPointGroups { get; init; } = [];
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
@@ -85,6 +86,7 @@ internal sealed record RuleBatch(string Id)
     {
         OfferedAllyRewards = [.. OfferedAllyRewards],
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
+        DefeatPointReductions = new(DefeatPointReductions),
         HalfVictoryPointGroups = [.. HalfVictoryPointGroups],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
         PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers),

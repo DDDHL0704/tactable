@@ -45,6 +45,7 @@ internal sealed partial class RuleBatchContext
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal List<EffectMark> SharedAttackMarks => batch.SharedAttackMarks ??= [];
     internal List<PendingGroupAttachment> PendingGroupAttachments => batch.PendingGroupAttachments;
+    internal Dictionary<string, long> DefeatPointReductions => batch.DefeatPointReductions;
     internal HashSet<string> HalfVictoryPointGroups => batch.HalfVictoryPointGroups;
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
     internal Dictionary<string, InstanceMarkerView[]> DefeatedMarkers => batch.DefeatedMarkers;

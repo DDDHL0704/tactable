@@ -20,7 +20,8 @@ internal static class SkirmishScoring
             {
                 var cost = room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost;
                 // 同分比较累计击败费用。只调整胜利点，不改部署费用。
-                var points = rules.HalfVictoryPointGroups.Contains(group.Id) ? cost / 2 : cost;
+                var value = Math.Max(0, cost - rules.DefeatPointReductions.GetValueOrDefault(group.Id));
+                var points = rules.HalfVictoryPointGroups.Contains(group.Id) ? value / 2 : value;
                 return (Group: group, Seat: group.Owner == "p1" ? "p2" : "p1", Cost: cost, Points: points);
             }).ToArray();
 

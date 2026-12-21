@@ -54,7 +54,9 @@ internal static partial class CommandPlay
             if (rules.Room.Package.Effects is { } effects
                 && effects.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id)
                 && !effects.Any(e => e.Source.CommandAction && e.Source.Ref == definition.Id))
-                throw new OperationError("这张指令牌须在攻击流程或指定掷骰窗口中响应");
+                throw new OperationError(definition.CommandUser is null
+                    ? "这张指令牌只能在本方非唯一部署组全灭时响应"
+                    : "这张指令牌须在攻击流程或指定掷骰窗口中响应");
             if (!names.Add(definition.Name))
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
@@ -102,7 +104,7 @@ internal static partial class CommandPlay
         rules.Board.Zones.Single(zone => zone.Id == $"{seat}-{kind}");
 
     internal static bool CanRespond(RuleBatchContext rules, ZoneState hand, CardView card, CardDef definition,
-        string seat, string figureId) =>
+        string seat, string? figureId) =>
         rules.Room.Mode == "skirmish" && !Blocked(rules.Board, seat) && hand.Id == $"{seat}-hand" && hand.Owner == seat
         && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
         && HandCard(hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
