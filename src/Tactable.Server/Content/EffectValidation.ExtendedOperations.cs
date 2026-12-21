@@ -391,6 +391,10 @@ internal sealed partial class EffectValidation
                 Require(activationTarget is { ObjectKind: "deploymentGroup", DeploymentState: null or "ready" },
                     $"{args.Label}的 target 必须选择 deploymentGroup 的 ready 候选");
                 args.Value("maxCost", 0, optional: true);
+                if (args.Has("maxCombinedCost") || args.Has("samePrintedName"))
+                    Require(OnlyAt(scope.Timing, RuleTiming.ActivationGroupEnd), $"{args.Label}的两组费用和同名限制仅用于整组激活结束");
+                args.Check("maxCombinedCost", value => Integer(value, 0), optional: true);
+                args.Check("samePrintedName", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("unitIds", value => ArrayOf(value, item => String(item) is { } id && units.Any(unit => unit.Id == id)),
                     optional: true);
                 args.Check("tagsAny", value => ArrayOf(value, item => Text(String(item))), optional: true);

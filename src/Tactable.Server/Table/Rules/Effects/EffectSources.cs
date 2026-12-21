@@ -287,6 +287,16 @@ internal static partial class EffectRuntime
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
                             if (source.CommandResponse is { } role)
                             {
+                                if (role == "groupEnd")
+                                {
+                                    if (board.SkirmishSetupCompleted && window.Seat == seat && def is not null
+                                        && Text(values.GetValueOrDefault("activation.groupId")) is { } endingId
+                                        && board.Groups.Any(g => g.Id == endingId && g.Owner == seat && !g.IsCompanion)
+                                        && CommandPlay.CanRespond(rules, zone, card, def, seat, null)
+                                        && (responses ??= []).Add((seat, def.Name)))
+                                        yield return Entry(card.Id, label, seat, cardId: card.Id, hidden: true);
+                                    continue;
+                                }
                                 if (role == "nonUniqueGroupDefeated")
                                 {
                                     // 全组离场后由持牌方响应，不要求场上仍有可用棋子。

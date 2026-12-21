@@ -518,7 +518,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     // 排序和实际执行共用首步候选检查。预览不扣费，也不公开秘密牌。
     internal bool CanStart() =>
-        !OnlyChangesLockedAttackResults() && HasRequiredMovementCandidate() && HasRequiredFreeDeploymentCandidate()
+        !OnlyChangesLockedAttackResults() && HasGroupResponseCandidate() && HasRequiredMovementCandidate() && HasRequiredFreeDeploymentCandidate()
         && HasTemporaryDeploymentCandidate() && HasAdjacentReinforcementCandidate()
         && HasDefeatedFigureDeploymentCandidate() && HasSeatCompanionDeploymentCandidate()
         && HasSecretAgendaOpenDeploymentCandidate() && HasRequiredInteractionCandidate()

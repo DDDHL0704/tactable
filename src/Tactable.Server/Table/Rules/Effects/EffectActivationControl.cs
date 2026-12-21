@@ -99,41 +99,71 @@ internal sealed partial class EffectExecution
         effect.Values[$"{storeAs}.status"] = JsonSerializer.SerializeToElement(status);
     }
 
-    private void InsertGroupActivation()
+    private bool HasGroupResponseCandidate() =>
+        Definition.Source.CommandResponse != "groupEnd" || GroupActivationFilter() is { } legal
+            && TargetCandidates(TargetSpecFor("target"), legal).Length > 0;
+
+    // 公开手牌前和实际选择部署组时使用同一套条件。
+    private Func<EffectTarget, bool>? GroupActivationFilter()
     {
         var endingGroup = Reference("activation.groupId");
         var roundStart = state.Trigger.Timing == RuleTiming.RoundStart;
-        var storeAs = ArgText("storeAs");
-        if (storeAs is not null)
-            StoreGroupActivationResult(state, storeAs, null, "skipped");
         if (Board.Phase != BoardState.ActivationPhase || Board.ActionState.QueuedGroupActivation is not null
             || roundStart && (Board.Activation is not null || rules.PendingRoundStartGroupActivation is not null
                 || Board.RoundStartActivation is not null)
             || !roundStart && (Board.ActionState.EndingSeat != Seat || endingGroup is null
                 || Source.FigureId is { } sourceId && EffectRuntime.ActivationGroup(Board, sourceId)?.Id != endingGroup))
-            return;
+            return null;
 
         var sharedKey = ArgText("oncePerRoundKey");
         var groupKey = ArgText("suppressGroupKey");
         var period = Period("round");
         if ((sharedKey is not null && Board.Effects.Marks.Contains(new("insertGroupActivation:" + Seat, sharedKey, "round", period)))
             || (groupKey is not null && Board.Effects.Marks.Contains(new("insertGroupActivation", groupKey, "round", period, endingGroup))))
-            return;
+            return null;
 
         var maxCost = Arg("maxCost").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("maxCost");
         var unitIds = Read<string[]>("unitIds");
         var tagsAny = Read<string[]>("tagsAny");
+        var combined = Arg("maxCombinedCost");
+        var sameName = Arg("samePrintedName").ValueKind == JsonValueKind.True;
+        string? requiredName = null;
+        if (sameName || combined.ValueKind != JsonValueKind.Undefined)
+        {
+            if (Board.Groups.Find(g => g.Id == endingGroup) is not { } previous)
+                return null;
+            var unit = rules.Room.Package.Units.Single(u => u.Id == previous.UnitDefId);
+            if (sameName)
+                requiredName = unit.PrintedName ?? unit.Name;
+            if (combined.ValueKind != JsonValueKind.Undefined)
+                maxCost = Math.Min(maxCost ?? int.MaxValue, combined.GetInt32() - unit.Cost);
+        }
         var groups = ReadyDeploymentGroups()
             .Where(group => group.Id != endingGroup && ActionEngine.CanInsertGroup(Board, group, Seat))
             .Select(group => group.Id).ToHashSet();
-        var target = Target(legal: item => groups.Contains(item.Id)
+        return item => groups.Contains(item.Id)
+            && (requiredName is null || rules.Room.Package.Units.Any(u => u.Id == item.UnitDefId
+                && (u.PrintedName ?? u.Name) == requiredName))
             && (maxCost is null || GroupCost(item.Id) is { } cost && cost <= maxCost)
             && (unitIds is null && tagsAny is null
                 || item.UnitDefId is { } unitId && unitIds?.Contains(unitId) == true
-                || tagsAny?.Any(item.Tags.Contains) == true),
+                || tagsAny?.Any(item.Tags.Contains) == true);
+    }
+
+    private void InsertGroupActivation()
+    {
+        var roundStart = state.Trigger.Timing == RuleTiming.RoundStart;
+        var storeAs = ArgText("storeAs");
+        if (storeAs is not null)
+            StoreGroupActivationResult(state, storeAs, null, "skipped");
+        if (GroupActivationFilter() is not { } legal)
+            return;
+        var target = Target(legal: legal,
             prompt: "选择立即激活的部署组", optional: Arg("optional").ValueKind == JsonValueKind.True);
         if (target is null)
             return;
+        var sharedKey = ArgText("oncePerRoundKey");
+        var groupKey = ArgText("suppressGroupKey");
         var queued = new QueuedGroupActivation(target.Id, sharedKey, groupKey);
         if (roundStart)
             rules.PendingRoundStartGroupActivation = new(target.Id, Seat, null, queued);
