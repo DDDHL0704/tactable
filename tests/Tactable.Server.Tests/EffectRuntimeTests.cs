@@ -14453,6 +14453,78 @@ public sealed class EffectRuntimeTests
         Effect(id, kind, source, RuleTiming.ActivationStart,
             $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""") with { LogZh = label };
 
+    [Theory]
+    [InlineData("play")]
+    [InlineData("skip")]
+    [InlineData("decline")]
+    [InlineData("over")]
+    [InlineData("different")]
+    [InlineData("unrestricted")]
+    public async Task GroupEndCommandChecksThePairBeforeRevealingTheCard(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var same = mode == "unrestricted" ? "false" : "true";
+        var response = Effect("relay", "card", card, RuleTiming.ActivationGroupEnd,
+            $$$"""
+            {"type":"insertGroupActivation","target":{"kind":"playerChoice","objectKind":"deploymentGroup","relation":"ally"},
+             "maxCombinedCost":9,"samePrintedName":{{{same}}},"optional":true}
+            """) with { Source = new("card", card) { CommandResponse = "groupEnd" } };
+        var room = await Create(http, token, [response], demo =>
+        {
+            var unit = demo.Units.Single(u => u.Id == Unit) with { Name = "巡逻队", Cost = 4, Figures = 1 };
+            return demo with
+            {
+                Units = [.. demo.Units.Select(u => u.Id == Unit ? unit : u),
+                    unit with { Id = "second", Name = "增援队",
+                        PrintedName = mode is "different" or "unrestricted" ? null : unit.Name,
+                        Cost = mode == "over" ? 6 : 5 },
+                    unit with { Id = "costly", Cost = 6 }]
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var first = await Place(red, "p1", 1, 1, token);
+        await Place(blue, "p2", 4, 1, token);
+        async Task<string> Deploy(string unitDefId, int x)
+        {
+            var group = (await red.Apply(new { type = "group.create", unitDefId, owner = "p1" }, token)).Groups[^1];
+            await red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
+            return group.Id;
+        }
+        var second = await Deploy("second", 2);
+        await Deploy("costly", 3);
+        await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        await red.Apply(new { type = "activation.start", groupId = first.Id }, token);
+        var end = await red.Apply(new { type = "activation.end" }, token);
+        if (mode is "over" or "different")
+        {
+            Assert.Null(end.Action.Choice);
+            Assert.Single(end.Zones.Single(z => z.Id == "p1-hand").Cards);
+            return;
+        }
+        Assert.Equal(["play", "@skip"], end.Action.Choice!.Options!.Select(o => o.Id));
+        var hidden = await blue.View(v => v.Seq == end.Seq, token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        var result = await red.Apply(Choose(end, mode == "skip" ? "@skip" : "play"), token);
+        if (mode != "skip")
+        {
+            Assert.Equal([second, "@skip"], result.Action.Choice!.Options!.Select(o => o.Id));
+            result = await red.Apply(Choose(result, mode == "decline" ? "@skip" : second), token);
+        }
+        Assert.Equal(mode is "skip" or "decline" ? null : second, result.Activation?.GroupId);
+        Assert.Single(result.Zones.Single(z => z.Id == (mode == "skip" ? "p1-hand" : "p1-discard")).Cards);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(first.Id, undone.Activation?.GroupId);
+        Assert.Single(undone.Zones.Single(z => z.Id == "p1-hand").Cards);
+    }
+
     private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects,
         Func<PackageDef, PackageDef>? configure = null, string mode = "skirmish")
     {

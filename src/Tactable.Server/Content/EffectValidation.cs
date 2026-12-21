@@ -147,6 +147,9 @@ internal sealed partial class EffectValidation
                 && (groupLoss
                     ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.FigureDefeated]
                         && effect.Operations is [{ Type: "reduceDefeatPoints" }]
+                    : role == "groupEnd"
+                    ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.ActivationGroupEnd]
+                        && effect.Choices is null && effect.Operations is [{ Type: "insertGroupActivation" }]
                     : role == "active"
                     ? command.CommandUser is not null && effect.Timing is [RuleTiming.ActivationStart]
                     : role is "attacker" or "defender" or "support" && command.CommandUser is not null
@@ -161,7 +164,7 @@ internal sealed partial class EffectValidation
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
                 && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
                     && timing == responseTiming)) == 1,
-                $"{label}的指令牌在激活开始、攻防、检定、效果掷骰、重掷、击败前、全组击败、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
+                $"{label}的指令牌在激活开始、整组激活结束、攻防、检定、效果掷骰、重掷、击败前、全组击败、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
             Require(effect.Source.CommandResponse == "support" && effect.Operations is
