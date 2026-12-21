@@ -8,19 +8,42 @@ namespace Tactable.Server.Table.Rules;
 internal static class SkirmishAttachments
 {
     private const string Choice = "skirmish.attach";
-    private sealed record Pending(string Seat, string CardId, string? NextZone);
+    private sealed record Pending(string Seat, string CardId, string? NextZone, bool Transfer = false);
     private sealed record Slot(CardView Card, CardDef Definition, GroupView[] Candidates);
 
     internal static void Register(RuleHooks hooks) => hooks.RegisterChoice(Choice, (rules, option, data) =>
     {
         var pending = data!.Value.Deserialize<Pending>(Database.Json)!;
+        if (pending.Transfer && option == "@skip")
+            return;
         var group = rules.Board.Groups.Single(g => g.Id == option && g.Owner == pending.Seat);
         Attach(rules, pending.CardId, group);
-        if (pending.NextZone is { } zone)
+        if (pending.Transfer)
+            rules.TransferredAttachmentCosts[group.Id] = Cost(rules.Room, rules.Board, group);
+        else if (pending.NextZone is { } zone)
             SkirmishOpening.DeploySecond(rules, zone);
         else
             SkirmishSetup.Complete(rules);
     });
+
+    internal static string? Transferable(RuleBatchContext rules, FigureDefeatEvent defeat) =>
+        rules.Room.Mode == "skirmish" && defeat.LastInGroup
+            && AttachedCard(rules.Room, rules.Board, defeat.Seat, defeat.GroupId) is { } entry
+            && entry.Definition.SkirmishUpgrade?.Attachment?.TransferOnDefeat == true
+            && !entry.Card.ExhaustedForTask ? entry.Card.Id : null;
+
+    internal static void OfferTransfer(RuleBatchContext rules, string seat, string cardId)
+    {
+        // 全灭清理已经解除原附属。沿用开场限制，仅允许在场且没有附属升级的组。
+        var slot = Slots(rules, seat, beforeDeployment: false).FirstOrDefault(s => s.Card.Id == cardId);
+        if (slot is null || slot.Candidates.Length == 0)
+            return;
+        var label = ContentName.Display(slot.Definition.Name, slot.Definition.NameZh);
+        var groups = slot.Candidates.Select(g => new ChoiceOptionView(g.Id, GroupDisplay.Group(rules.Board, g)));
+        rules.Ask(seat, "effect", $"将「{label}」转附到哪个部署组？",
+            [.. groups, new("@skip", "不转附")], Choice,
+            JsonSerializer.SerializeToElement(new Pending(seat, cardId, null, Transfer: true), Database.Json));
+    }
 
     private static Slot[] Slots(RuleBatchContext rules, string seat, bool beforeDeployment)
     {

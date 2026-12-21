@@ -18,9 +18,10 @@ internal static class SkirmishScoring
                 && GroupAttachments.LastDefeated(board, group.Id))
             .Select(group =>
             {
-                // 全灭时已解除附属。从本批次开始前的桌面取附属费用，负费用也参与结算。
-                var cost = (long)room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost
-                    + SkirmishAttachments.Cost(room, previous, group);
+                // 转附后的组也可能在同批次内全灭。保留原组得分，并按新组收到的附属费用计分。
+                var attachment = rules.TransferredAttachmentCosts.TryGetValue(group.Id, out var transferred)
+                    ? transferred : SkirmishAttachments.Cost(room, previous, group);
+                var cost = (long)room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost + attachment;
                 // 同分比较累计击败费用。只调整胜利点，不改部署费用。
                 var value = Math.Max(0, cost - rules.DefeatPointReductions.GetValueOrDefault(group.Id));
                 var points = rules.HalfVictoryPointGroups.Contains(group.Id) ? value / 2 : value;

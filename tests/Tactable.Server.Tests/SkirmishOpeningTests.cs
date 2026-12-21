@@ -16,6 +16,63 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData("chain")]
+    [InlineData("transfer")]
+    [InlineData("skip")]
+    [InlineData("unavailable")]
+    [InlineData("default")]
+    public async Task LastDefeatCanTransferAnUpgradeToAnEligibleGroupAndUndoTheScore(string mode)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var eligible = mode != "unavailable";
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = mode == "chain" && u.Id == "p1-unit-3" ? 1 : 3, Cost = 4,
+                Tags = u.Id == "p1-unit-1" || eligible && u.Id == "p1-unit-3" ? ["line"] : ["other"]
+            }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["line"]) { TransferOnDefeat = mode != "default" })],
+            Effects = [
+                new("load", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered", [RuleTiming.GroupAttached],
+                    [JsonSerializer.Deserialize<EffectOp>("""{"type":"damage","amount":1,"target":{"kind":"self"}}""", Database.Json)!]),
+                new("overload", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart],
+                    [JsonSerializer.Deserialize<EffectOp>("""{"type":"damage","amount":3,"target":{"kind":"self"}}""", Database.Json)!])
+            ]
+        });
+        var team = await game.Group("p1", 1);
+        var ally = await game.Group("p1", 3);
+        var other = await game.Group("p1", 2);
+        var enemy = await game.Group("p2", 1);
+        var x = 0;
+        foreach (var group in new[] { team, ally, other })
+            await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x = x++, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        var setup = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (eligible)
+            await game.Choose(game.Red, setup, team.Id);
+        static int Score(TableView view) => view.Trackers.Single(t => t.Id == "vp-p2").Value;
+        static string? Target(TableView view) => view.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId;
+        var done = await game.Red.Apply(new { type = "activation.start", groupId = team.Id }, game.Token);
+        if (mode is "transfer" or "skip" or "chain")
+        {
+            Assert.Equal([ally.Id, "@skip"], done.Action.Choice!.Options!.Select(o => o.Id));
+            Assert.Equal(0, Score(done));
+            done = await game.Choose(game.Red, done, mode == "skip" ? "@skip" : ally.Id);
+        }
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(mode == "chain" ? 10 : 5, Score(done));
+        Assert.Equal(mode == "chain", done.Figures.Single(f => f.GroupId == ally.Id).Defeated);
+        Assert.Equal(mode == "transfer" ? ally.Id : null, Target(done));
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(team.Id, Target(undo));
+        Assert.Equal(0, Score(undo));
+        Assert.False(undo.Figures.Single(f => f.GroupId == team.Id).Defeated);
+    }
+
+    [Theory]
     [InlineData(true, true, 1)]
     [InlineData(true, false, 0)]
     [InlineData(false, true, 0)]
