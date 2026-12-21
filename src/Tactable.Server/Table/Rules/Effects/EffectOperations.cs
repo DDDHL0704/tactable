@@ -67,6 +67,7 @@ internal sealed partial class EffectExecution
         ["pushOutsideRegion"] = effect => effect.PushOutsideRegion(),
         ["placeToken"] = effect => effect.PlaceToken(),
         ["placeGroupNearDeployment"] = effect => effect.PlaceGroupNearDeployment(),
+        ["reinforceAdjacent"] = effect => effect.ReinforceAdjacent(),
         ["redeployDefeatedFigure"] = effect => effect.RedeployDefeatedFigure(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["setActivationLimits"] = effect => effect.SetActivationLimits(incapacitate: false),

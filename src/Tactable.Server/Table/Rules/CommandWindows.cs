@@ -95,7 +95,9 @@ internal static partial class CommandPlay
                 var source = new ActiveEffect(card.Id, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
                     0, effect, def.Name, seat, figureId, card.Id);
                 var state = new EffectContinuation(source, new(RuleTiming.CommandCardPlay, card.Id, null, seat), window);
-                if (new EffectExecution(rules, state).Matches(effect.Conditions))
+                var preview = new EffectExecution(rules, state);
+                state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation, null)));
+                if (preview.Matches(effect.Conditions) && preview.CanStart())
                     return true;
             }
             return false;
