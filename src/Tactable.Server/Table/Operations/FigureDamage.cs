@@ -27,7 +27,7 @@ internal static class FigureDamage
 
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
         string? audience = null, bool fromInteractionCheck = false, string? sourceFigureId = null,
-        bool halfVictoryPoints = false)
+        bool halfVictoryPoints = false, bool directDefeat = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
@@ -38,7 +38,7 @@ internal static class FigureDamage
 
         var suffered = SufferedDamage(context.Board, figure, context.Room.Package, amount, fromInteractionCheck);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) },
-            audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints);
+            audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat);
     }
 
     internal static int SufferedDamage(BoardState board, FigureView figure, PackageDef package, int amount,
@@ -262,7 +262,8 @@ internal static class FigureDamage
         if (context.Board.Effects.DeferredDefeats.Remove(figureId, out var deferred)
             && context.Board.Figures.Find(item => item.Id == figureId) is { X: not null, Y: not null } figure
             && HasLethalDamage(figure, context.Room.Package))
-            ResolveDamage(context, figure, figure, deferred.Audience, deferred.SourceFigureId, deferred.HalfVictoryPoints);
+            ResolveDamage(context, figure, figure, deferred.Audience, deferred.SourceFigureId,
+                deferred.HalfVictoryPoints, deferred.FromDamage);
     }
 
     internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>
@@ -285,8 +286,11 @@ internal static class FigureDamage
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
 
     private static FigureView ResolveDamage(RuleBatchContext context, FigureView before, FigureView after,
-        string? audience = null, string? sourceFigureId = null, bool halfVictoryPoints = false)
+        string? audience = null, string? sourceFigureId = null, bool halfVictoryPoints = false,
+        bool? fromDamage = null)
     {
+        // 直接击败也借用满伤流程。只有实际承受致命伤害才提供手牌响应。
+        var suffered = fromDamage ?? after.Damage > before.Damage;
         BoardActions.QueueDamageDrop(context, before, after.Damage - before.Damage);
         Store(context.Board, after);
         if (!HasLethalDamage(after, context.Room.Package) || context.PendingDefeats.Contains(after.Id))
@@ -297,9 +301,9 @@ internal static class FigureDamage
         {
             // 记住致命伤害的来源，激活结束时沿用同一次击败的归属。
             if (after.Damage > before.Damage)
-                deferred[after.Id] = new(audience, sourceFigureId, halfVictoryPoints);
+                deferred[after.Id] = new(audience, sourceFigureId, halfVictoryPoints, suffered);
             else
-                deferred.TryAdd(after.Id, new(audience, sourceFigureId, halfVictoryPoints));
+                deferred.TryAdd(after.Id, new(audience, sourceFigureId, halfVictoryPoints, suffered));
             return after;
         }
         deferred.Remove(after.Id);
@@ -310,7 +314,7 @@ internal static class FigureDamage
             // 记录造成最后一点伤害的来源，待选和重连后仍用这枚棋子。
             var window = new EffectWindow(visibility ?? after.Owner, FigureId: after.Id,
                 Values: EffectRuntime.Fields(("defeat.audience", visibility), ("defeat.source", sourceFigureId),
-                    ("defeat.halfVictoryPoints", halfVictoryPoints)));
+                    ("defeat.halfVictoryPoints", halfVictoryPoints), ("defeat.fromDamage", suffered)));
             if (context.Enqueue(RuleTiming.FigureBeforeDefeat, $"defeat:{after.Id}:{RoomState.NewId()}",
                 JsonSerializer.SerializeToElement(window, Database.Json), DefeatContinuation))
             {

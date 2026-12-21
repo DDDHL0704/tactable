@@ -134,7 +134,9 @@ internal sealed partial class EffectValidation
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandResponse = role }
                 && cards.TryGetValue(effect.Source.Ref, out var command)
                 && command is { Deck: "command", CommandWindow: null }
-                && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
+                && (effect.Mode == "triggered" || effect.Mode == "replacement" && effect.Timing is [RuleTiming.FigureBeforeDefeat]
+                    && effect.Operations is [{ Type: "replaceDefeat" }])
+                && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
                 && (groupLoss
                     ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.FigureDefeated]
                         && effect.Operations is [{ Type: "reduceDefeatPoints" }]
@@ -142,14 +144,15 @@ internal sealed partial class EffectValidation
                         && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
                             or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
                             || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
-                                or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget])),
+                                or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget
+                                or RuleTiming.FigureBeforeDefeat])),
                 $"{label}的 commandResponse 需要匹配的使用者、响应时点和操作");
             Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
                 && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
                 && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
                     && timing == responseTiming)) == 1,
-                $"{label}的指令牌在攻防、检定、效果掷骰、重掷、全组击败和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
+                $"{label}的指令牌在攻防、检定、效果掷骰、重掷、击败前、全组击败和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
             Require(effect.Source.CommandResponse == "support" && effect.Operations is
