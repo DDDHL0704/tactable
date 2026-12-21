@@ -12583,6 +12583,64 @@ public sealed class EffectRuntimeTests
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
 
     [Theory]
+    [InlineData(3, true, true, true)]
+    [InlineData(4, true, true, false)]
+    [InlineData(null, true, true, false)]
+    [InlineData(2, false, true, false)]
+    [InlineData(2, true, false, false)]
+    public async Task RoundCommandReinforcesOnlyBesideSurvivingGroupMembers(int? cost, bool guard, bool survivor, bool offered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var reinforce = Effect("reinforce", "card", card, RuleTiming.CommandCardPlay,
+            """{"type":"reinforceAdjacent","tag":"guard","maxReinforceCost":3}""") with
+        {
+            Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+        };
+        var room = await Create(http, token, [reinforce], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandWindow = RuleTiming.RoundStart, CommandRequiresMatch = true } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Figures = 3, Size = new(1, 1), Cost = 9,
+                ReinforceCost = cost, Tags = guard ? ["guard"] : [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p1", 5, 1, token);
+        await Place(red, "p2", 2, 1, token);
+        foreach (var id in group.FigureIds.Skip(survivor ? 1 : 0))
+            await red.Apply(new { type = "figure.defeat", figureId = id }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        Assert.Equal(offered, start.Action.Choice is not null);
+        Assert.Contains(start.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
+        if (!offered)
+            return;
+
+        var pick = await red.Apply(Choose(start, "play"), token);
+        Assert.Equal(group.FigureIds.Skip(1), pick.Action.Choice!.Options!.Select(o => o.Id));
+        var selected = group.FigureIds[2];
+        var cells = await red.Apply(Choose(pick, selected), token);
+        Assert.Equal(selected, cells.Action.Choice!.Placement!.FigureId);
+        Assert.DoesNotContain(cells.Action.Choice.Options!, o => o.Id is "cell:2:1" or "cell:4:1" or "cell:1:1");
+        var placed = await red.Apply(Choose(cells, "cell:1:2"), token);
+        var figure = placed.Figures.Single(f => f.Id == selected);
+        Assert.False(figure.Defeated);
+        Assert.Equal((1, 2), (figure.X, figure.Y));
+        Assert.Equal(group.Id, figure.GroupId);
+        Assert.True(placed.Figures.Single(f => f.Id == group.FigureIds[1]).Defeated);
+        Assert.Contains(placed.Zones.Single(z => z.Id == "p1-discard").Cards, c => c.DefId == card);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.True(undo.Figures.Single(f => f.Id == selected).Defeated);
+        Assert.Contains(undo.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task RoundCommandChecksConditionsBeforeOfferingTheHand(bool eligible)
