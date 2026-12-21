@@ -439,8 +439,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "modifySurgeUses":
                     args.Value("amount", 1);
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare),
-                        $"{position}的涌动次数修正需要 attack.beforeDeclare 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool),
+                        $"{position}的涌动次数修正需要 attack.beforeDeclare 或 attack.dicePool 时点");
                     break;
                 case "pierce":
                     args.Value("amount", 0);

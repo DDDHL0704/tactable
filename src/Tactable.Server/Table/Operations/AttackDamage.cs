@@ -132,7 +132,7 @@ internal sealed partial class BoardActions
         var state = CurrentAttack;
         EffectRuntime.CaptureNestedAttackResult(rules, state, window, audience);
         // 后置窗口和子攻击可以各自暂停，随本次攻击保存标记。
-        window = window with { AttackFlags = state.Flags };
+        window = window with { AttackFlags = state.Flags, Commands = state.Commands };
         EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, attackId, window);
         var purchaseIcons = state.SurgePurchaseIcons;
         // 旧存档可能在花费后暂停。原攻击仍在时可以从已定骰面补齐。
