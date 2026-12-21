@@ -282,6 +282,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             || ActionEngine.MoveBlocked(rules.Room, rules.Board, figure) is not null)
             return [];
         var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
+        if (!MovementPointsOnly)
+            points = SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
         return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points)
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
     }

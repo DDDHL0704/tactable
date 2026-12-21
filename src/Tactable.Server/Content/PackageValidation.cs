@@ -119,6 +119,9 @@ internal static partial class PackageValidation
                 if (upgrade.Attachment?.TagsAny is { } traits)
                     Require(traits.Length > 0 && traits.All(t => !string.IsNullOrWhiteSpace(t))
                         && traits.Distinct().Count() == traits.Length, "附属升级牌特性须非空且不重复");
+                if (upgrade.Attachment is { } attachment)
+                    Require(attachment.AllyRange is null or > 0 && attachment.OutsideActivationMoveBonus >= 0,
+                        "附属升级牌的友军范围须为正整数，激活外移动加值不能为负数");
                 if (upgrade.Attachment?.Surges is { } surges)
                     Require(upgrade.RequiredUnitId is not null && ValidSurges(surges, conditions)
                         && surges.All(s => s.Cost > 0), "替换涌动能力需要专属升级牌和有效的涌动能力列表");

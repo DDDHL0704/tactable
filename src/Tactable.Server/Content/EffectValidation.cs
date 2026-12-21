@@ -599,6 +599,10 @@ internal sealed partial class EffectValidation
             && (target.Limit is null || target.Limit > 0)
             && (target.MinCount is null || target.MinCount > 0),
             $"{label}的 range 必须是非负整数，limit 和 minCount 必须是正整数");
+        Require(!target.UseAttachmentRange || target is { Relation: "ally", Anchor: null, IncludeSelf: not true }
+            && target.ObjectKind is null or "figure" or "hero"
+            && (target.Kind == "adjacent" || target.Range is > 0),
+            $"{label}的 useAttachmentRange 需要以来源为中心的相邻或限距其他友军目标");
         Require(target.MinRange is null || target.MinRange >= 0 && target.ObjectKind is "figure" or "hero"
             && target.IncludeWithdrawn != true && (target.Range is null || target.MinRange <= target.Range)
             && (target.Kind != "adjacent" || target.MinRange <= 1),
