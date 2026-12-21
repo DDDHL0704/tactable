@@ -55,6 +55,8 @@ export type MapDef = {
   terrainOverrides?: TerrainOverride[] | null;
   background?: MapBackground | null;
   images?: MapImage[];
+  /** 板块占的格子（#1018）：键是板块实例的显示名，值是 [x, y] 格子。选板块的待选按它在地图上描出这一块。 */
+  tileCells?: Record<string, [number, number][]> | null;
 };
 
 export type DieFace = {

@@ -391,12 +391,16 @@ export type CampaignStory = {
  */
 export function openDeployRegions(story: StoryState): StoryRegion[] | null {
   if (story.deployRegions) return story.deployRegions;
-  const script = story.script;
-  if (!script || !story.activeRegions) return null;
-  const stageId = story.mapStageId ?? "initial";
-  const regions = stageId === "initial" ? script.regions : script.mapStages?.find((m) => m.id === stageId)?.regions;
+  if (!story.script || !story.activeRegions) return null;
   const active = new Set(story.activeRegions);
-  return (regions ?? []).filter((r) => r.deployment && active.has(r.id));
+  return stageRegions(story).filter((r) => r.deployment && active.has(r.id));
+}
+
+/** 当前地图阶段的全部剧本区域：没换过图就是开局那张图的。 */
+export function stageRegions(story: StoryState): StoryRegion[] {
+  const script = story.script;
+  const stageId = story.mapStageId ?? "initial";
+  return (stageId === "initial" ? script?.regions : script?.mapStages?.find((m) => m.id === stageId)?.regions) ?? [];
 }
 
 /** 剧情文字的显示：有中文用中文。 */

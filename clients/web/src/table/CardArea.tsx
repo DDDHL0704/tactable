@@ -278,7 +278,8 @@ function commandUsers(
 
 /**
  * 从效果定义里挑出指令牌的两类信息：
- * responders 是只能在攻防或掷骰时响应的牌编号。同一编号另有 commandAction 行动用法的（#1004）不算，手牌上照样能打出。
+ * responders 是只能响应的牌编号：攻防、掷骰时的，还有本方部署组全灭时的（#1022）。只看 commandResponse，不管牌有没有 commandUser。
+ * 同一编号另有 commandAction 行动用法的（#1004）不算，手牌上照样能打出。
  * actionCosts 是打出时（card.commandPlay）要付的行动数，和服务器一样把同一张牌的几条效果加起来。
  */
 function commandEffects(effects: NonNullable<ContentPackage["effects"]>) {
@@ -298,7 +299,7 @@ function commandEffects(effects: NonNullable<ContentPackage["effects"]>) {
 }
 
 /**
- * 只能等服务器询问再用的指令牌（#992、#995、#996）：轮初或状态阶段的牌、取消牌、攻防和掷骰时的响应牌。
+ * 只能等服务器询问再用的指令牌（#992、#995、#996、#1022）：轮初或状态阶段的牌、取消牌、各种响应牌。
  * 服务器不收这些牌的主动打出，手牌上不摆“打出”，到了时点会私下弹待选。
  */
 function answerOnly(def: CardDef, responders: Set<string>) {
