@@ -10,6 +10,7 @@ import type {
   DieDef,
   Figure,
   Group,
+  MapDef,
   Measure,
   MeasureTarget,
   Op,
@@ -32,7 +33,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
-import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
+import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -695,10 +696,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const occupiedChoice = choiceCells.filter((c) => view.figures.some((f) => !f.defeated && figureCells(f).some((p) => p.x === c.x && p.y === c.y)));
   // 大型棋子推离（#885）：选项只在左上格画准星，同一左上格可能有横竖两种放法。指着待选区哪一项，就把那种放法的整个底座框出来。
   const hotFootprint = myChoice?.kind === MASSIVE_PUSH && hoverOption ? footprintOf(hoverOption) : [];
-  const marks = choiceMarks.length || occupiedChoice.length
+  // 选地图板块的待选（#1018 本轮生效的板块、#1019 控制权）：指着哪一项，就把那块板块的格子描亮，和部署区一样。
+  const hotTile =
+    hoverOption && myChoice?.options?.some((o) => o.id === hoverOption)
+      ? tileCellsOf(hoverOption, view.map, live.story ? stageRegions(live.story) : []).map(([x, y]) => ({ x, y, key: `${hoverOption}:${x},${y}`, hot: true }))
+      : [];
+  const marks = choiceMarks.length || occupiedChoice.length || hotTile.length
     ? [
         ...[...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption })),
         ...hotFootprint.map((c) => ({ ...c, key: `${hoverOption}:${c.x},${c.y}`, cell: true, hot: true })),
+        ...hotTile,
       ]
     : targetMarks.length
       ? targetMarks
@@ -872,7 +879,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 : (walkCells ?? reach),
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
-            focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : fightCells,
+            // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
+            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : fightCells,
             topInset: hudBottom,
             dock: { key: dock.key, measure: dock.measure },
             resetView,
@@ -2042,6 +2050,18 @@ function optionCell(kind: string | undefined, id: string) {
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
 
+/**
+ * 待选项对应的地图板块格子，不是板块就是空的。
+ * #1018 的选项编号就是地图 tileCells 的键；#1019 写成 "tile:编号"，编号先按剧本区域找（服务器同名时只用剧本的），再找 tileCells。
+ */
+function tileCellsOf(optionId: string, map: MapDef, regions: StoryRegion[]): [number, number][] {
+  if (optionId.startsWith("tile:")) {
+    const id = optionId.slice(5);
+    return regions.find((r) => r.id === id)?.cells ?? map.tileCells?.[id] ?? [];
+  }
+  return map.tileCells?.[optionId] ?? [];
+}
+
 function ChoicePanel({
   view,
   dice,
@@ -2096,6 +2116,10 @@ function ChoicePanel({
           : undefined;
     const previews = choice.options.some((o) => o.preview);
     const hotPreview = choice.options.find((o) => o.id === hot)?.preview;
+    // 选地图板块（#1018 选项编号是板块名，#1019 是 "tile:板块名"）：指着哪项地图上就描出哪块，
+    // 按钮只写板块名，服务器附的“第几行第几列”去掉，一屏摆得下二十多块。
+    const label = (o: { id: string; label: string }) =>
+      view.map.tileCells?.[o.id.replace(/^tile:/, "")] ? o.label.replace(/（第 \d+ 行第 \d+ 列）/, "") : o.label;
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
@@ -2123,7 +2147,7 @@ function ChoicePanel({
               >
                 {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
                 {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
-                {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : o.label}
+                {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : label(o)}
               </button>
             );
           })}
