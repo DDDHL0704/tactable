@@ -331,9 +331,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.start` 在任务布置完毕后发一次。其效果和待选全部完成后发 `mission.openDeployment`，使用同一组任务上下文。常规开放组在 `mission.start` 选，按战役取得记录补选的组在 `mission.openDeployment` 选。两个时点及其待选都结算后才进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `cards[].commandUser?: {unitName?: string; faction?: string; tags?: string[]; tagsAny?: string[]; small?: boolean; large?: boolean; massive?: boolean; unique?: boolean; anyFigure?: boolean}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。`tagsAny` 需要至少符合其中一个标签，两个标签数组都不能传空、空白项或重复项。`small: true` 要求只占一格，`large: true` 要求占多格，`massive: true` 要求巨型。小型不能与大型或巨型同时启用。`unique: true` 只允许独特单位。`anyFigure: true` 单独使用时只要求选棋子，和其他限制同时出现时仍须满足其他限制。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
-- 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。每张牌仅可配一个此类效果，须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仅仍在场且满足条件的参战者可从手牌响应。
+- 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌最多配置一个攻防响应，须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
+- `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
 - 同一张牌在攻击结束前响应后，还可配置另一个卡牌来源效果 `source.commandFollowUp: true`。只支持无费用、无兜底、无排序的 `triggered` 效果。时点为 `attack.after`。宣告时打出的牌也可以选 `attack.dicePool`，此时能读取已花费的强化标记和选定的攻击骰。服务器按本次攻击实际打出的牌实例、座位和使用棋子触发，弃牌后仍生效。跳过时不触发，插入攻击不继承。此效果不会再次询问或弃牌。
-- 服务端核对参战棋子和手牌后向持牌方发私有待选，同一时点同名手牌只询问一次。选 `@skip` 保留手牌。选 `play` 公开该牌，按原攻击上下文执行效果，触发 `card.commandPlay` 后弃置。打出和攻击一起撤销。配置此响应的牌不能另用 `card.playCommands` 打出。攻击窗口用 `attack.attackerActive` 判断当前是否为攻击者的激活，插入行动时按暂停的原激活判断。需要激活开始视线的指令牌可读取 `attack.targetSawAttackerAtActivationStart`，即使激活开始时尚未抽到也适用。
+- 服务端核对参战棋子和手牌后向持牌方发私有待选，同一时点同名手牌只询问一次。选 `@skip` 保留手牌。攻方或防方选 `play`，支援选棋子编号，确认后公开该牌，按原攻击上下文执行效果，触发 `card.commandPlay` 后弃置。打出和攻击一起撤销。配置此响应的牌不能另用 `card.playCommands` 打出。攻击窗口用 `attack.attackerActive` 判断当前是否为攻击者的激活，插入行动时按暂停的原激活判断。需要激活开始视线的指令牌可读取 `attack.targetSawAttackerAtActivationStart`，即使激活开始时尚未抽到也适用。
 - `card.playCommands` 的一次提交代表一个时点。本方私下抽到的指令牌也可打出，公开时清除保密归属。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。
 - `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。`card.opponentScoreLead` 为该牌公开时对手胜利点减去打牌方胜利点。正数表示打牌方落后。同批逐张取值，计入前面已结算的得分。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind`、`deploy.baseCost` 和 `deploy.optional`。整组部署时，常规状态阶段和明确标为可选部署的窗口为真。增援和开场盟友部署为假。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
@@ -366,7 +367,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
 - `activation.end` 的 `activation.hasAttacked` 是布尔值。该棋子在自己的这次激活中进入过攻击掷骰步骤时为真，包含免费及插入攻击。掷骰前中止的攻击不计入。
 - `heroActivationsUsed.p1` 和 `heroActivationsUsed.p2` 汇总指定座位可见的战役英雄组已用激活标记数。每组按标记枚数计，同座位的盟友部署牌不计入。没有符合条件的组时为 0。
-- `board.round` 读取当前轮号，`source.unitDefId` 读取来源棋子的单位定义编号。遭遇战的卡牌来源可用 `source.discardCopies` 统计己方公开弃牌区中相同定义的其他正面牌。每次 `removeAllConditions` 后可用 `removedConditions.count` 读取这一步实际移除的状态数，没有移除时为零。
+- `board.round` 读取当前轮号，`source.unitDefId` 读取来源棋子的单位定义编号。遭遇战的卡牌来源可用 `source.discardCopies` 统计己方公开弃牌区中相同定义的其他正面牌。`source.discardCommandTag.<特性>` 统计该区其他正面指令牌中使用者条件 `tags` 或 `tagsAny` 列出该特性的牌数。每次 `removeAllConditions` 后可用 `removedConditions.count` 读取这一步实际移除的状态数，没有移除时为零。
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
@@ -475,7 +476,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extendAttackReach` | `reach`（至少为 2 的整数）。`attack.targetCheck` 被动规则，自动将来源棋子的近战射程提高到至少该值。候选、确认及结算前复核都使用修正后的射程。武器改装只影响所装武器。用 `attack.weapon.baseReach` 读取所用武器定义中的近战射程，缺省为 1。远程武器和无武器攻击没有该值。临时射程修正不会改写这个值，攻击预检和正式攻击效果都能读取 |
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce`、状态定义编号 `conditionId` 或正费用涌动能力 `ability` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
-| `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
+| `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional`、`required` 或仅攻击掷骰窗口可用的 `oneOrMore`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `rerollDie` 按检定协助者计数 | 在 `test.roll` 用 `pool: "test"` 和 `choose` 时，可用 `countTargets: TargetSpec` 代替 `count`。每名匹配的棋子提供一次重掷额度，零名时跳过。由检定者从可重掷的骰子中选择。用 `excludeRef: "test.figure"` 排除检定者。 |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值）、`differentFrom?`（仅 `true`） |
@@ -918,7 +919,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `attack.sourceEffect` 读取发起本次攻击的效果定义编号。通过 `extraAttack` 或 `insertAction` 发起的攻击，从候选预检到结算都使用同一个编号。普通攻击的值为 JSON `null`。同一效果发起多次攻击时，每次攻击都使用该效果编号，可再按 `attack.weaponType` 筛选。嵌套攻击读取各自的来源。
 
-在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。同一效果选齐或提前结束选择后，服务器才一起重掷，选择期间保留原骰面。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
+在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。同一效果选齐或提前结束选择后，服务器才一起重掷，选择期间保留原骰面。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。`oneOrMore` 至少选择一颗后才可提前结束。省略 `choose` 时按骰池顺序重掷相符的骰。
 
 在 `attack.roll` 重掷攻击骰并指定 `choose` 时，可用 `countAttribute`（属性名）和 `attributeOwner`（唯一棋子的 TargetSpec）代替 `count`。按该棋子当前面的属性骰数计次，`excludeDie` 可排除指定骰种。没有唯一对象或可计骰时跳过。
 

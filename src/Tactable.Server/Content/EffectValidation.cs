@@ -108,16 +108,19 @@ internal sealed partial class EffectValidation
         }
         if (effect.Source.CommandResponse is { } role)
         {
-            Require(role is "attacker" or "defender"
+            Require(role is "attacker" or "defender" or "support"
                 && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandResponse = role }
                 && cards.TryGetValue(effect.Source.Ref, out var command)
                 && command is { Deck: "command", CommandUser: not null }
                 && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
-                && effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
-                    or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter],
-                $"{label}的 commandResponse 需要指定使用者的指令牌、单一攻防时点及 attacker 或 defender");
-            Require(effects.Count(e => e?.Source?.CommandResponse is not null && e.Source.Ref == effect.Source.Ref) == 1,
-                $"{label}的指令牌只能绑定一个自动攻防响应");
+                && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
+                    or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
+                    || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll]),
+                $"{label}的 commandResponse 需要指定使用者的指令牌、单一响应时点及 attacker、defender 或 support");
+            Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
+                && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
+                    || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))) == 1,
+                $"{label}的指令牌在攻防、检定、效果掷骰三类窗口各限一个自动响应");
         }
         if (effect.Source.CommandFollowUp)
         {
@@ -127,7 +130,7 @@ internal sealed partial class EffectValidation
                 && effects.Any(e => e?.Source?.CommandResponse is not null && e.Source.Ref == effect.Source.Ref
                     && (effect.Timing is [RuleTiming.AttackDicePool]
                         ? e.Timing is [RuleTiming.AttackDeclare]
-                        : e.Timing is [not RuleTiming.AttackAfter])),
+                        : e.Timing is [var earlier] && RuleTiming.IsAttackWindow(earlier) && earlier != RuleTiming.AttackAfter)),
                 $"{label}的 commandFollowUp 需要同牌的前序攻防响应和无费用的 attack.dicePool 或 attack.after 触发效果");
         }
         if (effect.Source.SecretAgenda)

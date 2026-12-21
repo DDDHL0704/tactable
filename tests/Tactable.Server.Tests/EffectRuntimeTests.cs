@@ -386,6 +386,79 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, undo.Zones.Single(z => z.Id == add.zoneId).Cards.Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SupportCommandChecksEachFigureAndBindsOnlyTheChosenUser(bool attack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        EffectDef Support(string timing, string reference, string pool) =>
+            Effect("assist-" + pool, "card", card, timing,
+                """{"type":"damage","target":{"kind":"self"},"amount":1}""",
+                $$"""{"type":"rerollDie","pool":"{{pool}}","count":3,"choose":"{{(pool == "free" ? "required" : "oneOrMore")}}"}""") with
+            {
+                Source = new("card", card) { CommandResponse = "support" },
+                Conditions = new("all")
+                {
+                    All = [new("distance") { Ref = reference, Distance = 1 },
+                        new("compare") { Ref = "source.figure", Operator = "neq",
+                            Value = JsonSerializer.SerializeToElement(new { @ref = reference }) }]
+                }
+            };
+        List<EffectDef> effects = [Support(RuleTiming.AttackRoll, "attack.attacker", "attackOrDefense"),
+            Support(RuleTiming.DiceRoll, "roll.figure", "free")];
+        if (!attack)
+            effects.Add(Effect("practice", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"roll","roller":"source.figure","dice":["aim"],"storeAs":"result","visibility":"all"}""") with
+            {
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
+        var room = await Create(http, token, [.. effects], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card
+                ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = await Place(red, "p2", 2, 1, token);
+        var first = await Place(red, "p1", 1, 2, token);
+        var second = await Place(red, "p1", 2, 2, token);
+        await Place(red, "p1", 4, 2, token);
+        await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (attack)
+            view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+                target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        var hidden = await blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        Assert.Null(hidden.Action.Choice.Prompt);
+        Assert.Equal([first.FigureIds[0], second.FigureIds[0], "@skip"], view.Action.Choice!.Options!.Select(o => o.Id));
+        async Task Choose(string optionId) => view = await red.Apply(new { type = "choice.resolve",
+            choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        await Choose(second.FigureIds[0]);
+        Assert.DoesNotContain(view.Action.Choice!.Options!, o => o.Id == "finish");
+        await Choose(view.Action.Choice.Options![0].Id);
+        if (attack)
+        {
+            await Choose("finish");
+            if (view.Action.Choice?.Kind == "surge")
+                await Choose("finish");
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Single(Assert.Single(view.Rolls).Dice, die => die.Rerolled);
+        Assert.Equal(0, view.Figures.Single(f => f.Id == first.FigureIds[0]).Damage);
+        Assert.Equal(1, view.Figures.Single(f => f.Id == second.FigureIds[0]).Damage);
+        Assert.Single(view.Zones.Single(z => z.Id == "p1-discard").Cards);
+    }
+
     private const string Unit = "p1-unit-1";
     private const string Enemy = "p2-unit-1";
 
