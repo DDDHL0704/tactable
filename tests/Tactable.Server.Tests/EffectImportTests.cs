@@ -297,6 +297,25 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task CommandActionOptionsRequireDistinctLabelsAndAnActiveUser()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        var effect = Effect("card", "p1-card-01", """{"type":"extraMovement","points":1}""");
+        effect["timing"] = new JsonArray("card.commandPlay");
+        effect["cost"] = JsonNode.Parse("""{"type":"action","amount":1,"actionOptions":["甲","乙"]}""");
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("actionOptions", await Error(http, package));
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true, ["duringActivation"] = true };
+        effect["cost"]!["actionOptions"] = new JsonArray("甲", "甲");
+        Assert.Contains("actionOptions", await Error(http, package));
+        effect["cost"]!["actionOptions"] = new JsonArray("甲", "乙");
+        effect["cost"]!["amount"] = 2;
+        Assert.Contains("actionOptions", await Error(http, package));
+    }
+
+    [Fact]
     public async Task CompletedAbilityCommandNeedsUserAndCompletionWindow()
     {
         using var http = app.CreateClient();

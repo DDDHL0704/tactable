@@ -231,7 +231,7 @@ type EffectDef = {
   recordDefeatAtMissionEnd?: boolean;
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type?: string; amount?: number; actions?: number; movementPoints?: number; chooseMovementPoints?: boolean; repeatable?: boolean; strain?: number; damage?: number; exhaust?: boolean; exhaustForTask?: boolean; optional?: boolean; countsAsAttack?: boolean;
+  cost?: { type?: string; amount?: number; actions?: number; movementPoints?: number; actionOptions?: string[]; chooseMovementPoints?: boolean; repeatable?: boolean; strain?: number; damage?: number; exhaust?: boolean; exhaustForTask?: boolean; optional?: boolean; countsAsAttack?: boolean;
            marker?: { id: string; figure?: string; card?: string }; resource?: { id: string; amount: number; target?: "owner" | "p1" | "p2" } };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   completion?: { targetRef?: string };
@@ -457,6 +457,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子目标可用 `unitUnique` 按单位定义的唯一性筛选。设为 false 只选非唯一单位，省略则不限。可与距离、关系和特性同时使用。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
+- `cost.actionOptions` 给出按 1、2、… 个行动依次支付时的选项说明，至少两项，非空且互不重复。仅用于 `commandUser.duringActivation: true` 的指令牌，须为唯一的 `card.commandPlay` 触发效果，基础费用为 `type: "action", amount: 1`，不与其他费用合用。揭示前检查至少能支付一个通用行动。取消不扣费。结算时只列能支付的选项，只有一项时自动支付。效果用 `cost.actions` 读取实际支付量。
 - `cost.chooseMovementPoints: true` 与固定移动点费用二选一。发动者在 1 到当前余额之间选择支付点数。后续操作用 `{"ref":"cost.movementPoints"}` 读取实际支付量。允许来源场上牌用 `source.allowExhausted` 在横置期间继续提供这项能力。
 - `cost.movementPoints` 填正整数，用于激活期间的 `activated` 效果，时点为 `effect.activate`。指定 `commandUser.duringActivation: true` 的指令牌也可在 `card.commandPlay` 使用固定移动点作为唯一费用，须用 `triggered`。公开前检查移动点余额，取消不扣点。仅当前激活的来源棋子可支付，不能使用暂存移动点。点数不足、棋子失去行动能力或推离后禁止花点时不提供发动选项。确认时复查全部费用。支付移动点本身不扣行动，与效果及限次一起撤销。不能用于手动提示、秘密议程或涌动购买。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
