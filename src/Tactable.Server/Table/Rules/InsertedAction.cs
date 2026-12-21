@@ -25,7 +25,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     private const string EffectPrefix = "effect:";
     private const string ConditionPrefix = "condition:";
 
-    private bool UsesActionWindow => ActionKind is "general" or "moveAttackSpecial";
+    private bool UsesActionWindow => ActionKind is "general" or "moveAttackSpecial" or "attackSpecial";
 
     private FigureView? FindFigure(RuleBatchContext rules) =>
         rules.Board.Figures.Find(figure => figure.Id == FigureId && !figure.IsWithdrawn && StatusDeployment.IsOnMap(figure));
@@ -174,7 +174,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (CanDo("attack") && FigureConditionHooks.AttackBlocked(room.Package, figure) is null
             && actions.AttackOptions(figure, Target, modifiers: Modifiers).Targets.Length > 0)
             yield return new("attack", "攻击");
-        if (CanDo("move"))
+        if (ActionKind != "attackSpecial" && CanDo("move"))
             foreach (var move in Reach(rules, figure))
                 yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}");
         if (ActionKind == "general" && CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null

@@ -171,7 +171,7 @@ internal static partial class PackageValidation
                     "指令牌公开前校验需要阶段窗口和带条件的打出效果");
             if (card.CommandWindow is not null || card.CommandCancelNext)
                 Require(card.Deck == "command" && card.CommandCancel is null
-                    && card.CommandWindow is "round.start" or "round.status"
+                    && card.CommandWindow is "round.start" or "round.status" or "round.end"
                     && (!card.CommandCancelNext || card.CommandWindow == "round.start"),
                     $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」的使用时点或留场设置无效");
             if (card.CommandCancel is { } cancel)
@@ -186,8 +186,10 @@ internal static partial class PackageValidation
                 Require(card.Deck == "command" && !(user.Small && (user.Large || user.Massive))
                     && (!user.DuringActivation || card.CommandWindow is null)
                     && (user.AnyFigure || user.AdjacentTerminal || user.DuringActivation || user.AdjacentEnemy || user.VisibleOpposingPair || user.Unique || user.Small || user.Large || user.Massive || user.UnitName is not null
-                        || user.Faction is not null || user.Tags is not null || user.TagsAny is not null)
+                        || user.UnitDefIds is not null || user.Faction is not null || user.Tags is not null || user.TagsAny is not null)
                     && (user.UnitName is null || !string.IsNullOrWhiteSpace(user.UnitName))
+                    && (user.UnitDefIds is not { } ids || user.UnitName is null && ids.Length > 0
+                        && ids.Distinct().Count() == ids.Length && ids.All(id => package.Units.Any(u => u.Id == id)))
                     && (user.Faction is null || !string.IsNullOrWhiteSpace(user.Faction))
                     && ValidTags(user.Tags) && ValidTags(user.TagsAny), "指令牌使用条件无效");
             }

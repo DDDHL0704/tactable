@@ -10,6 +10,56 @@ namespace Tactable.Server.Tests;
 public sealed class CommandWindowTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoundEndCommandIsOfferedAfterDrawingBeforeAdvancing(bool skip)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var package = demo with
+        {
+            Id = "end-test",
+            Cards = demo.Cards.Select(c => c.Id == "p1-card-01" ? c with
+            {
+                CommandWindow = RuleTiming.RoundEnd,
+                CommandUser = new(null, null, null) { UnitDefIds = ["p1-unit-1", "p1-unit-3"] }
+            } : c).ToArray()
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/end-test", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红队", "p1", token);
+        await blue.Join(room, "蓝队", "p2", token);
+        async Task<string> Place(string unitDefId, int x)
+        {
+            var group = (await red.Apply(new { type = "group.create", owner = "p1", unitDefId }, token)).Groups[^1];
+            var figureId = group.FigureIds[0];
+            await red.Apply(new { type = "figure.move", figureId, x, y = 1 }, token);
+            return figureId;
+        }
+        var eligible = await Place("p1-unit-3", 1);
+        await Place("p1-unit-2", 5);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-deck" }, token);
+        var pending = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(1, pending.Round);
+        Assert.Single(pending.Zones.Single(z => z.Id == "p1-hand").Cards);
+        var choice = pending.Action.Choice!;
+        Assert.Equal([eligible, "@skip"], choice.Options!.Select(o => o.Id));
+        var hidden = await blue.View(v => v.Seq == pending.Seq && v.Action.Choice is not null, token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        var done = await red.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = skip ? "@skip" : eligible,
+            seq = pending.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        Assert.Equal(2, done.Round);
+        Assert.Single(done.Zones.Single(z => z.Id == (skip ? "p1-hand" : "p1-discard")).Cards);
+    }
+
+    [Theory]
     [InlineData("intercept")]
     [InlineData("later")]
     [InlineData("block")]

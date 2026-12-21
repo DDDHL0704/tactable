@@ -85,6 +85,7 @@ internal static partial class CommandPlay
         var unit = rules.Room.Package.Units.Single(u => u.Id == figure.UnitDefId);
         var tags = EffectRuntime.FigureTags(rules.Room.Package, figure, includeNotes: false);
         return (user?.UnitName is null || user.UnitName == unit.Name)
+            && (user?.UnitDefIds is null || user.UnitDefIds.Contains(unit.Id))
             && (user?.Faction is null || user.Faction == unit.Faction)
             && (user?.Small != true || figure.W == 1 && figure.H == 1)
             && (user?.Large != true || figure.W > 1 || figure.H > 1)
