@@ -4,12 +4,13 @@ namespace Tactable.Server.Table.Rules;
 
 internal sealed partial class RuleBatchContext
 {
-    internal void StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost)
+    internal bool StartMovement(FigureView figure, MovementFootprint[] footprints, int firstCost)
     {
         var audience = StoryVisibility.CanSeeFigure(Board, figure.Id, null) ? null : figure.Owner;
         var movement = new PendingMovement(Board.Map.Id, Board.Activation?.Id, figure.Id, Seat, audience,
             MovementFootprint.Of(figure), footprints);
         ApplyMovementStep(movement, figure, firstCost);
+        return batch.Movement is not null;
     }
 
     private bool ContinueMovement()
@@ -19,7 +20,7 @@ internal sealed partial class RuleBatchContext
         batch.Movement = null;
 
         var figure = ActionEngine.CurrentFigure(Board);
-        var previousStep = movement.Footprints[movement.NextStep - 1];
+        var previousStep = movement.NextStep == 0 ? movement.Origin : movement.Footprints[movement.NextStep - 1];
         if (Story?.IsEnded == true || Board.Map.Id != movement.MapId || Board.Activation?.Id != movement.ActivationId
             || figure is null || figure.Id != movement.FigureId || MovementFootprint.Of(figure) != previousStep
             || (figure.IsWounded && Room.Board.Figures.Find(original => original.Id == figure.Id) is { IsWounded: false })
@@ -91,6 +92,12 @@ internal sealed partial class RuleBatchContext
     {
         var step = movement.NextStep;
         var next = movement.Footprints[step];
+        // 离格响应时棋子仍在原格。续跑会重新检查存活、移动限制、路径和费用。
+        if (!movement.ExitChecked && FigureConditionHooks.InterruptExit(this, figure, next))
+        {
+            batch.Movement = movement with { ExitChecked = true };
+            return;
+        }
         var spent = movement.Spent + cost;
         var cell = next.Cell;
 
@@ -112,8 +119,8 @@ internal sealed partial class RuleBatchContext
             pathId: $"movement:{batch.Id}:{figure.Id}:{step}");
 
         if (step + 1 < movement.Footprints.Length)
-            batch.Movement = movement with { NextStep = step + 1, Spent = spent };
-        else if (step > 0)
+            batch.Movement = movement with { NextStep = step + 1, Spent = spent, ExitChecked = false };
+        else if (step > 0 || movement.ExitChecked)
             Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)} 到 {CellLabel.For(cell.X, cell.Y)}，花费 {spent} 点",
                 movement.Audience);
     }

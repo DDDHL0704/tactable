@@ -258,12 +258,12 @@ internal sealed partial class EffectExecution
             return;
 
         var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
-        var start = resolveHooks ? rules.AppendedHookIndex : 0;
+        var start = rules.AppendedHookIndex;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
         MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || exactSpaces || push);
         if (Read<EffectOp[]>("onMoved") is { } onMoved)
             Insert(onMoved);
-        if (resolveHooks && state.Steps.Count > 1)
+        if (state.Steps.Count > 1 && (resolveHooks || rules.HasExitInterrupt(start)))
             WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
     }
 
@@ -272,6 +272,11 @@ internal sealed partial class EffectExecution
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         var end = path[^1];
+        if (FigureConditionHooks.InterruptPath(rules, figure, path, push))
+        {
+            state.Changed = true;
+            return;
+        }
         ReplaceFigure(figure with { X = end.X, Y = end.Y });
         if (trackRegions && rules.Story is not null)
             rules.RegionMovement = new(Board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);

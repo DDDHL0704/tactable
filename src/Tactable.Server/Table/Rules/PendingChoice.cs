@@ -38,7 +38,7 @@ internal sealed record RegionMovement(string MapId, string FigureId, Cell Start,
 }
 
 internal sealed record PendingMovement(string MapId, string? ActivationId, string FigureId, string Seat, string? Audience,
-    MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0);
+    MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0, bool ExitChecked = false);
 
 internal sealed record RuleBatch(string Id)
 {

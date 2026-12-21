@@ -204,8 +204,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 return $"{label} 移动到 {destination}，花费 {cost} 点并推离棋子";
             if (rules is not null && steps.Count > 0)
             {
-                rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(), costs[0]);
-                if (steps.Count > 1)
+                if (rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(), costs[0]))
                     return $"{label} 开始移动";
             }
             else

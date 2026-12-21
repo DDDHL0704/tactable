@@ -90,6 +90,88 @@ internal static class FigureConditionHooks
             NotifyConditionChange(context, figure, id, applied: false);
     }
 
+    private static bool HasExitResponses(RuleBatchContext rules) =>
+        rules.Room.Mode == "skirmish" && rules.Board.SkirmishSetupCompleted
+        && rules.Room.Package.Effects?.Any(e => e.Timing.Contains(RuleTiming.FigureBeforeLeaveSpace)
+            && rules.Board.Zones.Any(z => z.Kind == "hand" && z.Cards.Any(c => c.DefId == e.Source.Ref))) == true;
+
+    internal static bool InterruptExit(RuleBatchContext rules, FigureView figure, MovementFootprint next, string mode = "voluntary")
+    {
+        if (!HasExitResponses(rules))
+            return false;
+        var window = new EffectWindow(figure.Owner, figure.Id,
+            Values: StepValues(rules, figure, MovementFootprint.Of(figure), next, mode));
+        return rules.Enqueue(RuleTiming.FigureBeforeLeaveSpace, $"exit:{RoomState.NewId()}",
+            JsonSerializer.SerializeToElement(window, Database.Json));
+    }
+
+    internal const string ResumePath = "movement.resumePath";
+    private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push, InsertedAction? Order);
+
+    // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
+    internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
+        bool push, InsertedAction? order = null, bool resuming = false)
+    {
+        if (!resuming && !HasExitResponses(rules))
+            return false;
+        var board = rules.Board;
+        var index = board.Figures.IndexOf(figure);
+        var mode = push ? "push" : "voluntary";
+        var current = figure;
+        for (var i = 0; i < path.Count; i++)
+        {
+            var origin = MovementFootprint.Of(current);
+            var start = rules.AppendedHookIndex;
+            if ((!resuming || i > 0) && InterruptExit(rules, current, origin with { Cell = path[i] }, mode))
+            {
+                var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order);
+                var data = JsonSerializer.SerializeToElement(remaining, Database.Json);
+                if (resuming)
+                    rules.ContinueAfterAppendedHooks(start, ResumePath, data);
+                else
+                    rules.EnqueueContinuation(ResumePath, data);
+                return true;
+            }
+            board.Figures[index] = current with { X = path[i].X, Y = path[i].Y };
+            NotifyMovementPath(rules, current, [path[i]], mode, pathId: $"movement:{RoomState.NewId()}");
+            current = board.Figures[index];
+        }
+        order?.CompleteMove(rules, current);
+        return true;
+    }
+
+    internal static void ResumeInterruptedPath(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var path = trigger.Data!.Value.Deserialize<RemainingPath>(Database.Json)!;
+        var mover = rules.Board.Figures.Find(f => f.Id == path.FigureId);
+        if (mover is null || !EffectRuntime.InPlay(mover) || MovementFootprint.Of(mover) != path.From)
+            return;
+        var movement = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: false,
+            allowMovementLinks: !path.Push, voluntary: !path.Push);
+        if (MoveBlocked(rules.Room.Package, mover, voluntary: !path.Push) is not null
+            || movement.ValidatePath(path.Steps, int.MaxValue).Reason is not null)
+        {
+            path.Order?.CompleteMove(rules, mover);
+            return;
+        }
+        InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true);
+    }
+
+    private static Dictionary<string, JsonElement> StepValues(RuleBatchContext context, FigureView figure,
+        MovementFootprint previous, MovementFootprint next, string mode)
+    {
+        var from = previous.Cells();
+        var to = next.Cells();
+        return EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
+            ("movement.mode", mode), ("activation.figure", context.Board.Activation?.FigureId),
+            ("movement.fromX", previous.Cell.X), ("movement.fromY", previous.Cell.Y),
+            ("movement.toX", next.Cell.X), ("movement.toY", next.Cell.Y),
+            ("movement.fromSpace", SpaceId(previous.Cell)), ("movement.toSpace", SpaceId(next.Cell)),
+            ("movement.fromSpaces", from.Select(SpaceId).ToArray()), ("movement.toSpaces", to.Select(SpaceId).ToArray()),
+            ("movement.leftSpaces", from.Except(to).Select(SpaceId).ToArray()),
+            ("movement.enteredSpaces", to.Except(from).Select(SpaceId).ToArray()));
+    }
+
     internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, IReadOnlyList<Cell> steps,
         string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null, string? pathId = null)
     {
@@ -112,15 +194,7 @@ internal static class FigureConditionHooks
             if (mode == "voluntary" && context.Board.Activation?.FigureId == figure.Id
                 && from.Except(to).Any(cell => action.StartingSpaces.Contains(SpaceId(cell))))
                 context.Board.ActionState = action with { LeftStartingSpace = true };
-            // 窗口记录本步的底座和占格差异。
-            var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
-                ("movement.mode", mode), ("activation.figure", context.Board.Activation?.FigureId),
-                ("movement.fromX", previous.Cell.X), ("movement.fromY", previous.Cell.Y),
-                ("movement.toX", next.Cell.X), ("movement.toY", next.Cell.Y),
-                ("movement.fromSpace", SpaceId(previous.Cell)), ("movement.toSpace", SpaceId(next.Cell)),
-                ("movement.fromSpaces", from.Select(SpaceId).ToArray()), ("movement.toSpaces", to.Select(SpaceId).ToArray()),
-                ("movement.leftSpaces", from.Except(to).Select(SpaceId).ToArray()),
-                ("movement.enteredSpaces", to.Except(from).Select(SpaceId).ToArray()));
+            var values = StepValues(context, figure, previous, next, mode);
             var key = pathId ?? $"movement:{context.Sequence}:{figure.Id}:{step}";
             EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
                 key + ":leave", new(figure.Owner, figure.Id, Values: values));
