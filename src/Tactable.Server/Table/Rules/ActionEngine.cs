@@ -708,6 +708,8 @@ internal static class ActionEngine
         var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
         EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
+        if (index >= 0)
+            SkirmishOpening.AfterGroup(rules, board.Groups[index]);
         if (board.RoundStartActivation is { Stage: RoundStartActivationStage.Active } continuation
             && continuation.GroupId == active.GroupId && board.ActionState.SuspendedActivation is null)
             board.RoundStartActivation = continuation with

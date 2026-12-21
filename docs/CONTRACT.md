@@ -1065,7 +1065,7 @@ type TableView = {
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
-            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number }[];
+            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number; setAside?: boolean }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; speed?: number; damage: number; strain: number; conditions: string[];
@@ -1236,7 +1236,7 @@ type Roll = {
 
 双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
 
-1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; transferOnDefeat?: boolean; openingCommandId?: string; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
+1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; transferOnDefeat?: boolean; openingCommandId?: string; deployAfterSpentGroups?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
 3. 部署费用低的一方选择首轮先手。同费双方各掷一次先手骰，精度高的一方先手，平手重掷。骰子取 `settings.skirmishInitiativeDie`，省略取 `blue`，没有时兼容演示包的 `aim`。须为精度有变化的攻击骰。日志记录每次精度。
 4. 开房场景可声明 `skirmishMissionDecks?: {p1: string[]; p2: string[]}`。双方各一份非空场景编号列表，同一份内不重复，所有候选都须有双方部署区。确定先手后从该方列表等概率抽一个场景，按所抽场景的地图、门、公开标记和部署区重新布置。只抽一次，不递归使用抽到的场景所带牌堆。未配置时沿用开房场景。当前任务编号、棋盘、待选随快照恢复，撤销标准开场会回到抽取前。
@@ -1245,6 +1245,10 @@ type Roll = {
 遭遇战附属牌的 `skirmishUpgrade.attachment.grantedTags` 给所附部署组及组内每枚棋子增加特性。数组非空，编号非空且不重复。只计本方场上正面朝上、公开且未禁用的附属牌，横置仍生效。效果、指令牌使用资格与按特性统计的友方组数均计入。棋子状态给的特性仍只对单枚生效。组军和开场附属资格按原单位定义判断。
 
 遭遇战附属牌可填 `skirmishUpgrade.attachment.allyRange`（正整数）。仅在单位能力的目标规格中显式填写 `useAttachmentRange: true` 时，才把原有的相邻或较短距离扩展到该范围。目标须为以来源为中心的其他友军（`relation: "ally"`），保留特性等其他筛选条件。未附属时沿用原距离。
+
+`skirmishUpgrade.attachment.deployAfterSpentGroups` 是正整数，不能与转附同时使用。标准开场在选区后、双方放置首枚棋子前按先手顺序确定留组。多个合法组用 `effect` 待选，选项编号为组实例编号，保留其他附属牌的合法选择。自由开场确认布置时只允许整组尚未摆放的组作为留组。场景须有双方部署区。
+
+留组的 `groups[].setAside` 为真，附属牌通过 `attachedToGroupId` 关联。留组仍计入组军费用，跳过开场摆放，不参与激活和全灭判负。第二轮起，每次对方普通组激活结束时，本方已横置的在场组和已全灭组各计一次，不计同伴和留组。合计达到门槛时，由留组方用 `effect` 选择任一部署区（选项编号为区所属座位），再按开场的棋子、朝向与 `story.placeCell` 待选整组部署。选格选项带 `cell`。整组落位后清除 `setAside`、触发部署后效果，再按当前在场组交棒。撤销回到触发部署的操作前。
 
 `skirmishUpgrade.attachment.transferOnDefeat: true` 在所附部署组全灭的击败响应结束后，允许持牌方转附到符合原限制、在场且尚无附属升级的己方普通部署组。有候选时发出 `effect` 待选，选项编号为组实例编号或 `@skip`。跳过或没有候选时解除附属。横置状态随牌保留，耗尽的牌不能转附。每个持有此牌的组全灭时分别计入附属费用。手动确认击败仍按手动修正处理。
 

@@ -15,6 +15,114 @@ public sealed class SkirmishOpeningTests
             SkirmishUpgrade = new(null, "regular") { Attachment = filter, RequiredUnitId = required }
         };
 
+    private static CardDef DelayedKit() =>
+        Attachment("kit", 1, new(Unique: false, Massive: false) { DeployAfterSpentGroups = 3 });
+
+    [Fact]
+    public async Task DelayedDeploymentReservesBeforeBothSidesPlaceAndSkipsTheEntireGroup()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        var first = await game.Group("p1", 3);
+        var reserve = await game.Group("p1", 2);
+        var other = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        var start = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var zone = await game.Pending(game.Red, await game.Choose(game.Blue, start, "p1"));
+        var select = await game.Choose(game.Red, zone, "p1");
+        Assert.Equal([first.Id, reserve.Id], select.Action.Choice!.Options!.Select(o => o.Id));
+        Assert.All(select.Figures, f => Assert.Null(f.X));
+        var cell = await game.Choose(game.Red, select, reserve.Id);
+        Assert.Equal(first.FigureIds[0], cell.Action.Choice!.Placement!.FigureId);
+        var blue = await game.Pending(game.Blue, await game.Choose(game.Red, cell, "0,3"));
+        Assert.Equal(other.FigureIds[0], blue.Action.Choice!.Placement!.FigureId);
+        var done = await game.Choose(game.Blue, blue, "11,3");
+        Assert.True(done.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(done.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.Null(f.X));
+        Assert.Equal(reserve.Id, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
+        Assert.False((await game.Red.Do(new { type = "figure.move", figureId = reserve.FigureIds[0], x = 1, y = 3 }, game.Token)).Ok);
+        var undo = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.DoesNotContain(undo.Groups, g => g.SetAside);
+        Assert.All(undo.Figures, f => Assert.Null(f.X));
+    }
+
+    [Fact]
+    public async Task SetAsideGroupDoesNotPreventEliminationOrCountAsDefeated()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        var reserve = await game.Group("p1", 2);
+        var guard = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = guard.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var end = await game.Red.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, game.Token);
+        Assert.Equal("p2", end.SkirmishResult?.Winner);
+        Assert.True(end.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(end.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.False(f.Defeated));
+    }
+
+    [Theory]
+    [InlineData(1, 3, "p1")]
+    [InlineData(2, 2, "p1")]
+    [InlineData(2, 3, "p1")]
+    [InlineData(2, 3, "p2")]
+    public async Task DelayedDeploymentUsesOpponentGroupEndAndCountsSpentOrDefeatedOnce(int round, int spent, string zone)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        var reserve = await game.Group("p1", 2);
+        var team = new[] { await game.Group("p1", 3), await game.Group("p1", 3), await game.Group("p1", 3) };
+        var enemy = await game.Group("p2", 2);
+        for (var i = 0; i < team.Length; i++)
+            await game.Red.Apply(new { type = "figure.move", figureId = team[i].FigureIds[0], x = i, y = 1 }, game.Token);
+        for (var i = 0; i < 2; i++)
+            await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[i], x = 6 + i, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (round == 2)
+            await game.Red.Apply(new { type = "round.end" }, game.Token);
+        await game.Red.Apply(new { type = "figure.defeat", figureId = team[0].FigureIds[0] }, game.Token);
+        foreach (var group in team[1..spent])
+            await game.Red.Apply(new { type = "group.setActivated", groupId = group.Id, activated = true }, game.Token);
+        await game.Blue.Apply(new { type = "activation.start", groupId = enemy.Id, figureId = enemy.FigureIds[0] }, game.Token);
+        var between = await game.Blue.Apply(new { type = "activation.end" }, game.Token);
+        Assert.Null(between.Action.Choice);
+        await game.Blue.Apply(new { type = "activation.figure", figureId = enemy.FigureIds[1] }, game.Token);
+        var end = await game.Blue.Apply(new { type = "activation.end" }, game.Token);
+        if (round == 1 || spent < 3)
+        {
+            Assert.Null(end.Action.Choice);
+            Assert.True(end.Groups.Single(g => g.Id == reserve.Id).SetAside);
+            return;
+        }
+        Assert.Null(end.Action.Choice!.Options);
+        var ask = await game.Pending(game.Red, end);
+        var member = await game.Choose(game.Red, ask, zone);
+        var cell = await game.Choose(game.Red, member, reserve.FigureIds[1]);
+        var selected = cell.Action.Choice!.Options!.First();
+        Assert.NotNull(selected.Cell);
+        Assert.Equal(zone == "p1", selected.Cell.Value.X < 2);
+        var second = await game.Choose(game.Red, cell, selected.Id);
+        Assert.Equal(reserve.FigureIds[0], second.Action.Choice!.Placement!.FigureId);
+        var restart = await game.Restart();
+        var restored = await game.Pending(game.Red, restart);
+        var done = await game.Choose(game.Red, restored, restored.Action.Choice!.Options!.First().Id);
+        Assert.False(done.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(done.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.NotNull(f.X));
+        Assert.Equal("p1", done.ActivationTurn);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.True(undo.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(undo.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.Null(f.X));
+        Assert.Equal(enemy.Id, undo.Activation!.GroupId);
+    }
+
     [Theory]
     [InlineData("match", 3, 12)]
     [InlineData("absent", 2, 13)]

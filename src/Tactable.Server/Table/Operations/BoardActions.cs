@@ -216,6 +216,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             return $"移动 {label} 到 {destination}，花费 {cost} 点";
         }
 
+        if (x is not null && board.Groups.Find(g => g.Id == figure.GroupId) is { SetAside: true } reserved)
+        {
+            if (reason is null)
+                throw new OperationError("此组正在等待延迟部署");
+            board.Groups[board.Groups.IndexOf(reserved)] = reserved with { SetAside = false };
+        }
         if (reason is null && (figure.Defeated || board.Activation is not null))
             throw new OperationError("此摆放须填写手动修正理由");
         if (reason is null && x is { } deploymentX && y is { } deploymentY
