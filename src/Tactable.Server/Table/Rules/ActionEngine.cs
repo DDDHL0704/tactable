@@ -1082,7 +1082,8 @@ internal static class ActionEngine
             mobile: mobile, forbiddenCells: forbidden,
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
-            blocksExit: blocksExit, restrictTerrainEnd: mobileTransit);
+            blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
+            companionIds: board.Groups.Where(group => group.IsCompanion).SelectMany(group => group.FigureIds).ToHashSet());
     }
 
     private static Func<Cell, bool>? ExitRestriction(RoomState room, BoardState board, FigureView mover,
