@@ -223,6 +223,9 @@ public sealed record ZoneView(string Id, string? Owner, string Kind, string Name
 public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommandOriginalDefId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CommandReturnSeat { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -79,12 +79,16 @@ internal static partial class EffectRuntime
         var surgeProvider = !controlled && attacker is not null && trigger.Timing is (RuleTiming.AttackSurgeSpend
             or RuleTiming.AttackSurgeResolve or RuleTiming.AttackSurgeAfter)
             ? BoardActions.CompanionSurgeProvider(board, attacker) : null;
+        var definitions = package.Effects ?? [];
+        var includeCopies = rules.Room.Mode == "skirmish" && definitions.Any(e =>
+            e.Source.CommandResponse is not null && e.Timing.Contains(trigger.Timing));
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
                 zone.Kind == "hand"))
-            .SelectMany(zone => CommandPlay.PlayableCards(rules, zone).Where(card => !card.Disabled && card.DefId is not null)
+            .SelectMany(zone => (includeCopies && zone.Kind == "hand"
+                ? CommandPlay.WithCopies(rules, CommandPlay.PlayableCards(rules, zone)) : CommandPlay.PlayableCards(rules, zone))
+                .Where(card => !card.Disabled && card.DefId is not null)
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         IReadOnlyList<OwnedCard>? ownedCards = null;
-        var definitions = package.Effects ?? [];
         HashSet<(string Seat, string Name)>? responses = null;
 
         for (var order = 0; order < definitions.Length; order++)
@@ -290,6 +294,8 @@ internal static partial class EffectRuntime
                         }
                         foreach (var (zone, card) in cards[source.Ref])
                         {
+                            if (zone.Kind == "hand" && card.CommandOriginalDefId is not null && source.CommandResponse is null)
+                                continue;
                             if (source.CommandAction && window.CardId != card.Id)
                                 continue;
                             var seat = card.SecretOwner ?? (card.OwnedCardId is { } ownedId
@@ -299,7 +305,7 @@ internal static partial class EffectRuntime
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
-                            var label = def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh);
+                            var label = def is null ? "场上牌" : CommandPlay.PlayLabel(rules, card, def);
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
                             if (source.CommandResponse is { } role)
                             {
@@ -395,6 +401,8 @@ internal static partial class EffectRuntime
                                         => board.Figures.Find(f => f.Id == Text(values.GetValueOrDefault("effect.figure"))),
                                     // 部署也可能触发推离，只有移动落点允许移动者响应。
                                     "mover" when board.SkirmishSetupCompleted && Text(values.GetValueOrDefault("movement.mode")) == "voluntary"
+                                        => board.Figures.Find(f => f.Id == window.FigureId),
+                                    "ending" when window.Seat == seat
                                         => board.Figures.Find(f => f.Id == window.FigureId),
                                     "active" when !board.ActionState.IsInsertedAction
                                         && board.Activation is { FigureId: not null } active

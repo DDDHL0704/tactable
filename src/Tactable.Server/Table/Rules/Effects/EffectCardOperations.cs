@@ -231,12 +231,14 @@ internal sealed partial class EffectExecution
             $"{entry.Card.CommandReturnSeat ?? entry.Zone.Owner ?? Seat}-discard")) ?? throw new OperationError("找不到效果的弃牌区");
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
-        destination.Cards.Add(entry.Card with
+        var discarded = entry.Card with
         {
+            DefId = entry.Card.CommandOriginalDefId ?? entry.Card.DefId, CommandOriginalDefId = null,
             FaceUp = destination.Visibility == "all", AttachedToGroupId = null, CommandAttachment = false, CommandReturnSeat = null
-        });
+        };
+        destination.Cards.Add(discarded);
         if (destination.Kind == "discard")
-            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card, entry.Zone.Id);
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, discarded, entry.Zone.Id);
         state.Changed = true;
     }
 

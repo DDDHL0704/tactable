@@ -10,11 +10,13 @@ internal static partial class CommandPlay
     internal const string Discard = "command.discardAfterPlay";
     internal const string Next = "command.next";
     private const string TileChoice = "command.tile";
-    private sealed record Play(string CardId, string? FigureId);
+    private sealed record Play(string CardId, string? FigureId, string? CopyDefId = null);
     private sealed record Batch(string Seat, Play[] Plays);
 
     internal static void Register(RuleHooks hooks)
     {
+        hooks.RegisterChoice(CopyChoice, ResolveCopy);
+        hooks.RegisterChoice(PhysicalChoice, ResolvePhysical);
         hooks.RegisterChoice(CancelChoice, ResolveCancel);
         hooks.RegisterChoice(TileChoice, (rules, option, data) =>
             Finish(rules, data!.Value.Deserialize<Batch>(Database.Json)!, option));
@@ -39,6 +41,7 @@ internal static partial class CommandPlay
         // 规则参考手册第 8 页。同一时点提交的牌一起校验，后续时点可以再次打出同名牌。
         var names = new HashSet<string>();
         var plays = new List<Play>();
+        var copying = false;
         foreach (var item in OperationInput.Elements(input.Property("plays"), "plays"))
         {
             var fields = new OperationInput(item);
@@ -63,11 +66,16 @@ internal static partial class CommandPlay
                 throw new OperationError("请指定一枚同时符合所有使用条件的本方在场棋子");
             if (CommandPlayError(rules, seat, play, definition) is { } error)
                 throw new OperationError(error);
+            copying |= definition.CommandCopyTag is not null;
             plays.Add(play);
         }
         if (plays.Count == 0)
             throw new OperationError("请至少选择一张指令牌");
-        Reveal(rules, new(seat, [.. plays]));
+        var batch = new Batch(seat, [.. plays]);
+        if (copying)
+            SelectCopies(rules, batch);
+        else
+            Reveal(rules, batch);
         return $"打出 {plays.Count} 张指令牌";
     }
 
@@ -125,20 +133,23 @@ internal static partial class CommandPlay
         string seat, string? figureId) =>
         rules.Room.Mode == "skirmish" && !Blocked(rules.Board, seat) && hand.Id == $"{seat}-hand" && hand.Owner == seat
         && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
-        && HandCard(rules, hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
+        && HandCard(rules, hand, card.Id) is not null && EligibleForCard(rules, seat, figureId, card, definition);
 
     internal static void Respond(RuleBatchContext rules, EffectContinuation response) =>
-        Reveal(rules, new(response.Source.Seat, [new(response.Source.CardId!, response.Source.FigureId)]), response);
+        SelectPhysical(rules, response.Source.Seat, response.Source.CardId!, response.Source.FigureId,
+            response.Source.Definition.Source.Ref, response);
 
     private static void Reveal(RuleBatchContext rules, Batch batch, EffectContinuation? response = null, bool phase = false)
     {
         var play = batch.Plays[0];
         var hand = Zone(rules, batch.Seat, "hand");
-        var card = HandCard(rules, hand, play.CardId);
+        var physical = HandCard(rules, hand, play.CardId);
+        var card = physical is null || play.CopyDefId is null ? physical
+            : WithCopies(rules, [physical]).FirstOrDefault(c => c.DefId == play.CopyDefId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
             && (response is not null || CommandPlayError(rules, batch.Seat, play, definition) is null)
-            && Eligible(rules, batch.Seat, play.FigureId, definition.CommandUser))
+            && EligibleForCard(rules, batch.Seat, play.FigureId, card, definition))
         {
             var start = rules.AppendedHookIndex;
             var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId, response is null && !phase);
@@ -165,16 +176,18 @@ internal static partial class CommandPlay
         var table = Zone(rules, seat, "play");
         // 公开时即消费许可，被取消也不能再打。仍按从手牌打出触发效果。
         var revealed = card with { FaceUp = true, SecretOwner = null };
-        if (!hand.Cards.Remove(card))
+        var physical = card.CommandOriginalDefId is { } original
+            ? card with { DefId = original, CommandOriginalDefId = null } : card;
+        if (!hand.Cards.Remove(physical))
         {
             var owner = EffectRuntime.Opponent(seat);
             if (!rules.Board.Effects.CommandLoans.Remove(new(seat, card.Id))
-                || !Zone(rules, owner, "discard").Cards.Remove(card))
+                || !Zone(rules, owner, "discard").Cards.Remove(physical))
                 throw new OperationError("借用的指令牌已不可打出");
             revealed = revealed with { CommandReturnSeat = owner };
         }
         table.Cards.Add(revealed);
-        rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
+        rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[seat].Label} 公开指令牌「{PlayLabel(rules, card, definition)}」");
         EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, figureId, asAction);
         return revealed;
     }
@@ -220,7 +233,11 @@ internal static partial class CommandPlay
         {
             table.Cards.Remove(card);
             var owner = card.CommandReturnSeat ?? seat;
-            var discarded = card with { FaceUp = true, AttachedToGroupId = null, CommandReturnSeat = null };
+            var discarded = card with
+            {
+                DefId = card.CommandOriginalDefId ?? card.DefId, CommandOriginalDefId = null,
+                FaceUp = true, AttachedToGroupId = null, CommandReturnSeat = null
+            };
             Zone(rules, owner, "discard").Cards.Add(discarded);
             EffectRuntime.EnqueueDiscard(rules, owner, discarded, table.Id);
         }
