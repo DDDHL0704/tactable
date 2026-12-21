@@ -1301,7 +1301,9 @@ internal sealed partial class EffectExecution
             return;
 
         // 用普通顺劈窗口，在最终攻击结果确定后再提供合法目标。
-        Board.Attack = attack with { Cleave = checked(attack.Cleave + amount) };
+        Board.Attack = Arg("separate").ValueKind == JsonValueKind.True
+            ? attack with { SeparateCleaves = [.. attack.SeparateCleaves, amount] }
+            : attack with { Cleave = checked(attack.Cleave + amount) };
         state.Changed = true;
     }
 

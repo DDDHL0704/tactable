@@ -495,7 +495,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `removeToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物、清理互动记录，剧本原因记为 `removed`。移除物资箱时不抽补给牌，领取计数不增加。 |
 | `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。每张抵消 1 点疲劳，剩余疲劳转为伤害。待选只显示可弃张数，确认后公开弃置。没有可弃牌时直接结算。 |
 | `cleave` | `amount` ≥ 0、`target` |
-| `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈。与已有顺劈相加，最终按普通顺劈规则提供目标选择。 |
+| `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、净伤害为零或顺劈被禁止时均不询问。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |

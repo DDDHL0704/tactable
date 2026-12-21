@@ -581,21 +581,28 @@ internal sealed partial class BoardActions
 
     private void OfferCleave(RuleBatchContext rules, AttackResolution resolution)
     {
-        if (resolution.Outcome!.Cleave is null)
+        var state = CurrentAttack;
+        var outcome = resolution.Outcome!;
+        var index = state.CleaveChoices.Length;
+        var amounts = state.CleaveAmounts(outcome);
+        var count = amounts.Length;
+        if (outcome.Damage <= 0 || state.SuppressedKeywords.Contains("cleave") || index >= count)
         {
-            FinishAttack(rules, resolution, null);
+            FinishAttack(rules, resolution);
             return;
         }
 
-        var candidates = CleaveCandidates().ToArray();
+        // 先选完全部目标再统一结算攻击。跳过也占一个位置，续跑时不会重复询问。
+        var candidates = index == 0 ? CleaveCandidates().ToArray() : state.Candidates;
         if (candidates.Length == 0)
         {
-            FinishAttack(rules, resolution, null);
+            FinishAttack(rules, resolution);
             return;
         }
 
-        board.Attack = CurrentAttack with { Candidates = candidates };
-        rules.Ask(seat, CleaveChoice, "请选择顺劈目标",
+        board.Attack = state with { Candidates = candidates };
+        var prompt = count == 1 ? "请选择顺劈目标" : $"请选择第 {index + 1}/{count} 次顺劈目标（{amounts[index]} 点伤害）";
+        rules.Ask(seat, CleaveChoice, prompt,
             [.. candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))), new(Pass, "跳过顺劈")],
             CleaveChoice);
     }
@@ -612,6 +619,10 @@ internal sealed partial class BoardActions
             .Where(candidate => candidate.Positions.Length > 0);
     }
 
-    private void ResolveCleave(RuleBatchContext rules, string option) =>
-        FinishAttack(rules, FinalAttackResolution(), option == Pass ? null : CurrentAttack.Candidates[ChoiceIndex(option)].Target);
+    private void ResolveCleave(RuleBatchContext rules, string option)
+    {
+        var target = option == Pass ? null : CurrentAttack.Candidates[ChoiceIndex(option)].Target;
+        board.Attack = CurrentAttack with { CleaveChoices = [.. CurrentAttack.CleaveChoices, target] };
+        OfferCleave(rules, FinalAttackResolution());
+    }
 }
