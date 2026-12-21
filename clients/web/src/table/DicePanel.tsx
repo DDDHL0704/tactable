@@ -203,9 +203,9 @@ function Die({
   return (
     <span
       ref={ref}
-      className={["die-face", die.rerolled && "rerolled", isLight(def?.color) && "light"].filter(Boolean).join(" ")}
+      className={["die-face", die.rerolled && "rerolled", die.resultRemoved && "removed", isLight(def?.color) && "light"].filter(Boolean).join(" ")}
       style={{ ["--die" as string]: def?.color ?? "#777" }}
-      title={flash === null ? `${name}：${faceText(shown)}${die.rerolled ? "（重掷过）" : ""}` : name}
+      title={flash === null ? `${name}：${faceText(shown)}${die.rerolled ? "（重掷过）" : ""}${die.resultRemoved ? "，结果已移除" : ""}` : name}
     >
       <span className="die-symbols">
         <FaceView face={shown} />
@@ -749,6 +749,8 @@ function FreeTotal({ roll, dice }: { roll: Roll; dice: Map<string, DieDef> }) {
   const keys = ["damage", "surge", "accuracy", "block", "evade", "dodge"] as const;
   const sum = Object.fromEntries(keys.map((k) => [k, 0])) as Record<(typeof keys)[number], number>;
   for (const d of roll.dice) {
+    // 结果被移除的骰子（#1006）只留骰面给人看，不计数。
+    if (d.resultRemoved) continue;
     const f = dice.get(d.dieId)?.faces[d.face];
     if (f) keys.forEach((k) => (sum[k] += f[k] ?? 0));
   }
