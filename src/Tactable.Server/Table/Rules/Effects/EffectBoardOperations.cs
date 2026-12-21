@@ -326,6 +326,15 @@ internal sealed partial class EffectExecution
         if (figure.IsWithdrawn || ActionEngine.MoveBlocked(rules.Room, Board, figure) is not null)
             return;
 
+        if (ActionEngine.IsMassive(rules.Room, figure))
+        {
+            // 借用插入移动的推离和续跑流程。单独花移动点不触发行动结束效果。
+            rules.InsertAction(new(figure.Id, "move", points, null, MovementPointsOnly: true));
+            state.Changed = true;
+            WaitForInsertedActions();
+            return;
+        }
+
         // 这笔点数只够走本次路线。别改当前激活的余额，也别存给下一次激活。
         var reachable = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false).Reach(points)
             .Where(move => move.CanEnd && move.Path.Count > 0)
