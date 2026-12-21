@@ -19,10 +19,14 @@ internal static partial class CommandPlay
     internal static bool IsCommand(RoomState room, CardView card) =>
         room.Package.Cards.Any(c => c.Id == card.DefId && c.Deck == "command");
 
-    private static bool CanPayCommand(RuleBatchContext rules, string seat, Play play, CardDef definition)
+    private static string? CommandPlayError(RuleBatchContext rules, string seat, Play play, CardDef definition)
     {
+        const string actionError = "请由当前激活棋子支付指令牌所需行动";
         var effects = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
             && e.Timing.Contains(RuleTiming.CommandCardPlay)).ToArray() ?? [];
+        if (effects.Any(e => e.Operations is [{ Type: "attachCommandToEnemyGroup" }])
+            && !EffectExecution.EnemyCommandGroups(rules.Board, seat).Any())
+            return "没有可附属的敌方部署组";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
         foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true))
@@ -34,11 +38,12 @@ internal static partial class CommandPlay
             state.Steps.Add(new(effect.Operations[0], null));
             var preview = new EffectExecution(rules, state);
             if (!preview.CanPayPreviewCosts() || !preview.HasRequiredAttackCandidate())
-                return false;
+                return actionError;
         }
         return cost == 0 || rules.Board.Activation is { FigureId: not null } active && active.Seat == seat
             && !FigureConditionHooks.PreventsSpecialActions(rules.Room.Package, ActionEngine.CurrentFigure(rules.Board))
-            && active.FigureId == play.FigureId && ActionEngine.UnrestrictedActions(rules.Board, active) >= cost;
+            && active.FigureId == play.FigureId && ActionEngine.UnrestrictedActions(rules.Board, active) >= cost
+            ? null : actionError;
     }
 
     internal static bool QueueWindow(RuleBatchContext rules, string timing)

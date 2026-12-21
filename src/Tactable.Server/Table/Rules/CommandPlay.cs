@@ -56,8 +56,8 @@ internal static partial class CommandPlay
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
                 throw new OperationError("请指定一枚同时符合所有使用条件的本方在场棋子");
-            if (!CanPayCommand(rules, seat, play, definition))
-                throw new OperationError("请由当前激活棋子支付指令牌所需行动");
+            if (CommandPlayError(rules, seat, play, definition) is { } error)
+                throw new OperationError(error);
             plays.Add(play);
         }
         if (plays.Count == 0)
@@ -114,7 +114,7 @@ internal static partial class CommandPlay
         var card = HandCard(hand, play.CardId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
-            && (response is not null || CanPayCommand(rules, batch.Seat, play, definition))
+            && (response is not null || CommandPlayError(rules, batch.Seat, play, definition) is null)
             && Eligible(rules, batch.Seat, play.FigureId, definition.CommandUser))
         {
             var start = rules.AppendedHookIndex;
@@ -157,7 +157,7 @@ internal static partial class CommandPlay
         if (played?.DefId is { } defId && batch.Plays[0].FigureId is { } user
             && rules.Room.Package.Effects?.Any(e => e.Source.CommandThisRound && e.Source.Ref == defId) == true)
             rules.Board.Effects.RoundCommands.Add(new(defId, id, batch.Seat, user));
-        if (played is not null)
+        if (played is { CommandAttachment: false })
         {
             var definition = rules.Room.Package.Cards.Single(c => c.Id == played.DefId);
             if (definition.CommandAttachToUserGroup && rules.Board.Figures.Find(f =>
