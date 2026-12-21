@@ -277,6 +277,23 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task MoverCommandRequiresMassiveUserAndDisplacementWindow()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        var response = Effect("card", "p1-card-01", """{"type":"damage","amount":1}""");
+        response["source"]!["commandResponse"] = "mover";
+        response["timing"] = new JsonArray("figure.beforeDisplacement");
+        package["effects"] = new JsonArray(response);
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        Assert.Contains("commandResponse", await Error(http, package));
+        card["commandUser"] = new JsonObject { ["massive"] = true };
+        response["timing"] = new JsonArray("figure.enterSpace");
+        Assert.Contains("commandResponse", await Error(http, package));
+    }
+
+    [Fact]
     public async Task GroupExchangeRequiresResponseAndNonemptyTags()
     {
         using var http = app.CreateClient();
