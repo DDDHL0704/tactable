@@ -12784,6 +12784,92 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("play", 5, 3)]
+    [InlineData("floor", 1, 0)]
+    [InlineData("half", 6, 2)]
+    [InlineData("skip", 5, 5)]
+    [InlineData("cancel", 5, 5)]
+    [InlineData("unique", 5, 5)]
+    [InlineData("partial", 5, 0)]
+    [InlineData("wrong", 5, 5)]
+    [InlineData("last", 5, 3)]
+    public async Task GroupDefeatCommandResolvesBeforeScoring(string mode, int cost, int points)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var response = Effect("discount", "card", card, RuleTiming.FigureDefeated,
+            """{"type":"reduceDefeatPoints","amount":2}""") with
+        {
+            Source = new("card", card) { CommandResponse = "nonUniqueGroupDefeated" }
+        };
+        var loss = Effect("loss", "card", "p1-card-01", RuleTiming.CommandCardPlay,
+            mode == "half"
+                ? """{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy"},"halfVictoryPoints":true}"""
+                : """{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy"}}""") with
+        {
+            Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+        };
+        var room = await Create(http, token, [response, loss], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { Cost = 0 }
+                : c.Id == "p1-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) } : c).ToArray(),
+            Units = demo.Units.Select(u => u.Id == Enemy ? u with { Cost = cost, Unique = mode == "unique",
+                Figures = mode == "partial" ? 2 : 1, Size = new(1, 1) } : u).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        await Place(red, "p1", 1, 1, token);
+        var group = await Place(blue, "p2", 2, 1, token);
+        if (mode == "partial")
+            await blue.Apply(new { type = "figure.move", figureId = group.FigureIds[1], x = 2, y = 2 }, token);
+        if (mode is not ("last" or "unique"))
+            await Place(blue, "p2", 4, 1, token);
+        var actor = mode == "wrong" ? red : blue;
+        var zoneId = mode == "wrong" ? "p1-hand" : "p2-hand";
+        var hand = await actor.Apply(new { type = "card.add", defId = card, zoneId, count = 2 }, token);
+        var copy = hand.Zones.Single(z => z.Id == zoneId).Cards[0].Id;
+        Assert.Contains("全灭", (await actor.Do(new { type = "card.playCommands",
+            plays = new[] { new { cardId = copy } } }, token)).Error);
+        if (mode == "cancel")
+            await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-02" }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01" }, token);
+        await red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = 36 }, token);
+        var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        var id = start.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == "p1-card-01").Id;
+        var pick = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId = id } } }, token);
+        var done = await red.Apply(Choose(pick, group.FigureIds[0]), token);
+        if (mode is not ("unique" or "partial" or "wrong"))
+        {
+            Assert.Null(done.Action.Choice!.Options);
+            Assert.Null(done.Action.Choice.Prompt);
+            Assert.Null(done.SkirmishResult);
+            Assert.Equal(36, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+            // 选目标和响应在同一批次，共用序号。只取持牌方可操作的那次推送。
+            var offer = await blue.View(v => v.Seq == done.Seq && v.Action.Choice?.Options is not null, token);
+            var reply = await blue.Apply(Choose(offer, mode == "skip" ? "@skip" : "play"), token);
+            done = await red.View(v => v.Seq == reply.Seq, token);
+            if (mode == "cancel")
+                done = await red.Apply(Choose(done, done.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+        }
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(36 + points, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(mode is "last" or "unique" || points >= 4, done.SkirmishResult is not null);
+        var spent = mode is "play" or "cancel" or "floor" or "half" or "last";
+        Assert.Equal(spent ? 1 : 0, done.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Null(undo.SkirmishResult);
+        Assert.Equal(36, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.False(undo.Figures.Single(f => f.Id == group.FigureIds[0]).Defeated);
+        Assert.Equal(2, undo.Zones.Single(z => z.Id == zoneId).Cards.Length - (mode == "wrong" ? 1 : 0));
+    }
+
+    [Theory]
     [InlineData("west", false, true)]
     [InlineData("east", false, false)]
     [InlineData("west", true, false)]

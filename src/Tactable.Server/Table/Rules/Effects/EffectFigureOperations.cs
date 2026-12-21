@@ -312,6 +312,14 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void ReduceDefeatPoints()
+    {
+        var groupId = Reference("defeat.groupId")!;
+        var reductions = rules.DefeatPointReductions;
+        reductions[groupId] = reductions.GetValueOrDefault(groupId) + Number("amount", 1);
+        state.Changed = true;
+    }
+
     private void Defeat()
     {
         if (FigureTarget() is not { } figure)

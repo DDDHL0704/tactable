@@ -125,24 +125,31 @@ internal sealed partial class EffectValidation
                 && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
                 && effect.Cost == new CostSpec("action", 1),
                 $"{label}的敌方组附属需要指定使用者的指令牌，打出时消耗一次行动");
+        if (effect.Operations is [{ Type: "reduceDefeatPoints" }])
+            Require(effect.Source.CommandResponse == "nonUniqueGroupDefeated",
+                $"{label}的 reduceDefeatPoints 需要非唯一组全灭响应");
         if (effect.Source.CommandResponse is { } role)
         {
-            Require(role is "attacker" or "defender" or "support"
-                && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandResponse = role }
+            var groupLoss = role == "nonUniqueGroupDefeated";
+            Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandResponse = role }
                 && cards.TryGetValue(effect.Source.Ref, out var command)
-                && command is { Deck: "command", CommandUser: not null, CommandWindow: null }
+                && command is { Deck: "command", CommandWindow: null }
                 && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
-                && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
-                    or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
-                    || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
-                        or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget]),
-                $"{label}的 commandResponse 需要指定使用者的指令牌、单一响应时点及 attacker、defender 或 support");
+                && (groupLoss
+                    ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.FigureDefeated]
+                        && effect.Operations is [{ Type: "reduceDefeatPoints" }]
+                    : role is "attacker" or "defender" or "support" && command.CommandUser is not null
+                        && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
+                            or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
+                            || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
+                                or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget])),
+                $"{label}的 commandResponse 需要匹配的使用者、响应时点和操作");
             Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
                 && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
                 && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
                     && timing == responseTiming)) == 1,
-                $"{label}的指令牌在攻防、检定、效果掷骰、重掷和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
+                $"{label}的指令牌在攻防、检定、效果掷骰、重掷、全组击败和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
             Require(effect.Source.CommandResponse == "support" && effect.Operations is
