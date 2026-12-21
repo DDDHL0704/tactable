@@ -341,11 +341,13 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cards[].commandCancelNext: true` 仅限 `round.start`。若打出后未被取消，该牌正面留场，自动取消任一方下一张指令牌，先弃目标牌再弃本牌。没有新牌时继续留场。使用行动支付的指令牌由当前激活棋子打出，服务端在公开前核对行动余额。
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
 - 普通打出、从手中公开移入打出区、攻防及掷骰响应都在公开后、执行前按先攻顺序私下询问。沿用 `effect` 待选，选手牌实例编号或 `@skip`。取消牌只能在这里使用，也能被另一张取消牌响应。由最后公开的牌开始结算，取消成功时双方牌均公开弃置，被取消的牌仍计入出牌次数，但不执行效果，也不参加本次攻击的后续结算。
-- 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌最多配置一个攻防响应，须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
+- 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌只选一个攻防时点。可在同一时点分别配置一个 `attacker` 和一个 `defender` 响应，或只配一个 `support` 响应。须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
+- 同一张响应牌有独立行动用法时，在单独的 `card.commandPlay` 触发效果上配置 `source.commandAction: true` 和正数行动费用。手动打出走 `card.playCommands`，要求当前激活棋子能支付行动。攻防响应不扣这笔行动，也不执行行动效果。只有响应的牌仍不能主动打出。
+- `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
 - 指定使用者的轮初指令牌可另配 `source.commandThisRound: true`，使用无费用、无兜底、无排序的 `triggered` 效果，时点为 `attack.roll`。从成功结算至换轮，按实际牌实例、阵营和原使用者触发。弃牌和使用者离场不影响后续触发。用效果条件限定攻击方和本次攻击的消耗。跳过或被取消时不生效，不能与 `commandCancelNext` 同用。
 - 同一张牌在攻击结束前响应后，还可配置另一个卡牌来源效果 `source.commandFollowUp: true`。只支持无费用、无兜底、无排序的 `triggered` 效果。时点为 `attack.after`。宣告时打出的牌也可以选 `attack.dicePool`，此时能读取已花费的强化标记和选定的攻击骰。服务器按本次攻击实际打出的牌实例、座位和使用棋子触发，弃牌后仍生效。跳过时不触发，插入攻击不继承。此效果不会再次询问或弃牌。
-- 服务端核对参战棋子和手牌后向持牌方发私有待选，同一时点同名手牌只询问一次。选 `@skip` 保留手牌。攻方或防方选 `play`，支援选棋子编号，确认后公开该牌，按原攻击上下文执行效果，触发 `card.commandPlay` 后弃置。打出和攻击一起撤销。配置此响应的牌不能另用 `card.playCommands` 打出。攻击窗口用 `attack.attackerActive` 判断当前是否为攻击者的激活，插入行动时按暂停的原激活判断。需要激活开始视线的指令牌可读取 `attack.targetSawAttackerAtActivationStart`，即使激活开始时尚未抽到也适用。
+- 服务端核对参战棋子和手牌后向持牌方发私有待选，同一时点同名手牌只询问一次。选 `@skip` 保留手牌。攻方或防方选 `play`，支援选棋子编号，确认后公开该牌，按原攻击上下文执行效果，触发 `card.commandPlay` 后弃置。打出和攻击一起撤销。除另配 `source.commandAction` 的行动用法外，配置此响应的牌不能另用 `card.playCommands` 打出。攻击窗口用 `attack.attackerActive` 判断当前是否为攻击者的激活，插入行动时按暂停的原激活判断。需要激活开始视线的指令牌可读取 `attack.targetSawAttackerAtActivationStart`，即使激活开始时尚未抽到也适用。
 - `card.playCommands` 的一次提交代表一个时点。本方私下抽到的指令牌也可打出，公开时清除保密归属。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。
 - `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。`card.opponentScoreLead` 为该牌公开时对手胜利点减去打牌方胜利点。正数表示打牌方落后。同批逐张取值，计入前面已结算的得分。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind`、`deploy.baseCost` 和 `deploy.optional`。整组部署时，常规状态阶段和明确标为可选部署的窗口为真。增援和开场盟友部署为假。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
@@ -560,6 +562,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `inspectCommandTop` | 遭遇战中，效果所属方私下从对手牌堆顶连续可用的前 `count` 张指令牌中选一张公开弃置。仅一张时自动弃置，余牌顺序不变。仅实际弃牌后执行可选的 `onSuccess`，其中可引用已登记的 `discardedCommand.cost`。 |
 | `discardRandomCommands` | 遭遇战中，从 `side` 指定方（`owner` 或 `opponent`）的可用指令手牌中随机公开弃置 `count` 张。不足时弃完，弃足才执行可选的 `onSuccess`。两种操作的 `count` 都是正整数。 |
 | `discardCommandTop` | 遭遇战中连续公开弃置对手牌堆顶的 `count` 张指令牌。遇到空堆或不可用的牌即停止。逐张触发弃牌，不触发抽牌。 |
+| `redrawSourceCommand` | 仅用于 `source.commandDiscardFor` 的单操作效果。花费指定涌动后，从己方弃牌堆将原牌盖回手牌，保留其他弃牌顺序并触发抽牌窗口。 |
 | `redrawCommandHand` | 遭遇战中由效果所属方按 `prompt` 选择一个阵营。该方将手中可用指令牌洗回指令牌堆，再私下抽 `count` 张，牌不足时抽完。两项均必填，张数为正整数。 |
 | `offerCommandDiscard` | 遭遇战中由对手选择是否从其指令牌堆顶连续公开弃置 `count` 张（正整数）。`prompt` 为必填写的提问。仅对手看到选项，不展示牌名。弃足才执行可选的 `onSuccess`，跳过或牌数不足时不弃牌并执行可选的 `onFailure`。不触发抽牌。 |
 | `inspectCommandHand` | 遭遇战中仅向效果所属方展示对手的指令手牌名称，默认确认后继续。可填 `mayDiscard: true` 允许查看者选择其中一张公开移到对手弃牌区。仅实际弃置后执行 `onSuccess` 操作数组，可用 `discardedCommand.cost` 读取费用。跳过或空手时不执行。 |

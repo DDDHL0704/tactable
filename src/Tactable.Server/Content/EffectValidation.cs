@@ -119,9 +119,24 @@ internal sealed partial class EffectValidation
                 $"{label}的 commandResponse 需要指定使用者的指令牌、单一响应时点及 attacker、defender 或 support");
             Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
                 && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
-                    || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))) == 1,
-                $"{label}的指令牌在攻防、检定、效果掷骰三类窗口各限一个自动响应");
+                    || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
+                && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
+                    && timing == responseTiming)) == 1,
+                $"{label}的指令牌在攻防、检定、效果掷骰三类窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
+        if (effect.Source.CommandAction)
+            Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandAction = true }
+                && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null,
+                    Cost: { Type: "action", Amount: > 0 } }
+                && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser: not null, CommandWindow: null }
+                && effects.Any(e => e?.Source?.Ref == effect.Source.Ref && e.Source.CommandResponse is not null),
+                $"{label}的 commandAction 需要可响应的指令牌和打出时支付的行动费用");
+        if (effect.Source.CommandDiscardFor is { } tag)
+            Require(Text(tag) && effect.Source == new EffectSource("card", effect.Source.Ref) { CommandDiscardFor = tag }
+                && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command" }
+                && effect is { Mode: "activated", Timing: [RuleTiming.AttackSurgeResolve], Fallback: null,
+                    Cost: { Type: "surge", Amount: > 0 }, Operations: [{ Type: "redrawSourceCommand" }] },
+                $"{label}的 commandDiscardFor 需要特性名、指令牌和花涌动抽回自身的效果");
         if (effect.Source.CommandThisRound)
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandThisRound = true }
                 && cards.TryGetValue(effect.Source.Ref, out var roundCard)
@@ -462,7 +477,7 @@ internal sealed partial class EffectValidation
             effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,
             CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda,
             MissionSource: missionSource, UnitActivation: effect.Source.Kind == "unit" && effect.Mode == "activated"
-                && effectTimings is [RuleTiming.EffectActivate]);
+                && effectTimings is [RuleTiming.EffectActivate], DiscardCommand: effect.Source.CommandDiscardFor is not null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

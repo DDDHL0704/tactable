@@ -48,7 +48,9 @@ internal static partial class CommandPlay
                 throw new OperationError("这张指令牌只能在指定阶段响应");
             if (definition.CommandCancel is not null)
                 throw new OperationError("这张指令牌只能响应已公开的指令牌");
-            if (rules.Room.Package.Effects?.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id) == true)
+            if (rules.Room.Package.Effects is { } effects
+                && effects.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id)
+                && !effects.Any(e => e.Source.CommandAction && e.Source.Ref == definition.Id))
                 throw new OperationError("这张指令牌须在攻击流程或指定掷骰窗口中响应");
             if (!names.Add(definition.Name))
                 throw new OperationError("同一时点不能打出多张同名指令牌");
@@ -61,7 +63,7 @@ internal static partial class CommandPlay
         if (plays.Count == 0)
             throw new OperationError("请至少选择一张指令牌");
         Reveal(rules, new(seat, [.. plays]));
-        return $"{rules.Room.Seats[seat].Label} 打出 {plays.Count} 张指令牌";
+        return $"打出 {plays.Count} 张指令牌";
     }
 
     private static CardView? HandCard(ZoneState hand, string id) =>
@@ -112,11 +114,11 @@ internal static partial class CommandPlay
         var card = HandCard(hand, play.CardId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
-            && CanPayCommand(rules, batch.Seat, play, definition)
+            && (response is not null || CanPayCommand(rules, batch.Seat, play, definition))
             && Eligible(rules, batch.Seat, play.FigureId, definition.CommandUser))
         {
             var start = rules.AppendedHookIndex;
-            var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId);
+            var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId, response is null && !phase);
             var data = JsonSerializer.SerializeToElement(batch, Database.Json);
             // 攻防响应嵌在原攻击内，必须在下一个攻防效果前结清公开和弃牌。
             if (phase || response is not null)
@@ -133,7 +135,8 @@ internal static partial class CommandPlay
         Continue(rules, batch);
     }
 
-    private static CardView Publish(RuleBatchContext rules, string seat, CardView card, CardDef definition, string? figureId)
+    private static CardView Publish(RuleBatchContext rules, string seat, CardView card, CardDef definition, string? figureId,
+        bool asAction = false)
     {
         var hand = Zone(rules, seat, "hand");
         var table = Zone(rules, seat, "play");
@@ -141,7 +144,7 @@ internal static partial class CommandPlay
         var revealed = card with { FaceUp = true, SecretOwner = null };
         table.Cards.Add(revealed);
         rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
-        EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, figureId);
+        EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, figureId, asAction);
         return revealed;
     }
 

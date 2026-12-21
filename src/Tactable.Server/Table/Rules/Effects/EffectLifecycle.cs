@@ -61,7 +61,7 @@ internal static partial class EffectRuntime
     }
 
     internal static bool EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card,
-        string? userFigureId = null)
+        string? userFigureId = null, bool asCommandAction = false)
     {
         if (to.Kind == "discard")
             EnqueueDiscard(rules, to.Owner ?? rules.Seat, card, from.Id);
@@ -79,6 +79,7 @@ internal static partial class EffectRuntime
         var opponentLead = seat == "p1" ? difference : -difference;
         Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}",
             new(seat, userFigureId, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
+                ("card.asAction", asCommandAction),
                 ("card.firstPlayThisRound", first), ("card.opponentScoreLead", opponentLead))));
         return true;
     }

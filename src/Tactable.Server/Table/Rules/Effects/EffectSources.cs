@@ -206,6 +206,24 @@ internal static partial class EffectRuntime
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
                     case "card":
+                        if (source.CommandAction && values.GetValueOrDefault("card.asAction").ValueKind != JsonValueKind.True)
+                            break;
+                        if (source.CommandDiscardFor is { } tag)
+                        {
+                            if (rules.Room.Mode != "skirmish" || attacker is null || controlled || CommandPlay.DrawBlocked(board)
+                                || !FigureTags(package, attacker, includeNotes: false).Contains(tag)
+                                || !board.Zones.Any(z => z.Id == $"{attacker.Owner}-hand" && !z.Disabled))
+                                break;
+                            var discard = board.Zones.Find(z => z.Id == $"{attacker.Owner}-discard" && !z.Disabled);
+                            if (discard is null)
+                                break;
+                            var command = package.Cards.Single(item => item.Id == source.Ref);
+                            foreach (var copy in discard.Cards.Where(card => card.DefId == source.Ref && !card.Disabled
+                                && card.FaceUp && card.SecretOwner is null))
+                                yield return Entry(copy.Id, ContentName.Display(command.Name, command.NameZh),
+                                    attacker.Owner, attacker.Id, copy.Id);
+                            break;
+                        }
                         if (source.CommandFollowUp || source.CommandThisRound)
                         {
                             IEnumerable<PlayedCommand> commands = source.CommandThisRound
@@ -254,6 +272,8 @@ internal static partial class EffectRuntime
                         }
                         foreach (var (zone, card) in cards[source.Ref])
                         {
+                            if (source.CommandAction && window.CardId != card.Id)
+                                continue;
                             var seat = card.SecretOwner ?? (card.OwnedCardId is { } ownedId
                                 ? (ownedCards ??= rules.Story?.TryActiveCampaign()?.OwnedCards ?? [])
                                     .FirstOrDefault(item => item.Id == ownedId)?.Seat ?? zone.Owner

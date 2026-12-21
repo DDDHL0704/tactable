@@ -10,6 +10,36 @@ namespace Tactable.Server.Tests;
 public sealed class CommandPlayTests
 {
     [Theory]
+    [InlineData("p1", "红方")]
+    [InlineData("p2", "蓝方")]
+    public async Task CommandPlaySummaryNamesTheSeatOnce(string seat, string label)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var defId = seat + "-card-01";
+        var package = demo with
+        {
+            Id = "summary",
+            Cards = demo.Cards.Select(c => c.Id == defId ? c with { Deck = "command" } : c).ToArray()
+        };
+        using var result = await http.PutAsJsonAsync("/api/packages/summary", package, token);
+        result.EnsureSuccessStatusCode();
+        var room = await TableSession.Create(http, token, "skirmish", packageId: package.Id);
+        await using var player = new TableSession(app);
+        await player.Join(room, "玩家", seat, token);
+        var zoneId = seat + "-hand";
+        var hand = await player.Apply(new { type = "card.add", defId, zoneId }, token);
+        var cardId = hand.Zones.Single(z => z.Id == zoneId).Cards.Single().Id;
+        var view = await player.Apply(new { type = "card.playCommands", plays = new[] { new { cardId } } }, token);
+        var summary = Assert.Single(view.Log, line => line.Text.Contains("打出 1 张指令牌"));
+        Assert.Equal($"{label} 打出 1 张指令牌", summary.Text);
+        Assert.Equal(seat, summary.Seat);
+    }
+
+    [Theory]
     [InlineData(0, "skip", 1)]
     [InlineData(0, "cancel", 0)]
     [InlineData(0, "counter", 1)]
