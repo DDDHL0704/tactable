@@ -207,7 +207,7 @@ internal static partial class CommandPlay
                 f.Id == batch.Plays[0].FigureId && EffectRuntime.InPlay(f)) is { } figure)
                 table.Cards[table.Cards.IndexOf(played)] = played with
                     { AttachedToGroupId = figure.GroupId, CommandAttachment = true };
-            else if (!definition.CommandCancelNext)
+            else if (!definition.CommandCancelNext && !definition.CommandStayInPlay)
                 DiscardPlayed(rules, batch.Seat, id);
         }
         Continue(rules, batch);

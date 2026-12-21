@@ -121,7 +121,7 @@ internal sealed partial class EffectValidation
         if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" or "borrowCommand" or "searchCommandByFigureName" }])
             Require(effect.Source == new EffectSource("card", effect.Source.Ref)
                 && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser: not null,
-                    CommandWindow: null, CommandAttachToUserGroup: false }
+                    CommandWindow: null, CommandAttachToUserGroup: false, CommandStayInPlay: false }
                 && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
                 && effect.Cost == new CostSpec("action", 1),
                 $"{label}的敌方组附属、借牌或按名称检索需要指定使用者的指令牌，打出时消耗一次行动");
