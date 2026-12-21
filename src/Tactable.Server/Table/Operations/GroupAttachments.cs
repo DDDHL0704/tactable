@@ -97,7 +97,10 @@ internal static class GroupAttachments
     internal static void ReturnAfterDefeat(RuleBatchContext rules, RuleTrigger trigger)
     {
         var defeat = trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!;
+        var transfer = SkirmishAttachments.Transferable(rules, defeat);
         AfterDefeat(rules.Board, defeat.GroupId, defeat.Kind);
+        if (transfer is not null)
+            SkirmishAttachments.OfferTransfer(rules, defeat.Seat, transfer);
     }
 
     internal static bool OffMap(BoardState board, string groupId) =>
