@@ -549,6 +549,15 @@ internal sealed partial class EffectValidation
                         $"{position}的攻击后范围伤害需要 attack.after 或 attack.surgeAfter 时点");
                     break;
                 case "blast":
+                    if (args.Has("wholeFootprint"))
+                    {
+                        args.Check("wholeFootprint", value => value.ValueKind == JsonValueKind.True);
+                        Require(OnlyAt(scope.Timing, RuleTiming.FigureBeforeDefeat)
+                            && args["target"].ValueKind == JsonValueKind.Object
+                            && ReadObject<TargetSpec>(args["target"], args.Label + "的 target") is
+                                { Kind: "context", Selector: "defeat.figure" },
+                            $"{position}的 wholeFootprint 只用于 figure.beforeDefeat 的 defeat.figure 中心");
+                    }
                     args.Value("radius", 1);
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);

@@ -1438,7 +1438,8 @@ internal sealed partial class EffectExecution
             var excludedId = ArgText("excludeRef") is { } excludeRef ? Reference(excludeRef) : null;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
                 center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId,
-                includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True, sourceFigureId: Source.FigureId);
+                includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True, sourceFigureId: Source.FigureId,
+                footprint: Arg("wholeFootprint").ValueKind == JsonValueKind.True ? target.Figure : null);
             state.Changed = true;
             return;
         }

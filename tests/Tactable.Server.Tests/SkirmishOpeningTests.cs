@@ -16,6 +16,67 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public async Task AttachedBlastBeforeDefeatUsesEachOccupiedCellAndHitsOnlyOnce(bool whole, bool pay, int farDamage)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        static EffectOp Op(string json) => JsonSerializer.Deserialize<EffectOp>(json, Database.Json)!;
+        var fromAll = whole ? ",\"wholeFootprint\":true" : "";
+        var blast = Op($$"""
+            {"type":"blast","target":{"kind":"context","selector":"defeat.figure"},"radius":1,
+             "amount":{"ref":"burst.damage"},"includeCenter":true,"excludeRef":"source.figure"{{fromAll}}}
+            """);
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = u.Id == "p1-unit-1" ? new(2, 1) : new(1, 1),
+                Figures = u.Id == "p1-unit-1" ? 2 : 1, Health = 5
+            }).ToArray(),
+            Dice = demo.Dice.Select(d => d with { Faces = d.Faces.Select(face => face with { Damage = 1 }).ToArray() }).ToArray(),
+            Tokens = demo.Tokens.Select(t => t with { Attackable = new(5) }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new())],
+            Effects = [
+                new("overload", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart],
+                    [Op("""{"type":"damage","amount":5,"target":{"kind":"self"} }""")]),
+                new("release", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered",
+                    [RuleTiming.FigureBeforeDefeat],
+                    [Op("""{"type":"roll","dice":["strike"],"storeAs":"burst","visibility":"all"}"""), blast])
+                {
+                    Cost = new(null, 0) { ExhaustForTask = true, Optional = true },
+                    Conditions = new("compare") { Ref = "defeat.fromDamage", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(true) }
+                }
+            ]
+        });
+        var team = await game.Group("p1", 1);
+        var near = await game.Group("p2", 1);
+        var far = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 2, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[1], x = 6, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = near.FigureIds[0], x = 2, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = far.FigureIds[0], x = 4, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "token.place", defId = "beacon", x = 3, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var choice = await game.Red.Apply(new { type = "activation.start", groupId = team.Id, figureId = team.FigureIds[0] }, game.Token);
+        var done = await game.Choose(game.Red, choice, pay ? "pay" : "@skip");
+        Assert.Equal(pay ? 1 : 0, done.Rolls.Count);
+        Assert.Equal(pay ? 1 : 0, done.Figures.Single(f => f.GroupId == near.Id).Damage);
+        Assert.Equal(farDamage, done.Figures.Single(f => f.GroupId == far.Id).Damage);
+        Assert.Equal(pay ? 1 : 0, done.Tokens.Single(t => t.DefId == "beacon").Damage);
+        Assert.True(done.Figures.Single(f => f.Id == team.FigureIds[0]).Defeated);
+        Assert.Equal(pay, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().ExhaustedForTask);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Empty(undo.Rolls);
+        Assert.All(undo.Figures, f => Assert.Equal(0, f.Damage));
+        Assert.False(undo.Zones.Single(z => z.Id == "p1-play").Cards.Single().ExhaustedForTask);
+    }
+
+    [Theory]
     [InlineData("exhaust", 2, 1, 0)]
     [InlineData("exhaust", 0, 1, 1)]
     [InlineData("exhaust", 2, 2, 0)]
