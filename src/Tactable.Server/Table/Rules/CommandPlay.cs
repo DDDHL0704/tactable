@@ -76,6 +76,7 @@ internal static partial class CommandPlay
         if (figure is null)
             return false;
         var unit = rules.Room.Package.Units.Single(u => u.Id == figure.UnitDefId);
+        var tags = EffectRuntime.FigureTags(rules.Room.Package, figure, includeNotes: false);
         return (user?.UnitName is null || user.UnitName == unit.Name)
             && (user?.Faction is null || user.Faction == unit.Faction)
             && (user?.Small != true || figure.W == 1 && figure.H == 1)
@@ -83,8 +84,8 @@ internal static partial class CommandPlay
             && (user?.Unique != true || unit.Unique)
             && (user?.Massive != true || unit.Massive)
             && (user?.AdjacentTerminal != true || SkirmishCommandCards.AdjacentTerminal(rules, figure))
-            && (user?.TagsAny is null || user.TagsAny.Any(tag => unit.Tags?.Contains(tag) == true))
-            && (user?.Tags is null || user.Tags.All(tag => unit.Tags?.Contains(tag) == true));
+            && (user?.TagsAny is null || user.TagsAny.Any(tags.Contains))
+            && (user?.Tags is null || user.Tags.All(tags.Contains));
     }
 
     private static ZoneState Zone(RuleBatchContext rules, string seat, string kind) =>
@@ -143,6 +144,10 @@ internal static partial class CommandPlay
     {
         var id = batch.Plays[0].CardId;
         var played = Zone(rules, batch.Seat, "play").Cards.Find(card => card.Id == id);
+        // 被取消的牌已离开场上区。记录成功结算的实例，后续攻击不依赖使用者仍在场。
+        if (played?.DefId is { } defId && batch.Plays[0].FigureId is { } user
+            && rules.Room.Package.Effects?.Any(e => e.Source.CommandThisRound && e.Source.Ref == defId) == true)
+            rules.Board.Effects.RoundCommands.Add(new(defId, id, batch.Seat, user));
         if (played is not null && !rules.Room.Package.Cards.Any(c => c.Id == played.DefId && c.CommandCancelNext))
             DiscardPlayed(rules, batch.Seat, id);
         Continue(rules, batch);

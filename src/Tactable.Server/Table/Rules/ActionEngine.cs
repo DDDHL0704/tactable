@@ -803,7 +803,7 @@ internal static class ActionEngine
             if (!HasPublicSource(board, definition.Id))
                 continue;
             if (bonus.RequiresAttachment && !GroupAttachments.HasAttachment(board, figure.GroupId)
-                || bonus.Tag is not null && !EffectRuntime.UnitTags(room.Package, figure.UnitDefId).Contains(bonus.Tag))
+                || bonus.Tag is not null && !EffectRuntime.FigureTags(room.Package, figure).Contains(bonus.Tag))
                 continue;
             speed += bonus.Amount;
         }

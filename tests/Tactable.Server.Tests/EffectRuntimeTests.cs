@@ -12357,6 +12357,66 @@ public sealed class EffectRuntimeTests
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RoundCommandGrantsOnlyItsUserATraitAndSurvivesDiscard(bool play, bool expire)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string id = "p1-card-01";
+        var grant = Effect("training", "card", id, RuleTiming.CommandCardPlay,
+            """{"type":"applyCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"trained","duration":{"type":"round"}}""");
+        var later = Effect("support", "card", id, RuleTiming.AttackRoll,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Source = new("card", id) { CommandThisRound = true }
+        };
+        var room = await Create(http, token, [grant, later], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("trained", "训练", "#554433") { GrantedTags = ["pilot"] }],
+            Units = demo.Units.Select(u => u with { Health = 30, Tags = ["guard"] }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                id => c with { CommandWindow = RuleTiming.RoundStart, CommandUser = new(null, null, ["guard"]) },
+                "p1-card-02" => c with { CommandUser = new(null, null, ["pilot", "guard"]) },
+                _ => c
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var user = (await Place(red, "p1", 1, 2, token)).FigureIds[0];
+        var ally = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = id }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-02" }, token);
+        var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        var second = start.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == "p1-card-02").Id;
+        var table = await red.Apply(new { type = "choice.resolve", choiceId = start.Action.Choice!.Id,
+            optionId = play ? user : "@skip", seq = start.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+        object Use(string figureId) => new { type = "card.playCommands", plays = new[] { new { cardId = second, figureId } } };
+        Assert.False((await red.Do(Use(ally.FigureIds[0]), token)).Ok);
+        if (expire)
+        {
+            await red.Apply(new { type = "round.end" }, token);
+            table = await blue.Apply(new { type = "round.end" }, token);
+        }
+        Assert.Equal(play && !expire, table.Figures.Single(f => f.Id == user).Conditions.Contains("trained"));
+        if (play && !expire)
+            await red.Apply(Use(user), token);
+        else
+            Assert.False((await red.Do(Use(user), token)).Ok);
+        await red.Apply(new { type = "activation.start", groupId = ally.Id }, token);
+        var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = ally.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] } }, token);
+        Assert.Equal(play && !expire ? 1 : 0, attack.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, params string[] operations) =>
         new(id, 1, new(kind, source), "triggered", [timing],
             operations.Select(operation => JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!).ToArray());
