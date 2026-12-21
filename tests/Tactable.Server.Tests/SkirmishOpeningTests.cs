@@ -67,8 +67,11 @@ public sealed class SkirmishOpeningTests
     [InlineData("range", true, true, 5, false, false)]
     [InlineData("range", true, false, 3, true, false)]
     [InlineData("self", false, true, 4, true, false)]
+    [InlineData("range", true, true, 4, true, true, "speed")]
+    [InlineData("range", true, true, 4, true, false, "fixed")]
+    [InlineData("range", true, true, 4, true, false, "spaces")]
     public async Task InsertedMoveUsesSeparateSourceAndRecipientUpgrades(string kind, bool extend,
-        bool equipped, int row, bool offered, bool bonus)
+        bool equipped, int row, bool offered, bool bonus, string path = "insert")
     {
         await using var game = new Game();
         var demo = await game.Demo();
@@ -76,15 +79,22 @@ public sealed class SkirmishOpeningTests
         {
             ObjectKind = "figure", Relation = "ally", Range = kind == "range" ? 2 : null, UseAttachmentRange = extend
         };
-        var move = JsonSerializer.Deserialize<EffectOp>(JsonSerializer.Serialize(new
-            { type = "insertAction", target, actionKind = "move", points = 1 }, Database.Json), Database.Json)!;
+        var destination = new TargetSpec("playerChoice") { ObjectKind = "space" };
+        object operation = path switch
+        {
+            "speed" => new { type = "move", target, destination },
+            "fixed" => new { type = "move", target, destination, points = 1 },
+            "spaces" => new { type = "move", target, destination, mode = "voluntarySpaces", points = 1 },
+            _ => new { type = "insertAction", target, actionKind = "move", points = 1 }
+        };
+        var move = JsonSerializer.Deserialize<EffectOp>(JsonSerializer.Serialize(operation, Database.Json), Database.Json)!;
         await game.Join(demo with
         {
             Cards = [.. demo.Cards, Attachment("signal", 1, new(["leader"]) { AllyRange = 3 }),
                 Attachment("kit", 1, new(["runner"]) { OutsideActivationMoveBonus = 2 })],
             Units = demo.Units.Select(u => u with
             {
-                Size = new(1, 1), Figures = 1,
+                Size = new(1, 1), Figures = 1, Speed = 1,
                 Tags = (u.Id == "p1-unit-1") == (kind == "self") ? ["runner"] : ["leader"]
             }).ToArray(),
             Effects = [new("order", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart], [move])

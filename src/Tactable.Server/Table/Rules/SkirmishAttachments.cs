@@ -125,6 +125,12 @@ internal static class SkirmishAttachments
         return FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded).Surges;
     }
 
+    // 只用于执行移动。单独获得移动点、推动和按格数移位不加点。
+    internal static int MoveBudget(RoomState room, BoardState board, FigureView figure, int points) =>
+        !ActionEngine.InOwnActivation(board, figure.Id)
+            && ForFigure(room, board, figure) is { OutsideActivationMoveBonus: > 0 } kit
+                ? (int)Math.Min(int.MaxValue, (long)points + kit.OutsideActivationMoveBonus) : points;
+
     internal static SkirmishAttachmentDef? ForFigure(RoomState room, BoardState board, FigureView figure) =>
         room.Mode == "skirmish"
             ? AttachedUpgrade(room, board, figure.Owner, figure.GroupId)?.SkirmishUpgrade?.Attachment : null;

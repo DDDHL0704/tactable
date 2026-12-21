@@ -282,10 +282,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             || ActionEngine.MoveBlocked(rules.Room, rules.Board, figure) is not null)
             return [];
         var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
-        // 仅花费获得的移动点不属于执行移动。选项和落点复核共用同一预算。
-        if (!MovementPointsOnly && !ActionEngine.InOwnActivation(rules.Board, figure.Id)
-            && SkirmishAttachments.ForFigure(rules.Room, rules.Board, figure) is { OutsideActivationMoveBonus: > 0 } kit)
-            points = (int)Math.Min(int.MaxValue, (long)points + kit.OutsideActivationMoveBonus);
+        if (!MovementPointsOnly)
+            points = SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
         return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points)
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
     }

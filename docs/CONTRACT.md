@@ -1240,7 +1240,7 @@ type Roll = {
 
 遭遇战附属牌可填 `skirmishUpgrade.attachment.allyRange`（正整数）。仅在单位能力的目标规格中显式填写 `useAttachmentRange: true` 时，才把原有的相邻或较短距离扩展到该范围。目标须为以来源为中心的其他友军（`relation: "ally"`），保留特性等其他筛选条件。未附属时沿用原距离。
 
-`skirmishUpgrade.attachment.outsideActivationMoveBonus`（非负整数）给组员在自己激活外执行的插入移动增加移动点。只获得移动点、按格数移位或自己激活内的追加行动不加。移动候选和确认落点均按相同预算计算。
+`skirmishUpgrade.attachment.outsideActivationMoveBonus`（非负整数）给组员在自己激活外执行的插入移动增加移动点。`move` 操作省略 `points`、按速度自愿移动时同样增加。只获得移动点、指定固定点数的效果移动、推动、按格数移位或自己激活内的追加行动不加。移动候选和确认落点均按相同预算计算。
 
 指定 `requiredUnitId` 的专属升级牌可用 `skirmishUpgrade.attachment.surges` 替换附属组的单位涌动列表，格式与单位相同。省略时保留原列表，空数组清空。攻击和借用、分享单位涌动时均读取替换结果，武器和临时攻击单独指定的涌动不受影响。
 
