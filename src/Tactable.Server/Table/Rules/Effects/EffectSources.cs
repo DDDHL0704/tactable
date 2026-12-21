@@ -287,6 +287,19 @@ internal static partial class EffectRuntime
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
                             if (source.CommandResponse is { } role)
                             {
+                                if (role == "nonUniqueGroupDefeated")
+                                {
+                                    // 全组离场后由持牌方响应，不要求场上仍有可用棋子。
+                                    if (board.SkirmishSetupCompleted && def is not null
+                                        && values.GetValueOrDefault("defeat.lastInGroup").ValueKind == JsonValueKind.True
+                                        && Text(values.GetValueOrDefault("defeat.groupId")) is { } lostId
+                                        && board.Groups.Find(g => g.Id == lostId && g.Owner == seat && !g.IsCompanion) is { } lost
+                                        && !package.Units.Single(u => u.Id == lost.UnitDefId).Unique
+                                        && CommandPlay.CanRespond(rules, zone, card, def, seat, null)
+                                        && (responses ??= []).Add((seat, def.Name)))
+                                        yield return Entry(card.Id, label, seat, cardId: card.Id, hidden: true);
+                                    continue;
+                                }
                                 if (role == "support")
                                 {
                                     RerollWindow? replacement = null;

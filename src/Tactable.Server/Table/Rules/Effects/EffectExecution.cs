@@ -521,7 +521,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     internal void ResolveCommand()
     {
         // 只有未被取消的牌才能在本次攻击的后续窗口继续结算。
-        if (Board.Attack is { } attack && state.Window.AttackId == attack.Id)
+        if (Source.FigureId is not null && Board.Attack is { } attack && state.Window.AttackId == attack.Id)
             Board.Attack = attack with
             {
                 Commands = [.. attack.Commands, new(Definition.Source.Ref, Source.CardId!, Seat, Source.FigureId!)]

@@ -460,6 +460,7 @@ internal static class FigureDamage
         // 只有实际造成全灭的这次击败能改分。替代击败或先失去其他组员不应影响后续计分。
         if (lastDefeated && context.Room.Mode == "skirmish")
         {
+            context.DefeatPointReductions.Remove(before.GroupId);
             if (halfVictoryPoints)
                 context.HalfVictoryPointGroups.Add(before.GroupId);
             else

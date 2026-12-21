@@ -172,6 +172,7 @@ internal sealed partial class EffectExecution
         ["removeCondition"] = effect => effect.RemoveCondition(),
         ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
         ["defeat"] = effect => effect.Defeat(),
+        ["reduceDefeatPoints"] = effect => effect.ReduceDefeatPoints(),
         ["addCleave"] = effect => effect.AddCleave(),
         ["addBlast"] = effect => effect.AddBlast(),
         ["reduceBlast"] = effect => effect.ReduceBlast(),
