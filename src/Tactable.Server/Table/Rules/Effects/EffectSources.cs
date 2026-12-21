@@ -325,7 +325,11 @@ internal static partial class EffectRuntime
                                         if (changesFace)
                                             replacement = trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json);
                                     }
-                                    if (trigger.Timing is RuleTiming.FigureEnterSpace or RuleTiming.FigureBeforeLeaveSpace
+                                    if (trigger.Timing == RuleTiming.ActivationStart
+                                        && (board.ActionState.IsInsertedAction || board.Activation is not { } starting
+                                            || starting.Id != Text(Field(trigger.Data, "id")) || starting.FigureId != window.FigureId))
+                                        continue;
+                                    if (trigger.Timing is RuleTiming.ActivationStart or RuleTiming.FigureEnterSpace or RuleTiming.FigureBeforeLeaveSpace
                                         && (window.Seat != Opponent(seat) || window.FigureId is null
                                             || !StoryVisibility.CanSeeFigure(board, window.FigureId, seat)))
                                         continue;
@@ -341,7 +345,7 @@ internal static partial class EffectRuntime
                                         if (!execution.Matches(effect.Conditions))
                                             return false;
                                         // 先按每个使用者检查指定目标能否被攻击，避免第一枚受限的棋子挡住其他人。
-                                        if (trigger.Timing != RuleTiming.FigureBeforeLeaveSpace
+                                        if (trigger.Timing is not (RuleTiming.FigureBeforeLeaveSpace or RuleTiming.ActivationStart)
                                             || effect.Operations.FirstOrDefault() is not { Type: "extraAttack" } attack)
                                             return true;
                                         candidate.Steps.Add(new(attack, null));

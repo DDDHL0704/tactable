@@ -839,6 +839,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 .Any(condition => condition.GetString() == key[appliedConditionPrefix.Length..]));
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key == "source.groupReady")
+        {
+            var sourceGroupId = Board.Figures.Find(f => f.Id == Source.FigureId)?.GroupId;
+            return JsonSerializer.SerializeToElement(sourceGroupId is not null && ReadyDeploymentGroups().Any(g => g.Id == sourceGroupId));
+        }
         if (key is "source.groupId" or "source.unitDefId" && Source.FigureId is { } memberId
             && Board.Figures.Find(item => item.Id == memberId) is { } member)
             return JsonSerializer.SerializeToElement(key == "source.groupId" ? member.GroupId : member.UnitDefId);
