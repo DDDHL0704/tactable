@@ -347,6 +347,7 @@ type EffectOp = { type: string; [key: string]: unknown };
   - `chooseReplacementFace` 仅在参战棋子用 `canReplaceRerollDie` 换骰并掷出新骰后由该棋子响应。从本批次自己换入且结果仍有效的骰中选一颗，单颗自动选定。选择该骰不同于当前结果的一个骰面，相同结果只列一次。也可选 `@skip` 放弃改面，已打出的牌照常弃置。改面不增加重掷次数，不再触发重掷响应。
 - 移除重掷骰的结果时，`rolls[].dice[].resultRemoved` 为 `true`，缺省为 `false`。实体骰面和重掷记录保留，该骰不再贡献图标，不算空白骰，不能再被选来翻面或扣除防御结果。固定修正不受影响。
 - 同一张响应牌有独立行动用法时，在单独的 `card.commandPlay` 触发效果上配置 `source.commandAction: true` 和正数行动费用。手动打出走 `card.playCommands`，要求当前激活棋子能支付行动。攻防响应不扣这笔行动，也不执行行动效果。只有响应的牌仍不能主动打出。
+- 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
 - 指定使用者的轮初指令牌可另配 `source.commandThisRound: true`，使用无费用、无兜底、无排序的 `triggered` 效果，时点为 `attack.roll`。从成功结算至换轮，按实际牌实例、阵营和原使用者触发。弃牌和使用者离场不影响后续触发。用效果条件限定攻击方和本次攻击的消耗。跳过或被取消时不生效，不能与 `commandCancelNext` 同用。

@@ -297,6 +297,10 @@ internal static partial class EffectRuntime
                                         if (changesFace)
                                             replacement = trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json);
                                     }
+                                    if (trigger.Timing == RuleTiming.FigureEnterSpace
+                                        && (window.Seat != Opponent(seat) || window.FigureId is null
+                                            || !StoryVisibility.CanSeeFigure(board, window.FigureId, seat)))
+                                        continue;
                                     if (def is null || zone.Kind != "hand"
                                         || (testWindow || diceWindow) && !board.Figures.Any(f => f.Id == window.FigureId && f.Owner == seat))
                                         continue;
