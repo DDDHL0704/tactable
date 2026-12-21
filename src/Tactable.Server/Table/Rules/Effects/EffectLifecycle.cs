@@ -71,17 +71,20 @@ internal static partial class EffectRuntime
             || !rules.Room.Package.Cards.Any(definition => definition.Id == card.DefId && definition.Deck == "command"))
             return false;
 
-        var lastPlay = rules.Board.Effects.LastCommandPlayRound;
-        var first = !lastPlay.TryGetValue(seat, out var round) || round != rules.Board.Round;
-        lastPlay[seat] = rules.Board.Round;
-        // 每张牌公开时取一次分差，同批前一张牌的计分已生效。
-        var difference = TrackerValue(rules.Board, "vp-p2") - TrackerValue(rules.Board, "vp-p1");
-        var opponentLead = seat == "p1" ? difference : -difference;
-        Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}",
-            new(seat, userFigureId, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
-                ("card.asAction", asCommandAction),
-                ("card.firstPlayThisRound", first), ("card.opponentScoreLead", opponentLead))));
+        var window = CommandPlayWindow(rules.Board, seat, card.Id, userFigureId, asCommandAction);
+        rules.Board.Effects.LastCommandPlayRound[seat] = rules.Board.Round;
+        Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}", window);
         return true;
+    }
+
+    // 预检与实际出牌共用窗口，预检不能消耗本轮首次出牌。
+    internal static EffectWindow CommandPlayWindow(BoardState board, string seat, string id, string? figureId, bool asAction)
+    {
+        var first = !board.Effects.LastCommandPlayRound.TryGetValue(seat, out var round) || round != board.Round;
+        var difference = TrackerValue(board, "vp-p2") - TrackerValue(board, "vp-p1");
+        return new(seat, figureId, CardId: id, Values: Fields(("card.id", id), ("card.playSeat", seat),
+            ("card.asAction", asAction), ("card.firstPlayThisRound", first),
+            ("card.opponentScoreLead", seat == "p1" ? difference : -difference)));
     }
 
     internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId)

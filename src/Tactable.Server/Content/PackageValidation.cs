@@ -156,9 +156,15 @@ internal static partial class PackageValidation
         foreach (var card in package.Cards)
         {
             if (card.CommandAttachToUserGroup)
-                Require(card is { Deck: "command", CommandUser.DuringActivation: true, CommandWindow: null,
-                    CommandCancel: null, CommandCancelNext: false },
-                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」附到使用者组时需要由正在激活的棋子打出");
+                Require(card is { Deck: "command", CommandCancel: null, CommandCancelNext: false }
+                    && card is { CommandUser.DuringActivation: true, CommandWindow: null }
+                        or { CommandUser.Unique: true, CommandWindow: "round.start" },
+                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」附到本组时须由激活棋子打出，或由独特棋子在轮初打出");
+            if (card.CommandRequiresMatch)
+                Require(card.CommandWindow is not null && package.Effects?.Any(e =>
+                    e?.Source is { Kind: "card" } source && source.Ref == card.Id
+                    && e.Timing is ["card.commandPlay"] && e.Conditions is not null) == true,
+                    "指令牌公开前校验需要阶段窗口和带条件的打出效果");
             if (card.CommandWindow is not null || card.CommandCancelNext)
                 Require(card.Deck == "command" && card.CommandCancel is null
                     && card.CommandWindow is "round.start" or "round.status"

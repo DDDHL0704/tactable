@@ -73,11 +73,33 @@ internal static partial class CommandPlay
             || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             yield break;
         if (def.CommandUser is null)
-            yield return new("play", "打出");
+        {
+            if (Matches(null))
+                yield return new("play", "打出");
+        }
         else
             foreach (var figure in rules.Board.Figures)
-                if (Eligible(rules, seat, figure.Id, def.CommandUser))
+                if (Eligible(rules, seat, figure.Id, def.CommandUser) && Matches(figure.Id))
                     yield return new(figure.Id, figure.Label);
+
+        bool Matches(string? figureId)
+        {
+            if (!def.CommandRequiresMatch)
+                return true;
+            var window = EffectRuntime.CommandPlayWindow(rules.Board, seat, card.Id, figureId, false);
+            foreach (var effect in rules.Room.Package.Effects ?? [])
+            {
+                if (effect.Source.Kind != "card" || effect.Source.Ref != def.Id
+                    || effect.Timing is not [RuleTiming.CommandCardPlay] || effect.Conditions is null)
+                    continue;
+                var source = new ActiveEffect(card.Id, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
+                    0, effect, def.Name, seat, figureId, card.Id);
+                var state = new EffectContinuation(source, new(RuleTiming.CommandCardPlay, card.Id, null, seat), window);
+                if (new EffectExecution(rules, state).Matches(effect.Conditions))
+                    return true;
+            }
+            return false;
+        }
     }
 
     private static void AskPhase(RuleBatchContext rules, JsonElement data)
