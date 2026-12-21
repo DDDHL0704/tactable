@@ -353,6 +353,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 同一张响应牌有独立行动用法时，在单独的 `card.commandPlay` 触发效果上配置 `source.commandAction: true` 和正数行动费用。手动打出走 `card.playCommands`，要求当前激活棋子能支付行动。攻防响应不扣这笔行动，也不执行行动效果。只有响应的牌仍不能主动打出。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `attack.replaceTarget` 响应。使用 `hasTargets` 和 `attackReplacement: true` 逐个检查使用者能否成为替代目标。可将 `anchor` 设为 `attack.target`，以 `kind: "adjacent"` 和 `relation: "self"` 限制到原目标相邻的使用者。`replaceAttackTarget` 可通过 `source.figure` 引用选中的使用者。成功替代后不再提供本窗口的后续响应。
 - `source.commandResponse: "nonUniqueGroupDefeated"` 在 `figure.defeated` 响应。遭遇战开场完成后，本方非唯一普通部署组的最后一枚棋子被击败时，持牌方可选 `play` 或 `@skip`。不指定 `commandUser`。即使本方场上已无棋子，也先处理响应再计分和判胜。每次全灭同名牌只问一次，沿用指令牌取消和撤销流程。此响应的唯一操作是 `reduceDefeatPoints`。
+- 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `figure.beforeDefeat` 响应本方棋子受到的致命伤害。直接击败不触发。用 `commandUser` 和条件筛选使用者，`source.figure` 是使用者，`defeat.figure` 是即将被击败的棋子。普通响应结算后继续击败流程。替代响应须用 `mode: "replacement"` 和单个 `replaceDefeat`，其子操作默认作用于受伤棋子。替代成功后跳过本次击败的其余手牌响应。双方沿用支援响应的可见性和取消流程。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。

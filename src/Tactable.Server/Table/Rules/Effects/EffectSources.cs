@@ -302,6 +302,10 @@ internal static partial class EffectRuntime
                                 }
                                 if (role == "support")
                                 {
+                                    if (trigger.Timing == RuleTiming.FigureBeforeDefeat
+                                        && (values.GetValueOrDefault("defeat.fromDamage").ValueKind != JsonValueKind.True
+                                            || !board.Figures.Any(f => f.Id == window.FigureId && f.Owner == seat)))
+                                        continue;
                                     RerollWindow? replacement = null;
                                     if (trigger.Timing == RuleTiming.DiceReroll)
                                     {

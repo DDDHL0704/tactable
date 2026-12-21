@@ -56,7 +56,7 @@ internal static partial class CommandPlay
                 && !effects.Any(e => e.Source.CommandAction && e.Source.Ref == definition.Id))
                 throw new OperationError(definition.CommandUser is null
                     ? "这张指令牌只能在本方非唯一部署组全灭时响应"
-                    : "这张指令牌须在攻击流程或指定掷骰窗口中响应");
+                    : "这张指令牌须在攻击流程、击败前或其他指定窗口中响应");
             if (!names.Add(definition.Name))
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
