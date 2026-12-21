@@ -5171,6 +5171,63 @@ public sealed class EffectRuntimeTests
             .Single(marker => marker.Id == "flagged").Count ?? 0;
     }
 
+    [Theory]
+    [InlineData(2, true, true)]
+    [InlineData(3, true, true)]
+    [InlineData(4, true, false)]
+    [InlineData(4, false, true)]
+    [InlineData(null, true, false)]
+    public async Task HighestEnemyCostComparesOnMapFiguresAtDeclaration(int? competitorCost, bool deployed, bool offered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var room = await Create(http, token, [
+            Effect("opportunity", "card", card, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}""") with
+            {
+                Source = new("card", card) { CommandResponse = "attacker" },
+                Conditions = new("compare") { Ref = "attack.target.isHighestCostEnemy", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(true) }
+            }
+        ], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u.Id switch
+            {
+                Unit => u with { Figures = 1, Cost = 12, Surges = [] },
+                Enemy => u with { Figures = 1, Cost = 3, Health = 20, Defense = [] },
+                "p2-unit-2" => u with { Figures = 2, Cost = 8, ReinforceCost = competitorCost },
+                _ => u
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var target = await Place(red, "p2", 2, 1, token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = "p2-unit-2", owner = "p2" }, token);
+        if (deployed)
+            await red.Apply(new { type = "figure.move", figureId = created.Groups[^1].FigureIds[0], x = 4, y = 2 }, token);
+        var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var id = Assert.Single(hand.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var view = await red.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        if (offered)
+        {
+            Assert.Empty(view.Rolls);
+            view = await red.Apply(Choose(view, "play"), token);
+        }
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(offered ? 1 : 0, roll.Modifiers.Damage);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(id, Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
+    }
+
     [Fact]
     public async Task AttackTargetGroupCountsExposeCurrentAndInitialFigures()
     {
