@@ -344,6 +344,13 @@ internal sealed partial class EffectValidation
                 Require(effect.Source is { Kind: "card", SecretAgenda: false }
                     && effect.Mode is "activated" or "triggered" && !manual && cost.Type != "surge",
                     $"{label}的 cost.claimedCrate 只用于场上补给牌的主动或触发效果");
+            if (cost.ActionOptions is { } labels)
+                Require(labels.Length >= 2 && ValidStrings(labels) && cost == new CostSpec("action", 1) { ActionOptions = labels }
+                    && !manual && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Source.Kind: "card" }
+                    && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser.DuringActivation: true }
+                    && effects.Count(e => e?.Source?.Ref == effect.Source.Ref && e.Source.Kind == "card"
+                        && e.Timing?.Contains(RuleTiming.CommandCardPlay) == true) == 1,
+                    $"{label}的 cost.actionOptions 需要至少两个不同选项、基础费用 1 行动和激活期间唯一的指令牌打出效果");
             if (cost.MovementPoints is not null || cost.ChooseMovementPoints)
                 Require((cost.ChooseMovementPoints ? cost.MovementPoints is null : cost.MovementPoints > 0)
                     && !manual && !effect.Source.SecretAgenda

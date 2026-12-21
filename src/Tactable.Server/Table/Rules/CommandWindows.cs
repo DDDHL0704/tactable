@@ -38,6 +38,7 @@ internal static partial class CommandPlay
         if (effects.Sum(e => (long)(e.Cost?.MovementPoints ?? 0)) > rules.Board.ActionState.MovementPoints)
             return "当前激活棋子的移动点不足";
         foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true || e.Cost?.MovementPoints is not null
+            || e.Cost?.ActionOptions is not null
             || e.Operations.FirstOrDefault()?.Type == "reinforceAdjacent"))
         {
             var source = new ActiveEffect(play.CardId, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,

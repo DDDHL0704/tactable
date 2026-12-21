@@ -9542,6 +9542,79 @@ public sealed class EffectRuntimeTests
         Assert.DoesNotContain("alert", undo.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
     }
 
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(2, 2)]
+    [InlineData(1, 1)]
+    [InlineData(0, 0)]
+    [InlineData(2, 0)]
+    public async Task CommandActionOptionsUseActualPaymentAndUndo(int available, int paid)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var effect = Effect("select", "card", card, RuleTiming.CommandCardPlay,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"cost.actions","operator":"eq","value":2},
+             "then":[{"type":"extraMovement","points":{"ref":"source.speed"},"target":{"kind":"self"}},
+                     {"type":"applyCondition","target":{"kind":"self"},"conditionId":"ready","duration":{"type":"round"}}],
+             "else":[{"type":"applyCondition","target":{"kind":"self"},"conditionId":"alert","duration":{"type":"round"}}]}
+            """) with { Cost = new("action", 1) { ActionOptions = ["警戒", "准备"] } };
+        var room = await Create(http, token, [effect], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("alert", "警戒", "#8866aa"), new("ready", "准备", "#664466")],
+            Units = demo.Units.Select(u => u with { Speed = 4 }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { Cost = 0,
+                    CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } }
+                : c.Id == "p2-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        if (paid == 0 && available > 0)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
+        var hand = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var cardId = Assert.Single(hand.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+        var before = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        for (var i = 2; i > available; i--)
+            before = await red.Apply(new { type = "action.move" }, token);
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } };
+        if (available == 0)
+        {
+            Assert.Contains("行动", (await red.Do(play, token)).Error);
+            return;
+        }
+        var view = await red.Apply(play, token);
+        if (paid == 0)
+        {
+            var ask = await blue.View(v => v.Seq == view.Seq, token);
+            var cancel = await blue.Apply(Choose(ask, ask.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+            view = await red.View(v => v.Seq == cancel.Seq, token);
+        }
+        else if (available == 2)
+        {
+            Assert.Equal(available, view.Action.ActionsLeft);
+            Assert.Equal(["1", "2"], view.Action.Choice!.Options!.Select(o => o.Id));
+            view = await red.Apply(Choose(view, paid.ToString()), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(available - paid, view.Action.ActionsLeft);
+        Assert.Equal(before.Action.MovementPoints + (paid == 2 ? 4 : 0), view.Action.MovementPoints);
+        var conditions = view.Figures.Single(f => f.Id == figureId).Conditions;
+        Assert.Equal(paid == 1, conditions.Contains("alert"));
+        Assert.Equal(paid == 2, conditions.Contains("ready"));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(available, undo.Action.ActionsLeft);
+        Assert.Equal(before.Action.MovementPoints, undo.Action.MovementPoints);
+        Assert.Equal(cardId, Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards).Id);
+        Assert.Empty(undo.Figures.Single(f => f.Id == figureId).Conditions);
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
