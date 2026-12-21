@@ -783,6 +783,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 部署组目标的 `deploymentState: "readyForExchange"` 从 `ready` 候选中，只保留同一控制方有另一组满足 `used` 且部署费用不超过本组的组。可先选该组，再用 `used` 和 `maxDeploymentCostOf` 选择要重置的组，两次选择后再横置第一组。
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
+- 移动时，同伴可以停在其他棋子所在格，其他棋子也能停在同伴所在格。同伴不产生敌方占格的额外移动费用。同格的普通棋子照常影响落点和费用。可达格预览与实际移动使用相同判定。指定空格的放置仍检查全部棋子。
 - `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
 - 单位效果的 `source.companion` 引用首个在场的绑定同伴，或来源方允许与该单位定义共享激活的同伴。用 `source.companion.<unitDefId>` 按同伴定义定位。在场没有匹配同伴时引用为空。设置 `sharedActivationWith` 的同伴无独立激活标记。
 - `deploySeatCompanion` 由效果所属座位选择启用的部署点和最近的合法格。可选部署指允许部署的状态阶段，或标有 `optionalDeployment: true` 的剧本窗口。剧本窗口指定部署区时沿用该区和 `allowInactiveRegion`，`strictRegion` 要求整个底座都在区内。没有候选时略过效果并保留费用。重新部署在确认落点后用同定义的新棋子替换原棋子。该组在 `View.groups` 中带 `seatCompanion: true`。
