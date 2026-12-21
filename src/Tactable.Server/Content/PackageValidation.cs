@@ -155,6 +155,10 @@ internal static partial class PackageValidation
         }
         foreach (var card in package.Cards)
         {
+            if (card.CommandAttachToUserGroup)
+                Require(card is { Deck: "command", CommandUser.DuringActivation: true, CommandWindow: null,
+                    CommandCancel: null, CommandCancelNext: false },
+                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」附到使用者组时需要由正在激活的棋子打出");
             if (card.CommandWindow is not null || card.CommandCancelNext)
                 Require(card.Deck == "command" && card.CommandCancel is null
                     && card.CommandWindow is "round.start" or "round.status"

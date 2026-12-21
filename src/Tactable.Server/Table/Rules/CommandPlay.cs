@@ -151,13 +151,22 @@ internal static partial class CommandPlay
     private static void Finish(RuleBatchContext rules, Batch batch)
     {
         var id = batch.Plays[0].CardId;
-        var played = Zone(rules, batch.Seat, "play").Cards.Find(card => card.Id == id);
+        var table = Zone(rules, batch.Seat, "play");
+        var played = table.Cards.Find(card => card.Id == id);
         // 被取消的牌已离开场上区。记录成功结算的实例，后续攻击不依赖使用者仍在场。
         if (played?.DefId is { } defId && batch.Plays[0].FigureId is { } user
             && rules.Room.Package.Effects?.Any(e => e.Source.CommandThisRound && e.Source.Ref == defId) == true)
             rules.Board.Effects.RoundCommands.Add(new(defId, id, batch.Seat, user));
-        if (played is not null && !rules.Room.Package.Cards.Any(c => c.Id == played.DefId && c.CommandCancelNext))
-            DiscardPlayed(rules, batch.Seat, id);
+        if (played is not null)
+        {
+            var definition = rules.Room.Package.Cards.Single(c => c.Id == played.DefId);
+            if (definition.CommandAttachToUserGroup && rules.Board.Figures.Find(f =>
+                f.Id == batch.Plays[0].FigureId && EffectRuntime.InPlay(f)) is { } figure)
+                table.Cards[table.Cards.IndexOf(played)] = played with
+                    { AttachedToGroupId = figure.GroupId, CommandAttachment = true };
+            else if (!definition.CommandCancelNext)
+                DiscardPlayed(rules, batch.Seat, id);
+        }
         Continue(rules, batch);
     }
 

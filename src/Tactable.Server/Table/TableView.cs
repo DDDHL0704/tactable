@@ -233,6 +233,9 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SupplyAttachment { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CommandAttachment { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SecretOwner { get; init; }
 
