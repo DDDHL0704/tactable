@@ -653,6 +653,17 @@ internal sealed partial class EffectExecution
         Pick("inspectCommandHand", [new("confirm", label)], "查看对方指令牌后确认", always: true);
     }
 
+    private void ReturnExchangePayment()
+    {
+        // 回手并非抽牌，不受禁止抽牌影响，后续抽牌另行检查。
+        if (Reference("effect.target") is not { } id
+            || Board.Zones.Find(z => z.Id == $"{Seat}-discard" && !z.Disabled) is not { } discard
+            || Board.Zones.Find(z => z.Id == $"{Seat}-hand" && !z.Disabled) is not { } hand
+            || !discard.Cards.Any(c => c.Id == id && c.FaceUp && UsableCommand(c, Seat)))
+            return;
+        MoveSelectedCard(discard, hand, id, shuffle: false);
+    }
+
     private void ExchangeCommandDiscards()
     {
         if (rules.Room.Mode != "skirmish")
@@ -681,6 +692,7 @@ internal sealed partial class EffectExecution
 
         Discard(hand, discard, payments.Single(entry => entry.Card.Id == paymentId).Card);
         Discard(otherHand, otherDiscard, target.Card);
+        state.Values["exchange.payment"] = JsonSerializer.SerializeToElement(paymentId);
         state.Changed = true;
 
         IEnumerable<(CardView Card, CardDef Definition)> CommandCards(ZoneState zone) =>

@@ -359,6 +359,13 @@ internal static partial class EffectRuntime
                                 }
                                 var user = role switch
                                 {
+                                    "exchange" when window.Seat == seat
+                                        && Text(values.GetValueOrDefault("effect.target")) is { } payment
+                                        && board.Zones.Any(z => z.Id == $"{seat}-discard" && !z.Disabled
+                                            && z.Cards.Any(c => c.Id == payment && c.FaceUp && !c.Disabled && c.SecretOwner is null))
+                                        && definitions.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
+                                            && d.Completion?.TargetRef == "exchange.payment")
+                                        => board.Figures.Find(f => f.Id == Text(values.GetValueOrDefault("effect.figure"))),
                                     // 部署也可能触发推离，只有移动落点允许移动者响应。
                                     "mover" when board.SkirmishSetupCompleted && Text(values.GetValueOrDefault("movement.mode")) == "voluntary"
                                         => board.Figures.Find(f => f.Id == window.FigureId),

@@ -125,6 +125,11 @@ internal sealed partial class EffectValidation
                 && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
                 && effect.Cost == new CostSpec("action", 1),
                 $"{label}的敌方组附属、借牌或按名称检索需要指定使用者的指令牌，打出时消耗一次行动");
+        if (effect.Completion?.TargetRef == "exchange.payment")
+            Require(effect.Operations is [{ Type: "exchangeCommandDiscards" }],
+                $"{label}仅能从单次双方弃牌操作导出支付实例");
+        if (effect.Operations is [{ Type: "returnExchangePayment" }, ..])
+            Require(effect.Source.CommandResponse == "exchange", $"{label}的收回支付牌需要双方弃牌响应");
         if (effect.Operations is [{ Type: "allowRepeatSpecialAction" }])
             Require(effect.Source.CommandResponse == "active", $"{label}的重复特殊行动需要激活开始响应");
         if (effect.Operations is [{ Type: "exchangeGroupReadiness" }])
@@ -153,6 +158,9 @@ internal sealed partial class EffectValidation
                     : role == "groupEnd"
                     ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.ActivationGroupEnd]
                         && effect.Choices is null && effect.Operations is [{ Type: "insertGroupActivation" or "exchangeGroupReadiness" }]
+                    : role == "exchange"
+                    ? command.CommandUser is not null && effect.Timing is [RuleTiming.EffectAfter]
+                        && effect.Choices is null && effect.Operations is [{ Type: "returnExchangePayment" }, ..]
                     : role == "mover"
                     ? command.CommandUser is { Massive: true } && effect.Timing is [RuleTiming.FigureBeforeDisplacement]
                     : role == "active"
@@ -169,7 +177,7 @@ internal sealed partial class EffectValidation
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
                 && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
                     && timing == responseTiming)) == 1,
-                $"{label}的指令牌在激活开始、整组激活结束、攻防、检定、效果掷骰、重掷、击败前、全组击败、推离前、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
+                $"{label}的指令牌在激活开始、整组激活结束、攻防、检定、效果掷骰、重掷、击败前、全组击败、双方弃牌后、推离前、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
             Require(effect.Source.CommandResponse == "support" && effect.Operations is

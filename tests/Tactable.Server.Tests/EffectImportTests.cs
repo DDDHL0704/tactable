@@ -293,6 +293,25 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task CommandExchangeRequiresActualPaymentAndMatchingWindow()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        var effect = Effect("card", "p1-card-01", """{"type":"returnExchangePayment"}""");
+        effect["timing"] = new JsonArray("effect.after");
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("双方弃牌响应", await Error(http, package));
+        effect["source"]!["commandResponse"] = "exchange";
+        Assert.Contains("commandResponse", await Error(http, package));
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        effect["timing"] = new JsonArray("activation.start");
+        Assert.Contains("commandResponse", await Error(http, package));
+        effect["completion"] = new JsonObject { ["targetRef"] = "exchange.payment" };
+        Assert.Contains("支付实例", await Error(http, package));
+    }
+
+    [Fact]
     public async Task MoverCommandRequiresMassiveUserAndDisplacementWindow()
     {
         using var http = app.CreateClient();

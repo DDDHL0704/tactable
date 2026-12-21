@@ -147,6 +147,7 @@ internal sealed partial class EffectExecution
         ["redrawCommandHand"] = effect => effect.RedrawCommandHand(),
         ["offerCommandDiscard"] = effect => effect.OfferCommandDiscard(),
         ["inspectCommandHand"] = effect => effect.InspectCommandHand(),
+        ["returnExchangePayment"] = effect => effect.ReturnExchangePayment(),
         ["exchangeCommandDiscards"] = effect => effect.ExchangeCommandDiscards(),
         ["chooseSupplyCard"] = effect => effect.ChooseSupplyCard(),
         ["chooseSupplyPair"] = effect => effect.ChooseSupplyPair(),

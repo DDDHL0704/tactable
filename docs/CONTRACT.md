@@ -340,6 +340,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
+- 持牌方私下选择打出或跳过。首项操作须为 `returnExchangePayment`。打出后沿用取消流程，取消或跳过不撤回原支付，整批撤销时一并恢复。
 - `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。两步各仅有一个候选时自动选中。
 - 选牌仅出牌方可见。抽取所选实例到本方手牌并触发 `card.draw`，在公开日志中展示该牌名称，手牌保持私有。检索完成后洗牌。没有匹配牌或本轮禁止抽牌时只洗牌。被取消时不检索也不洗牌。
 - `borrowCommand` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。公开前对手弃牌区须有可用的公开指令牌。打出且未被取消后选择一个实例，只有一个时自动选中。牌仍在原弃牌区，不计入手牌，也不能作为手牌支付费用。
@@ -593,6 +595,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `redrawCommandHand` | 遭遇战中由效果所属方按 `prompt` 选择一个阵营。该方将手中可用指令牌洗回指令牌堆，再私下抽 `count` 张，牌不足时抽完。两项均必填，张数为正整数。 |
 | `offerCommandDiscard` | 遭遇战中由对手选择是否从其指令牌堆顶连续公开弃置 `count` 张（正整数）。`prompt` 为必填写的提问。仅对手看到选项，不展示牌名。弃足才执行可选的 `onSuccess`，跳过或牌数不足时不弃牌并执行可选的 `onFailure`。不触发抽牌。 |
 | `inspectCommandHand` | 遭遇战中仅向效果所属方展示对手的指令手牌名称，默认确认后继续。可填 `mayDiscard: true` 允许查看者选择其中一张公开移到对手弃牌区。仅实际弃置后执行 `onSuccess` 操作数组，可用 `discardedCommand.cost` 读取费用。跳过或空手时不执行。 |
+| `returnExchangePayment` | 无参数。将本次己方支付的原实例盖回本方手牌，保留其他弃牌顺序。回手不触发抽牌，也不受禁止抽牌影响。后续 `drawCommands` 仍按正常抽牌规则处理。 |
 | `exchangeCommandDiscards` | `prompt`、`paymentPrompt`。遭遇战中，效果所属方私下从对手手中选一张费用已登记的指令牌。再选自己手中费用等于或高于它的指令牌，也可跳过支付。支付时同时公开弃置两张牌，分别进入各自的弃牌区。 |
 | `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。可用正整数 `topCount` 替代 `cardDefIds`。英雄方按编号检索或从牌顶指定数量中选一张牌，放到该英雄的牌区，再洗剩余的牌 |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
