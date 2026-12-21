@@ -69,7 +69,7 @@ internal static class SkirmishCommandCards
                 continue;
             var card = deck.Cards[index];
             deck.Cards.RemoveAt(index);
-            hand.Cards.Add(card with { FaceUp = false, SecretOwner = seat, Exhausted = false });
+            hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
             rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, index, card.SecretOwner));
             var definition = rules.Room.Package.Cards.Single(c => c.Id == id);
             var label = ContentName.Display(definition.Name, definition.NameZh);

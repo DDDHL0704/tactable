@@ -44,6 +44,8 @@ public sealed class SkirmishOpeningTests
         static ZoneView Zone(TableView view, string kind) => view.Zones.Single(z => z.Id == $"p1-{kind}");
         Assert.Equal(hand, Zone(done, "hand").Count);
         Assert.Equal(deck, Zone(done, "deck").Count);
+        Assert.Equal(hand, Zone(other, "hand").Count);
+        Assert.Equal(hand, Zone(other, "hand").Cards.Length);
         Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
         Assert.Equal(mode == "match", other.Log.Any(e => e.Text.Contains("展示指令牌「整备」")));
         if (mode == "match")
