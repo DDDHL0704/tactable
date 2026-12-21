@@ -319,7 +319,8 @@ internal sealed partial class EffectExecution
         var health = FigureRules.CurrentHealth(figure, FigureDamage.Unit(rules.Room.Package, figure));
         if (health <= 0)
             throw new OperationError("没有生命值的棋子不能被击败");
-        FigureDamage.ApplyDamage(rules, figure.Id, Math.Max(1, health - figure.Damage), Audience, sourceFigureId: Source.FigureId);
+        FigureDamage.ApplyDamage(rules, figure.Id, Math.Max(1, health - figure.Damage), Audience,
+            sourceFigureId: Source.FigureId, halfVictoryPoints: Read<bool>("halfVictoryPoints"));
         state.Changed = true;
     }
 }

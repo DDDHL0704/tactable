@@ -486,7 +486,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `deferDefeatUntilActivation` | 无参数。用于 `figure.defeatCheck` |
 | `blockDamageRecovery` | 无参数。用于 `damage.recoverCheck` |
-| `defeat` | `target` |
+| `defeat` | `target`。可选布尔值 `halfVictoryPoints` 仅用于指令牌的 `card.commandPlay`，为真时本次击败若使部署组全灭，对方获得的该组胜利点减半并向下取整。击败被替代或仍有组员时不影响后续计分。 |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
 | `revealDeploymentGroup` | 战役卡牌在 `attack.declare` 用 `unitDefIds` 指定指挥官方单位名单。指挥官方私下从己方在场、开放、预备组中选一组，公开日志只显示所选单位名。原组保留其位置、可见范围和部署资格。首步无候选时跳过费用和响应。同一效果后续用 `sharedTag` 的 `ref` 或 `otherRef` 填 `revealedGroup` 比较单位特性，`revealedGroup.unitDefId` 可读单位定义编号。 |
@@ -1202,7 +1202,7 @@ type Roll = {
 
 完成布置后，确认状态阶段或用 `round.end` 结束回合时，先复位双方部署组和卡牌，再各抽 1 张指令牌。每控制一枚公开正面终端，多抽 1 张。同格或相邻有本方棋子且没有对方棋子才算控制，每枚只算一次。忽略失能、禁止参与控制或不计阵营的棋子。按牌顶依次抽，遇到空牌库或不可抽的牌就停。自动抽牌同样触发 `card.draw`，对方只看张数。轮末效果全部完成后，未决胜才交换先手并进入下一轮。
 
-遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 点胜利点。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
+遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 点胜利点。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
 
 遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末待选结束后、判胜前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 
