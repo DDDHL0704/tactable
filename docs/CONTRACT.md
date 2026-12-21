@@ -986,7 +986,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 场上牌的无费用手动提醒（`fallback: "manual"`）可设 `source.allowExhausted: true`，表示该能力不要求横置这张牌。省略时横置后不提醒。停用或本任务已耗用的牌仍不提醒，提醒只发给对应座位。
 
-付涌动的场上牌效果可设 `source.allowExhausted: true`，使该效果在来源牌横置时仍可购买和结算。停用或本任务已耗用的牌仍不会提供该效果。只在横置时提供该选项的效果可加 `cardState` 条件检查来源牌的 `exhausted` 状态。
+付涌动的场上牌效果（包括攻击结算后的 `attack.surgeAfter`）可设 `source.allowExhausted: true`，使该效果在来源牌横置时仍可购买和结算。停用或本任务已耗用的牌仍不会提供该效果。只在横置时提供该选项的效果可加 `cardState` 条件检查来源牌的 `exhausted` 状态。
 
 `deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
 
