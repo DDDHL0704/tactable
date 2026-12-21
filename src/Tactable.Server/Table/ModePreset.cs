@@ -167,6 +167,8 @@ internal static class ModePreset
         board.Round = checked(board.Round + 1);
         ClearPreviousActionHistory(board);
 
+        board.Effects.TerminalController = null;
+        board.Effects.ControlReductions.Clear();
         board.Effects.FirstGroupsThisRound.Clear();
         board.Effects.WaitingForReadyLead.Clear();
         board.Initiative = board.Initiative == "p1" ? "p2" : "p1";

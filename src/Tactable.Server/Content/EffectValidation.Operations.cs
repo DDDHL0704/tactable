@@ -899,6 +899,8 @@ internal sealed partial class EffectValidation
                     args.String("discardOnePrompt", optional: true);
                     break;
                 case "inspectBothCommandTops":
+                case "claimTerminals":
+                case "reduceOpponentControl":
                 case "preventCommandDraw":
                 case "preventOpponentCommands":
                 case "returnRandomCommand":

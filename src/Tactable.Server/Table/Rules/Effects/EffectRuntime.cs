@@ -158,6 +158,8 @@ internal sealed record EffectRoomState
     public List<SuppressedAbility> SuppressedAbilities { get; init; } = [];
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
+    public string? TerminalController { get; set; }
+    public List<ControlReduction> ControlReductions { get; init; } = [];
     public int? CommandDrawBlockedRound { get; set; }
     public Dictionary<string, int> CommandPlayBlockedRound { get; init; } = [];
     public Dictionary<string, int> LastCommandPlayRound { get; init; } = [];

@@ -48,24 +48,33 @@ internal static partial class TableGeometry
     {
         if (board.Interaction.Carriers.ContainsKey(token.Id))
             return null;
+        if (board.Effects.TerminalController is { } owner && SkirmishCommandCards.IsTerminal(room, board, token))
+            return owner;
         var target = TokenEndpoint(room, board, token);
-        return Controller(room, board, figure => geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1);
+        return Controller(room, board, "token", token.Id,
+            figure => geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1);
     }
 
     internal static string? RegionController(RoomState room, BoardState board, StoryRegion region)
     {
         // 规则参考手册第 9 页。区域只看底座实际占格，相邻的棋子不算。
         var cells = region.Cells.Select(point => new Cell(point[0], point[1])).ToHashSet();
-        return Controller(room, board, figure => BoardActions.OccupiedCells(board, figure).Any(cells.Contains));
+        return Controller(room, board, "tile", region.Id, figure => BoardActions.OccupiedCells(board, figure).Any(cells.Contains));
     }
 
-    private static string? Controller(RoomState room, BoardState board, Func<FigureView, bool> participates)
+    private static string? Controller(RoomState room, BoardState board, string kind, string id,
+        Func<FigureView, bool> participates)
     {
-        var seats = board.Figures.Where(figure => figure.Owner is "p1" or "p2"
+        var participants = board.Figures.Where(figure => figure.Owner is "p1" or "p2"
             && EffectRuntime.InPlay(figure) && !figure.IsIncapacitated && participates(figure)
             && !EffectRuntime.ControlBlocked(room, board, figure))
             .Select(figure => MissionAffiliation.Seat(room.Package, figure))
-            .OfType<string>().Distinct().Take(2).ToArray();
+            .OfType<string>();
+        // 先排除不能参与控制的棋子，再按实例扣减。剩余人数只判断是否为零，不比较多数。
+        var seats = participants.GroupBy(seat => seat)
+            .Where(group => group.Count() > board.Effects.ControlReductions.Count(r =>
+                r.Kind == kind && r.Id == id && r.Seat == group.Key))
+            .Select(group => group.Key).ToArray();
         return seats.Length == 1 ? seats[0] : null;
     }
 
