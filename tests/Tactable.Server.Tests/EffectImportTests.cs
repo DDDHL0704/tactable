@@ -277,6 +277,22 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task RepeatSpecialRequiresAnActivationStartResponse()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        var response = Effect("card", "p1-card-01", """{"type":"allowRepeatSpecialAction"}""");
+        response["timing"] = new JsonArray("activation.start");
+        package["effects"] = new JsonArray(response);
+        Assert.Contains("激活开始响应", await Error(http, package));
+        response["source"]!["commandResponse"] = "active";
+        response["timing"] = new JsonArray("attack.roll");
+        Assert.Contains("commandResponse", await Error(http, package));
+    }
+
+    [Fact]
     public async Task DefeatActionRequiresActiveCommandUserAndUnrestrictedActions()
     {
         using var http = app.CreateClient();

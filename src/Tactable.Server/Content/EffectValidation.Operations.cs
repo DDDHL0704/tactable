@@ -783,6 +783,10 @@ internal sealed partial class EffectValidation
                         ValidateInsertedAttackModifiers(args);
                     }
                     break;
+                case "allowRepeatSpecialAction":
+                    Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.ActivationStart),
+                        $"{args.Label}只能作为激活开始时的唯一操作");
+                    break;
                 case "extraAction":
                     args.Target("target", scope.Target);
                     if (args.Has("perHostileDefeat"))

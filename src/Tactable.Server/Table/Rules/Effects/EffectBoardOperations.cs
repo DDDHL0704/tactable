@@ -647,6 +647,14 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void AllowRepeatSpecialAction()
+    {
+        if (Source.FigureId is not { } id || Board.Activation?.FigureId != id)
+            return;
+        Board.ActionState = Board.ActionState with { RepeatSpecialActionAllowed = true };
+        state.Changed = true;
+    }
+
     private void AllowMultipleAttacks()
     {
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure

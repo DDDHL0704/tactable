@@ -125,6 +125,8 @@ internal sealed partial class EffectValidation
                 && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
                 && effect.Cost == new CostSpec("action", 1),
                 $"{label}的敌方组附属需要指定使用者的指令牌，打出时消耗一次行动");
+        if (effect.Operations is [{ Type: "allowRepeatSpecialAction" }])
+            Require(effect.Source.CommandResponse == "active", $"{label}的重复特殊行动需要激活开始响应");
         if (effect.Operations is [{ Type: "reduceDefeatPoints" }])
             Require(effect.Source.CommandResponse == "nonUniqueGroupDefeated",
                 $"{label}的 reduceDefeatPoints 需要非唯一组全灭响应");
@@ -145,6 +147,8 @@ internal sealed partial class EffectValidation
                 && (groupLoss
                     ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.FigureDefeated]
                         && effect.Operations is [{ Type: "reduceDefeatPoints" }]
+                    : role == "active"
+                    ? command.CommandUser is not null && effect.Timing is [RuleTiming.ActivationStart]
                     : role is "attacker" or "defender" or "support" && command.CommandUser is not null
                         && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
                             or RuleTiming.AttackBeforeModifiers or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
@@ -157,7 +161,7 @@ internal sealed partial class EffectValidation
                     || RuleTiming.IsAttackWindow(timing) && RuleTiming.IsAttackWindow(responseTiming))
                 && !((role, e.Source.CommandResponse) is ("attacker", "defender") or ("defender", "attacker")
                     && timing == responseTiming)) == 1,
-                $"{label}的指令牌在攻防、检定、效果掷骰、重掷、击败前、全组击败、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
+                $"{label}的指令牌在激活开始、攻防、检定、效果掷骰、重掷、击败前、全组击败、离格前和进入格窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
             Require(effect.Source.CommandResponse == "support" && effect.Operations is
