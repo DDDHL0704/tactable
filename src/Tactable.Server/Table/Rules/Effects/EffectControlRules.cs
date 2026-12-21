@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Stories;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 
@@ -30,5 +32,61 @@ internal static partial class EffectRuntime
                 return true;
         }
         return false;
+    }
+}
+
+internal sealed record ControlReduction(string Kind, string Id, string Seat);
+
+internal sealed partial class EffectExecution
+{
+    private void ClaimTerminals()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        Board.Effects.TerminalController = Seat;
+        state.Details.Add($"{rules.Room.Seats[Seat].Label}本轮控制所有终端。");
+        state.Changed = true;
+    }
+
+    private void ReduceOpponentControl()
+    {
+        if (rules.Room.Mode != "skirmish" || Source.FigureId is not { } actor)
+            return;
+        var geometry = TableGeometry.For(Board, rules.Room.Package);
+        var from = MeasureTarget.ForFigure(actor);
+        var options = new List<ChoiceOptionView>();
+        var scoring = SkirmishControl.Rule(rules.Room, Board);
+        foreach (var token in Board.Tokens)
+        {
+            if (!token.FaceUp && !(scoring?.BackPoints is not null && scoring.TokenDefId == token.DefId)
+                || Board.Interaction.Carriers.ContainsKey(token.Id)
+                || geometry.Distance(from, TableGeometry.TokenEndpoint(rules.Room, Board, token)) is not (0 or 1))
+                continue;
+            var label = token.FaceUp ? token.Label : "背面任务标记";
+            options.Add(new($"token:{token.Id}", $"{label}（{token.X}, {token.Y}）"));
+        }
+
+        var tiles = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).Where(region => region.ControlTile).ToArray();
+        foreach (var tile in tiles)
+            if (tile.Cells.Any(cell => geometry.Distance(from, MeasureTarget.At(new Cell(cell[0], cell[1]))) is 0 or 1))
+                options.Add(new($"tile:{tile.Id}", $"板块「{ContentName.Display(tile.Name, tile.NameZh)}」"));
+        // 旧场景只提供底图，不能把任意部署区或任务区域当成板块。
+        if (tiles.Length == 0)
+            options.Add(new("@manual", "板块未标注，手动结算"));
+
+        var selected = Pick("controlTarget", [.. options], "选择所在或相邻的板块或标记", always: true);
+        if (selected is null)
+            return;
+        if (selected == "@manual")
+        {
+            rules.Log(RuleTiming.CommandCardPlay, "板块未标注，请手动结算本轮的控制人数修正。");
+            return;
+        }
+        var parts = selected.Split(':', 2);
+        var opponent = EffectRuntime.Opponent(Seat);
+        Board.Effects.ControlReductions.Add(new(parts[0], parts[1], opponent));
+        var target = options.Single(option => option.Id == selected);
+        state.Details.Add($"本轮计算{target.Label}的控制权时，{rules.Room.Seats[opponent].Label}少计一枚棋子。");
+        state.Changed = true;
     }
 }
