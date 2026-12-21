@@ -490,6 +490,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce`、状态定义编号 `conditionId` 或正费用涌动能力 `ability` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
 | `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional`、`required` 或仅攻击掷骰窗口可用的 `oneOrMore`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `rerollDie` 按检定协助者计数 | 在 `test.roll` 用 `pool: "test"` 和 `choose` 时，可用 `countTargets: TargetSpec` 代替 `count`。每名匹配的棋子提供一次重掷额度，零名时跳过。由检定者从可重掷的骰子中选择。用 `excludeRef: "test.figure"` 排除检定者。 |
+| `removeDefenseDieResult` | 仅用于 `attack.beforeSurges`。从重掷后有权查看的防御骰中选一颗，移除其结果。保留骰面、重掷记录、其他骰与固定修正。同一颗不能重复选择。此时 `attack.remainingDefenseDice` 返回还能选的颗数，结果已锁定时为零。 |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值）、`differentFrom?`（仅 `true`） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
@@ -704,6 +705,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attackModifiers.removeAttackDie` 是可选布尔值，默认 `false`。设为 `true` 时，先处理本次攻击的骰池效果，再由攻击者用现有 `effect` 待选选一颗攻击骰移除。攻击骰池已空时直接继续。移除后即使没有任何骰，也按剩余修正结算。
 - `attackModifiers.clearDefenseDice` 是可选布尔值，默认 `false`。设为 `true` 时，本次插入攻击的防御骰池为空。单位和物件的防御骰、`attackModifiers.defenseDice` 及响应增加的防御骰均不入池。掷骰前查询防御骰数返回 0。固定格挡和其他攻防响应继续结算。两侧骰池都为空时，按剩余修正结算。
 - `attackModifiers.ignoreFigureBlockers` 是可选布尔值，默认 `false`。`extraAttack` 和 `insertAction` 设为 `true` 时，本次攻击的候选预检、选目标和确认视线均忽略棋子遮挡。墙、关门和地形照常遮挡，后续攻击重新判断视线。
+- 指定使用者、无固定阶段的指令牌在 `card.commandPlay` 可配置正数行动费用和 `cost.countsAsAttack: true`。公开前检查使用者本次激活的攻击额度和首步追加攻击的合法目标。成功支付后只占一次攻击额度，取消不占用。
+- `attackModifiers.suppressAttackerAbilities` 为可选布尔值，默认关闭。打开时，该次攻击的目标预检和攻防响应跳过攻击棋子自身的单位和卡牌能力，且不给它购买涌动能力。防守方能力、其他棋子的支援和状态仍可结算。
 - `attackModifiers.suppressAbilities` 是可选布尔值，默认 `false`。设为 `true` 时，本次 `extraAttack` 或插入攻击不发现攻击和防御窗口的内容效果响应。候选预查同样忽略这些响应提供的射程和视线扩展；没有合法目标时跳过该攻击。它只作用于这次攻击，攻击目标和攻击骰仍按普通流程校验和结算。
 - `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
 - `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。

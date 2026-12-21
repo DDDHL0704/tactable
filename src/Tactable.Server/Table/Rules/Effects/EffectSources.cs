@@ -98,6 +98,10 @@ internal static partial class EffectRuntime
             var manual = effect.Fallback == "manual";
             foreach (var source in Sources(effect))
             {
+                if (attackWindow && board.Attack is { SuppressAttackerAbilities: true } limited
+                    && limited.AttackerId == attackerId && source.FigureId == attackerId
+                    && effect.Source.Kind is "unit" or "card")
+                    continue;
                 if (trigger.Timing == RuleTiming.ActivationTurn && source.Seat != window.Seat)
                     continue;
                 if (source.FigureId is { } sourceFigureId && IsAbilitySuppressed(board, sourceFigureId, effect.Id))

@@ -258,6 +258,19 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>(passed ? "onSuccess" : "onFailure") ?? [], figureId);
     }
 
+    private void RemoveDefenseDieResult()
+    {
+        var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+        var options = actions.DefenseResultOptions();
+        if (options.Length == 0)
+            return;
+        var die = Pick("defenseResult", options, "选择要移除结果的防御骰", always: true);
+        if (die is null)
+            return;
+        actions.RemoveDefenseResult(rules, int.Parse(die, CultureInfo.InvariantCulture));
+        state.Changed = true;
+    }
+
     private void ChooseDieFace()
     {
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
