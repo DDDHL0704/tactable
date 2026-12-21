@@ -41,7 +41,11 @@ public sealed class SkirmishOpeningTests
             Cards = [.. demo.Cards, Attachment("kit", 1, new())],
             Effects = [
                 new("overload", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart],
-                    [Op("""{"type":"damage","amount":5,"target":{"kind":"self"} }""")]),
+                    [Op("""{"type":"damage","amount":5,"target":{"kind":"self"} }""")])
+                {
+                    Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+                },
                 new("release", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered",
                     [RuleTiming.FigureBeforeDefeat],
                     [Op("""{"type":"roll","dice":["strike"],"storeAs":"burst","visibility":"all"}"""), blast])
