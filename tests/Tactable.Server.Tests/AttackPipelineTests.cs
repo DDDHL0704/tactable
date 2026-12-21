@@ -375,6 +375,81 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("split", 1, 2)]
+    [InlineData("same", 0, 3)]
+    [InlineData("skipFirst", 0, 2)]
+    [InlineData("skipLast", 0, 1)]
+    [InlineData("combined", 2, 4)]
+    [InlineData("blocked", 0, 0)]
+    [InlineData("suppressed", 0, 0)]
+    public async Task SeparateCleaveChoicesAreIndependentAndUndoTogether(string mode, int low, int high)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, melee: true, rerolls: 0, customize: package =>
+        {
+            var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["health"] = 8;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            if (mode == "blocked")
+                SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!, block: 3);
+            var effects = new JsonArray(JsonNode.Parse("""
+                {"id":"sweep","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                 "mode":"triggered","timing":["attack.declare"],"operations":[
+                  {"type":"addCleave","amount":1,"separate":true},
+                  {"type":"addCleave","amount":2,"separate":true}]}
+                """)!);
+            if (mode == "combined")
+                effects[0]!["operations"]!.AsArray().Add(JsonNode.Parse("""{"type":"addCleave","amount":3}"""));
+            if (mode == "suppressed")
+                effects.Add(JsonNode.Parse("""
+                    {"id":"shield","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                     "mode":"triggered","timing":["defense.resolve"],
+                     "operations":[{"type":"suppressAttackKeyword","keyword":"cleave"}]}
+                    """));
+            package["effects"] = effects;
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var primary = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        var first = await Deploy(opponent, "p2-unit-1", "p2", 1, 2, token);
+        var other = await Deploy(opponent, "p2-unit-1", "p2", 1, 0, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await player.Apply(Attack(attacker.Id, primary.Id), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+        if (mode == "combined")
+        {
+            Assert.Contains("3 点伤害", view.Action.Choice!.Prompt);
+            view = await player.Apply(Choose(view, "0"), token);
+        }
+        if (high > 0)
+        {
+            Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
+            Assert.Contains("1 点伤害", view.Action.Choice!.Prompt);
+            view = await player.Apply(Choose(view, mode == "skipFirst" ? "finish" : "0"), token);
+            Assert.All(view.Figures, f => Assert.Equal(0, f.Damage));
+            Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
+            Assert.Contains("2 点伤害", view.Action.Choice!.Prompt);
+            view = await player.Apply(Choose(view, mode switch
+            {
+                "skipLast" => "finish", "same" => "0", _ => "1"
+            }), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode == "blocked" ? 0 : 1, view.Figures.Single(f => f.Id == primary.Id).Damage);
+        Assert.Equal(new[] { low, high }, view.Figures.Where(f => f.Id == first.Id || f.Id == other.Id)
+            .Select(f => f.Damage).Order());
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.All(undone.Figures, f => Assert.Equal(0, f.Damage));
+        Assert.Empty(undone.Rolls);
+    }
+
+    [Theory]
     [InlineData(4, 2, false, 1)]
     [InlineData(4, 2, false, 2)]
     [InlineData(3, 1, false, null)]
