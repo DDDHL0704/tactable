@@ -29,7 +29,7 @@ internal sealed record EffectWindow(
             && figure.Owner == Seat && TestTeam.Contains(figure.Id);
 }
 
-internal sealed record PlayedCommand(string DefId, string CardId, string Seat, string FigureId);
+internal sealed record PlayedCommand(string DefId, string CardId, string Seat, string? FigureId, string? Tile = null);
 
 internal sealed record AttackFlag(string SourceKind, string SourceRef, string? CardId, string? FigureId, string Key);
 

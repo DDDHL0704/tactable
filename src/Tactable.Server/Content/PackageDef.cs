@@ -283,6 +283,9 @@ public sealed record CardDef(
     public string? CommandWindow { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CommandChooseTile { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CommandRequiresMatch { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -485,6 +488,9 @@ public sealed record MapDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TerrainOverride[]? TerrainOverrides { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int[][]>? TileCells { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[][]? InteriorCells { get; init; }

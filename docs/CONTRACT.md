@@ -34,6 +34,7 @@
 | `_` | 地图外 | 不能 | 挡 | 挡 |
 
 - `wall` 墙、`blocking` 阻挡边和关闭的 `door` 门都挡移动、数格和视线。`door` 的 `open` 为 `true` 时放行。`impassable` 不可通行边只挡移动和推动，数格、相邻和视线可跨过。
+- 地图可加 `tileCells?: Record<string, [number, number][]>`。每个键是地图上一个板块实例的显示名，重名板块须各自编号。每块至少有一个有效格，同一格不能重复归属。选项同时标明该板块第一个格子的位置。
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
 - 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
@@ -354,7 +355,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
-- 指定使用者的轮初指令牌可另配 `source.commandThisRound: true`，使用无费用、无兜底、无排序的 `triggered` 效果，时点为 `attack.roll`。从成功结算至换轮，按实际牌实例、阵营和原使用者触发。弃牌和使用者离场不影响后续触发。用效果条件限定攻击方和本次攻击的消耗。跳过或被取消时不生效，不能与 `commandCancelNext` 同用。
+- 轮初指令牌可另配 `source.commandThisRound: true`，使用无费用、无兜底、无排序的 `triggered` 效果，时点为 `attack.roll` 或 `round.end`。从成功结算至换轮，按实际牌实例、阵营和原使用者（如有）触发。弃牌和使用者离场不影响后续触发。跳过或被取消时不生效，不能与 `commandCancelNext` 同用。
+- 带本轮持续效果的轮初指令牌可配 `commandChooseTile: true`。地图缺少 `tileCells` 时不询问出牌。出牌未被取消时，持牌方选一个板块，公开记录到日志。本轮效果里用 `TargetSpec.onCommandTile: true` 限定当前底座至少有一格在该板块的棋子。没有所选板块时不匹配。
+- `TargetSpec.exterior: true` 要求当前底座至少占一个室外格，`false` 要求全部在室内。两个位置筛选均要求 `objectKind: "figure"`，只匹配在场棋子。
 - 同一张牌在攻击结束前响应后，还可配置另一个卡牌来源效果 `source.commandFollowUp: true`。只支持无费用、无兜底、无排序的 `triggered` 效果。时点为 `attack.after`。宣告时打出的牌也可以选 `attack.dicePool`，此时能读取已花费的强化标记和选定的攻击骰。服务器按本次攻击实际打出的牌实例、座位和使用棋子触发，弃牌后仍生效。跳过时不触发，插入攻击不继承。此效果不会再次询问或弃牌。
 - 服务端核对参战棋子和手牌后向持牌方发私有待选，同一时点同名手牌只询问一次。选 `@skip` 保留手牌。攻方或防方选 `play`，支援选棋子编号，确认后公开该牌，按原攻击上下文执行效果，触发 `card.commandPlay` 后弃置。打出和攻击一起撤销。除另配 `source.commandAction` 的行动用法外，配置此响应的牌不能另用 `card.playCommands` 打出。攻击窗口用 `attack.attackerActive` 判断当前是否为攻击者的激活，插入行动时按暂停的原激活判断。需要激活开始视线的指令牌可读取 `attack.targetSawAttackerAtActivationStart`，即使激活开始时尚未抽到也适用。
 - `card.playCommands` 的一次提交代表一个时点。本方私下抽到的指令牌也可打出，公开时清除保密归属。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。

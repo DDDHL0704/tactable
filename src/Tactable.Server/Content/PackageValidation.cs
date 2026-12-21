@@ -160,6 +160,10 @@ internal static partial class PackageValidation
                     && card is { CommandUser.DuringActivation: true, CommandWindow: null }
                         or { CommandUser.Unique: true, CommandWindow: "round.start" },
                     $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」附到本组时须由激活棋子打出，或由独特棋子在轮初打出");
+            if (card.CommandChooseTile)
+                Require(card is { Deck: "command", CommandWindow: "round.start", CommandCancelNext: false }
+                    && package.Effects?.Any(e => e?.Source is { CommandThisRound: true } source && source.Ref == card.Id) == true,
+                    "选择板块需要带本轮持续效果的轮初指令牌");
             if (card.CommandRequiresMatch)
                 Require(card.CommandWindow is not null && package.Effects?.Any(e =>
                     e?.Source is { Kind: "card" } source && source.Ref == card.Id
@@ -346,6 +350,14 @@ internal static partial class PackageValidation
             && map.Terrain is not null && map.Terrain.Length == map.Height
             && map.Terrain.All(row => row?.Length == map.Width && row.All(cell => ".~#x_".Contains(cell))),
             $"{label} 的尺寸或地形无效");
+        if (map.TileCells is { } tiles)
+        {
+            var occupied = new HashSet<(int, int)>();
+            Require(tiles.Count > 0 && tiles.All(pair => !string.IsNullOrWhiteSpace(pair.Key)
+                && pair.Value is { Length: > 0 } cells && cells.All(cell =>
+                    cell is [var x, var y] && IsPlayableCell(map, x, y) && occupied.Add((x, y)))),
+                $"{label} 的板块名、占格无效或格子重复");
+        }
         Require(map.InteriorCells is null || map.InteriorCells.All(cell =>
             cell is [var x, var y] && IsPlayableCell(map, x, y)), $"{label} 的室内格无效");
         Require(map.Images is not null && map.Images.All(image =>
