@@ -117,6 +117,8 @@ internal sealed partial class BoardActions
         var next = CastDie(previous.DieId, previous.Pool) with { Rerolled = true };
         roll.Dice[dieIndex] = next;
         board.Rolls[index] = WithTally(roll);
+        if (rules is not null)
+            OfferRerollResponse(rules, roll, seat, [dieIndex]);
         return $"重掷 {RollLabel(roll)} 的第 {dieIndex + 1} 颗骰，{DiceText([previous])} → {DiceText([next])}";
     }
 
@@ -270,7 +272,8 @@ internal sealed partial class BoardActions
     }
 
     private DieDef Definition(string id) => Find(room.Package.Dice, id, die => die.Id, "骰子");
-    private DieFace Face(RollDie die) => Definition(die.DieId).Faces[die.Face];
+    // 移除结果保留实体骰面、序号和重掷次数，固定修正仍单独计入。
+    private DieFace Face(RollDie die) => die.ResultRemoved ? new(0, 0, 0, 0, 0, 0, null) : Definition(die.DieId).Faces[die.Face];
 
     private string DiceText(RollDie[] dice, bool showResult = false) => dice.Length == 0 ? "无骰子" :
         string.Join("、", dice.Select(die =>

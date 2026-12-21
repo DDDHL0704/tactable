@@ -58,6 +58,8 @@ public sealed record AttackTarget(string Kind, string Id)
 public sealed record AttackMeasure(int? Distance, bool Los, bool Ranged);
 public sealed record RollDie(string DieId, string Pool, int Face, bool Rerolled = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ResultRemoved { get; init; }
     public int RerollCount => Rerolled ? 1 : 0;
 }
 public sealed record RollModifiers(

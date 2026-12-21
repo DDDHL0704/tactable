@@ -169,6 +169,7 @@ internal sealed partial class BoardActions
             ResumeAttack(rules).ChooseAttackDie(rules, option));
         hooks.RegisterChoice(RemoveAttackDieChoice, (rules, option, _) =>
             ResumeAttack(rules).ChooseAttackDieRemoval(rules, option));
+        hooks.RegisterContinuation(AfterRerollResponse, ResumeAfterRerollResponse);
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
         hooks.RegisterChoice(EffectRerollChoice, (rules, option, data) => ResumeAttack(rules).ResolveEffectReroll(rules,
             option, data!.Value.Deserialize<EffectReroll>(Database.Json)!));

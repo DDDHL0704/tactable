@@ -139,7 +139,7 @@ internal sealed partial class BoardActions
         if (CurrentAttack.ResultsLocked || !StoryVisibility.CanSeeRoll(board, roll, seat))
             return [];
         return roll.Dice.Select((die, index) => (die, index))
-            .Where(item => item.die.Pool == "defense" && !CurrentAttack.RemovedDefenseResults.Contains(item.index))
+            .Where(item => item.die.Pool == "defense" && !item.die.ResultRemoved && !CurrentAttack.RemovedDefenseResults.Contains(item.index))
             .Select(item => Option(item.index, $"第 {item.index + 1} 颗，{DiceText([item.die], showResult: true)}")).ToArray();
     }
 
@@ -182,7 +182,7 @@ internal sealed partial class BoardActions
             return [];
 
         return roll.Dice.Select((die, index) => (Die: die, Index: index))
-            .Where(item => item.Die.Pool == "attack"
+            .Where(item => item.Die.Pool == "attack" && !item.Die.ResultRemoved
                 && (!requireRerollable || IsRerollableAttackDie(item.Die))
                 && (attackIcons is null || HasAttackIcons(item.Die, attackIcons.Value)))
             .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
@@ -207,6 +207,8 @@ internal sealed partial class BoardActions
 
         dice[index] = previous with { Face = face, Rerolled = previous.Rerolled || consumesReroll };
         UpdateAttackRoll(roll with { Dice = dice });
+        if (consumesReroll)
+            OfferRerollResponse(rules, roll, seat, [index]);
         var action = consumesReroll ? "指定" : "翻转";
         rules.Log("effect.chooseDieFace",
             $"{action} {roll.Label} 的第 {index + 1} 颗骰，{DiceText([previous], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
@@ -223,7 +225,7 @@ internal sealed partial class BoardActions
 
         var actions = ResumeAttack(rules);
         // 直接读已保存的骰面。汇总修正可能把有图标的结果抵消为零。
-        return roll.Dice.Count(die => die.Pool == pool && actions.Face(die) is
+        return roll.Dice.Count(die => die.Pool == pool && !die.ResultRemoved && actions.Face(die) is
             { Damage: 0, Surge: 0, Accuracy: 0, Block: 0, Evade: 0, Dodge: 0 });
     }
 
@@ -303,10 +305,12 @@ internal sealed partial class BoardActions
         }
 
         var dice = roll.Dice.ToArray();
-        foreach (var (die, index) in candidates.Take(choice.Remaining))
+        var selected = candidates.Take(choice.Remaining).ToArray();
+        foreach (var (die, index) in selected)
             RerollAttackDie(rules, roll, dice, die, index);
         SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
-        return false;
+        return OfferRerollResponse(rules, roll, choice.Output.Seat ?? seat,
+            selected.Select(item => item.Index).ToArray(), choice.Timing, choice.WithinWindow);
     }
 
     private void SaveEffectReroll(RollView roll, AttackFlag? flag)
@@ -344,14 +348,23 @@ internal sealed partial class BoardActions
                 RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index),
                     choice.Faces.TryGetValue(index, out var face) ? face : null);
             SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
+            var roller = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
+                ? chooser.GetString()! : choice.Output.Seat ?? seat;
+            if (OfferRerollResponse(rules, roll, roller, choice.Selected, choice.Timing, choice.WithinWindow))
+                return;
         }
-        if (choice.WithinWindow)
+        ContinueEffectReroll(rules, choice.Timing, choice.WithinWindow);
+    }
+
+    private void ContinueEffectReroll(RuleBatchContext rules, string timing, bool withinWindow)
+    {
+        if (withinWindow)
         {
-            PauseForAttackRerolls(rules, choice.Timing, withinWindow: true);
+            PauseForAttackRerolls(rules, timing, withinWindow: true);
             return;
         }
         // 窗口收尾阶段的待选完成后，回到原结算入口。
-        switch (choice.Timing)
+        switch (timing)
         {
             case RuleTiming.AttackRoll:
                 ContinueAfterRoll(rules);

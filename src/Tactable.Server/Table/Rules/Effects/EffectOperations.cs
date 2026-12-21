@@ -183,6 +183,7 @@ internal sealed partial class EffectExecution
         ["setDiceFromAttribute"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.RemoveAttackDice(),
         ["rerollDie"] = effect => effect.RerollDice(),
+        ["removeRerolledResult"] = effect => effect.RemoveRerolledResult(),
         ["removeDefenseDieResult"] = effect => effect.RemoveDefenseDieResult(),
         ["chooseDieFace"] = effect => effect.ChooseDieFace(),
         ["replaceDie"] = effect => effect.ReplaceAttackDie(),
