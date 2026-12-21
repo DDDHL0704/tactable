@@ -990,14 +990,17 @@ internal static class ActionEngine
             || InOwnActivation(board, figure.Id);
     }
 
-    internal static bool InOwnActivation(BoardState board, string figureId)
+    internal static bool InOwnActivation(BoardState board, string figureId) =>
+        ActivatingFigureId(board) == figureId;
+
+    internal static string? ActivatingFigureId(BoardState board)
     {
         // 插入普通行动借用激活状态，不会让行动者开始一次自己的激活。
         var active = board.Activation;
         for (var state = board.ActionState; state.IsInsertedAction && state.SuspendedActivation is { } suspended;
             state = suspended.ActionState)
             active = suspended.Activation;
-        return active?.FigureId == figureId;
+        return active?.FigureId;
     }
 
     internal static bool CanBePushed(RoomState room, BoardState board, FigureView figure) =>

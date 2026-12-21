@@ -336,6 +336,9 @@ public sealed record SkirmishAttachmentDef(string[]? TagsAny = null, bool? Uniqu
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int OutsideActivationMoveBonus { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReplaceEnemyStrainWithDiscard { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SurgeDef[]? Surges { get; init; }
 }

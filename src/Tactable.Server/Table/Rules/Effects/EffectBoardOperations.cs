@@ -152,7 +152,7 @@ internal sealed partial class EffectExecution
             var options = steps[i][from].OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                 .ToDictionary(cell => $"cell:{cell.X}:{cell.Y}");
             var selected = Pick($"destination:{i}", options.Select(item =>
-                    new ChoiceOptionView(item.Key, CellLabel.For(item.Value.X, item.Value.Y))).ToArray(),
+                    new ChoiceOptionView(item.Key, CellLabel.For(item.Value.X, item.Value.Y)) { Cell = item.Value }).ToArray(),
                 $"选择 {GroupDisplay.Figure(Board, figure)} 第 {i + 1} 步的格子（共 {path.Length} 步）",
                 always: true, optional: optional && i == 0);
             if (selected is null)
@@ -197,7 +197,7 @@ internal sealed partial class EffectExecution
                 return;
             var destinations = OccupiedTargetDestinations(figure, occupant, mode);
             var options = destinations.Select(item => new ChoiceOptionView(
-                $"cell:{item.Key.X}:{item.Key.Y}", CellLabel.For(item.Key.X, item.Key.Y))).ToArray();
+                $"cell:{item.Key.X}:{item.Key.Y}", CellLabel.For(item.Key.X, item.Key.Y)) { Cell = item.Key }).ToArray();
             var selected = Pick("occupiedDestination", options,
                 $"选择进入 {occupant.Label} 占据的哪一格");
             if (selected is null)
@@ -345,7 +345,7 @@ internal sealed partial class EffectExecution
             .Where(move => move.CanEnd && move.Path.Count > 0)
             .ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
         var options = reachable.Select(item => new ChoiceOptionView(item.Key,
-            $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}")).ToArray();
+            $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") { Cell = item.Value.Cell }).ToArray();
         var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat);
         if (destination is not null)
@@ -375,7 +375,7 @@ internal sealed partial class EffectExecution
 
         var footprints = placements[destination.Id];
         var options = footprints.Select((footprint, index) => new ChoiceOptionView(index.ToString(),
-            string.Join("、", footprint.Cells().Select(cell => CellLabel.For(cell.X, cell.Y))))).ToArray();
+            string.Join("、", footprint.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))) { Cell = footprint.Cell }).ToArray();
         var selected = Pick("placementFootprint", options, "选择棋子落地时占据的格子");
         if (selected is null)
             return;
@@ -461,7 +461,7 @@ internal sealed partial class EffectExecution
             .Select(cell => Space(cell.X, cell.Y)).ToArray();
         var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
             ? "暗面标记" : target.Label;
-        var selected = Pick("destination", cells.Select(cell => new ChoiceOptionView(cell.Id, cell.Label)).ToArray(),
+        var selected = Pick("destination", cells.Select(TargetOption).ToArray(),
             $"选择将 {label} 推到哪一格", optional: true);
         if (selected is null)
             return;
@@ -522,7 +522,7 @@ internal sealed partial class EffectExecution
         var selected = new List<EffectTarget>();
         for (var index = 0; index < count && candidates.Count > 0; index++)
         {
-            var id = Pick($"destination:{index}", candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+            var id = Pick($"destination:{index}", candidates.Select(TargetOption).ToArray(),
                 $"选择放置 {label} 的格子", always: alwaysChoose, optional: optional);
             if (rules.IsPaused)
                 return [];

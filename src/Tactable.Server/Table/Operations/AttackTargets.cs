@@ -437,8 +437,10 @@ internal sealed partial class BoardActions
     private static bool CanBeAttacked(FigureView figure) =>
         IsAttackFigure(figure) && !figure.IsIncapacitated;
 
-    private static string TargetChoiceLabel(AttackCandidate candidate) =>
-        candidate.Positions[0].Cell is { } cell ? $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）" : candidate.Label;
+    private static ChoiceOptionView TargetOption(AttackCandidate candidate, int index) =>
+        candidate.Positions[0].Cell is { } cell
+            ? Option(index, $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）") with { Cell = cell }
+            : Option(index, candidate.Label);
 
     private string? AttackAudience(string attackerId, AttackTarget target) =>
         !StoryVisibility.CanSeeFigure(board, attackerId, null)

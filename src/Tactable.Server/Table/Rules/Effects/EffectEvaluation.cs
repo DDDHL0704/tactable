@@ -224,6 +224,9 @@ internal sealed partial class EffectExecution
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
         ? HasSight(Geometry(from.Figure), from, to, ignoreFigures: false) : null;
 
+    private static ChoiceOptionView TargetOption(EffectTarget item) =>
+        new(item.Id, item.Label) { Cell = item.Kind == "space" ? item.Point.Cell : null };
+
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null,
         bool optional = false)
     {
@@ -242,7 +245,7 @@ internal sealed partial class EffectExecution
         var selected = Pick(key, candidates.Select(item => item.Kind == "token"
             ? new ChoiceOptionView(item.Id, $"{item.Label} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
                 { Cell = item.Point.Cell }
-            : new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+            : TargetOption(item)).ToArray(),
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
             always: spec.Kind == "playerChoice", optional: optional);
         return candidates.FirstOrDefault(item => item.Id == selected);

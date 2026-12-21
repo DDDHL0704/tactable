@@ -140,7 +140,11 @@ internal static class SkirmishAttachments
         room.Mode == "skirmish" && AttachedUpgrade(room, board, owner, groupId)?.SkirmishUpgrade?.Attachment?.GrantedTags is { } extra
             ? tags.Union(extra).ToArray() : tags;
 
-    private static CardDef? AttachedUpgrade(RoomState room, BoardState board, string owner, string groupId)
+    private static CardDef? AttachedUpgrade(RoomState room, BoardState board, string owner, string groupId) =>
+        AttachedCard(room, board, owner, groupId)?.Definition;
+
+    internal static (ZoneState Zone, CardView Card, CardDef Definition)? AttachedCard(
+        RoomState room, BoardState board, string owner, string groupId)
     {
         var play = board.Zones.Find(z => z.Id == $"{owner}-play" && !z.Disabled);
         if (play is null)
@@ -148,7 +152,7 @@ internal static class SkirmishAttachments
         foreach (var card in play.Cards)
             if (card.AttachedToGroupId == groupId && !card.Disabled && card.FaceUp && card.SecretOwner is null
                 && room.Package.Cards.FirstOrDefault(d => d.Id == card.DefId) is { SkirmishUpgrade.Attachment: not null } def)
-                return def;
+                return (play, card, def);
         return null;
     }
 }
