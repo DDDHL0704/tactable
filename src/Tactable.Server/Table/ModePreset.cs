@@ -170,6 +170,7 @@ internal static class ModePreset
         board.Effects.TerminalController = null;
         board.Effects.ControlReductions.Clear();
         board.Effects.RoundCommands.Clear();
+        board.Effects.CommandLoans.Clear();
         board.Effects.AttackProhibitions.Clear();
         board.Effects.FirstGroupsThisRound.Clear();
         board.Effects.WaitingForReadyLead.Clear();

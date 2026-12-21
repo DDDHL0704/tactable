@@ -43,7 +43,7 @@ internal static partial class CommandPlay
         {
             var fields = new OperationInput(item);
             var play = new Play(fields.Text("cardId"), fields.OptionalText("figureId"));
-            var card = HandCard(hand, play.CardId);
+            var card = HandCard(rules, hand, play.CardId);
             if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
                 is not { Deck: "command" } definition)
                 throw new OperationError("只能打出本方手中的指令牌");
@@ -71,8 +71,25 @@ internal static partial class CommandPlay
         return $"打出 {plays.Count} 张指令牌";
     }
 
-    private static CardView? HandCard(ZoneState hand, string id) =>
-        hand.Cards.Find(card => card.Id == id && !card.Disabled
+    // 只扩展打出入口。手牌数量、查看手牌和弃牌费用仍按实际牌区计算。
+    internal static IEnumerable<CardView> LoanCandidates(RoomState room, BoardState board, string seat)
+    {
+        var discard = board.Zones.Find(z => z.Id == $"{EffectRuntime.Opponent(seat)}-discard");
+        return discard is { Disabled: false, Visibility: "all" }
+            ? discard.Cards.Where(c => c.FaceUp && !c.Disabled && c.SecretOwner is null && IsCommand(room, c))
+            : [];
+    }
+
+    internal static IEnumerable<CardView> BorrowedCards(RoomState room, BoardState board, string seat) =>
+        board.Effects.CommandLoans.Count == 0 ? [] : LoanCandidates(room, board, seat)
+            .Where(c => board.Effects.CommandLoans.Contains(new(seat, c.Id)));
+
+    internal static IEnumerable<CardView> PlayableCards(RuleBatchContext rules, ZoneState hand) =>
+        hand.Kind == "hand" && hand.Owner is "p1" or "p2" && rules.Board.Effects.CommandLoans.Count > 0
+            ? hand.Cards.Concat(BorrowedCards(rules.Room, rules.Board, hand.Owner)) : hand.Cards;
+
+    private static CardView? HandCard(RuleBatchContext rules, ZoneState hand, string id) =>
+        PlayableCards(rules, hand).FirstOrDefault(card => card.Id == id && !card.Disabled
             && (card.SecretOwner is null || card.SecretOwner == hand.Owner));
 
     private static bool Eligible(RuleBatchContext rules, string seat, string? id, CommandUserDef? user)
@@ -108,7 +125,7 @@ internal static partial class CommandPlay
         string seat, string? figureId) =>
         rules.Room.Mode == "skirmish" && !Blocked(rules.Board, seat) && hand.Id == $"{seat}-hand" && hand.Owner == seat
         && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
-        && HandCard(hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
+        && HandCard(rules, hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
 
     internal static void Respond(RuleBatchContext rules, EffectContinuation response) =>
         Reveal(rules, new(response.Source.Seat, [new(response.Source.CardId!, response.Source.FigureId)]), response);
@@ -117,7 +134,7 @@ internal static partial class CommandPlay
     {
         var play = batch.Plays[0];
         var hand = Zone(rules, batch.Seat, "hand");
-        var card = HandCard(hand, play.CardId);
+        var card = HandCard(rules, hand, play.CardId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
             && (response is not null || CommandPlayError(rules, batch.Seat, play, definition) is null)
@@ -146,8 +163,16 @@ internal static partial class CommandPlay
     {
         var hand = Zone(rules, seat, "hand");
         var table = Zone(rules, seat, "play");
-        hand.Cards.Remove(card);
+        // 公开时即消费许可，被取消也不能再打。仍按从手牌打出触发效果。
         var revealed = card with { FaceUp = true, SecretOwner = null };
+        if (!hand.Cards.Remove(card))
+        {
+            var owner = EffectRuntime.Opponent(seat);
+            if (!rules.Board.Effects.CommandLoans.Remove(new(seat, card.Id))
+                || !Zone(rules, owner, "discard").Cards.Remove(card))
+                throw new OperationError("借用的指令牌已不可打出");
+            revealed = revealed with { CommandReturnSeat = owner };
+        }
         table.Cards.Add(revealed);
         rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
         EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, figureId, asAction);
@@ -194,9 +219,10 @@ internal static partial class CommandPlay
         if (table.Cards.Find(card => card.Id == id) is { } card)
         {
             table.Cards.Remove(card);
-            var discarded = card with { FaceUp = true, AttachedToGroupId = null };
-            Zone(rules, seat, "discard").Cards.Add(discarded);
-            EffectRuntime.EnqueueDiscard(rules, seat, discarded, table.Id);
+            var owner = card.CommandReturnSeat ?? seat;
+            var discarded = card with { FaceUp = true, AttachedToGroupId = null, CommandReturnSeat = null };
+            Zone(rules, owner, "discard").Cards.Add(discarded);
+            EffectRuntime.EnqueueDiscard(rules, owner, discarded, table.Id);
         }
     }
 

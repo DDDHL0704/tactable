@@ -29,6 +29,7 @@ internal sealed record EffectWindow(
             && figure.Owner == Seat && TestTeam.Contains(figure.Id);
 }
 
+internal sealed record CommandLoan(string Seat, string CardId);
 internal sealed record PlayedCommand(string DefId, string CardId, string Seat, string? FigureId, string? Tile = null);
 
 internal sealed record AttackFlag(string SourceKind, string SourceRef, string? CardId, string? FigureId, string Key);
@@ -166,6 +167,7 @@ internal sealed record EffectRoomState
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
     public string? TerminalController { get; set; }
+    public List<CommandLoan> CommandLoans { get; init; } = [];
     public List<PlayedCommand> RoundCommands { get; init; } = [];
     public List<AttackProhibition> AttackProhibitions { get; init; } = [];
     public List<ControlReduction> ControlReductions { get; init; } = [];
