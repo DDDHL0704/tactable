@@ -188,6 +188,8 @@ public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
     public string? TextZh { get; init; }
 }
 
+public sealed record CommandCancelDef(bool OpponentOnly, int? MaxCost, string? FriendlyGroupTag);
+
 public sealed record CommandUserDef(string? UnitName, string? Faction, string[]? Tags)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -246,6 +248,9 @@ public sealed record CardDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CommandUserDef? CommandUser { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CommandCancelDef? CommandCancel { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItemCategory { get; init; }

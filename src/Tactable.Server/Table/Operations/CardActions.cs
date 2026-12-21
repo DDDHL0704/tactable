@@ -162,6 +162,9 @@ internal sealed partial class BoardActions
     private void ValidateDestination(CardView card, ZoneState from, ZoneState to)
     {
         if (room.Mode == "skirmish" && from.Kind == "hand" && to.Kind == "play"
+            && room.Package.Cards.Any(def => def.Id == card.DefId && def.CommandCancel is not null))
+            throw new OperationError("这张指令牌只能响应已公开的指令牌");
+        if (room.Mode == "skirmish" && from.Kind == "hand" && to.Kind == "play"
             && room.Package.Cards.Any(def => def.Id == card.DefId && def.CommandUser is not null))
             throw new OperationError("这张指令牌需要通过打出操作指定使用棋子");
         if (card.SecretOwner is not { } owner || card.Supply == true)

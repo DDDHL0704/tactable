@@ -5,7 +5,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
-internal static class CommandPlay
+internal static partial class CommandPlay
 {
     internal const string Discard = "command.discardAfterPlay";
     internal const string Next = "command.next";
@@ -14,6 +14,7 @@ internal static class CommandPlay
 
     internal static void Register(RuleHooks hooks)
     {
+        hooks.RegisterChoice(CancelChoice, ResolveCancel);
         hooks.RegisterContinuation(Next, (rules, trigger) => Reveal(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
         hooks.RegisterContinuation(Discard, (rules, trigger) => Finish(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
     }
@@ -38,6 +39,8 @@ internal static class CommandPlay
             if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
                 is not { Deck: "command" } definition)
                 throw new OperationError("只能打出本方手中的指令牌");
+            if (definition.CommandCancel is not null)
+                throw new OperationError("这张指令牌只能响应已公开的指令牌");
             if (rules.Room.Package.Effects?.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id) == true)
                 throw new OperationError("这张指令牌须在攻击流程或指定掷骰窗口中响应");
             if (!names.Add(definition.Name))
@@ -83,51 +86,64 @@ internal static class CommandPlay
         && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
         && HandCard(hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
 
-    internal static void Respond(RuleBatchContext rules, string seat, string cardId, string figureId) =>
-        Reveal(rules, new(seat, [new(cardId, figureId)]), response: true);
+    internal static void Respond(RuleBatchContext rules, EffectContinuation response) =>
+        Reveal(rules, new(response.Source.Seat, [new(response.Source.CardId!, response.Source.FigureId)]), response);
 
-    private static void Reveal(RuleBatchContext rules, Batch batch, bool response = false)
+    private static void Reveal(RuleBatchContext rules, Batch batch, EffectContinuation? response = null)
     {
         var play = batch.Plays[0];
         var hand = Zone(rules, batch.Seat, "hand");
-        var table = Zone(rules, batch.Seat, "play");
         var card = HandCard(hand, play.CardId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null
             && Eligible(rules, batch.Seat, play.FigureId, definition.CommandUser))
         {
-            hand.Cards.Remove(card);
-            var revealed = card with { FaceUp = true, SecretOwner = null };
-            table.Cards.Add(revealed);
-            rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[batch.Seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
             var start = rules.AppendedHookIndex;
-            EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, play.FigureId);
+            var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId);
             var data = JsonSerializer.SerializeToElement(batch, Database.Json);
             // 攻防响应嵌在原攻击内，必须在下一个攻防效果前结清公开和弃牌。
-            if (response)
+            if (response is not null)
                 rules.ContinueAfterAppendedHooks(start, Discard, data);
             else
                 rules.EnqueueContinuation(Discard, data);
+            OfferCancel(rules, batch.Seat, revealed, response);
             return;
         }
-        if (response)
+        if (response is not null)
             throw new OperationError("指令牌或参战棋子已不符合响应条件");
         // 上一张的效果可能已移走手牌或让使用者离场，此时不能公开下一张牌的身份。
         rules.Log(RuleTiming.CommandCardPlay, "下一张指令牌已不满足打出条件，跳过");
         Continue(rules, batch);
     }
 
+    private static CardView Publish(RuleBatchContext rules, string seat, CardView card, CardDef definition, string? figureId)
+    {
+        var hand = Zone(rules, seat, "hand");
+        var table = Zone(rules, seat, "play");
+        hand.Cards.Remove(card);
+        var revealed = card with { FaceUp = true, SecretOwner = null };
+        table.Cards.Add(revealed);
+        rules.Log(RuleTiming.CommandCardPlay, $"{rules.Room.Seats[seat].Label} 公开指令牌「{ContentName.Display(definition.Name, definition.NameZh)}」");
+        EffectRuntime.EnqueueCardMove(rules, hand, table, revealed, figureId);
+        return revealed;
+    }
+
     private static void Finish(RuleBatchContext rules, Batch batch)
     {
-        var table = Zone(rules, batch.Seat, "play");
-        if (table.Cards.Find(card => card.Id == batch.Plays[0].CardId) is { } card)
+        DiscardPlayed(rules, batch.Seat, batch.Plays[0].CardId);
+        Continue(rules, batch);
+    }
+
+    private static void DiscardPlayed(RuleBatchContext rules, string seat, string id)
+    {
+        var table = Zone(rules, seat, "play");
+        if (table.Cards.Find(card => card.Id == id) is { } card)
         {
             table.Cards.Remove(card);
             var discarded = card with { FaceUp = true, AttachedToGroupId = null };
-            Zone(rules, batch.Seat, "discard").Cards.Add(discarded);
-            EffectRuntime.EnqueueDiscard(rules, batch.Seat, discarded, table.Id);
+            Zone(rules, seat, "discard").Cards.Add(discarded);
+            EffectRuntime.EnqueueDiscard(rules, seat, discarded, table.Id);
         }
-        Continue(rules, batch);
     }
 
     private static void Continue(RuleBatchContext rules, Batch batch)

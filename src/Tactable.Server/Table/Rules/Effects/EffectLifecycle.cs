@@ -8,7 +8,7 @@ internal static partial class EffectRuntime
     internal static void AfterOperation(RuleBatchContext rules, string operation, OperationInput input, ActivationView? action)
     {
         // 剧本也可监听休息完成，即使内容包没有结构化效果。
-        if (rules.Room.Package.Effects is not { Length: > 0 } && (operation != "figure.rest" || rules.Story is null))
+        if (operation != "card.move" && rules.Room.Package.Effects is not { Length: > 0 } && (operation != "figure.rest" || rules.Story is null))
             return;
         var actor = action?.FigureId;
         if (actor is null && operation is "figure.rest" or "token.interact" or "door.toggle")
@@ -46,7 +46,9 @@ internal static partial class EffectRuntime
                 var cardId = input.Text("cardId");
                 var previousZone = rules.Room.Board.Zones.Single(zone => zone.Cards.Any(card => card.Id == cardId));
                 var destination = rules.Board.Zones.Single(zone => zone.Id == input.Text("toZoneId"));
-                EnqueueCardMove(rules, previousZone, destination, destination.Cards.Single(card => card.Id == cardId));
+                var moved = destination.Cards.Single(card => card.Id == cardId);
+                if (EnqueueCardMove(rules, previousZone, destination, moved))
+                    CommandPlay.OfferCancel(rules, destination.Owner!, moved);
                 break;
         }
     }
@@ -58,7 +60,7 @@ internal static partial class EffectRuntime
             new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent));
     }
 
-    internal static void EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card,
+    internal static bool EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card,
         string? userFigureId = null)
     {
         if (to.Kind == "discard")
@@ -67,7 +69,7 @@ internal static partial class EffectRuntime
             || from.Owner is not { } seat || to.Owner != seat || to.Visibility != "all"
             || !card.FaceUp || card.SecretOwner is not null || card.Disabled
             || !rules.Room.Package.Cards.Any(definition => definition.Id == card.DefId && definition.Deck == "command"))
-            return;
+            return false;
 
         var lastPlay = rules.Board.Effects.LastCommandPlayRound;
         var first = !lastPlay.TryGetValue(seat, out var round) || round != rules.Board.Round;
@@ -78,6 +80,7 @@ internal static partial class EffectRuntime
         Enqueue(rules, RuleTiming.CommandCardPlay, $"command-play:{rules.Sequence}:{card.Id}",
             new(seat, userFigureId, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.playSeat", seat),
                 ("card.firstPlayThisRound", first), ("card.opponentScoreLead", opponentLead))));
+        return true;
     }
 
     internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId)
