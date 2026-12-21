@@ -277,6 +277,25 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task BeforeModifiersRequiresDefenderAndOneMove()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        var response = Effect("card", "p1-card-01",
+            """{"type":"move","mode":"voluntary","target":{"kind":"self"},"destination":{"kind":"playerChoice","objectKind":"space"}}""");
+        response["timing"] = new JsonArray("attack.beforeModifiers");
+        response["source"]!["commandResponse"] = "attacker";
+        package["effects"] = new JsonArray(response);
+        Assert.Contains("修正前窗口", await Error(http, package));
+
+        response["source"]!["commandResponse"] = "defender";
+        response["operations"] = new JsonArray(JsonNode.Parse("""{"type":"damage","amount":1}"""));
+        Assert.Contains("修正前窗口", await Error(http, package));
+    }
+
+    [Fact]
     public async Task CommandFollowUpRequiresEarlierResponseFromSameCard()
     {
         using var http = app.CreateClient();

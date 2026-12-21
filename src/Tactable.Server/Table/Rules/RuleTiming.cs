@@ -29,6 +29,7 @@ internal static class RuleTiming
     public const string AttackBeforePowerMarker = "attack.beforePowerMarker";
     public const string AttackPowerMarker = "attack.powerMarker";
     public const string AttackDicePool = "attack.dicePool";
+    public const string AttackBeforeModifiers = "attack.beforeModifiers";
     public const string AttackBeforeSurges = "attack.beforeSurges";
     public const string AttackSurgeSpend = "attack.surgeSpend";
     public const string AttackSurgeResolve = "attack.surgeResolve";
@@ -77,7 +78,7 @@ internal static class RuleTiming
     private static readonly HashSet<string> Names = [
         SkirmishSetupComplete, RoundStart, ActivationTurn, ActivationBeforeStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
-        VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
+        VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeModifiers, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, DiceReroll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,
         EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard, CommandCardPlay,
         FigureBeforeLeaveSpace, FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureStrainSuffered, FigureMarkerDiscarded];

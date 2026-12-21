@@ -220,7 +220,7 @@ type EffectDef = {
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
-    "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
+    "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeModifiers" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.defeatCheck" | "damage.recoverCheck" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
@@ -345,7 +345,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cards[].commandCancelNext: true` 仅限 `round.start`。若打出后未被取消，该牌正面留场，自动取消任一方下一张指令牌，先弃目标牌再弃本牌。没有新牌时继续留场。使用行动支付的指令牌由当前激活棋子打出，服务端在公开前核对行动余额。
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
 - 普通打出、从手中公开移入打出区、攻防及掷骰响应都在公开后、执行前按先攻顺序私下询问。沿用 `effect` 待选，选手牌实例编号或 `@skip`。取消牌只能在这里使用，也能被另一张取消牌响应。由最后公开的牌开始结算，取消成功时双方牌均公开弃置，被取消的牌仍计入出牌次数，但不执行效果，也不参加本次攻击的后续结算。
-- 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌只选一个攻防时点。可在同一时点分别配置一个 `attacker` 和一个 `defender` 响应，或只配一个 `support` 响应。须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
+- 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌只选一个攻防时点。可在同一时点分别配置一个 `attacker` 和一个 `defender` 响应，或只配一个 `support` 响应。须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeModifiers`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
+- `attack.beforeModifiers` 在重掷结束后、应用攻击修正前触发。仅允许 `defender` 响应，且只能有一个 `move` 操作。移动后按新位置复核目标和距离，保留已掷骰面和行动花费。
 - 遭遇战指令牌可用 `source.commandResponse: "support"` 配置 `dice.reroll`，限一个操作。同一效果的多颗骰全部重掷后才询问。跳过出牌保留手牌。攻击中双方都有响应时，攻击方先结算。
   - `removeRerolledResult` 由看得见本次掷骰的对手响应，选一颗移除结果。单颗自动选定。
   - `chooseReplacementFace` 仅在参战棋子用 `canReplaceRerollDie` 换骰并掷出新骰后由该棋子响应。从本批次自己换入且结果仍有效的骰中选一颗，单颗自动选定。选择该骰不同于当前结果的一个骰面，相同结果只列一次。也可选 `@skip` 放弃改面，已打出的牌照常弃置。改面不增加重掷次数，不再触发重掷响应。
