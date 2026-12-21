@@ -144,7 +144,7 @@ internal sealed partial class BoardActions
         ApplyObjectAttackDamage(rules!, target, damage, "效果", audience);
 
     private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
-        string source, string? audience)
+        string source, string? audience, string? sourceFigureId = null)
     {
         if (damage <= 0)
             return 0;
@@ -173,6 +173,7 @@ internal sealed partial class BoardActions
             else
                 RemoveBoardToken(token);
             rules.Log("token.remove", $"摧毁标记物 {label}", audience);
+            SkirmishHazards.AwardDefeat(rules, token, sourceFigureId);
         }
         else
         {
