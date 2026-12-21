@@ -444,7 +444,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     prevActing.current = actingFigureId;
     if (prev === actingFigureId) return;
     setTargeting(null);
-    if (actingFigureId && selectedId === prev) select(actingFigureId);
+    // 什么都没选时开始新激活：只跟自己的棋子。对方的棋子不自动弹详情，免得对方行动时遮住地图。
+    const mineActing = view.figures.find((f) => f.id === actingFigureId)?.owner === view.you;
+    if (actingFigureId && selectedId === prev && (prev !== null || mineActing)) select(actingFigureId);
     // 只在行动的棋子换了时跟一次，选中状态的其他变化不触发。
   }, [actingFigureId]);
 
@@ -527,14 +529,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 能“放到地图”的：自己的、在备战区、没被击败也没退出任务，而且是两次激活之间（开局布置也算）、不在状态阶段、没有待选。
   // 和从组卡拖进地图不用写理由的那种情况一致，能不能放、放哪由服务器判断。
   const benchable = (f: Figure | undefined) =>
-    Boolean(f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice);
+    Boolean(f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.awaitingReinforcement && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice);
   /**
    * 战役状态阶段指挥官方从备战区上场要整组部署（#669）：这枚所在的组整组都在备战区时返回这组，
    * 拖它进地图或点“放到地图”就开始点这一组的落点，点齐后一次交 status.deploy（费用、落点由服务器校验）。
    * 组里有棋子已经在地图上、被击败或退出的没法整组部署，只能手动修正（要写理由）。
    */
   const statusReserve = (f: Figure | undefined) =>
-    Boolean(f && view.you === "p1" && f.owner === "p1" && f.x === null && !f.defeated && !f.flags.withdrawn && inStatusPhase(view) && !myChoice && !view.story?.result);
+    Boolean(f && view.you === "p1" && f.owner === "p1" && f.x === null && !f.defeated && !f.awaitingReinforcement && !f.flags.withdrawn && inStatusPhase(view) && !myChoice && !view.story?.result);
   const statusGroup = (f: Figure | undefined) => {
     const g = f && statusReserve(f) ? view.groups.find((x) => x.id === f.groupId) : undefined;
     return g && g.figureIds.every((id) => statusReserve(view.figures.find((x) => x.id === id))) ? g : undefined;
@@ -1982,7 +1984,8 @@ function manualDeploy(view: TableView, units: Map<string, UnitDef>, threat: numb
       .filter((g) => {
         const cost = units.get(g.unitDefId)?.reinforceCost;
         const fs = figs(g);
-        return cost != null && cost <= threat && fs.some((f) => f.defeated) && fs.some((f) => f.x !== null && !f.defeated);
+        // 部分部署留下的等增援组员（#954）和被击败的一样算空位。
+        return cost != null && cost <= threat && fs.some((f) => f.defeated || (f.awaitingReinforcement && f.x === null)) && fs.some((f) => f.x !== null && !f.defeated);
       })
       .map((g) => g.id),
   };
@@ -2648,7 +2651,11 @@ function SeatPanel(p: {
   const [picking, setPicking] = useState(false);
   const [planning, setPlanning] = useState(false);
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
-  const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
+  // 遭遇战的升级牌（#989）正面放在场上区，和部署组一起计入 40 点部署费，和服务器开局检查的口径一致。
+  const upgradeCost = view.mode === "skirmish"
+    ? (view.zones.find((z) => z.id === `${seat}-play`)?.cards ?? []).reduce((sum, c) => sum + (c.faceUp && c.defId ? (pkg.cards.find((d) => d.id === c.defId && d.skirmishUpgrade)?.cost ?? 0) : 0), 0)
+    : 0;
+  const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0) + upgradeCost;
   const roster = rosterFor(pkg, seat, view.mode === "campaign");
   // 任务规定这一方不能自己加的单位（#215）：留在列表里但按不动，悬停写原因；服务器只发自己座位的。
   const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
@@ -2671,7 +2678,7 @@ function SeatPanel(p: {
             <span className="muted">{info.nickname ?? "空座"}</span>
           </div>
           {armyCost > 0 && (
-            <span className="army-cost" title="这一方部署组的费用合计">
+            <span className="army-cost" title={view.mode === "skirmish" ? "这一方部署组和升级牌的费用合计" : "这一方部署组的费用合计"}>
               共 {armyCost} 点
             </span>
           )}
@@ -2848,7 +2855,7 @@ function UnitCard(p: {
             const cls = [
               "chip",
               f.defeated && "defeated",
-              f.x === null && !f.defeated && "reserve",
+              f.x === null && !f.defeated && (f.awaitingReinforcement ? "awaiting" : "reserve"),
               f.flags.wounded && "wounded",
               f.flags.withdrawn && "withdrawn",
               f.flags.incapacitated && "incapacitated",
@@ -2870,11 +2877,11 @@ function UnitCard(p: {
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
                   f.flags.incapacitated && "失去行动能力",
-                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署",
+                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : "在备战区，拖到地图上部署"),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                draggable={p.mine && !paused && f.x === null && !f.defeated}
+                draggable={p.mine && !paused && f.x === null && !f.defeated && !f.awaitingReinforcement}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
                   e.dataTransfer.effectAllowed = "move";
