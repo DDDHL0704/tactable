@@ -872,8 +872,7 @@ internal sealed partial class EffectExecution
         var spec = Read<TargetSpec>("target") ?? throw new OperationError("引用涌动能力需要指定棋子范围");
         var figures = Candidates(spec with { IncludeSelf = true }, limit: false, targetable: true)
             .Where(candidate => candidate.Figure is not null && candidate.Id != state.Window.FigureId
-                && FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, candidate.Figure), candidate.Figure.IsWounded)
-                    .Surges.Length > 0)
+                && SkirmishAttachments.UnitSurges(rules.Room, Board, candidate.Figure).Length > 0)
             .ToArray();
         var figureOptions = figures.Select(candidate => new ChoiceOptionView(candidate.Id, candidate.Label)).ToArray();
         var figureId = Pick("borrowSurgeFigure", figureOptions, "请选择提供涌动能力的友方棋子", always: true);
@@ -882,8 +881,7 @@ internal sealed partial class EffectExecution
 
         var figure = Board.Figures.Find(item => item.Id == figureId)
             ?? throw new OperationError("所选棋子已离场");
-        var face = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
-        var surges = face.Surges;
+        var surges = SkirmishAttachments.UnitSurges(rules.Room, Board, figure);
         var options = surges.Select((surge, index) => new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
             $"花费 {surge.Cost} 涌动：{surge.Text ?? "涌动能力"}")).ToArray();
         var selected = Pick("borrowSurgeAbility", options, "请选择一项涌动能力", always: true);
@@ -901,8 +899,7 @@ internal sealed partial class EffectExecution
             || Board.Figures.Find(figure => figure.Id == Source.FigureId) is not { } source)
             return;
 
-        var face = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, source), source.IsWounded);
-        foreach (var surge in face.Surges)
+        foreach (var surge in SkirmishAttachments.UnitSurges(rules.Room, Board, source))
             RecordOutput("addSurge", EffectRuntime.Fields(("ability", surge)));
     }
 
