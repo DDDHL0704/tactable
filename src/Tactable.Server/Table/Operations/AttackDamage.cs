@@ -208,11 +208,17 @@ internal sealed partial class BoardActions
     }
 
     internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
-        string? excludedId, bool includeCenter, string? sourceFigureId, string damageLabel = "爆破", bool mobileOrigin = false)
+        string? excludedId, bool includeCenter, string? sourceFigureId, string damageLabel = "爆破", bool mobileOrigin = false,
+        FigureView? footprint = null)
     {
         if (cell is null || damage <= 0)
             return;
-        foreach (var target in BlastTargets(center, cell, radius, excludedId, includeCenter, mobileOrigin).ToArray())
+        // 所有占格共用一次伤害。先合并目标，再结算，避免前一个目标离场改变后续范围。
+        var targets = footprint is null
+            ? BlastTargets(center, cell, radius, excludedId, includeCenter, mobileOrigin)
+            : OccupiedCells(board, footprint).SelectMany(origin =>
+                BlastTargets(center, origin, radius, excludedId, includeCenter, mobileOrigin)).Distinct();
+        foreach (var target in targets.ToArray())
             ApplyAreaTargetDamage(target, damage, audience, sourceFigureId, damageLabel);
     }
 

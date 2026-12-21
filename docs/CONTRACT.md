@@ -549,7 +549,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare` 或 `attack.dicePool` 给本次攻击的每项涌动能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
-| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值） |
+| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值）、`wholeFootprint?`（仅 `true`）。只在 `figure.beforeDefeat` 且显式指定 `target: {kind: "context", selector: "defeat.figure"}` 时可用 `wholeFootprint`。从该棋子各占格分别按原规则计算范围，合并去重后每个棋子、标记或门只结算一次。省略时沿用原中心格。 |
 | `addBlast` | `amount`（正整数或数值引用）。用于 `attack.declare`、`attack.dicePool`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve`。给本次攻击加爆炸值，与固定爆炸及已购买的涌动爆炸一起结算 |
 | `reduceBlast` | 用于 `attack.damage`。从 `attack.blast` 所示的累计爆炸值中扣减。填 `amount` 时最多扣该数（非负整数或数值引用），省略时最多扣完。填 `prompt` 后，若可扣数大于 1，由效果座位选择扣多少。可用 `storeAs` 保存实际扣减量，最低为 0。同一窗口的后续效果读取剩余值，`attack.after` 读取最终的爆炸值。显式 `blast` 操作独立结算 |
 | `damageAroundAttackTarget` | `radius`、`amount`，均为正整数或数值引用。用于 `attack.after` 或 `attack.surgeAfter`。本次攻击命中时，从指定的目标格结算范围伤害。中心及范围内可受攻击的棋子、标记物和关闭的门各承受一次。主目标被格挡到零伤害时也照常执行 |
