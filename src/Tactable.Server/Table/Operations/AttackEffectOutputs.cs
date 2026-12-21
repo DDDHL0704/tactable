@@ -246,7 +246,7 @@ internal sealed partial class BoardActions
                 return false;
             var options = candidates.SelectMany(item => RerollOptions(item.Index, item.Die,
                 choosingSeat, args.ContainsKey("attackIcons"))).ToArray();
-            if (mode.GetString() == "optional")
+            if (mode.GetString() == "optional" || mode.GetString() == "oneOrMore" && choice.Selected.Length > 0)
                 options = [.. options, new(Pass, "结束重掷")];
             var poolName = pool switch
             {

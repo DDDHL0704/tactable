@@ -270,7 +270,10 @@ internal sealed partial class EffectValidation
                         args.String("selector", optional: true);
                     if (operation.Type is "rerollDie" or "removeDie" && args.Has("choose"))
                     {
-                        args.Check("choose", value => String(value) is "optional" or "required");
+                        args.Check("choose", value => String(value) is "optional" or "required"
+                            || String(value) == "oneOrMore" && operation.Type == "rerollDie"
+                                && OnlyAt(scope.Timing, RuleTiming.AttackRoll)
+                                && String(args["pool"]) is "attack" or "defense" or "attackOrDefense");
                         if (operation.Type == "removeDie")
                         {
                             args.Check("pool", value => String(value) is "attack" or "defense");
