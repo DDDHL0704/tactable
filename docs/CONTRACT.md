@@ -651,6 +651,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?`、`storeAs?`（仅 `round.start`） |
 | `insertCompanionActivation` | `hostScope?`（`owner`、`otherFriendly`、`friendly`）、`unitDefId?`（单棋子同伴定义编号）、`oncePerHostActivation?: boolean`、`optional?: boolean`。在 `activation.start`、`activation.end` 或 `activation.groupEnd` 插入同伴独立激活。 |
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
+| `claimInitiative` | 遭遇战中由效果所属方取得先手。可选 `first: "user"` 要求该方本轮第一次激活使用者所在组。组已不可激活时不限制其他组。轮末从实际持有方交给对方。 |
+| `waitForReadyLead` | 遭遇战中本方暂缓激活。以双方可用且未横置的部署牌计数，不计同伴，也不因指定下一组而少计。己方数量首次超过对方时解除，本轮内不再自动恢复。换轮清除。 |
 | `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
 | `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
 | `chooseNextActivationGroup` | `prompt`、`chooseSeat?`（`p1`、`p2` 或 `opponent`，默认效果所属座位）。用于 `activation.start` 或 `activation.groupEnd` |
@@ -697,6 +699,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - 已支付行动的特殊效果可用 `insertAction` 配置 `actionKind: "attack"`、`countsAsAttack: true`。棋子须正在激活，且符合当前的攻击额度、行动限制与目标规则。确认合法目标格时占用攻击额度，剩余行动数沿用效果扣费后的值。跳过或攻击目标未确认时保留额度。`countsAsAttack` 和 `countsAsAction` 二选一。可先使用 `move.mode: "voluntarySpaces"` 按格数移动，再给出这个攻击待选。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
+- `claimInitiative` 和 `waitForReadyLead` 用于 `round.start` 或 `card.commandPlay`。轮初指令牌用 `commandWindow: "round.start"`。牌被取消时不改变先手和激活资格。暂缓期间不能插入整组激活，另一方也不能向暂缓方让过。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
 - `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
 - `chooseNextActivationGroup` 让指定座位从该方公开、在场且还有常规激活标记的组中选一组。正在激活的组不列入候选。只有一项时直接选定，零项时跳过。该座位下次开始常规激活时，所选组可激活就只能选择该组，否则沿用常规候选。剧本指定的轮首激活优先。每座位保存最近一次的有效选择，随该座位下次成功开始常规激活消耗，待选和结果随批次保存及撤销。

@@ -327,6 +327,13 @@ internal sealed partial class EffectValidation
                     && value.GetArrayLength() > 0 && value.EnumerateArray().All(item =>
                         String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
                 break;
+            case "claimInitiative":
+                args.Check("first", value => String(value) == "user", optional: true);
+                goto case "waitForReadyLead";
+            case "waitForReadyLead":
+                Require(OnlyAt(scope.Timing, RuleTiming.CommandCardPlay, RuleTiming.RoundStart),
+                    $"{args.Label}只能用于 card.commandPlay 或 round.start");
+                break;
             case "setRoundInitiative":
                 args.Check("seat", value => String(value) is "p1" or "p2");
                 break;

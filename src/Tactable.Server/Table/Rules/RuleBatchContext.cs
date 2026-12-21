@@ -304,6 +304,7 @@ internal sealed partial class RuleBatchContext
         draining = true;
         try
         {
+            BoardActions.ReleaseActivationWaits(Board);
             BoardActions.FollowObjectiveTokens(Board);
             // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
             if (Story?.CheckState(canRunEvents: batch.Choice is null) == true)
@@ -332,6 +333,7 @@ internal sealed partial class RuleBatchContext
                     batch.Queue.RemoveAt(0);
                     var previous = Story?.CaptureHookState();
                     hooks.Run(this, hook);
+                    BoardActions.ReleaseActivationWaits(Board);
                     BoardActions.FollowObjectiveTokens(Board);
                     if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                         batch.Choice = null;
