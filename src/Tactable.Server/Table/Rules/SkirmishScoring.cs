@@ -18,7 +18,9 @@ internal static class SkirmishScoring
                 && GroupAttachments.LastDefeated(board, group.Id))
             .Select(group =>
             {
-                var cost = room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost;
+                // 全灭时已解除附属。从本批次开始前的桌面取附属费用，负费用也参与结算。
+                var cost = (long)room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost
+                    + SkirmishAttachments.Cost(room, previous, group);
                 // 同分比较累计击败费用。只调整胜利点，不改部署费用。
                 var value = Math.Max(0, cost - rules.DefeatPointReductions.GetValueOrDefault(group.Id));
                 var points = rules.HalfVictoryPointGroups.Contains(group.Id) ? value / 2 : value;

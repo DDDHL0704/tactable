@@ -116,6 +116,9 @@ internal static partial class PackageValidation
                 Require(card.Deck != "command" && card.Cost is not null && upgrade.Rank is null or "regular" or "elite"
                     && (upgrade.Faction is null || !string.IsNullOrWhiteSpace(upgrade.Faction)), "遭遇战升级牌的牌堆、费用、级别或阵营无效");
                 Require(upgrade.CommandCostBonus >= 0, "指令牌费用上限加值不能为负数");
+                if (upgrade.Attachment?.TagsAny is { } traits)
+                    Require(traits.Length > 0 && traits.All(t => !string.IsNullOrWhiteSpace(t))
+                        && traits.Distinct().Count() == traits.Length, "附属升级牌特性须非空且不重复");
                 if (upgrade.Allies is { } allies)
                     Require(upgrade.Faction is not null && !string.IsNullOrWhiteSpace(allies.Faction)
                         && allies.Faction != upgrade.Faction && allies.Limit > 0, "混编升级牌须指定本方、另一阵营和正数上限");

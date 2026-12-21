@@ -44,6 +44,7 @@ internal sealed class RuleHooks
         Stories.OpeningAllies.Register(this);
         Stories.OpeningHeroPlacement.Register(this);
         SkirmishOpening.Register(this);
+        SkirmishAttachments.Register(this);
         SkirmishHazards.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
         continuations.Add(ModePreset.AllyThreatContinuation, ModePreset.AfterRegularThreat);
