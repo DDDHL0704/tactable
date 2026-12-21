@@ -12683,6 +12683,103 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("melee")]
+    [InlineData("ranged")]
+    [InlineData("reroll")]
+    [InlineData("pass")]
+    [InlineData("stay")]
+    [InlineData("skip")]
+    [InlineData("cancel")]
+    public async Task DefenderMoveCommandRechecksTheTargetAfterRerolls(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var move = Effect("evade", "card", card, RuleTiming.AttackBeforeModifiers,
+            """{"type":"move","mode":"voluntary","target":{"kind":"self"},"destination":{"kind":"playerChoice","objectKind":"space"},"optional":true,"requireCandidate":true,"resolveMovementHooks":true}""") with
+        {
+            Source = new("card", card) { CommandResponse = "defender" }
+        };
+        var modifier = Effect("accuracy", "unit", Unit, RuleTiming.AttackRoll,
+            """{"type":"modifyRoll","roll":"current","field":"accuracy","delta":1}""");
+        var later = Effect("later", "unit", Unit, RuleTiming.AttackBeforeSurges,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var room = await Create(http, token, [move, modifier, later], demo =>
+        {
+            var configured = NestedAttackPackage(demo, blueHealth: 20);
+            return configured with
+            {
+                Maps = demo.Maps.Select(m => m with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', m.Width), m.Height).ToArray() }).ToArray(),
+                Cards = demo.Cards.Select(c => c.Id == card
+                    ? c with { Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true } }
+                    : mode == "cancel" && c.Id == "p1-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) }
+                    : c).ToArray(),
+                Units = configured.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Speed = 3,
+                    Attack = u.Attack with { Type = mode == "melee" ? "melee" : "ranged", Dice = ["strike"],
+                        Rerolls = mode is "reroll" or "pass" ? 1 : 0 } }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var victim = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        await blue.Apply(new { type = "card.add", defId = card, zoneId = "p2-hand", count = 2 }, token);
+        if (mode == "cancel")
+            await red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, token);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = victim } }, token);
+        if (mode is "reroll" or "pass")
+        {
+            Assert.Equal("attack.reroll", view.Action.Choice?.Kind);
+            view = await red.Apply(Choose(view, mode == "pass" ? "finish" : "0"), token);
+        }
+        Assert.Null(view.Action.Choice!.Prompt);
+        Assert.Null(view.Action.Choice.Options);
+        var before = Assert.Single(view.Rolls);
+        Assert.Equal(0, before.Modifiers.Accuracy);
+        Assert.Equal(mode == "reroll", before.Dice[0].Rerolled);
+        Assert.Equal(0, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var prompt = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+        view = await blue.Apply(Choose(prompt, mode == "skip" ? "@skip" : "play"), token);
+        if (mode == "cancel")
+        {
+            var cancel = await red.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+            view = await red.Apply(Choose(cancel, cancel.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+        }
+        else if (mode != "skip")
+        {
+            var options = view.Action.Choice!.Options!;
+            Assert.Contains(options, o => o.Id == "cell:5:1");
+            Assert.DoesNotContain(options, o => o.Id == "cell:6:1");
+            view = await blue.Apply(Choose(view, mode == "stay" ? "@skip" : "cell:5:1"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        var moved = mode is "melee" or "ranged" or "reroll" or "pass";
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.Accuracy);
+        Assert.Equal(before.Id, roll.Id);
+        Assert.Equal(before.Dice, roll.Dice);
+        Assert.Equal(moved ? 5 : 2, view.Figures.Single(f => f.Id == victim).X);
+        // 近战移出邻接后无合法目标格，保留原测距并判为未命中。
+        Assert.Equal(mode is "ranged" or "reroll" or "pass" ? 4 : 1, roll.Measure!.Distance);
+        Assert.Equal(mode != "melee", roll.Tally!.Hit);
+        Assert.Equal(mode == "melee" ? 0 : 2, view.Figures.Single(f => f.Id == victim).Damage);
+        Assert.Equal(1, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(mode == "skip" ? 0 : 1, view.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(2, undo.Figures.Single(f => f.Id == victim).X);
+        Assert.Equal(2, undo.Zones.Single(z => z.Id == "p2-hand").Cards.Length);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]

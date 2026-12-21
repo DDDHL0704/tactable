@@ -62,7 +62,7 @@ internal sealed partial class BoardActions
             .Where(item => item.die.Pool == "attack" && !item.die.Rerolled).ToArray();
         if (CurrentAttack.Rerolls == 0 || available.Length == 0)
         {
-            BeginBeforeSurges(rules);
+            OfferModifierResponse(rules);
             return;
         }
 
@@ -119,7 +119,7 @@ internal sealed partial class BoardActions
     {
         if (option == Pass)
         {
-            BeginBeforeSurges(rules);
+            OfferModifierResponse(rules);
             return;
         }
 
@@ -154,6 +154,25 @@ internal sealed partial class BoardActions
         dice[index] = rerolled;
         rules.Log(RerollChoice, $"重掷 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([die], showResult: true)} → {DiceText([rerolled], showResult: true)}",
             roll.TargetAudience);
+    }
+
+    private const string AfterModifierResponse = "attack.pipeline.afterModifierResponse";
+
+    private void OfferModifierResponse(RuleBatchContext rules)
+    {
+        // 规则参考手册第 5 页。重掷全部完成后，先结算插入移动，再应用修正。
+        if (room.Mode == "skirmish" && CurrentAttack.TargetStillLegal && CurrentAttack.Position!.Target.Kind == "figure"
+            && rules.Enqueue(RuleTiming.AttackBeforeModifiers, CurrentAttack.Id,
+                JsonSerializer.SerializeToElement(AttackWindow(), Database.Json), AfterModifierResponse))
+            return;
+        BeginBeforeSurges(rules);
+    }
+
+    private void ResumeBeforeModifiers(RuleBatchContext rules)
+    {
+        // 沿用掷骰后的目标复核，保留原骰面和花费。重新选格也不能回到重掷阶段。
+        if (!FinishIfParticipantLeft(rules, AfterModifierResponse) && RefreshRolledTarget(rules, AfterModifierResponse))
+            BeginBeforeSurges(rules);
     }
 
     private void BeginBeforeSurges(RuleBatchContext rules)

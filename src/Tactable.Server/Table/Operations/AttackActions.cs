@@ -115,6 +115,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.RegisterContinuation(ContinueAfterRollAfterDefeat,
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
+        hooks.RegisterContinuation(AfterModifierResponse,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ResumeBeforeModifiers(rules));
         hooks.RegisterContinuation(RevalidateAttackContinuation,
             (rules, trigger) => ResumeAttack(rules, trigger)?.RevalidateInterruptedAttack(rules));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
@@ -158,6 +160,7 @@ internal sealed partial class BoardActions
             {
                 case RollAttackAfterDefeat: actions.RollAttack(rules); break;
                 case ContinueAfterRollAfterDefeat: actions.ContinueAfterRoll(rules); break;
+                case AfterModifierResponse: actions.ResumeBeforeModifiers(rules); break;
                 case RuleTiming.AttackResolve: actions.ContinueAfterAttackResolve(rules); break;
                 case RuleTiming.AttackDamage: actions.ContinueAfterAttackDamage(rules); break;
                 case RevalidateAttackContinuation: break; // 插入攻击返回时，原攻击剩余的钩子已在队列里。

@@ -128,6 +128,9 @@ internal sealed partial class EffectValidation
         if (effect.Operations is [{ Type: "reduceDefeatPoints" }])
             Require(effect.Source.CommandResponse == "nonUniqueGroupDefeated",
                 $"{label}的 reduceDefeatPoints 需要非唯一组全灭响应");
+        if (effect.Timing?.Contains(RuleTiming.AttackBeforeModifiers) == true)
+            Require(effect.Source.CommandResponse == "defender" && effect.Operations is [{ Type: "move" }],
+                $"{label}的修正前窗口限防守方指令牌的单次移动");
         if (effect.Timing?.Contains(RuleTiming.FigureBeforeLeaveSpace) == true)
             Require(effect.Source.CommandResponse == "support", $"{label}的离格前窗口仅用于支援响应");
         if (effect.Source.CommandResponse is { } role)
@@ -144,7 +147,7 @@ internal sealed partial class EffectValidation
                         && effect.Operations is [{ Type: "reduceDefeatPoints" }]
                     : role is "attacker" or "defender" or "support" && command.CommandUser is not null
                         && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
-                            or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
+                            or RuleTiming.AttackBeforeModifiers or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
                             || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
                                 or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget
                                 or RuleTiming.FigureBeforeLeaveSpace or RuleTiming.FigureBeforeDefeat])),
