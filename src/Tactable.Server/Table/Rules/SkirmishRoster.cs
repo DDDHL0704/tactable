@@ -48,6 +48,7 @@ internal static class SkirmishRoster
         }
         if (upgrades.Any(u => u.UniqueArmy) && deployments.Any(d => !d.Unique))
             throw new OperationError($"{label} 的部署牌必须全部独特");
+        SkirmishAttachments.Validate(rules, seat, beforeDeployment: true);
         var cost = deployments.Sum(d => (long)d.Cost);
         if (cost > 40)
             throw new OperationError($"{label} 的部署总费用不能超过 40");
