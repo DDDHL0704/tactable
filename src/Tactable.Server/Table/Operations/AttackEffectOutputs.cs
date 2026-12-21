@@ -151,7 +151,7 @@ internal sealed partial class BoardActions
         var effects = CurrentAttack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
         var modifiers = roll.Modifiers;
         var conversions = new Dictionary<string, int>(CurrentAttack.RollConversions);
-        // 保留实体骰面和重掷记录。只扣该骰仍在防御池中的图标，不抵消额外的固定修正。
+        // 标记后 Face 已忽略整颗骰。只冲回此前已转换掉的图标，避免重复扣除。
         foreach (var icon in new[] { "block", "evade", "dodge", "accuracy", "damage", "surge" })
         {
             var count = IconCount(face, icon);
@@ -160,17 +160,21 @@ internal sealed partial class BoardActions
             var key = $"defense.{icon}";
             var remaining = roll.Dice.Where(d => d.Pool == "defense").Sum(d => IconCount(Face(d), icon))
                 + conversions.GetValueOrDefault(key);
-            var removed = Math.Min(count, Math.Max(0, remaining));
-            conversions[key] = conversions.GetValueOrDefault(key) - removed;
-            effects = ModifyRollField(effects, icon, -removed);
-            modifiers = ModifyRollField(modifiers, icon, -removed);
+            var converted = count - Math.Clamp(remaining, 0, count);
+            if (converted == 0)
+                continue;
+            conversions[key] = conversions.GetValueOrDefault(key) + converted;
+            effects = ModifyRollField(effects, icon, converted);
+            modifiers = ModifyRollField(modifiers, icon, converted);
         }
         board.Attack = CurrentAttack with
         {
             EffectModifiers = effects, RollConversions = conversions,
             RemovedDefenseResults = [.. CurrentAttack.RemovedDefenseResults, index]
         };
-        UpdateAttackRoll(roll with { Modifiers = modifiers });
+        var dice = roll.Dice.ToArray();
+        dice[index] = die with { ResultRemoved = true };
+        UpdateAttackRoll(roll with { Dice = dice, Modifiers = modifiers });
         rules.Log("effect.removeDefenseDieResult", $"移除第 {index + 1} 颗防御骰的结果，{DiceText([die], showResult: true)}",
             roll.TargetAudience);
     }
