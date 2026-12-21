@@ -14840,6 +14840,101 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("draw")]
+    [InlineData("skip")]
+    [InlineData("blocked")]
+    [InlineData("other")]
+    [InlineData("cancel")]
+    public async Task CommandRedrawUsesMovementAndReturnsTheDiscardedInstance(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var effects = new List<EffectDef>
+        {
+            Effect("use", "card", card, RuleTiming.CommandCardPlay,
+                """{"type":"applyCondition","conditionId":"alert","target":{"kind":"self"}}""")
+                with { Cost = new() { MovementPoints = 2 } },
+            Effect("recover", "card", card, RuleTiming.FigureDefeated,
+                """{"type":"redrawSourceCommand"}""") with
+                { Source = new("card", card) { CommandRedrawOnDefeat = ["scout", "guard"] } },
+            Effect("draw", "card", card, RuleTiming.CardDraw,
+                """{"type":"resource","target":"owner","resourceId":"vp-p1","delta":1}""")
+        };
+        if (mode == "blocked")
+            effects.Add(Effect("block", "unit", Unit, RuleTiming.ActivationStart, """{"type":"preventCommandDraw"}"""));
+        var room = await Create(http, token, effects.ToArray(), demo =>
+        {
+            var configured = NestedAttackPackage(demo, redHealth: 1);
+            return configured with
+            {
+                Conditions = [.. demo.Conditions, new("alert", "警戒", "#8866aa")],
+                Cards = demo.Cards.Select(c => c.Id == card ? c with { Cost = 0,
+                    CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } }
+                    : c.Id == "p2-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) } : c).ToArray(),
+                Units = configured.Units.Select(u => u with { Speed = 4, Figures = 1,
+                    Attack = new("melee", ["strike"]), Surges = [], Tags = mode == "other" ? ["heavy"] : ["guard"] }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(blue, "p2", 2, 1, token);
+        var figureId = actor.FigureIds[0];
+        if (mode == "cancel")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
+        static CardView[] Cards(TableView v, string zone) => v.Zones.Single(z => z.Id == "p1-" + zone).Cards;
+        var added = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var cardId = Assert.Single(Cards(added, "hand")).Id;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } };
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.Contains("移动点", (await red.Do(play, token)).Error);
+        var move = await red.Apply(new { type = "action.move" }, token);
+        var view = await red.Apply(play, token);
+        if (mode == "cancel")
+        {
+            var ask = await blue.View(v => v.Seq == view.Seq, token);
+            var cancel = await blue.Apply(Choose(ask, ask.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+            view = await red.View(v => v.Seq == cancel.Seq, token);
+        }
+        Assert.Equal(move.Action.MovementPoints - (mode == "cancel" ? 0 : 2), view.Action.MovementPoints);
+        Assert.Equal(move.Action.ActionsLeft, view.Action.ActionsLeft);
+        Assert.Equal(mode != "cancel", view.Figures.Single(f => f.Id == figureId).Conditions.Contains("alert"));
+        Assert.Equal(cardId, Assert.Single(Cards(view, "discard")).Id);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        var attack = await blue.Apply(new { type = "attack.declare", attackerFigureId = enemy.FigureIds[0],
+            target = new { kind = "figure", id = figureId } }, token);
+        var draw = mode is "draw" or "cancel";
+        if (draw || mode == "skip")
+        {
+            Assert.Null(attack.Action.Choice!.Options);
+            var ask = await red.View(v => v.Seq == attack.Seq, token);
+            view = await red.Apply(Choose(ask, draw ? "draw" : "@skip"), token);
+            attack = await blue.View(v => v.Seq == view.Seq, token);
+        }
+        Assert.Null(attack.Action.Choice);
+        Assert.True(attack.Figures.Single(f => f.Id == figureId).Defeated);
+        if (draw)
+        {
+            Assert.Equal(cardId, Assert.Single(Cards(view, "hand")).Id);
+            Assert.Empty(Cards(attack, "discard"));
+            Assert.DoesNotContain(Cards(attack, "hand"), c => c.DefId is not null);
+        }
+        else
+            Assert.Equal(cardId, Assert.Single(Cards(attack, "discard")).Id);
+        Assert.Equal(draw ? 1 : 0, attack.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var undo = await blue.Apply(new { type = "undo" }, token);
+        Assert.Equal(cardId, Assert.Single(Cards(undo, "discard")).Id);
+        Assert.False(undo.Figures.Single(f => f.Id == figureId).Defeated);
+        Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task DiscardedCommandGrantsOnlyMatchingAttackersAChanceToRedrawIt(bool eligible)
