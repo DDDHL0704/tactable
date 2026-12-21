@@ -12417,6 +12417,69 @@ public sealed class EffectRuntimeTests
         Assert.Equal(play && !expire ? 1 : 0, attack.Trackers.Single(t => t.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VoluntaryExitChecksTheSourceCellButDoesNotBlockPushes(bool adjacent)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var apply = adjacent
+            ? """{"type":"applyCondition","conditionId":"anchor","target":{"kind":"self"},"duration":{"type":"round"}}"""
+            : """{"type":"applyCondition","conditionId":"anchor","target":{"kind":"adjacent","objectKind":"figure","relation":"enemy"},"duration":{"type":"round"}}""";
+        var room = await Create(http, token, [
+            Effect("hold", "card", "p1-card-01", RuleTiming.CommandCardPlay, apply) with { Cost = new("action", 1) },
+            Effect("push", "card", "p1-card-02", RuleTiming.CommandCardPlay, """
+                {"type":"move","target":{"kind":"enemy","objectKind":"figure","range":1},"mode":"push","points":2,
+                 "destination":{"kind":"playerChoice","objectKind":"space","anchor":"source.figure","range":2}}
+                """)
+        ], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("anchor", "警戒", "#554433")
+                { PreventVoluntaryExit = !adjacent, PreventAdjacentSmallEnemyExit = adjacent }],
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                "p1-card-01" => c with { CommandUser = new(null, null, null) { AdjacentEnemy = true } },
+                "p1-card-02" => c with { CommandUser = new(null, null, null) { DuringActivation = true } },
+                _ => c
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 3, 0, token);
+        var other = await Place(red, "p1", 2, 0, token);
+        var enemy = (await Place(red, "p2", 5, 1, token)).FigureIds[0];
+        await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
+        var view = await red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, token);
+        var hand = view.Zones.Single(z => z.Id == "p1-hand").Cards;
+        object Play(int index, GroupView group) => new { type = "card.playCommands",
+            plays = new[] { new { cardId = hand[index].Id, figureId = group.FigureIds[0] } } };
+        async Task<IReadOnlyList<ReachCell>> Reach(string id, int points) =>
+            (await red.Invoke<ReachView>("QueryReach", [id, points], token)).Cells;
+        Assert.False((await red.Do(Play(1, actor), token)).Ok);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.False((await red.Do(Play(1, other), token)).Ok);
+        Assert.False((await red.Do(Play(0, actor), token)).Ok);
+        await red.Apply(new { type = "figure.move", figureId = enemy, x = 3, y = 1, reason = "调整站位" }, token);
+        var held = await red.Apply(Play(0, actor), token);
+        Assert.Equal(1, held.Action.ActionsLeft);
+        Assert.DoesNotContain(await Reach(enemy, 2), c => c.Cost > 0);
+        Assert.Contains(await Reach(other.FigureIds[0], 1), c => c.Cost > 0);
+        var pending = await red.Apply(Play(1, actor), token);
+        var pushed = await red.Apply(Choose(pending, "cell:5:1"), token);
+        Assert.Equal(5, pushed.Figures.Single(f => f.Id == enemy).X);
+        var reachable = await Reach(enemy, 2);
+        Assert.Equal(adjacent, reachable.Any(c => c.X == 4 && c.Y == 1));
+        Assert.DoesNotContain(reachable, c => c.X == 3 && c.Y == 1);
+        await red.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(await Reach(enemy, 2), c => c.Cost > 0);
+        await red.Apply(new { type = "activation.end" }, token);
+        await red.Apply(new { type = "round.end" }, token);
+        Assert.Contains(await Reach(enemy, 1), c => c.Cost > 0);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, params string[] operations) =>
         new(id, 1, new(kind, source), "triggered", [timing],
             operations.Select(operation => JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!).ToArray());

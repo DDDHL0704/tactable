@@ -83,6 +83,9 @@ internal static partial class CommandPlay
             && (user?.Large != true || figure.W > 1 || figure.H > 1)
             && (user?.Unique != true || unit.Unique)
             && (user?.Massive != true || unit.Massive)
+            && (user?.DuringActivation != true || !rules.Board.ActionState.IsInsertedAction
+                && rules.Board.Activation is { } active && active.Seat == seat && active.FigureId == figure.Id)
+            && (user?.AdjacentEnemy != true || SkirmishCommandCards.AdjacentEnemy(rules, figure))
             && (user?.AdjacentTerminal != true || SkirmishCommandCards.AdjacentTerminal(rules, figure))
             && (user?.TagsAny is null || user.TagsAny.Any(tags.Contains))
             && (user?.Tags is null || user.Tags.All(tags.Contains));
