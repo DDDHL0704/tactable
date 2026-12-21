@@ -116,11 +116,14 @@ internal sealed partial class EffectValidation
                     break;
                 case "reinforceAdjacent":
                     Require(depth == 0 && index == 0 && scope.CardRef is { } cardId
-                        && cards.GetValueOrDefault(cardId) is { Deck: "command", CommandWindow: "round.start", CommandRequiresMatch: true }
-                        && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),
-                        $"{args.Label}只能用于轮初出牌前检查条件的指令牌");
+                        && cards.GetValueOrDefault(cardId) is { Deck: "command" } command
+                        && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay)
+                        && (command is { CommandWindow: "round.start", CommandRequiresMatch: true }
+                            || command.CommandWindow is null && operations.Length == 1),
+                        $"{args.Label}只能作为轮初指令牌的首步或激活中指令牌的唯一操作");
                     args.String("tag");
-                    args.Check("maxReinforceCost", value => Integer(value, 0));
+                    args.Check("maxReinforceCost", value => Integer(value, 0), optional: true);
+                    args.Check("shuffleSource", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
                 case "attachCommandToEnemyGroup":
                     Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),

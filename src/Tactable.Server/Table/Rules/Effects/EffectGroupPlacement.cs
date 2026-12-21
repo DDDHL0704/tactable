@@ -111,19 +111,22 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private bool HasAdjacentReinforcementCandidate() =>
-        state.Steps.FirstOrDefault()?.Operation.Type != "reinforceAdjacent" || AdjacentReinforcements().Any();
+    internal bool HasAdjacentReinforcementCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "reinforceAdjacent"
+        || (!Read<bool>("shuffleSource") || Board.Zones.Any(z => z.Id == $"{Seat}-deck" && !z.Disabled))
+            && AdjacentReinforcements().Any();
 
     private IEnumerable<(FigureView Figure, Cell[] Cells)> AdjacentReinforcements()
     {
         if (rules.Room.Mode != "skirmish")
             yield break;
-        var limit = Number("maxReinforceCost");
+        var limit = Read<int?>("maxReinforceCost");
         var tag = ArgText("tag");
         foreach (var figure in Board.Figures.Where(f => f.Owner == Seat && f.Defeated))
         {
             var unit = FigureDamage.Unit(rules.Room.Package, figure);
-            if (unit.ReinforceCost is not { } cost || cost > limit || unit.Tags?.Contains(tag) != true)
+            if (unit.Tags?.Contains(tag) != true
+                || limit is not null && (unit.ReinforceCost is not { } cost || cost > limit))
                 continue;
             // 同名的另一组不能提供落点。用完整底座判断相邻，不向外扩到最近空格。
             var members = Board.Figures.Where(f => f.GroupId == figure.GroupId && EffectRuntime.InPlay(f))
@@ -152,6 +155,13 @@ internal sealed partial class EffectExecution
         if (PickCell("reinforceCell", cells, $"选择 {label} 的同组相邻格", new(id, label, 1, 1, [])) is not { } cell)
             return;
         BoardActions.RestoreDefeatedFigure(rules, figure, cell);
+        if (Read<bool>("shuffleSource"))
+        {
+            // 只移动本次打出的实例。结算收尾时场上已无此牌，不再进入弃牌堆。
+            var play = Board.Zones.Single(z => z.Id == $"{Seat}-play");
+            var deck = Board.Zones.Single(z => z.Id == $"{Seat}-deck");
+            MoveSelectedCard(play, deck, Source.CardId!, shuffle: true);
+        }
         rules.Log("figure.reinforce", $"将 {label} 增援到{CellLabel.For(cell.X, cell.Y)}。", Audience);
         state.Changed = true;
     }

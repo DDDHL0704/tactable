@@ -106,6 +106,18 @@ internal sealed partial class EffectValidation
                 && (duringActivation || duringDeployment || afterDefeat),
                 $"{label}的 available 需要无费用的部署触发效果、击败后附属或秘密议程主动附属");
         }
+        if (effect.Operations is [{ Type: "reinforceAdjacent" } reinforcement, ..])
+        {
+            var reinforcementCard = cards.GetValueOrDefault(effect.Source.Ref);
+            var shuffle = reinforcement.Arguments?.ContainsKey("shuffleSource") == true;
+            var capped = reinforcement.Arguments?.ContainsKey("maxReinforceCost") == true;
+            Require(reinforcementCard?.CommandWindow == RuleTiming.RoundStart ? capped && !shuffle
+                : shuffle && !capped && effect.Source == new EffectSource("card", effect.Source.Ref)
+                    && reinforcementCard is { CommandUser.DuringActivation: true, CommandAttachToUserGroup: false }
+                    && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null }
+                    && effect.Cost == new CostSpec("action", 1),
+                $"{label}的相邻增援在轮初须限定增援费用，激活中须由使用者花一次行动并洗回来源牌");
+        }
         if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" }])
             Require(effect.Source == new EffectSource("card", effect.Source.Ref)
                 && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser: not null,
