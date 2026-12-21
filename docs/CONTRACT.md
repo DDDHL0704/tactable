@@ -246,7 +246,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
   lineOfSight?: boolean; state?: string; seat?: Seat; targetRef?: string; controlAttacker?: boolean; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
-  seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; minRange?: number; tokensOnly?: boolean; selector?: string; anchor?: string;
+  seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
   tokenDefIds?: string[]; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
@@ -405,6 +405,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `interact.after` 中可用 `interact.ruleId` 匹配本次成功互动的剧本规则 ID。
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
 - 在场棋子和英雄可用 `minRange` 限定最短距离，边界包含在内。可以只设下限。与 `range` 同用时下限不能超过上限，两个界限都按完整底座到中心的最短距离判断。
+- `kind: "playerChoice"` 和 `objectKind: "damageable"` 可配正整数 `attackTargetRadius`。以本次指定的目标格为中心，沿用范围伤害测距，含中心格、可选棋子、正面可受伤标记和关闭的可受伤门。无需命中。缺少攻击目标格时无候选。不能同时指定 selector、anchor、range 或视线筛选。可配 `excludeRef: "attack.target"` 排除原目标，用相同筛选的 `hasTargets` 检查候选。配合 `damage` 只对选中的一项结算伤害和摧毁。
 - `objectKind: "damageable"` 默认包含棋子和可受伤的标记物。填 `tokensOnly: true` 时只选可见、正面、有生命值的标记物。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
