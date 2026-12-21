@@ -15,6 +15,9 @@ internal static partial class CommandPlay
     internal static void Register(RuleHooks hooks)
     {
         hooks.RegisterChoice(CancelChoice, ResolveCancel);
+        hooks.RegisterChoice(PhaseChoice, ResolvePhase);
+        hooks.RegisterContinuation(PhaseChoice, (rules, trigger) => AskPhase(rules, trigger.Data!.Value));
+        hooks.RegisterContinuation(EndAfterStatus, (rules, _) => ActionEngine.EndRound(rules));
         hooks.RegisterContinuation(Next, (rules, trigger) => Reveal(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
         hooks.RegisterContinuation(Discard, (rules, trigger) => Finish(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
     }
@@ -24,6 +27,8 @@ internal static partial class CommandPlay
         if (rules.Room.Mode != "skirmish")
             throw new OperationError("指令牌只用于遭遇战");
         var seat = rules.Seat;
+        if (Blocked(rules.Board, seat))
+            throw new OperationError("本轮不能打出指令牌");
         var hand = Zone(rules, seat, "hand");
         if (hand.Disabled || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             throw new OperationError("指令牌所需牌区已停用");
@@ -39,6 +44,8 @@ internal static partial class CommandPlay
             if (card is null || rules.Room.Package.Cards.SingleOrDefault(c => c.Id == card.DefId)
                 is not { Deck: "command" } definition)
                 throw new OperationError("只能打出本方手中的指令牌");
+            if (definition.CommandWindow is not null)
+                throw new OperationError("这张指令牌只能在指定阶段响应");
             if (definition.CommandCancel is not null)
                 throw new OperationError("这张指令牌只能响应已公开的指令牌");
             if (rules.Room.Package.Effects?.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id) == true)
@@ -47,6 +54,8 @@ internal static partial class CommandPlay
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
                 throw new OperationError("请指定一枚同时符合所有使用条件的本方在场棋子");
+            if (!CanPayCommand(rules, seat, play, definition))
+                throw new OperationError("请由当前激活棋子支付指令牌所需行动");
             plays.Add(play);
         }
         if (plays.Count == 0)
@@ -82,27 +91,28 @@ internal static partial class CommandPlay
 
     internal static bool CanRespond(RuleBatchContext rules, ZoneState hand, CardView card, CardDef definition,
         string seat, string figureId) =>
-        rules.Room.Mode == "skirmish" && hand.Id == $"{seat}-hand" && hand.Owner == seat
+        rules.Room.Mode == "skirmish" && !Blocked(rules.Board, seat) && hand.Id == $"{seat}-hand" && hand.Owner == seat
         && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
         && HandCard(hand, card.Id) is not null && Eligible(rules, seat, figureId, definition.CommandUser);
 
     internal static void Respond(RuleBatchContext rules, EffectContinuation response) =>
         Reveal(rules, new(response.Source.Seat, [new(response.Source.CardId!, response.Source.FigureId)]), response);
 
-    private static void Reveal(RuleBatchContext rules, Batch batch, EffectContinuation? response = null)
+    private static void Reveal(RuleBatchContext rules, Batch batch, EffectContinuation? response = null, bool phase = false)
     {
         var play = batch.Plays[0];
         var hand = Zone(rules, batch.Seat, "hand");
         var card = HandCard(hand, play.CardId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
-        if (card is not null && definition is not null
+        if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
+            && CanPayCommand(rules, batch.Seat, play, definition)
             && Eligible(rules, batch.Seat, play.FigureId, definition.CommandUser))
         {
             var start = rules.AppendedHookIndex;
             var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId);
             var data = JsonSerializer.SerializeToElement(batch, Database.Json);
             // 攻防响应嵌在原攻击内，必须在下一个攻防效果前结清公开和弃牌。
-            if (response is not null)
+            if (phase || response is not null)
                 rules.ContinueAfterAppendedHooks(start, Discard, data);
             else
                 rules.EnqueueContinuation(Discard, data);
@@ -130,7 +140,10 @@ internal static partial class CommandPlay
 
     private static void Finish(RuleBatchContext rules, Batch batch)
     {
-        DiscardPlayed(rules, batch.Seat, batch.Plays[0].CardId);
+        var id = batch.Plays[0].CardId;
+        var played = Zone(rules, batch.Seat, "play").Cards.Find(card => card.Id == id);
+        if (played is not null && !rules.Room.Package.Cards.Any(c => c.Id == played.DefId && c.CommandCancelNext))
+            DiscardPlayed(rules, batch.Seat, id);
         Continue(rules, batch);
     }
 

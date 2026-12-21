@@ -7,6 +7,11 @@ internal static class SkirmishCommandCards
     internal static void Draw(RuleBatchContext rules, bool opening)
     {
         var board = rules.Board;
+        if (CommandPlay.DrawBlocked(board))
+        {
+            rules.Log(RuleTiming.RoundStatus, "本轮双方不能抽取指令牌");
+            return;
+        }
         var commands = rules.Room.Package.Cards.Where(card => card.Deck == "command")
             .Select(card => card.Id).ToHashSet();
         var terminals = opening ? [] : ControlledTerminals(rules.Room, board);

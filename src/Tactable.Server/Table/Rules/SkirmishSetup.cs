@@ -14,6 +14,7 @@ internal static class SkirmishSetup
         SkirmishControl.Setup(rules);
         SkirmishCommandCards.Draw(rules, opening: true);
         rules.Enqueue(RuleTiming.SkirmishSetupComplete, RuleTiming.SkirmishSetupComplete);
+        CommandPlay.QueueWindow(rules, RuleTiming.RoundStart);
         return rules.AppendedHookIndex != start;
     }
 }
