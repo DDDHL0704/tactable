@@ -792,7 +792,10 @@ internal static class ActionEngine
         rules.RoundEndPending = true;
         rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
         if (rules.Board.SkirmishSetupCompleted)
+        {
             CommandPlay.QueueWindow(rules, RuleTiming.RoundEnd);
+            SkirmishHazards.Queue(rules);
+        }
         return $"确认结束第 {rules.Board.Round} 回合";
     }
 
