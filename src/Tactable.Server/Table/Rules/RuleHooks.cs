@@ -102,7 +102,7 @@ internal sealed class RuleHooks
             registered = registered.Where(item => !BoardActions.IsInteractionTestHook(item.EffectId));
         return registered.Concat(EffectRuntime.Discover(context, trigger)
                 .Concat(attackWindow || testWindow || diceWindow || RuleTiming.IsInteractionResponse(trigger.Timing)
-                    || RuleTiming.IsResourceResponse(trigger.Timing)
+                    || RuleTiming.IsResourceResponse(trigger.Timing) || trigger.Timing == RuleTiming.ConditionApplied
                     ? EffectRuntime.Discover(context, trigger, offerActivated: true)
                     .Where(effect => effect.Definition.Mode == "activated"
                         && effect.Definition.Cost?.Type != "surge"

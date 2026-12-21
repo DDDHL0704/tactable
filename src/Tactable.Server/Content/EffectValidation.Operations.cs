@@ -211,6 +211,11 @@ internal sealed partial class EffectValidation
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
                     break;
+                case "replaceAppliedCondition":
+                    Require(OnlyAt(scope.Timing, RuleTiming.ConditionApplied),
+                        $"{position}的状态替换只用于 condition.applied");
+                    args.String("category");
+                    break;
                 case "gainConditions":
                     args.Target("target", scope.Target);
                     args.String("category");

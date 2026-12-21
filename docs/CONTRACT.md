@@ -328,6 +328,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 效果操作 `roll` 可用 `roller` 引用实际掷骰棋子，如 `source.figure` 或 `iteration.target`。提供棋子时，结果生成后先走 `dice.roll` 响应，然后把最终的图标合计写入 `storeAs` 和它的子字段，再继续原效果。响应可读取 `roll.figure`、`roll.rerollable`，可用 `source.rollScope` 按阵营和距离等筛选掷骰棋子。单位、状态和绑定棋子的卡牌缺省只响应自己的掷骰，未绑定棋子的卡牌缺省按掷骰方匹配。响应方须能看到掷骰。此窗口用 `rerollDie` 重掷 `free` 骰池。`choose` 由能看到骰面的掷骰方逐颗选择，每颗骰最多重掷一次。省略 `roller` 和玩家发起自由掷骰时沿用原流程。
 - `skirmish.setupComplete` 在遭遇战首轮开场布置结束、首次激活前触发一次。先手方可在双方完成布置后确认。直接开始首次激活或手动结束首轮时，服务器也会关闭布置并结算该时点。有开场效果入队时，结算完再提交激活或结束回合。开场效果和布置确认一起保存及撤销。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
+- `condition.applied` 支持 `activated` 响应。攻击和有明确来源棋子的效果施加状态时，提供 `condition.applier`、`condition.applier.owner` 和 `condition.instance`，分别为施加棋子、所属座位和本次新增的状态实例编号。手动修正不提供施加棋子。
 - `figure.strainSuffered` 在规则导致棋子实际增加疲劳时触发，包括支付费用、疲劳换移动点和剧本调整。窗口提供 `strain.figure` 与本次实际增加的 `strain.amount`。一次增加多点只触发一次。转为伤害的部分、恢复和手动修正不触发。
 - `figure.markerDiscarded` 在棋子实际花费标记或被效果移除标记后触发。窗口提供 `marker.figure`、`marker.id` 和实扣的 `marker.amount`。一次扣多枚只触发一次。同一批里的多次扣款各自触发。转交标记仍留在桌面上，归为转交。
 - 普通的 `figure.move` 先校验整条路线，然后逐步更新底座和扣除当步移动点。当前一步的响应和待选结算后，按当时的门、占格和移动点校验下一步。棋子被搬离当步底座、离场或不能继续移动时，取消余步及其费用。中途待选可在重启后继续，一次撤销恢复整条移动及响应。
@@ -506,6 +507,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
+| `replaceAppliedCondition` | 仅用于 `condition.applied`。填 `category`，由效果所属方将棋子刚施加的状态换成同类另一种。原实例须仍在场且可弃置。候选不含已持有或免疫的状态。作为首步时，没有候选不询问、不付费。仅一种可选时自动选中。弃置和新获得分别触发通知，替换不会再算作原棋子施加。 |
 | `gainConditions` | `target`、`category`、`count`（正整数或数值引用）、`chooseSeat?`。逐个为目标选择该类别中尚未持有且未免疫的不同状态。默认由效果所属座位选择，填 `opponent` 时由对手选择。候选不足时按可用数结算，数量引用为零时跳过。全部选完按次序获得，沿用状态触发和整批撤销。 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项，可用 `category` 筛选类别。默认由效果座位选择。填 `chooser: "targetOwner"` 时，由能看到效果和棋子的目标座位选择。填 `optional: true` 可跳过，即使只有一项也提问。必选且只有一项时直接弃置，没有候选时跳过。 |
 | `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |

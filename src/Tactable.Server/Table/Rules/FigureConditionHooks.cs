@@ -69,23 +69,35 @@ internal static class FigureConditionHooks
         Resolve(context, figure, new(timing) { Roll = roll }, audience);
     }
 
-    internal static void NotifyConditionChange(RuleBatchContext? context, FigureView figure, string conditionId, bool applied)
+    internal static void NotifyConditionChange(RuleBatchContext? context, FigureView figure, string conditionId, bool applied,
+        string? applierId = null)
     {
         if (context is null)
             return;
         var timing = applied ? RuleTiming.ConditionApplied : RuleTiming.ConditionDiscarded;
         var key = $"condition:{context.Sequence}:{figure.Id}:{conditionId}:{(applied ? "applied" : "discarded")}";
-        EffectRuntime.Enqueue(context, timing, key, new(figure.Owner, figure.Id, Values: EffectRuntime.Fields(
-            ("condition.figure", figure.Id), ("condition.id", conditionId))));
+        var values = EffectRuntime.Fields(("condition.figure", figure.Id), ("condition.id", conditionId));
+        if (applied && context.Board.Figures.Find(f => f.Id == applierId) is { } applier)
+        {
+            // 同一批里可能先移除再获得同名状态。响应只针对当次新增的实例。
+            var instance = FigureDamage.Conditions(context.Board, figure).Single(c => c.Id == conditionId).InstanceId;
+            key += ":" + instance;
+            values["condition.instance"] = JsonSerializer.SerializeToElement(instance);
+            values["condition.applier"] = JsonSerializer.SerializeToElement(applier.Id);
+            values["condition.applier.owner"] = JsonSerializer.SerializeToElement(applier.Owner);
+            values["effect.audience"] = JsonSerializer.SerializeToElement(StoryVisibility.Intersect(
+                FigureDamage.Audience(context.Board, figure.Id), FigureDamage.Audience(context.Board, applier.Id)));
+        }
+        EffectRuntime.Enqueue(context, timing, key, new(figure.Owner, figure.Id, Values: values));
     }
 
     internal static void NotifyConditionChanges(RuleBatchContext? context, FigureView figure,
-        IEnumerable<string> previous, IEnumerable<string> current)
+        IEnumerable<string> previous, IEnumerable<string> current, string? applierId = null)
     {
         var before = previous.ToHashSet(StringComparer.Ordinal);
         var after = current.ToHashSet(StringComparer.Ordinal);
         foreach (var id in after.Except(before))
-            NotifyConditionChange(context, figure, id, applied: true);
+            NotifyConditionChange(context, figure, id, applied: true, applierId);
         foreach (var id in before.Except(after))
             NotifyConditionChange(context, figure, id, applied: false);
     }
