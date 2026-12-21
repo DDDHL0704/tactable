@@ -258,6 +258,44 @@ internal sealed partial class EffectExecution
         state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
     }
 
+    private IEnumerable<ChoiceOptionView> AvailableConditions(FigureView figure, string category) =>
+        rules.Room.Package.Conditions
+            .Where(c => c.Category == category && !figure.Conditions.Contains(c.Id)
+                && !FigureDamage.ConditionBlocked(rules.Room, Board, figure, c.Id))
+            .Select(c => new ChoiceOptionView(c.Id, FigureConditionHooks.ConditionName(rules.Room.Package, c.Id)));
+
+    internal (FigureView Figure, string Previous, ChoiceOptionView[] Options)? ConditionReplacement()
+    {
+        var category = ArgText("category")!;
+        if (EffectRuntime.Text(Value("condition.instance")) is not { } instance
+            || EffectRuntime.Text(Value("condition.id")) is not { } id
+            || !rules.Room.Package.Conditions.Any(c => c.Id == id && c.Category == category)
+            || Board.Figures.Find(f => f.Id == state.Window.FigureId && EffectRuntime.InPlay(f)) is not { IsIncapacitated: false } figure
+            || !StoryVisibility.CanSeeFigure(Board, figure.Id, Seat) || !CanReceiveCardEffect(figure)
+            || !FigureDamage.Conditions(Board, figure).Any(c => c.Id == id && c.InstanceId == instance)
+            || FigureConditionHooks.Retained(Board, rules.Room.Package, figure, id))
+            return null;
+        var options = AvailableConditions(figure, category).ToArray();
+        return options.Length == 0 ? null : (figure, id, options);
+    }
+
+    private void ReplaceAppliedCondition()
+    {
+        if (ConditionReplacement() is not { } change)
+            return;
+        var (figure, previous, options) = change;
+        var label = FigureConditionHooks.ConditionName(rules.Room.Package, previous);
+        if (Pick("replaceCondition", options, $"为{GroupDisplay.Figure(Board, figure)}选择替换{label}的状态") is not { } id)
+            return;
+
+        FigureDamage.RemoveCondition(rules, figure.Id, previous);
+        var changed = FigureDamage.AddCondition(rules, figure.Id, id);
+        // 替换由牌本身执行，不再作为原棋子的又一次施加。
+        FigureConditionHooks.NotifyConditionChanges(rules, changed, figure.Conditions, changed.Conditions);
+        LogFigureResult(changed, $"弃置{label}，获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
+        state.Changed = true;
+    }
+
     private void GainConditions()
     {
         var count = Number("count");
@@ -266,13 +304,7 @@ internal sealed partial class EffectExecution
             || !StoryVisibility.CanSeeFigure(Board, figure.Id, chooser))
             return;
 
-        var category = ArgText("category");
-        var held = FigureDamage.Conditions(Board, figure);
-        var options = rules.Room.Package.Conditions
-            .Where(c => c.Category == category && held.All(h => h.Id != c.Id)
-                && !FigureDamage.ConditionBlocked(rules.Room, Board, figure, c.Id))
-            .Select(c => new ChoiceOptionView(c.Id, FigureConditionHooks.ConditionName(rules.Room.Package, c.Id)))
-            .ToList();
+        var options = AvailableConditions(figure, ArgText("category")!).ToList();
         var grants = new List<EffectOp>();
         var total = Math.Min(options.Count, count);
         for (var i = 0; i < total; i++)
@@ -308,7 +340,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         if (ReferenceEquals(changed, figure))
             return;
-        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true);
+        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true, Source.FigureId);
         LogFigureResult(figure, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {

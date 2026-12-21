@@ -236,7 +236,7 @@ internal static partial class EffectRuntime
         var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
         var otherResponse = hook.Trigger.Timing == RuleTiming.DiceRoll || RuleTiming.IsInteractionResponse(hook.Trigger.Timing)
-            || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
+            || RuleTiming.IsResourceResponse(hook.Trigger.Timing) || hook.Trigger.Timing == RuleTiming.ConditionApplied;
         var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId
@@ -293,6 +293,7 @@ internal static partial class EffectRuntime
                 || !execution.HasRequiredAttackCandidate() || !execution.HasRequiredMovementCandidate() || !execution.HasRequiredInteractionCandidate()
                 || !execution.HasRequiredPowerRecipient() || !execution.HasRequiredWeaponExhaustCandidate() || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
+                || state.Steps[0].Operation.Type == "replaceAppliedCondition" && execution.ConditionReplacement() is null
                 || !hasAttackTargetOption)
                 return null;
             state.Awaiting = "$response";

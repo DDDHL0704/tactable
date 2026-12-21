@@ -288,7 +288,7 @@ internal sealed partial class BoardActions
             var after = FigureDamage.AddCondition(rules, figure.Id, id);
             if (after.Conditions.Contains(id) && before.All(item => item.Id != id))
             {
-                FigureConditionHooks.NotifyConditionChange(rules, after, id, applied: true);
+                FigureConditionHooks.NotifyConditionChange(rules, after, id, applied: true, CurrentAttack.AttackerId);
                 if (args["scope"].GetString() is { } scope && args["period"].GetString() is { } period)
                 {
                     var added = FigureDamage.Conditions(board, after).Single(item => item.Id == id);
@@ -348,7 +348,7 @@ internal sealed partial class BoardActions
         foreach (var condition in conditions.Except(figure.Conditions))
             FigureDamage.AddCondition(rules, figure.Id, condition);
         var current = board.Figures.Find(item => item.Id == figure.Id)!;
-        FigureConditionHooks.NotifyConditionChanges(rules, current, figure.Conditions, current.Conditions);
+        FigureConditionHooks.NotifyConditionChanges(rules, current, figure.Conditions, current.Conditions, CurrentAttack.AttackerId);
         var added = current.Conditions.Except(figure.Conditions).ToArray();
         if (added.Length > 0)
             rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames(added)}", audience);

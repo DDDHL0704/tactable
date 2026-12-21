@@ -175,6 +175,7 @@ internal sealed partial class EffectExecution
         ["restoreHeroFace"] = effect => effect.RestoreHeroFace(),
         ["setConditionImmunity"] = effect => effect.SetConditionImmunity(),
         ["setDamageImmunity"] = effect => effect.SetDamageImmunity(),
+        ["replaceAppliedCondition"] = effect => effect.ReplaceAppliedCondition(),
         ["gainConditions"] = effect => effect.GainConditions(),
         ["applyCondition"] = effect => effect.ApplyCondition(),
         ["removeCondition"] = effect => effect.RemoveCondition(),
@@ -1309,7 +1310,7 @@ internal sealed partial class EffectExecution
             var changed = FigureDamage.AddCondition(rules, attacker.Id, condition);
             if (!ReferenceEquals(changed, attacker))
             {
-                FigureConditionHooks.NotifyConditionChange(rules, changed, condition, applied: true);
+                FigureConditionHooks.NotifyConditionChange(rules, changed, condition, applied: true, Source.FigureId);
                 LogFigureResult(attacker, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, condition)}。");
                 attacker = changed;
             }
