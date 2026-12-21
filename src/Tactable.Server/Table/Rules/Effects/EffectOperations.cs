@@ -78,6 +78,8 @@ internal sealed partial class EffectExecution
         ["extraAction"] = effect => effect.ExtraAction(),
         ["insertAction"] = effect => effect.InsertAction(),
         ["waitForInsertedActions"] = effect => effect.WaitForInsertedActions(),
+        ["claimInitiative"] = effect => effect.ClaimInitiative(),
+        ["waitForReadyLead"] = effect => effect.WaitForReadyLead(),
         ["setRoundInitiative"] = effect => effect.SetRoundInitiative(),
         ["prioritizeNextActivation"] = effect => effect.PrioritizeNextActivation(),
         ["passActivationTurn"] = effect => effect.PassActivationTurn(),

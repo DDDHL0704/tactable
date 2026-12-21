@@ -18,7 +18,35 @@ internal sealed partial class EffectExecution
             .Select(figure => figure.GroupId).ToHashSet();
         return Board.Groups.Where(group => group.Owner is "p1" or "p2" && !group.Activated
             && Board.Activation?.GroupId != group.Id && Board.Activation?.ActingGroupId != group.Id
+            && (rules.Room.Mode != "skirmish" || !group.IsCompanion)
             && deployed.Contains(group.Id) && StoryVisibility.CanSeeGroup(Board, group.Id, null));
+    }
+
+    private void ClaimInitiative()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        if (ArgText("first") == "user")
+        {
+            var user = Board.Figures.Find(f => f.Id == Source.FigureId && f.Owner == Seat && EffectRuntime.InPlay(f));
+            if (user is null)
+                return;
+            Board.Effects.FirstGroupsThisRound[Seat] = user.GroupId;
+        }
+        Board.Initiative = Seat;
+        if (Board.Activation is null)
+            Board.NextActivationSeat = Seat;
+        state.Details.Add($"{rules.Room.Seats[Seat].Label}取得先手。");
+        state.Changed = true;
+    }
+
+    private void WaitForReadyLead()
+    {
+        if (rules.Room.Mode != "skirmish")
+            return;
+        Board.Effects.WaitingForReadyLead.Add(Seat);
+        BoardActions.ReleaseActivationWaits(Board);
+        state.Changed = true;
     }
 
     private void PassActivationTurn()

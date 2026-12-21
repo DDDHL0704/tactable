@@ -74,6 +74,9 @@ internal sealed partial class BoardActions
                 throw new OperationError("这个部署组从另一组的激活中行动");
             if (PriorityGroup(board, available) is not null)
                 throw new OperationError("请先激活任务指定的部署组");
+            if (board.Effects.FirstGroupsThisRound.TryGetValue(seat, out var first)
+                && available.Any(candidate => candidate.Id == first))
+                throw new OperationError("请先激活本轮指定的部署组");
             if (board.Effects.NextActivationGroups.TryGetValue(seat, out var nextGroupId)
                 && available.Any(candidate => candidate.Id == nextGroupId))
                 throw new OperationError("请先激活效果指定的部署组");
@@ -97,6 +100,7 @@ internal sealed partial class BoardActions
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;
         // 同一座位成功开始常规激活时消耗约定，所选组已失效也一样。
+        board.Effects.FirstGroupsThisRound.Remove(group.Owner);
         board.Effects.NextActivationGroups.Remove(group.Owner);
         board.NextActivationSeat = group.Owner;
         var ready = engine?.ReadyHeroCards(group.Id) == true ? "，复位个人卡牌" : "";
@@ -176,6 +180,24 @@ internal sealed partial class BoardActions
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();
     }
 
+    // 比较的是未横置的部署牌，指定下一组或暂缓激活都不减少计数。
+    internal static void ReleaseActivationWaits(BoardState board)
+    {
+        var waiting = board.Effects.WaitingForReadyLead;
+        if (waiting.Count == 0)
+            return;
+        var groups = ReadyRegularActivationGroups(board).Where(group => !group.IsCompanion).ToArray();
+        waiting.RemoveWhere(seat => groups.Count(g => g.Owner == seat) > groups.Count(g => g.Owner != seat));
+    }
+
+    internal static bool CanActivateThisRound(BoardState board, GroupView group, GroupView[]? ready = null)
+    {
+        if (board.Effects.WaitingForReadyLead.Contains(group.Owner))
+            return false;
+        return !board.Effects.FirstGroupsThisRound.TryGetValue(group.Owner, out var first)
+            || group.Id == first || !(ready ?? ReadyRegularActivationGroups(board)).Any(g => g.Id == first);
+    }
+
     internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
     {
         if (board.Story?.PendingRoundEndGroups is { } pending)
@@ -184,6 +206,8 @@ internal sealed partial class BoardActions
         if (PriorityGroup(board, ready) is { } priority)
             return [priority];
 
+        if (board.Effects.WaitingForReadyLead.Count > 0 || board.Effects.FirstGroupsThisRound.Count > 0)
+            ready = ready.Where(group => CanActivateThisRound(board, group, ready)).ToArray();
         var heroGroups = board.Story?.HeroGroups;
         var firstHeroActivation = heroGroups is not null
             && ready.Any(group => group.ActivationsUsed == 0 && heroGroups.Contains(group.Id));
@@ -219,7 +243,7 @@ internal sealed partial class BoardActions
     internal static bool CanPassActivation(RoomState room, BoardState board, string seat)
     {
         if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted || board.Activation is not null
-            || ActivationTurn(board) != seat)
+            || ActivationTurn(board) != seat || board.Effects.WaitingForReadyLead.Any(owner => owner != seat))
             return false;
         // 比较待激活的部署卡数。下一组受限时，未被指定的组仍是未横置的组。
         var groups = ReadyRegularActivationGroups(board).Where(g => !g.IsCompanion).ToArray();
