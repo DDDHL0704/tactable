@@ -167,6 +167,8 @@ internal static class ModePreset
         board.Round = checked(board.Round + 1);
         ClearPreviousActionHistory(board);
 
+        board.Effects.FirstGroupsThisRound.Clear();
+        board.Effects.WaitingForReadyLead.Clear();
         board.Initiative = board.Initiative == "p1" ? "p2" : "p1";
         return $"结束回合，进入第 {board.Round} 回合，复位部署组和卡牌，{seats[board.Initiative].Label} 先手";
     }

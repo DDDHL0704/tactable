@@ -493,7 +493,8 @@ internal static class ActionEngine
     }
 
     internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
-        group.Owner == seat && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
+        group.Owner == seat && BoardActions.CanActivateThisRound(board, group)
+        && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
         && board.Story?.PendingRoundEndGroups is null && board.Story?.RoundEndGroups.Contains(group.Id) != true
         && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
         && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
@@ -568,6 +569,7 @@ internal static class ActionEngine
     private static ActivationView StartQueuedGroup(RuleBatchContext rules, GroupView group, QueuedGroupActivation queued)
     {
         var board = rules.Board;
+        board.Effects.FirstGroupsThisRound.Remove(group.Owner);
         // 整组结束钩子都跑完才交接。后续棋子和行动沿用普通激活入口。
         var (activation, figures) = BoardActions.PrepareGroupActivation(board, group);
         if (board.RoundStartActivation is { Stage: RoundStartActivationStage.Queued } continuation
