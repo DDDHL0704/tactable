@@ -12942,6 +12942,113 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("before")]
+    [InlineData("after")]
+    [InlineData("last")]
+    [InlineData("insert")]
+    [InlineData("allies")]
+    [InlineData("multiple")]
+    [InlineData("cancel")]
+    public async Task DefeatActionBonusCountsOnlyOpponentsInThisActivation(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var bonus = Effect("bonus", "card", card, RuleTiming.CommandCardPlay,
+            """{"type":"extraAction","target":{"kind":"self"},"perHostileDefeat":true}""") with
+        {
+            Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+        };
+        List<EffectDef> effects = [bonus];
+        if (mode is "multiple" or "allies")
+            effects.Add(Effect("area", "unit", Unit, RuleTiming.MoveAction,
+                $$$"""
+                {"type":"forEachTarget","target":{"kind":"{{{(mode == "multiple" ? "enemy" : "ally")}}}","objectKind":"figure","minRange":1,"range":1},
+                 "limit":8,"operations":[{"type":"damage","amount":2,"target":{"kind":"context","selector":"iteration.target"}}]}
+                """) with
+            {
+                Conditions = new("compare") { Ref = "movement.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
+        if (mode == "insert")
+            effects.Add(Effect("insert", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}"""));
+        var room = await Create(http, token, [.. effects], demo =>
+        {
+            var configured = NestedAttackPackage(demo, redHealth: 2, blueHealth: 2);
+            return configured with
+            {
+                Cards = demo.Cards.Select(c => c.Id == card ? c with
+                    { Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true } }
+                    : mode == "cancel" && c.Id == "p2-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) }
+                    : c).ToArray(),
+                Units = configured.Units.Select(u => u with { Figures = 1, Size = new(1, 1),
+                    Attack = u.Attack with { Type = "melee", Dice = ["strike"] } }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = await Place(blue, "p2", 2, 1, token);
+        await Place(blue, "p2", 5, 1, token);
+        if (mode is "multiple" or "allies")
+            await Place(red, mode == "multiple" ? "p2" : "p1", 1, 2, token);
+        if (mode == "cancel")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
+        var added = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var cardId = Assert.Single(added.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        Assert.False((await red.Do(play, token)).Ok);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "last")
+            view = await red.Apply(new { type = "activation.setActions", actionsLeft = 1 }, token);
+        if (mode is not ("before" or "insert"))
+        {
+            view = await red.Apply(play, token);
+            if (mode == "cancel")
+            {
+                var pending = await blue.View(v => v.Action.Choice?.Options is not null, token);
+                var option = pending.Action.Choice!.Options!.Single(o => o.Id != "@skip");
+                view = await blue.Apply(Choose(pending, option.Id), token);
+            }
+            Assert.Equal(mode == "last" ? 1 : 2, view.Action.ActionsLeft);
+        }
+
+        view = mode switch
+        {
+            "insert" => await red.Apply(Choose(view, "attack"), token),
+            "multiple" or "allies" => await red.Apply(new { type = "action.move" }, token),
+            _ => await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+                target = new { kind = "figure", id = target.FigureIds[0] } }, token)
+        };
+        Assert.Equal(mode == "multiple" ? 2 : 1, view.Figures.Count(f => f.Defeated));
+        if (mode is "before" or "insert")
+        {
+            Assert.Equal(mode == "insert" ? 2 : 1, view.Action.ActionsLeft);
+            view = await red.Apply(play, token);
+        }
+        var expected = mode switch { "insert" or "multiple" => 3, "allies" or "cancel" or "last" => 1, _ => 2 };
+        Assert.Equal(expected, view.Action.ActionsLeft);
+        Assert.Equal(mode == "insert" ? 0 : mode == "last" ? 2 : 1, view.Action.ActionIndex);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        if (mode is "before" or "insert")
+        {
+            Assert.Equal(expected - 1, undo.Action.ActionsLeft);
+            Assert.Equal(expected, (await red.Apply(play, token)).Action.ActionsLeft);
+        }
+        else
+        {
+            Assert.DoesNotContain(undo.Figures, f => f.Defeated);
+            Assert.Equal(mode == "last" ? 1 : 2, undo.Action.ActionsLeft);
+        }
+    }
+
+    [Theory]
     [InlineData(5, true)]
     [InlineData(null, true)]
     [InlineData(2, false)]

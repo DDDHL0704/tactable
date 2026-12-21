@@ -545,7 +545,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
 | `extraAttack` | `attacker`、`weaponOf?`、`target?`、`controlAttacker?`（由效果座位临时操控攻击棋子，见第 7 节）、`attackerCondition?`（确认追加攻击后、宣告前给攻击棋子施加的状态编号）、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeTargetRefs?`（普通攻击待选排除的对象引用）、`excludeDiceRefs?`（临时攻击排除的选骰记录引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
-| `extraAction` | `target`、`actionKind?` |
+| `extraAction` | `target`、`actionKind?`、`perHostileDefeat?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack`、`moveThenAttack`、`moveAttackSpecial` 或 `general`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动）、`countsAsAttack?`（已支付行动的攻击是否占用本次激活的攻击额度） |
 | `waitForInsertedActions` | 无参数。等本批已排入的插入行动完成或跳过，再从下一步继续当前效果。包括插入行动触发的响应、待选及新增插入行动。续跑随批次存档和撤销。队列为空时直接继续。只用于任务内。 |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）、`remember?`（`round`、`task`、`card` 或 `campaignHero`）、`oncePerOption?: boolean`。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
@@ -717,6 +717,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。轮转标记随最后一枚额外标记一起转交，轮末由实际持有人交出。放置标记时只记账。
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。
+- 遭遇战指令牌的 `extraAction` 可设 `perHostileDefeat: true`。要求 `commandUser.duringActivation: true`，在 `card.commandPlay` 只执行这一步，目标为 `self`，不填 `actionKind`。按当前激活内实际被击败的敌方棋子数增加通用行动。打出前的击败一并补计，后续只加新增的次数。插入行动期间的击败归外层激活。替代击败和手动确认不计。
 - `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
 - 规则时点触发的剧情事件，其任务作用域效果按入队顺序运行，排在同一时点尚未执行的钩子前。剧情或效果待选恢复后沿用该顺序。
 - `extraMovement` 给正在激活的棋子增加移动点。给其他棋子时，默认存到该棋子的下次激活。填写 `immediateOutsideActivation: true` 时，激活外由控制方在当前批次选择合法终点或跳过。按地形、占格和状态计算合法路线，沿途触发移动及区域钩子，落点要能容纳完整底座。未用完的点数立即丢弃。棋子无法移动或没有合法终点时，效果直接继续。

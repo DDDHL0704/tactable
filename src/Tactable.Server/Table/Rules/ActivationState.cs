@@ -28,6 +28,11 @@ internal sealed record ActivationState
     public int BaseActions { get; init; } = 2;
     public Dictionary<string, int> ActionsByKind { get; init; } = [];
     public int GrantedActions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int HostileDefeats { get; init; }
+    // null 表示尚未启用。启用前的击败也计入本次激活。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActionsGrantedForDefeats { get; init; }
     public string[] RestrictedActions { get; init; } = [];
     public bool AttackActionUsed { get; init; }
     public bool HasAttacked { get; init; }

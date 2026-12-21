@@ -785,6 +785,15 @@ internal sealed partial class EffectValidation
                     break;
                 case "extraAction":
                     args.Target("target", scope.Target);
+                    if (args.Has("perHostileDefeat"))
+                        args.Check("perHostileDefeat", value => value.ValueKind == JsonValueKind.True
+                            && depth == 0 && operations.Length == 1 && !args.Has("actionKind")
+                            && scope.CardRef is { } sourceCard
+                            && cards.GetValueOrDefault(sourceCard) is { Deck: "command", CommandWindow: null,
+                                CommandUser.DuringActivation: true }
+                            && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay)
+                            && args["target"].ValueKind == JsonValueKind.Object
+                            && ReadObject<TargetSpec>(args["target"], args.Label + "的 target").Kind == "self");
                     args.String("actionKind", optional: true);
                     break;
                 case "choose":

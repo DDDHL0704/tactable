@@ -43,6 +43,32 @@ internal static class ActionEngine
         board.Activation = active with { ActionsLeft = Math.Max(0, checked(active.ActionsLeft + actions - previous)) };
     }
 
+    internal static void RecordDefeat(BoardState board, string owner)
+    {
+        var active = board.Activation;
+        for (var state = board.ActionState; state.IsInsertedAction && state.SuspendedActivation is { } suspended;
+            state = suspended.ActionState)
+            active = suspended.Activation;
+        if (active is { FigureId: not null } && owner == EffectRuntime.Opponent(active.Seat))
+            board.ActionState = board.ActionState with { HostileDefeats = board.ActionState.HostileDefeats + 1 };
+    }
+
+    private static void GrantDefeatActions(BoardState board)
+    {
+        var state = board.ActionState;
+        if (state.ActionsGrantedForDefeats is not { } granted || state.HostileDefeats <= granted
+            || board.Activation is not { FigureId: not null } active)
+            return;
+
+        var added = state.HostileDefeats - granted;
+        board.ActionState = state with
+        {
+            ActionsGrantedForDefeats = state.HostileDefeats,
+            GrantedActions = checked(state.GrantedActions + added)
+        };
+        board.Activation = active with { ActionsLeft = checked(active.ActionsLeft + added) };
+    }
+
     internal static ActivationView StartFigure(BoardState board, ActivationView activation, FigureView figure)
     {
         var actions = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.Actions ?? 2;
@@ -332,6 +358,8 @@ internal static class ActionEngine
                 return;
             }
 
+            // 攻击按行动前快照扣费，等结算完成再补差额，避免最后一次行动直接结束激活。
+            GrantDefeatActions(board);
             if (rules.PendingRoundStartGroupActivation is { } roundStartPending)
             {
                 rules.PendingRoundStartGroupActivation = null;
