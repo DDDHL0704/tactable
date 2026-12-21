@@ -49,6 +49,7 @@ internal sealed partial class EffectExecution
         ["spendMarker"] = effect => effect.SpendMarker(),
         ["spendMarkerForRoll"] = effect => effect.SpendMarkerForRoll(),
         ["resource"] = effect => effect.Resource(),
+        ["payOpponentScore"] = effect => effect.PayOpponentScore(),
         ["transferScore"] = effect => effect.TransferScore(),
         [ResourceIncrease.Reduction] = effect => effect.Output(ResourceIncrease.Reduction, ("amount", effect.Number("amount", 1))),
         ["modifyThreatLevel"] = effect => effect.ModifyThreatLevel(),
@@ -607,6 +608,52 @@ internal sealed partial class EffectExecution
             state.Details.Add(detail);
         else
             rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
+        state.Changed = true;
+    }
+
+    private int ScorePaymentLimit()
+    {
+        if (AttackResultChangeBlocked("modifyRoll"))
+            return 0;
+        var from = Board.Trackers.Find(t => t.Id == $"vp-{Seat}");
+        var to = Board.Trackers.Find(t => t.Id == (Seat == "p1" ? "vp-p2" : "vp-p1"));
+        if (from is null || to is null || Board.Story?.TrackersWithIncreaseBlocked.Contains(to.Id) == true)
+            return 0;
+        return (int)Math.Min(from.Value, (long)int.MaxValue - to.Value);
+    }
+
+    private void PayOpponentScore()
+    {
+        var high = ScorePaymentLimit();
+        if (high < 1)
+            throw new OperationError("没有可支付的胜利点");
+
+        // 正常对局不到 40 分。手动设成大数时，先缩小范围，避免按计分值创建海量选项。
+        var low = 1;
+        while (high - low >= 40)
+        {
+            var mid = low + (high - low) / 2;
+            var half = Pick($"range:{mid}", [new("low", $"{low} 至 {mid}"), new("high", $"{mid + 1} 至 {high}")],
+                "选择支付范围");
+            if (half is null)
+                return;
+            if (half == "low")
+                high = mid;
+            else
+                low = mid + 1;
+        }
+        var options = Enumerable.Range(low, high - low + 1)
+            .Select(n => new ChoiceOptionView(n.ToString(), $"支付 {n} 点胜利点")).ToArray();
+        if (Pick("payment", options, "选择支付给对方的胜利点", always: true) is not { } selected)
+            return;
+
+        var amount = int.Parse(selected, CultureInfo.InvariantCulture);
+        var from = Board.Trackers.FindIndex(t => t.Id == $"vp-{Seat}");
+        var to = Board.Trackers.FindIndex(t => t.Id == (Seat == "p1" ? "vp-p2" : "vp-p1"));
+        ModePreset.SetTracker(rules.Room, Board, from, (long)Board.Trackers[from].Value - amount);
+        ModePreset.SetTracker(rules.Room, Board, to, (long)Board.Trackers[to].Value + amount);
+        state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(amount);
+        state.Details.Add($"{rules.Room.Seats[Seat].Label}向对方支付 {amount} 点胜利点。");
         state.Changed = true;
     }
 
