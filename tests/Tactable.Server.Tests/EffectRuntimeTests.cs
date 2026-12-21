@@ -9218,6 +9218,65 @@ public sealed class EffectRuntimeTests
     };
 
     [Theory]
+    [InlineData("play")]
+    [InlineData("skip")]
+    [InlineData("out-of-reach")]
+    [InlineData("not-adjacent")]
+    public async Task SupportCommandChecksAttackReplacementBeforeOfferingHand(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var response = Effect("intercept", "card", card, RuleTiming.AttackReplaceTarget,
+            """{"type":"replaceAttackTarget","target":"source.figure"}""") with
+        {
+            Source = new("card", card) { CommandResponse = "support" },
+            Conditions = new("hasTargets")
+            {
+                Target = new("adjacent") { ObjectKind = "figure", Anchor = "attack.target",
+                    Relation = "self", AttackReplacement = true }
+            }
+        };
+        var room = await Create(http, token, [response], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+                { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Health = 10,
+                Attack = new("melee", ["strike"]), Surges = [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var original = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        var first = (await Place(blue, "p2", 3, 1, token)).FigureIds[0];
+        var second = (await Place(blue, "p2", mode switch
+            { "not-adjacent" => 0, "out-of-reach" => 3, _ => 2 }, 2, token)).FigureIds[0];
+        await blue.Apply(new { type = "card.add", defId = card, zoneId = "p2-hand" }, token);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = original } }, token);
+        if (mode is "play" or "skip")
+        {
+            Assert.Empty(view.Rolls);
+            Assert.Null(view.Action.Choice!.Options);
+            var prompt = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Equal(new[] { "@skip", second }.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
+            view = await blue.Apply(Choose(prompt, mode == "play" ? second : "@skip"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode == "play" ? second : original, Assert.Single(view.Rolls).TargetFigureId);
+        Assert.Equal(0, view.Figures.Single(f => f.Id == first).Damage);
+        Assert.Equal(mode == "play" ? 1 : 0, view.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p2-discard").Cards);
+    }
+
+    [Theory]
     [InlineData(4, false, false)]
     [InlineData(4, false, true)]
     [InlineData(2, false, false)]
