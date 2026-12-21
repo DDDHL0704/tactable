@@ -9,7 +9,7 @@ internal static partial class CommandPlay
 {
     internal const string EndAfterStatus = "command.endAfterStatus";
     private const string PhaseChoice = "command.phase";
-    private sealed record PhaseCard(string Seat, string CardId);
+    private sealed record PhaseCard(string Seat, string CardId, string? DefId = null);
 
     internal static bool Blocked(BoardState board, string seat) =>
         board.Effects.CommandPlayBlockedRound.TryGetValue(seat, out var round) && round == board.Round;
@@ -68,12 +68,12 @@ internal static partial class CommandPlay
         foreach (var seat in new[] { rules.Board.Initiative, EffectRuntime.Opponent(rules.Board.Initiative) })
         {
             var names = new HashSet<string>();
-            foreach (var card in PlayableCards(rules, Zone(rules, seat, "hand")))
+            foreach (var card in WithCopies(rules, PlayableCards(rules, Zone(rules, seat, "hand"))))
             {
                 if (rules.Room.Package.Cards.FirstOrDefault(c => c.Id == card.DefId && c.CommandWindow == timing)
                     is not { } def || !PhaseOptions(rules, seat, card, def).Any() || !names.Add(def.Name))
                     continue;
-                rules.EnqueueContinuation(PhaseChoice, JsonSerializer.SerializeToElement(new PhaseCard(seat, card.Id), Database.Json));
+                rules.EnqueueContinuation(PhaseChoice, JsonSerializer.SerializeToElement(new PhaseCard(seat, card.Id, def.Id), Database.Json));
                 queued = true;
             }
         }
@@ -95,7 +95,7 @@ internal static partial class CommandPlay
         }
         else
             foreach (var figure in rules.Board.Figures)
-                if (Eligible(rules, seat, figure.Id, def.CommandUser) && Matches(figure.Id))
+                if (EligibleForCard(rules, seat, figure.Id, card, def) && Matches(figure.Id))
                     yield return new(figure.Id, figure.Label);
 
         bool Matches(string? figureId)
@@ -122,13 +122,14 @@ internal static partial class CommandPlay
 
     private static void AskPhase(RuleBatchContext rules, JsonElement data)
     {
-        var (seat, id) = data.Deserialize<PhaseCard>(Database.Json)!;
-        if (HandCard(rules, Zone(rules, seat, "hand"), id) is not { } card)
+        var (seat, id, defId) = data.Deserialize<PhaseCard>(Database.Json)!;
+        if (HandCard(rules, Zone(rules, seat, "hand"), id) is not { } physical
+            || WithCopies(rules, [physical]).FirstOrDefault(c => c.DefId == (defId ?? physical.DefId)) is not { } card)
             return;
         var def = rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         var options = PhaseOptions(rules, seat, card, def).ToArray();
         if (options.Length > 0)
-            rules.Ask(seat, "effect", $"是否打出指令牌「{ContentName.Display(def.Name, def.NameZh)}」？",
+            rules.Ask(seat, "effect", $"是否打出指令牌「{PlayLabel(rules, card, def)}」？",
                 [.. options, new("@skip", "跳过")], PhaseChoice, data, resumeSeat: rules.Seat);
     }
 
@@ -136,7 +137,7 @@ internal static partial class CommandPlay
     {
         if (option == "@skip")
             return;
-        var (seat, id) = data!.Value.Deserialize<PhaseCard>(Database.Json)!;
-        Reveal(rules, new(seat, [new(id, option == "play" ? null : option)]), phase: true);
+        var (seat, id, defId) = data!.Value.Deserialize<PhaseCard>(Database.Json)!;
+        SelectPhysical(rules, seat, id, option == "play" ? null : option, defId, null);
     }
 }

@@ -15755,6 +15755,135 @@ public sealed class EffectRuntimeTests
         Assert.Single(undo.Zones.Single(z => z.Id == "p1-hand").Cards);
     }
 
+    [Theory]
+    [InlineData("own")]
+    [InlineData("enemy")]
+    [InlineData("both")]
+    [InlineData("cancel")]
+    [InlineData("wrongTag")]
+    [InlineData("wrongUser")]
+    [InlineData("empty")]
+    [InlineData("spent")]
+    [InlineData("start")]
+    [InlineData("end")]
+    [InlineData("phase")]
+    [InlineData("skip")]
+    [InlineData("physical")]
+    public async Task CommandCopyUsesDiscardTemplateAndDiscardsOnlyPhysicalCard(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string copy = "p1-card-01", template = "p2-card-01";
+        var response = mode is "start" or "end" or "skip" or "physical";
+        var phase = mode == "phase";
+        var timing = response ? mode == "end" ? RuleTiming.ActivationEnd : RuleTiming.ActivationStart
+            : RuleTiming.CommandCardPlay;
+        var effect = Effect("order", "card", template, timing,
+            """{"type":"applyCondition","conditionId":"ready","target":{"kind":"self"}}""") with
+        {
+            Source = new("card", template) { CommandResponse = response ? mode == "end" ? "ending" : "active" : null },
+            Cost = response || phase ? null : new("action", 1)
+        };
+        var room = await Create(http, token, [effect], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("ready", "准备", "#8866aa")],
+            Units = demo.Units.Select(u => u with { Tags = ["scout"] }).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                copy => c with { CommandCopyTag = "scout", Cost = 2,
+                    CommandUser = new(null, null, null) { UnitDefIds = [mode == "wrongUser" ? Enemy : Unit] } },
+                template => c with { Cost = 0, CommandWindow = phase ? RuleTiming.RoundEnd : null,
+                    CommandUser = new(null, mode == "physical" ? null : "other", [mode == "wrongTag" ? "heavy" : "scout"]) },
+                "p2-card-02" => c with { Cost = 1, CommandCancel = new(true, 0, null) },
+                _ => c
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        if (mode is "own" or "both")
+            await red.Apply(new { type = "card.add", zoneId = "p1-discard", defId = template }, token);
+        if (mode is not ("empty" or "own"))
+            await blue.Apply(new { type = "card.add", zoneId = "p2-discard", defId = template }, token);
+        if (mode == "cancel")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
+        var view = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = copy }, token);
+        static CardView[] Cards(TableView v, string zone) => v.Zones.Single(z => z.Id == zone).Cards;
+        static string[] Originals(TableView v) => v.Zones.Where(z => z.Kind == "discard")
+            .SelectMany(z => z.Cards.Where(c => c.DefId == template).Select(c => z.Id + c.Id)).ToArray();
+        var originals = Originals(view);
+        var cardId = Assert.Single(Cards(view, "p1-hand")).Id;
+        if (mode == "physical")
+            await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = template }, token);
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } };
+        if (phase)
+        {
+            view = await red.Apply(new { type = "round.end" }, token);
+            view = await red.Apply(Choose(view, figureId), token);
+        }
+        else
+        {
+            view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+            if (mode == "end")
+            {
+                Assert.False((await red.Do(play, token)).Ok);
+                view = await red.Apply(new { type = "activation.end" }, token);
+            }
+            if (response)
+            {
+                view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : "play"), token);
+                if (mode == "physical")
+                {
+                    Assert.Equal(2, view.Action.Choice!.Options!.Length);
+                    view = await red.Apply(Choose(view, cardId), token);
+                    Assert.Equal(template, Assert.Single(Cards(view, "p1-hand")).DefId);
+                }
+            }
+            else
+            {
+                if (mode == "spent")
+                    for (var i = 0; i < 2; i++)
+                        await red.Apply(new { type = "action.move" }, token);
+                if (mode is "empty" or "spent" or "wrongUser" or "wrongTag")
+                {
+                    Assert.False((await red.Do(play, token)).Ok);
+                    return;
+                }
+                view = await red.Apply(play, token);
+                Assert.Equal(template, Assert.Single(view.Action.Choice!.Options!).Id);
+                Assert.Equal(2, view.Action.ActionsLeft);
+                var hidden = await blue.View(v => v.Seq == view.Seq, token);
+                Assert.Null(hidden.Action.Choice!.Options);
+                view = await red.Apply(Choose(view, template), token);
+                if (mode == "cancel")
+                {
+                    var published = Assert.Single(Cards(view, "p1-play"));
+                    Assert.Equal(copy, published.CommandOriginalDefId);
+                    Assert.Equal(template, published.DefId);
+                    var ask = await blue.View(v => v.Seq == view.Seq, token);
+                    var canceled = await blue.Apply(Choose(ask, ask.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+                    view = await red.View(v => v.Seq == canceled.Seq, token);
+                }
+                Assert.Equal(mode == "cancel" ? 2 : 1, view.Action.ActionsLeft);
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(originals, Originals(view));
+        Assert.Equal(mode is not ("cancel" or "skip"), view.Figures.Single(f => f.Id == figureId).Conditions.Contains("ready"));
+        var actual = Cards(view, mode == "skip" ? "p1-hand" : "p1-discard").Single(c => c.Id == cardId);
+        Assert.Equal(copy, actual.DefId);
+        Assert.Null(actual.CommandOriginalDefId);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(originals, Originals(undo));
+        Assert.Contains(Cards(undo, "p1-hand"), c => c.Id == cardId);
+        Assert.DoesNotContain("ready", undo.Figures.Single(f => f.Id == figureId).Conditions);
+    }
+
     private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects,
         Func<PackageDef, PackageDef>? configure = null, string mode = "skirmish")
     {

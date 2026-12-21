@@ -167,6 +167,8 @@ internal sealed partial class EffectValidation
                         && effect.Choices is null && effect.Operations is [{ Type: "returnExchangePayment" }, ..]
                     : role == "mover"
                     ? command.CommandUser is { Massive: true } && effect.Timing is [RuleTiming.FigureBeforeDisplacement]
+                    : role == "ending"
+                    ? command.CommandUser is { DuringActivation: false } && effect.Timing is [RuleTiming.ActivationEnd]
                     : role == "active"
                     ? command.CommandUser is not null && effect.Timing is [RuleTiming.ActivationStart]
                     : role == "support" && effect.Timing is [RuleTiming.ActivationStart]

@@ -356,6 +356,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
 - 普通打出、从手中公开移入打出区、攻防及掷骰响应都在公开后、执行前按先攻顺序私下询问。沿用 `effect` 待选，选手牌实例编号或 `@skip`。取消牌只能在这里使用，也能被另一张取消牌响应。由最后公开的牌开始结算，取消成功时双方牌均公开弃置，被取消的牌仍计入出牌次数，但不执行效果，也不参加本次攻击的后续结算。
 - 遭遇战指令牌可用 `source.commandResponse: "support"` 响应敌方棋子的 `activation.start`。只响应当前可见的敌方激活棋子，排除插入行动。须配置 `commandUser`，不填 `duringActivation: true` 或前置 `choices`。逐个检查使用者和条件，首步 `extraAttack` 可用 `requireCandidate: true` 校验能否攻击 `activation.figure`。仅向持牌方列出合法棋子和跳过选项。`source.groupReady` 表示来源棋子所在组符合 `exhaustGroup` 的横置条件。
+- `cards[].commandCopyTag` 可指定一个使用者特性。复制牌须有 `commandUser`，不另配效果、窗口或留场。模板来自双方启用的公开弃牌区，须为正面可用、无秘密归属、`commandUser.tags` 含该特性的普通指令牌。不能复制其他复制牌、取消牌、独立留场牌或附属牌。
+- 主动复制沿用 `card.playCommands`，提交实体牌和使用者。公开前由出牌方在私有 `effect` 待选中选择模板定义编号。同名模板只列一次。阶段或响应类模板在原时点询问，若原牌和复制牌都能用，确认后另选实体牌实例。须同时满足实体牌和模板的使用条件，仅免除模板的阵营限制。按模板检查行动费用、结算取消和后续效果。
+- 复制期间场上区的 `defId` 是模板定义，`commandOriginalDefId` 是实体牌原定义。弃置时恢复原定义并清除此字段，被取消时也一样。模板实例不移动，借用的实体牌仍回原属方。
+- `source.commandResponse: "ending"` 只用于 `activation.end`，按刚结束激活的在场棋子核对 `commandUser`，不能主动打出。
 - 遭遇战指令牌的 `source.commandResponse: "active"` 只用于 `activation.start`。以当前激活棋子核对 `commandUser`，不提供给其他棋子或插入行动。仅持牌方可见询问，选择 `play` 或 `@skip`。同名手牌只询问一次，沿用指令牌取消与弃牌流程。不能通过 `card.playCommands` 随时打出。
 - 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌只选一个攻防时点。可在同一时点分别配置一个 `attacker` 和一个 `defender` 响应，或只配一个 `support` 响应。须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeModifiers`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
 - `attack.beforeModifiers` 在重掷结束后、应用攻击修正前触发。仅允许 `defender` 响应，且只能有一个 `move` 操作。移动后按新位置复核目标和距离，保留已掷骰面和行动花费。
