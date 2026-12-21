@@ -720,6 +720,22 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private static long CheckNumber(long value) => value is >= int.MinValue and <= int.MaxValue
         ? value : throw new OperationError("效果数值表达式超出整数范围");
 
+    private bool TargetHasHighestEnemyCost()
+    {
+        var attacker = Reference("attack.seat");
+        if (rules.Room.Mode != "skirmish" || Reference("attack.targetKind") != "figure" || attacker is not ("p1" or "p2"))
+            return false;
+        var enemy = EffectRuntime.Opponent(attacker);
+        var targetId = Reference("attack.target");
+        var target = Board.Figures.Find(f => f.Id == targetId && f.Owner == enemy && EffectRuntime.InPlay(f));
+        if (target is null || EffectRuntime.FigureCost(rules.Room, Board, target) is not { } cost)
+            return false;
+
+        // 并列最高也满足条件。费用缺失时不能把该棋子当作零费用。
+        return Board.Figures.Where(f => f.Owner == enemy && EffectRuntime.InPlay(f))
+            .All(f => EffectRuntime.FigureCost(rules.Room, Board, f) <= cost);
+    }
+
     private JsonElement Value(string? key)
     {
         if (key is null)
@@ -896,6 +912,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == referencedFigureId && state.Window.Participates(figure)
                 && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } strainFigure)
             return JsonSerializer.SerializeToElement(strainFigure.Strain);
+        if (key == "attack.target.isHighestCostEnemy")
+            return JsonSerializer.SerializeToElement(TargetHasHighestEnemyCost());
         if (key == "attack.target.strain"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.targetKind")) == "figure"
             && EffectRuntime.Text(state.Window.Values.GetValueOrDefault("attack.target")) is { } strainTarget
