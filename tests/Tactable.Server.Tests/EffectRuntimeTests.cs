@@ -5802,6 +5802,99 @@ public sealed class EffectRuntimeTests
             .Single(marker => marker.Id == "flagged").Count ?? 0;
     }
 
+    [Fact]
+    public async Task SkirmishFigureCostFiltersFriendlyTargetsBeforeSpendingAnAction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var select = Effect("support", "unit", Unit, RuleTiming.EffectActivate, """
+            {"type":"choose","choiceId":"ally","required":true,"prompt":"选择友军",
+             "source":{"kind":"playerChoice","objectKind":"figure","relation":"ally",
+                       "lineOfSightTo":"source.figure","maxFigureCost":{"subtract":[{"ref":"source.figureCost"},1]}}}
+            """, """{"type":"recover","target":{"kind":"context","selector":"choice.ally"},"resource":"damage","amount":1}""")
+            with
+            {
+                Mode = "activated", Cost = new("action", 1),
+                Conditions = new("compare")
+                {
+                    Ref = "source.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+                }
+            };
+        var room = await Create(http, token, [select], demo => demo with
+        {
+            Units = demo.Units.Select(u => u.Id switch
+            {
+                Unit => u with { Figures = 1, Cost = 4 },
+                "p1-unit-2" => u with { Figures = 2, Cost = 8, ReinforceCost = 3 },
+                _ => u
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p1", 1, 2, token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var ids = created.Groups[^1].FigureIds;
+        for (var i = 0; i < ids.Length; i++)
+            await red.Apply(new { type = "figure.move", figureId = ids[i], x = 2, y = i + 1 }, token);
+        await red.Apply(new { type = "figure.adjust", figureId = ids[0], damage = 1 }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var effect = Assert.Single(view.Action.Available, option => option.Type == "effect.activate");
+        var prompt = await red.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        Assert.Equal(ids.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var done = await red.Apply(Choose(prompt, ids[0]), token);
+        Assert.Equal(0, done.Figures.Single(f => f.Id == ids[0]).Damage);
+        Assert.Equal(1, done.Action.ActionsLeft);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undo.Figures.Single(f => f.Id == ids[0]).Damage);
+        Assert.Equal(2, undo.Action.ActionsLeft);
+    }
+
+    [Theory]
+    [InlineData(1, null, 2, 3, true)]
+    [InlineData(1, null, 2, 4, false)]
+    [InlineData(1, null, 2, 5, false)]
+    [InlineData(1, null, 2, null, false)]
+    [InlineData(2, null, 1, null, false)]
+    [InlineData(2, 2, 1, null, false)]
+    [InlineData(2, 4, 1, null, true)]
+    public async Task SkirmishFigureCostComparesSourceWithActualTarget(int attackers, int? sourceCost,
+        int defenders, int? targetCost, bool bonus)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("cost-check", "unit", Unit, RuleTiming.AttackResolve,
+            """{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":1}""") with
+        {
+            Conditions = new("compare") { Ref = "attack.target.figureCost", Operator = "lt",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figureCost" }) }
+        };
+        var room = await Create(http, token, [effect], demo => demo with
+        {
+            Units = demo.Units.Select(u => u.Id switch
+            {
+                Unit => u with { Figures = attackers, Cost = attackers == 1 ? 4 : 8, ReinforceCost = sourceCost, Surges = [] },
+                Enemy => u with { Figures = defenders, Cost = defenders == 1 ? 3 : 9, ReinforceCost = targetCost,
+                    Health = 20, Defense = [] },
+                _ => u
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var result = await red.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] } }, token);
+        Assert.Equal(bonus ? 1 : 0, Assert.Single(result.Rolls).Modifiers.Accuracy);
+        Assert.Empty((await red.Apply(new { type = "undo" }, token)).Rolls);
+    }
+
     [Theory]
     [InlineData(2, true, true)]
     [InlineData(3, true, true)]

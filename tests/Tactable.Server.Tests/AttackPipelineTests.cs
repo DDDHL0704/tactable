@@ -1460,7 +1460,10 @@ public sealed class AttackPipelineTests
     [InlineData("exhausted")]
     [InlineData("task-used")]
     [InlineData("face-down")]
-    public async Task CardSurgeCanReadyOnlyTheEligibleExhaustedCard(string readiness)
+    [InlineData("exhausted", "attack.surgeAfter")]
+    [InlineData("task-used", "attack.surgeAfter")]
+    [InlineData("face-down", "attack.surgeAfter")]
+    public async Task CardSurgeCanReadyOnlyTheEligibleExhaustedCard(string readiness, string timing = "attack.surgeResolve")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -1479,6 +1482,7 @@ public sealed class AttackPipelineTests
                  "conditions":{"type":"cardState","state":"exhausted"},
                  "operations":[{"type":"readyCard","card":"source.card"}]}
                 """)!;
+            reset["timing"] = new JsonArray(timing);
             if (readiness == "task-used")
                 reset.AsObject().Remove("conditions");
             var ordinary = reset.DeepClone();
