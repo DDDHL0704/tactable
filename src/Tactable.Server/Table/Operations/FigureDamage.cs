@@ -460,6 +460,8 @@ internal static class FigureDamage
     private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result,
         string? audience, int? activationTokens, string? sourceFigureId, string[]? observers, bool halfVictoryPoints)
     {
+        if (result.Kind == FigureDefeatKind.Defeated && context.Room.Mode == "skirmish")
+            ActionEngine.RecordDefeat(context.Board, before.Owner);
         var lastDefeated = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
         // 只有实际造成全灭的这次击败能改分。替代击败或先失去其他组员不应影响后续计分。
         if (lastDefeated && context.Room.Mode == "skirmish")
