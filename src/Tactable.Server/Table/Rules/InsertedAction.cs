@@ -70,7 +70,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (canAttack)
             options.Add(new("attack", ActionKind == "moveThenAttack" ? "原地攻击" : "攻击"));
         options.AddRange(Reach(rules, figure).Select(move =>
-            new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}")));
+            new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell }));
         Ask(rules, figure, options);
     }
 
@@ -202,7 +202,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             yield return new("attack", "攻击");
         if (ActionKind != "attackSpecial" && CanDo("move"))
             foreach (var move in Reach(rules, figure))
-                yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}");
+                yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell };
         if (Unrestricted && CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
             && actions.InteractionTargetIds(figure).Length > 0)
             yield return new("interact", "互动");

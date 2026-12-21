@@ -432,8 +432,8 @@ public sealed class AttackPipelineTests
             Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
             Assert.Contains("1 点伤害", view.Action.Choice!.Prompt);
             var targets = view.Action.Choice.Options!;
-            Assert.Contains(targets, o => o.Label.EndsWith("（第 3 行第 2 列）"));
-            Assert.Contains(targets, o => o.Label.EndsWith("（第 1 行第 2 列）"));
+            Assert.Contains(targets, o => o.Cell is { X: 1, Y: 2 } && o.Label.EndsWith("（第 3 行第 2 列）"));
+            Assert.Contains(targets, o => o.Cell is { X: 1, Y: 0 } && o.Label.EndsWith("（第 1 行第 2 列）"));
             view = await player.Apply(Choose(view, mode == "skipFirst" ? "finish" : "0"), token);
             Assert.All(view.Figures, f => Assert.Equal(0, f.Damage));
             Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
@@ -2693,6 +2693,8 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, choosing.Action.Choice.OptionCount);
         var position = await player.Apply(Choose(choosing, "0"), token);
         Assert.Equal("attack.cell", position.Action.Choice!.Kind);
+        Assert.All(choosing.Action.Choice.Options!, option => Assert.NotNull(option.Cell));
+        Assert.Equal(choosing.Action.Choice.Options![0].Cell, position.Action.Choice.Options![0].Cell);
     }
 
     [Theory]

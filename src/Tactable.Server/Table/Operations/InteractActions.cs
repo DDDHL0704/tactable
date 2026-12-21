@@ -982,7 +982,7 @@ internal sealed partial class BoardActions
         }
 
         var options = cells.Select((cell, index) => new ChoiceOptionView(
-            index.ToString(System.Globalization.CultureInfo.InvariantCulture), CellLabel.For(cell.X, cell.Y))).ToArray();
+            index.ToString(System.Globalization.CultureInfo.InvariantCulture), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var choosingSeat = context.Board.Story is { } story && ids.All(id => !StoryVisibility.CanSeeToken(story, id, owner))
             ? "p1" : owner;
         context.Ask(choosingSeat, DropChoice, "请选择任务标记的掉落格", options, DropChoice,

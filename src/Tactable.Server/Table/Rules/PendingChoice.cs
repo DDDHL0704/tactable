@@ -13,9 +13,11 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     public string? ResumeSeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RollId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MovingTokenId { get; init; }
 
     public ChoiceView View(string? seat) => seat == Seat
-        ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement }
+        ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement, MovingTokenId = MovingTokenId }
         : new(Options.Length);
 }
 
