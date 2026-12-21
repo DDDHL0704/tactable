@@ -178,6 +178,9 @@ public sealed record TargetSpec(string Kind)
     public int? AttackTargetRadius { get; init; }
 
     public int? Range { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseAttachmentRange { get; init; }
     public string? Selector { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

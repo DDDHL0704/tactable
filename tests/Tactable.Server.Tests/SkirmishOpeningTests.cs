@@ -16,6 +16,104 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData("self", "general", 0)]
+    [InlineData("ally", "general", 1)]
+    [InlineData("ally", "attack", 1)]
+    public async Task InsertedAttackChecksTheOriginalActivation(string target, string kind, int damage)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var attack = JsonSerializer.Deserialize<EffectOp>(
+            $$"""{"type":"insertAction","target":{"kind":"{{target}}","objectKind":"figure"},"actionKind":"{{kind}}"}""",
+            Database.Json)!;
+        var boost = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}""", Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = 10, Attack = new("melee", ["strike"]),
+                Defense = [], Surges = []
+            }).ToArray(),
+            Effects = [
+                new("order", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart], [attack]),
+                new("extra", 1, new("unit", target == "self" ? "p1-unit-1" : "p1-unit-3"), "triggered",
+                    [RuleTiming.AttackResolve], [boost])
+                {
+                    Conditions = new("compare") { Ref = "source.inOwnActivation", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(false) }
+                }
+            ]
+        });
+        var actor = await game.Group("p1", 1);
+        var ally = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 1);
+        foreach (var (g, x, y) in new[] { (actor, 1, 1), (ally, 2, 2), (enemy, 2, 1) })
+            await (g == enemy ? game.Blue : game.Red).Apply(new
+                { type = "figure.move", figureId = g.FigureIds[0], x, y }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var prompt = await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var done = await game.Choose(game.Red, prompt, "attack");
+        Assert.Equal(damage, Assert.Single(done.Rolls).Modifiers.Damage);
+        Assert.Equal(2, done.Action.ActionsLeft);
+        Assert.Empty((await game.Red.Apply(new { type = "undo" }, game.Token)).Rolls);
+    }
+
+    [Theory]
+    [InlineData("adjacent", true, true, 4, true, true)]
+    [InlineData("range", true, true, 4, true, true)]
+    [InlineData("range", false, true, 4, false, false)]
+    [InlineData("adjacent", true, false, 4, false, false)]
+    [InlineData("range", true, true, 5, false, false)]
+    [InlineData("range", true, false, 3, true, false)]
+    [InlineData("self", false, true, 4, true, false)]
+    public async Task InsertedMoveUsesSeparateSourceAndRecipientUpgrades(string kind, bool extend,
+        bool equipped, int row, bool offered, bool bonus)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var target = kind == "self" ? new TargetSpec("self") : new TargetSpec(kind)
+        {
+            ObjectKind = "figure", Relation = "ally", Range = kind == "range" ? 2 : null, UseAttachmentRange = extend
+        };
+        var move = JsonSerializer.Deserialize<EffectOp>(JsonSerializer.Serialize(new
+            { type = "insertAction", target, actionKind = "move", points = 1 }, Database.Json), Database.Json)!;
+        await game.Join(demo with
+        {
+            Cards = [.. demo.Cards, Attachment("signal", 1, new(["leader"]) { AllyRange = 3 }),
+                Attachment("kit", 1, new(["runner"]) { OutsideActivationMoveBonus = 2 })],
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1,
+                Tags = (u.Id == "p1-unit-1") == (kind == "self") ? ["runner"] : ["leader"]
+            }).ToArray(),
+            Effects = [new("order", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart], [move])
+                { Conditions = new("hasTargets") { Target = target } }]
+        });
+        var actor = await game.Group("p1", 1);
+        var runner = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 1);
+        foreach (var (g, x, y) in new[] { (actor, 1, 1), (runner, 1, row), (enemy, 8, 1) })
+            await (g == enemy ? game.Blue : game.Red).Apply(new
+                { type = "figure.move", figureId = g.FigureIds[0], x, y }, game.Token);
+        if (equipped)
+            foreach (var id in new[] { "signal", "kit" })
+                await game.Red.Apply(new { type = "card.add", defId = id, zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        Assert.Equal(offered, view.Action.Choice is not null);
+        if (!offered) return;
+        var start = kind == "self" ? 1 : row;
+        Assert.Equal(bonus, view.Action.Choice!.Options!.Any(o => o.Id == $"cell:1:{start + 3}"));
+        var end = start + (bonus ? 3 : 1);
+        var done = await game.Choose(game.Red, view, $"cell:1:{end}");
+        var idToMove = (kind == "self" ? actor : runner).FigureIds[0];
+        Assert.Equal(end, done.Figures.Single(f => f.Id == idToMove).Y);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(start, undo.Figures.Single(f => f.Id == idToMove).Y);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ExclusiveAttachmentReplacesOnlyTheAttachedUnitsSurges(bool attach)

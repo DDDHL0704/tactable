@@ -328,6 +328,12 @@ public sealed record CardDef(
 public sealed record SkirmishAttachmentDef(string[]? TagsAny = null, bool? Unique = null, bool? Massive = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AllyRange { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int OutsideActivationMoveBonus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SurgeDef[]? Surges { get; init; }
 }
 

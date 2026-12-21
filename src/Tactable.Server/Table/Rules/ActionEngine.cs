@@ -986,15 +986,18 @@ internal static class ActionEngine
 
     internal static bool CanGainMovementPoints(BoardState board, FigureView figure)
     {
-        if (board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.MovementPointsOnlyDuringActivation != true)
-            return true;
+        return board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.MovementPointsOnlyDuringActivation != true
+            || InOwnActivation(board, figure.Id);
+    }
 
+    internal static bool InOwnActivation(BoardState board, string figureId)
+    {
         // 插入普通行动借用激活状态，不会让行动者开始一次自己的激活。
         var active = board.Activation;
         for (var state = board.ActionState; state.IsInsertedAction && state.SuspendedActivation is { } suspended;
             state = suspended.ActionState)
             active = suspended.Activation;
-        return active?.FigureId == figure.Id;
+        return active?.FigureId == figureId;
     }
 
     internal static bool CanBePushed(RoomState room, BoardState board, FigureView figure) =>

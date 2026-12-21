@@ -125,6 +125,10 @@ internal static class SkirmishAttachments
         return FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded).Surges;
     }
 
+    internal static SkirmishAttachmentDef? ForFigure(RoomState room, BoardState board, FigureView figure) =>
+        room.Mode == "skirmish"
+            ? AttachedUpgrade(room, board, figure.Owner, figure.GroupId)?.SkirmishUpgrade?.Attachment : null;
+
     private static CardDef? AttachedUpgrade(RoomState room, BoardState board, string owner, string groupId)
     {
         var play = board.Zones.Find(z => z.Id == $"{owner}-play" && !z.Disabled);
