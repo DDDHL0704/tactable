@@ -12597,6 +12597,114 @@ public sealed class EffectRuntimeTests
         Assert.Equal(expire, attack.Action.Choice?.Kind == "surge");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DefenseResultRemovalKeepsDiceAndFixedBonuses(int defense)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var response = Effect("ignore", "card", card, RuleTiming.AttackBeforeSurges,
+            """{"type":"removeDefenseDieResult"}""") with
+        {
+            Source = new("card", card) { CommandResponse = "attacker" },
+            Conditions = new("compare") { Ref = "attack.remainingDefenseDice", Operator = "gt", Value = JsonSerializer.SerializeToElement(0) }
+        };
+        var room = await Create(http, token, [response,
+            Effect("cover", "unit", "p2-unit-1", RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""")
+        ], demo => demo with
+        {
+            Dice = [.. demo.Dice, new("heavy", "护盾", "#444444", "defense",
+                Enumerable.Repeat(new DieFace(0, 0, 0, 2, 1, 0, null), 6).ToArray())],
+            Units = demo.Units.Select(u => u.Id == "p1-unit-1" ? u with { Surges = [] }
+                : u.Id == "p2-unit-1" ? u with { Health = 20, Defense = Enumerable.Repeat("heavy", defense).ToArray() } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == card
+                ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var view = await red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        if (defense > 0)
+        {
+            view = await red.Apply(Choose(view, "play"), token);
+            var options = view.Action.Choice!.Options!;
+            Assert.Equal(defense, options.Length);
+            view = await red.Apply(Choose(view, options[^1].Id), token);
+        }
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(defense, roll.Dice.Count(d => d.Pool == "defense"));
+        Assert.Equal(1 + 2 * Math.Max(0, defense - 1), roll.Tally!.Block);
+        Assert.Equal(Math.Max(0, defense - 1), roll.Tally.Evade);
+        Assert.Equal(defense == 0, view.Zones.Single(z => z.Id == "p1-hand").Cards.Length == 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TemporaryAttackCanSuppressOnlyTheAttacker(bool limited)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var room = await Create(http, token, [
+            Effect("alternate", "card", card, RuleTiming.CommandCardPlay, $$"""
+                {"type":"extraAttack","attacker":{"kind":"self","objectKind":"figure"},"requireCandidate":true,
+                 "attack":{"type":"ranged","dice":["aim","strike"]},
+                 "attackModifiers":{"surge":1,"suppressAttackerAbilities":{{(limited ? "true" : "false")}}} }
+                """) with { Cost = new("action", 1) { CountsAsAttack = true } },
+            Effect("boost", "unit", "p1-unit-1", RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"damage","delta":2}"""),
+            Effect("cover", "unit", "p2-unit-1", RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""")
+        ], demo => demo with
+        {
+            Units = demo.Units.Select(u => u.Id == "p2-unit-1" ? u with { Defense = [], Health = 20 } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id == card
+                ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p2", 2, 1, token);
+        var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards[0].Id;
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var view = await red.Apply(new { type = "card.playCommands",
+            plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } }, token);
+        if (view.Action.Choice is { Kind: "attack.target" } target)
+            view = await red.Apply(Choose(view, target.Options![0].Id), token);
+        if (!limited)
+        {
+            Assert.Equal("surge", view.Action.Choice?.Kind);
+            view = await red.Apply(Choose(view, "finish"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(limited ? 0 : 2, roll.Modifiers.Damage);
+        Assert.Equal(1, roll.Modifiers.Block);
+        Assert.True(roll.Tally!.NetSurge > 0);
+        Assert.Equal(1, view.Action.ActionsLeft);
+        Assert.DoesNotContain(view.Action.Available, a => a.Type == "attack" && a.Enabled);
+        var next = view.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        Assert.False((await red.Do(new { type = "card.playCommands",
+            plays = new[] { new { cardId = next, figureId = actor.FigureIds[0] } } }, token)).Ok);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, params string[] operations) =>
         new(id, 1, new(kind, source), "triggered", [timing],
             operations.Select(operation => JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!).ToArray());

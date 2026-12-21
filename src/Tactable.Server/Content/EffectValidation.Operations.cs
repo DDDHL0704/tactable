@@ -299,6 +299,10 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
                         Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");
                     break;
+                case "removeDefenseDieResult":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{position}的防御骰结果移除需要 attack.beforeSurges 时点");
+                    break;
                 case "chooseDieFace":
                     args.Check("pool", value => String(value) == "attack");
                     args.Check("attackIcons", value => Integer(value, 0), optional: true);
@@ -1255,7 +1259,7 @@ internal sealed partial class EffectValidation
             {
                 "accuracy" or "pierce" or "surge" or "blast" => Integer(field.Value, 0),
                 "damage" => Integer(field.Value, int.MinValue),
-                "removeAttackDie" or "clearDefenseDice" or "suppressAbilities" or "ignoreFigureBlockers" =>
+                "removeAttackDie" or "clearDefenseDice" or "suppressAbilities" or "suppressAttackerAbilities" or "ignoreFigureBlockers" =>
                     field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 "attackDice" => ArrayOf(field.Value, die => String(die) is { } id && Text(id)
                     && dice.GetValueOrDefault(id)?.Pool == "attack"),

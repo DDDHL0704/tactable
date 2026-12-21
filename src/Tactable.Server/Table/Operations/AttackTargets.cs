@@ -126,6 +126,13 @@ internal sealed partial class BoardActions
         if (!IsAttackFigure(attacker))
             return ([], null);
         var geometry = TableGeometry.For(board, room.Package, attacker);
+        // 费用预检还没有创建攻击。用独立投影让被动射程、视线和选目标规则沿用实际攻击的来源限制。
+        var targetActions = modifiers?.SuppressAttackerAbilities == true
+            ? new BoardActions(room, board with
+            {
+                Attack = new("preview", 0, seat, attacker.Id) { SuppressAttackerAbilities = true }
+            }, seat, input, rules, attackSourceEffectId)
+            : this;
         var profile = borrowedWeapons is null ? ScenarioAttack(attacker) : null;
         var weapons = borrowedWeapons ?? (effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : []);
         if ((borrowedWeapons is not null || weaponAttackType is not null) && weapons.Length == 0)
@@ -144,7 +151,7 @@ internal sealed partial class BoardActions
         return (weaponSelector is null || weaponSelector == attack.Type ? Targets(attack) : [], null);
 
         string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
-            AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
+            targetActions.AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
                 previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true),
                 suppressAbilities: modifiers?.SuppressAbilities == true)
                 .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true

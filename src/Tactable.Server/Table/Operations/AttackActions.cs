@@ -45,6 +45,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public bool RemoveAttackDie { get; init; }
     public bool ClearDefenseDice { get; init; }
     public bool SuppressAbilities { get; init; }
+    public bool SuppressAttackerAbilities { get; init; }
+    public int[] RemovedDefenseResults { get; init; } = [];
     public int? RemovedAttackDieIndex { get; init; }
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -248,6 +250,7 @@ internal sealed partial class BoardActions
             RemoveAttackDie = initialModifiers?.RemoveAttackDie ?? false,
             ClearDefenseDice = initialModifiers?.ClearDefenseDice ?? false,
             SuppressAbilities = initialModifiers?.SuppressAbilities ?? false,
+            SuppressAttackerAbilities = initialModifiers?.SuppressAttackerAbilities ?? false,
             AddedSurges = initialModifiers?.Surges,
             AddedBlast = initialModifiers?.Blast ?? 0
         };

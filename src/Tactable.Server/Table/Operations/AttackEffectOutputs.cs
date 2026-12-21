@@ -133,6 +133,48 @@ internal sealed partial class BoardActions
         return (long)face.Damage + face.Surge == count;
     }
 
+    internal ChoiceOptionView[] DefenseResultOptions()
+    {
+        var roll = CurrentAttackRoll;
+        if (CurrentAttack.ResultsLocked || !StoryVisibility.CanSeeRoll(board, roll, seat))
+            return [];
+        return roll.Dice.Select((die, index) => (die, index))
+            .Where(item => item.die.Pool == "defense" && !CurrentAttack.RemovedDefenseResults.Contains(item.index))
+            .Select(item => Option(item.index, $"第 {item.index + 1} 颗，{DiceText([item.die], showResult: true)}")).ToArray();
+    }
+
+    internal void RemoveDefenseResult(RuleBatchContext rules, int index)
+    {
+        var roll = CurrentAttackRoll;
+        var die = roll.Dice[index];
+        var face = Face(die);
+        var effects = CurrentAttack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
+        var modifiers = roll.Modifiers;
+        var conversions = new Dictionary<string, int>(CurrentAttack.RollConversions);
+        // 保留实体骰面和重掷记录。只扣该骰仍在防御池中的图标，不抵消额外的固定修正。
+        foreach (var icon in new[] { "block", "evade", "dodge", "accuracy", "damage", "surge" })
+        {
+            var count = IconCount(face, icon);
+            if (count == 0)
+                continue;
+            var key = $"defense.{icon}";
+            var remaining = roll.Dice.Where(d => d.Pool == "defense").Sum(d => IconCount(Face(d), icon))
+                + conversions.GetValueOrDefault(key);
+            var removed = Math.Min(count, Math.Max(0, remaining));
+            conversions[key] = conversions.GetValueOrDefault(key) - removed;
+            effects = ModifyRollField(effects, icon, -removed);
+            modifiers = ModifyRollField(modifiers, icon, -removed);
+        }
+        board.Attack = CurrentAttack with
+        {
+            EffectModifiers = effects, RollConversions = conversions,
+            RemovedDefenseResults = [.. CurrentAttack.RemovedDefenseResults, index]
+        };
+        UpdateAttackRoll(roll with { Modifiers = modifiers });
+        rules.Log("effect.removeDefenseDieResult", $"移除第 {index + 1} 颗防御骰的结果，{DiceText([die], showResult: true)}",
+            roll.TargetAudience);
+    }
+
     internal ChoiceOptionView[] AttackDiceToChooseFace(int? attackIcons, bool requireRerollable)
     {
         var roll = CurrentAttackRoll;
