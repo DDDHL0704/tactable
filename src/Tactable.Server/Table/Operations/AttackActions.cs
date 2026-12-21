@@ -34,6 +34,12 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public int? ModifiedReach { get; init; }
     public int RecoverStrain { get; init; }
     public int Cleave { get; init; }
+    public int[] SeparateCleaves { get; init; } = [];
+    public AttackTarget?[] CleaveChoices { get; init; } = [];
+
+    internal int[] CleaveAmounts(AttackOutcome outcome) =>
+        outcome.Cleave is { } ordinary ? [ordinary.DamagePerTarget, .. SeparateCleaves] : SeparateCleaves;
+
     public SurgeDef[]? EffectSurges { get; init; }
     public SurgeDef[]? AddedSurges { get; init; }
     public int AddedBlast { get; init; }

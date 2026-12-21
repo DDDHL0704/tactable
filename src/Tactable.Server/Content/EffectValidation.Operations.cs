@@ -507,6 +507,7 @@ internal sealed partial class EffectValidation
                     break;
                 case "addCleave":
                     args.Value("amount", 0);
+                    args.Check("separate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                         $"{position}的追加顺劈需要 attack.declare、attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;

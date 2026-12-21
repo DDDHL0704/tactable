@@ -9,7 +9,7 @@ namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
-    private void FinishAttack(RuleBatchContext rules, AttackResolution resolution, AttackTarget? cleave)
+    private void FinishAttack(RuleBatchContext rules, AttackResolution resolution)
     {
         var state = CurrentAttack;
         var roll = CurrentAttackRoll;
@@ -62,8 +62,10 @@ internal sealed partial class BoardActions
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
                 ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, "爆破", audience, damagedFigures);
-        if (outcome.Cleave is { } sweep && cleave is not null)
-            ApplyAttackDamage(rules, cleave, sweep.DamagePerTarget, "顺劈", audience, damagedFigures);
+        var cleaveAmounts = state.CleaveAmounts(outcome);
+        for (var i = 0; i < state.CleaveChoices.Length; i++)
+            if (state.CleaveChoices[i] is { } cleave)
+                ApplyAttackDamage(rules, cleave, cleaveAmounts[i], "顺劈", audience, damagedFigures);
 
         // 击败替代可能暂停并在续跑时触发其他击败事件，先保存攻击的收尾数据。
         rules.Story?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat);
