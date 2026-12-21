@@ -323,6 +323,19 @@ internal static partial class PackageValidation
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
                 $"场景 {scenario.Id} 的标记物或部署区无效");
 
+            if (scenario.SkirmishHazard is { } hazard)
+            {
+                var definition = package.Tokens.FirstOrDefault(t => t.Id == hazard.TokenDefId);
+                var placed = scenario.Tokens!.Where(t => t.DefId == hazard.TokenDefId).ToArray();
+                Require(scenario.HasSkirmishZones() && hazard is { Damage: > 0, Movement: > 0, DefeatPoints: > 0 }
+                    && hazard.TokenDefId != scenario.SkirmishControl?.TokenDefId
+                    && hazard.TokenDefId != scenario.SkirmishDelivery?.TokenDefId
+                    && definition?.Attackable is { RetainOnDefeat: false } && placed.Length > 0
+                    && placed.All(t => PackageEndpoints.IsPublicToken(t) && t.FaceUp != false
+                        && AttackableOptions.Read(t.Attackable, definition.Attackable) is { RetainOnDefeat: false }),
+                    $"场景 {scenario.Id} 的遭遇战危险标记需要可摧毁的公开标记和正数伤害、移动及分值");
+            }
+
             if (scenario.SkirmishDelivery is { } delivery)
                 Require(delivery.Points > 0 && delivery.SpeedPenalty >= 0 && scenario.HasSkirmishZones()
                     && delivery.TokenDefId != scenario.SkirmishControl?.TokenDefId

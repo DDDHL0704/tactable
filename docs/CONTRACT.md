@@ -1241,6 +1241,10 @@ type Roll = {
 
 遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 点胜利点。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
 
+遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number}`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
+
+轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格，移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
+
 遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末待选结束后、判胜前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 
 遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。处于阻挡地形时，该标记可作为互动和判断控制的量距端点，不能借此穿过阻挡格。以下两种选项互斥。

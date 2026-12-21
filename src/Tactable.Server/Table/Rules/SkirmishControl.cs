@@ -5,7 +5,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class SkirmishControl
 {
-    private static ScenarioDef? Scenario(RoomState room, BoardState board) => room.Mode == "skirmish"
+    internal static ScenarioDef? Scenario(RoomState room, BoardState board) => room.Mode == "skirmish"
         ? room.Package.Scenarios.FirstOrDefault(s => s.Id == (board.SkirmishScenarioId ?? room.ScenarioId))
         : null;
 
@@ -45,7 +45,7 @@ internal static class SkirmishControl
         }
     }
 
-    private static void Award(RuleBatchContext rules, string seat, int points, string reason)
+    internal static void Award(RuleBatchContext rules, string seat, int points, string reason)
     {
         var board = rules.Board;
         var score = board.Trackers.FindIndex(t => t.Id == $"vp-{seat}");

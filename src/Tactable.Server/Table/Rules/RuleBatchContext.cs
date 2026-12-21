@@ -237,7 +237,8 @@ internal sealed partial class RuleBatchContext
         {
             // 响应可能引出其他响应。全部结算后再继续伤害或弃掉打出的指令牌。
             var continuation = batch.Queue.FindIndex(hook => hook.Continuation &&
-                hook.EffectId is EffectRuntime.DamageContinuationId or CommandPlay.Discard or CommandPlay.Next);
+                hook.EffectId is EffectRuntime.DamageContinuationId or CommandPlay.Discard or CommandPlay.Next
+                    or SkirmishHazards.Damage or SkirmishHazards.Reposition);
             return continuation >= 0 ? continuation : batch.Queue.Count;
         }
     }

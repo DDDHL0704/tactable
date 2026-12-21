@@ -211,7 +211,7 @@ internal sealed partial class BoardActions
             if (rules is null)
                 ChangeDamage(token, door, state, damage);
             else
-                damage = ApplyObjectAttackDamage(rules, target, damage, "攻击", roll.TargetAudience);
+                damage = ApplyObjectAttackDamage(rules, target, damage, "攻击", roll.TargetAudience, roll.AttackerFigureId);
         }
 
         board.Rolls[index] = roll with { Applied = true };

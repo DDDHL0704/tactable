@@ -222,7 +222,7 @@ internal sealed partial class BoardActions
             ApplyEffectFigureDamage(target.Id, damage, audience, sourceFigureId, damageLabel);
         else
             ApplyObjectAttackDamage(rules!, target, damage, damageLabel,
-                StoryVisibility.Intersect(audience, ObjectAudience(board, target)));
+                StoryVisibility.Intersect(audience, ObjectAudience(board, target)), sourceFigureId);
     }
 
     internal void ApplyEffectFigureDamage(string figureId, int damage, string? audience, string? sourceFigureId, string label)
@@ -322,7 +322,7 @@ internal sealed partial class BoardActions
     {
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
         if (target.Kind != "figure")
-            return ApplyObjectAttackDamage(rules, target, damage, source, audience);
+            return ApplyObjectAttackDamage(rules, target, damage, source, audience, CurrentAttack.AttackerId);
 
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
