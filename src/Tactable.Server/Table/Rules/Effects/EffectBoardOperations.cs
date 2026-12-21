@@ -668,6 +668,12 @@ internal sealed partial class EffectExecution
             return;
         var active = RequireActive(figure);
         var action = Board.ActionState;
+        if (Arg("perHostileDefeat").ValueKind == JsonValueKind.True)
+        {
+            Board.ActionState = action with { ActionsGrantedForDefeats = action.ActionsGrantedForDefeats ?? 0 };
+            state.Changed = true;
+            return;
+        }
         var kind = ArgText("actionKind");
         Board.ActionState = action with
         {

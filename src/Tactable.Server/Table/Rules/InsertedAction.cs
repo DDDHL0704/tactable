@@ -155,6 +155,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var stopped = board.ActionState.DisplacingFigures;
         board.ActionState = missionEnded && !previous.ActionState.IsInsertedAction ? new() : previous.ActionState with
         {
+            // 插入期间的击败归外层激活，插入行动本身不能花这些行动。
+            HostileDefeats = previous.ActionState.HostileDefeats + board.ActionState.HostileDefeats,
             DisplacingFigures = stopped,
             MovementPoints = previous.Activation?.FigureId is { } id && stopped.Contains(id)
                 ? 0 : previous.ActionState.MovementPoints

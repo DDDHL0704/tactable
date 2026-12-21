@@ -277,6 +277,24 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task DefeatActionRequiresActiveCommandUserAndUnrestrictedActions()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        var bonus = Effect("card", "p1-card-01",
+            """{"type":"extraAction","target":{"kind":"self"},"perHostileDefeat":true}""");
+        bonus["timing"] = new JsonArray("card.commandPlay");
+        package["effects"] = new JsonArray(bonus);
+        Assert.Contains("perHostileDefeat", await Error(http, package));
+
+        card["commandUser"]!["duringActivation"] = true;
+        bonus["operations"]![0]!["actionKind"] = "move";
+        Assert.Contains("perHostileDefeat", await Error(http, package));
+    }
+
+    [Fact]
     public async Task BeforeModifiersRequiresDefenderAndOneMove()
     {
         using var http = app.CreateClient();
