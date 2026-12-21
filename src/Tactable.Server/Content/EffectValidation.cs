@@ -165,6 +165,8 @@ internal sealed partial class EffectValidation
                     ? command.CommandUser is { Massive: true } && effect.Timing is [RuleTiming.FigureBeforeDisplacement]
                     : role == "active"
                     ? command.CommandUser is not null && effect.Timing is [RuleTiming.ActivationStart]
+                    : role == "support" && effect.Timing is [RuleTiming.ActivationStart]
+                    ? command.CommandUser is { DuringActivation: false } && effect.Choices is null
                     : role is "attacker" or "defender" or "support" && command.CommandUser is not null
                         && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
                             or RuleTiming.AttackBeforeModifiers or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]

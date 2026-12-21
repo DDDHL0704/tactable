@@ -400,6 +400,20 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task ReadySupportCannotRequireTheActiveFigureAsItsUser()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true, ["duringActivation"] = true };
+        var response = Effect("card", "p1-card-01", """{"type":"exhaustGroup","groupRef":"source.groupId"}""");
+        response["timing"] = new JsonArray("activation.start");
+        response["source"]!["commandResponse"] = "support";
+        package["effects"] = new JsonArray(response);
+        Assert.Contains("commandResponse", await Error(http, package));
+    }
+
+    [Fact]
     public async Task DefeatActionRequiresActiveCommandUserAndUnrestrictedActions()
     {
         using var http = app.CreateClient();
