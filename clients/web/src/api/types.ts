@@ -385,6 +385,8 @@ export type CardInstance = {
   attachedToGroupId?: string;
   /** 借来打出的指令牌（#1034）在场上时记着原属方，结算完回那一方的弃牌堆。 */
   commandReturnSeat?: Seat;
+  /** 复制别的指令牌打出、还在场上的牌（#1048）：defId 是被复制的那张（按它结算），这里是实体牌原来的定义。弃置后省略。 */
+  commandOriginalDefId?: string;
 };
 export type Zone = {
   id: string;
