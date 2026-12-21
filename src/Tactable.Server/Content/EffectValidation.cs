@@ -608,7 +608,7 @@ internal sealed partial class EffectValidation
             && (target.Kind != "adjacent" || target.MinRange <= 1),
             $"{label}的 minRange 需要在场棋子目标及不超过范围上限的非负距离");
         Require(target.AttackTargetRadius is null || target is
-            { AttackTargetRadius: > 0, Kind: "playerChoice", ObjectKind: "damageable", Selector: null,
+            { AttackTargetRadius: > 0, Kind: "playerChoice", ObjectKind: "damageable" or "figure", Selector: null,
               Anchor: null, Range: null, LineOfSight: null, LineOfSightTo: null },
             $"{label}的 attackTargetRadius 需要正整数和独立的 playerChoice 受伤目标筛选");
         Require(target.TokensOnly is null || target.ObjectKind == "damageable",

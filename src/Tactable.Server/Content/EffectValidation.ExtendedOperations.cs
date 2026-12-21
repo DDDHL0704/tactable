@@ -99,7 +99,8 @@ internal sealed partial class EffectValidation
                 break;
             case "chooseTargets":
                 args.Target("target");
-                args.Check("maxCount", value => Integer(value, 1) && value.GetInt32() <= 256);
+                args.Check("maxCount", value => Integer(value, 1) && value.GetInt32() <= 256
+                    || String(value) == "printedAttackDice" && OnlyAt(scope.Timing, RuleTiming.AttackAfter));
                 args.String("storeAs");
                 args.String("prompt");
                 break;

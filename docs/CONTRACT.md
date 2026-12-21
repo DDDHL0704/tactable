@@ -438,7 +438,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `interact.after` 中可用 `interact.ruleId` 匹配本次成功互动的剧本规则 ID。
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
 - 在场棋子和英雄可用 `minRange` 限定最短距离，边界包含在内。可以只设下限。与 `range` 同用时下限不能超过上限，两个界限都按完整底座到中心的最短距离判断。
-- `kind: "playerChoice"` 和 `objectKind: "damageable"` 可配正整数 `attackTargetRadius`。以本次指定的目标格为中心，沿用范围伤害测距，含中心格、可选棋子、正面可受伤标记和关闭的可受伤门。无需命中。缺少攻击目标格时无候选。不能同时指定 selector、anchor、range 或视线筛选。可配 `excludeRef: "attack.target"` 排除原目标，用相同筛选的 `hasTargets` 检查候选。配合 `damage` 只对选中的一项结算伤害和摧毁。
+- `kind: "playerChoice"` 和 `objectKind: "damageable"` 或 `"figure"` 可配正整数 `attackTargetRadius`。填 `"figure"` 仅列棋子，不含门和标记。以本次指定的目标格为中心，沿用范围伤害测距，含中心格、可选棋子、正面可受伤标记和关闭的可受伤门。无需命中。缺少攻击目标格时无候选。不能同时指定 selector、anchor、range 或视线筛选。可配 `excludeRef: "attack.target"` 排除原目标，用相同筛选的 `hasTargets` 检查候选。配合 `damage` 只对选中的一项结算伤害和摧毁。
 - `objectKind: "damageable"` 默认包含棋子和可受伤的标记物。填 `tokensOnly: true` 时只选可见、正面、有生命值的标记物。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
@@ -506,6 +506,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
+| `gainConditions` | `target`、`category`、`count`（正整数或数值引用）、`chooseSeat?`。逐个为目标选择该类别中尚未持有且未免疫的不同状态。默认由效果所属座位选择，填 `opponent` 时由对手选择。候选不足时按可用数结算，数量引用为零时跳过。全部选完按次序获得，沿用状态触发和整批撤销。 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项，可用 `category` 筛选类别。默认由效果座位选择。填 `chooser: "targetOwner"` 时，由能看到效果和棋子的目标座位选择。填 `optional: true` 可跳过，即使只有一项也提问。必选且只有一项时直接弃置，没有候选时跳过。 |
 | `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |
 | `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子或获授能力的棋子获得该类别的状态 |
@@ -685,7 +686,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forceAttackMiss` | 无参数。用于 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。骰池、掷骰、花费涌动和独立于命中的效果照常结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
 | `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
-| `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。默认所属座位逐个选择。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
+| `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
