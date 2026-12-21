@@ -756,6 +756,11 @@ public sealed class EffectRuntimeTests
         Assert.False(execution.Matches(new("hasTargets") { Target = target with { MinCount = 2 } }));
         Assert.True(execution.Matches(new("hasTargets") { Target = target with { StrainBelowEndurance = null, MinCount = 3 } }));
         Assert.True(execution.Matches(new("hasTargets") { Target = target with { HasConditionCategory = null, MinCount = 2 } }));
+        var wounded = target with { MinDamage = 1 };
+        Assert.False(execution.Matches(new("hasTargets") { Target = wounded }));
+        room.Board.Figures[0] = room.Board.Figures[0] with { Damage = 1 };
+        Assert.True(execution.Matches(new("hasTargets") { Target = wounded }));
+        Assert.False(execution.Matches(new("hasTargets") { Target = wounded with { MinDamage = 2 } }));
         room.Board.Effects.Stats.Clear();
         Assert.False(execution.Matches(new("hasTargets") { Target = target }));
     }

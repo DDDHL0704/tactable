@@ -689,6 +689,8 @@ internal sealed partial class EffectValidation
         Require(target.MinFigureCost.ValueKind == JsonValueKind.Undefined
             || target.ObjectKind is "figure" or "hero" && Arguments.IsNumberValue(target.MinFigureCost, 0),
             $"{label}的 minFigureCost 需要 figure 或 hero 目标及非负整数或数值表达式");
+        Require(target.MinDamage is null || target.ObjectKind is "figure" or "hero" && target.MinDamage >= 0,
+            $"{label}的 minDamage 需要 figure 或 hero 目标及非负整数");
         Require(target.MinStrain is null || target.ObjectKind is "figure" or "hero" && target.MinStrain >= 0,
             $"{label}的 minStrain 需要 figure 或 hero 目标及非负整数");
         Require(target.StrainBelowEndurance is null || target.ObjectKind is "figure" or "hero",

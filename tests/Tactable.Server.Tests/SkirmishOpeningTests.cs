@@ -18,6 +18,98 @@ public sealed class SkirmishOpeningTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ExclusiveAttachmentReplacesOnlyTheAttachedUnitsSurges(bool attach)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var kit = Attachment("kit", 1, new() { Surges = [new(1, 0, 2, "穿透")] }, "p1-unit-1");
+        await game.Join(demo with
+        {
+            Cards = [.. demo.Cards, kit],
+            Dice = demo.Dice.Select(d => d.Id == "strike" ? d with
+                { Faces = Enumerable.Repeat(new DieFace(1, 1, 0, 0, 0, 0, null), 6).ToArray() } : d).ToArray(),
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Unique = true, Health = 10, Attack = new("melee", ["strike"]),
+                Defense = [], Surges = [new(1, 2, 0, "加伤")]
+            }).ToArray()
+        });
+        var actor = await game.Group("p1", 1);
+        var target = await game.Group("p2", 1);
+        await game.Red.Apply(new { type = "figure.move", figureId = actor.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = target.FigureIds[0], x = 2, y = 1 }, game.Token);
+        if (attach)
+            await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var attack = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, game.Token);
+        var option = Assert.Single(attack.Action.Choice!.Options!, o => o.Id != "finish");
+        Assert.Contains(attach ? "穿透" : "加伤", option.Label);
+        var done = await game.Choose(game.Red, attack, option.Id);
+        Assert.Equal(attach ? 1 : 3, done.Figures.Single(f => f.Id == target.FigureIds[0]).Damage);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(0, undo.Figures.Single(f => f.Id == target.FigureIds[0]).Damage);
+    }
+
+    [Theory]
+    [InlineData("none", 2, false)]
+    [InlineData("single", 2, true)]
+    [InlineData("single", 4, false)]
+    [InlineData("multiple", 2, true)]
+    [InlineData("multiple", 4, false)]
+    public async Task AttachedSupportChecksRangeFromTheGroupMember(string scope, int row, bool offered)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var ally = new TargetSpec("context")
+        {
+            Selector = "attack.attacker", ObjectKind = "figure", Relation = "ally", Range = 1
+        };
+        var source = new EffectSource("card", "kit")
+        {
+            GroupAttachment = "attached",
+            AttackScope = scope == "single" ? ally : null,
+            AttackScopes = scope == "multiple" ? [ally with { Relation = "enemy" }, ally] : null
+        };
+        var boost = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":1}""", Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = 10, Attack = new("melee", ["strike"]),
+                Defense = [], Surges = [], Tags = u.Id == "p1-unit-3" ? ["support"] : []
+            }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["support"]))],
+            Effects = [new("assist", 1, source, "triggered", [RuleTiming.AttackRoll], [boost])
+                { Cost = new(null, 0) { Exhaust = true, Optional = true } }]
+        });
+        var actor = await game.Group("p1", 1);
+        var helper = await game.Group("p1", 3);
+        var target = await game.Group("p2", 1);
+        foreach (var (group, x, y) in new[] { (actor, 1, 1), (helper, 1, row), (target, 2, 1) })
+            await (group == target ? game.Blue : game.Red).Apply(new
+                { type = "figure.move", figureId = group.FigureIds[0], x, y }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var attack = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, game.Token);
+        Assert.Equal(offered, attack.Action.Choice is not null);
+        var done = offered ? await game.Choose(game.Red, attack, "pay") : attack;
+        Assert.Equal(offered ? 1 : 0, Assert.Single(done.Rolls).Modifiers.Accuracy);
+        CardView Kit(TableView view) => view.Zones.Single(z => z.Id == "p1-play").Cards.Single();
+        Assert.Equal(offered, Kit(done).Exhausted);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.False(Kit(undo).Exhausted);
+        Assert.Empty(undo.Rolls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task OpeningChecksAllAttachmentSlotsBeforeDrawingAMission(bool conflict)
     {
         await using var game = new Game();

@@ -325,7 +325,11 @@ public sealed record CardDef(
     public WeaponModificationDef? Modification { get; init; }
 }
 
-public sealed record SkirmishAttachmentDef(string[]? TagsAny = null, bool? Unique = null, bool? Massive = null);
+public sealed record SkirmishAttachmentDef(string[]? TagsAny = null, bool? Unique = null, bool? Massive = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SurgeDef[]? Surges { get; init; }
+}
 
 public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Unique = false)
 {
