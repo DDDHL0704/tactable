@@ -316,7 +316,7 @@ internal sealed partial class BoardActions
             {
                 var indirect = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                     .Where(item => item.assessment is { Reason: "没有视线", Distance: not null }
-                        && HasVisibleEmptyNeighbor(geometry, MeasureTarget.ForFigure(attacker.Id), sight, target.Id, item.cell))
+                        && HasVisibleEmptyNeighbor(geometry, MeasureTarget.ForFigure(attacker.Id), sight, MeasureTarget.ForFigureCell(target.Id, item.cell)))
                     .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value));
                 positions = [.. positions.Concat(indirect).OrderBy(position => position.Cell!.Value.Y)
                     .ThenBy(position => position.Cell!.Value.X)];
@@ -340,12 +340,20 @@ internal sealed partial class BoardActions
         if (token is not null)
         {
             var cell = new Cell(token.X, token.Y);
+            // 阻挡标记本身可以作为终点，但判断旁边的空格是否可见时不能穿过它。
+            var sightGeometry = geometry;
             if (TableGeometry.TokenTerrain(board, room.Package, token) is "#")
                 geometry = TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id);
             var assessment = Targeting.Evaluate(geometry, from,
                 [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight,
                 ignoreTargetOccupants: true).Single();
-            var positions = assessment.IsLegal ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
+            var indirect = ranged && !suppressAbilities && assessment is { Reason: "没有视线", Distance: not null }
+                && EffectRuntime.HasPassiveAttackTargets(room)
+                && EffectRuntime.HasPassiveAttackTargetRule(room, board, sightGeometry, attacker, seat, attack.Type,
+                    new(target, label, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId)
+                && HasVisibleEmptyNeighbor(geometry, MeasureTarget.ForFigure(attacker.Id), sight,
+                    MeasureTarget.At(cell), sightGeometry);
+            var positions = assessment.IsLegal || indirect ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
             return new(target, label, positions, assessment.Reason);
         }
 
@@ -407,16 +415,16 @@ internal sealed partial class BoardActions
     }
 
     private bool HasVisibleEmptyNeighbor(BoardGeometry geometry, MeasureTarget from, AttackSight sight,
-        string targetId, Cell target)
+        MeasureTarget to, BoardGeometry? sightGeometry = null)
     {
-        var to = MeasureTarget.ForFigureCell(targetId, target);
+        var target = to.Cell;
         for (var y = Math.Max(0, target.Y - 1); y <= Math.Min(board.Map.Height - 1, target.Y + 1); y++)
             for (var x = Math.Max(0, target.X - 1); x <= Math.Min(board.Map.Width - 1, target.X + 1); x++)
             {
                 var cell = new Cell(x, y);
                 var space = MeasureTarget.At(cell);
                 if (cell != target && !board.Figures.Any(figure => IsAttackFigure(figure) && Occupies(figure, cell))
-                    && geometry.IsAdjacent(space, to) && sight.CanSee(geometry, from, space))
+                    && geometry.IsAdjacent(space, to) && sight.CanSee(sightGeometry ?? geometry, from, space))
                     return true;
             }
 

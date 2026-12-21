@@ -535,6 +535,58 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(null, false, false, 4)]
+    [InlineData(false, false, false, 4)]
+    [InlineData(true, true, false, 4)]
+    [InlineData(true, false, false, 3)]
+    [InlineData(true, false, false, 4)]
+    [InlineData(true, false, true, 4)]
+    public async Task RangedAttackCanTargetObjectAdjacentToVisibleEmptySpace(
+        bool? includeObjects, bool restricted, bool blocking, int accuracy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: accuracy, rerolls: 0, customize: package =>
+        {
+            var beacon = package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "beacon")!;
+            beacon["attackable"] = JsonNode.Parse("""{"health":8}""");
+            if (restricted)
+                beacon["attackable"]!["attackerSeats"] = new JsonArray("p2");
+            if (blocking)
+                beacon["terrain"] = "#";
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"indirect","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"passive","timing":["attack.targetCheck"],
+                  "operations":[{"type":"attackTargetAdjacentToVisibleSpace"}]}]
+                """);
+            if (includeObjects.HasValue)
+                package["effects"]![0]!["operations"]![0]!["includeObjects"] = includeObjects.Value;
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(player, "p1-unit-2", "p1", 3, 1, token);
+        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 5, y = 1 }, token);
+        var id = placed.Tokens.Single(t => t.X == 5 && t.Y == 1).Id;
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var attack = new { type = "attack.declare", attackerFigureId = attacker.Id, target = new { kind = "token", id } };
+        if (includeObjects != true || restricted)
+        {
+            Assert.False((await player.Do(attack, token)).Ok);
+            return;
+        }
+
+        var settled = await player.Apply(attack, token);
+        var roll = Assert.Single(settled.Rolls);
+        Assert.Equal(new Cell(5, 1), roll.TargetCell);
+        Assert.Equal(4, roll.Measure!.Distance);
+        Assert.Equal(accuracy >= 4, roll.Tally!.Hit);
+        Assert.Equal(accuracy >= 4 ? 3 : 0, settled.Tokens.Single(t => t.Id == id).Damage);
+    }
+
+    [Theory]
     [InlineData(false, "ordinary")]
     [InlineData(true, "ordinary")]
     [InlineData(true, "massive")]

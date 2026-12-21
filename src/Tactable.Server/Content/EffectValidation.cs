@@ -398,7 +398,10 @@ internal sealed partial class EffectValidation
                     && effect.Operations[0].Arguments?.ContainsKey("ignoreFigures") == true);
             var operationAllowed = effect.Operations is
                 [{ Type: "blockAttackTarget", Arguments: null or { Count: 0 } }]
-                or [{ Type: "attackTargetAdjacentToVisibleSpace", Arguments: null or { Count: 0 } }]
+                || effect.Operations is [{ Type: "attackTargetAdjacentToVisibleSpace" } adjacent]
+                    && (adjacent.Arguments is null or { Count: 0 } || adjacent.Arguments.Count == 1
+                        && adjacent.Arguments.TryGetValue("includeObjects", out var includeObjects)
+                        && includeObjects.ValueKind is JsonValueKind.True or JsonValueKind.False)
                 || sightOperation || reachOperation;
             Require(OnlyAt(effectTimings, RuleTiming.AttackTargetCheck) && sourceAllowed && operationAllowed && effect is
                 {

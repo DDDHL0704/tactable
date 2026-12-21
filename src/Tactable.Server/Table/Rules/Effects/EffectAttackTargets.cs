@@ -34,6 +34,8 @@ internal static partial class EffectRuntime
             RuleTiming.AttackTargetCheck, sourceEffectId);
         var candidateFigureId = candidate.Target.Kind == "figure" ? candidate.Target.Id : null;
         return Discover(rules, trigger).Any(effect => effect.Definition.Operations[0].Type == operation
+            && (candidate.Target.Kind == "figure" || operation != "attackTargetAdjacentToVisibleSpace"
+                || effect.Definition.Operations[0].Arguments?.GetValueOrDefault("includeObjects").ValueKind == JsonValueKind.True)
             && (effect.FigureId == attacker.Id
                 || operation == "blockAttackTarget" && effect.FigureId == candidateFigureId)
             && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions));
