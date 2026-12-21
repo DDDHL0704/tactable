@@ -287,6 +287,8 @@ internal static partial class EffectRuntime
                             {
                                 if (role == "support")
                                 {
+                                    if (trigger.Timing == RuleTiming.DiceReroll && seat == window.Seat)
+                                        continue;
                                     if (def is null || zone.Kind != "hand"
                                         || (testWindow || diceWindow) && !board.Figures.Any(f => f.Id == window.FigureId && f.Owner == seat))
                                         continue;

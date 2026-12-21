@@ -300,6 +300,9 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
                         Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");
                     break;
+                case "removeRerolledResult":
+                    Require(OnlyAt(scope.Timing, RuleTiming.DiceReroll), $"{position}的重掷结果移除需要 dice.reroll 时点");
+                    break;
                 case "removeDefenseDieResult":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
                         $"{position}的防御骰结果移除需要 attack.beforeSurges 时点");

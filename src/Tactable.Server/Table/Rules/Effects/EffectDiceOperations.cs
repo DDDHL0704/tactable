@@ -248,7 +248,7 @@ internal sealed partial class EffectExecution
     }
 
     private static int RolledSuccesses(RuleBatchContext rules, RollDie[] dice) =>
-        dice.Sum(die => rules.Room.Package.Dice.Single(definition => definition.Id == die.DieId).Faces[die.Face].Surge);
+        dice.Where(die => !die.ResultRemoved).Sum(die => rules.Room.Package.Dice.Single(definition => definition.Id == die.DieId).Faces[die.Face].Surge);
 
     private void ApplyTestResult(string figureId, int successes, bool passed)
     {
@@ -256,6 +256,20 @@ internal sealed partial class EffectExecution
             state.Values[store] = JsonSerializer.SerializeToElement(successes);
 
         Insert(Read<EffectOp[]>(passed ? "onSuccess" : "onFailure") ?? [], figureId);
+    }
+
+    private void RemoveRerolledResult()
+    {
+        var data = state.Trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json)!;
+        var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+        var options = actions.RerolledResultOptions(data);
+        if (options.Length == 0)
+            return;
+        var selected = Pick("rerolledResult", options, "选择要移除结果的重掷骰");
+        if (selected is null)
+            return;
+        actions.RemoveRerolledResult(rules, data.AttackId, int.Parse(selected, CultureInfo.InvariantCulture));
+        state.Changed = true;
     }
 
     private void RemoveDefenseDieResult()
@@ -361,7 +375,7 @@ internal sealed partial class EffectExecution
 
     private Dictionary<string, int> SumRoll(RollDie[] dice)
     {
-        var faces = dice.Select(die =>
+        var faces = dice.Where(die => !die.ResultRemoved).Select(die =>
             rules.Room.Package.Dice.Single(item => item.Id == die.DieId).Faces[die.Face]).ToArray();
         return new()
         {

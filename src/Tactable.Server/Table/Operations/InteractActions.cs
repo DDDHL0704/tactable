@@ -1256,6 +1256,8 @@ internal sealed partial class BoardActions
             }
         }
         board.Rolls[index] = roll with { Dice = dice };
+        var rerolled = Enumerable.Range(0, dice.Length).Where(i => dice[i].Rerolled && !roll.Dice[i].Rerolled).ToArray();
+        OfferRerollResponse(context, roll, roll.Seat, rerolled);
     }
 
     internal string? ApplyTestDicePool(RuleBatchContext context, string rollId, string? seedText, string triggerKey,

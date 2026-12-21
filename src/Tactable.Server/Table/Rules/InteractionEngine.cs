@@ -82,7 +82,7 @@ internal static class InteractionEngine
             throw new ArgumentException("检定结果须与属性骰池一致", nameof(dice));
 
         // 每个涌动符号计一次成功，同一骰面可以有多个。未达标的成功留给同一目标的下次检定。
-        var rolled = dice.Sum(die => definitions[die.DieId].Faces[die.Face].Surge);
+        var rolled = dice.Where(die => !die.ResultRemoved).Sum(die => definitions[die.DieId].Faces[die.Face].Surge);
         var total = Math.Max(0, checked(Math.Max(0, rolled + automaticSuccesses - penalty)
             + retainedSuccesses + successModifier));
         return total >= requiredSuccesses
