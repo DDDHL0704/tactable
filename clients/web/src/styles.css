@@ -951,6 +951,11 @@ select {
   text-decoration: line-through;
   opacity: 0.4;
 }
+/* 部分部署后等增援的组员（#954）：没被击败，所以不划线，只淡下去、虚线框。 */
+.chip.awaiting {
+  border-style: dashed;
+  opacity: 0.4;
+}
 /* 失去行动能力的棋子：编号淡下去，和地图上的半透明对应。 */
 .chip.incapacitated {
   opacity: 0.5;
@@ -1657,6 +1662,11 @@ select {
 .pb-sum {
   display: flex;
   gap: 16px;
+}
+/* 遭遇战超出部署费、指令牌张数或预算时整项标红；服务器开局时按同样的规则检查。 */
+.pb-sum .over,
+.pb-sum .over b {
+  color: var(--danger);
 }
 
 /* ---- 计数器 ---- */

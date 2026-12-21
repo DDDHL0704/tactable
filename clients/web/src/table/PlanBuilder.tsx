@@ -7,6 +7,8 @@ import { useUnitPeek } from "./Peek";
 
 /** 返回操作是否成功：载入失败时不洗牌、不关窗。 */
 type Run = (op: Op) => Promise<boolean>;
+/** 方案放到桌面后的收尾：洗牌库，或从牌库顶抽 count 张到场上。 */
+type Step = { to: "deck" | "play"; count: number };
 
 const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "开局方案", packageId, groups: [], cards: [] });
 
@@ -45,9 +47,9 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const [plan, setPlan] = useState<Plan>(() => blank(pkg.id));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // 方案已经放到桌面、只差洗牌或抽到场上时那一步失败了：记下还差哪步，重试只补这一步。
+  // 方案已经放到桌面、只差洗牌或抽到场上时某一步失败了：记下还差哪几步，重试从失败的那步接着做。
   // 再载入一遍方案会把部署组和卡重复放一份（界面检查第 24 条）。
-  const [rest, setRest] = useState<{ to: "deck" | "play"; count: number } | null>(null);
+  const [rest, setRest] = useState<Step[] | null>(null);
 
   useEffect(() => {
     api.plans(pkg.id).then((list) => {
@@ -80,6 +82,16 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const armyCost = plan.groups.reduce((a, g) => a + g.count * (units.find((u) => u.id === g.unitDefId)?.cost ?? 0), 0);
   const cardCost = plan.cards.reduce((a, c) => a + c.count * (cards.find((d) => d.id === c.cardDefId)?.cost ?? 0), 0);
   const empty = totalGroups + totalCards === 0;
+  // 遭遇战（#989）：升级牌开场正面放在场上区，费用和部署组一起算 40 点；指令牌 15 张进牌库，预算 15 点加升级牌的加值。
+  const skirmish = !p.campaign;
+  const defOf = new Map(cards.map((c) => [c.id, c]));
+  const picked = (f: (d: CardDef) => boolean) => plan.cards.filter((c) => { const d = defOf.get(c.cardDefId); return d ? f(d) : false; });
+  const upgrades = skirmish ? picked((d) => Boolean(d.skirmishUpgrade)) : [];
+  const upgradeCount = upgrades.reduce((a, c) => a + c.count, 0);
+  const sum = (list: Plan["cards"], f: (d: CardDef) => number) => list.reduce((a, c) => a + c.count * f(defOf.get(c.cardDefId)!), 0);
+  const commands = skirmish ? picked((d) => d.deck === "command") : [];
+  const commandCount = commands.reduce((a, c) => a + c.count, 0);
+  const commandBudget = 15 + sum(upgrades, (d) => d.skirmishUpgrade?.commandCostBonus ?? 0);
 
   // busy 要等重渲染才禁用按钮，连点时第二下可能已经进来；用 ref 当场挡住。
   const lock = useRef(false);
@@ -97,29 +109,35 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
       setBusy(false);
     }
   };
-  const save = async () => {
-    const stored = await api.savePlan({ ...plan, name: plan.name.trim() || "开局方案" });
+  const save = async (base = plan) => {
+    const stored = await api.savePlan({ ...base, name: base.name.trim() || "开局方案" });
     setPlans((list) => [...list.filter((p) => p.id !== stored.id), stored]);
     setPlan(stored);
     return stored;
   };
   // 载入总是把卡按方案顺序追加到牌库底。洗进牌库就紧接着洗一次；
   // 摆到场上就从牌库顶抽同样张数到场上，所以要求载入前牌库是空的，否则会抽到原来的牌。
-  const finish = async (step: { to: "deck" | "play"; count: number }) => {
-    const ok =
-      step.to === "deck"
-        ? await run({ type: "card.shuffle", zoneId: deck.id })
-        : !play || (await run({ type: "card.draw", fromZoneId: deck.id, toZoneId: play.id, count: step.count }));
-    if (ok) return onClose();
-    setRest(step);
-    setFailure(step.to === "deck" ? "方案已放到桌面，洗牌没成功" : "方案已放到桌面，抽到场上没成功");
+  const finish = async (steps: Step[]) => {
+    for (const [i, step] of steps.entries()) {
+      const ok =
+        step.to === "deck"
+          ? await run({ type: "card.shuffle", zoneId: deck.id })
+          : !play || (await run({ type: "card.draw", fromZoneId: deck.id, toZoneId: play.id, count: step.count }));
+      if (ok) continue;
+      setRest(steps.slice(i));
+      return setFailure(step.to === "deck" ? "方案已放到桌面，洗牌没成功" : "方案已放到桌面，抽到场上没成功");
+    }
+    onClose();
   };
   const apply = (to: "deck" | "play") =>
     guard(async () => {
-      const stored = await save();
+      // 遭遇战的升级牌排在最前：载入后在牌库最上面，先抽这几张到场上，剩下的指令牌再洗。
+      const ordered = upgradeCount > 0 ? { ...plan, cards: [...upgrades, ...plan.cards.filter((c) => !upgrades.includes(c))] } : plan;
+      const stored = await save(ordered);
       if (!(await run({ type: "plan.apply", planId: stored.id }))) return setFailure("没能放到桌面，方案已保存");
       if (totalCards === 0) return onClose();
-      await finish({ to, count: totalCards });
+      const steps: Step[] = upgradeCount > 0 ? [{ to: "play", count: upgradeCount }, { to: "deck", count: 0 }] : [{ to, count: totalCards }];
+      await finish(steps);
     });
   const canPlay = play !== null && deck.count === 0;
   const remove = () => {
@@ -228,19 +246,30 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
           )}
         </div>
         <footer>
-          <span className="pb-sum">
-            <span>
-              军队 <b>{totalGroups}</b> 组 <b>{armyCost}</b> 点
+          {skirmish ? (
+            <span className="pb-sum">
+              <span className={armyCost + sum(upgrades, (d) => d.cost ?? 0) > 40 ? "over" : undefined}>
+                军队 <b>{totalGroups}</b> 组{upgradeCount > 0 && <> + 升级 <b>{upgradeCount}</b> 张</>} <b>{armyCost + sum(upgrades, (d) => d.cost ?? 0)}</b>/40 点
+              </span>
+              <span className={commandCount !== 15 || sum(commands, (d) => d.cost ?? 0) > commandBudget ? "over" : undefined}>
+                指令牌 <b>{commandCount}</b>/15 张 <b>{sum(commands, (d) => d.cost ?? 0)}</b>/{commandBudget} 点
+              </span>
             </span>
-            <span>
-              卡牌 <b>{totalCards}</b> 张 <b>{cardCost}</b> 点
+          ) : (
+            <span className="pb-sum">
+              <span>
+                军队 <b>{totalGroups}</b> 组 <b>{armyCost}</b> 点
+              </span>
+              <span>
+                卡牌 <b>{totalCards}</b> 张 <b>{cardCost}</b> 点
+              </span>
             </span>
-          </span>
+          )}
           {failure && <span className="error">{failure}</span>}
           <span className="spacer" />
           {rest ? (
             <button className="primary" disabled={busy} onClick={() => void guard(() => finish(rest))}>
-              {rest.to === "deck" ? "重试洗牌" : "重试抽到场上"}
+              {rest[0].to === "deck" ? "重试洗牌" : "重试抽到场上"}
             </button>
           ) : (
             <>
@@ -252,16 +281,22 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
               <button disabled={busy || empty} onClick={() => void guard(async () => void (await save()))}>
                 保存
               </button>
-              {totalCards === 0 ? (
-                <button className="primary" disabled={busy || empty} onClick={() => void apply("deck")}>
+              {totalCards === 0 || skirmish ? (
+                // 遭遇战一个按钮：升级牌抽到场上、指令牌洗进牌库；有升级牌时要从空牌库开始，才抽得到它们。
+                <button
+                  className="primary"
+                  disabled={busy || empty || (upgradeCount > 0 && deck.count > 0)}
+                  title={upgradeCount > 0 && deck.count > 0 ? "牌库里还有牌" : undefined}
+                  onClick={() => void apply("deck")}
+                >
                   放到桌面
                 </button>
               ) : (
                 <>
-                  <button className={p.campaign ? "" : "primary"} disabled={busy} onClick={() => void apply("deck")}>
+                  <button disabled={busy} onClick={() => void apply("deck")}>
                     洗进牌库
                   </button>
-                  <button className={p.campaign ? "primary" : ""} disabled={busy || !canPlay} title={canPlay ? undefined : "牌库里还有牌"} onClick={() => void apply("play")}>
+                  <button className="primary" disabled={busy || !canPlay} title={canPlay ? undefined : "牌库里还有牌"} onClick={() => void apply("play")}>
                     摆到场上
                   </button>
                 </>
