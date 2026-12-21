@@ -380,6 +380,8 @@ internal static partial class EffectRuntime
                                 var user = role switch
                                 {
                                     // 整项主动能力完成后由原使用者响应，不沿用最后一次攻击的参战者。
+                                    "afterSpecial" when window.Seat == seat
+                                        => board.Figures.Find(f => f.Id == window.FigureId),
                                     "effectUser" when window.Seat == seat
                                         && definitions.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
                                             && d.Source.Kind == "unit" && d.Mode == "activated")

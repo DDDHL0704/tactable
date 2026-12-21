@@ -158,6 +158,8 @@ internal sealed partial class EffectValidation
                     : role == "groupEnd"
                     ? command is { CommandUser: null, CommandCancel: null } && effect.Timing is [RuleTiming.ActivationGroupEnd]
                         && effect.Choices is null && effect.Operations is [{ Type: "insertGroupActivation" or "exchangeGroupReadiness" }]
+                    : role == "afterSpecial"
+                    ? command.CommandUser is { DuringActivation: true } && effect.Timing is [RuleTiming.SpecialAfter]
                     : role == "effectUser"
                     ? command.CommandUser is not null && effect.Timing is [RuleTiming.EffectAfter]
                     : role == "exchange"

@@ -9779,6 +9779,101 @@ public sealed class EffectRuntimeTests
         Assert.Contains(undo.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.Id == cardId);
     }
 
+    [Theory]
+    [InlineData("move")]
+    [InlineData("skip")]
+    [InlineData("pass")]
+    [InlineData("last")]
+    [InlineData("attackLimit")]
+    [InlineData("command")]
+    [InlineData("free")]
+    [InlineData("discard")]
+    public async Task AfterSpecialRespondsOnceAndWaitsForAdditionalAction(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        const string other = "p1-card-02";
+        const string bonus = """{"type":"extraMovement","target":{"kind":"self"},"points":1}""";
+        var ability = Effect("advance", "unit", Unit, RuleTiming.EffectActivate, bonus) with
+        {
+            Mode = "activated", Cost = mode == "free" ? null : new("action", 1) { CountsAsAttack = mode == "attackLimit" },
+            Completion = new(null)
+        };
+        var command = Effect("order", "card", other, RuleTiming.CommandCardPlay, bonus)
+            with { Cost = new("action", 2) };
+        var response = Effect("follow", "card", card, RuleTiming.SpecialAfter,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"additional"}""",
+            """{"type":"waitForInsertedActions"}""",
+            """{"type":"applyCondition","conditionId":"stunned","target":{"kind":"self"}}""")
+            with { Source = new("card", card) { CommandResponse = "afterSpecial" } };
+        var room = await Create(http, token, [ability, command, response], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa")],
+            Cards = demo.Cards.Select(c => c.Id is card or other ? c with
+            {
+                Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true }
+            } : c).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "last")
+        {
+            view = await red.Apply(new { type = "action.move" }, token);
+            Assert.Null(view.Action.Choice);
+        }
+        if (mode == "command")
+        {
+            view = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = other }, token);
+            var cardId = view.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == other).Id;
+            view = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } }, token);
+        }
+        else if (mode == "discard")
+        {
+            await red.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "stunned" } }, token);
+            view = await red.Apply(new { type = "figure.conditionDiscard", figureId, conditionId = "stunned" }, token);
+        }
+        else
+        {
+            var action = Assert.Single(view.Action.Available, a => a.Type == "effect.activate");
+            view = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        }
+        if (mode == "free")
+        {
+            Assert.Null(view.Action.Choice);
+            Assert.Equal(2, view.Action.ActionsLeft);
+            return;
+        }
+        var left = mode is "last" or "command" ? 0 : 1;
+        Assert.Equal(left, view.Action.ActionsLeft);
+        view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : "play"), token);
+        Assert.DoesNotContain("stunned", view.Figures.Single(f => f.Id == figureId).Conditions);
+        if (mode != "skip")
+        {
+            Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            var options = view.Action.Choice!.Options!;
+            Assert.Equal(mode != "attackLimit", options.Any(o => o.Id == "attack"));
+            if (mode is not ("command" or "discard"))
+                Assert.DoesNotContain(options, o => o.Id.StartsWith("effect:"));
+            view = await red.Apply(Choose(view, mode == "pass" ? "pass" : "cell:1:2"), token);
+            var figure = view.Figures.Single(f => f.Id == figureId);
+            Assert.Equal(mode == "pass" ? 1 : 2, figure.Y);
+            Assert.Contains("stunned", figure.Conditions);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(left, view.Action.ActionsLeft);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Figures.Single(f => f.Id == figureId).Y);
+        Assert.Contains(undone.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
