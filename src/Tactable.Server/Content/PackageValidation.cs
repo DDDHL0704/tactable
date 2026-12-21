@@ -150,6 +150,11 @@ internal static partial class PackageValidation
         }
         foreach (var card in package.Cards)
         {
+            if (card.CommandCancel is { } cancel)
+                Require(card.Deck == "command" && card.CommandUser is null
+                    && (cancel is { MaxCost: >= 0, FriendlyGroupTag: null }
+                        || cancel.MaxCost is null && !string.IsNullOrWhiteSpace(cancel.FriendlyGroupTag)),
+                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」的 commandCancel 需要固定费用上限或友方组特性，不指定使用棋子");
             if (card.CommandUser is { } user)
             {
                 static bool ValidTags(string[]? tags) => tags is null || tags.Length > 0
