@@ -242,6 +242,9 @@ internal sealed partial class RuleBatchContext
         }
     }
 
+    internal bool HasExitInterrupt(int start) =>
+        batch.Queue.Skip(start).Any(h => h.Continuation && h.EffectId == FigureConditionHooks.ResumePath);
+
     internal void ContinueAfterAppendedHooks(int start, string handler, JsonElement data)
     {
         // 当前操作的响应先于原时点剩下的效果及攻击收尾。

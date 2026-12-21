@@ -3052,6 +3052,99 @@ public sealed class EffectRuntimeTests
         Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == near.FigureIds[0]).Markers?.Any(m => m.Id == "watch") == true);
     }
 
+    [Theory]
+    [InlineData("first")]
+    [InlineData("later")]
+    [InlineData("inserted")]
+    [InlineData("push")]
+    [InlineData("lethal")]
+    [InlineData("skip")]
+    [InlineData("friendly")]
+    [InlineData("distant")]
+    public async Task ExitCommandAttacksFromThePreviousStepBeforeSpendingPoints(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var friendly = mode == "friendly";
+        var card = friendly ? "p1-card-01" : "p2-card-01";
+        var effect = Effect("exit", "card", card, RuleTiming.FigureBeforeLeaveSpace,
+            """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"context","selector":"movement.figure"},"requireCandidate":true}""",
+            """{"type":"applyCondition","target":{"kind":"self"},"conditionId":"stun"}""") with
+        {
+            Source = new("card", card) { CommandResponse = "support" },
+            Conditions = new("hasTargets")
+            {
+                Target = new("adjacent") { Anchor = "movement.leftSpaces", Relation = "self", ObjectKind = "figure" }
+            }
+        };
+        var effects = new List<EffectDef> { effect };
+        var free = mode is "inserted" or "push";
+        if (free)
+            effects.Add(Effect("advance", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
+                ? """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":2}"""
+                : """{"type":"move","target":{"kind":"self"},"mode":"push","points":2,"destination":{"x":3,"y":1}}"""));
+        var room = await Create(http, token, [.. effects], demo =>
+        {
+            var configured = NestedAttackPackage(demo, redHealth: mode == "lethal" ? 1 : 20);
+            return configured with
+            {
+                Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")],
+                Maps = demo.Maps.Select(map => map with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() }).ToArray(),
+                Cards = demo.Cards.Select(c => c.Id == card ? c with
+                    { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+                Units = configured.Units.Select(u => u with { Size = new(1, 1), Figures = 1,
+                    Attack = u.Attack with { Type = "melee" } }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        var owner = friendly ? "p1" : "p2";
+        var watcher = (await Place(red, owner, mode switch { "later" => 3, "distant" => 6, _ => 0 }, 2, token)).FigureIds[0];
+        await Place(red, "p2", 6, 3, token);
+        await (friendly ? red : blue).Apply(new { type = "card.add", defId = card, zoneId = owner + "-hand" }, token);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        var activation = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var start = free ? activation : await red.Apply(new { type = "action.move" }, token);
+        var view = mode == "inserted" ? await red.Apply(Choose(start, "cell:3:1"), token)
+            : mode == "push" ? start : await red.Apply(new { type = "figure.move", figureId, x = 3, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 } } }, token);
+        if (mode is not ("friendly" or "distant"))
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            Assert.Null(view.Action.Choice.Prompt);
+            var walked = mode == "later" ? 1 : 0;
+            Assert.Equal(1 + walked, view.Figures.Single(f => f.Id == figureId).X);
+            Assert.Equal(start.Action.MovementPoints - walked, view.Action.MovementPoints);
+            var prompt = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+            Assert.Equal(new[] { "@skip", watcher }.Order(), prompt.Action.Choice!.Options!.Select(o => o.Id).Order());
+            view = await blue.Apply(Choose(prompt, mode == "skip" ? "@skip" : watcher), token);
+        }
+        var played = free || mode is "first" or "later" or "lethal";
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(played, view.Figures.Single(f => f.Id == watcher).Conditions?.Contains("stun") == true);
+        Assert.Equal(played ? 1 : 0, view.Rolls.Count);
+        var mover = view.Figures.Single(f => f.Id == figureId);
+        Assert.Equal(mode == "lethal", mover.Defeated);
+        if (!mover.Defeated)
+        {
+            Assert.Equal(3, mover.X);
+            Assert.Equal(start.Action.MovementPoints - (free ? 0 : 2), view.Action.MovementPoints);
+        }
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(1, undo.Figures.Single(f => f.Id == figureId).X);
+        if (!free)
+            Assert.Equal(start.Action.MovementPoints, undo.Action.MovementPoints);
+        Assert.DoesNotContain("stun", undo.Figures.Single(f => f.Id == watcher).Conditions ?? []);
+    }
+
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {

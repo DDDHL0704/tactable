@@ -315,7 +315,7 @@ internal static partial class EffectRuntime
                                         if (changesFace)
                                             replacement = trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json);
                                     }
-                                    if (trigger.Timing == RuleTiming.FigureEnterSpace
+                                    if (trigger.Timing is RuleTiming.FigureEnterSpace or RuleTiming.FigureBeforeLeaveSpace
                                         && (window.Seat != Opponent(seat) || window.FigureId is null
                                             || !StoryVisibility.CanSeeFigure(board, window.FigureId, seat)))
                                         continue;
@@ -323,13 +323,26 @@ internal static partial class EffectRuntime
                                         || (testWindow || diceWindow) && !board.Figures.Any(f => f.Id == window.FigureId && f.Owner == seat))
                                         continue;
                                     // 同一张手牌只询问一次。以各候选棋子为来源分别检查距离、视线等条件。
+                                    bool MatchesUser(FigureView user)
+                                    {
+                                        var candidate = new EffectContinuation(Entry(card.Id, label, seat, user.Id, card.Id, hidden: true),
+                                            trigger, window);
+                                        var execution = new EffectExecution(rules, candidate);
+                                        if (!execution.Matches(effect.Conditions))
+                                            return false;
+                                        // 先按每个使用者检查指定目标能否被攻击，避免第一枚受限的棋子挡住其他人。
+                                        if (trigger.Timing != RuleTiming.FigureBeforeLeaveSpace
+                                            || effect.Operations.FirstOrDefault() is not { Type: "extraAttack" } attack)
+                                            return true;
+                                        candidate.Steps.Add(new(attack, null));
+                                        return execution.HasRequiredAttackCandidate();
+                                    }
                                     var users = board.Figures.Where(f => f.Owner == seat && !(controlled && f.Id == attackerId)
                                         && !IsAbilitySuppressed(board, f.Id, effect.Id)
                                         && CommandPlay.CanRespond(rules, zone, card, def, seat, f.Id)
                                         && (replacement is null || new BoardActions(rules.Room, board, seat, default, rules)
                                             .ReplacementDice(replacement, f.Id).Length > 0)
-                                        && new EffectExecution(rules, new(Entry(card.Id, label, seat, f.Id, card.Id, hidden: true),
-                                            trigger, window)).Matches(effect.Conditions)).Select(f => f.Id).ToArray();
+                                        && MatchesUser(f)).Select(f => f.Id).ToArray();
                                     if (users.Length > 0 && (responses ??= []).Add((seat, def.Name)))
                                         yield return Entry(card.Id, label, seat, users[0], card.Id, hidden: true) with { CommandUsers = users };
                                     continue;
