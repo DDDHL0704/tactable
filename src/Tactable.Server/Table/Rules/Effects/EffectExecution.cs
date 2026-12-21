@@ -260,7 +260,8 @@ internal static partial class EffectRuntime
         var audience = EventAudience(state.Window);
         if (audience is "p1" or "p2" && audience != source.Seat
             || !StoryVisibility.Allows(audience, source.Seat)
-            || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
+            || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat
+                && (effect.Mode == "replacement" || effect.Source.CommandResponse is not null)
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return null;
         if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source, trigger)

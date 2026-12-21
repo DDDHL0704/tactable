@@ -12870,6 +12870,110 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("self")]
+    [InlineData("ally")]
+    [InlineData("skip")]
+    [InlineData("cancel")]
+    [InlineData("direct")]
+    [InlineData("move")]
+    [InlineData("stay")]
+    [InlineData("ranged")]
+    public async Task BeforeLossCommandResumesTheOriginalAttack(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var counter = mode is "move" or "stay" or "ranged";
+        var response = counter
+            ? Effect("counter", "card", card, RuleTiming.FigureBeforeDefeat,
+                """
+                {"type":"move","target":{"kind":"self"},"mode":"voluntarySpaces","points":2,"resolveMovementHooks":true,
+                 "destination":{"kind":"playerChoice","objectKind":"space"}}
+                """,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"melee"}""") with
+            {
+                Conditions = new("compare") { Ref = "source.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "defeat.figure" }) }
+            }
+            : Effect("save", "card", card, RuleTiming.FigureBeforeDefeat,
+                """{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":3}]}""") with
+            {
+                Mode = "replacement",
+                Conditions = new("hasTargets") { Target = new("context")
+                    { Selector = "defeat.figure", Relation = "ally", IncludeSelf = true, Range = 3 } }
+            };
+        response = response with { Source = new("card", card) { CommandResponse = "support" } };
+        var direct = Effect("loss", "card", "p1-card-01", RuleTiming.CommandCardPlay,
+            """{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy"}}""");
+        var room = await Create(http, token, [response, direct], demo =>
+        {
+            var configured = NestedAttackPackage(demo, blueHealth: 4);
+            return configured with
+            {
+                Cards = demo.Cards.Select(c => c.Id == card
+                    ? c with { Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true } }
+                    : c.Id == "p1-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) } : c).ToArray(),
+                Units = configured.Units.Select(u => u.Id == Enemy
+                    ? u with { Figures = 1, Cost = 5, Attack = u.Attack with { Type = mode == "ranged" ? "ranged" : "melee" } }
+                    : u).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var victim = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        var helper = (await Place(blue, "p2", 5, 1, token)).FigureIds[0];
+        await Place(blue, "p2", 6, 1, token);
+        await blue.Apply(new { type = "card.add", defId = card, zoneId = "p2-hand", count = 2 }, token);
+        if (mode is "direct" or "cancel")
+            await red.Apply(new { type = "card.add", zoneId = "p1-hand",
+                defId = mode == "cancel" ? "p1-card-02" : "p1-card-01" }, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        if (mode == "direct")
+        {
+            var id = Assert.Single(start.Zones.Single(z => z.Id == "p1-hand").Cards).Id;
+            var pick = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId = id } } }, token);
+            var defeated = await red.Apply(Choose(pick, victim), token);
+            Assert.Null(defeated.Action.Choice);
+            Assert.True(defeated.Figures.Single(f => f.Id == victim).Defeated);
+            return;
+        }
+        var hidden = await red.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = victim } }, token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        Assert.Null(hidden.Action.Choice.Prompt);
+        var prompt = await blue.View(v => v.Seq == hidden.Seq && v.Action.Choice?.Options is not null, token);
+        var users = prompt.Action.Choice!.Options!.Where(o => o.Id != "@skip").Select(o => o.Id).Order();
+        Assert.Equal((counter ? new[] { victim } : new[] { victim, helper }).Order(), users);
+        var done = await blue.Apply(Choose(prompt, mode switch { "skip" => "@skip", "ally" => helper, _ => victim }), token);
+        if (mode == "cancel")
+        {
+            var cancel = await red.View(v => v.Action.Choice?.Options is not null, token);
+            done = await red.Apply(Choose(cancel, cancel.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+        }
+        if (counter)
+            done = await blue.Apply(Choose(done, mode == "move" ? "cell:1:2" : "@skip"), token);
+        Assert.Null(done.Action.Choice);
+        var saved = mode is "self" or "ally";
+        var figure = done.Figures.Single(f => f.Id == victim);
+        Assert.Equal(!saved, figure.Defeated);
+        if (saved)
+            Assert.Equal(1, figure.Damage);
+        Assert.Equal(saved ? 0 : 5, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(mode is "move" or "stay" ? 2 : 1, done.Rolls.Count);
+        Assert.All(done.Rolls, roll => Assert.True(roll.Applied));
+        Assert.Equal(mode == "skip" ? 0 : 1, done.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(0, undo.Figures.Single(f => f.Id == victim).Damage);
+        Assert.Equal(2, undo.Zones.Single(z => z.Id == "p2-hand").Cards.Length);
+    }
+
+    [Theory]
     [InlineData("west", false, true)]
     [InlineData("east", false, false)]
     [InlineData("west", true, false)]
