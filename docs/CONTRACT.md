@@ -340,6 +340,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- 指令牌响应 `source.commandResponse: "effectUser"` 仅用于 `effect.after`，须配置 `commandUser`。单位主动能力全部结算后，按 `effect.figure` 检查本方原使用者。可用 `effect.id` 限定能力。通过 `completion.targetRef` 导出原目标时，首步追加攻击可用 `effect.target` 锁定目标，并设置 `requireCandidate: true`，目标失效时不询问。
 - 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
 - 持牌方私下选择打出或跳过。首项操作须为 `returnExchangePayment`。打出后沿用取消流程，取消或跳过不撤回原支付，整批撤销时一并恢复。
 - `searchCommandByFigureName` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。没有相邻友方棋子时不能打出。先选相邻友方棋子，再按其 `printedName`（缺省用 `name`）精确匹配本方指令牌堆中的 `commandUser.unitName`。不按其他特性、牌名或说明文字匹配。两步各仅有一个候选时自动选中。
