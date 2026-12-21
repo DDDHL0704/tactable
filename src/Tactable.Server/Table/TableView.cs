@@ -214,11 +214,17 @@ public sealed record TokenView(
 }
 public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? BorrowedCommandIds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
 }
 public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommandReturnSeat { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InstanceMarkerView[]? Markers { get; init; }
 

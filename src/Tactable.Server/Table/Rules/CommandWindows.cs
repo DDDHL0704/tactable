@@ -27,6 +27,9 @@ internal static partial class CommandPlay
         if (effects.Any(e => e.Operations is [{ Type: "attachCommandToEnemyGroup" }])
             && !EffectExecution.EnemyCommandGroups(rules.Board, seat).Any())
             return "没有可附属的敌方部署组";
+        if (effects.Any(e => e.Operations is [{ Type: "borrowCommand" }])
+            && !LoanCandidates(rules.Room, rules.Board, seat).Any())
+            return "对手弃牌堆没有可借用的指令牌";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
         foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true
@@ -57,7 +60,7 @@ internal static partial class CommandPlay
         foreach (var seat in new[] { rules.Board.Initiative, EffectRuntime.Opponent(rules.Board.Initiative) })
         {
             var names = new HashSet<string>();
-            foreach (var card in Zone(rules, seat, "hand").Cards)
+            foreach (var card in PlayableCards(rules, Zone(rules, seat, "hand")))
             {
                 if (rules.Room.Package.Cards.FirstOrDefault(c => c.Id == card.DefId && c.CommandWindow == timing)
                     is not { } def || !PhaseOptions(rules, seat, card, def).Any() || !names.Add(def.Name))
@@ -74,7 +77,7 @@ internal static partial class CommandPlay
         var hand = Zone(rules, seat, "hand");
         if (def.CommandChooseTile && rules.Board.Map.TileCells is not { Count: > 0 })
             yield break;
-        if (Blocked(rules.Board, seat) || hand.Disabled || HandCard(hand, card.Id) is null
+        if (Blocked(rules.Board, seat) || hand.Disabled || HandCard(rules, hand, card.Id) is null
             || Zone(rules, seat, "play").Disabled || Zone(rules, seat, "discard").Disabled)
             yield break;
         if (def.CommandUser is null)
@@ -112,7 +115,7 @@ internal static partial class CommandPlay
     private static void AskPhase(RuleBatchContext rules, JsonElement data)
     {
         var (seat, id) = data.Deserialize<PhaseCard>(Database.Json)!;
-        if (HandCard(Zone(rules, seat, "hand"), id) is not { } card)
+        if (HandCard(rules, Zone(rules, seat, "hand"), id) is not { } card)
             return;
         var def = rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         var options = PhaseOptions(rules, seat, card, def).ToArray();

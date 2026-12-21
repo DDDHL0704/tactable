@@ -14540,6 +14540,101 @@ public sealed class EffectRuntimeTests
             $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""") with { LogZh = label };
 
     [Theory]
+    [InlineData("empty")]
+    [InlineData("single")]
+    [InlineData("choose")]
+    [InlineData("expired")]
+    [InlineData("cancel")]
+    [InlineData("removed")]
+    public async Task BorrowCommandUsesOnePublicInstanceForOneRound(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string source = "p1-card-01", target = "p2-card-02";
+        var room = await Create(http, token, [
+            Effect("borrow", "card", source, RuleTiming.CommandCardPlay, """{"type":"borrowCommand"}""") with
+                { Cost = new("action", 1) },
+            Effect("bonus", "card", target, RuleTiming.CommandCardPlay,
+                """{"type":"resource","target":"owner","resourceId":"vp-p1","delta":1}""")
+        ], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                source => c with { CommandUser = new(null, null, null) { AnyFigure = true } },
+                "p2-card-03" => c with { CommandCancel = new(true, 3, null) },
+                _ => c
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await Place(blue, "p2", 3, 1, token);
+        static ZoneView Zone(TableView v, string id) => v.Zones.Single(z => z.Id == id);
+        static object Play(string id) => new { type = "card.playCommands", plays = new[] { new { cardId = id } } };
+        var hand = await red.Apply(new { type = "card.add", defId = source, zoneId = "p1-hand" }, token);
+        var cardId = Zone(hand, "p1-hand").Cards.Single().Id;
+        var borrow = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "empty")
+        {
+            Assert.Equal("对手弃牌堆没有可借用的指令牌", (await red.Do(borrow, token)).Error);
+            return;
+        }
+        const string discard = "p2-discard";
+        var add = new { type = "card.add", defId = target, zoneId = discard };
+        var first = Zone(await blue.Apply(add, token), discard).Cards.Single().Id;
+        var id = mode == "choose" ? Zone(await blue.Apply(add, token), discard).Cards.Last().Id : first;
+        Assert.False((await red.Do(Play(id), token)).Ok);
+        var view = await red.Apply(borrow, token);
+        if (mode == "choose")
+        {
+            Assert.Equal(2, view.Action.Choice!.Options!.Length);
+            view = await red.Apply(Choose(view, id), token);
+            Assert.False((await red.Do(Play(first), token)).Ok);
+        }
+        Assert.Equal(1, view.Action.ActionsLeft);
+        Assert.Empty(Zone(view, "p1-hand").Cards);
+        Assert.Equal(id, Assert.Single(Zone(view, "p1-hand").BorrowedCommandIds!));
+        Assert.Null(Zone(await blue.View(v => v.Seq == view.Seq, token), "p1-hand").BorrowedCommandIds);
+        Assert.Contains(Zone(view, discard).Cards, c => c.Id == id);
+        if (mode is "expired" or "removed")
+        {
+            if (mode == "expired")
+            {
+                await red.Apply(new { type = "activation.end" }, token);
+                view = await red.Apply(new { type = "round.end" }, token);
+            }
+            else
+            {
+                var moved = await blue.Apply(new { type = "card.move", cardId = id, toZoneId = "p2-hand" }, token);
+                view = await red.View(v => v.Seq == moved.Seq, token);
+            }
+            Assert.False((await red.Do(Play(id), token)).Ok);
+            Assert.Null(Zone(view, "p1-hand").BorrowedCommandIds);
+            return;
+        }
+        if (mode == "cancel")
+            await blue.Apply(new { type = "card.add", defId = "p2-card-03", zoneId = "p2-hand" }, token);
+        view = await red.Apply(Play(id), token);
+        if (mode == "cancel")
+        {
+            var pending = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Equal("p2", Zone(pending, "p1-play").Cards.Single(c => c.Id == id).CommandReturnSeat);
+            view = await blue.Apply(Choose(pending, Zone(pending, "p2-hand").Cards.Single().Id), token);
+        }
+        Assert.Equal(mode == "cancel" ? 0 : 1, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Null(Zone(view, discard).Cards.Single(c => c.Id == id).CommandReturnSeat);
+        Assert.False((await red.Do(Play(id), token)).Ok);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(id, Assert.Single(Zone(undo, "p1-hand").BorrowedCommandIds!));
+        Assert.Contains(Zone(undo, discard).Cards, c => c.Id == id);
+    }
+
+    [Theory]
     [InlineData("play")]
     [InlineData("skip")]
     [InlineData("decline")]

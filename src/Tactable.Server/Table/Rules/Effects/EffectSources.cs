@@ -81,7 +81,7 @@ internal static partial class EffectRuntime
             ? BoardActions.CompanionSurgeProvider(board, attacker) : null;
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
                 zone.Kind == "hand"))
-            .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
+            .SelectMany(zone => CommandPlay.PlayableCards(rules, zone).Where(card => !card.Disabled && card.DefId is not null)
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         IReadOnlyList<OwnedCard>? ownedCards = null;
         var definitions = package.Effects ?? [];
@@ -460,7 +460,7 @@ internal static partial class EffectRuntime
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
                             // 留场的指令牌不能在打出下一张时再次支付附属费用。
-                            if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" }] && window.CardId != card.Id)
+                            if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" or "borrowCommand" }] && window.CardId != card.Id)
                                 continue;
                             if (trigger.Timing == RuleTiming.CommandCardPlay && window.CardId == card.Id
                                 && window.FigureId is { } userId)

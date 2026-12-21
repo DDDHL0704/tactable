@@ -128,8 +128,8 @@ internal static class GroupAttachments
             if (card.CommandAttachment)
             {
                 zone.Cards.RemoveAt(index--);
-                board.Zones.Single(z => z.Id == $"{zone.Owner}-discard").Cards.Add(
-                    detached with { CommandAttachment = false, Exhausted = false });
+                board.Zones.Single(z => z.Id == $"{card.CommandReturnSeat ?? zone.Owner}-discard").Cards.Add(
+                    detached with { CommandAttachment = false, Exhausted = false, CommandReturnSeat = null });
             }
             else
                 zone.Cards[index] = detached;

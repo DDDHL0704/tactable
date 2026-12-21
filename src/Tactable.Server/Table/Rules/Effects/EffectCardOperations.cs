@@ -210,17 +210,30 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void BorrowCommand()
+    {
+        var options = CommandPlay.LoanCandidates(rules.Room, rules.Board, Seat).Select(card =>
+        {
+            var def = rules.Room.Package.Cards.Single(d => d.Id == card.DefId);
+            return new ChoiceOptionView(card.Id, ContentName.Display(def.Name, def.NameZh));
+        }).ToArray();
+        if (Pick("borrowCommand", options, "选择本轮可借用一次的指令牌") is not { } id)
+            return;
+        Board.Effects.CommandLoans.Add(new(Seat, id));
+        state.Changed = true;
+    }
+
     private void DiscardCard()
     {
         if (FindCard(ArgText("card")) is not { } entry || entry.Card.SupplyAttachment)
             return;
         var destination = Board.Zones.Find(zone => zone.Id == (Reference(ArgText("destination")) ??
-            $"{entry.Zone.Owner ?? Seat}-discard")) ?? throw new OperationError("找不到效果的弃牌区");
+            $"{entry.Card.CommandReturnSeat ?? entry.Zone.Owner ?? Seat}-discard")) ?? throw new OperationError("找不到效果的弃牌区");
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
         destination.Cards.Add(entry.Card with
         {
-            FaceUp = destination.Visibility == "all", AttachedToGroupId = null, CommandAttachment = false
+            FaceUp = destination.Visibility == "all", AttachedToGroupId = null, CommandAttachment = false, CommandReturnSeat = null
         });
         if (destination.Kind == "discard")
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card, entry.Zone.Id);

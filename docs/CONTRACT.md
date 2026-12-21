@@ -340,6 +340,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- `borrowCommand` 是无参数操作。仅用于指定使用者的指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动且为唯一操作。公开前对手弃牌区须有可用的公开指令牌。打出且未被取消后选择一个实例，只有一个时自动选中。牌仍在原弃牌区，不计入手牌，也不能作为手牌支付费用。
+- 本方手牌区快照可带 `borrowedCommandIds?: string[]`，仅本人可见。用编号在对手公开弃牌区查牌。主动打出仍提交 `card.playCommands`，阶段、响应和取消仍走原询问，按借用方校验时点、使用者和费用。只有仍在原弃牌区且公开可用的实例可打出。每次借用限本轮一次，公开即消耗，被取消也不退回。换轮清除未用许可。打出时原实例进入借用方场上区，`commandReturnSeat` 指明原属方，通常弃置、被取消或解除附属时回原属方弃牌区。显式移牌效果按指定去向处理。
 - `attachCommandToEnemyGroup` 是无参数操作。仅用于指定使用者的遭遇战指令牌，在 `card.commandPlay` 以 `triggered` 触发，消耗一次行动，操作序列只含这一项。公开前须有可见且有组员在场的敌方组。未被取消时由出牌方选组，仅一个候选时自动选择。牌在本方场上区正面留场，`commandAttachment` 为真，`attachedToGroupId` 保存敌方组实例。用 `source.attachedGroup` 核对攻击目标或被击败的组。全组被击败后先结算击败效果再弃牌，直接移除组则只弃牌。
 - `cards[].commandRequiresMatch: true` 只用于有阶段窗口且有带条件的 `card.commandPlay` 效果的指令牌。询问前按持牌方和候选使用者检查这些效果，至少一个效果条件成立且首步有可用候选才可出牌。预检不消耗本轮首次出牌，结算时仍检查效果条件。
 - 遭遇战指令牌可设 `cards[].commandAttachToUserGroup: true`。激活中附属须设 `commandUser.duringActivation: true`，轮初附属须设 `commandWindow: "round.start"` 和 `commandUser.unique: true`。成功结算后在本方场上区正面保留，实例标记 `commandAttachment: true`，`attachedToGroupId` 指向使用者所在组。被取消则不附属。可用 `source.groupAttachment: "attached"` 为该组配置能力。附属牌被效果弃置时清除两个附属字段。该组被消灭或移除时解除附属并弃牌。
@@ -836,7 +838,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌。效果中的 `draw` 还可指定目标牌区 |
 | `card.move` | `cardId, toZoneId, faceUp?, toTop?` | 手动摆牌、弃牌、放回。有使用条件的指令牌从手牌进场须走打出操作。 |
-| `card.playCommands` | `plays: {cardId: string; figureId?: string}[]` | 遭遇战同一时点打出一张或多张本方手中的指令牌，按提交顺序处理。不能重复同名，结算后公开弃置。 |
+| `card.playCommands` | `plays: {cardId: string; figureId?: string}[]` | 遭遇战同一时点打出一张或多张本方手中或获准借用的指令牌，按提交顺序处理。不能重复同名，结算后公开弃置。 |
 | `card.shuffle` | `zoneId` | 洗牌 |
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
 | `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |
