@@ -10442,6 +10442,92 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("play")]
+    [InlineData("skip")]
+    [InlineData("lethal")]
+    [InlineData("large")]
+    [InlineData("deploy")]
+    [InlineData("opponent")]
+    public async Task MoverCommandResolvesBeforeDisplacementAndExcludesDeployment(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var target = new TargetSpec("context")
+        {
+            ObjectKind = "figure", Selector = "movement.overlappingFigures", BaseSize = new(1, 1)
+        };
+        var effect = Effect("overlap-response", "card", card, RuleTiming.FigureBeforeDisplacement,
+            """{"type":"damage","amount":2}""") with
+        {
+            Source = new("card", card) { CommandResponse = "mover" },
+            Conditions = new("hasTargets") { Target = target },
+            Target = target
+        };
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Cards = package.Cards.Select(c => c.Id == card ? c with
+                { CommandUser = new(null, null, null) { Massive = true } } : c).ToArray(),
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Massive = true, Figures = 1 },
+                Enemy => unit with { Health = mode == "lethal" ? 2 : 8, Figures = 1,
+                    Size = mode == "large" ? new(2, 1) : new(1, 1) },
+                _ => unit
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var mover = mode == "deploy"
+            ? (await red.Apply(new { type = "group.create", owner = "p1", unitDefId = Unit }, token)).Groups[^1]
+            : await Place(red, "p1", 1, 1, token);
+        var figureId = mover.FigureIds[0];
+        var occupant = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        if (mode == "lethal")
+            await Place(blue, "p2", 5, 1, token);
+        var holder = mode == "opponent" ? blue : red;
+        var hand = mode == "opponent" ? "p2-hand" : "p1-hand";
+        await holder.Apply(new { type = "card.add", zoneId = hand, defId = card }, token);
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        if (mode != "deploy")
+        {
+            await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+            await red.Apply(new { type = "action.move" }, token);
+        }
+        var view = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
+        if (mode is "play" or "skip" or "lethal")
+        {
+            Assert.Equal(["play", "@skip"], view.Action.Choice!.Options!.Select(o => o.Id));
+            var hidden = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Null(hidden.Action.Choice!.Options);
+            Assert.Null(hidden.Action.Choice.Prompt);
+            view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : "play"), token);
+        }
+        var played = mode is "play" or "lethal";
+        if (mode != "lethal")
+        {
+            var push = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Equal("figure.massivePush", push.Action.Choice?.Kind);
+            Assert.Equal(played ? 2 : 0, push.Figures.Single(f => f.Id == occupant).Damage);
+            var done = await blue.Apply(Choose(push, push.Action.Choice!.Options![0].Id), token);
+            view = await red.View(v => v.Seq == done.Seq, token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(2, view.Figures.Single(f => f.Id == figureId).X);
+        Assert.Equal(mode == "lethal", view.Figures.Single(f => f.Id == occupant).Defeated);
+        Assert.Equal(played ? 0 : 1, view.Zones.Single(z => z.Id == hand).Cards.Length);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Figures.Single(f => f.Id == occupant).Damage);
+        Assert.Equal(2, undone.Figures.Single(f => f.Id == occupant).X);
+        Assert.Equal(mode == "deploy" ? (int?)null : 1, undone.Figures.Single(f => f.Id == figureId).X);
+        Assert.Single(undone.Zones.Single(z => z.Id == hand).Cards);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task OnlyMassiveMoverCanPushIncapacitatedFigure(bool massive)

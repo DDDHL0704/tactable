@@ -359,6 +359,9 @@ internal static partial class EffectRuntime
                                 }
                                 var user = role switch
                                 {
+                                    // 部署也可能触发推离，只有移动落点允许移动者响应。
+                                    "mover" when board.SkirmishSetupCompleted && Text(values.GetValueOrDefault("movement.mode")) == "voluntary"
+                                        => board.Figures.Find(f => f.Id == window.FigureId),
                                     "active" when !board.ActionState.IsInsertedAction
                                         && board.Activation is { FigureId: not null } active
                                         && active.Id == Text(Field(trigger.Data, "id")) && active.FigureId == window.FigureId
