@@ -454,6 +454,29 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
+    private void RemoveOpponentCommandDiscard()
+    {
+        var opponent = EffectRuntime.Opponent(Seat);
+        if (rules.Room.Mode != "skirmish" || Board.Zones.Find(z => z.Id == $"{opponent}-discard")
+            is not { Disabled: false, Visibility: "all" } discard)
+            return;
+
+        // 移出游戏不再触发弃牌。只清除实例引用，保留本轮已经打出的效果。
+        var ids = discard.Cards.Where(c => c.SecretOwner is null && UsableCommand(c, opponent))
+            .Select(c => c.Id).ToHashSet();
+        if (ids.Count == 0)
+            return;
+        discard.Cards.RemoveAll(c => ids.Contains(c.Id));
+        Board.Effects.CommandLoans.RemoveAll(loan => ids.Contains(loan.CardId));
+        foreach (var id in ids)
+        {
+            Board.Effects.CardOrigins.Remove(id);
+            Board.Interaction.ExhaustedCardIds.Remove(id);
+        }
+        state.Changed = true;
+        rules.Log("effect.execute", $"从对手弃牌区移出 {ids.Count} 张指令牌。", Audience);
+    }
+
     private void DiscardCommandTop()
     {
         if (rules.Room.Mode != "skirmish")
