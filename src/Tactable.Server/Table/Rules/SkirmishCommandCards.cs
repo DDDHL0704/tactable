@@ -56,6 +56,16 @@ internal static class SkirmishCommandCards
         token.FaceUp && !board.Interaction.Carriers.ContainsKey(token.Id)
         && room.Package.Tokens.Any(t => t.Id == token.DefId && (t.Kind == "terminal" || t is { Kind: null, Id: "terminal" }));
 
+    internal static IEnumerable<FigureView> AdjacentAllies(RuleBatchContext rules, string seat, string? figureId)
+    {
+        if (rules.Board.Figures.Find(f => f.Id == figureId && f.Owner == seat && EffectRuntime.InPlay(f)) is not { } actor)
+            return [];
+        var geometry = TableGeometry.For(rules.Board, rules.Room.Package);
+        var origin = MeasureTarget.ForFigure(actor.Id);
+        return rules.Board.Figures.Where(f => f.Id != actor.Id && f.Owner == seat
+            && EffectRuntime.InPlay(f) && !f.IsIncapacitated && geometry.IsAdjacent(origin, MeasureTarget.ForFigure(f.Id)));
+    }
+
     internal static bool AdjacentEnemy(RuleBatchContext rules, FigureView figure)
     {
         var geometry = TableGeometry.For(rules.Board, rules.Room.Package);

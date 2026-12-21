@@ -125,6 +125,7 @@ internal sealed partial class EffectValidation
                     args.Check("maxReinforceCost", value => Integer(value, 0), optional: true);
                     args.Check("shuffleSource", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
+                case "searchCommandByFigureName":
                 case "borrowCommand":
                 case "attachCommandToEnemyGroup":
                     Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.CommandCardPlay),

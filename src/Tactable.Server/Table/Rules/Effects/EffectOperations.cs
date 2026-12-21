@@ -123,6 +123,7 @@ internal sealed partial class EffectExecution
         ["removeCampaignReward"] = effect => effect.RemoveCampaignReward(),
         ["grantCampaignResource"] = effect => effect.GrantCampaignResource(),
         ["chooseCampaignCreditPayment"] = effect => effect.ChooseCampaignCreditPayment(),
+        ["searchCommandByFigureName"] = effect => effect.SearchCommandByFigureName(),
         ["borrowCommand"] = effect => effect.BorrowCommand(),
         ["attachCommandToEnemyGroup"] = effect => effect.AttachCommandToEnemyGroup(),
         ["attachToGroup"] = effect => effect.AttachToGroup(),

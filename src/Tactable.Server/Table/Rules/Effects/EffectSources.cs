@@ -460,7 +460,7 @@ internal static partial class EffectRuntime
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
                             // 留场的指令牌不能在打出下一张时再次支付附属费用。
-                            if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" or "borrowCommand" }] && window.CardId != card.Id)
+                            if (effect.Operations is [{ Type: "attachCommandToEnemyGroup" or "borrowCommand" or "searchCommandByFigureName" }] && window.CardId != card.Id)
                                 continue;
                             if (trigger.Timing == RuleTiming.CommandCardPlay && window.CardId == card.Id
                                 && window.FigureId is { } userId)

@@ -30,6 +30,9 @@ internal static partial class CommandPlay
         if (effects.Any(e => e.Operations is [{ Type: "borrowCommand" }])
             && !LoanCandidates(rules.Room, rules.Board, seat).Any())
             return "对手弃牌堆没有可借用的指令牌";
+        if (effects.Any(e => e.Operations is [{ Type: "searchCommandByFigureName" }])
+            && !SkirmishCommandCards.AdjacentAllies(rules, seat, play.FigureId).Any())
+            return "没有相邻的友方棋子";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
         foreach (var effect in effects.Where(e => e.Cost?.CountsAsAttack == true
