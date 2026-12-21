@@ -81,11 +81,15 @@ export function discountedBuy(log: PreparationState["log"], since: string | null
   return first && first.paid < cost ? { ...first, cost } : null;
 }
 
-/** 英雄方卖牌得多少信用点，和后端同一口径：半价向上取整到倍数，无标价可卖的给固定数；不能卖返回 null。 */
+/**
+ * 英雄方卖牌得多少信用点，和后端同一口径：牌上写了固定售价（sellFor，#915）就用它，否则半价向上取整到倍数，
+ * 无标价可卖的给固定数；不能卖返回 null。固定售价只改卖多少，能不能卖照旧。
+ */
 export function sellPrice(card: CardDef | undefined, config: StoryPreparation): number | null {
   if (!card || !config.shop || card.preparation?.agendaKind) return null;
   const shopCard = config.decks.some((d) => d.kind === "shop" && d.cardIds.includes(card.id));
   if (!(card.preparation?.sellable ?? shopCard)) return null;
+  if (card.preparation?.sellFor != null) return card.preparation.sellFor;
   if (card.preparation?.sellUnpriced) return config.shop.sellUnpricedFor;
   if (card.cost == null || card.cost < 0) return null;
   const step = config.shop.sellRoundUpTo;
