@@ -155,6 +155,11 @@ internal static partial class PackageValidation
         }
         foreach (var card in package.Cards)
         {
+            if (card.CommandCopyTag is { } copyTag)
+                Require(!string.IsNullOrWhiteSpace(copyTag) && card is { Deck: "command", CommandUser: not null,
+                    CommandWindow: null, CommandCancel: null, CommandCancelNext: false, CommandStayInPlay: false,
+                    CommandAttachToUserGroup: false } && package.Effects?.Any(e => e?.Source?.Kind == "card"
+                        && e.Source.Ref == card.Id) != true, "复制指令牌需要使用者和特性，不能另配效果、窗口或留场");
             if (card.CommandStayInPlay)
                 Require(card is { Deck: "command", CommandUser.DuringActivation: true, CommandWindow: null,
                     CommandCancel: null, CommandCancelNext: false, CommandAttachToUserGroup: false },
