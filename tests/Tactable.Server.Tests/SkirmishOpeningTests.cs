@@ -16,6 +16,105 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    public async Task AttachmentQualifiesEachMemberForCommandsButCountsTheGroupOnce(int cost, int member)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = u.Id == "p1-unit-3" ? 2 : 1 }).ToArray(),
+            Cards = [.. demo.Cards.Select(c => c.Id switch
+            {
+                "p1-card-01" => c with { Cost = cost, CommandUser = new(null, null, ["scout"]) },
+                "p1-card-02" => c with { CommandCancel = new(false, null, "scout") },
+                _ => c
+            }), Attachment("kit", 1, new() { GrantedTags = ["scout"] })]
+        });
+        var group = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 1);
+        for (var i = 0; i < 2; i++)
+            await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds[i], x = 1, y = i + 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 3, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, game.Token);
+        var ready = await game.Red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, game.Token);
+        var hand = ready.Zones.Single(z => z.Id == "p1-hand").Cards;
+        var played = await game.Red.Apply(new { type = "card.playCommands",
+            plays = new[] { new { cardId = hand[0].Id, figureId = group.FigureIds[member] } } }, game.Token);
+        if (cost == 1)
+            Assert.Contains(played.Action.Choice!.Options!, option => option.Id == hand[1].Id);
+        else
+            Assert.Null(played.Action.Choice);
+    }
+
+    [Theory]
+    [InlineData(true, "guard")]
+    [InlineData(true, "@skip")]
+    [InlineData(true, "choose")]
+    [InlineData(false, null)]
+    public async Task AttachmentGrantsTagsAndDefenseChoiceOnlyToItsGroup(bool attached, string? selection)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var swap = JsonSerializer.Deserialize<EffectOp>(selection == "choose"
+            ? """{"type":"replaceDie","pool":"defense","chooseFrom":"required","chooseTo":true,"differentFrom":true}"""
+            : """{"type":"replaceDie","pool":"defense","chooseFrom":"optional","to":"other"}""", Database.Json)!;
+        var bonus = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":1}""", Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Tags = ["line"], Size = new(1, 1), Figures = 1, Health = 10,
+                Attack = new("melee", ["strike"]), Defense = ["guard", "guard"], Surges = []
+            }).ToArray(),
+            Dice = [.. demo.Dice, demo.Dice.Single(d => d.Id == "guard") with { Id = "other" }],
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["line"]) { GrantedTags = ["scout"] })],
+            Effects = [
+                new("swap", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered",
+                    [selection == "choose" ? RuleTiming.AttackDicePool : RuleTiming.AttackDeclare], [swap])
+                {
+                    Conditions = new("compare") { Ref = "source.figure", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(new { @ref = "attack.target" }) }
+                },
+                new("bonus", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.AttackResolve], [bonus])
+                    { Conditions = new("tag") { Ref = "attack.target", Tag = "scout" } }
+            ]
+        });
+        var actor = await game.Group("p1", 1);
+        var first = await game.Group("p2", 3);
+        var second = await game.Group("p2", 3);
+        foreach (var (group, x, y) in new[] { (actor, 1, 1), (first, 2, 1), (second, 1, 2) })
+            await (group == actor ? game.Red : game.Blue).Apply(new
+                { type = "figure.move", figureId = group.FigureIds[0], x, y }, game.Token);
+        await game.Blue.Apply(new { type = "card.add", defId = "kit", zoneId = "p2-play" }, game.Token);
+        var opening = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Choose(game.Blue, await game.Pending(game.Blue, opening), first.Id);
+        await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var view = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = (attached ? first : second).FigureIds[0] } }, game.Token);
+        if (selection is not null)
+        {
+            var choice = await game.Pending(game.Blue, view);
+            Assert.Empty(choice.Rolls);
+            view = await game.Choose(game.Blue, choice, selection == "choose" ? "guard" : selection);
+            if (selection == "choose")
+            {
+                Assert.Equal("other", Assert.Single(view.Action.Choice!.Options!).Id);
+                view = await game.Choose(game.Blue, view, "other");
+            }
+        }
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(attached ? 1 : 0, roll.Modifiers.Accuracy);
+        Assert.Equal(["strike"], roll.Dice.Where(d => d.Pool == "attack").Select(d => d.DieId));
+        Assert.Equal([selection is "guard" or "choose" ? "other" : "guard", "guard"],
+            roll.Dice.Where(d => d.Pool == "defense").Select(d => d.DieId));
+    }
+
+    [Theory]
     [InlineData("self", "general", 0)]
     [InlineData("ally", "general", 1)]
     [InlineData("ally", "attack", 1)]

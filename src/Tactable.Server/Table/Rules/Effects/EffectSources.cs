@@ -232,7 +232,7 @@ internal static partial class EffectRuntime
                             else
                             {
                                 if (attacker is null || controlled
-                                    || !FigureTags(package, attacker, includeNotes: false).Contains(source.CommandDiscardFor))
+                                    || !FigureTags(rules.Room, board, attacker, includeNotes: false).Contains(source.CommandDiscardFor))
                                     break;
                                 owner = attacker.Owner;
                             }
@@ -637,6 +637,9 @@ internal static partial class EffectRuntime
 
     internal static bool InPlay(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X.HasValue && figure.Y.HasValue;
+
+    internal static string[] FigureTags(RoomState room, BoardState board, FigureView figure, bool includeNotes = true) =>
+        SkirmishAttachments.GroupTags(room, board, figure.Owner, figure.GroupId, FigureTags(room.Package, figure, includeNotes));
 
     // 实例上的临时特性不改部署组或其他同名棋子。指令牌使用资格仍不解析旧备注。
     internal static string[] FigureTags(PackageDef package, FigureView figure, bool includeNotes = true)

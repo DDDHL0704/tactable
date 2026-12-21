@@ -45,7 +45,8 @@ internal static partial class CommandPlay
                 continue;
             var limit = cancel.MaxCost ?? rules.Board.Figures
                 .Where(f => f.Owner == seat && EffectRuntime.InPlay(f)
-                    && ActionEngine.Unit(rules.Room, f).Tags?.Contains(cancel.FriendlyGroupTag!) == true)
+                    && SkirmishAttachments.GroupTags(rules.Room, rules.Board, f.Owner, f.GroupId,
+                        ActionEngine.Unit(rules.Room, f).Tags ?? []).Contains(cancel.FriendlyGroupTag!))
                 .Select(f => f.GroupId).Distinct().Count();
             if (cost <= limit && names.Add(def.Name))
                 yield return new(card.Id, ContentName.Display(def.Name, def.NameZh));
