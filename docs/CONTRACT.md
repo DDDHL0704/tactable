@@ -330,7 +330,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.strainSuffered` 在规则导致棋子实际增加疲劳时触发，包括支付费用、疲劳换移动点和剧本调整。窗口提供 `strain.figure` 与本次实际增加的 `strain.amount`。一次增加多点只触发一次。转为伤害的部分、恢复和手动修正不触发。
 - `figure.markerDiscarded` 在棋子实际花费标记或被效果移除标记后触发。窗口提供 `marker.figure`、`marker.id` 和实扣的 `marker.amount`。一次扣多枚只触发一次。同一批里的多次扣款各自触发。转交标记仍留在桌面上，归为转交。
 - 普通的 `figure.move` 先校验整条路线，然后逐步更新底座和扣除当步移动点。当前一步的响应和待选结算后，按当时的门、占格和移动点校验下一步。棋子被搬离当步底座、离场或不能继续移动时，取消余步及其费用。中途待选可在重启后继续，一次撤销恢复整条移动及响应。
-- `figure.beforeDisplacement` 在巨型棋子的 `figure.move`、插入移动或部署最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点，部署棋子已落在选定位置。窗口提供 `movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
+- `figure.beforeDisplacement` 在巨型棋子的 `figure.move`、插入移动或部署最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点（启用逐步离格响应的遭遇战中为最后一步的起点），部署棋子已落在选定位置。窗口提供 `movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
 - 两个移动窗口都提供 `activation.figure`，记录发生移动时正在激活的棋子。两个窗口也提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。大型棋子无法推移而改为放置时为 `place`，只记录起点和最终底座，不虚构沿途格。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
 - `mission.start` 在任务布置完毕后发一次。其效果和待选全部完成后发 `mission.openDeployment`，使用同一组任务上下文。常规开放组在 `mission.start` 选，按战役取得记录补选的组在 `mission.openDeployment` 选。两个时点及其待选都结算后才进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id`、弃置前牌区 `card.deck` 和布尔值 `card.supply`。实际补给牌实例的 `card.supply` 为 `true`，其他牌为 `false`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
@@ -354,7 +354,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `attack.replaceTarget` 响应。使用 `hasTargets` 和 `attackReplacement: true` 逐个检查使用者能否成为替代目标。可将 `anchor` 设为 `attack.target`，以 `kind: "adjacent"` 和 `relation: "self"` 限制到原目标相邻的使用者。`replaceAttackTarget` 可通过 `source.figure` 引用选中的使用者。成功替代后不再提供本窗口的后续响应。
 - `source.commandResponse: "nonUniqueGroupDefeated"` 在 `figure.defeated` 响应。遭遇战开场完成后，本方非唯一普通部署组的最后一枚棋子被击败时，持牌方可选 `play` 或 `@skip`。不指定 `commandUser`。即使本方场上已无棋子，也先处理响应再计分和判胜。每次全灭同名牌只问一次，沿用指令牌取消和撤销流程。此响应的唯一操作是 `reduceDefeatPoints`。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `figure.beforeDefeat` 响应本方棋子受到的致命伤害。直接击败不触发。用 `commandUser` 和条件筛选使用者，`source.figure` 是使用者，`defeat.figure` 是即将被击败的棋子。普通响应结算后继续击败流程。替代响应须用 `mode: "replacement"` 和单个 `replaceDefeat`，其子操作默认作用于受伤棋子。替代成功后跳过本次击败的其余手牌响应。双方沿用支援响应的可见性和取消流程。
-- 遭遇战指令牌可用 `source.commandResponse: "support"` 响应 `figure.beforeLeaveSpace`。普通移动、插入移动和效果路径逐步检查可见的敌方棋子。用 `movement.leftSpaces` 筛选相邻使用者，用 `movement.figure` 指定攻击目标。首项为 `extraAttack` 且 `requireCandidate: true` 时仅列出当前能攻击目标的棋子。响应时移动者仍在原格，本步还没扣移动点。响应结束后重新检查移动者与路径。已离场则不再移动。巨型棋子与其他棋子重叠时的整批推离仍单独结算。
+- 遭遇战指令牌可用 `source.commandResponse: "support"` 响应 `figure.beforeLeaveSpace`。普通移动、插入移动和效果路径逐步检查可见的敌方棋子。用 `movement.leftSpaces` 筛选相邻使用者，用 `movement.figure` 指定攻击目标。首项为 `extraAttack` 且 `requireCandidate: true` 时仅列出当前能攻击目标的棋子。响应时移动者仍在原格，本步还没扣移动点。响应结束后重新检查移动者与路径。已离场则不再移动。巨型棋子进入重叠格前也逐步检查离格，整批推离另按下文处理。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。
@@ -1112,7 +1112,7 @@ type Roll = {
 
 效果的“发动 / 跳过”待选标题和 `effect.activate` 按钮标签依次取 `hint.textZh`、`hint.text`、效果名和来源名称。
 
-`figure.move` 和插入移动允许巨型棋子停入非巨型棋子的占格。先结算 `figure.beforeDisplacement` 响应，再按可通行路线的最少步数找空位，先推友方再推其他棋子。一个落点直接使用。并列时，该棋子控制方通过 `choice.kind = "figure.massivePush"` 选 `choice.options[].cell`。中立棋子由移动方选。选完统一搬动，撤销一次恢复响应、原位置和移动点。没有可用落点且未运行响应时拒绝移动。响应已结算但无可用落点时，巨型棋子留在原位并结束本次激活的移动。停入重叠占格后，该棋子在当前激活、回合开始或回合结束时段内不能再移动。其他棋子的移动点不变。
+`figure.move` 和插入移动允许巨型棋子停入非巨型棋子的占格。先结算 `figure.beforeDisplacement` 响应，再按可通行路线的最少步数找空位，先推友方再推其他棋子。一个落点直接使用。并列时，该棋子控制方通过 `choice.kind = "figure.massivePush"` 选 `choice.options[].cell`。中立棋子由移动方选。选完后按推离顺序检查 `figure.beforeLeaveSpace`，推离和无法平推时的改放均按实际离开的格子计算。响应后重新核对重叠名单和落点，移除已离场的棋子，保留仍合法的选择，不重复询问已处理的棋子。最后统一搬动，撤销一次恢复响应、原位置和移动点。没有可用落点且未运行响应时拒绝移动。响应已结算但无可用落点时，巨型棋子留在原位并结束本次激活的移动。停入重叠占格后，该棋子在当前激活、回合开始或回合结束时段内不能再移动。其他棋子的移动点不变。
 
 大型棋子优先保持朝向，沿正交路线推到最近空位。没有可达的推移落点时，改为按原底座到新底座的最小格距找合法放置位置，允许换朝向。此时待选的 `cell` 是左上格，选项文字列出全部占格。同一左上格可能有不同朝向，按选项编号提交。
 
