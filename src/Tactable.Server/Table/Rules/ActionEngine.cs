@@ -708,6 +708,8 @@ internal static class ActionEngine
         var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
         EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
+        if (index >= 0)
+            SkirmishOpening.AfterGroup(rules, board.Groups[index]);
         if (board.RoundStartActivation is { Stage: RoundStartActivationStage.Active } continuation
             && continuation.GroupId == active.GroupId && board.ActionState.SuspendedActivation is null)
             board.RoundStartActivation = continuation with
@@ -848,7 +850,7 @@ internal static class ActionEngine
             if (!HasPublicSource(board, definition.Id))
                 continue;
             if (bonus.RequiresAttachment && !GroupAttachments.HasAttachment(board, figure.GroupId)
-                || bonus.Tag is not null && !EffectRuntime.FigureTags(room.Package, figure).Contains(bonus.Tag))
+                || bonus.Tag is not null && !EffectRuntime.FigureTags(room, board, figure).Contains(bonus.Tag))
                 continue;
             speed += bonus.Amount;
         }
@@ -990,14 +992,17 @@ internal static class ActionEngine
             || InOwnActivation(board, figure.Id);
     }
 
-    internal static bool InOwnActivation(BoardState board, string figureId)
+    internal static bool InOwnActivation(BoardState board, string figureId) =>
+        ActivatingFigureId(board) == figureId;
+
+    internal static string? ActivatingFigureId(BoardState board)
     {
         // 插入普通行动借用激活状态，不会让行动者开始一次自己的激活。
         var active = board.Activation;
         for (var state = board.ActionState; state.IsInsertedAction && state.SuspendedActivation is { } suspended;
             state = suspended.ActionState)
             active = suspended.Activation;
-        return active?.FigureId == figureId;
+        return active?.FigureId;
     }
 
     internal static bool CanBePushed(RoomState room, BoardState board, FigureView figure) =>
@@ -1079,7 +1084,8 @@ internal static class ActionEngine
             mobile: mobile, forbiddenCells: forbidden,
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
-            blocksExit: blocksExit, restrictTerrainEnd: mobileTransit);
+            blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
+            companionIds: board.Groups.Where(group => group.IsCompanion).SelectMany(group => group.FigureIds).ToHashSet());
     }
 
     private static Func<Cell, bool>? ExitRestriction(RoomState room, BoardState board, FigureView mover,

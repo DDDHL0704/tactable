@@ -287,24 +287,28 @@ internal sealed partial class EffectValidation
                     }
                     else if (operation.Type == "replaceDie")
                     {
+                        var pool = String(args["pool"]);
                         var chooseFrom = args.Has("chooseFrom");
                         var chooseTo = args.Has("chooseTo");
                         args.String("from", optional: chooseFrom);
-                        args.Check("to", value => Die(value) || ArrayOf(value, Die), optional: chooseTo);
+                        bool Replacement(JsonElement value) => Die(value)
+                            && (pool != "defense" || !chooseFrom && !chooseTo || dice[String(value)!].Pool == pool);
+                        args.Check("to", value => Replacement(value) || ArrayOf(value, Replacement), optional: chooseTo);
                         args.Check("chooseFrom", value => String(value) is "optional" or "required", optional: true);
                         args.Check("chooseTo", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                             optional: true);
                         args.Check("differentFrom", value => value.ValueKind == JsonValueKind.True, optional: true);
                         if (args.Has("differentFrom"))
                             Require(chooseFrom && args["chooseTo"].ValueKind == JsonValueKind.True
-                                && dice.Values.Count(die => die.Pool == "attack") >= 2,
-                                $"{args.Label}的 differentFrom 需要选择原骰与替换骰，且包内至少要有两种攻击骰");
+                                && dice.Values.Count(die => die.Pool == pool) >= 2,
+                                $"{args.Label}的 differentFrom 需要选择原骰与替换骰，且对应骰池至少要有两种骰子");
                         Require(args.Has("from") || chooseFrom, $"{args.Label}需要 from 或 chooseFrom");
                         Require(args.Has("to") || chooseTo && args["chooseTo"].ValueKind == JsonValueKind.True,
                             $"{args.Label}需要 to 或 chooseTo");
                         if (chooseFrom || chooseTo)
-                            Require(String(args["pool"]) == "attack" && OnlyAt(scope.Timing, RuleTiming.AttackDicePool),
-                                $"{args.Label}的骰子待选需要 attack.dicePool 时点");
+                            Require(pool == "attack" && OnlyAt(scope.Timing, RuleTiming.AttackDicePool)
+                                || pool == "defense" && OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool),
+                                $"{args.Label}的骰子待选需要 attack.dicePool 时点，防御骰也可在 attack.declare 时选择");
                     }
                     else
                         args.String("selector", optional: true);
@@ -545,6 +549,15 @@ internal sealed partial class EffectValidation
                         $"{position}的攻击后范围伤害需要 attack.after 或 attack.surgeAfter 时点");
                     break;
                 case "blast":
+                    if (args.Has("wholeFootprint"))
+                    {
+                        args.Check("wholeFootprint", value => value.ValueKind == JsonValueKind.True);
+                        Require(OnlyAt(scope.Timing, RuleTiming.FigureBeforeDefeat)
+                            && args["target"].ValueKind == JsonValueKind.Object
+                            && ReadObject<TargetSpec>(args["target"], args.Label + "的 target") is
+                                { Kind: "context", Selector: "defeat.figure" },
+                            $"{position}的 wholeFootprint 只用于 figure.beforeDefeat 的 defeat.figure 中心");
+                    }
                     args.Value("radius", 1);
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);

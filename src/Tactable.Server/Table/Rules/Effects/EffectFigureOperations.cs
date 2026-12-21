@@ -100,6 +100,15 @@ internal sealed partial class EffectExecution
         if (FigureTarget() is not { IsIncapacitated: false } figure)
             return;
         var amount = Number("amount");
+        if (rules.Room.Mode == "skirmish" && amount > 0)
+        {
+            amount = ReplaceEnemyStrain(figure, amount);
+            if (rules.IsPaused || amount == 0)
+                return;
+            figure = FigureDamage.RequireFigure(Board, figure.Id);
+            if (figure.IsIncapacitated)
+                return;
+        }
         var prevented = rules.Room.Mode == "skirmish" ? PreventSkirmishStrain(figure, amount) : 0;
         if (rules.IsPaused)
             return;
@@ -128,6 +137,39 @@ internal sealed partial class EffectExecution
             new BoardActions(rules.Room, Board, Seat, default).RemoveBoardToken(token);
         rules.Log("token.remove", $"{action}标记物 {target.Label}", audience);
         state.Changed = true;
+    }
+
+    private int ReplaceEnemyStrain(FigureView figure, int amount)
+    {
+        // 余下疲劳还可用牌堆抵消。恢复这一步时不能再次横置或随机弃牌。
+        if (state.Selections.ContainsKey("strainReplaced"))
+            return amount - 1;
+        if (ActionEngine.ActivatingFigureId(Board) is not { } actorId
+            || Board.Figures.Find(f => f.Id == actorId) is not { } actor
+            || actor.Owner != EffectRuntime.Opponent(figure.Owner)
+            || SkirmishAttachments.AttachedCard(rules.Room, Board, actor.Owner, actor.GroupId) is not { } entry
+            || entry.Definition.SkirmishUpgrade?.Attachment?.ReplaceEnemyStrainWithDiscard != true)
+            return amount;
+
+        var card = CampaignCards.Lifecycle(Board, entry.Zone, entry.Card);
+        if (CardLifecycle.UnavailableReason(card) is not null)
+            return amount;
+        var label = ContentName.Display(entry.Definition.Name, entry.Definition.NameZh);
+        var target = GroupDisplay.Figure(Board, figure);
+        if (Pick("replaceStrain", [new("exhaust", $"横置「{label}」")],
+            $"{target}将承受 {amount} 点疲劳。是否减少 1 点并让对方随机弃 1 张手牌？无法弃牌时改受 1 点伤害。",
+            optional: true, choosingSeat: actor.Owner) is null)
+            return amount;
+
+        entry.Zone.Cards[entry.Zone.Cards.IndexOf(entry.Card)] = CardLifecycle.Exhaust(card).Card;
+        state.Selections["strainReplaced"] = entry.Card.Id;
+        state.Changed = true;
+        var discarded = TryDiscardRandomCommands(figure.Owner, 1);
+        rules.Log("strain.replace", $"横置「{label}」，{target}少受 1 点疲劳。" +
+            (discarded ? "对方随机弃置 1 张指令牌。" : "对方无法弃牌，改为结算 1 点伤害。"), Audience);
+        if (!discarded)
+            FigureDamage.ApplyDamage(rules, figure.Id, 1, Audience, sourceFigureId: actor.Id);
+        return amount - 1;
     }
 
     private int PreventSkirmishStrain(FigureView figure, int amount)

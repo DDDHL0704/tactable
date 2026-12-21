@@ -61,7 +61,7 @@ internal sealed partial class BoardActions
                 if (candidates.Length > 1 && rules is { IsPreview: false })
                 {
                     var options = candidates.Select(cell => new ChoiceOptionView(
-                        FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y))).ToArray();
+                        FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
                     rules.Ask("p1", StoryEngine.PlacementChoiceKind, "选择部署格", options, StatusPlacementHandler,
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
                         new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, placing.Length, selected));

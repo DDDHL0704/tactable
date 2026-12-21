@@ -66,7 +66,7 @@ internal sealed class MovementEngine
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
         HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null,
-        bool restrictTerrainEnd = false)
+        bool restrictTerrainEnd = false, HashSet<string>? companionIds = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -90,10 +90,15 @@ internal sealed class MovementEngine
 
         var others = figures.Where(figure => figure.Id != mover.Id).ToArray();
         _occupied = others.SelectMany(figure => figure.Cells).ToHashSet();
-        _blockedEnd = pushableIds is { Count: > 0 }
-            ? others.Where(figure => !pushableIds.Contains(figure.Id)).SelectMany(figure => figure.Cells).ToHashSet()
-            : _occupied;
-        _hostile = others.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner
+        // 同伴可以共格。只放宽移动落点，要求空格的放置效果仍检查全部占格。
+        var regular = companionIds is { Count: > 0 }
+            ? others.Where(other => !companionIds.Contains(other.Id)).ToArray()
+            : others;
+        _blockedEnd = companionIds?.Contains(mover.Id) == true
+            ? []
+            : regular.Where(other => pushableIds?.Contains(other.Id) != true)
+                .SelectMany(other => other.Cells).ToHashSet();
+        _hostile = regular.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner
                 && figure.Owner != "neutral" && mover.Owner != "neutral")
             .SelectMany(figure => figure.Cells).ToHashSet();
         var cells = mover.Cells.ToArray();

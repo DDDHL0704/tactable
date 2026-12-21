@@ -379,7 +379,7 @@ internal sealed partial class EffectExecution
         for (var index = 0; index < maxCount; index++)
         {
             var options = candidates.Where(candidate => !selected.Contains(candidate.Id))
-                .Select(candidate => new ChoiceOptionView(candidate.Id, candidate.Label)).ToArray();
+                .Select(TargetOption).ToArray();
             // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
             var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true, choosingSeat: chooser);
             if (rules.IsPaused)
@@ -410,7 +410,7 @@ internal sealed partial class EffectExecution
             });
         }
         return candidates.Take(source.Limit ?? int.MaxValue)
-            .Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray();
+            .Select(TargetOption).ToArray();
     }
 
     private int DeploymentCost(string id)
@@ -874,7 +874,7 @@ internal sealed partial class EffectExecution
             .Where(candidate => candidate.Figure is not null && candidate.Id != state.Window.FigureId
                 && SkirmishAttachments.UnitSurges(rules.Room, Board, candidate.Figure).Length > 0)
             .ToArray();
-        var figureOptions = figures.Select(candidate => new ChoiceOptionView(candidate.Id, candidate.Label)).ToArray();
+        var figureOptions = figures.Select(TargetOption).ToArray();
         var figureId = Pick("borrowSurgeFigure", figureOptions, "请选择提供涌动能力的友方棋子", always: true);
         if (rules.IsPaused || figureId is null)
             return;
@@ -1034,7 +1034,7 @@ internal sealed partial class EffectExecution
         if (Arg("chooseTo").ValueKind == JsonValueKind.True)
         {
             var differentFrom = Arg("differentFrom").ValueKind == JsonValueKind.True;
-            var options = rules.Room.Package.Dice.Where(die => die.Pool == "attack" && (!differentFrom || die.Id != from))
+            var options = rules.Room.Package.Dice.Where(die => die.Pool == pool && (!differentFrom || die.Id != from))
                 .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh))).ToArray();
             var selected = Pick("replaceDie.to", options, "请选择替换骰", always: true);
             if (rules.IsPaused || selected is null)
@@ -1438,7 +1438,8 @@ internal sealed partial class EffectExecution
             var excludedId = ArgText("excludeRef") is { } excludeRef ? Reference(excludeRef) : null;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
                 center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId,
-                includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True, sourceFigureId: Source.FigureId);
+                includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True, sourceFigureId: Source.FigureId,
+                footprint: Arg("wholeFootprint").ValueKind == JsonValueKind.True ? target.Figure : null);
             state.Changed = true;
             return;
         }

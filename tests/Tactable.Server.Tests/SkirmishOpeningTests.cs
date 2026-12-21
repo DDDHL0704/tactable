@@ -16,6 +16,543 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData("old")]
+    [InlineData("new")]
+    [InlineData("skip")]
+    [InlineData("ordinary")]
+    [InlineData("opponent")]
+    [InlineData("blocked")]
+    [InlineData("empty")]
+    public async Task DefeatDrawChecksUnitAndDeckBeforeOfferingHandExchange(string mode)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        static EffectOp Op(string json) => JsonSerializer.Deserialize<EffectOp>(json, Database.Json)!;
+        var effects = new List<EffectDef>
+        {
+            new("loss", 1, new("unit", mode == "opponent" ? "p2-unit-3" : "p1-unit-3"), "triggered",
+                [RuleTiming.ActivationStart], [Op("""{"type":"damage","amount":3,"target":{"kind":"self"}}""")])
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                    """{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}}""", Database.Json)
+            },
+            new("exchange", 1, new("card", "kit"), "triggered", [RuleTiming.FigureDefeated],
+                [Op("""
+                     {"type":"choose","choiceId":"offer","required":false,"prompt":"是否换牌",
+                      "source":[{"id":"activate","label":"换牌"}]}
+                     """),
+                 Op("""
+                     {"type":"if","condition":{"type":"compare","ref":"choice.offer","operator":"eq","value":"activate"},
+                      "then":[{"type":"drawCommands","count":1},
+                        {"type":"chooseMoveCard","zone":"owner.hand","destination":"owner.deck","deck":"command","prompt":"选择手牌"}]}
+                     """)])
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                    {"type":"all","all":[
+                      {"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":{"ref":"source.seat"}},
+                      {"type":"compare","ref":"defeat.figure.unique","operator":"eq","value":true},
+                      {"type":"compare","ref":"source.canDrawCommand","operator":"eq","value":true}]}
+                    """, Database.Json)
+            }
+        };
+        if (mode == "blocked")
+            effects.Add(new("pause", 1, new("card", "kit"), "triggered", [RuleTiming.SkirmishSetupComplete],
+                [Op("""{"type":"preventCommandDraw"}""")]));
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with { Health = 3, Unique = mode != "ordinary" }).ToArray(),
+            Cards = [.. demo.Cards, new("kit", "补给", "upgrade", 0, null, null, null) { SkirmishUpgrade = new(null, "regular") }],
+            Effects = effects.ToArray()
+        });
+        var team = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, game.Token);
+        if (mode != "empty")
+            foreach (var id in new[] { "p1-card-02", "p1-card-03" })
+                await game.Red.Apply(new { type = "card.add", defId = id, zoneId = "p1-deck" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (mode == "opponent")
+        {
+            await game.Red.Apply(new { type = "activation.start", groupId = team.Id }, game.Token);
+            await game.Red.Apply(new { type = "activation.end" }, game.Token);
+        }
+        var actor = mode == "opponent" ? game.Blue : game.Red;
+        var lost = mode == "opponent" ? enemy : team;
+        var view = await actor.Apply(new { type = "activation.start", groupId = lost.Id }, game.Token);
+        Assert.Contains(view.Figures, f => f.Id == lost.FigureIds[0] && f.Defeated);
+        if (mode is "old" or "new")
+        {
+            // 同一批次的两次待选共用序号，对手看不到待选编号。
+            await game.Blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, game.Token);
+            var hand = await game.Choose(game.Red, view, "activate");
+            var other = await game.Blue.View(v => v.Seq == hand.Seq, game.Token);
+            Assert.Equal(2, other.Zones.Single(z => z.Id == "p1-hand").Count);
+            Assert.Null(other.Action.Choice!.Options);
+            Assert.All(other.Zones.Single(z => z.Id == "p1-hand").Cards, c => Assert.Null(c.DefId));
+            var cards = hand.Zones.Single(z => z.Id == "p1-hand").Cards;
+            Assert.Equal(2, hand.Action.Choice!.Options!.Length);
+            var returned = cards.Single(c => (c.DefId == "p1-card-01") == (mode == "old"));
+            view = await game.Choose(game.Red, hand, returned.Id);
+            Assert.DoesNotContain(view.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.Id == returned.Id);
+        }
+        else if (mode == "skip")
+            view = await game.Choose(game.Red, view, "@skip");
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode == "empty" ? 0 : 2, view.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Equal(mode == "opponent" ? null : mode == "old" ? "p1-card-02" : "p1-card-01", Assert.Single(view.Zones.Single(z => z.Id == "p1-hand").Cards).DefId);
+        var undo = await actor.Apply(new { type = "undo" }, game.Token);
+        Assert.DoesNotContain(undo.Figures, f => f.Defeated);
+        Assert.Equal(1, undo.Zones.Single(z => z.Id == "p1-hand").Count);
+    }
+
+    private static CardDef DelayedKit() =>
+        Attachment("kit", 1, new(Unique: false, Massive: false) { DeployAfterSpentGroups = 3 });
+
+    [Fact]
+    public async Task DelayedDeploymentReservesBeforeBothSidesPlaceAndSkipsTheEntireGroup()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        var first = await game.Group("p1", 3);
+        var reserve = await game.Group("p1", 2);
+        var other = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        var start = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var zone = await game.Pending(game.Red, await game.Choose(game.Blue, start, "p1"));
+        var select = await game.Choose(game.Red, zone, "p1");
+        Assert.Equal([first.Id, reserve.Id], select.Action.Choice!.Options!.Select(o => o.Id));
+        Assert.All(select.Figures, f => Assert.Null(f.X));
+        var cell = await game.Choose(game.Red, select, reserve.Id);
+        Assert.Equal(first.FigureIds[0], cell.Action.Choice!.Placement!.FigureId);
+        var blue = await game.Pending(game.Blue, await game.Choose(game.Red, cell, "0,3"));
+        Assert.Equal(other.FigureIds[0], blue.Action.Choice!.Placement!.FigureId);
+        var done = await game.Choose(game.Blue, blue, "11,3");
+        Assert.True(done.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(done.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.Null(f.X));
+        Assert.Equal(reserve.Id, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
+        Assert.False((await game.Red.Do(new { type = "figure.move", figureId = reserve.FigureIds[0], x = 1, y = 3 }, game.Token)).Ok);
+        var undo = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.DoesNotContain(undo.Groups, g => g.SetAside);
+        Assert.All(undo.Figures, f => Assert.Null(f.X));
+    }
+
+    [Fact]
+    public async Task SetAsideGroupDoesNotPreventEliminationOrCountAsDefeated()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        var reserve = await game.Group("p1", 2);
+        var guard = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = guard.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var end = await game.Red.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, game.Token);
+        Assert.Equal("p2", end.SkirmishResult?.Winner);
+        Assert.True(end.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(end.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.False(f.Defeated));
+    }
+
+    [Theory]
+    [InlineData(1, 3, "p1")]
+    [InlineData(2, 2, "p1")]
+    [InlineData(2, 3, "p1")]
+    [InlineData(2, 3, "p2")]
+    public async Task DelayedDeploymentUsesOpponentGroupEndAndCountsSpentOrDefeatedOnce(int round, int spent, string zone)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        var reserve = await game.Group("p1", 2);
+        var team = new[] { await game.Group("p1", 3), await game.Group("p1", 3), await game.Group("p1", 3) };
+        var enemy = await game.Group("p2", 2);
+        for (var i = 0; i < team.Length; i++)
+            await game.Red.Apply(new { type = "figure.move", figureId = team[i].FigureIds[0], x = i, y = 1 }, game.Token);
+        for (var i = 0; i < 2; i++)
+            await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[i], x = 6 + i, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (round == 2)
+            await game.Red.Apply(new { type = "round.end" }, game.Token);
+        await game.Red.Apply(new { type = "figure.defeat", figureId = team[0].FigureIds[0] }, game.Token);
+        foreach (var group in team[1..spent])
+            await game.Red.Apply(new { type = "group.setActivated", groupId = group.Id, activated = true }, game.Token);
+        await game.Blue.Apply(new { type = "activation.start", groupId = enemy.Id, figureId = enemy.FigureIds[0] }, game.Token);
+        var between = await game.Blue.Apply(new { type = "activation.end" }, game.Token);
+        Assert.Null(between.Action.Choice);
+        await game.Blue.Apply(new { type = "activation.figure", figureId = enemy.FigureIds[1] }, game.Token);
+        var end = await game.Blue.Apply(new { type = "activation.end" }, game.Token);
+        if (round == 1 || spent < 3)
+        {
+            Assert.Null(end.Action.Choice);
+            Assert.True(end.Groups.Single(g => g.Id == reserve.Id).SetAside);
+            return;
+        }
+        Assert.Null(end.Action.Choice!.Options);
+        var ask = await game.Pending(game.Red, end);
+        var member = await game.Choose(game.Red, ask, zone);
+        var cell = await game.Choose(game.Red, member, reserve.FigureIds[1]);
+        var selected = cell.Action.Choice!.Options!.First();
+        Assert.NotNull(selected.Cell);
+        Assert.Equal(zone == "p1", selected.Cell.Value.X < 2);
+        var second = await game.Choose(game.Red, cell, selected.Id);
+        Assert.Equal(reserve.FigureIds[0], second.Action.Choice!.Placement!.FigureId);
+        var restart = await game.Restart();
+        var restored = await game.Pending(game.Red, restart);
+        var done = await game.Choose(game.Red, restored, restored.Action.Choice!.Options!.First().Id);
+        Assert.False(done.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(done.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.NotNull(f.X));
+        Assert.Equal("p1", done.ActivationTurn);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.True(undo.Groups.Single(g => g.Id == reserve.Id).SetAside);
+        Assert.All(undo.Figures.Where(f => f.GroupId == reserve.Id), f => Assert.Null(f.X));
+        Assert.Equal(enemy.Id, undo.Activation!.GroupId);
+    }
+
+    [Theory]
+    [InlineData("match", 3, 12)]
+    [InlineData("absent", 2, 13)]
+    [InlineData("partial", 0, 14)]
+    [InlineData("manual", 1, 15)]
+    [InlineData("ordinary", 3, 12)]
+    public async Task AttachedOpeningCommandRevealsOnlyTheSelectedNameBeforeDrawing(string mode, int hand, int deck)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var searchId = mode == "absent" ? "p2-card-15" : "p1-card-15";
+        var kit = Attachment("kit", 1, new() { OpeningCommandId = searchId });
+        var package = demo with { Cards = [.. demo.Cards.Select(c => c.Id == searchId ? c with { NameZh = "整备" } : c), kit] };
+        await game.Join(package);
+        var team = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        if (mode != "ordinary")
+            await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        if (mode == "manual")
+            await game.Red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, game.Token);
+        for (var i = mode == "partial" ? 2 : 1; i <= 15; i++)
+            await game.Red.Apply(new { type = "card.add", defId = $"p1-card-{i:00}", zoneId = "p1-deck" }, game.Token);
+        var done = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var other = await game.Blue.View(v => v.Seq == done.Seq, game.Token);
+        static ZoneView Zone(TableView view, string kind) => view.Zones.Single(z => z.Id == $"p1-{kind}");
+        Assert.Equal(hand, Zone(done, "hand").Count);
+        Assert.Equal(deck, Zone(done, "deck").Count);
+        Assert.Equal(hand, Zone(other, "hand").Count);
+        Assert.Equal(hand, Zone(other, "hand").Cards.Length);
+        Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
+        Assert.Equal(mode == "match", other.Log.Any(e => e.Text.Contains("展示指令牌「整备」")));
+        if (mode == "match")
+        {
+            Assert.Single(Zone(done, "hand").Cards, c => c.DefId == searchId);
+            Assert.Contains(done.Log, e => e.Text.Contains("抽取 2 张指令牌"));
+        }
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(mode == "manual" ? 1 : 0, Zone(undone, "hand").Count);
+        Assert.Equal(mode == "partial" ? 14 : 15, Zone(undone, "deck").Count);
+    }
+
+    [Fact]
+    public async Task OpeningCommandMustReferenceACommandDefinition()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var kit = Attachment("kit", 1, new() { OpeningCommandId = "kit" });
+        var error = Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(demo with { Cards = [.. demo.Cards, kit] }));
+        Assert.Contains("开场检索目标", error.Message);
+    }
+
+    [Theory]
+    [InlineData("chain")]
+    [InlineData("transfer")]
+    [InlineData("skip")]
+    [InlineData("unavailable")]
+    [InlineData("default")]
+    public async Task LastDefeatCanTransferAnUpgradeToAnEligibleGroupAndUndoTheScore(string mode)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var eligible = mode != "unavailable";
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = mode == "chain" && u.Id == "p1-unit-3" ? 1 : 3, Cost = 4,
+                Tags = u.Id == "p1-unit-1" || eligible && u.Id == "p1-unit-3" ? ["line"] : ["other"]
+            }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["line"]) { TransferOnDefeat = mode != "default" })],
+            Effects = [
+                new("load", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered", [RuleTiming.GroupAttached],
+                    [JsonSerializer.Deserialize<EffectOp>("""{"type":"damage","amount":1,"target":{"kind":"self"}}""", Database.Json)!]),
+                new("overload", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart],
+                    [JsonSerializer.Deserialize<EffectOp>("""{"type":"damage","amount":3,"target":{"kind":"self"}}""", Database.Json)!])
+            ]
+        });
+        var team = await game.Group("p1", 1);
+        var ally = await game.Group("p1", 3);
+        var other = await game.Group("p1", 2);
+        var enemy = await game.Group("p2", 1);
+        var x = 0;
+        foreach (var group in new[] { team, ally, other })
+            await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x = x++, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        var setup = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (eligible)
+            await game.Choose(game.Red, setup, team.Id);
+        static int Score(TableView view) => view.Trackers.Single(t => t.Id == "vp-p2").Value;
+        static string? Target(TableView view) => view.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId;
+        var done = await game.Red.Apply(new { type = "activation.start", groupId = team.Id }, game.Token);
+        if (mode is "transfer" or "skip" or "chain")
+        {
+            Assert.Equal([ally.Id, "@skip"], done.Action.Choice!.Options!.Select(o => o.Id));
+            Assert.Equal(0, Score(done));
+            done = await game.Choose(game.Red, done, mode == "skip" ? "@skip" : ally.Id);
+        }
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(mode == "chain" ? 10 : 5, Score(done));
+        Assert.Equal(mode == "chain", done.Figures.Single(f => f.GroupId == ally.Id).Defeated);
+        Assert.Equal(mode == "transfer" ? ally.Id : null, Target(done));
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(team.Id, Target(undo));
+        Assert.Equal(0, Score(undo));
+        Assert.False(undo.Figures.Single(f => f.GroupId == team.Id).Defeated);
+    }
+
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public async Task AttachedBlastBeforeDefeatUsesEachOccupiedCellAndHitsOnlyOnce(bool whole, bool pay, int farDamage)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        static EffectOp Op(string json) => JsonSerializer.Deserialize<EffectOp>(json, Database.Json)!;
+        var fromAll = whole ? ",\"wholeFootprint\":true" : "";
+        var blast = Op($$"""
+            {"type":"blast","target":{"kind":"context","selector":"defeat.figure"},"radius":1,
+             "amount":{"ref":"burst.damage"},"includeCenter":true,"excludeRef":"source.figure"{{fromAll}}}
+            """);
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = u.Id == "p1-unit-1" ? new(2, 1) : new(1, 1),
+                Figures = u.Id == "p1-unit-1" ? 2 : 1, Health = 5
+            }).ToArray(),
+            Dice = demo.Dice.Select(d => d with { Faces = d.Faces.Select(face => face with { Damage = 1 }).ToArray() }).ToArray(),
+            Tokens = demo.Tokens.Select(t => t with { Attackable = new(5) }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new())],
+            Effects = [
+                new("overload", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.ActivationStart],
+                    [Op("""{"type":"damage","amount":5,"target":{"kind":"self"} }""")])
+                {
+                    Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+                },
+                new("release", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered",
+                    [RuleTiming.FigureBeforeDefeat],
+                    [Op("""{"type":"roll","dice":["strike"],"storeAs":"burst","visibility":"all"}"""), blast])
+                {
+                    Cost = new(null, 0) { ExhaustForTask = true, Optional = true },
+                    Conditions = new("compare") { Ref = "defeat.fromDamage", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(true) }
+                }
+            ]
+        });
+        var team = await game.Group("p1", 1);
+        var near = await game.Group("p2", 1);
+        var far = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 2, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[1], x = 6, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = near.FigureIds[0], x = 2, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = far.FigureIds[0], x = 4, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "token.place", defId = "beacon", x = 3, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var choice = await game.Red.Apply(new { type = "activation.start", groupId = team.Id, figureId = team.FigureIds[0] }, game.Token);
+        var done = await game.Choose(game.Red, choice, pay ? "pay" : "@skip");
+        Assert.Equal(pay ? 1 : 0, done.Rolls.Count);
+        Assert.Equal(pay ? 1 : 0, done.Figures.Single(f => f.GroupId == near.Id).Damage);
+        Assert.Equal(farDamage, done.Figures.Single(f => f.GroupId == far.Id).Damage);
+        Assert.Equal(pay ? 1 : 0, done.Tokens.Single(t => t.DefId == "beacon").Damage);
+        Assert.True(done.Figures.Single(f => f.Id == team.FigureIds[0]).Defeated);
+        Assert.Equal(pay, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().ExhaustedForTask);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Empty(undo.Rolls);
+        Assert.All(undo.Figures, f => Assert.Equal(0, f.Damage));
+        Assert.False(undo.Zones.Single(z => z.Id == "p1-play").Cards.Single().ExhaustedForTask);
+    }
+
+    [Theory]
+    [InlineData("exhaust", 2, 1, 0)]
+    [InlineData("exhaust", 0, 1, 1)]
+    [InlineData("exhaust", 2, 2, 0)]
+    [InlineData("@skip", 1, 2, 1)]
+    [InlineData("other", 1, 1, 1)]
+    [InlineData("again", 2, 1, 1)]
+    public async Task AttachedGroupCanReplaceEnemyStrainOnceBeforeDeckPrevention(string mode, int hand, int amount, int damage)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var strain = JsonSerializer.Deserialize<EffectOp>(
+            $$"""{"type":"strain","target":{"kind":"adjacent","relation":"enemy","objectKind":"figure"},"amount":{{amount}}}""",
+            Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = 8, Strain = null,
+                Tags = u.Id == "p1-unit-1" ? ["line"] : []
+            }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["line"]) { ReplaceEnemyStrainWithDiscard = true })],
+            Effects = [new("pressure", 1, new("unit", mode == "other" ? "p1-unit-3" : "p1-unit-1"),
+                "triggered", [RuleTiming.ActivationStart], mode == "again" ? [strain, strain] : [strain])]
+        });
+        var attached = await game.Group("p1", 1);
+        var actor = mode == "other" ? await game.Group("p1", 3) : attached;
+        var enemy = await game.Group("p2", 1);
+        if (mode == "other")
+            await game.Red.Apply(new { type = "figure.move", figureId = attached.FigureIds[0], x = 3, y = 3 }, game.Token);
+        await game.Red.Apply(new { type = "figure.move", figureId = actor.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 2, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        for (var i = 1; i <= hand; i++)
+            await game.Blue.Apply(new { type = "card.add", defId = $"p2-card-0{i}", zoneId = "p2-hand" }, game.Token);
+        if (amount == 2)
+            await game.Blue.Apply(new { type = "card.add", defId = "p2-card-03", zoneId = "p2-deck" }, game.Token);
+        var view = await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        if (mode != "other")
+            view = await game.Choose(game.Red, view, mode == "again" ? "exhaust" : mode);
+        CardView[] Cards(TableView v, string zone) => v.Zones.Single(z => z.Id == zone).Cards;
+        var used = mode is "exhaust" or "again";
+        var discarded = used && hand > 0 ? 1 : 0;
+        if (amount == 2)
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var restored = await game.Restart();
+            Assert.Equal(discarded, Cards(restored, "p2-discard").Length);
+            view = await game.Choose(game.Blue, restored, "1");
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(used, Assert.Single(Cards(view, "p1-play")).Exhausted);
+        Assert.Equal(discarded + (amount == 2 ? 1 : 0), Cards(view, "p2-discard").Length);
+        Assert.Equal(damage, view.Figures.Single(f => f.Id == enemy.FigureIds[0]).Damage);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.False(Assert.Single(Cards(undo, "p1-play")).Exhausted);
+        Assert.Empty(Cards(undo, "p2-discard"));
+        var blue = await game.Blue.View(v => v.Seq == undo.Seq, game.Token);
+        Assert.Equal(hand, Cards(blue, "p2-hand").Length);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    public async Task AttachmentQualifiesEachMemberForCommandsButCountsTheGroupOnce(int cost, int member)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = u.Id == "p1-unit-3" ? 2 : 1 }).ToArray(),
+            Cards = [.. demo.Cards.Select(c => c.Id switch
+            {
+                "p1-card-01" => c with { Cost = cost, CommandUser = new(null, null, ["scout"]) },
+                "p1-card-02" => c with { CommandCancel = new(false, null, "scout") },
+                _ => c
+            }), Attachment("kit", 1, new() { GrantedTags = ["scout"] })]
+        });
+        var group = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 1);
+        for (var i = 0; i < 2; i++)
+            await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds[i], x = 1, y = i + 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 3, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, game.Token);
+        var ready = await game.Red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, game.Token);
+        var hand = ready.Zones.Single(z => z.Id == "p1-hand").Cards;
+        var played = await game.Red.Apply(new { type = "card.playCommands",
+            plays = new[] { new { cardId = hand[0].Id, figureId = group.FigureIds[member] } } }, game.Token);
+        if (cost == 1)
+            Assert.Contains(played.Action.Choice!.Options!, option => option.Id == hand[1].Id);
+        else
+            Assert.Null(played.Action.Choice);
+    }
+
+    [Theory]
+    [InlineData(true, "guard")]
+    [InlineData(true, "@skip")]
+    [InlineData(true, "choose")]
+    [InlineData(false, null)]
+    public async Task AttachmentGrantsTagsAndDefenseChoiceOnlyToItsGroup(bool attached, string? selection)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var swap = JsonSerializer.Deserialize<EffectOp>(selection == "choose"
+            ? """{"type":"replaceDie","pool":"defense","chooseFrom":"required","chooseTo":true,"differentFrom":true}"""
+            : """{"type":"replaceDie","pool":"defense","chooseFrom":"optional","to":"other"}""", Database.Json)!;
+        var bonus = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":1}""", Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Tags = ["line"], Size = new(1, 1), Figures = 1, Health = 10,
+                Attack = new("melee", ["strike"]), Defense = ["guard", "guard"], Surges = []
+            }).ToArray(),
+            Dice = [.. demo.Dice, demo.Dice.Single(d => d.Id == "guard") with { Id = "other" }],
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["line"]) { GrantedTags = ["scout"] })],
+            Effects = [
+                new("swap", 1, new("card", "kit") { GroupAttachment = "attached" }, "triggered",
+                    [selection == "choose" ? RuleTiming.AttackDicePool : RuleTiming.AttackDeclare], [swap])
+                {
+                    Conditions = new("compare") { Ref = "source.figure", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(new { @ref = "attack.target" }) }
+                },
+                new("bonus", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.AttackResolve], [bonus])
+                    { Conditions = new("tag") { Ref = "attack.target", Tag = "scout" } }
+            ]
+        });
+        var actor = await game.Group("p1", 1);
+        var first = await game.Group("p2", 3);
+        var second = await game.Group("p2", 3);
+        foreach (var (group, x, y) in new[] { (actor, 1, 1), (first, 2, 1), (second, 1, 2) })
+            await (group == actor ? game.Red : game.Blue).Apply(new
+                { type = "figure.move", figureId = group.FigureIds[0], x, y }, game.Token);
+        await game.Blue.Apply(new { type = "card.add", defId = "kit", zoneId = "p2-play" }, game.Token);
+        var opening = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Choose(game.Blue, await game.Pending(game.Blue, opening), first.Id);
+        await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var view = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = (attached ? first : second).FigureIds[0] } }, game.Token);
+        if (selection is not null)
+        {
+            var choice = await game.Pending(game.Blue, view);
+            Assert.Empty(choice.Rolls);
+            view = await game.Choose(game.Blue, choice, selection == "choose" ? "guard" : selection);
+            if (selection == "choose")
+            {
+                Assert.Equal("other", Assert.Single(view.Action.Choice!.Options!).Id);
+                view = await game.Choose(game.Blue, view, "other");
+            }
+        }
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(attached ? 1 : 0, roll.Modifiers.Accuracy);
+        Assert.Equal(["strike"], roll.Dice.Where(d => d.Pool == "attack").Select(d => d.DieId));
+        Assert.Equal([selection is "guard" or "choose" ? "other" : "guard", "guard"],
+            roll.Dice.Where(d => d.Pool == "defense").Select(d => d.DieId));
+    }
+
+    [Theory]
     [InlineData("self", "general", 0)]
     [InlineData("ally", "general", 1)]
     [InlineData("ally", "attack", 1)]

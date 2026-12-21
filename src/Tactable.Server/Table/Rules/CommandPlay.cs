@@ -108,7 +108,7 @@ internal static partial class CommandPlay
         if (figure is null)
             return false;
         var unit = rules.Room.Package.Units.Single(u => u.Id == figure.UnitDefId);
-        var tags = EffectRuntime.FigureTags(rules.Room.Package, figure, includeNotes: false);
+        var tags = EffectRuntime.FigureTags(rules.Room, rules.Board, figure, includeNotes: false);
         return (user?.UnitName is null || user.UnitName == unit.Name)
             && (user?.UnitDefIds is null || user.UnitDefIds.Contains(unit.Id))
             && (user?.Faction is null || user.Faction == unit.Faction)
@@ -204,7 +204,8 @@ internal static partial class CommandPlay
             if (tile is null && rules.Room.Package.Cards.Single(c => c.Id == defId).CommandChooseTile)
             {
                 var options = rules.Board.Map.TileCells!.Select(pair =>
-                    new ChoiceOptionView(pair.Key, $"{pair.Key}（{CellLabel.For(pair.Value[0][0], pair.Value[0][1])}）")).ToArray();
+                    new ChoiceOptionView(pair.Key, $"{pair.Key}（{CellLabel.For(pair.Value[0][0], pair.Value[0][1])}）")
+                        { Cell = new(pair.Value[0][0], pair.Value[0][1]) }).ToArray();
                 rules.Ask(batch.Seat, "effect", "选择本轮生效的地图板块", options, TileChoice,
                     JsonSerializer.SerializeToElement(batch, Database.Json), resumeSeat: rules.Seat);
                 return;

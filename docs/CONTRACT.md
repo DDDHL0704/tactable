@@ -418,7 +418,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `board.round` 读取当前轮号，`source.unitDefId` 读取来源棋子的单位定义编号。遭遇战的卡牌来源可用 `source.discardCopies` 统计己方公开弃牌区中相同定义的其他正面牌。`source.discardCommandTag.<特性>` 统计该区其他正面指令牌中使用者条件 `tags` 或 `tagsAny` 列出该特性的牌数。每次 `removeAllConditions` 后可用 `removedConditions.count` 读取这一步实际移除的状态数，没有移除时为零。
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
-- `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
+- `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。遭遇战中 `source.canDrawCommand` 为布尔值，按 `drawCommands` 的禁抽、牌区和顶牌条件判断能否抽一张指令牌。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象，也可在 `compare` 中按编号与已选数组比较。`choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
@@ -444,7 +444,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。 `defeat.groupId` 是被击败棋子所在组的实例编号，开放组也提供。`setDeploymentGroupRestrictions.groupRef` 可直接引用它。若该部署组由剧本引用，`defeat.groupRef` 是该实例的剧本组编号，可用 `compare` 筛选。同单位定义的其他部署组各有自己的编号。击败响应结束后，若全组仍然被击败，其余附属牌留在持有方场上区并解除附属。
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
-- `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
+- `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
 - `minDamage` 按棋子当前已承受的伤害筛选 `figure` 或 `hero`。下限为非负整数，填 1 可只列出有伤害的棋子。
@@ -549,7 +549,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare` 或 `attack.dicePool` 给本次攻击的每项涌动能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
-| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值） |
+| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值）、`wholeFootprint?`（仅 `true`）。只在 `figure.beforeDefeat` 且显式指定 `target: {kind: "context", selector: "defeat.figure"}` 时可用 `wholeFootprint`。从该棋子各占格分别按原规则计算范围，合并去重后每个棋子、标记或门只结算一次。省略时沿用原中心格。 |
 | `addBlast` | `amount`（正整数或数值引用）。用于 `attack.declare`、`attack.dicePool`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve`。给本次攻击加爆炸值，与固定爆炸及已购买的涌动爆炸一起结算 |
 | `reduceBlast` | 用于 `attack.damage`。从 `attack.blast` 所示的累计爆炸值中扣减。填 `amount` 时最多扣该数（非负整数或数值引用），省略时最多扣完。填 `prompt` 后，若可扣数大于 1，由效果座位选择扣多少。可用 `storeAs` 保存实际扣减量，最低为 0。同一窗口的后续效果读取剩余值，`attack.after` 读取最终的爆炸值。显式 `blast` 操作独立结算 |
 | `damageAroundAttackTarget` | `radius`、`amount`，均为正整数或数值引用。用于 `attack.after` 或 `attack.surgeAfter`。本次攻击命中时，从指定的目标格结算范围伤害。中心及范围内可受攻击的棋子、标记物和关闭的门各承受一次。主目标被格挡到零伤害时也照常执行 |
@@ -599,7 +599,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reduceOpponentControl` | 遭遇战中由使用者选所在或相邻的一个标记实例或一块已标注板块，本轮只对所选对象少计对方一枚参与控制的棋子。 |
 | `preventCommandDraw` | 遭遇战本轮双方不能抽取指令牌。包括手动抽牌、效果抽牌和状态阶段自动抽牌。 |
 | `preventOpponentCommands` | 遭遇战本轮对方不能打出指令牌，包括手动打出、阶段、攻防、掷骰和取消响应。 |
-| `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
+| `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。对手能看到增加的手牌背面和数量，看不到牌面。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
 | `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |
 | `inspectCommandTop` | 遭遇战中，效果所属方私下从对手牌堆顶连续可用的前 `count` 张指令牌中选一张公开弃置。仅一张时自动弃置，余牌顺序不变。仅实际弃牌后执行可选的 `onSuccess`，其中可引用已登记的 `discardedCommand.cost`。 |
@@ -646,7 +646,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
-`replaceDie` 可用 `chooseFrom` 让效果所属座位先从当前攻击骰池选择一颗匹配 `from` 的骰子，省略 `from` 时可选任意骰子。`optional` 允许跳过替换。`chooseTo: true` 再让该座位从包内攻击骰定义选择替换骰，此时可省略 `to`。同时使用 `chooseFrom` 和 `chooseTo: true` 时可填 `differentFrom: true`，替换候选排除原骰的编号，内容包须有至少两种攻击骰。骰子待选只用于 `attack.dicePool`。
+`replaceDie` 可用 `chooseFrom` 让效果所属座位先从当前指定的攻击或防御骰池选择一颗匹配 `from` 的骰子，省略 `from` 时可选任意骰子。`optional` 允许跳过替换。`chooseTo: true` 再让该座位从包内同骰池的定义选择替换骰，此时可省略 `to`。同时使用 `chooseFrom` 和 `chooseTo: true` 时可填 `differentFrom: true`，替换候选排除原骰的编号，对应骰池须有至少两种骰子。骰子待选用于 `attack.dicePool`，防御骰也可在 `attack.declare` 选择。待选替换防御骰时，指定的 `to` 也须为防御骰。
 
 棋子、牌、部署组和标记物的标记按房间实例记录，可用 `source.card` 引用来源牌。标记物的实例标记随标记物投影提供。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
 
@@ -774,7 +774,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `setNextActivationGroup` 可在攻击后用 `target: {kind: "target"}` 指定实际防守棋子所属组。登记时只接受公开、在场、有常规激活标记且当前未激活的组。零项时跳过。生效、失效和消耗规则沿用 `chooseNextActivationGroup`，命中等前提由效果条件声明。
 - `exchangeGroupReadiness` 在公开指令牌前检查本方是否有可交换的两组。先选就绪组，再选部署费用不高于它的已用组。两组都须公开、有棋子在场且不是同伴。两组单位的 `tags` 必须有至少一项相同且列入 `sharedTags` 的特性，不读取备注。每步只列能完成配对的组。选完后同时横置第一组、重置第二组，不插入激活。
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
-- `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
+- `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。移入牌库默认放在堆底。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
 - `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`weaponOf` 只列出指定英雄实际带入任务、可见且当前可横置的武器。可用 `weaponType` 筛选近战或远程。`forTask` 只用于直接牌引用。
 - `exhaust` 和 `readyCard` 待选可用 `storeAs` 保存实际横置或重置的卡牌实例编号，可交给 `completion.targetRef`。跳过待选时不写入，也不执行 `onSuccess`。
@@ -783,6 +783,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 部署组目标的 `deploymentState: "readyForExchange"` 从 `ready` 候选中，只保留同一控制方有另一组满足 `used` 且部署费用不超过本组的组。可先选该组，再用 `used` 和 `maxDeploymentCostOf` 选择要重置的组，两次选择后再横置第一组。
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
+- 移动时，同伴可以停在其他棋子所在格，其他棋子也能停在同伴所在格。同伴不产生敌方占格的额外移动费用。同格的普通棋子照常影响落点和费用。可达格预览与实际移动使用相同判定。指定空格的放置仍检查全部棋子。
 - `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
 - 单位效果的 `source.companion` 引用首个在场的绑定同伴，或来源方允许与该单位定义共享激活的同伴。用 `source.companion.<unitDefId>` 按同伴定义定位。在场没有匹配同伴时引用为空。设置 `sharedActivationWith` 的同伴无独立激活标记。
 - `deploySeatCompanion` 由效果所属座位选择启用的部署点和最近的合法格。可选部署指允许部署的状态阶段，或标有 `optionalDeployment: true` 的剧本窗口。剧本窗口指定部署区时沿用该区和 `allowInactiveRegion`，`strictRegion` 要求整个底座都在区内。没有候选时略过效果并保留费用。重新部署在确认落点后用同定义的新棋子替换原棋子。该组在 `View.groups` 中带 `seatCompanion: true`。
@@ -1064,7 +1065,7 @@ type TableView = {
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
-            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number }[];
+            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number; setAside?: boolean }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; speed?: number; damage: number; strain: number; conditions: string[];
@@ -1108,6 +1109,7 @@ type ActionOption = {
   rotationOptions?: [number, number][];
 };
 type ChoiceView = {
+  movingTokenId?: string;
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
@@ -1157,6 +1159,8 @@ type Roll = {
 剧本部署窗口打开时，双方和旁观者都从 `action.deploymentWindowSeat` 读取部署方，目前为 `p1`。窗口关闭时该字段为 `null`，旧视图可以省略。激活途中开窗也会给出该字段，等待方可用它显示「等对方部署」。部署方从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。允许增援的窗口还会给出 `status.reinforce` 及其候选组。窗口内暂停普通行动和主动效果。部署费用提出待选时，先按 `action.choice` 处理，部署方字段仍然保留。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
+
+地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。 仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
@@ -1232,13 +1236,23 @@ type Roll = {
 
 双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
 
-1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
+1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; transferOnDefeat?: boolean; openingCommandId?: string; deployAfterSpentGroups?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
 3. 部署费用低的一方选择首轮先手。同费双方各掷一次先手骰，精度高的一方先手，平手重掷。骰子取 `settings.skirmishInitiativeDie`，省略取 `blue`，没有时兼容演示包的 `aim`。须为精度有变化的攻击骰。日志记录每次精度。
 4. 开房场景可声明 `skirmishMissionDecks?: {p1: string[]; p2: string[]}`。双方各一份非空场景编号列表，同一份内不重复，所有候选都须有双方部署区。确定先手后从该方列表等概率抽一个场景，按所抽场景的地图、门、公开标记和部署区重新布置。只抽一次，不递归使用抽到的场景所带牌堆。未配置时沿用开房场景。当前任务编号、棋盘、待选随快照恢复，撤销标准开场会回到抽取前。
 5. 通常由先手选区并部署本方全部棋子，再由另一方部署在另一区。若仅一方场上区有公开生效的 `skirmishUpgrade.chooseZoneDeployLast: true`，抽取任务后由该方选本方部署区，对手取得首轮先手并在剩余区先部署。双方都有时仍按通常顺序。选区不会重抽任务。选择棋子和朝向用 `effect` 待选，选格用 `story.placeCell`，均提交服务端给出的选项编号。服务端保留能尽量填满部署区的合法落位。区内放不下剩余底座时按数格距离提供最近合法格。双方完成后自动发起手牌并处理开场效果。待选期间沿用座位、版本和请求编号检查，撤销回到本次标准开场前。
 
+遭遇战附属牌的 `skirmishUpgrade.attachment.grantedTags` 给所附部署组及组内每枚棋子增加特性。数组非空，编号非空且不重复。只计本方场上正面朝上、公开且未禁用的附属牌，横置仍生效。效果、指令牌使用资格与按特性统计的友方组数均计入。棋子状态给的特性仍只对单枚生效。组军和开场附属资格按原单位定义判断。
+
 遭遇战附属牌可填 `skirmishUpgrade.attachment.allyRange`（正整数）。仅在单位能力的目标规格中显式填写 `useAttachmentRange: true` 时，才把原有的相邻或较短距离扩展到该范围。目标须为以来源为中心的其他友军（`relation: "ally"`），保留特性等其他筛选条件。未附属时沿用原距离。
+
+`skirmishUpgrade.attachment.deployAfterSpentGroups` 是正整数，不能与转附同时使用。标准开场在选区后、双方放置首枚棋子前按先手顺序确定留组。多个合法组用 `effect` 待选，选项编号为组实例编号，保留其他附属牌的合法选择。自由开场确认布置时只允许整组尚未摆放的组作为留组。场景须有双方部署区。
+
+留组的 `groups[].setAside` 为真，附属牌通过 `attachedToGroupId` 关联。留组仍计入组军费用，跳过开场摆放，不参与激活和全灭判负。第二轮起，每次对方普通组激活结束时，本方已横置的在场组和已全灭组各计一次，不计同伴和留组。合计达到门槛时，由留组方用 `effect` 选择任一部署区（选项编号为区所属座位），再按开场的棋子、朝向与 `story.placeCell` 待选整组部署。选格选项带 `cell`。整组落位后清除 `setAside`、触发部署后效果，再按当前在场组交棒。撤销回到触发部署的操作前。
+
+`skirmishUpgrade.attachment.transferOnDefeat: true` 在所附部署组全灭的击败响应结束后，允许持牌方转附到符合原限制、在场且尚无附属升级的己方普通部署组。有候选时发出 `effect` 待选，选项编号为组实例编号或 `@skip`。跳过或没有候选时解除附属。横置状态随牌保留，耗尽的牌不能转附。每个持有此牌的组全灭时分别计入附属费用。手动确认击败仍按手动修正处理。
+
+`skirmishUpgrade.attachment.replaceEnemyStrainWithDiscard: true` 在所附组成员自己激活期间生效。敌方棋子通过 `strain` 操作承受正数疲劳时，先问激活方是否横置这张附属牌。确认后减少 1 点疲劳，随机从承受方手中公开弃置 1 张指令牌，无法弃置则该棋子承受 1 点伤害。仍有疲劳时再由承受方决定是否从牌堆顶弃牌抵消。跳过不横置。横置或停用后不再询问。
 
 `skirmishUpgrade.attachment.outsideActivationMoveBonus`（非负整数）给组员在自己激活外执行的插入移动增加移动点。`move` 操作省略 `points`、按速度自愿移动时同样增加。只获得移动点、指定固定点数的效果移动、推动、按格数移位或自己激活内的追加行动不加。移动候选和确认落点均按相同预算计算。
 
@@ -1248,13 +1262,15 @@ type Roll = {
 
 遭遇战确认开场布置时（包括首次激活或手动结束首轮自动确认），每方分别检查自己的牌库。手牌为空且牌库正好有 15 张可抽的 `deck: "command"` 指令牌时，自动洗匀并抽 3 张，再处理开场效果。已手抽和不完整的自由牌库不自动发起手牌。
 
+`skirmishUpgrade.attachment.openingCommandId` 可指定包内一张指令牌。确认附属后、自动洗发前，从本方完整牌库中取出一张匹配的牌，公开记录牌名并将原实例盖面加入本方手牌。这一步不触发 `card.draw`。洗混剩余牌库，每张生效的此类附属升级使起手少抽一张，最低为零。牌库里没有匹配牌时仍洗混并少抽，不补造牌。后续轮次照常抽牌。
+
 完成布置后，确认状态阶段或用 `round.end` 结束回合时，先复位双方部署组和卡牌，再各抽 1 张指令牌。每控制一枚公开正面终端，多抽 1 张。同格或相邻有本方棋子且没有对方棋子才算控制，每枚只算一次。忽略失能、禁止参与控制或不计阵营的棋子。按牌顶依次抽，遇到空牌库或不可抽的牌就停。自动抽牌同样触发 `card.draw`，对方只看张数。轮末效果全部完成后，未决胜才交换先手并进入下一轮。
 
-遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 加上本批次开始前该组公开生效的附属升级牌费用。负费用同样计入，先合计再处理减分和减半。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
+遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 加上本批次开始前该组公开生效的附属升级牌费用。同批次内转附后再全灭的组按收到的附属费用计算。负费用同样计入，先合计再处理减分和减半。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
 
 遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number}`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
 
-轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格，移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
+轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
 
 遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末待选结束后、判胜前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 

@@ -432,17 +432,22 @@ internal sealed partial class EffectExecution
     private void DiscardRandomCommands()
     {
         var owner = ArgText("side") == "owner" ? Seat : EffectRuntime.Opponent(Seat);
+        if (TryDiscardRandomCommands(owner, Number("count", 1)))
+            Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    private bool TryDiscardRandomCommands(string owner, int count)
+    {
         if (rules.Room.Mode != "skirmish"
             || Board.Zones.Find(z => z.Id == $"{owner}-hand" && !z.Disabled) is not { } hand
             || Board.Zones.Find(z => z.Id == $"{owner}-discard" && z.Visibility == "all" && !z.Disabled) is not { } discard)
-            return;
+            return false;
 
         var choices = hand.Cards.Where(card => UsableCommand(card, owner)).ToList();
-        var count = Number("count", 1);
         for (var i = 0; i < count; i++)
         {
             if (choices.Count == 0)
-                return;
+                return false;
             var index = ReplayRandom.GetInt32(choices.Count);
             var card = choices[index];
             choices.RemoveAt(index);
@@ -453,7 +458,7 @@ internal sealed partial class EffectExecution
             EffectRuntime.EnqueueCardMove(rules, hand, discard, moved);
             state.Changed = true;
         }
-        Insert(Read<EffectOp[]>("onSuccess") ?? []);
+        return true;
     }
 
     private void RemoveOpponentCommandDiscard()
@@ -582,13 +587,20 @@ internal sealed partial class EffectExecution
         deck.Cards.AddRange(shuffled);
     }
 
+    private (ZoneState Deck, ZoneState Hand)? CommandDrawZones()
+    {
+        if (rules.Room.Mode != "skirmish" || CommandPlay.DrawBlocked(Board)
+            || FindDeck(SourceDeckId) is not { } deck
+            || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
+            return null;
+        return (deck, hand);
+    }
+
     private void DrawCommands()
     {
-        if (CommandPlay.DrawBlocked(Board))
+        if (CommandDrawZones() is not { } zones)
             return;
-        if (rules.Room.Mode != "skirmish" || FindDeck(SourceDeckId) is not { } deck
-            || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
-            return;
+        var (deck, hand) = zones;
         var prompt = ArgText("discardOnePrompt");
         var discard = Board.Zones.Find(zone => zone.Id == $"{Seat}-discard" && zone.Visibility == "all" && !zone.Disabled);
         if (prompt is not null && discard is null)
@@ -905,7 +917,10 @@ internal sealed partial class EffectExecution
         deck.Cards.RemoveRange(0, number);
         for (var i = 0; i < cards.Length; i++)
         {
-            var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" ? null : owner };
+            // 遭遇战手牌区已隐藏牌面。额外设置保密归属会连对手可见的牌背也隐藏。
+            var privateHand = rules.Room.Mode == "skirmish" && destination.Kind == "hand"
+                && destination.Visibility == "owner" && destination.Owner == owner && CommandPlay.IsCommand(rules.Room, cards[i]);
+            var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" || privateHand ? null : owner };
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
             {
                 // 和领取补给一样，英雄可使用场上的牌，另一方仍由 SecretOwner 隔离。

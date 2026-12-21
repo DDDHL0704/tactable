@@ -322,7 +322,7 @@ internal sealed partial class BoardActions
         if (!StoryVisibility.CanSeeFigure(board, CurrentAttack.AttackerId, null))
             CardAudience = "p1";
         rules.Ask(seat, AttackTargetChoice, "请选择攻击目标",
-            candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))).ToArray(), AttackTargetChoice);
+            candidates.Select(TargetOption).ToArray(), AttackTargetChoice);
     }
 
     private void ChoosePosition(RuleBatchContext rules, AttackCandidate candidate)
@@ -347,7 +347,7 @@ internal sealed partial class BoardActions
         rules.Ask(seat, AttackCellChoice, resume is not null ? "请重新选择原目标的占格" : borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
             candidate.Positions.Select((position, index) =>
                 Option(index, (position.Cell is { } cell ? CellLabel.For(cell.X, cell.Y) : "门")
-                    + $"，距离 {position.Distance}{position.PositionLabel}"))
+                    + $"，距离 {position.Distance}{position.PositionLabel}") with { Cell = position.Cell })
             .ToArray(), resume is null ? AttackCellChoice : ReselectCellChoice,
             resume is null ? null : JsonSerializer.SerializeToElement(resume));
     }

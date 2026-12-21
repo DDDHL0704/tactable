@@ -827,10 +827,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 && !Board.Interaction.Carriers.ContainsKey(tokenId)
                 && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, tokenId, Seat))))
             return JsonSerializer.SerializeToElement(tokenId);
-        if (key == "defeat.figure.reinforceCost" && state.Trigger.Timing == RuleTiming.FigureDefeated
+        if (key is "defeat.figure.reinforceCost" or "defeat.figure.unique" && state.Trigger.Timing == RuleTiming.FigureDefeated
             && Board.Figures.Find(item => item.Id == state.Window.FigureId
                 && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } defeated)
-            return JsonSerializer.SerializeToElement(FigureDamage.Unit(rules.Room.Package, defeated).ReinforceCost);
+        {
+            var unit = FigureDamage.Unit(rules.Room.Package, defeated);
+            return key == "defeat.figure.unique"
+                ? JsonSerializer.SerializeToElement(unit.Unique)
+                : JsonSerializer.SerializeToElement(unit.ReinforceCost);
+        }
         const string attackFlagPrefix = "attack.flag.";
         if (key.StartsWith(attackFlagPrefix, StringComparison.Ordinal) && state.Window.AttackId is { } flagAttackId)
         {
@@ -979,6 +984,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(Seat);
         if (key == "source.deck")
             return JsonSerializer.SerializeToElement(SourceDeckId);
+        if (key == "source.canDrawCommand")
+            return JsonSerializer.SerializeToElement(CommandDrawZones() is { } zones
+                && zones.Deck.Cards.FirstOrDefault() is { } top && UsableCommand(top, Seat));
         if (key == "source.drawableCards")
             return JsonSerializer.SerializeToElement(FindDeck(SourceDeckId)?.Cards.TakeWhile(card => !card.Disabled).Count() ?? 0);
         const string cardChoicePrefix = "source.cardChoice.";

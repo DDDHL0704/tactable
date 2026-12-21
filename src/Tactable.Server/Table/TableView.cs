@@ -63,6 +63,9 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     public string? CompanionOfFigureId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SetAside { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SeatCompanion { get; init; }
 
     internal bool IsCompanion => CompanionOfFigureId is not null || SeatCompanion;
@@ -119,6 +122,8 @@ public sealed record ChoiceView(int OptionCount,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlacementChoiceView? Placement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MovingTokenId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RollId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

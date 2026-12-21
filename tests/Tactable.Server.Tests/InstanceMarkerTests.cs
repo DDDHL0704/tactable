@@ -12,6 +12,77 @@ namespace Tactable.Server.Tests;
 public sealed class InstanceMarkerTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompanionSharesMovementDestinationsWithoutHidingRegularOccupants(bool enterEnemy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var companion = demo.Units.Single(unit => unit.Id == "p1-unit-1") with
+        {
+            Id = "practice-drone",
+            Name = "练习无人机",
+            Figures = 1
+        };
+        var deploy = Effect("deploy-companion", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+            """[{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}}]""");
+        var activate = Effect("activate-companion", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+            """[{"type":"insertCompanionActivation"}]""");
+        const string packageId = "companion-movement-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Units = [.. demo.Units, companion], Effects = [deploy, activate] }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var host = await Place(red, "p1", 1, token);
+        var enemy = await Place(blue, "p2", 3, token);
+        var started = await red.Apply(new { type = "activation.start", groupId = host.Id }, token);
+        var id = Assert.IsType<string>(started.Activation!.FigureId);
+        var occupied = await blue.Invoke<ReachView>("QueryReach", [enemy.FigureIds[0], 4], token);
+        Assert.Contains(occupied.Cells, cell => cell is { X: 1, Y: 1, CanEnd: false, Cost: 3 });
+        Assert.NotEqual(host.FigureIds[0], id);
+        var reach = await red.Invoke<ReachView>("QueryReach", [id, 4], token);
+        Assert.Contains(reach.Cells, cell => cell is { X: 3, Y: 1, CanEnd: true, Cost: 3 });
+        var points = (await red.Apply(new { type = "action.move" }, token)).Action.MovementPoints;
+        int[] steps = enterEnemy ? [2, 3] : [2];
+        var moved = await red.Apply(new
+        {
+            type = "figure.move", figureId = id, x = steps[^1], y = 1,
+            path = steps.Select(x => new { x, y = 1 }).ToArray()
+        }, token);
+        Assert.Equal(points - (enterEnemy ? 3 : 1), moved.Action.MovementPoints);
+        if (enterEnemy)
+        {
+            var undone = await red.Apply(new { type = "undo" }, token);
+            Assert.Equal(1, undone.Figures.Single(f => f.Id == id).X);
+            Assert.Equal(points, undone.Action.MovementPoints);
+            return;
+        }
+
+        await red.Apply(new { type = "activation.end" }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        var enemyId = enemy.FigureIds[0];
+        await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        var reverse = await blue.Invoke<ReachView>("QueryReach", [enemyId, 4], token);
+        Assert.Contains(reverse.Cells, cell => cell is { X: 2, Y: 1, CanEnd: true, Cost: 1 });
+        Assert.Contains(reverse.Cells, cell => cell is { X: 1, Y: 1, CanEnd: false, Cost: 3 });
+        var ready = await blue.Apply(new { type = "action.move" }, token);
+        var shared = await blue.Apply(new
+        {
+            type = "figure.move", figureId = enemyId, x = 2, y = 1, path = new[] { new { x = 2, y = 1 } }
+        }, token);
+        Assert.Equal(ready.Action.MovementPoints - 1, shared.Action.MovementPoints);
+        Assert.Equal(2, shared.Figures.Count(f => f.X == 2 && f.Y == 1));
+    }
+
+    [Theory]
     [InlineData(RuleTiming.ActivationStart, false)]
     [InlineData(RuleTiming.ActivationGroupEnd, false)]
     [InlineData(RuleTiming.ActivationStart, true)]

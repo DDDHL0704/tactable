@@ -13,9 +13,11 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     public string? ResumeSeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RollId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MovingTokenId { get; init; }
 
     public ChoiceView View(string? seat) => seat == Seat
-        ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement }
+        ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement, MovingTokenId = MovingTokenId }
         : new(Options.Length);
 }
 
@@ -71,6 +73,7 @@ internal sealed record RuleBatch(string Id)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InsertedActionFrame? GeneralAction { get; set; }
     public bool InsertedAttack { get; set; }
+    public Dictionary<string, int> TransferredAttachmentCosts { get; init; } = [];
     public Dictionary<string, long> DefeatPointReductions { get; init; } = [];
     public HashSet<string> HalfVictoryPointGroups { get; init; } = [];
     public HashSet<string> PendingDefeats { get; init; } = [];
