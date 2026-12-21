@@ -518,6 +518,18 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         && (!(RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
             || HasRequiredAttackCandidate());
 
+    internal void ResolveCommand()
+    {
+        // 只有未被取消的牌才能在本次攻击的后续窗口继续结算。
+        if (Board.Attack is { } attack && state.Window.AttackId == attack.Id)
+            Board.Attack = attack with
+            {
+                Commands = [.. attack.Commands, new(Definition.Source.Ref, Source.CardId!, Seat, Source.FigureId!)]
+            };
+        state.CostPaid = true;
+        Continue();
+    }
+
     internal void Continue()
     {
         if (!state.CostPaid && !CanStart())
@@ -531,16 +543,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 return;
             if (Source.CommandUsers is not null)
                 state = state with { Source = Source with { FigureId = selected } };
-            CommandPlay.Respond(rules, Seat, Source.CardId!, Source.FigureId!);
-            // 弃牌后仍按本次攻击的出牌记录处理，插入攻击用独立的记录。
-            if (Board.Attack is { } attack && state.Window.AttackId == attack.Id)
-                Board.Attack = attack with
-                {
-                    Commands = [.. attack.Commands, new(Definition.Source.Ref, Source.CardId!, Seat, Source.FigureId!)]
-                };
             state.Selections.Clear();
             state.SkipOption = null;
-            state.CostPaid = true;
+            CommandPlay.Respond(rules, state);
+            return;
         }
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;

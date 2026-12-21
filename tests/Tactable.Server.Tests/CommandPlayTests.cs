@@ -10,6 +10,84 @@ namespace Tactable.Server.Tests;
 public sealed class CommandPlayTests
 {
     [Theory]
+    [InlineData(0, "skip", 1)]
+    [InlineData(0, "cancel", 0)]
+    [InlineData(0, "counter", 1)]
+    [InlineData(0, "move", 0)]
+    [InlineData(1, "over", 1)]
+    public async Task CancellationPrecedesEffectsAndCanItselfBeCancelled(int cost, string mode, int score)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var award = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""", Database.Json)!;
+        var package = demo with
+        {
+            Id = "cancel-test",
+            Units = demo.Units.Select(u => u.Id == "p1-unit-3" ? u with { Tags = ["guard"] } : u).ToArray(),
+            Cards = demo.Cards.Select(c => c.Id switch
+            {
+                "p1-card-01" => c with { Cost = cost },
+                "p2-card-01" => c with { Cost = 1, CommandCancel = new(true, 0, null) },
+                "p1-card-02" => c with { Cost = 2, CommandCancel = new(true, null, "guard") },
+                _ => c
+            }).ToArray(),
+            Effects = [new("award", 1, new("card", "p1-card-01"), "triggered", [RuleTiming.CommandCardPlay], [award])
+            {
+                Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+            }]
+        };
+        using var imported = await http.PutAsJsonAsync("/api/packages/cancel-test", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红队", "p1", token);
+        await blue.Join(room, "蓝队", "p2", token);
+        if (mode == "counter")
+        {
+            var group = await red.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-3" }, token);
+            await red.Apply(new { type = "figure.move", figureId = group.Groups[^1].FigureIds[0], x = 1, y = 1 }, token);
+            await red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, token);
+        }
+        var hand = await blue.Apply(new { type = "card.add", defId = "p2-card-01", zoneId = "p2-hand" }, token);
+        var cancel = Assert.Single(hand.Zones.Single(z => z.Id == "p2-hand").Cards).Id;
+        var first = await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
+        var cardId = first.Zones.Single(z => z.Id == "p1-hand").Cards[^1].Id;
+        var view = mode == "move"
+            ? await red.Apply(new { type = "card.move", cardId, toZoneId = "p1-play", faceUp = true }, token)
+            : await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId } } }, token);
+        if (mode != "over")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            Assert.Equal(0, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+            var response = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options != null, token);
+            view = await Resolve(blue, response, mode == "skip" ? "@skip" : cancel);
+            if (mode == "counter")
+            {
+                var next = await red.View(v => v.Action.Choice?.Options != null, token);
+                view = await Resolve(red, next, next.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id);
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(score, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.All(view.Zones.Where(z => z.Kind == "play"), z => Assert.Empty(z.Cards));
+        Assert.Equal(mode == "counter" ? 2 : 1, view.Zones.Single(z => z.Id == "p1-discard").Cards.Length);
+        Assert.Equal(mode is "skip" or "over" ? 0 : 1, view.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+        Assert.Equal(first.Zones.Single(z => z.Id == "p1-hand").Cards, undo.Zones.Single(z => z.Id == "p1-hand").Cards);
+
+        Task<TableView> Resolve(TableSession player, TableView pending, string optionId) =>
+            player.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice!.Id, optionId,
+                seq = pending.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+    }
+
+    [Theory]
     [InlineData("p1", 3, 7, 4)]
     [InlineData("p2", 7, 3, 4)]
     [InlineData("p1", 4, 7, 4)]

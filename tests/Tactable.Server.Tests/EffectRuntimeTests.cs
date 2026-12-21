@@ -280,8 +280,10 @@ public sealed class EffectRuntimeTests
     [InlineData("p1", "defender", false)]
     [InlineData("p2", "defender", true, true)]
     [InlineData("p1", "attacker", false, true)]
+    [InlineData("p1", "attacker", true, false, true)]
+    [InlineData("p1", "attacker", true, false, false)]
     public async Task AttackCommandUsesOnlyTheParticipantsHandAndResumesOnce(string seat, string role, bool accept,
-        bool after = false)
+        bool after = false, bool? cancel = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -322,12 +324,16 @@ public sealed class EffectRuntimeTests
             {
                 Units = demo.Units.Select(u => u.Id == Enemy ? u with { Health = 20 } : u).ToArray(),
                 Cards = demo.Cards.Select(c => c.Id == id
-                    ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
+                    ? c with { Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true } }
+                    : cancel.HasValue && c.Id == "p2-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) }
+                    : c).ToArray()
             });
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
         await blue.Join(room, "蓝方", "p2", token);
+        if (cancel.HasValue)
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = "p2-card-02" }, token);
         var actor = seat == "p1" ? red : blue;
         var attacker = await Place(red, "p1", 1, 1, token);
         var defender = await Place(red, "p2", 2, 1, token);
@@ -374,11 +380,21 @@ public sealed class EffectRuntimeTests
         var choice = Assert.IsType<ChoiceView>(visible.Action.Choice);
         var done = await actor.Apply(new { type = "choice.resolve", choiceId = choice.Id, seq = visible.Seq,
             requestId = Guid.NewGuid().ToString("N"), optionId = accept ? "play" : "@skip" }, token);
+        if (cancel.HasValue)
+        {
+            var pending = await blue.View(v => v.Action.Choice?.Options is not null, token);
+            var prompt = pending.Action.Choice!;
+            var option = prompt.Options!.Single(o => o.Id != "@skip");
+            done = await blue.Apply(new { type = "choice.resolve", choiceId = prompt.Id, seq = pending.Seq,
+                requestId = Guid.NewGuid().ToString("N"), optionId = cancel.Value ? option.Id : "@skip" }, token);
+            Assert.Equal(cancel.Value ? 1 : 0, done.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        }
         done = await FinishSurges(done);
         Assert.Null(done.Action.Choice);
         Assert.True(Assert.Single(done.Rolls).Applied);
-        Assert.Equal(accept && !after ? 3 : 0, done.Rolls[0].Modifiers.Accuracy);
-        Assert.Equal(accept ? 3 : 0, done.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var resolved = accept && cancel != true;
+        Assert.Equal(resolved && !after ? 3 : 0, done.Rolls[0].Modifiers.Accuracy);
+        Assert.Equal(resolved ? 3 : 0, done.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Equal(accept ? 1 : 2, done.Zones.Single(z => z.Id == add.zoneId).Cards.Length);
         Assert.Equal(accept ? 1 : 0, done.Zones.Single(z => z.Id == $"{seat}-discard").Cards.Length);
         var undo = await red.Apply(new { type = "undo" }, token);
