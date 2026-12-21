@@ -503,7 +503,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool AttackResultChangeBlocked(string operation) =>
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
-            or "chooseDieFace" or "removeDefenseDieResult" or "lockAttackResults";
+            or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults";
 
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));

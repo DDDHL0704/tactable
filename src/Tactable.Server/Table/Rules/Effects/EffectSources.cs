@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -287,8 +288,15 @@ internal static partial class EffectRuntime
                             {
                                 if (role == "support")
                                 {
-                                    if (trigger.Timing == RuleTiming.DiceReroll && seat == window.Seat)
-                                        continue;
+                                    RerollWindow? replacement = null;
+                                    if (trigger.Timing == RuleTiming.DiceReroll)
+                                    {
+                                        var changesFace = effect.Operations is [{ Type: "chooseReplacementFace" }];
+                                        if (changesFace != (seat == window.Seat))
+                                            continue;
+                                        if (changesFace)
+                                            replacement = trigger.Data!.Value.Deserialize<RerollWindow>(Database.Json);
+                                    }
                                     if (def is null || zone.Kind != "hand"
                                         || (testWindow || diceWindow) && !board.Figures.Any(f => f.Id == window.FigureId && f.Owner == seat))
                                         continue;
@@ -296,6 +304,8 @@ internal static partial class EffectRuntime
                                     var users = board.Figures.Where(f => f.Owner == seat && !(controlled && f.Id == attackerId)
                                         && !IsAbilitySuppressed(board, f.Id, effect.Id)
                                         && CommandPlay.CanRespond(rules, zone, card, def, seat, f.Id)
+                                        && (replacement is null || new BoardActions(rules.Room, board, seat, default, rules)
+                                            .ReplacementDice(replacement, f.Id).Length > 0)
                                         && new EffectExecution(rules, new(Entry(card.Id, label, seat, f.Id, card.Id, hidden: true),
                                             trigger, window)).Matches(effect.Conditions)).Select(f => f.Id).ToArray();
                                     if (users.Length > 0 && (responses ??= []).Add((seat, def.Name)))

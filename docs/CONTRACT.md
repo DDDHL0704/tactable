@@ -342,7 +342,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌可配置 `cards[].commandCancel`。不指定 `commandUser`。用 `maxCost` 设置非负费用上限，或用 `friendlyGroupTag` 按有相应特性棋子在场的友方组数计算上限，两者只填一个。`opponentOnly` 为真时只响应对方。只响应有明确费用且不超过上限的指令牌。
 - 普通打出、从手中公开移入打出区、攻防及掷骰响应都在公开后、执行前按先攻顺序私下询问。沿用 `effect` 待选，选手牌实例编号或 `@skip`。取消牌只能在这里使用，也能被另一张取消牌响应。由最后公开的牌开始结算，取消成功时双方牌均公开弃置，被取消的牌仍计入出牌次数，但不执行效果，也不参加本次攻击的后续结算。
 - 遭遇战指令牌可配置卡牌来源 `source.commandResponse`。填 `attacker` 时由攻击棋子响应，受控攻击不提供。填 `defender` 时由作为目标的棋子响应。填 `support` 时逐枚检查持牌方在场棋子。每张牌只选一个攻防时点。可在同一时点分别配置一个 `attacker` 和一个 `defender` 响应，或只配一个 `support` 响应。须有 `commandUser`，模式为 `triggered`，不设费用、手动兜底或排序字段。只选一个时点，支持 `attack.declare`、`attack.dicePool`、`attack.roll`、`attack.beforeSurges`、`defense.resolve`、`attack.resolve` 和 `attack.after`。攻击结束时仍需满足在场和使用条件。
-- 遭遇战可用 `source.commandResponse: "support"` 配置 `dice.reroll`，只允许一个 `removeRerolledResult` 操作。仅重掷者的对手能在看得见该次掷骰时响应。同一效果的多颗骰全部重掷后只询问一次，选一颗移除结果。单颗自动选定。跳过保留手牌。
+- 遭遇战指令牌可用 `source.commandResponse: "support"` 配置 `dice.reroll`，限一个操作。同一效果的多颗骰全部重掷后才询问。跳过出牌保留手牌。攻击中双方都有响应时，攻击方先结算。
+  - `removeRerolledResult` 由看得见本次掷骰的对手响应，选一颗移除结果。单颗自动选定。
+  - `chooseReplacementFace` 仅在参战棋子用 `canReplaceRerollDie` 换骰并掷出新骰后由该棋子响应。从本批次自己换入且结果仍有效的骰中选一颗，单颗自动选定。选择该骰不同于当前结果的一个骰面，相同结果只列一次。也可选 `@skip` 放弃改面，已打出的牌照常弃置。改面不增加重掷次数，不再触发重掷响应。
 - 移除重掷骰的结果时，`rolls[].dice[].resultRemoved` 为 `true`，缺省为 `false`。实体骰面和重掷记录保留，该骰不再贡献图标，不算空白骰，不能再被选来翻面或扣除防御结果。固定修正不受影响。
 - 同一张响应牌有独立行动用法时，在单独的 `card.commandPlay` 触发效果上配置 `source.commandAction: true` 和正数行动费用。手动打出走 `card.playCommands`，要求当前激活棋子能支付行动。攻防响应不扣这笔行动，也不执行行动效果。只有响应的牌仍不能主动打出。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
