@@ -9703,6 +9703,82 @@ public sealed class EffectRuntimeTests
             Assert.Equal(ids[0], Assert.Single(Zone(undo, "p1-hand").BorrowedCommandIds!));
     }
 
+    [Theory]
+    [InlineData("cross")]
+    [InlineData("skip")]
+    [InlineData("response")]
+    [InlineData("wall")]
+    [InlineData("door")]
+    public async Task MobileTransitIsLimitedToOneCommandRoute(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01", response = "p2-card-01";
+        var move = Effect("advance", "card", card, RuleTiming.CommandCardPlay,
+            """
+            {"type":"move","target":{"kind":"self"},"mode":"voluntarySpaces","points":5,"mobileTransit":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """) with { Cost = new("action", 1) };
+        var barrier = mode is "wall" or "door";
+        var room = await Create(http, token, [move, ExitResponse(response)], demo =>
+        {
+            var map = demo.Maps[0];
+            var terrain = Enumerable.Repeat(new string('x', map.Width), map.Height).ToArray();
+            terrain[1] = "..#x.~.." + terrain[1][8..];
+            var edges = new List<EdgeDef> { new("v:2,1", "blocking", false), new("v:3,1", "impassable", false) };
+            if (barrier)
+                edges.AddRange(Enumerable.Range(0, map.Height).Select(y => new EdgeDef($"v:5,{y}", mode, false)));
+            return demo with
+            {
+                Maps = [map with { Terrain = terrain, Edges = [.. edges] }, .. demo.Maps.Skip(1)],
+                Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")],
+                Cards = demo.Cards.Select(c => c.Id is card or response ? c with
+                    { CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = c.Id == card } } : c).ToArray(),
+                Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1,
+                    Attack = u.Attack with { Type = "melee" } }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var actor = group.FigureIds[0];
+        await Place(blue, "p2", 0, 1, token);
+        if (mode == "response")
+            await blue.Apply(new { type = "card.add", zoneId = "p2-hand", defId = response }, token);
+        var hand = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        await red.Apply(new { type = "skirmish.setupComplete" }, token);
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var view = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor } } }, token);
+        string[] expected = barrier ? ["cell:4:1", "@skip"] : ["cell:4:1", "cell:5:1", "cell:6:1", "@skip"];
+        Assert.Equal(expected.Order(), view.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var end = mode == "skip" ? 1 : barrier ? 4 : 6;
+        view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : $"cell:{end}:1"), token);
+        if (mode == "response")
+        {
+            // 同一批次从选终点切换到离格响应时，版本号还没有改变。
+            Assert.Null(view.Action.Choice!.Options);
+            var ask = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options is not null, token);
+            Assert.Equal(1, ask.Figures.Single(f => f.Id == actor).X);
+            var resumed = await blue.Apply(Choose(ask, "@skip"), token);
+            view = await red.View(v => v.Seq == resumed.Seq, token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(end, view.Figures.Single(f => f.Id == actor).X);
+        Assert.Equal(1, view.Action.ActionsLeft);
+        Assert.Equal(0, view.Action.MovementPoints);
+        var reach = await red.Invoke<ReachView>("QueryReach", [actor, 5], token);
+        Assert.DoesNotContain(reach.Cells, c => c.Y != 1 || c.X is 2 or 3);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undo.Figures.Single(f => f.Id == actor).X);
+        Assert.Equal(2, undo.Action.ActionsLeft);
+        Assert.Contains(undo.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.Id == cardId);
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {

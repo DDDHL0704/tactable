@@ -627,6 +627,14 @@ internal sealed partial class EffectValidation
                         optional: true);
                     Require(!args.Has("occupiedTarget") || String(args["mode"]) != "exactSpaces",
                         args.Label + "的 occupiedTarget 不能用于 exactSpaces");
+                    if (args.Has("mobileTransit"))
+                    {
+                        args.Check("mobileTransit", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                        Require(String(args["mode"]) == "voluntarySpaces" && !args.Has("occupiedTarget")
+                            && args["destination"] is { ValueKind: JsonValueKind.Object } landing
+                            && landing.TryGetProperty("kind", out var selection) && String(selection) == "playerChoice",
+                            args.Label + "的 mobileTransit 需要 voluntarySpaces 和玩家选择终点");
+                    }
                     args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     ValidateBranch(args, "onMoved", scope, depth, optional: true);

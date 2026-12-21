@@ -109,7 +109,7 @@ internal sealed partial class EffectExecution
         var allowStay = Read<bool>("allowStay");
         return ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
                 allowMovementLinks: mode != "push", voluntary: mode != "push",
-                allowEndOnFigureIds: allowEndOnFigureIds)
+                allowEndOnFigureIds: allowEndOnFigureIds, mobileTransit: Read<bool>("mobileTransit"))
             .Reach(MovementPoints(figure), countSpaces: mode is "push" or "voluntarySpaces")
             .Where(item => item.CanEnd && (item.Path.Count > 0 || allowStay))
             .ToDictionary(item => item.Cell);
@@ -260,19 +260,20 @@ internal sealed partial class EffectExecution
         var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
         var start = rules.AppendedHookIndex;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
-        MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || exactSpaces || push);
+        MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || exactSpaces || push,
+            mobileTransit: Read<bool>("mobileTransit"));
         if (Read<EffectOp[]>("onMoved") is { } onMoved)
             Insert(onMoved);
         if (state.Steps.Count > 1 && (resolveHooks || rules.HasExitInterrupt(start)))
             WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
     }
 
-    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions)
+    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions, bool mobileTransit = false)
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         var end = path[^1];
-        if (FigureConditionHooks.InterruptPath(rules, figure, path, push))
+        if (FigureConditionHooks.InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit))
         {
             state.Changed = true;
             return;
