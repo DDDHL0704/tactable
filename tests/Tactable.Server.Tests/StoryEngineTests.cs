@@ -332,6 +332,9 @@ public sealed class StoryEngineTests
     [InlineData("move", "moveAttackSpecial")]
     [InlineData("attack", "moveAttackSpecial")]
     [InlineData("pass", "moveAttackSpecial")]
+    [InlineData("special", "attackSpecial")]
+    [InlineData("attack", "attackSpecial")]
+    [InlineData("pass", "attackSpecial")]
     public async Task RoundEndGeneralActionFinishesBeforeTheRoundAdvances(string action, string kind = "general")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
@@ -387,6 +390,7 @@ public sealed class StoryEngineTests
         var special = Assert.Single(options, option => option.Id.StartsWith("effect:", StringComparison.Ordinal));
         Assert.Contains("double-strike", special.Id);
         Assert.Equal(kind == "general", options.Any(option => option.Id == "interact"));
+        Assert.Equal(kind != "attackSpecial", options.Any(option => option.Id.StartsWith("cell:", StringComparison.Ordinal)));
         Assert.DoesNotContain(options, option => option.Id == "rest");
         var selected = action switch { "special" => special.Id, "move" => "cell:6:5", _ => action };
         table = await Resolve(guard, table, selected);

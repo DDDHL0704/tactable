@@ -6755,7 +6755,8 @@ public sealed class EffectRuntimeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MassiveInsertedMoveDisplacesOnlyOncePerRoundBoundary(bool general)
+    [InlineData(false, true)]
+    public async Task MassiveInsertedMoveDisplacesOnlyOncePerRoundBoundary(bool general, bool pointsOnly = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -6763,9 +6764,13 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         const string move = """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}""";
         const string action = """{"type":"insertAction","target":{"kind":"self"},"actionKind":"general"}""";
+        const string points = """{"type":"extraMovement","target":{"kind":"self"},"points":1,"immediateOutsideActivation":true}""";
+        var first = pointsOnly ? points : general ? action : move;
         var room = await Create(http, token, [
-            Effect("advance", "unit", Unit, RuleTiming.RoundEnd, general ? action : move, move)
-                with { Timing = [RuleTiming.RoundEnd, RuleTiming.RoundStart] }
+            Effect("advance", "unit", Unit, RuleTiming.RoundEnd, first, move)
+                with { Timing = [RuleTiming.RoundEnd, RuleTiming.RoundStart] },
+            Effect("action-count", "scenario", "supplies", RuleTiming.AfterAction,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
         ], package => package with
         {
             Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Massive = true, Figures = 1 } : unit).ToArray()
@@ -6794,6 +6799,7 @@ public sealed class EffectRuntimeTests
             Assert.Equal(round + 1, view.Figures.Single(item => item.Id == mover).X);
             Assert.Equal(round + 2, view.Figures.Single(item => item.Id == other).X);
         }
+        Assert.Equal(pointsOnly ? 0 : 2, view.Trackers.Single(t => t.Id == "vp-p1").Value);
         Assert.Null(view.Action.Choice);
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(1, undone.Round);
