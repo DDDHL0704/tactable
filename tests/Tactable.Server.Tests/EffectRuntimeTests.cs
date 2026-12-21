@@ -9116,7 +9116,7 @@ public sealed class EffectRuntimeTests
         var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
         table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
         Assert.Equal("attack.target", table.Action.Choice!.Kind);
-        var firstTarget = Assert.Single(table.Action.Choice.Options!, item => item.Label.EndsWith("（2，1）"));
+        var firstTarget = Assert.Single(table.Action.Choice.Options!, item => item.Label.EndsWith("（第 2 行第 3 列）"));
         table = await red.Apply(Choose(table, firstTarget.Id), token);
         Assert.Equal("attack.dice", table.Action.Choice!.Kind);
         table = await red.Apply(Choose(table, "strike"), token);
@@ -9124,8 +9124,8 @@ public sealed class EffectRuntimeTests
         Assert.Equal("attack.target", table.Action.Choice!.Kind);
         var remainingTargets = table.Action.Choice.Options!;
         Assert.Equal(2, remainingTargets.Length);
-        var nextTarget = Assert.Single(remainingTargets, item => item.Label.EndsWith("（1，2）"));
-        Assert.Single(remainingTargets, item => item.Label.EndsWith("（0，1）"));
+        var nextTarget = Assert.Single(remainingTargets, item => item.Label.EndsWith("（第 3 行第 2 列）"));
+        Assert.Single(remainingTargets, item => item.Label.EndsWith("（第 2 行第 1 列）"));
         table = await red.Apply(Choose(table, nextTarget.Id), token);
         Assert.Equal("attack.dice", table.Action.Choice!.Kind);
         Assert.Equal(new[] { "aim", "practice" }.Order(), table.Action.Choice.Options!.Select(item => item.Id).Order());
@@ -9290,7 +9290,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal("action.inserted", table.Action.Choice?.Kind);
         table = await red.Apply(Choose(table, "attack"), token);
         Assert.Equal("attack.target", table.Action.Choice?.Kind);
-        var targetOption = Assert.Single(table.Action.Choice!.Options!, option => option.Label.EndsWith("（2，1）"));
+        var targetOption = Assert.Single(table.Action.Choice!.Options!, option => option.Label.EndsWith("（第 2 行第 3 列）"));
         table = await red.Apply(Choose(table, targetOption.Id), token);
         Assert.Equal("surge", table.Action.Choice?.Kind);
         var options = table.Action.Choice!.Options!;

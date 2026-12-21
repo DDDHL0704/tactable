@@ -366,7 +366,13 @@ internal sealed partial class EffectValidation
                         && cost == new CostSpec { MovementPoints = points }
                         && cards.GetValueOrDefault(effect.Source.Ref) is { Deck: "command", CommandUser.DuringActivation: true }),
                     $"{label}的 cost.movementPoints 需要正整数，用于激活期间的主动效果或当前激活棋子打出的固定移动点费用指令牌");
-            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0
+            // 公开议程轮初免费部署时，先确认是否使用，跳过则保留整张牌。
+            var optionalDeployment = cost == CostSpec.ConfirmOnly
+                && effect.Source is { Kind: "card", SecretAgenda: false }
+                && cards.GetValueOrDefault(effect.Source.Ref)?.Preparation?.AgendaKind == "ongoing"
+                && effect is { Mode: "triggered", Timing: [RuleTiming.RoundStart],
+                    Operations: [{ Type: "deployTemporaryUnit" }, ..] };
+            Require((optionalDeployment || Text(cost.Type) || cost.Type is null && cost.Amount == 0
                     && (cost.ClaimedCrate || cost.ChooseMovementPoints || cost.MovementPoints > 0 || cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0
                 && cost.Damage is null or > 0 && (cost.Damage is null || cost.Strain is null),

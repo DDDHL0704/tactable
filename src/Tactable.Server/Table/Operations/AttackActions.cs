@@ -346,7 +346,7 @@ internal sealed partial class BoardActions
         var borrowed = candidate.Positions.Any(position => position.Borrowed is not null);
         rules.Ask(seat, AttackCellChoice, resume is not null ? "请重新选择原目标的占格" : borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
             candidate.Positions.Select((position, index) =>
-                Option(index, (position.Cell is { } cell ? $"坐标（{cell.X}，{cell.Y}）" : "门")
+                Option(index, (position.Cell is { } cell ? CellLabel.For(cell.X, cell.Y) : "门")
                     + $"，距离 {position.Distance}{position.PositionLabel}"))
             .ToArray(), resume is null ? AttackCellChoice : ReselectCellChoice,
             resume is null ? null : JsonSerializer.SerializeToElement(resume));
