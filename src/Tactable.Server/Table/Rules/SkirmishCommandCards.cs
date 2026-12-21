@@ -1,4 +1,5 @@
 using Tactable.Geometry;
+using Tactable.Server.Content;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -25,17 +26,18 @@ internal static class SkirmishCommandCards
 
             bool CanDraw(CardView card) => card.DefId is { } id && commands.Contains(id)
                 && !card.Disabled && (card.SecretOwner is null || card.SecretOwner == seat);
+            var count = opening ? 3 : 1 + terminals.Count(owner => owner == seat);
             // 自由桌面可能已经手抽或只放了部分牌。只对完整、尚未发牌的指令牌堆自动洗发。
             if (opening)
             {
                 if (hand.Cards.Count != 0 || deck.Cards.Count != 15 || !deck.Cards.All(CanDraw))
                     continue;
+                count = DealOpeningCommands(rules, seat, deck, hand, count);
                 var shuffled = deck.Cards.ToArray();
                 ReplayRandom.Shuffle(shuffled);
                 deck.Cards.Clear();
                 deck.Cards.AddRange(shuffled);
             }
-            var count = opening ? 3 : 1 + terminals.Count(owner => owner == seat);
             var drawn = deck.Cards.Take(count).TakeWhile(CanDraw).ToArray();
             if (drawn.Length == 0)
                 continue;
@@ -49,6 +51,31 @@ internal static class SkirmishCommandCards
             }
             rules.Log(RuleTiming.CardDraw, $"{rules.Room.Seats[seat].Label} 抽取 {drawn.Length} 张指令牌");
         }
+    }
+
+    private static int DealOpeningCommands(RuleBatchContext rules, string seat, ZoneState deck, ZoneState hand, int count)
+    {
+        foreach (var group in rules.Board.Groups.Where(g => g.Owner == seat && !g.IsCompanion))
+        {
+            var attached = SkirmishAttachments.AttachedCard(rules.Room, rules.Board, seat, group.Id);
+            if (attached is not { } entry || entry.Card.ExhaustedForTask
+                || entry.Definition.SkirmishUpgrade?.Attachment?.OpeningCommandId is not { } id)
+                continue;
+
+            // 检索入手与起手抽牌分开结算。检索牌公开名称，实例在手中仍然保密。
+            count--;
+            var index = deck.Cards.FindIndex(c => c.DefId == id);
+            if (index < 0)
+                continue;
+            var card = deck.Cards[index];
+            deck.Cards.RemoveAt(index);
+            hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
+            rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, index, card.SecretOwner));
+            var definition = rules.Room.Package.Cards.Single(c => c.Id == id);
+            var label = ContentName.Display(definition.Name, definition.NameZh);
+            rules.Log("card.reveal", $"{rules.Room.Seats[seat].Label} 展示指令牌「{label}」并加入手牌");
+        }
+        return Math.Max(0, count);
     }
 
     // 老包用通用编号 terminal。只认公开正面标记，不通过名字推测类型。
