@@ -900,6 +900,7 @@ internal sealed partial class EffectValidation
                     break;
                 case "inspectBothCommandTops":
                 case "claimTerminals":
+                case "preventMutualAttacks":
                 case "reduceOpponentControl":
                 case "preventCommandDraw":
                 case "preventOpponentCommands":

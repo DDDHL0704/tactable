@@ -221,6 +221,9 @@ internal sealed partial class EffectExecution
             return true;
         if (Board.Activation is not { } active || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions)
             return false;
+        if (Definition.Source.Kind is "unit" or "card" or "condition"
+            && FigureConditionHooks.PreventsSpecialActions(rules.Room.Package, ActionEngine.CurrentFigure(Board)))
+            return false;
         if (Definition.Cost?.CountsAsAttack == true &&
             (ActionEngine.CurrentFigure(Board) is not { } figure || figure.Id != Source.FigureId
              || ActionEngine.ActionReason(rules.Room, Board, active, figure, "attack") is not null

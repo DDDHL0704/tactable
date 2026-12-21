@@ -19,6 +19,12 @@ internal static class FigureConditionHooks
             (context, trigger) => ResolveTiming(context, trigger, ConditionTiming.ActivationEnded));
     }
 
+    internal static bool PreventsSpecialActions(PackageDef package, FigureView? figure) =>
+        figure is { Conditions.Length: > 0 } && package.Conditions.Any(c => c.PreventSpecialActions && figure.Conditions.Contains(c.Id));
+
+    internal static bool PreventsSurgeAbilities(PackageDef package, FigureView? figure) =>
+        figure is { Conditions.Length: > 0 } && package.Conditions.Any(c => c.PreventSurgeAbilities && figure.Conditions.Contains(c.Id));
+
     internal static string? AttackBlocked(PackageDef package, FigureView figure) =>
         ConditionEngine.CanAttack(ForQuery(figure), Definitions(package, figure)) ? null : "眩晕不能攻击";
 

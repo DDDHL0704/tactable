@@ -24,6 +24,7 @@ internal static partial class CommandPlay
         var cost = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
             && e.Timing.Contains(RuleTiming.CommandCardPlay)).Sum(e => EffectExecution.ActionCost(e.Cost)) ?? 0;
         return cost == 0 || rules.Board.Activation is { FigureId: not null } active && active.Seat == seat
+            && !FigureConditionHooks.PreventsSpecialActions(rules.Room.Package, ActionEngine.CurrentFigure(rules.Board))
             && active.FigureId == play.FigureId && ActionEngine.UnrestrictedActions(rules.Board, active) >= cost;
     }
 
