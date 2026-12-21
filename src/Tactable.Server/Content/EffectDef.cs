@@ -93,6 +93,9 @@ public sealed record EffectSource(string Kind, string Ref)
     public bool CommandFollowUp { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CommandThisRound { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AllowExhausted { get; init; }
 }
 

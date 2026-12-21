@@ -202,9 +202,11 @@ internal static partial class EffectRuntime
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
                     case "card":
-                        if (source.CommandFollowUp)
+                        if (source.CommandFollowUp || source.CommandThisRound)
                         {
-                            foreach (var played in window.Commands ?? [])
+                            IEnumerable<PlayedCommand> commands = source.CommandThisRound
+                                ? board.Effects.RoundCommands : window.Commands ?? [];
+                            foreach (var played in commands)
                             {
                                 if (played.DefId != source.Ref)
                                     continue;
@@ -492,6 +494,17 @@ internal static partial class EffectRuntime
 
     internal static bool InPlay(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X.HasValue && figure.Y.HasValue;
+
+    // 实例上的临时特性不改部署组或其他同名棋子。指令牌使用资格仍不解析旧备注。
+    internal static string[] FigureTags(PackageDef package, FigureView figure, bool includeNotes = true)
+    {
+        var printed = includeNotes ? UnitTags(package, figure.UnitDefId)
+            : package.Units.Single(unit => unit.Id == figure.UnitDefId).Tags ?? [];
+        if (figure.Conditions.Length == 0)
+            return printed;
+        return printed.Union(package.Conditions.Where(c => c.GrantedTags is not null && figure.Conditions.Contains(c.Id))
+            .SelectMany(c => c.GrantedTags!)).ToArray();
+    }
 
     internal static string[] UnitTags(PackageDef package, string unitDefId)
     {

@@ -126,7 +126,7 @@ internal sealed partial class EffectExecution
             var origin = SpatialAnchor("defeat.origin");
             var kind = Reference("defeat.kind") == "withdrawn" ? "hero" : "figure";
             var source = new EffectTarget(defeated.Id, defeated.Label, kind, defeated.Owner, default,
-                UnitTags(figure.UnitDefId), figure, origin?.Cells ?? []);
+                EffectRuntime.FigureTags(rules.Room.Package, figure), figure, origin?.Cells ?? []);
             return Candidates(spec, limit: false, contextTarget: source, targetable: true).Length == 1 ? defeated : null;
         }
         var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true));
