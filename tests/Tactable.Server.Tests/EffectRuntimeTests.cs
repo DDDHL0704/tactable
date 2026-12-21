@@ -10971,6 +10971,55 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("nearby", false)]
+    [InlineData("crate", true)]
+    [InlineData("v:6,4", false)]
+    [InlineData(null, true)]
+    public async Task AttackAreaChoiceDamagesOnlyOneEligibleTarget(string? choice, bool moved)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        const string filter = """{"kind":"playerChoice","objectKind":"damageable","attackTargetRadius":1,"excludeRef":"attack.target"}""";
+        var effect = Effect("one-target", "unit", Unit, RuleTiming.AttackAfter,
+            """{"type":"damage","amount":1}""") with
+        {
+            Target = JsonSerializer.Deserialize<TargetSpec>(filter, Database.Json)
+        };
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1),
+            NoticeFigure("target", "target-group", "p2", Enemy, moved ? 2 : 5, 4),
+            NoticeFigure("nearby", "nearby-group", "p2", Enemy, 4, 4)
+        ]);
+        room.Board.Tokens.Add(new("crate", "crate", "补给箱", null, 5, 4, true, null) { Health = 1, Damage = 0 });
+        room.Board.Tokens.Add(new("hidden", "hidden", "暗面", null, 5, 5, false, null) { Health = 1, Damage = 0 });
+        room.Board.DoorObjects.Add("v:6,4", new("v:6,4", 1, 0, false));
+        var batch = new RuleBatch("area");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(Seat: "p1", FigureId: "actor",
+            AttackId: "attack", Values: EffectRuntime.Fields(("attack.target", "target"), ("attack.targetKind", "figure"),
+                ("attack.hit", false), ("attack.targetCell", choice is null ? (Cell?)null : new Cell(5, 4)))));
+        rules.Drain();
+
+        if (choice is not null)
+        {
+            Assert.Equal(["crate", "nearby", "v:6,4"], Assert.IsType<PendingChoice>(batch.Choice).Options.Select(o => o.Id).Order());
+            var saved = JsonSerializer.SerializeToUtf8Bytes(batch, Database.Json);
+            batch = JsonSerializer.Deserialize<RuleBatch>(saved, Database.Json)!;
+            rules = new(room, room.Board, "p1", null, new RuleHooks(), batch);
+            rules.Resolve(choice);
+            rules.Drain();
+        }
+        Assert.Null(batch.Choice);
+        Assert.All(room.Board.Figures, f => Assert.Equal(f.Id == choice ? 1 : 0, f.Damage));
+        Assert.Equal(choice != "crate", room.Board.Tokens.Any(t => t.Id == "crate"));
+        Assert.Contains(room.Board.Tokens, t => t.Id == "hidden");
+        Assert.Equal(choice != "v:6,4", room.Board.Map.Edges.Any(edge => edge.Id == "v:6,4"));
+    }
+
+    [Theory]
     [InlineData(false, 0, 0)]
     [InlineData(true, 0, 1)]
     [InlineData(true, 2, 4)]

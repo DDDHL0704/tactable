@@ -330,6 +330,7 @@ internal sealed partial class EffectExecution
         var includeWithdrawn = spec.IncludeWithdrawn == true;
         var pool = spec.Kind switch
         {
+            "playerChoice" when spec.AttackTargetRadius is { } radius => AttackAreaTargets(radius),
             "self" => Single(Source.FigureId ?? state.Window.FigureId),
             "attacker" => Single(Reference("attack.attacker")),
             "target" => Single(Reference("attack.target")),
@@ -355,7 +356,8 @@ internal sealed partial class EffectExecution
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||
                     spec.ObjectKind == "token" && item.Kind == "damageable" ||
-                    spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero") &&
+                    spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero" ||
+                    spec.AttackTargetRadius.HasValue && item.Kind == "door") &&
                 (relation switch
                 {
                     "self" => item.Id == (Source.FigureId ?? state.Window.FigureId),
@@ -425,6 +427,19 @@ internal sealed partial class EffectExecution
             (from origin in Points(anchor!)
              from destination in Points(target)
              select geometry!.Distance(origin, destination)).Min();
+    }
+
+    private IEnumerable<EffectTarget> AttackAreaTargets(int radius)
+    {
+        if (SpatialAnchor("attack.targetCell")?.Point.Cell is not { } cell
+            || Reference("attack.target") is not { } id || Reference("attack.targetKind") is not { } kind)
+            return [];
+
+        // 复用指定占格、阻挡标记和门边的距离算法，再按可见性与可选取性收窄。
+        var area = new BoardActions(rules.Room, Board, Seat, default)
+            .BlastTargets(new(kind, id), cell, radius, includeCenter: true).ToHashSet();
+        return BoardTargets("damageable").Concat(SpatialObjects("door"))
+            .Where(item => CanTarget(item) && AsAttackTarget(item) is { } target && area.Contains(target));
     }
 
     private bool HasDeploymentCard(FigureView figure) =>
