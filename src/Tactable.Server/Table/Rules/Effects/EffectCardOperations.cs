@@ -432,17 +432,22 @@ internal sealed partial class EffectExecution
     private void DiscardRandomCommands()
     {
         var owner = ArgText("side") == "owner" ? Seat : EffectRuntime.Opponent(Seat);
+        if (TryDiscardRandomCommands(owner, Number("count", 1)))
+            Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    private bool TryDiscardRandomCommands(string owner, int count)
+    {
         if (rules.Room.Mode != "skirmish"
             || Board.Zones.Find(z => z.Id == $"{owner}-hand" && !z.Disabled) is not { } hand
             || Board.Zones.Find(z => z.Id == $"{owner}-discard" && z.Visibility == "all" && !z.Disabled) is not { } discard)
-            return;
+            return false;
 
         var choices = hand.Cards.Where(card => UsableCommand(card, owner)).ToList();
-        var count = Number("count", 1);
         for (var i = 0; i < count; i++)
         {
             if (choices.Count == 0)
-                return;
+                return false;
             var index = ReplayRandom.GetInt32(choices.Count);
             var card = choices[index];
             choices.RemoveAt(index);
@@ -453,7 +458,7 @@ internal sealed partial class EffectExecution
             EffectRuntime.EnqueueCardMove(rules, hand, discard, moved);
             state.Changed = true;
         }
-        Insert(Read<EffectOp[]>("onSuccess") ?? []);
+        return true;
     }
 
     private void RemoveOpponentCommandDiscard()

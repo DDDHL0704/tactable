@@ -1108,6 +1108,7 @@ type ActionOption = {
   rotationOptions?: [number, number][];
 };
 type ChoiceView = {
+  movingTokenId?: string;
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
@@ -1157,6 +1158,8 @@ type Roll = {
 剧本部署窗口打开时，双方和旁观者都从 `action.deploymentWindowSeat` 读取部署方，目前为 `p1`。窗口关闭时该字段为 `null`，旧视图可以省略。激活途中开窗也会给出该字段，等待方可用它显示「等对方部署」。部署方从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。允许增援的窗口还会给出 `status.reinforce` 及其候选组。窗口内暂停普通行动和主动效果。部署费用提出待选时，先按 `action.choice` 处理，部署方字段仍然保留。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
+
+地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。 仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
@@ -1232,7 +1235,7 @@ type Roll = {
 
 双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
 
-1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
+1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
 3. 部署费用低的一方选择首轮先手。同费双方各掷一次先手骰，精度高的一方先手，平手重掷。骰子取 `settings.skirmishInitiativeDie`，省略取 `blue`，没有时兼容演示包的 `aim`。须为精度有变化的攻击骰。日志记录每次精度。
 4. 开房场景可声明 `skirmishMissionDecks?: {p1: string[]; p2: string[]}`。双方各一份非空场景编号列表，同一份内不重复，所有候选都须有双方部署区。确定先手后从该方列表等概率抽一个场景，按所抽场景的地图、门、公开标记和部署区重新布置。只抽一次，不递归使用抽到的场景所带牌堆。未配置时沿用开房场景。当前任务编号、棋盘、待选随快照恢复，撤销标准开场会回到抽取前。
@@ -1241,6 +1244,8 @@ type Roll = {
 遭遇战附属牌的 `skirmishUpgrade.attachment.grantedTags` 给所附部署组及组内每枚棋子增加特性。数组非空，编号非空且不重复。只计本方场上正面朝上、公开且未禁用的附属牌，横置仍生效。效果、指令牌使用资格与按特性统计的友方组数均计入。棋子状态给的特性仍只对单枚生效。组军和开场附属资格按原单位定义判断。
 
 遭遇战附属牌可填 `skirmishUpgrade.attachment.allyRange`（正整数）。仅在单位能力的目标规格中显式填写 `useAttachmentRange: true` 时，才把原有的相邻或较短距离扩展到该范围。目标须为以来源为中心的其他友军（`relation: "ally"`），保留特性等其他筛选条件。未附属时沿用原距离。
+
+`skirmishUpgrade.attachment.replaceEnemyStrainWithDiscard: true` 在所附组成员自己激活期间生效。敌方棋子通过 `strain` 操作承受正数疲劳时，先问激活方是否横置这张附属牌。确认后减少 1 点疲劳，随机从承受方手中公开弃置 1 张指令牌，无法弃置则该棋子承受 1 点伤害。仍有疲劳时再由承受方决定是否从牌堆顶弃牌抵消。跳过不横置。横置或停用后不再询问。
 
 `skirmishUpgrade.attachment.outsideActivationMoveBonus`（非负整数）给组员在自己激活外执行的插入移动增加移动点。`move` 操作省略 `points`、按速度自愿移动时同样增加。只获得移动点、指定固定点数的效果移动、推动、按格数移位或自己激活内的追加行动不加。移动候选和确认落点均按相同预算计算。
 
@@ -1256,7 +1261,7 @@ type Roll = {
 
 遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number}`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
 
-轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格，移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
+轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
 
 遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末待选结束后、判胜前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 

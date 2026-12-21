@@ -141,7 +141,8 @@ internal static class SkirmishHazards
             : $"移动{token.Label}（{CellLabel.For(token.X, token.Y)}），可留在原格";
         var options = Destinations(rules, remaining).Select(c => new ChoiceOptionView(CellId(c), CellLabel.For(c.X, c.Y))
             { Cell = c }).ToArray();
-        rules.Ask(board.Initiative, Destination, prompt, options, Destination, JsonSerializer.SerializeToElement(remaining));
+        rules.Ask(board.Initiative, Destination, prompt, options, Destination, JsonSerializer.SerializeToElement(remaining),
+            movingTokenId: token?.Id);
     }
 
     private static void ResolveDestination(RuleBatchContext rules, string option, JsonElement? data)

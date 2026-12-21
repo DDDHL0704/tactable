@@ -16,6 +16,68 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData("exhaust", 2, 1, 0)]
+    [InlineData("exhaust", 0, 1, 1)]
+    [InlineData("exhaust", 2, 2, 0)]
+    [InlineData("@skip", 1, 2, 1)]
+    [InlineData("other", 1, 1, 1)]
+    [InlineData("again", 2, 1, 1)]
+    public async Task AttachedGroupCanReplaceEnemyStrainOnceBeforeDeckPrevention(string mode, int hand, int amount, int damage)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var strain = JsonSerializer.Deserialize<EffectOp>(
+            $$"""{"type":"strain","target":{"kind":"adjacent","relation":"enemy","objectKind":"figure"},"amount":{{amount}}}""",
+            Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = 8, Strain = null,
+                Tags = u.Id == "p1-unit-1" ? ["line"] : []
+            }).ToArray(),
+            Cards = [.. demo.Cards, Attachment("kit", 1, new(["line"]) { ReplaceEnemyStrainWithDiscard = true })],
+            Effects = [new("pressure", 1, new("unit", mode == "other" ? "p1-unit-3" : "p1-unit-1"),
+                "triggered", [RuleTiming.ActivationStart], mode == "again" ? [strain, strain] : [strain])]
+        });
+        var attached = await game.Group("p1", 1);
+        var actor = mode == "other" ? await game.Group("p1", 3) : attached;
+        var enemy = await game.Group("p2", 1);
+        if (mode == "other")
+            await game.Red.Apply(new { type = "figure.move", figureId = attached.FigureIds[0], x = 3, y = 3 }, game.Token);
+        await game.Red.Apply(new { type = "figure.move", figureId = actor.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 2, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        for (var i = 1; i <= hand; i++)
+            await game.Blue.Apply(new { type = "card.add", defId = $"p2-card-0{i}", zoneId = "p2-hand" }, game.Token);
+        if (amount == 2)
+            await game.Blue.Apply(new { type = "card.add", defId = "p2-card-03", zoneId = "p2-deck" }, game.Token);
+        var view = await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        if (mode != "other")
+            view = await game.Choose(game.Red, view, mode == "again" ? "exhaust" : mode);
+        CardView[] Cards(TableView v, string zone) => v.Zones.Single(z => z.Id == zone).Cards;
+        var used = mode is "exhaust" or "again";
+        var discarded = used && hand > 0 ? 1 : 0;
+        if (amount == 2)
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var restored = await game.Restart();
+            Assert.Equal(discarded, Cards(restored, "p2-discard").Length);
+            view = await game.Choose(game.Blue, restored, "1");
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(used, Assert.Single(Cards(view, "p1-play")).Exhausted);
+        Assert.Equal(discarded + (amount == 2 ? 1 : 0), Cards(view, "p2-discard").Length);
+        Assert.Equal(damage, view.Figures.Single(f => f.Id == enemy.FigureIds[0]).Damage);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.False(Assert.Single(Cards(undo, "p1-play")).Exhausted);
+        Assert.Empty(Cards(undo, "p2-discard"));
+        var blue = await game.Blue.View(v => v.Seq == undo.Seq, game.Token);
+        Assert.Equal(hand, Cards(blue, "p2-hand").Length);
+    }
+
+    [Theory]
     [InlineData(1, 0)]
     [InlineData(2, 1)]
     public async Task AttachmentQualifiesEachMemberForCommandsButCountsTheGroupOnce(int cost, int member)

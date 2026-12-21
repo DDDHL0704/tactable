@@ -2491,7 +2491,7 @@ public sealed class EffectRuntimeTests
         Assert.True(Assert.Single(choosing.Rolls).Applied);
         Assert.Equal(0, choosing.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
         Assert.DoesNotContain(choosing.Action.Choice!.Options!, option => option.Id is "cell:1:1" or "cell:4:1");
-        Assert.Contains(choosing.Action.Choice.Options!, option => option.Id == "cell:3:1");
+        Assert.Contains(choosing.Action.Choice.Options!, option => option.Id == "cell:3:1" && option.Cell is { X: 3, Y: 1 });
         Assert.Equal("choiceSeat", (await red.Do(Choose(choosing, "cell:3:1"), token)).Code);
 
         var complete = await blue.Apply(Choose(choosing, move ? "cell:3:1" : "@skip"), token);
@@ -2858,7 +2858,7 @@ public sealed class EffectRuntimeTests
         table = await red.Apply(Choose(table, firstTarget!.FigureIds[0]), token);
         Assert.Equal((2, 1), (table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).X,
             table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).Y));
-        Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:3:1");
+        Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:3:1" && option.Cell is { X: 3, Y: 1 });
         table = await red.Apply(Choose(table, "cell:3:1"), token);
         for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
         {
@@ -10464,7 +10464,7 @@ public sealed class EffectRuntimeTests
                 ? view
                 : await red.View(table => table.Seq == view.Seq && table.You == "p1"
                     && table.Action.Choice?.Options?.Any(option => option.Id == "cell:3:1") == true, token);
-            Assert.Contains(pending.Action.Choice!.Options!, option => option.Id == "cell:3:1");
+            Assert.Contains(pending.Action.Choice!.Options!, option => option.Id == "cell:3:1" && option.Cell is { X: 3, Y: 1 });
             Assert.Equal(0, VictoryPoints(pending));
             view = await red.Apply(Choose(pending, "cell:3:1"), token);
             var moved = view.Figures.Single(figure => figure.Id == selected);
@@ -13642,7 +13642,7 @@ public sealed class EffectRuntimeTests
         await blue.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var paid = await blue.Apply(new { type = "action.strainMove" }, token);
         var prompt = await red.View(view => view.Seq == paid.Seq, token);
-        Assert.Contains(prompt.Action.Choice!.Options!, option => option.Id == "cell:3:1");
+        Assert.Contains(prompt.Action.Choice!.Options!, option => option.Id == "cell:3:1" && option.Cell is { X: 3, Y: 1 });
         var complete = await red.Apply(Choose(prompt, "cell:3:1"), token);
         Assert.Null(complete.Action.Choice);
         Assert.Equal(3, complete.Figures.Single(f => f.Id == observer).X);

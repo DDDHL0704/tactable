@@ -80,7 +80,7 @@ internal sealed partial class EffectExecution
                 || geometry.Distance(from, TableGeometry.TokenEndpoint(rules.Room, Board, token)) is not (0 or 1))
                 continue;
             var label = token.FaceUp ? token.Label : "背面任务标记";
-            options.Add(new($"token:{token.Id}", $"{label}（{CellLabel.For(token.X, token.Y)}）"));
+            options.Add(new($"token:{token.Id}", $"{label}（{CellLabel.For(token.X, token.Y)}）") { Cell = new(token.X, token.Y) });
         }
 
         var tiles = ControlRegions().Where(region => region.ControlTile).ToArray();

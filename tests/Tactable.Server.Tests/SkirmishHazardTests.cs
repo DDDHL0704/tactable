@@ -58,11 +58,18 @@ public sealed class SkirmishHazardTests
         var hidden = await game.Blue.View(v => v.Seq == action.Seq, game.Token);
         Assert.Null(hidden.Action.Choice!.Options);
         var first = await game.Choose(game.Red, action, "move");
-        Assert.Contains(first.Action.Choice!.Options!, o => o.Id == "cell:4:1" && o.Label == "第 2 行第 5 列");
+        Assert.Equal(first.Tokens[0].Id, first.Action.Choice!.MovingTokenId);
+        var waiting = await game.Blue.View(v => v.Seq == first.Seq, game.Token);
+        Assert.Null(waiting.Action.Choice!.MovingTokenId);
+        Assert.Null(waiting.Action.Choice.Options);
+        Assert.Contains(first.Action.Choice.Options!, o => o.Cell is { X: 4, Y: 1 } && o.Id == "cell:4:1" && o.Label == "第 2 行第 5 列");
         Assert.DoesNotContain(first.Action.Choice.Options!, o => o.Id == "cell:5:1");
         var next = await game.Choose(game.Red, first, "cell:4:1");
+        Assert.Equal(first.Tokens[1].Id, next.Action.Choice!.MovingTokenId);
         await game.Restart();
-        var done = await game.Choose(game.Red, next, "cell:2:2");
+        var restored = await game.Pending(game.Red, next);
+        Assert.Equal(first.Tokens[1].Id, restored.Action.Choice!.MovingTokenId);
+        var done = await game.Choose(game.Red, restored, "cell:2:2");
         Assert.Equal(2, done.Round);
         Assert.Equal("p2", done.Initiative);
         Assert.Equal(4, done.Tokens[0].X);
@@ -80,6 +87,7 @@ public sealed class SkirmishHazardTests
         var (_, blue) = await Start(game);
         var end = await game.Red.Apply(new { type = "round.end" }, game.Token);
         var place = await game.Choose(game.Red, end, "deploy");
+        Assert.Null(place.Action.Choice!.MovingTokenId);
         var next = await game.Choose(game.Red, place, "cell:4:1");
         var token = Assert.Single(next.Tokens, t => t.X == 4);
         Assert.Equal(3, token.Health);

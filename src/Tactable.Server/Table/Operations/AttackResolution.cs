@@ -603,7 +603,7 @@ internal sealed partial class BoardActions
         board.Attack = state with { Candidates = candidates };
         var prompt = count == 1 ? "请选择顺劈目标" : $"请选择第 {index + 1}/{count} 次顺劈目标（{amounts[index]} 点伤害）";
         rules.Ask(seat, CleaveChoice, prompt,
-            [.. candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))), new(Pass, "跳过顺劈")],
+            [.. candidates.Select(TargetOption), new(Pass, "跳过顺劈")],
             CleaveChoice);
     }
 
