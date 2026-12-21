@@ -121,6 +121,9 @@ public sealed record StoryMapStage(string Id, MapDef Map, StoryRegion[]? Regions
 public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][] Cells, StoryDeployment? Deployment)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ControlTile { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Hidden { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

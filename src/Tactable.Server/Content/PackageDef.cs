@@ -192,6 +192,9 @@ public sealed record CommandCancelDef(bool OpponentOnly, int? MaxCost, string? F
 
 public sealed record CommandUserDef(string? UnitName, string? Faction, string[]? Tags)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AdjacentTerminal { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? TagsAny { get; init; }
 

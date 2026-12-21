@@ -1,3 +1,4 @@
+using Tactable.Geometry;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -50,12 +51,22 @@ internal static class SkirmishCommandCards
         }
     }
 
+    // 老包用通用编号 terminal。只认公开正面标记，不通过名字推测类型。
+    internal static bool IsTerminal(RoomState room, BoardState board, TokenView token) =>
+        token.FaceUp && !board.Interaction.Carriers.ContainsKey(token.Id)
+        && room.Package.Tokens.Any(t => t.Id == token.DefId && (t.Kind == "terminal" || t is { Kind: null, Id: "terminal" }));
+
+    internal static bool AdjacentTerminal(RuleBatchContext rules, FigureView figure)
+    {
+        var geometry = TableGeometry.For(rules.Board, rules.Room.Package);
+        var actor = MeasureTarget.ForFigure(figure.Id);
+        return rules.Board.Tokens.Any(t => IsTerminal(rules.Room, rules.Board, t)
+            && geometry.IsAdjacent(actor, TableGeometry.TokenEndpoint(rules.Room, rules.Board, t)));
+    }
+
     private static List<string> ControlledTerminals(RoomState room, BoardState board)
     {
-        // 老包用通用编号 terminal。只认公开正面标记，不通过名字推测类型。
-        var ids = room.Package.Tokens.Where(t => t.Kind == "terminal" || t is { Kind: null, Id: "terminal" })
-            .Select(t => t.Id).ToHashSet();
-        var terminals = board.Tokens.Where(t => t.FaceUp && t.DefId is { } id && ids.Contains(id)).ToArray();
+        var terminals = board.Tokens.Where(t => IsTerminal(room, board, t)).ToArray();
         if (terminals.Length == 0)
             return [];
         var geometry = TableGeometry.For(board, room.Package);
