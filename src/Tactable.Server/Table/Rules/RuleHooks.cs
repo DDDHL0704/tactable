@@ -90,6 +90,10 @@ internal sealed class RuleHooks
             var attackingSeat = attackWindow ? EffectRuntime.Text(window.Values?.GetValueOrDefault("attack.seat") ?? default) : null;
             p2First = (attackingSeat ?? window.Seat) == "p2";
         }
+        // 规则参考手册第 9 页。攻击中的双方重掷响应仍由攻击方优先。
+        if (trigger.Timing == RuleTiming.DiceReroll && context.Board.Attack is { } attack
+            && EffectRuntime.ReadWindow(context, trigger).AttackId == attack.Id)
+            p2First = attack.Seat == "p2";
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
         if (testWindow && EffectExecution.IsEffectTest(trigger))
             registered = registered.Where(item => !BoardActions.IsInteractionTestHook(item.EffectId));

@@ -133,7 +133,8 @@ internal sealed partial class BoardActions
         RerollAttackDie(rules, roll, dice, die, index, replacement, face);
         UpdateAttackRoll(roll with { Dice = dice });
         board.Attack = CurrentAttack with { Rerolls = CurrentAttack.Rerolls - 1 };
-        if (!OfferRerollResponse(rules, roll, seat, [index], RerollChoice))
+        if (!OfferRerollResponse(rules, roll, seat, [index], RerollChoice,
+            replacements: replacement is null ? null : [index]))
             OfferReroll(rules);
     }
 

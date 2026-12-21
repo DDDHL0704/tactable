@@ -125,8 +125,9 @@ internal sealed partial class EffectValidation
                 $"{label}的指令牌在攻防、检定、效果掷骰三类窗口各限一个自动响应，同一时点可分别配置攻守响应");
         }
         if (effect.Timing?.Contains(RuleTiming.DiceReroll) == true)
-            Require(effect.Source.CommandResponse == "support" && effect.Operations is [{ Type: "removeRerolledResult" }],
-                $"{label}的重掷后响应需要 support 和单一移除结果操作");
+            Require(effect.Source.CommandResponse == "support" && effect.Operations is
+                [{ Type: "removeRerolledResult" or "chooseReplacementFace" }],
+                $"{label}的重掷后响应需要 support 和单一移除结果或换骰改面操作");
         if (effect.Source.CommandAction)
             Require(effect.Source == new EffectSource("card", effect.Source.Ref) { CommandAction = true }
                 && effect is { Mode: "triggered", Timing: [RuleTiming.CommandCardPlay], Fallback: null,
