@@ -5193,6 +5193,96 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("play")]
+    [InlineData("skip")]
+    [InlineData("cancel")]
+    [InlineData("spent")]
+    [InlineData("far")]
+    [InlineData("own")]
+    [InlineData("wrongTag")]
+    public async Task ReadySupportAttacksOnlyTheActivatingEnemy(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var counter = Effect("counter", "card", card, RuleTiming.ActivationStart,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self","objectKind":"figure"},"requireCandidate":true,
+             "target":{"kind":"context","selector":"activation.figure","objectKind":"figure"},
+             "attackModifiers":{"pierce":2}}
+            """,
+            """{"type":"exhaustGroup","groupRef":"source.groupId"}""",
+            """{"type":"applyCondition","conditionId":"tired","target":{"kind":"self"}}""") with
+        {
+            Source = new("card", card) { CommandResponse = "support" },
+            Conditions = new("compare") { Ref = "source.groupReady", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(true) }
+        };
+        var room = await Create(http, token, [counter], demo =>
+        {
+            var configured = NestedAttackPackage(demo);
+            return configured with
+            {
+                Conditions = [.. demo.Conditions, new("tired", "迟缓", "#8866aa")],
+                Cards = demo.Cards.Select(c => c.Id == card ? c with
+                    { Cost = 0, CommandUser = new(null, null, ["guard"]) }
+                    : c.Id == "p1-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) } : c).ToArray(),
+                Units = configured.Units.Select(u => u with { Figures = 1, Size = new(1, 1),
+                    Tags = mode == "wrongTag" ? ["scout"] : ["guard"], Attack = new("melee", ["strike"]), Surges = [] }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p1", 2, 2, token);
+        await Place(blue, "p2", 5, 1, token);
+        var ready = await Place(blue, "p2", mode == "far" ? 4 : 2, 1, token);
+        var user = ready.FigureIds[0];
+        if (mode == "spent")
+            await blue.Apply(new { type = "group.setActivated", groupId = ready.Id, activated = true }, token);
+        if (mode == "cancel")
+            await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-02" }, token);
+        var owner = mode == "own" ? red : blue;
+        var zoneId = mode == "own" ? "p1-hand" : "p2-hand";
+        await owner.Apply(new { type = "card.add", zoneId, defId = card, count = 2 }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode is "play" or "skip" or "cancel")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            Assert.Null(view.Action.Choice.Prompt);
+            var ask = await blue.View(v => v.Seq == view.Seq, token);
+            Assert.Equal(new[] { user, "@skip" }, ask.Action.Choice!.Options!.Select(o => o.Id));
+            var chosen = await blue.Apply(Choose(ask, mode == "skip" ? "@skip" : user), token);
+            view = await red.View(v => v.Seq == chosen.Seq, token);
+            if (mode == "cancel")
+                view = await red.Apply(Choose(view, view.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(2, view.Action.ActionsLeft);
+        Assert.Equal(mode is "spent" or "play", view.Groups.Single(g => g.Id == ready.Id).Activated);
+        Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == user).Conditions.Contains("tired"));
+        Assert.Equal(mode is "play" or "cancel" ? 1 : 0, view.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
+        if (mode != "play")
+        {
+            Assert.Empty(view.Rolls);
+            return;
+        }
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(user, roll.AttackerFigureId);
+        Assert.Equal(actor.FigureIds[0], roll.Target?.Id);
+        Assert.Equal(2, roll.Modifiers.Pierce);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.False(undo.Groups.Single(g => g.Id == ready.Id).Activated);
+        Assert.DoesNotContain("tired", undo.Figures.Single(f => f.Id == user).Conditions);
+        Assert.Equal(2, undo.Zones.Single(z => z.Id == "p2-hand").Cards.Length);
+    }
+
+    [Theory]
     [InlineData("pay")]
     [InlineData("discard")]
     [InlineData("cancel")]
