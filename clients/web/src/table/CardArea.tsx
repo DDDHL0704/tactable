@@ -103,6 +103,8 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   // 有待选时服务器只收选择和撤销（choicePending），牌区只留看，抽牌、洗牌和牌上的按钮先收起。
   const act = mine && !view.action?.choice;
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
+  // 带临时特性的状态（#999）：状态编号到它给的特性。
+  const granted = useMemo(() => new Map(pkg.conditions.flatMap((c) => (c.grantedTags?.length ? [[c.id, c.grantedTags] as const] : []))), [pkg]);
   // 配了攻防或掷骰响应的指令牌（效果来源 commandResponse 指向牌编号），服务器在攻击流程里询问。
   const responders = useMemo(() => new Set((pkg.effects ?? []).flatMap((e) => (e.source.commandResponse ? [e.source.ref] : []))), [pkg]);
   const [queue, setQueue] = useState<CommandPlay[]>([]);
@@ -116,7 +118,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       ? {
           queue,
           setQueue,
-          users: (def) => (def.commandUser ? commandUsers(view, seat, units, def.commandUser) : null),
+          users: (def) => (def.commandUser ? commandUsers(view, seat, units, granted, def.commandUser) : null),
           answerOnly: (def) => answerOnly(def, responders),
           play: (plays) => void run({ type: "card.playCommands", plays }),
         }
@@ -241,19 +243,28 @@ function revealX(el: HTMLElement) {
 
 /**
  * 能用这张指令牌的本方棋子（#901、#981、#987）：在场、没失能、没退出，名字、阵营、全部标签、任选标签、大小和独特都对得上。
- * 和终端相邻（adjacentTerminal）要按地图量距，这里不筛，由服务器在公开前核对；其余条件服务器也会再查一次。
+ * 标签是单位卡上的加上身上状态给的临时特性（#999）。要求在激活中的，只认本方正在激活的那枚（#1000）。
+ * 和终端或敌人相邻、看得到敌我棋子要按地图和视线算，这里不筛，由服务器在公开前核对；其余条件服务器也会再查一次。
  */
-function commandUsers(view: TableView, seat: Seat, units: Map<string, UnitDef>, user: NonNullable<CardDef["commandUser"]>) {
+function commandUsers(
+  view: TableView,
+  seat: Seat,
+  units: Map<string, UnitDef>,
+  granted: Map<string, readonly string[]>,
+  user: NonNullable<CardDef["commandUser"]>,
+) {
   return view.figures
     .filter((f) => {
       const u = units.get(f.unitDefId);
       if (f.owner !== seat || f.defeated || f.x === null || f.flags.withdrawn || f.flags.incapacitated || !u) return false;
       const one = f.w === 1 && f.h === 1;
+      const tags = new Set([...(u.tags ?? []), ...f.conditions.flatMap((c) => granted.get(c) ?? [])]);
       return (
         (!user.unitName || user.unitName === u.name) &&
         (!user.faction || user.faction === u.faction) &&
-        (user.tags ?? []).every((t) => u.tags?.includes(t)) &&
-        (!user.tagsAny || user.tagsAny.some((t) => u.tags?.includes(t))) &&
+        (!user.duringActivation || (view.activation?.seat === seat && view.activation.figureId === f.id)) &&
+        (user.tags ?? []).every((t) => tags.has(t)) &&
+        (!user.tagsAny || user.tagsAny.some((t) => tags.has(t))) &&
         (!user.small || one) &&
         (!user.large || !one) &&
         (!user.massive || Boolean(u.massive)) &&

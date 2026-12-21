@@ -67,7 +67,15 @@ export type DieFace = {
   label?: string;
 };
 export type DieDef = { id: string; name: string; nameZh?: string | null; color: string; pool: "attack" | "defense"; faces: DieFace[] };
-export type ConditionDef = { id: string; name: string; nameZh?: string | null; textZh?: string | null; color: string };
+export type ConditionDef = {
+  id: string;
+  name: string;
+  nameZh?: string | null;
+  textZh?: string | null;
+  color: string;
+  /** 持有这个状态的棋子临时多出的特性（#999），指令牌使用条件按合并后的特性算；状态移除就没了。 */
+  grantedTags?: string[] | null;
+};
 export type SurgeOption = { cost: number; damage?: number; pierce?: number; text?: string | null; textZh?: string | null };
 export type UnitDef = {
   id: string;
@@ -133,7 +141,9 @@ export type CardDef = {
   /**
    * 遭遇战指令牌的使用条件（#901、#981、#987）：打出时要指定一枚本方在场、未失能、各项条件都对得上的棋子。
    * tagsAny 命中一项即可；small 只占一格、large 占多格、massive 巨型、unique 独特单位；anyFigure 只要求选一枚棋子；
-   * adjacentTerminal 要与公开的终端相邻，量距要看地图，只由服务器核对。
+   * duringActivation 只能由正在激活的那枚棋子打出（#1000）。
+   * adjacentTerminal 与公开的终端相邻、adjacentEnemy 与敌方棋子相邻、visibleOpposingPair 看得到敌我各一枚：
+   * 要量地图或看视线，只由服务器核对。
    */
   commandUser?: {
     unitName?: string | null;
@@ -146,6 +156,9 @@ export type CardDef = {
     unique?: boolean | null;
     anyFigure?: boolean | null;
     adjacentTerminal?: boolean | null;
+    adjacentEnemy?: boolean | null;
+    visibleOpposingPair?: boolean | null;
+    duringActivation?: boolean | null;
   } | null;
   /** 只在轮初或状态阶段由服务器私下询问的指令牌（#996），不能主动打出。 */
   commandWindow?: "round.start" | "round.status" | null;
