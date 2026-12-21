@@ -277,6 +277,27 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task GroupEndCommandRequiresGroupTimingAndValidCombinedCost()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var response = Effect("card", "p1-card-01", """
+            {"type":"insertGroupActivation","target":{"kind":"playerChoice","objectKind":"deploymentGroup"},
+             "maxCombinedCost":-1,"samePrintedName":true}
+            """);
+        response.Remove("target");
+        response["source"]!["commandResponse"] = "groupEnd";
+        package["effects"] = new JsonArray(response);
+        Assert.Contains("commandResponse", await Error(http, package));
+        response["timing"] = new JsonArray("activation.groupEnd");
+        Assert.Contains("maxCombinedCost", await Error(http, package));
+        response["operations"]![0]!["maxCombinedCost"] = 8;
+        response["source"]!.AsObject().Remove("commandResponse");
+        response["timing"] = new JsonArray("round.start");
+        Assert.Contains("仅用于整组激活结束", await Error(http, package));
+    }
+
+    [Fact]
     public async Task RepeatSpecialRequiresAnActivationStartResponse()
     {
         using var http = app.CreateClient();

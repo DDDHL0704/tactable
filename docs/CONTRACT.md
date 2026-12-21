@@ -172,6 +172,7 @@
 - 单位的 `side` 可省略或填空值，表示两边都可用。
 - 单位可填 `ignoreMissionAffiliation: true`，让该单位跳过剧本按控制座位或阵营筛棋子的规则。标记控制也跳过该单位，可以用单位定义或小组编号直接指定。战斗、卡牌效果和操控权限仍用棋子的正常归属。
 - 单位可填 `faction?: string` 记录部署牌阵营，和控制座位 `side` 各自独立。`tags?: string[]` 记录单位特性编号。效果匹配标签时合并 `tags` 和原有的 `notes` 标签，按原值匹配。
+- 单位可填非空 `printedName` 作为牌面名称，供同名部署组筛选。未填时使用 `name`，不根据显示名或组号推断。
 - 单位可填 `mode: "skirmish" | "campaign"`，限制玩家在哪种房间通过 `group.create` 或 `plan.apply` 加入该单位。缺省或填 `null` 时两种房间均可使用。剧本按自己的开局与部署规则布置棋子。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
 - 无对应部署牌的剧情单位可填 `hasDeploymentCard: false`，供效果目标筛选。普通部署组缺省视为有部署牌。英雄和同伴按组实例识别。
@@ -356,6 +357,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `attack.replaceTarget` 响应。使用 `hasTargets` 和 `attackReplacement: true` 逐个检查使用者能否成为替代目标。可将 `anchor` 设为 `attack.target`，以 `kind: "adjacent"` 和 `relation: "self"` 限制到原目标相邻的使用者。`replaceAttackTarget` 可通过 `source.figure` 引用选中的使用者。成功替代后不再提供本窗口的后续响应。
 - `source.commandResponse: "nonUniqueGroupDefeated"` 在 `figure.defeated` 响应。遭遇战开场完成后，本方非唯一普通部署组的最后一枚棋子被击败时，持牌方可选 `play` 或 `@skip`。不指定 `commandUser`。即使本方场上已无棋子，也先处理响应再计分和判胜。每次全灭同名牌只问一次，沿用指令牌取消和撤销流程。此响应的唯一操作是 `reduceDefeatPoints`。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 可在 `figure.beforeDefeat` 响应本方棋子受到的致命伤害。直接击败不触发。用 `commandUser` 和条件筛选使用者，`source.figure` 是使用者，`defeat.figure` 是即将被击败的棋子。普通响应结算后继续击败流程。替代响应须用 `mode: "replacement"` 和单个 `replaceDefeat`，其子操作默认作用于受伤棋子。替代成功后跳过本次击败的其余手牌响应。双方沿用支援响应的可见性和取消流程。
+- 遭遇战指令牌可用 `source.commandResponse: "groupEnd"` 在 `activation.groupEnd` 响应本方普通部署组激活结束。开场完成后，若尚未排入其他组且有合法候选，持牌方收到一次私有待选。选 `play` 公开，选 `@skip` 保留手牌。不指定 `commandUser`，使用 `triggered` 和单个 `insertGroupActivation` 操作。取消后不插入激活。
 - 遭遇战指令牌可用 `source.commandResponse: "support"` 响应 `figure.beforeLeaveSpace`。普通移动、插入移动和效果路径逐步检查可见的敌方棋子。用 `movement.leftSpaces` 筛选相邻使用者，用 `movement.figure` 指定攻击目标。首项为 `extraAttack` 且 `requireCandidate: true` 时仅列出当前能攻击目标的棋子。响应时移动者仍在原格，本步还没扣移动点。响应结束后重新检查移动者与路径。已离场则不再移动。巨型棋子进入重叠格前也逐步检查离格，整批推离另按下文处理。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
@@ -685,7 +687,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `deploySeatCompanion` | `unitDefId`（单棋子单位定义）。在战役开场部署一枚所属座位的同伴。也可作为公开场上牌的 `effect.activate` 首步，在指挥官方的可选部署期间重新部署。 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
-| `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?`、`storeAs?`（仅 `round.start`） |
+| `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`maxCombinedCost?`（两组部署费上限）、`samePrintedName?`、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?`、`storeAs?`（仅 `round.start`） |
 | `insertCompanionActivation` | `hostScope?`（`owner`、`otherFriendly`、`friendly`）、`unitDefId?`（单棋子同伴定义编号）、`oncePerHostActivation?: boolean`、`optional?: boolean`。在 `activation.start`、`activation.end` 或 `activation.groupEnd` 插入同伴独立激活。 |
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
 | `claimInitiative` | 遭遇战中由效果所属方取得先手。可选 `first: "user"` 要求该方本轮第一次激活使用者所在组。组已不可激活时不限制其他组。轮末从实际持有方交给对方。 |
@@ -760,6 +762,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 公开牌和附属牌可用 `source.companion.<unitDefId>` 引用本方在场的同定义座位同伴。用 `source.companionGroup.<unitDefId>` 引用其组，可交给 `readyGroup.groupRef`。使用 `insertCompanionActivation`，用 `hostScope: "friendly"` 和 `unitDefId` 调度。座位同伴有一枚独立激活标记，结束激活时用掉，重置后可再次插入。常规激活和威胁部署候选排除该组。
 - 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 可在 `round.start` 或 `activation.groupEnd` 运行。`round.start` 从本方公开、在场且可用的部署组中选择一组，所有轮初钩子跑完后立即开始其完整激活。`activation.groupEnd` 的棋子来源只在本组结束时执行。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。选中的组只有一枚可行动棋子时直接开始。多于一枚时，`activation.figureId` 为空，控制方从 `action.available` 的 `activation.figure` 候选中选择首枚。选定后沿用普通行动和组内切换流程，整组结束后消耗一个激活标记。轮初插入激活结束后按正常激活顺序继续，组末插入激活结束后再让下一方行动。
+- 仅在 `activation.groupEnd`，`insertGroupActivation` 可设非负整数 `maxCombinedCost`，按刚结束的组和候选组的单位部署费用之和筛选，包含上限。另设 `samePrintedName: true` 时两个单位的牌面名称必须完全相同。两项限制和已有的候选条件一起生效。
 - 轮初的 `insertGroupActivation` 填 `storeAs: "key"` 时，同一效果的后续操作等本次整组激活及组末响应和插入行动结算完再执行。读取 `key.groupId` 可得到所选部署组实例编号。未选组时该值为空，后续操作立即执行。读取 `key.status` 可区分 `completed`（整组结束）、`skipped`（未选、失效或被移除）和 `missionEnded`（等待期间任务结束）。任务提前结束时在奖励结算前执行后续操作。可接 `finishAgenda` 处理来源议程。等待跨操作保存，撤销回到该步之前。
 - `insertCompanionActivation` 默认在来源棋子所属部署组的激活中运行。用 `hostScope: "otherFriendly"` 限定为同座位的其他组，用 `"friendly"` 匹配同座位任一组。可用激活窗口条件进一步限定宿主组。只在整组开始时询问可检查 `activation.firstFigure`。同伴组的激活跳过此操作。指定 `unitDefId` 时，有来源棋子就按该棋子和同伴定义匹配。公共场上牌没有来源棋子，可用 `hostScope: "friendly"` 和 `unitDefId` 匹配同座位唯一可行动的绑定同伴。省略 `unitDefId` 时沿用 `source.companion`。
 - 同伴在组首开始激活时先暂停当前棋子，结束后恢复原激活和行动状态。在 `activation.end` 插入时，同伴先于下一枚棋子开始激活。已选下一枚会在同伴结束后接上。宿主组已结束时，同伴完成后正常交棒。独立同伴激活不消耗部署组激活标记。开始和结束的操作都填 `oncePerHostActivation: true` 时，同一主人绑定的每种同伴在宿主组的本次激活期间只能成功插入一次。同一首尾时点接受多个不同的同伴，按登记顺序依次激活。填 `optional: true` 时，有可行动的同伴且额度可用才由效果所属座位决定是否激活。可在开始时询问，结束时自动补上未发生的激活。

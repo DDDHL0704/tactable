@@ -261,6 +261,7 @@ internal static partial class PackageValidation
             Require(unit.ImmuneToCardEffects is null || unit.ImmuneToCardEffects is { Length: > 0 } immuneCards
                 && immuneCards.All(cards.Contains) && immuneCards.Distinct(StringComparer.Ordinal).Count() == immuneCards.Length,
                 $"单位 {unit.Id} 的卡牌效果免疫需要已定义且不重复的卡牌编号");
+            Require(unit.PrintedName is null || !string.IsNullOrWhiteSpace(unit.PrintedName), $"单位 {unit.Id} 的牌面名称不能为空");
             Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(unit.MovementCostExemptions is null || unit.MovementCostExemptions.All(cost =>
                 cost is "difficultTerrain" or "hostileFigure"), $"单位 {unit.Id} 的移动费用豁免无效");
