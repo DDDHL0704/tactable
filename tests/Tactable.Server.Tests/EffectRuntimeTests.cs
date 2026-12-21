@@ -9459,6 +9459,89 @@ public sealed class EffectRuntimeTests
         }).ToArray()
     };
 
+    [Theory]
+    [InlineData("play")]
+    [InlineData("skip")]
+    [InlineData("firstDefeat")]
+    [InlineData("secondDefeat")]
+    [InlineData("otherAbility")]
+    [InlineData("noExport")]
+    public async Task CompletedAbilityCommandUsesOriginalActorAndSurvivingTarget(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var ability = Effect("sequence", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},"attack":{"type":"melee","dice":["strike"]},"storeAs":"first"}
+            """,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},"attack":{"type":"melee","dice":["strike"]},
+             "target":{"kind":"context","selector":"first.target"}}
+            """) with
+        {
+            Mode = "activated", Cost = new("action", 1) { CountsAsAttack = true },
+            Completion = mode == "noExport" ? null : new("first.target")
+        };
+        var follow = Effect("follow", "card", card, RuleTiming.EffectAfter,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},"requireCandidate":true,
+             "target":{"kind":"context","selector":"effect.target"}}
+            """,
+            """{"type":"applyCondition","conditionId":"alert","target":{"kind":"self"}}""") with
+        {
+            Source = new("card", card) { CommandResponse = "effectUser" },
+            Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(mode == "otherAbility" ? "other" : ability.Id) }
+        };
+        var room = await Create(http, token, [ability, follow], demo =>
+            NestedAttackPackage(demo, blueHealth: mode switch { "firstDefeat" => 2, "secondDefeat" => 4, _ => 20 }) with
+            {
+                Conditions = [.. demo.Conditions, new("alert", "警戒", "#8866aa")],
+                Cards = demo.Cards.Select(c => c.Id == card
+                    ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray()
+            });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        await Place(red, "p2", 1, 2, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var action = Assert.Single(view.Action.Available, a => a.Type == "effect.activate");
+        view = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        Assert.Equal("attack.target", view.Action.Choice!.Kind);
+        view = await red.Apply(Choose(view, view.Action.Choice.Options![0].Id), token);
+        var asked = 0;
+        for (var step = 0; view.Action.Choice is { } prompt && step < 15; step++)
+        {
+            Assert.NotEqual("attack.target", prompt.Kind);
+            if (prompt.Options!.Any(o => o.Id == "play"))
+            {
+                Assert.Equal(2, view.Rolls.Count);
+                asked++;
+                view = await red.Apply(Choose(view, mode == "skip" ? "@skip" : "play"), token);
+            }
+            else
+                view = await red.Apply(Choose(view, prompt.Options!.FirstOrDefault(o => o.Id == "finish")?.Id
+                    ?? prompt.Options![0].Id), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode is "play" or "skip" ? 1 : 0, asked);
+        Assert.Equal(mode switch { "play" => 3, "firstDefeat" => 1, _ => 2 }, view.Rolls.Count);
+        Assert.All(view.Rolls, r => Assert.Equal(target, r.Target?.Id));
+        Assert.Equal(1, view.Action.ActionsLeft);
+        Assert.Equal(mode == "play", view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions.Contains("alert"));
+        Assert.Equal(mode == "play", view.Zones.Single(z => z.Id == "p1-discard").Cards.Any(c => c.DefId == card));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Equal(2, undo.Action.ActionsLeft);
+        Assert.Contains(undo.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
+        Assert.DoesNotContain("alert", undo.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
