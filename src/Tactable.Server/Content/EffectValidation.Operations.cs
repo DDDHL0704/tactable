@@ -222,6 +222,11 @@ internal sealed partial class EffectValidation
                         $"{position}需要 condition.applyCheck 时点");
                     args.String("category");
                     break;
+                case "exchangeGroupReadiness":
+                    Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.ActivationGroupEnd),
+                        $"{args.Label}只能作为整组激活结束响应的唯一操作");
+                    args.Check("sharedTags", value => ArrayOf(value, item => Text(String(item))));
+                    break;
                 case "reduceDefeatPoints":
                     Require(depth == 0 && operations.Length == 1 && OnlyAt(scope.Timing, RuleTiming.FigureDefeated),
                         $"{args.Label}只能作为全组击败响应的唯一操作");
