@@ -16,6 +16,57 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData("match", 3, 12)]
+    [InlineData("absent", 2, 13)]
+    [InlineData("partial", 0, 14)]
+    [InlineData("manual", 1, 15)]
+    [InlineData("ordinary", 3, 12)]
+    public async Task AttachedOpeningCommandRevealsOnlyTheSelectedNameBeforeDrawing(string mode, int hand, int deck)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var searchId = mode == "absent" ? "p2-card-15" : "p1-card-15";
+        var kit = Attachment("kit", 1, new() { OpeningCommandId = searchId });
+        var package = demo with { Cards = [.. demo.Cards.Select(c => c.Id == searchId ? c with { NameZh = "整备" } : c), kit] };
+        await game.Join(package);
+        var team = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        if (mode != "ordinary")
+            await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        if (mode == "manual")
+            await game.Red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-hand" }, game.Token);
+        for (var i = mode == "partial" ? 2 : 1; i <= 15; i++)
+            await game.Red.Apply(new { type = "card.add", defId = $"p1-card-{i:00}", zoneId = "p1-deck" }, game.Token);
+        var done = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var other = await game.Blue.View(v => v.Seq == done.Seq, game.Token);
+        static ZoneView Zone(TableView view, string kind) => view.Zones.Single(z => z.Id == $"p1-{kind}");
+        Assert.Equal(hand, Zone(done, "hand").Count);
+        Assert.Equal(deck, Zone(done, "deck").Count);
+        Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
+        Assert.Equal(mode == "match", other.Log.Any(e => e.Text.Contains("展示指令牌「整备」")));
+        if (mode == "match")
+        {
+            Assert.Single(Zone(done, "hand").Cards, c => c.DefId == searchId);
+            Assert.Contains(done.Log, e => e.Text.Contains("抽取 2 张指令牌"));
+        }
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(mode == "manual" ? 1 : 0, Zone(undone, "hand").Count);
+        Assert.Equal(mode == "partial" ? 14 : 15, Zone(undone, "deck").Count);
+    }
+
+    [Fact]
+    public async Task OpeningCommandMustReferenceACommandDefinition()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var kit = Attachment("kit", 1, new() { OpeningCommandId = "kit" });
+        var error = Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(demo with { Cards = [.. demo.Cards, kit] }));
+        Assert.Contains("开场检索目标", error.Message);
+    }
+
+    [Theory]
     [InlineData("chain")]
     [InlineData("transfer")]
     [InlineData("skip")]
