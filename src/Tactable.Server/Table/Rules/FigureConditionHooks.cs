@@ -90,6 +90,11 @@ internal static class FigureConditionHooks
             NotifyConditionChange(context, figure, id, applied: false);
     }
 
+    // 是否逐步处理巨型移动只看公开的规则配置，不能由对手的手牌决定路径或日志。
+    internal static bool StepwisePush(RuleBatchContext rules, FigureView figure) =>
+        rules.Room.Mode == "skirmish" && rules.Board.SkirmishSetupCompleted && ActionEngine.IsMassive(rules.Room, figure)
+        && rules.Room.Package.Effects?.Any(e => e.Timing.Contains(RuleTiming.FigureBeforeLeaveSpace)) == true;
+
     private static bool HasExitResponses(RuleBatchContext rules) =>
         rules.Room.Mode == "skirmish" && rules.Board.SkirmishSetupCompleted
         && rules.Room.Package.Effects?.Any(e => e.Timing.Contains(RuleTiming.FigureBeforeLeaveSpace)
@@ -112,7 +117,7 @@ internal static class FigureConditionHooks
     internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
         bool push, InsertedAction? order = null, bool resuming = false)
     {
-        if (!resuming && !HasExitResponses(rules))
+        if (!resuming && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
             return false;
         var board = rules.Board;
         var index = board.Figures.IndexOf(figure);
@@ -132,6 +137,9 @@ internal static class FigureConditionHooks
                     rules.EnqueueContinuation(ResumePath, data);
                 return true;
             }
+            if (order is not null && i == path.Count - 1 && BoardActions.StartMassivePush(rules, current,
+                    origin with { Cell = path[i] }, [path[i]], null, order))
+                return true;
             board.Figures[index] = current with { X = path[i].X, Y = path[i].Y };
             NotifyMovementPath(rules, current, [path[i]], mode, pathId: $"movement:{RoomState.NewId()}");
             current = board.Figures[index];
@@ -146,7 +154,7 @@ internal static class FigureConditionHooks
         var mover = rules.Board.Figures.Find(f => f.Id == path.FigureId);
         if (mover is null || !EffectRuntime.InPlay(mover) || MovementFootprint.Of(mover) != path.From)
             return;
-        var movement = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: false,
+        var movement = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: path.Order is not null,
             allowMovementLinks: !path.Push, voluntary: !path.Push);
         if (MoveBlocked(rules.Room.Package, mover, voluntary: !path.Push) is not null
             || movement.ValidatePath(path.Steps, int.MaxValue).Reason is not null)

@@ -22,7 +22,8 @@ internal sealed partial class BoardActions
             : new($"{Cell.X},{Cell.Y}", CellLabel.For(Cell.X, Cell.Y)) { Cell = Cell };
     }
     private sealed record PushMovement(string MoverId, MovementFootprint Destination, Cell[] Path, MovementFootprint[]? Footprints,
-        string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false, InsertedAction? Inserted = null, bool Deployment = false);
+        string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false, InsertedAction? Inserted = null, bool Deployment = false,
+        string[]? CheckedExits = null);
 
     internal static void RegisterMassivePush(RuleHooks hooks)
     {
@@ -129,7 +130,16 @@ internal sealed partial class BoardActions
             return;
         }
         var remaining = occupants.Select(figure => figure.Id).ToArray();
-        ContinueMassivePush(context, move with { Displaced = remaining, ResolvedOverlap = true });
+        var resumed = move with { Displaced = remaining, ResolvedOverlap = true, Placements = [] };
+        // 离格响应可能击败被推者或腾出更近的格。只沿用仍合法的连续选择。
+        foreach (var occupant in occupants)
+        {
+            var prior = move.Placements.FirstOrDefault(item => item.FigureId == occupant.Id);
+            if (prior is null || !ValidPushCells(context.Room, context.Board, mover, resumed, occupant).Contains(prior))
+                break;
+            resumed = resumed with { Placements = [.. resumed.Placements, prior] };
+        }
+        ContinueMassivePush(context, resumed);
     }
 
     private static void ContinueMassivePush(RuleBatchContext context, PushMovement move)
@@ -154,6 +164,24 @@ internal sealed partial class BoardActions
             }
 
             move = move with { Placements = [.. move.Placements, candidates[0]] };
+        }
+
+        // 全部落点写入前仍能按原位置攻击。续跑跳过已经检查的棋子，包括选择跳过的响应。
+        for (var i = 0; i < move.Placements.Length; i++)
+        {
+            var placement = move.Placements[i];
+            if (move.CheckedExits?.Contains(placement.FigureId) == true)
+                continue;
+            var figure = board.Figures.Single(item => item.Id == placement.FigureId);
+            if (!FigureConditionHooks.InterruptExit(context, figure, placement.At(figure),
+                    placement.Placement is null ? "push" : "place"))
+                continue;
+            var pending = move with { CheckedExits = move.Displaced[..(i + 1)] };
+            context.EnqueueContinuation(MassivePushContinuation, JsonSerializer.SerializeToElement(new
+            {
+                move = pending, origin = MovementFootprint.Of(mover)
+            }, Database.Json));
+            return;
         }
 
         foreach (var placement in move.Placements)

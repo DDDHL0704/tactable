@@ -9,8 +9,7 @@ internal sealed partial class RuleBatchContext
         var audience = StoryVisibility.CanSeeFigure(Board, figure.Id, null) ? null : figure.Owner;
         var movement = new PendingMovement(Board.Map.Id, Board.Activation?.Id, figure.Id, Seat, audience,
             MovementFootprint.Of(figure), footprints);
-        ApplyMovementStep(movement, figure, firstCost);
-        return batch.Movement is not null;
+        return ApplyMovementStep(movement, figure, firstCost);
     }
 
     private bool ContinueMovement()
@@ -78,17 +77,18 @@ internal sealed partial class RuleBatchContext
         var last = movement.NextStep == movement.Footprints.Length - 1;
         var points = Board.ActionState.MovementPoints;
         // 响应可能改变门、占格或费用。扣费前用当前棋盘重新校验。
-        var engine = ActionEngine.Movement(Room, Board, figure, allowMassivePush: false);
+        var push = last && FigureConditionHooks.StepwisePush(this, figure);
+        var engine = ActionEngine.Movement(Room, Board, figure, allowMassivePush: push);
         if (next.W != previous.W || next.H != previous.H)
         {
-            var rotation = engine.ValidateRotation(next.Cells(), points, requireEnd: last);
+            var rotation = engine.ValidateRotation(next.Cells(), points, allowPush: push, requireEnd: last);
             return rotation.Reason is null ? (int?)rotation.Cost : null;
         }
         var move = engine.ValidatePath([next.Cell], points, requireEnd: last);
         return move.Reason is null ? (int?)move.Cost : null;
     }
 
-    private void ApplyMovementStep(PendingMovement movement, FigureView figure, int cost)
+    private bool ApplyMovementStep(PendingMovement movement, FigureView figure, int cost)
     {
         var step = movement.NextStep;
         var next = movement.Footprints[step];
@@ -96,8 +96,11 @@ internal sealed partial class RuleBatchContext
         if (!movement.ExitChecked && FigureConditionHooks.InterruptExit(this, figure, next))
         {
             batch.Movement = movement with { ExitChecked = true };
-            return;
+            return true;
         }
+        if (step + 1 == movement.Footprints.Length && FigureConditionHooks.StepwisePush(this, figure)
+            && BoardActions.StartMassivePush(this, figure, next, [next.Cell], [next]))
+            return true;
         var spent = movement.Spent + cost;
         var cell = next.Cell;
 
@@ -123,5 +126,6 @@ internal sealed partial class RuleBatchContext
         else if (step > 0 || movement.ExitChecked)
             Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)} 到 {CellLabel.For(cell.X, cell.Y)}，花费 {spent} 点",
                 movement.Audience);
+        return batch.Movement is not null;
     }
 }

@@ -108,8 +108,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var move = order.Reach(rules, figure).FirstOrDefault(item => CellId(item.Cell) == option)
             ?? throw new OperationError("插入行动的目标格不可达");
         var end = MovementFootprint.Of(figure) with { Cell = move.Cell };
-        if (BoardActions.StartMassivePush(rules, figure, end, move.Path, null, order)
-            || FigureConditionHooks.InterruptPath(rules, figure, move.Path, push: false, order))
+        if (FigureConditionHooks.InterruptPath(rules, figure, move.Path, push: false, order)
+            || BoardActions.StartMassivePush(rules, figure, end, move.Path, null, order))
             return;
         var board = rules.Board;
         board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = move.Cell.X, Y = move.Cell.Y };
