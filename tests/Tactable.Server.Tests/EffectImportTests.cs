@@ -297,6 +297,22 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task CompletedAbilityCommandNeedsUserAndCompletionWindow()
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+        var effect = Effect("card", "p1-card-01", """{"type":"drawCommands","count":1}""");
+        effect["source"]!["commandResponse"] = "effectUser";
+        effect["timing"] = new JsonArray("effect.after");
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("commandResponse", await Error(http, package));
+        card["commandUser"] = new JsonObject { ["anyFigure"] = true };
+        effect["timing"] = new JsonArray("attack.after");
+        Assert.Contains("commandResponse", await Error(http, package));
+    }
+
+    [Fact]
     public async Task CommandExchangeRequiresActualPaymentAndMatchingWindow()
     {
         using var http = app.CreateClient();

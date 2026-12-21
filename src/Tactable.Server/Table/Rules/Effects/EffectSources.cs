@@ -379,6 +379,11 @@ internal static partial class EffectRuntime
                                 }
                                 var user = role switch
                                 {
+                                    // 整项主动能力完成后由原使用者响应，不沿用最后一次攻击的参战者。
+                                    "effectUser" when window.Seat == seat
+                                        && definitions.Any(d => d.Id == Text(values.GetValueOrDefault("effect.id"))
+                                            && d.Source.Kind == "unit" && d.Mode == "activated")
+                                        => board.Figures.Find(f => f.Id == Text(values.GetValueOrDefault("effect.figure"))),
                                     "exchange" when window.Seat == seat
                                         && Text(values.GetValueOrDefault("effect.target")) is { } payment
                                         && board.Zones.Any(z => z.Id == $"{seat}-discard" && !z.Disabled
