@@ -46,8 +46,10 @@ internal static partial class CommandPlay
             var preview = new EffectExecution(rules, state);
             if (!preview.HasAdjacentReinforcementCandidate())
                 return "没有可增援的棋子、相邻空格或可用的指令牌堆";
-            if (!preview.CanPayPreviewCosts() || !preview.HasRequiredAttackCandidate())
+            if (!preview.CanPayPreviewCosts())
                 return actionError;
+            if (!preview.HasRequiredAttackCandidate())
+                return effect.Operations[0].Type == "extraAttack" ? "当前没有可用的攻击或合法目标" : actionError;
         }
         return cost == 0 || rules.Board.Activation is { FigureId: not null } active && active.Seat == seat
             && !FigureConditionHooks.PreventsSpecialActions(rules.Room.Package, ActionEngine.CurrentFigure(rules.Board))

@@ -14355,7 +14355,9 @@ public sealed class EffectRuntimeTests
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
         if (count == 0 || distance > 1 && !reach)
         {
-            Assert.False((await red.Do(play, token)).Ok);
+            var rejected = await red.Do(play, token);
+            Assert.False(rejected.Ok);
+            Assert.Equal("当前没有可用的攻击或合法目标", rejected.Error);
             return;
         }
         var view = await red.Apply(play, token);
