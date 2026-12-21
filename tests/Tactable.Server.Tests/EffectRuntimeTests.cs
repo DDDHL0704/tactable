@@ -12706,6 +12706,84 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("attack")]
+    [InlineData("skip")]
+    [InlineData("public")]
+    [InlineData("private")]
+    public async Task OnlyOpponentCanRemoveOneResultFromCurrentReroll(string scenario)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p2-card-01";
+        var attack = scenario is "attack" or "skip";
+        var pool = attack ? "attack" : "free";
+        List<EffectDef> effects = [
+            Effect("response", "card", card, RuleTiming.DiceReroll, """{"type":"removeRerolledResult"}""") with
+                { Source = new("card", card) { CommandResponse = "support" } },
+            Effect("retry", "unit", Unit, attack ? RuleTiming.AttackRoll : RuleTiming.DiceRoll,
+                $$"""{"type":"rerollDie","pool":"{{pool}}","count":2,"choose":"required"}""")
+        ];
+        if (attack)
+            effects.Add(Effect("boost", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"current","field":"damage","delta":1}"""));
+        else
+            effects.Add(Effect("practice", "unit", Unit, RuleTiming.ActivationStart,
+                $$"""{"type":"roll","roller":"source.figure","dice":["aim","aim"],"storeAs":"result","visibility":"{{(scenario == "private" ? "p1" : "all")}}"}""",
+                """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"result.damage"}}"""));
+        var room = await Create(http, token, [.. effects], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Health = 20, Surges = [], Attack = new("ranged", ["aim", "aim"]) }).ToArray(),
+            Dice = demo.Dice.Select(d => d with { Faces = Enumerable.Repeat(d.Pool == "defense"
+                ? new DieFace(0, 0, 0, 0, 0, 0, null) : new DieFace(2, 0, 5, 0, 0, 0, null), 6).ToArray() }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var user = await Place(red, "p1", 1, 1, token);
+        var enemy = await Place(red, "p2", 2, 1, token);
+        await blue.Apply(new { type = "card.add", defId = card, zoneId = "p2-hand" }, token);
+        var view = await red.Apply(new { type = "activation.start", groupId = user.Id }, token);
+        if (attack)
+            view = await red.Apply(new { type = "attack.declare", attackerFigureId = user.FigureIds[0],
+                target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
+        view = await red.Apply(Choose(view, "0"), token);
+        Assert.DoesNotContain(Assert.Single(view.Rolls).Dice, die => die.Rerolled);
+        view = await red.Apply(Choose(view, "1"), token);
+        if (scenario != "private")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            var prompt = await blue.View(v => v.Action.Choice?.Options is not null, token);
+            var resolved = await blue.Apply(Choose(prompt, scenario == "skip" ? "@skip" : enemy.FigureIds[0]), token);
+            if (scenario != "skip")
+            {
+                Assert.Equal(2, resolved.Action.Choice!.Options!.Length);
+                resolved = await blue.Apply(Choose(resolved, "1"), token);
+            }
+            view = resolved;
+        }
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        var removed = scenario is "attack" or "public";
+        Assert.Equal(2, roll.Dice.Count(d => d.Rerolled));
+        Assert.Equal(removed, roll.Dice[1].ResultRemoved);
+        Assert.False(roll.Dice[0].ResultRemoved);
+        if (attack)
+        {
+            Assert.True(roll.Applied);
+            Assert.Equal(removed ? 3 : 5, roll.Tally!.Damage);
+        }
+        else
+            Assert.Equal(removed ? 2 : 4, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var undo = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undo.Rolls);
+        Assert.Empty(undo.Zones.Single(z => z.Id == "p2-discard").Cards);
+    }
+
+    [Theory]
     [InlineData("action")]
     [InlineData("attacker")]
     [InlineData("defender")]

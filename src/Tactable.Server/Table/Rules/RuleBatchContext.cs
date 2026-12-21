@@ -192,6 +192,17 @@ internal sealed partial class RuleBatchContext
         batch.Queue.Insert(next, new(continuation, trigger, Continuation: true));
     }
 
+    internal bool EnqueueResponseNext(string timing, string key, JsonElement data, string? continuation)
+    {
+        var trigger = new RuleTrigger(timing, key, data, Seat);
+        var next = EnqueueHooks(trigger, 0);
+        if (next == 0)
+            return false;
+        if (continuation is not null)
+            batch.Queue.Insert(next, new(continuation, trigger, Continuation: true));
+        return true;
+    }
+
     private int EnqueueHooks(RuleTrigger trigger, int next)
     {
         var missionNext = trigger.ParentTiming is null ? next : HookInsertionIndex(trigger.ParentTiming);
