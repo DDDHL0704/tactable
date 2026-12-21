@@ -89,6 +89,7 @@ internal sealed partial class BoardActions
             seat = mover.Owner,
             figureId = mover.Id,
             values = EffectRuntime.Fields(("movement.figure", mover.Id), ("movement.figure.owner", mover.Owner),
+                ("movement.mode", deployment ? "place" : "voluntary"),
                 ("movement.toSpaces", EffectRuntime.CellRefs(footprint)), ("movement.overlappingFigures", displaced)),
             move,
             origin = MovementFootprint.Of(mover)
