@@ -234,8 +234,18 @@ export type ContentPackage = {
   scenarios: ScenarioDef[];
   /** 故事书（CONTRACT 第 11 节，见 campaign/story.ts）。 */
   storybooks?: Storybook[];
-  /** 效果定义。前端只看来源：哪些指令牌配置了攻防或掷骰响应（#992），由服务器在攻击流程里询问。 */
-  effects?: { id: string; source: { kind: string; ref: string; commandResponse?: string | null } }[] | null;
+  /**
+   * 效果定义。前端只看指令牌相关的几项：来源配了攻防或掷骰响应（#992）的由服务器在攻击流程里询问，
+   * 同一牌编号另配 commandAction 行动用法的（#1004）还能主动打出；card.commandPlay 时点的行动费用决定只能由正在激活的棋子打出。
+   */
+  effects?:
+    | {
+        id: string;
+        source: { kind: string; ref: string; commandResponse?: string | null; commandAction?: boolean };
+        timing?: string[];
+        cost?: { type?: string; amount?: number; actions?: number | null } | null;
+      }[]
+    | null;
 };
 export type PackageSummary = { id: string; name: string; nameZh?: string | null; version: number };
 
