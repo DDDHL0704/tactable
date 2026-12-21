@@ -15,6 +15,99 @@ public sealed class SkirmishOpeningTests
             SkirmishUpgrade = new(null, "regular") { Attachment = filter, RequiredUnitId = required }
         };
 
+    [Theory]
+    [InlineData("old")]
+    [InlineData("new")]
+    [InlineData("skip")]
+    [InlineData("ordinary")]
+    [InlineData("opponent")]
+    [InlineData("blocked")]
+    [InlineData("empty")]
+    public async Task DefeatDrawChecksUnitAndDeckBeforeOfferingHandExchange(string mode)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        static EffectOp Op(string json) => JsonSerializer.Deserialize<EffectOp>(json, Database.Json)!;
+        var effects = new List<EffectDef>
+        {
+            new("loss", 1, new("unit", mode == "opponent" ? "p2-unit-3" : "p1-unit-3"), "triggered",
+                [RuleTiming.ActivationStart], [Op("""{"type":"damage","amount":3,"target":{"kind":"self"}}""")])
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                    """{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}}""", Database.Json)
+            },
+            new("exchange", 1, new("card", "kit"), "triggered", [RuleTiming.FigureDefeated],
+                [Op("""
+                     {"type":"choose","choiceId":"offer","required":false,"prompt":"是否换牌",
+                      "source":[{"id":"activate","label":"换牌"}]}
+                     """),
+                 Op("""
+                     {"type":"if","condition":{"type":"compare","ref":"choice.offer","operator":"eq","value":"activate"},
+                      "then":[{"type":"drawCommands","count":1},
+                        {"type":"chooseMoveCard","zone":"owner.hand","destination":"owner.deck","deck":"command","prompt":"选择手牌"}]}
+                     """)])
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                    {"type":"all","all":[
+                      {"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":{"ref":"source.seat"}},
+                      {"type":"compare","ref":"defeat.figure.unique","operator":"eq","value":true},
+                      {"type":"compare","ref":"source.canDrawCommand","operator":"eq","value":true}]}
+                    """, Database.Json)
+            }
+        };
+        if (mode == "blocked")
+            effects.Add(new("pause", 1, new("card", "kit"), "triggered", [RuleTiming.SkirmishSetupComplete],
+                [Op("""{"type":"preventCommandDraw"}""")]));
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with { Health = 3, Unique = mode != "ordinary" }).ToArray(),
+            Cards = [.. demo.Cards, new("kit", "补给", "upgrade", 0, null, null, null) { SkirmishUpgrade = new(null, "regular") }],
+            Effects = effects.ToArray()
+        });
+        var team = await game.Group("p1", 3);
+        var enemy = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = team.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 6, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, game.Token);
+        if (mode != "empty")
+            foreach (var id in new[] { "p1-card-02", "p1-card-03" })
+                await game.Red.Apply(new { type = "card.add", defId = id, zoneId = "p1-deck" }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (mode == "opponent")
+        {
+            await game.Red.Apply(new { type = "activation.start", groupId = team.Id }, game.Token);
+            await game.Red.Apply(new { type = "activation.end" }, game.Token);
+        }
+        var actor = mode == "opponent" ? game.Blue : game.Red;
+        var lost = mode == "opponent" ? enemy : team;
+        var view = await actor.Apply(new { type = "activation.start", groupId = lost.Id }, game.Token);
+        Assert.Contains(view.Figures, f => f.Id == lost.FigureIds[0] && f.Defeated);
+        if (mode is "old" or "new")
+        {
+            // 同一批次的两次待选共用序号，对手看不到待选编号。
+            await game.Blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, game.Token);
+            var hand = await game.Choose(game.Red, view, "activate");
+            var other = await game.Blue.View(v => v.Seq == hand.Seq, game.Token);
+            Assert.Equal(2, other.Zones.Single(z => z.Id == "p1-hand").Count);
+            Assert.Null(other.Action.Choice!.Options);
+            Assert.All(other.Zones.Single(z => z.Id == "p1-hand").Cards, c => Assert.Null(c.DefId));
+            var cards = hand.Zones.Single(z => z.Id == "p1-hand").Cards;
+            Assert.Equal(2, hand.Action.Choice!.Options!.Length);
+            var returned = cards.Single(c => (c.DefId == "p1-card-01") == (mode == "old"));
+            view = await game.Choose(game.Red, hand, returned.Id);
+            Assert.DoesNotContain(view.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.Id == returned.Id);
+        }
+        else if (mode == "skip")
+            view = await game.Choose(game.Red, view, "@skip");
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(mode == "empty" ? 0 : 2, view.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Equal(mode == "opponent" ? null : mode == "old" ? "p1-card-02" : "p1-card-01", Assert.Single(view.Zones.Single(z => z.Id == "p1-hand").Cards).DefId);
+        var undo = await actor.Apply(new { type = "undo" }, game.Token);
+        Assert.DoesNotContain(undo.Figures, f => f.Defeated);
+        Assert.Equal(1, undo.Zones.Single(z => z.Id == "p1-hand").Count);
+    }
+
     private static CardDef DelayedKit() =>
         Attachment("kit", 1, new(Unique: false, Massive: false) { DeployAfterSpentGroups = 3 });
 
