@@ -115,7 +115,8 @@ internal sealed partial class EffectValidation
                 && effect.Mode == "triggered" && effect.Cost is null && effect.Fallback is null && effect.OrderBy is null
                 && (effect.Timing is [RuleTiming.AttackDeclare or RuleTiming.AttackDicePool or RuleTiming.AttackRoll
                     or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackAfter]
-                    || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace]),
+                    || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
+                        or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget]),
                 $"{label}的 commandResponse 需要指定使用者的指令牌、单一响应时点及 attacker、defender 或 support");
             Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
                 && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
