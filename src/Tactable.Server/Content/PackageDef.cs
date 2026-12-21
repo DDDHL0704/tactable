@@ -325,10 +325,15 @@ public sealed record CardDef(
     public WeaponModificationDef? Modification { get; init; }
 }
 
+public sealed record SkirmishAttachmentDef(string[]? TagsAny = null, bool? Unique = null, bool? Massive = null);
+
 public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Unique = false)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RequiredUnitId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishAttachmentDef? Attachment { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int CommandCostBonus { get; init; }

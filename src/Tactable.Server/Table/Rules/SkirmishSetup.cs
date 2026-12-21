@@ -9,8 +9,14 @@ internal static class SkirmishSetup
 
     internal static bool Complete(RuleBatchContext rules)
     {
-        rules.Board.SkirmishSetupCompleted = true;
         var start = rules.AppendedHookIndex;
+        var first = rules.Board.Initiative;
+        var second = first == "p1" ? "p2" : "p1";
+        // 自由开场没有组军检查。开始待选前要确认另一方也有完整分配。
+        SkirmishAttachments.Validate(rules, second, beforeDeployment: false);
+        if (!SkirmishAttachments.Assign(rules, first) || !SkirmishAttachments.Assign(rules, second))
+            return true;
+        rules.Board.SkirmishSetupCompleted = true;
         SkirmishControl.Setup(rules);
         SkirmishCommandCards.Draw(rules, opening: true);
         rules.Enqueue(RuleTiming.SkirmishSetupComplete, RuleTiming.SkirmishSetupComplete);

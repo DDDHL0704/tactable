@@ -141,13 +141,20 @@ internal static class SkirmishOpening
     private static FigureView[] Remaining(BoardState board, string seat) =>
         board.Figures.Where(figure => figure.Owner == seat && figure.X is null).ToArray();
 
+    internal static void DeploySecond(RuleBatchContext rules, string zone)
+    {
+        var first = rules.Board.Initiative;
+        if (SkirmishAttachments.Assign(rules, first, zone))
+            ChooseFigure(rules, Other(first), zone);
+    }
+
     private static void ChooseFigure(RuleBatchContext rules, string seat, string zone)
     {
         var figures = Remaining(rules.Board, seat);
         if (figures.Length == 0)
         {
             if (seat == rules.Board.Initiative)
-                ChooseFigure(rules, Other(seat), Other(zone));
+                DeploySecond(rules, Other(zone));
             else
                 SkirmishSetup.Complete(rules);
             return;
