@@ -457,7 +457,7 @@ internal sealed partial class EffectValidation
             var notice = manual && effect.Cost is null && !effect.Source.SecretAgenda
                 && effect.Source.GroupAttachment != "available";
             var surge = effect.Cost?.Type == "surge"
-                && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve);
+                && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackSurgeAfter);
             Require(effect.Source.Kind == "card" && (notice || surge || effect.Cost?.ChooseMovementPoints == true),
                 $"{label}的 source.allowExhausted 只用于场上牌的无费用手动提醒、付涌动或自选移动点费用效果");
         }
