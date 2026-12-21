@@ -39,7 +39,7 @@ internal static class CommandPlay
                 is not { Deck: "command" } definition)
                 throw new OperationError("只能打出本方手中的指令牌");
             if (rules.Room.Package.Effects?.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id) == true)
-                throw new OperationError("这张指令牌须在攻击流程中响应");
+                throw new OperationError("这张指令牌须在攻击流程或指定掷骰窗口中响应");
             if (!names.Add(definition.Name))
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))

@@ -8,6 +8,8 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record ActiveEffect(string Id, RuleHookScope Scope, int Order, EffectDef Definition,
     string Label, string Seat, string? FigureId = null, string? CardId = null, bool Hidden = false)
 {
+    public string[]? CommandUsers { get; init; }
+
     internal AttackFlag Flag(string key) => new(Definition.Source.Kind, Definition.Source.Ref, CardId,
         CardId is null || Definition.Source.GroupAttachment == "attached" ? FigureId : null, key);
 
@@ -117,7 +119,7 @@ internal static partial class EffectRuntime
                 if (diceWindow && (diceRoll is null || !StoryVisibility.CanSeeRoll(board, diceRoll, source.Seat)))
                     continue;
                 // 默认只有掷骰棋子及其持牌方响应。显式范围可匹配其他掷骰棋子。
-                if ((testWindow || diceWindow) && source.Scope != RuleHookScope.Mission)
+                if ((testWindow || diceWindow) && source.Scope != RuleHookScope.Mission && effect.Source.CommandResponse != "support")
                 {
                     var scope = diceWindow ? effect.Source.RollScope : effect.Source.TestScope;
                     if (scope is not null)
@@ -257,6 +259,21 @@ internal static partial class EffectRuntime
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
                             if (source.CommandResponse is { } role)
                             {
+                                if (role == "support")
+                                {
+                                    if (def is null || zone.Kind != "hand"
+                                        || (testWindow || diceWindow) && !board.Figures.Any(f => f.Id == window.FigureId && f.Owner == seat))
+                                        continue;
+                                    // 同一张手牌只询问一次。以各候选棋子为来源分别检查距离、视线等条件。
+                                    var users = board.Figures.Where(f => f.Owner == seat && !(controlled && f.Id == attackerId)
+                                        && !IsAbilitySuppressed(board, f.Id, effect.Id)
+                                        && CommandPlay.CanRespond(rules, zone, card, def, seat, f.Id)
+                                        && new EffectExecution(rules, new(Entry(card.Id, label, seat, f.Id, card.Id, hidden: true),
+                                            trigger, window)).Matches(effect.Conditions)).Select(f => f.Id).ToArray();
+                                    if (users.Length > 0 && (responses ??= []).Add((seat, def.Name)))
+                                        yield return Entry(card.Id, label, seat, users[0], card.Id, hidden: true) with { CommandUsers = users };
+                                    continue;
+                                }
                                 var user = role == "attacker" ? attacker : participants.FirstOrDefault(f => f.Id == targetId);
                                 if (role == "attacker" && controlled)
                                     continue;

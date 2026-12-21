@@ -524,8 +524,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return;
         if (!state.CostPaid && Definition.Source.CommandResponse is not null)
         {
-            if (Pick("playCommand", [new("play", "打出")], $"是否打出指令牌「{Source.Label}」？", optional: true) is null)
+            ChoiceOptionView[] options = Source.CommandUsers is { } users
+                ? users.Select(id => new ChoiceOptionView(id, GroupDisplay.Figure(Board, Board.Figures.Single(f => f.Id == id)))).ToArray()
+                : [new("play", "打出")];
+            if (Pick("playCommand", options, $"是否打出指令牌「{Source.Label}」？", optional: true) is not { } selected)
                 return;
+            if (Source.CommandUsers is not null)
+                state = state with { Source = Source with { FigureId = selected } };
             CommandPlay.Respond(rules, Seat, Source.CardId!, Source.FigureId!);
             // 弃牌后仍按本次攻击的出牌记录处理，插入攻击用独立的记录。
             if (Board.Attack is { } attack && state.Window.AttackId == attack.Id)
@@ -715,6 +720,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (key == "board.round")
             return JsonSerializer.SerializeToElement(Board.Round);
+        const string discardTag = "source.discardCommandTag.";
+        if (key.StartsWith(discardTag, StringComparison.Ordinal) && rules.Room.Mode == "skirmish" && Definition.Source.Kind == "card")
+        {
+            var tag = key[discardTag.Length..];
+            var discard = Board.Zones.Find(zone => zone.Id == $"{Seat}-discard" && zone.Visibility == "all");
+            return JsonSerializer.SerializeToElement(discard?.Cards.Count(card => card.FaceUp && card.Id != Source.CardId
+                && rules.Room.Package.Cards.Any(c => c.Id == card.DefId && c.Deck == "command" && c.CommandUser is { } user
+                    && (user.Tags?.Contains(tag) == true || user.TagsAny?.Contains(tag) == true))) ?? 0);
+        }
         if (key == "source.discardCopies" && rules.Room.Mode == "skirmish" && Definition.Source.Kind == "card")
         {
             var discard = Board.Zones.Find(zone => zone.Id == $"{Seat}-discard" && zone.Visibility == "all");
