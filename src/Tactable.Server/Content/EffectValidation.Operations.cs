@@ -9,7 +9,8 @@ internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
-        string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false, bool UnitActivation = false);
+        string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false, bool UnitActivation = false,
+        bool DiscardCommand = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -918,6 +919,9 @@ internal sealed partial class EffectValidation
                     goto case "discardCommandTop";
                 case "discardCommandTop":
                     args.Check("count", value => Integer(value, 1));
+                    break;
+                case "redrawSourceCommand":
+                    Require(scope.DiscardCommand, $"{position}需要 commandDiscardFor 来源");
                     break;
                 case "redrawCommandHand":
                     args.Check("count", value => Integer(value, 1));

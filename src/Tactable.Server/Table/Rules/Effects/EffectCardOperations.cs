@@ -532,6 +532,21 @@ internal sealed partial class EffectExecution
             MoveSelectedCard(hand, discard!, selected, shuffle: false);
     }
 
+    private void RedrawSourceCommand()
+    {
+        if (Definition.Source.CommandDiscardFor is null || CommandPlay.DrawBlocked(Board)
+            || FindCard(null) is not { } entry || entry.Zone.Id != $"{Seat}-discard"
+            || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
+            return;
+
+        // 抽回原实例，保留其余弃牌顺序。和从牌堆抽取一样触发抽牌窗口。
+        Remember(entry.Zone, entry.Index, entry.Card);
+        entry.Zone.Cards.RemoveAt(entry.Index);
+        hand.Cards.Add(entry.Card with { FaceUp = false, SecretOwner = Seat, Exhausted = false });
+        EffectRuntime.EnqueueDraw(rules, $"redraw:{state.Trigger.Key}:{Source.Id}", Seat, entry.Card.Id, entry.Zone.Id);
+        state.Changed = true;
+    }
+
     private void RedrawCommandHand()
     {
         if (rules.Room.Mode != "skirmish")
