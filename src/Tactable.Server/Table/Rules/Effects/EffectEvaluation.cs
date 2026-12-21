@@ -271,6 +271,22 @@ internal sealed partial class EffectExecution
     internal bool MatchesFigureScope(TargetSpec scope, string figureId) =>
         Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == figureId);
 
+    private bool MatchesMapCells(TargetSpec spec, FigureView? figure)
+    {
+        if (spec.Exterior is null && !spec.OnCommandTile)
+            return true;
+        if (figure is null || !EffectRuntime.InPlay(figure))
+            return false;
+        // 大型棋子占据底座覆盖的每一格。未处于室外要求整块底座都在室内。
+        var footprint = MovementFootprint.Of(figure);
+        if (spec.Exterior is { } exterior && exterior != footprint.Cells().Any(point =>
+            Board.Map.InteriorCells?.Any(cell => cell[0] == point.X && cell[1] == point.Y) != true))
+            return false;
+        return !spec.OnCommandTile || Source.CommandTile is { } tile
+            && Board.Map.TileCells?.GetValueOrDefault(tile) is { } cells
+            && footprint.Cells().Any(point => cells.Any(cell => cell[0] == point.X && cell[1] == point.Y));
+    }
+
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null,
         EffectTarget? spatialAnchor = null, string? excludedCandidateId = null, bool targetable = false)
     {
@@ -343,6 +359,7 @@ internal sealed partial class EffectExecution
         };
         var occupiedCells = spec.EmptySpaceOnly == true ? OccupiedFigureCells() : null;
         var result = pool.Where(item =>
+                MatchesMapCells(spec, item.Figure) &&
                 (!targetable || CanTarget(item)) &&
                 (occupiedCells is null || !occupiedCells.Contains(item.Point.Cell)) &&
                 item.Id != excludedId && item.Id != excludedCandidateId &&

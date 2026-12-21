@@ -9,6 +9,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record ActiveEffect(string Id, RuleHookScope Scope, int Order, EffectDef Definition,
     string Label, string Seat, string? FigureId = null, string? CardId = null, bool Hidden = false)
 {
+    public string? CommandTile { get; init; }
     public string[]? CommandUsers { get; init; }
 
     internal AttackFlag Flag(string key) => new(Definition.Source.Kind, Definition.Source.Ref, CardId,
@@ -235,7 +236,7 @@ internal static partial class EffectRuntime
                                     continue;
                                 var command = package.Cards.Single(item => item.Id == played.DefId);
                                 yield return Entry(played.CardId, ContentName.Display(command.Name, command.NameZh),
-                                    played.Seat, played.FigureId, played.CardId);
+                                    played.Seat, played.FigureId, played.CardId) with { CommandTile = played.Tile };
                             }
                             break;
                         }
