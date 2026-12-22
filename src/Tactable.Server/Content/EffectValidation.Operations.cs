@@ -10,7 +10,7 @@ internal sealed partial class EffectValidation
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
         string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false, bool UnitActivation = false,
-        bool DiscardCommand = false);
+        bool DiscardCommand = false, bool GrantAtStart = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -408,9 +408,14 @@ internal sealed partial class EffectValidation
                     if (args.Has("duration"))
                     {
                         var suppressionDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
-                        Require(suppressionDuration is { Type: "attachment", Amount: null }
-                            && scope.GroupAttachment == "attached" && OnlyAt(scope.Timing, RuleTiming.GroupAttached)
-                            && !args.Has("target"), $"{args.Label}按附属牌停用需要 group.attached 时点及 attached 牌来源");
+                        if (suppressionDuration.Type == "activation")
+                            Require(scope.GrantAtStart && depth == 0 && index == 0 && suppressionDuration.Amount is null
+                                && !args.Has("target") && scope.Target is null,
+                                $"{args.Label}按激活停用须在 activation.start 用 grantTo 授予，作为首步且不另选目标");
+                        else
+                            Require(suppressionDuration is { Type: "attachment", Amount: null }
+                                && scope.GroupAttachment == "attached" && OnlyAt(scope.Timing, RuleTiming.GroupAttached)
+                                && !args.Has("target"), $"{args.Label}按附属牌停用需要 group.attached 时点及 attached 牌来源");
                     }
                     else
                         args.Target("target", scope.Target);

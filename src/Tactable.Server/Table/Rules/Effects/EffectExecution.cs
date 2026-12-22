@@ -294,6 +294,7 @@ internal static partial class EffectRuntime
                 || !execution.HasRequiredPowerRecipient() || !execution.HasRequiredWeaponExhaustCandidate() || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || state.Steps[0].Operation.Type == "replaceAppliedCondition" && execution.ConditionReplacement() is null
+                || !execution.HasAbilityToSuppress()
                 || !hasAttackTargetOption)
                 return null;
             state.Awaiting = "$response";
