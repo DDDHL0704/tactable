@@ -713,6 +713,44 @@ public sealed class StoryMapStageTests
         Assert.Equal(before.Log, after.Log);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StageSwitchHonorsMassiveInteriorPermission(bool allowed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["figures"] = 1;
+        unit["massive"] = true;
+        var script = package["scenarios"]![0]!["script"]!;
+        var group = script["setup"]!["groups"]![0]!;
+        group["reserve"] = false;
+        group["cells"] = JsonNode.Parse("[[5,4]]");
+        group["stats"] = new JsonObject { ["allowMassiveInterior"] = allowed };
+        script["mapStages"]![0]!["map"]!["interiorCells"] = JsonNode.Parse("[[5,4]]");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), token);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(room, "守卫", "p1", token);
+        var figure = Assert.Single(before.Figures, f => f.UnitDefId == "p1-unit-1");
+        Assert.Equal((5, 4), Position(before, figure.Id));
+        var reveal = new { type = "story.trigger", eventId = "reveal" };
+        if (!allowed)
+        {
+            Assert.False((await officer.Do(reveal, token)).Ok);
+            return;
+        }
+        var after = await officer.Apply(reveal, token);
+        Assert.Equal("east-storage", after.Story?.MapStageId);
+        Assert.Equal((5, 4), Position(after, figure.Id));
+    }
+
     [Fact]
     public async Task SwitchUsesNearestLandingAndAdjustsDepartingFactionBeforeMoving()
     {

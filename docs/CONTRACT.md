@@ -1874,6 +1874,7 @@ type StoryRoute = {
 - `roundByHeroCount` 可按战役存档登记的英雄数覆盖起始轮次。键为 `"2"`、`"3"` 或 `"4"`，轮次填大于 0 且小于 2147483647 的整数。缺少对应人数时使用 `round`，未填 `round` 时从 1 开始。首轮时点、状态阶段和任务结束条件都使用实际轮号。
 - `roundCardCount` 与 `tracker.adjust.cardCount` 使用同一套牌区和定义筛选。开房载入携带的战役牌后，服务器将得出的牌数乘以 `multiplier`，加到按上述规则选定的起始轮次上。开局动作和首轮事件使用计算后的轮次。结果须小于 2147483647，否则开房失败。
 - `stats` 支持 `health`（覆盖基础生命）、`healthBonus` 和 `speedBonus`（增减量）。每项可写整数或 `{trackerId, multiplier}`。只影响这个部署组的实例。计数变化立即刷新棋子生命和击败阈值，累计伤害保留。移动行动发点时按当前速度计算。
+- `stats.allowMassiveInterior: true` 允许本部署组的巨型棋子进入和占据室内格，适用于部署、移动、放置和换图。未设置时仍禁入。其他组、巨型棋子间的阻挡和格子的室内属性均不变。
 - `stats.moveThroughDoors: true` 让本部署组的棋子自愿移动时可穿过关闭的门。门保持关闭，不改变视线、距离、推动或其他组的通行。
 - `stats.interactionDamageOnly: true` 只允许棋子承受 `check.damagePerSuccess` 的伤害。攻击、效果、剧本伤害调整和溢出疲劳造成的伤害均为 0。`stats.noDamageRecovery: true` 保留已受伤害，仍可正常恢复疲劳。两项分别按部署组实例生效。玩家用于裁定的 `figure.adjust` 和手动击败入口仍可修正桌面。
 - `stats.suppressedEffectIds` 列出该组单位定义上要停用的效果 ID。任务期间按部署组实例生效。同定义的其他组保留这些效果。 剧本可先于效果导入。编号在当前单位定义下没有对应效果时不生效。
