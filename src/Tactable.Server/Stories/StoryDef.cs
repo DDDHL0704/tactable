@@ -259,7 +259,11 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     public int? DamagePerSuccess { get; init; }
 }
 public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
-public sealed record StoryAdjacentModifier(StoryInteractionFigure Figure, int Delta);
+public sealed record StoryAdjacentModifier(StoryInteractionFigure Figure, int Delta)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IncludeSameSpace { get; init; }
+}
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
 public sealed record StoryCheckThreatResponse(int Cost, int Penalty);
 public sealed record StoryCheckStrainBonus(int Cost, int Successes);
@@ -411,6 +415,8 @@ public sealed record StoryCondition(string Type)
 public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeroRole { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CarryingRef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ClaimedRef { get; init; }
@@ -473,6 +479,8 @@ public sealed record StoryAction(string Type)
     public StoryPlacementDef? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RoleLabel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlockDeclarationWhenGuarded { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HeroId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

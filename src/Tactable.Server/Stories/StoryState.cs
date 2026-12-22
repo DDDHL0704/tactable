@@ -3,7 +3,7 @@ using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
 
-internal sealed record HeroRole(string FigureId, string Label);
+internal sealed record HeroRole(string FigureId, string Label, bool BlockDeclarationWhenGuarded = false);
 
 internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
 {

@@ -329,7 +329,8 @@ internal sealed partial class StoryEngine
 
     private bool SelectsFigure(FigureSelector selector, FigureView figure)
     {
-        if (selector.OnMap && !IsDeployed(figure)
+        if (selector.HeroRole is { } role && state.HeroRoles.GetValueOrDefault(role)?.FigureId != figure.Id
+            || selector.OnMap && !IsDeployed(figure)
             || selector.WasDeployed && !state.DeployedFigures.Contains(figure.Id) && !IsDeployed(figure)
             || selector.Wounded is { } wounded && figure.IsWounded != wounded
             || selector.Mobile is { } mobile && EffectRuntime.IsMobile(board, figure) != mobile

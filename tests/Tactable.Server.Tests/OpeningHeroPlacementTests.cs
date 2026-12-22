@@ -176,6 +176,36 @@ public sealed class OpeningHeroPlacementTests
     }
 
     [Fact]
+    public async Task OfficerCanAssignRoleAndOnlyThatHeroMatchesTheSelector()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var script = package["scenarios"]![0]!["script"]!;
+            script["events"] = JsonNode.Parse("""
+                [{"id":"lead","name":"选择领队","when":{"type":"round","timing":"statusStart"},
+                  "actions":[{"type":"hero.assignRole","id":"guide","roleLabel":"领队","chooseSeat":"p1",
+                    "blockDeclarationWhenGuarded":true},
+                    {"type":"figure.adjust","selector":{"heroRole":"guide"},"damage":1}]}]
+                """);
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        await hero.Connect(room, "运输队", game.Token);
+        await hero.Apply(new { type = "round.end" }, game.Token);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await officer.Connect(room, "守卫", game.Token);
+        Assert.Equal("story.assignRole", table.Action.Choice?.Kind);
+        var options = table.Action.Choice!.Options!;
+        Assert.True(options.Length >= 2);
+        var chosen = options[1].Id;
+        var after = await Pick(officer, table, chosen, game.Token);
+        Assert.Equal(chosen, Assert.Single(after.Figures, f => f.Damage == 1).Id);
+    }
+
+    [Fact]
     public async Task RoleSupportRequiresAnAssignedRoleTest()
     {
         await using var app = new TactableApp();

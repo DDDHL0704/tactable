@@ -360,7 +360,10 @@ public sealed class StoryTokenInteractionTests
     [InlineData(false, false, 1)]
     [InlineData(true, false, 2)]
     [InlineData(true, true, 0)]
-    public async Task TokenTestCountsEachAdjacentModifierOnceAndExcludesActor(bool help, bool hinder, int expected)
+    [InlineData(false, true, 1, true, false)]
+    [InlineData(false, true, 0, true, true)]
+    public async Task TokenTestCountsEachAdjacentModifierOnceAndExcludesActor(bool help, bool hinder, int expected,
+        bool onTarget = false, bool includeSameSpace = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -383,6 +386,9 @@ public sealed class StoryTokenInteractionTests
               "check":{"attributes":["strength"],"requiredSuccesses":4,"targetAdjacentModifiers":[
                 {"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]}}]
             """);
+        if (onTarget)
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[3,1]]");
+        script["interactions"]![0]!["check"]!["targetAdjacentModifiers"]![1]!["includeSameSpace"] = includeSameSpace;
         script["events"] = JsonNode.Parse("""
             [{"id":"lifted","name":"抬起","when":{"type":"token","state":"interacted","refs":["cart"],"interactionId":"lift"},
               "story":{"text":"装载完成"}}]

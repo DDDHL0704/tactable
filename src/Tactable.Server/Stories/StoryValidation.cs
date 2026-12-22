@@ -700,6 +700,10 @@ internal static class StoryValidation
                 || selector.ClaimedRef is not null && !tokenRefs.Contains(selector.ClaimedRef)
                 || selector.CarryingRef is not null && !tokenRefs.Contains(selector.CarryingRef))
                 return false;
+            if (selector.HeroRole is { } role)
+                return selector.GroupRef is null && selector.UnitDefId is null && selector.Index is null
+                    && selector.Seat is null && selector.Heroes != false
+                    && script.Events.Any(e => e.Actions?.Any(a => a.Type == "hero.assignRole" && a.Id == role) == true);
             if (selector.GroupRef is not null)
                 return selector.UnitDefId is null && selector.Heroes != true && ValidGroup(selector.GroupRef, selector.Index);
             if (selector.UnitDefId is not null)
@@ -790,7 +794,8 @@ internal static class StoryValidation
                 && action.X is null && action.Y is null && action.Placement is { } movePlacement
                 && (movePlacement.PushSpaces is null || movePlacement is { PushSpaces: >= 0, IgnoreTerrain: false })
                 && ValidDynamicPlacement(movePlacement, allowedStages),
-            "hero.assignRole" => !string.IsNullOrWhiteSpace(action.Id) && !string.IsNullOrWhiteSpace(action.RoleLabel),
+            "hero.assignRole" => !string.IsNullOrWhiteSpace(action.Id) && !string.IsNullOrWhiteSpace(action.RoleLabel)
+                && (action.ChooseSeat is null || IsSeat(action.ChooseSeat)),
             "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
                 && (action.HeroId is null || !string.IsNullOrWhiteSpace(action.HeroId))
