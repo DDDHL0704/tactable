@@ -326,9 +326,15 @@ internal sealed partial class RuleBatchContext
         Seat = choice.ResumeSeat ?? Seat;
         var previous = Story?.CaptureHookState();
         hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
-        BoardActions.FollowObjectiveTokens(Board);
+        SyncCarriedTokens();
         if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), timing: null, canRunEvents: batch.Choice is null))
             batch.Choice = null;
+    }
+
+    private void SyncCarriedTokens()
+    {
+        BoardActions.FollowObjectiveTokens(Board);
+        SkirmishCarry.RefreshHealth(this);
     }
 
     public void Drain()
@@ -339,7 +345,7 @@ internal sealed partial class RuleBatchContext
         try
         {
             BoardActions.ReleaseActivationWaits(Board);
-            BoardActions.FollowObjectiveTokens(Board);
+            SyncCarriedTokens();
             // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
             if (Story?.CheckState(canRunEvents: batch.Choice is null) == true)
                 batch.Choice = null;
@@ -368,7 +374,7 @@ internal sealed partial class RuleBatchContext
                     var previous = Story?.CaptureHookState();
                     hooks.Run(this, hook);
                     BoardActions.ReleaseActivationWaits(Board);
-                    BoardActions.FollowObjectiveTokens(Board);
+                    SyncCarriedTokens();
                     if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                         batch.Choice = null;
                 }
