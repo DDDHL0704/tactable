@@ -10,6 +10,14 @@ internal sealed record EffectTarget(string Id, string Label, string Kind, string
 
 internal sealed partial class EffectExecution
 {
+    // 默认数个数，也可以把每枚棋子的单体费用加起来比。
+    private int Measured(TargetSpec spec, string? measure)
+    {
+        var targets = Candidates(spec, limit: false);
+        return measure is null ? targets.Length
+            : targets.Sum(target => EffectRuntime.FigureCost(rules.Room, Board, target.Figure!) ?? 0);
+    }
+
     internal bool Matches(ConditionExpr? expression)
     {
         if (expression is null)
@@ -45,7 +53,7 @@ internal sealed partial class EffectExecution
             "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
             "deploymentZone" => IsInDeploymentZone(expression),
-            "moreTargets" => Candidates(expression.Target!, limit: false).Length > Candidates(expression.Than!, limit: false).Length,
+            "moreTargets" => Measured(expression.Target!, expression.Measure) > Measured(expression.Than!, expression.Measure),
             "selectedZone" => SelectedZone(expression.Value!.Value.GetString()!),
             "poolToken" => PoolShows(expression.Ref!, expression.Value!.Value.GetString()!),
             "sourceControlsToken" => SourceControlsToken(expression.Ref!),
@@ -270,10 +278,10 @@ internal sealed partial class EffectExecution
 
     private EffectTarget[] TargetCandidates(TargetSpec? spec, Func<EffectTarget, bool>? legal = null)
     {
-        var candidates = spec is not null ? Candidates(spec, limit: false, targetable: true)
-            : FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
-                && CanTarget(target) ? [target] : [];
-        return legal is null ? candidates : candidates.Where(legal).ToArray();
+        if (spec is not null)
+            return Candidates(spec, limit: false, targetable: true, legal: legal);
+        return FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
+            && CanTarget(target) && legal?.Invoke(target) != false ? [target] : [];
     }
 
     private bool CanTarget(EffectTarget target) => target.Figure is null
@@ -305,7 +313,8 @@ internal sealed partial class EffectExecution
     }
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null,
-        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null, bool targetable = false)
+        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null, bool targetable = false,
+        Func<EffectTarget, bool>? legal = null)
     {
         if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
             return [];
@@ -352,7 +361,7 @@ internal sealed partial class EffectExecution
             spec = spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
-            || spec.MinRange.HasValue || spec.LineOfSight.HasValue;
+            || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
@@ -437,11 +446,12 @@ internal sealed partial class EffectExecution
                 (spec.WithoutMark is not { } markKey || !HasTargetMark(item, markKey)) &&
                 (spec.MarkerCount is not { } markerCount || HasMarkerCount(item, markerCount)) &&
                 (spec.Carrying is not { } carrying || IsCarrying(item, carrying)) &&
+                (spec.CarriedBy is not { } bearer || IsCarriedBy(item, bearer)) &&
                 (spec.GroupMarker is not { } groupMarker || HasGroupMarker(item, groupMarker)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || spec.NearToken.None != nearbyTokens.Any(token =>
-                    geometry!.Distance(item.Point, token.Point) is { } distanceToToken
+                    token.Id != item.Id && geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
                 (spec.MinDamage is null || item.Figure is { } damaged && damaged.Damage >= spec.MinDamage) &&
                 (spec.MinStrain is null || item.Figure is { } strained && strained.Strain >= spec.MinStrain) &&
@@ -470,13 +480,18 @@ internal sealed partial class EffectExecution
                         ? nearbyFigures.Count(figure => IsWithin(geometry!, item, figure, nearby))
                         : item.Figure is null ? 0
                         : Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length)
-                    >= (nearby.MinCount ?? 1)))
+                    >= (nearby.MinCount ?? 1))
+                && legal?.Invoke(item) != false)
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         if (spec.LowestBy == "damage" && result.Length > 0)
         {
             var minimumDamage = result.Min(item => item.Figure!.Damage);
             result = result.Where(item => item.Figure!.Damage == minimumDamage).ToArray();
         }
+        // 先去掉不合法的再比远近，否则最近的格子放不下时会一个都选不到。隔着走不通的不算。
+        if (spec.Nearest)
+            result = result.Select(item => (Item: item, Distance: Distance(item))).Where(item => item.Distance is not null)
+                .GroupBy(item => item.Distance).MinBy(group => group.Key)?.Select(item => item.Item).ToArray() ?? [];
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
         int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??

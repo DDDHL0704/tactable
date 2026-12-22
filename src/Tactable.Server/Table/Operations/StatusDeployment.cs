@@ -107,7 +107,8 @@ internal sealed partial class BoardActions
             throw new OperationError("这个部署组当前不能部署");
 
         FigureView[] placing = reinforce ? [figures.First(figure => figure.IsGroupVacancy)] : figures;
-        var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
+        var costs = surgeFunded ? null : window?.WindowCosts;
+        var baseCost = reinforce ? costs?.Reinforce ?? unit.ReinforceCost!.Value : costs?.Deploy ?? unit.Cost;
         var targetId = placing[0].Id;
         var optionalDeployment = !reinforce && !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
         if (!surgeFunded && !finish && rules is not null)
@@ -152,6 +153,7 @@ internal sealed partial class BoardActions
             return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards,
                 optionalDeployment), requested);
         }
+        var excluded = optionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
         var strictArea = window?.StrictRegion == true ? RequireDeploymentOrigins(requiredRegion) : null;
         IEnumerable<(Cell Cell, int Distance)> RankedCells(IEnumerable<(Cell Cell, int Distance)> points)
         {
@@ -178,7 +180,7 @@ internal sealed partial class BoardActions
                     ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                     : RankedCells(DeploymentCells(requiredRegion ?? regionId)).Select(item => item.Cell);
             }
-            PlaceStatusFigures(placing, candidates, automatic: true, strictArea: strictArea,
+            PlaceStatusFigures(placing, candidates, excluded, automatic: true, strictArea: strictArea,
                 previewPlacement: previewPlacement);
         }
         else
@@ -191,7 +193,7 @@ internal sealed partial class BoardActions
                 throw new OperationError("请给每枚部署棋子指定一个格子");
             var regionCells = requiredRegion is null || strictArea is not null
                 ? null : RankedCells(DeploymentCells(requiredRegion)).ToArray();
-            PlaceStatusFigures(placing, cells, automatic: false, regionCells, strictArea);
+            PlaceStatusFigures(placing, cells, excluded, automatic: false, regionCells, strictArea);
         }
 
         if (previewPlacement)
@@ -280,13 +282,15 @@ internal sealed partial class BoardActions
         return new(cell.Int("x"), cell.Int("y"));
     }
 
-    private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic,
+    private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, HashSet<Cell>? excluded, bool automatic,
         (Cell Cell, int Distance)[]? regionCells = null, HashSet<Cell>? strictArea = null, bool previewPlacement = false)
     {
         var massive = ActionEngine.IsMassive(room, placing[0]);
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .Where(other => !massive || !ActionEngine.CanBePushed(room, board, other))
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
+        if (excluded is not null)
+            occupied.UnionWith(excluded);
         var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId, board.Story);
         if (deploymentArea is not null && strictArea is not null)
             deploymentArea.IntersectWith(strictArea);

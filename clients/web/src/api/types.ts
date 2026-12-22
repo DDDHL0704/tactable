@@ -212,6 +212,12 @@ export type TokenDef = {
   terrain?: "~" | "x" | "#" | null;
   /** 任务标记填 false 时携带者不能主动放下（#481），只按负伤、伤害门槛、剧本这些规则掉落；缺省可以放下。 */
   allowVoluntaryDrop?: boolean;
+  /** 两面都公开的标记（#1092）：朝下只表示状态，照常带 defId 和名字，按 backImage、backColor 画另一面。 */
+  twoSided?: boolean;
+  /** 战役标记的入格费（#1091）：这一方主动花移动点进入时按 points 算；有 attribute 的可先对自己做一次检定减费。 */
+  entryCost?: { seat: Seat; points: number; attribute?: string | null } | null;
+  /** 数格不能穿过这一格（#1091），可以从这里数起或数到这里。 */
+  blocksDistance?: boolean;
 };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
@@ -236,6 +242,10 @@ export type ScenarioDef = {
     backPoints?: number | null;
     markers?: { count: number; initiativeLabel: string; opponentLabel: string } | null;
   } | null;
+  /** 遭遇战任务给房间、点位起的名字（#1089），只用来在棋盘上标出范围。 */
+  regions?: { id: string; name: string; nameZh?: string | null; cells: [number, number][] }[] | null;
+  /** 地图旁的随机堆（#1092）。同一堆的标记背面相同，前端拿它画暗面那一摞。 */
+  tokenPools?: { id: string; name: string; nameZh?: string | null; defIds: string[] }[] | null;
 };
 export type ContentPackage = {
   id: string;
@@ -555,6 +565,8 @@ export type TableView = {
   skirmishResult?: { winner: Seat; reason: "elimination" | "points" } | null;
   figures: Figure[];
   tokens: Token[];
+  /** 地图旁的随机堆（#1092）：faceUp 是亮着的标记定义编号，暗面只给枚数。 */
+  tokenPools?: { id: string; name: string; faceUp: string[]; faceDown: number }[] | null;
   zones: Zone[];
   trackers: Tracker[];
   rolls: Roll[];

@@ -190,6 +190,8 @@ internal sealed partial class BoardActions
                 RemoveBoardToken(token);
             rules.Log("token.remove", $"摧毁标记物 {label}", audience);
             SkirmishHazards.AwardDefeat(rules, token, sourceFigureId);
+            EffectRuntime.TokenDestroyed(rules, token, board.Figures.Find(figure => figure.Id == sourceFigureId)?.Owner ?? seat,
+                sourceFigureId, health - previous);
         }
         else
         {

@@ -1,4 +1,5 @@
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -25,6 +26,15 @@ internal static class SkirmishTokens
                 yield return AttackableOptions.Initialize(token, definition.Attackable);
             }
         }
+    }
+
+    // 场景标记先按“选了自己编号的部署区”登记归属，双方换区时跟着换。选区前由效果放下的标记归属已定，不动。
+    internal static void SwapOwners(BoardState board, ScenarioDef scenario)
+    {
+        var zoned = scenario.Tokens.Where(token => token.Zone is not null).Select(token => token.DefId).ToHashSet();
+        for (var i = 0; i < board.Tokens.Count; i++)
+            if (board.Tokens[i] is { Owner: { } owner, DefId: { } defId } && zoned.Contains(defId))
+                board.Tokens[i] = board.Tokens[i] with { Owner = EffectRuntime.Opponent(owner) };
     }
 
     internal static Dictionary<string, PooledToken[]>? Pools(ScenarioDef scenario) => scenario.TokenPools?.ToDictionary(

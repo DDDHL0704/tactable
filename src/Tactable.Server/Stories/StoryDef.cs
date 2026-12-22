@@ -95,6 +95,9 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusPlacementAnywhere { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OptionalDeploymentMinHeroDistance { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool? ChooseOpeningHeroPlacement { get; init; }
 
@@ -419,6 +422,8 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
     public bool? Mobile { get; init; }
 }
 
+public sealed record StoryWindowCosts(int? Deploy, int? Reinforce, int? UnusedThreat);
+
 public sealed record StoryFigureCount(StoryCondition Where, string? WeightBy);
 
 public sealed record StoryCardCount(string? ZoneId, string[]? Decks, string[]? CardDefIds, string? Side,
@@ -444,6 +449,8 @@ public sealed record StoryAction(string Type)
     public string[]? ExcludeUnitDefIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxGroups { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryWindowCosts? WindowCosts { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AllowInactiveRegion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

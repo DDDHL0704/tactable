@@ -37,10 +37,12 @@ internal sealed partial class EffectExecution
             : StoryDeploymentCells.ActivePoints(rules.Room, Board, Seat).ToArray();
         var area = strict ? origins.ToHashSet() : null;
         var placement = new StoryPlacementDef(Seat) { Origin = new("activeDeployment"), Nearest = true, StrictRegion = strict };
+        var excluded = Seat == "p1" && state.Trigger.Timing != RuleTiming.MissionStart
+            ? StoryDeploymentCells.NearHeroes(rules.Room, Board, prototype) : null;
         var points = origins
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
             .Select(point => (Point: point, Cells: StoryPlacement.Candidates(rules.Room, Board, placement,
-                area, [point], prototype, deploy: true)))
+                area, [point], prototype, deploy: true, excluded: excluded)))
             .Where(item => item.Cells.Length > 0).ToArray();
         return (unit, previous, points);
     }

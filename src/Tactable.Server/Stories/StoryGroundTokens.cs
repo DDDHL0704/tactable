@@ -33,7 +33,8 @@ internal sealed partial class StoryEngine
         if (claim && tokens.Length == 1)
             return ClaimGroundToken(action, tokens[0]);
 
-        var choices = tokens.Select(t => new ChoiceOptionView(t.Id, $"{t.Label} {CellLabel.For(t.X, t.Y)}")).ToList();
+        var choices = tokens.Select(t => new ChoiceOptionView(t.Id, $"{t.Label} {CellLabel.For(t.X, t.Y)}")
+            { Cell = new(t.X, t.Y) }).ToList();
         if (!claim)
             choices.Add(new("done", "结束移动"));
         var pending = new GroundTokenChoice([.. placementFrames], SaveChoiceSignals(frame.Timing), moved);
@@ -83,7 +84,7 @@ internal sealed partial class StoryEngine
                 var cells = GroundDestinations(action, token);
                 if (pending.Selected is null && cells.Length > 0)
                 {
-                    var choices = cells.Select(c => new ChoiceOptionView(PlacementOptionId(c), CellLabel.For(c.X, c.Y))).ToArray();
+                    var choices = cells.Select(c => new ChoiceOptionView(PlacementOptionId(c), CellLabel.For(c.X, c.Y)) { Cell = c }).ToArray();
                     batch!.Ask(action.ChooseSeat!, PlacementChoiceKind, $"选择{token.Label}的落点", choices,
                         GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending with { Selected = token.Id }, Database.Json));
                     return;

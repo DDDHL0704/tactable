@@ -180,15 +180,18 @@ internal sealed partial class EffectExecution
         var countSpaces = push || voluntarySpaces;
         Cell[] path;
         var optional = Arg("optional").ValueKind == JsonValueKind.True;
+        var direction = ArgText("direction");
         var blocked = MovementBlock(figure, mode);
         if (blocked is not null)
         {
             // 按格移动受限时跳过这个棋子，继续结算剩余效果。
-            if (voluntarySpaces || exactSpaces || optional)
+            if (voluntarySpaces || exactSpaces || optional || direction is not null)
                 return;
             throw new OperationError(blocked);
         }
-        if (TargetSpecFor("occupiedTarget") is not null)
+        if (direction is not null)
+            path = StraightPath(figure, direction, Number("points", 1, 1));
+        else if (TargetSpecFor("occupiedTarget") is not null)
         {
             var occupant = Target("occupiedTarget", item => item.Figure is not null
                     && OccupiedTargetDestinations(figure, item, mode).Count > 0,
@@ -391,9 +394,10 @@ internal sealed partial class EffectExecution
         var fitAroundDestination = Read<bool>("fitAroundDestination");
         var current = MovementFootprint.Of(figure);
         var currentCells = current.Cells().ToHashSet();
-        return TargetCandidates(TargetSpecFor("destination"), item => item.Kind == "space")
-            .Select(item => (item.Id, Footprints: FootprintsAt(item.Point.Cell)))
-            .Where(item => item.Footprints.Length > 0).ToDictionary(item => item.Id, item => item.Footprints);
+        var footprints = new Dictionary<string, MovementFootprint[]>();
+        return TargetCandidates(TargetSpecFor("destination"), item => item.Kind == "space"
+                && (footprints[item.Id] = FootprintsAt(item.Point.Cell)).Length > 0)
+            .ToDictionary(item => item.Id, item => footprints[item.Id]);
 
         MovementFootprint[] FootprintsAt(Cell destination)
         {
@@ -460,10 +464,13 @@ internal sealed partial class EffectExecution
         var cells = StoryPlacement.Candidates(rules.Room, Board, placement, null, [], null, movingToken: token)
             .Where(cell => (cell.X != token.X || cell.Y != token.Y) && blocked?.Contains(cell) != true)
             .Select(cell => Space(cell.X, cell.Y)).ToArray();
+        cells = PushDestinations(target, cells, out var canStay);
+        if (cells.Length == 0)
+            return;
         var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
             ? "暗面标记" : target.Label;
         var selected = Pick("destination", cells.Select(TargetOption).ToArray(),
-            $"选择将 {label} 推到哪一格", optional: true, movingTokenId: token.Id);
+            $"选择将 {label} 推到哪一格", optional: canStay, movingTokenId: token.Id);
         if (selected is null)
             return;
         var cell = cells.Single(item => item.Id == selected).Point.Cell;
@@ -501,19 +508,23 @@ internal sealed partial class EffectExecution
             var health = Number("health", 1);
             attackable = attackable is null ? new(health) : attackable with { Health = health };
         }
+        var placed = new List<string>();
         foreach (var target in selected)
         {
             var cell = target.Point.Cell;
-            var token = new TokenView(RoomState.NewId(), definition.Id, label, definition.Color, cell.X, cell.Y, true, null)
+            var token = new TokenView(RoomState.NewId(), definition.Id, label, definition.Color, cell.X, cell.Y, true, TokenOwner(ArgText("owner")))
             {
                 BackImage = definition.BackImage,
                 BackColor = definition.BackColor,
                 Terrain = ArgText("terrain") ?? definition.Terrain
             };
             Board.Tokens.Add(AttackableOptions.Initialize(token, attackable));
+            placed.Add(token.Id);
             if (Read<bool>("linkToCard") && Source.CardId is { } cardId)
                 Board.Effects.CardTokens[cardId] = token.Id;
         }
+        if (ArgText("storeAs") is { } key)
+            state.Values[key] = JsonSerializer.SerializeToElement(placed);
         state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
         state.Changed = true;
     }

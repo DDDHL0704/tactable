@@ -149,6 +149,8 @@ internal static class StoryValidation
                         && ids.All(id => units.TryGetValue(id, out var unit) && unit is { Side: "p2", Mode: not "skirmish" })
                     : !ally.LoanIfUnowned && !ally.UnusedOnly && !(ally.Disabled && ally.SplitCost)),
                     $"场景 {scenario.Id} 的开场盟友规则无效");
+            Require(script.OptionalDeploymentMinHeroDistance is null or > 0,
+                $"场景 {scenario.Id} 的可选部署最小英雄距离必须为正整数");
             Require(script.OpenDeploymentExcludedTags is null || ValidTags(script.OpenDeploymentExcludedTags),
                 $"场景 {scenario.Id} 的开放部署组标签限制无效");
             Require(script.OpenDeploymentExcludedFactions is null || ValidTags(script.OpenDeploymentExcludedFactions),
@@ -737,6 +739,11 @@ internal static class StoryValidation
                         && ValidDynamicPlacement(placement, allowedStages, deploy: true)
                     : allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true)),
             "deploy.openWindow" => action.MaxGroups is null or > 0
+                && (action.WindowCosts is not { } costs
+                    || (costs.Deploy is not null || costs.Reinforce is not null || costs.UnusedThreat is not null)
+                    && costs.Deploy is not < 0
+                    && (costs.Reinforce is null || action.AllowReinforcement && costs.Reinforce >= 0)
+                    && (costs.UnusedThreat is null || costs.UnusedThreat > 0 && action.MaxGroups is not null))
                 && (action.NearestToClaimedTokenRefs is null && action.RegionIds is null
                     || ValidTokenRefs(action.NearestToClaimedTokenRefs) && action.RegionId is null
                         && action.RegionIds is { Length: > 0 } points && points.All(id =>

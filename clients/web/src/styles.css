@@ -2365,6 +2365,27 @@ button.initiative:hover {
   stroke-width: 2.5;
   stroke-linecap: square;
 }
+/* 场景区域（#1089）：米白点线加名字，不铺底色；和部署区的阵营色实线、提示的淡紫虚线分开。 */
+.map-regions {
+  pointer-events: none;
+}
+.region-line {
+  fill: none;
+  stroke: #f3ead8;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 6;
+  opacity: 0.8;
+}
+.region-name {
+  font-size: 11px;
+  font-weight: 600;
+  fill: #f3ead8;
+  stroke: rgba(10, 12, 16, 0.85);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
 .drop-ghost {
   fill: rgba(232, 177, 74, 0.22);
   stroke: var(--accent);
@@ -2678,6 +2699,12 @@ button.initiative:hover {
 .token-art b {
   font-size: 20px;
   color: rgba(0, 0, 0, 0.72);
+}
+/* 标记对移动、数格的影响（#1091），一行小字。 */
+.token-rules {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 /* 选谁和领取排一行，放不下时按钮换到下一行，不挤出详情（审计 TAU-053）。 */
 .token-interact {
@@ -4783,6 +4810,32 @@ button:disabled .deploy-cost {
 .hud-values b {
   color: var(--text);
   font-family: var(--font-num);
+}
+/* 地图旁的随机堆（#1092）：堆名、亮着的标记、暗面剩几枚，排成一行。 */
+.hud-pools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.hud-pool,
+.pool-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.hud-pool {
+  gap: 8px;
+}
+.pool-token {
+  color: var(--text);
+}
+.token-art.mini {
+  width: 20px;
+}
+.token-art.mini b {
+  font-size: 11px;
 }
 .hud-manual,
 .manual-toggle {

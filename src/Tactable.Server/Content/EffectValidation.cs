@@ -73,6 +73,7 @@ internal sealed partial class EffectValidation
             Require(Text(effect.Id) && ids.Add(effect.Id), $"{label}的编号不能为空或重复");
             Require(found, $"{label}的来源引用无效");
             validator.ValidateEffect(effect, label);
+            ValidateMissionRegions(package, effect, label);
         }
     }
 
@@ -640,13 +641,14 @@ internal sealed partial class EffectValidation
         Require(target.WithoutMark is null || Text(target.WithoutMark), $"{label}的 withoutMark 需要 markOnce 的 key");
         ValidateMarkerCount(target, label);
         ValidateCarrying(target, label);
+        ValidateCarriedBy(target, label);
         Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
             $"{label}的 terrain 需要 space 目标，填地图地形字符");
         Require(target.TokenSide is null || target.ObjectKind == "token" && target.TokenSide is "front" or "back",
             $"{label}的 tokenSide 需要 token 目标，填 front 或 back");
-        Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero" or "space")
+        Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero" or "space" or "token")
             && target.NearToken is { DefIds: { } ids, Range: >= 0 } && ValidStrings(ids),
-            $"{label}的 nearToken 需要 figure、hero 或 space 目标、非空且不重复的 defIds 和非负 range");
+            $"{label}的 nearToken 需要 figure、hero、space 或 token 目标、非空且不重复的 defIds 和非负 range");
         if (target.NearFigure is { } nearby)
         {
             var nearbyLabel = $"{label}的 nearFigure";
@@ -824,6 +826,9 @@ internal sealed partial class EffectValidation
             Require(expression.Type == "moreTargets", $"{label}的 than 仅用于 moreTargets");
             ValidateTarget(than, label);
         }
+        Require(expression.Measure is null || expression is { Type: "moreTargets", Measure: "figureCost",
+                Target.ObjectKind: "figure" or "hero", Than.ObjectKind: "figure" or "hero" },
+            $"{label}的 measure 仅用于 moreTargets，可填 figureCost，两边都须筛选棋子");
         foreach (var child in expression.All ?? expression.Any ?? [])
             ValidateCondition(child, label, depth + 1, allowControlQuery);
         if (expression.Not is { } negated)
