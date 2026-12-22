@@ -107,6 +107,15 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   // 带临时特性的状态（#999）：状态编号到它给的特性。
   const granted = useMemo(() => new Map(pkg.conditions.flatMap((c) => (c.grantedTags?.length ? [[c.id, c.grantedTags] as const] : []))), [pkg]);
+  // 附属升级牌给整组的特性（#1058）：本方场上区正面朝上、没停用、附在某组上的牌，横置也算。按组实例记，同名的两组互不沾。
+  const groupTags = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const c of play && !play.disabled ? play.cards : []) {
+      const tags = c.attachedToGroupId && c.faceUp && !c.disabled && c.defId ? defs.get(c.defId)?.skirmishUpgrade?.attachment?.grantedTags : undefined;
+      if (tags?.length) m.set(c.attachedToGroupId!, [...(m.get(c.attachedToGroupId!) ?? []), ...tags]);
+    }
+    return m;
+  }, [play, defs]);
   const { responders, actionCosts } = useMemo(() => commandEffects(pkg.effects ?? []), [pkg]);
   /**
    * 本轮借来的指令牌（#1034）：服务器在本方手牌区给编号，牌还在对手的公开弃牌区里，按编号去那儿找。
@@ -128,7 +137,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
           queue,
           setQueue,
           cards: playable,
-          users: (def) => (def.commandUser ? commandUsers(view, seat, units, granted, def.commandUser, actionCosts.get(def.id) ?? 0) : null),
+          users: (def) => (def.commandUser ? commandUsers(view, seat, units, granted, groupTags, def.commandUser, actionCosts.get(def.id) ?? 0) : null),
           answerOnly: (def) => answerOnly(def, responders),
           play: (plays) => void run({ type: "card.playCommands", plays }),
         }
@@ -257,7 +266,7 @@ function revealX(el: HTMLElement) {
 
 /**
  * 能用这张指令牌的本方棋子（#901、#981、#987）：在场、没失能、没退出，名字、阵营、全部标签、任选标签、大小和独特都对得上。
- * 标签是单位卡上的加上身上状态给的临时特性（#999）。要求在激活中的，只认本方正在激活的那枚（#1000）；
+ * 标签是单位卡上的，加上身上状态给的临时特性（#999）和所在组附属升级牌给的特性（#1058）。要求在激活中的，只认本方正在激活的那枚（#1000）；
  * 打出要付行动的（actions > 0）也只认它，且剩下的行动要够（服务器按同样的条件收）。
  * 和终端或敌人相邻、看得到敌我棋子要按地图和视线算，这里不筛，由服务器在公开前核对；其余条件服务器也会再查一次。
  */
@@ -266,6 +275,7 @@ function commandUsers(
   seat: Seat,
   units: Map<string, UnitDef>,
   granted: Map<string, readonly string[]>,
+  groupTags: Map<string, readonly string[]>,
   user: NonNullable<CardDef["commandUser"]>,
   actions: number,
 ) {
@@ -275,7 +285,7 @@ function commandUsers(
       const u = units.get(f.unitDefId);
       if (f.owner !== seat || f.defeated || f.x === null || f.flags.withdrawn || f.flags.incapacitated || !u) return false;
       const one = f.w === 1 && f.h === 1;
-      const tags = new Set([...(u.tags ?? []), ...f.conditions.flatMap((c) => granted.get(c) ?? [])]);
+      const tags = new Set([...(u.tags ?? []), ...f.conditions.flatMap((c) => granted.get(c) ?? []), ...(groupTags.get(f.groupId) ?? [])]);
       return (
         (!user.unitName || user.unitName === u.name) &&
         (!user.faction || user.faction === u.faction) &&

@@ -172,6 +172,7 @@ export type CardDef = {
    * 遭遇战升级牌（#989）：开场正面放在本方场上区，费用计入 40 点部署费；commandCostBonus 加到指令牌的 15 点预算上。
    * requiredUnitId 是专属牌要求部署的单位。填了 attachment（#1054）的要附到本方一个符合条件的部署组，每组至多一张：
    * tagsAny 命中一项特性、unique/massive 要相等，和 requiredUnitId 同时满足。专属牌的 attachment.surges（#1056）整份替换所附组的单位涌动。
+   * attachment.grantedTags（#1058）给所附组和组里每枚棋子加特性，横置也算，组军和开场附属资格仍按原单位判断。
    */
   skirmishUpgrade?: {
     faction?: string | null;
@@ -179,7 +180,7 @@ export type CardDef = {
     unique?: boolean | null;
     commandCostBonus?: number | null;
     requiredUnitId?: string | null;
-    attachment?: { tagsAny?: string[] | null; unique?: boolean | null; massive?: boolean | null; surges?: SurgeOption[] | null } | null;
+    attachment?: { tagsAny?: string[] | null; unique?: boolean | null; massive?: boolean | null; surges?: SurgeOption[] | null; grantedTags?: string[] | null } | null;
   } | null;
 };
 export type ItemCategory = "armor" | "weapon" | "equipment";
@@ -301,6 +302,8 @@ export type Group = {
   attachedTokenCount?: number;
   /** 部署组身上的标记（#410），本席看得见才发；没有就省略。 */
   markers?: InstanceMarker[];
+  /** 遭遇战留组（#1065）：开场不上场，对方组激活后满足附属牌的门槛再整组部署；部署完服务器清掉。 */
+  setAside?: boolean;
 };
 /**
  * 正在激活的部署组，双方都能看到；没有时省略或为 null。
@@ -656,6 +659,8 @@ export type ChoiceView = {
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
   /** 这个待选对应的攻击骰卡（#330），只发给选择方、且该方看得到这张卡时才有；嵌套攻击后可能指向更早的卡。 */
   rollId?: string;
+  /** 轮末逐枚移动危险标记（#1060）时正在挪的那枚（tokens[].id），只发给选择方；换下一枚时更新，增援选格时没有。 */
+  movingTokenId?: string | null;
 };
 export type ActionContext = {
   phase: ActionPhase;
