@@ -93,7 +93,7 @@ public sealed class CommandAfterEventTests
         if (view.Action.Choice?.Options is null)
             view = await game.Pending(game.Red, view);
         view = await Play(game, game.Red, view);
-        var cost = (await game.Demo()).Units.Single(u => u.Id == "p2-unit-3").Cost ?? 0;
+        var cost = (await game.Demo()).Units.Single(u => u.Id == "p2-unit-3").Cost;
         Assert.Equal(cost + 4, Points(view, "p1"));
         Assert.True(view.Figures.Single(f => f.Id == blue.FigureIds[0]).Defeated);
     }
