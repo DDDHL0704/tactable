@@ -38,6 +38,8 @@ internal sealed partial class EffectExecution
         ["dropCarried"] = effect => effect.ReleaseCarried(drop: true),
         ["pickUpToken"] = effect => effect.PickUpToken(),
         ["changeToken"] = effect => effect.ChangeToken(),
+        ["swapTokens"] = effect => effect.SwapTokens(),
+        ["placeHiddenTokens"] = effect => effect.PlaceHiddenTokens(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["revealStoryEvent"] = effect => effect.RevealStoryEvent(),
@@ -483,8 +485,11 @@ internal sealed partial class EffectExecution
     {
         var spec = Read<TargetSpec>("target") ?? (DefaultTarget is null
             ? Definition.Target! : new("context") { Selector = "iteration.target" });
-        var targets = ArgText("order") == "selection"
+        var order = ArgText("order");
+        var targets = order == "selection"
             ? OrderedSelection(spec) : Candidates(spec, limit: true, targetable: true);
+        if (order is not (null or "selection"))
+            targets = Foremost(targets, order);
         if (targets.Length > Number("limit", 1))
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;

@@ -106,7 +106,7 @@ internal sealed partial class EffectValidation
                 break;
             case "forEachTarget":
                 args.Target("target", scope.Target, each: true);
-                args.Check("order", value => String(value) == "selection" && args.Has("target")
+                args.Check("order", value => Direction(value) || String(value) == "selection" && args.Has("target")
                     && args["target"].ValueKind == JsonValueKind.Object
                     && args["target"].TryGetProperty("kind", out var kind) && String(kind) == "context", optional: true);
                 args.Check("limit", value => Integer(value, 1) && value.GetInt32() <= 256);
@@ -434,7 +434,8 @@ internal sealed partial class EffectValidation
             default:
                 return ValidateSkirmishOperation(type, args, scope, depth)
                     || ValidateTokenSideOperation(type, args, scope, depth)
-                    || ValidateGroupMarkOperation(type, args, scope);
+                    || ValidateGroupMarkOperation(type, args, scope)
+                    || ValidateTokenMoveOperation(type, args, scope);
         }
         return true;
     }
