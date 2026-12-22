@@ -756,6 +756,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `changeToken` | 只用于任务来源。`target`（一枚标记）、`tokenDefId?`（换成哪种标记）、`owner?`（`owner`、`opponent` 或 `none`），至少填一个。位置和携带关系不变，换种类时按新定义重置生命 |
 | `swapTokens` | 只用于任务来源。`target` 和 `with` 各选一枚标记，交换两枚的位置。`optional?` 允许不换。被携带的标记不能选，站在上面的棋子不动。`storeAs?` 记下这两枚，供后面的步骤引用 |
 | `placeHiddenTokens` | 只用于任务来源。`tokenDefIds`（1 到 8 个标记定义编号，可重复）、`destination`（格子筛选）、`apart?`（这批标记彼此要超过几格，默认 0）、`storeAs?`。当前座位逐枚选格，全部选完一起暗放上桌，归属当前座位。对手只看得到位置和归属，看不到正面和选择过程，上桌顺序也会打乱 |
+| `tokenToUnit` | 只用于任务来源。`target`（一枚标记）、`unitDefId`、`companion?`。拿掉标记，在原处放一枚棋子，归当前座位。原处被占时由当前座位选最近的空位。单位须是单棋子、`hasDeploymentCard: false`、不限于战役。默认是普通部署组，能激活，参与全灭判负。`companion: true` 时不算部署组：不激活，不参与全灭判负，被击败也没有击败分 |
+| `removeMissionUnit` | 只用于任务来源。`target` 选一枚以 `companion: true` 加入的棋子，移出地图，不算击败。普通部署组不能移出 |
 | `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
 | `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
@@ -1387,6 +1389,26 @@ type Roll = {
   "operations": [{ "type": "forEachSeat", "operations": [
     { "type": "if", "condition": { "type": "compare", "ref": "destroyed.owner", "operator": "neq", "value": { "ref": "source.seat" } },
       "then": [{ "type": "score", "points": 6 }] }] }] }
+```
+
+任务单位的例子。向导先是一枚标记，轮初控制营房的一方把它变成自己的单位：
+
+```json
+{ "type": "forEachSeat", "operations": [
+  { "type": "if", "condition": { "type": "regionControlled", "ref": "camp", "value": "owner" }, "then": [
+    { "type": "forEachTarget", "limit": 1, "target": { "kind": "all", "objectKind": "token", "tokenDefIds": ["guide"] },
+      "operations": [{ "type": "tokenToUnit", "unitDefId": "guide-unit" }] }] }] }
+```
+
+轮末每名随行的向导移动至多 4 格，走到另一枚友军旁边。移动者自己用 `excludeRef` 排除：
+
+```json
+{ "type": "forEachTarget", "limit": 8,
+  "target": { "kind": "all", "objectKind": "figure", "relation": "ally", "includeSelf": true, "tags": ["guide"] },
+  "operations": [{ "type": "move", "mode": "voluntarySpaces", "points": 4, "allowStay": true, "resolveMovementHooks": true,
+    "target": { "kind": "context", "objectKind": "figure", "selector": "iteration.target" },
+    "destination": { "kind": "playerChoice", "objectKind": "space", "nearFigure": { "kind": "adjacent", "objectKind": "figure",
+      "relation": "ally", "includeSelf": true, "excludeRef": "iteration.target" } } }] }
 ```
 
 标记换位、暗放和按方向推动的例子。轮末先手起，双方各可交换两个信标的位置，同一个信标一轮只动一次：

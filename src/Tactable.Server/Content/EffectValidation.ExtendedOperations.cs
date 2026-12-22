@@ -435,7 +435,8 @@ internal sealed partial class EffectValidation
                 return ValidateSkirmishOperation(type, args, scope, depth)
                     || ValidateTokenSideOperation(type, args, scope, depth)
                     || ValidateGroupMarkOperation(type, args, scope)
-                    || ValidateTokenMoveOperation(type, args, scope);
+                    || ValidateTokenMoveOperation(type, args, scope)
+                    || ValidateMissionUnitOperation(type, args, scope);
         }
         return true;
     }
