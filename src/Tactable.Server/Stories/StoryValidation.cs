@@ -181,6 +181,7 @@ internal static class StoryValidation
                 Require(setup.Round is null or > 0 && setup.OpenGroupCount is null or >= 0
                     && setup.Groups.All(group => IsGroupOwner(group.Seat) && group.UnitDefId is not null
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
+                        && (!group.SetAsideOnDefeat || group.Seat == "p1" && unit.Figures == 1 && unit.Mode != "skirmish")
                         && (!group.ActivateAtRoundEnd || group.Seat == "p1")
                         && (!group.RotateOnSetup || !group.Reserve && unit.Size.W != unit.Size.H)
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
@@ -665,7 +666,7 @@ internal static class StoryValidation
                 "adjacent" => condition.Within is null && ValidPosition(condition.RegionId, condition.Refs, null),
                 "lineOfSight" => ValidTokenRefs(condition.Refs)
                     && condition.RegionId is null && condition.Within is null,
-                "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
+                "deployed" or "defeated" or "setAside" or "wounded" or "withdrawn" or "evacuated" => true,
                 "heroCardsReleased" => condition.Selector?.Heroes == true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false

@@ -281,6 +281,7 @@ internal sealed partial class StoryEngine
         {
             "deployed" => IsDeployed(figure),
             "defeated" => figure.Defeated,
+            "setAside" => board.Groups.Exists(group => group.Id == figure.GroupId && group.SetAside),
             "wounded" => figure.IsWounded || figure.IsWithdrawn,
             "withdrawn" => figure.IsWithdrawn,
             "evacuated" => state.EvacuatedFigures.Contains(figure.Id),

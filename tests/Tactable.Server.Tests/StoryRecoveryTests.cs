@@ -198,4 +198,83 @@ public sealed class StoryRecoveryTests
         Assert.Equal(wholeGroup, undone.Figures.Single(item => item.Id == group.FigureIds[0]).Defeated);
         Assert.DoesNotContain(undone.Story!.Events, item => item.Id == "return");
     }
+
+    [Fact]
+    public async Task RejectsPartialGroupSetAside()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http, 2);
+        package["scenarios"]![0]!["script"]!["setup"]!["groups"]![0]!["setAsideOnDefeat"] = true;
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("部署组", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetAsideSurvivesReloadAndReturnsWithoutDefeat(bool manual)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var player = Guid.NewGuid().ToString();
+        string room;
+        GroupView group;
+        int threat;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await Package(http, 1);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["groups"]![0]!["setAsideOnDefeat"] = true;
+            script["events"] = JsonNode.Parse("""
+                [{"id":"loss","name":"落石","when":{"type":"manual"},"mode":"manual","hint":{"text":"落石"},
+                  "actions":[{"type":"figure.adjust","groupRef":"watch","damage":10}]},
+                 {"id":"incorrect","name":"击败","when":{"type":"figure","state":"defeated","selector":{"groupRef":"watch"}},
+                  "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]},
+                 {"id":"return","name":"归队","mode":"manual","hint":{"text":"归队"},
+                  "when":{"type":"figure","state":"setAside","selector":{"groupRef":"watch"}},
+                  "actions":[{"type":"deploy","groupRef":"watch","placement":{
+                     "seat":"p1","origin":{"kind":"activeDeployment"},"nearest":true}}]}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            await using var hero = new TableSession(app);
+            room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+            await using var officer = new TableSession(app, player);
+            var start = await officer.Join(room, "守卫", "p1", token);
+            group = start.Groups.Single(item => item.UnitDefId == "p1-unit-1");
+            var figureId = Assert.Single(group.FigureIds);
+            threat = start.Trackers.Single(item => item.Id == "threat").Value;
+            if (manual)
+                await officer.Apply(new { type = "figure.adjust", figureId, damage = 10 }, token);
+            var lost = manual
+                ? await officer.Apply(new { type = "figure.defeatConfirm", figureId }, token)
+                : await officer.Apply(new { type = "story.trigger", eventId = "loss" }, token);
+            Assert.True(lost.Groups.Single(item => item.Id == group.Id).SetAside);
+            var removed = lost.Figures.Single(item => item.Id == figureId);
+            Assert.False(removed.Defeated);
+            Assert.Null(removed.X);
+            Assert.Null(lost.PendingDefeat);
+            Assert.Equal(threat, lost.Trackers.Single(item => item.Id == "threat").Value);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, player);
+        var saved = await restored.Connect(room, "守卫", token);
+        Assert.True(saved.Groups.Single(item => item.Id == group.Id).SetAside);
+        var pending = await restored.Apply(new { type = "story.trigger", eventId = "return" }, token);
+        var choice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+        Assert.Equal("story.placeCell", choice.Kind);
+        var ready = await restored.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = "1,3", seq = pending.Seq, requestId = "return-group" }, token);
+        Assert.False(ready.Groups.Single(item => item.Id == group.Id).SetAside);
+        var figure = ready.Figures.Single(item => item.Id == group.FigureIds[0]);
+        Assert.Equal((1, 3, 0), (figure.X, figure.Y, figure.Damage));
+        Assert.Equal(threat, ready.Trackers.Single(item => item.Id == "threat").Value);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.True(undone.Groups.Single(item => item.Id == group.Id).SetAside);
+    }
 }
