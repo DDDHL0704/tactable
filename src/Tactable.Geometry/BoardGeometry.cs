@@ -17,6 +17,7 @@ public sealed partial class BoardGeometry
     private readonly Dictionary<Edge, string> _impassableEdges = [];
     private readonly GeometrySettings _settings;
     private readonly HashSet<Cell>? _sightBlockers;
+    private readonly HashSet<Cell>? _distanceBlockers;
     private readonly bool _requireBothRoutes;
 
     public BoardGeometry(
@@ -26,7 +27,7 @@ public sealed partial class BoardGeometry
         IEnumerable<MapEdge> edges,
         IEnumerable<Figure> figures,
         GeometrySettings? settings = null,
-        IEnumerable<Cell>? sightBlockers = null)
+        IEnumerable<Cell>? sightBlockers = null, IEnumerable<Cell>? distanceBlockers = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         ArgumentOutOfRangeException.ThrowIfNegative(height);
@@ -34,6 +35,7 @@ public sealed partial class BoardGeometry
         _height = height;
         _terrain = terrain.ToArray();
         _sightBlockers = sightBlockers?.ToHashSet();
+        _distanceBlockers = distanceBlockers?.ToHashSet();
         _settings = settings ?? new();
         _requireBothRoutes = _settings.Diagonal switch
         {
@@ -206,6 +208,9 @@ public sealed partial class BoardGeometry
         while (queue.TryDequeue(out var item))
         {
             yield return item;
+            // 可以数到该格，也可以从该格起算，但不能继续穿过它。
+            if (item.Distance > 0 && _distanceBlockers?.Contains(item.Cell) == true)
+                continue;
 
             foreach (var next in Neighbors(item.Cell, moving: false, allowTerrainCell: allowTerrainCell))
             {

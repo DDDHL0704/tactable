@@ -2837,6 +2837,122 @@ public sealed class InteractActionsTests
     private static T Restore<T>(T state) => JsonSerializer.Deserialize<T>(
         JsonSerializer.SerializeToUtf8Bytes(state, Database.Json), Database.Json)!;
 
+    [Fact]
+    public async Task EntryMarkerDefinitionRejectsInvalidSeatCostAndBlankAttribute()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var marker = new TokenDef("rubble", "碎石", null, null);
+        PackageDef WithCost(TokenEntryCost cost) =>
+            demo with { Tokens = [.. demo.Tokens, marker with { EntryCost = cost }] };
+
+        PackageValidation.Validate(WithCost(new("p1", 3, null)));
+        foreach (var invalid in new TokenEntryCost[] { new("p3", 1, null), new("p2", 0, null), new("p1", 1, " ") })
+            Assert.Contains("入格费用", Assert.Throws<InvalidDataException>(() =>
+                PackageValidation.Validate(WithCost(invalid))).Message);
+    }
+
+    [Fact]
+    public void EntryMarkerChargesNewCellsButNotForcedStepsOrCountingSpaces()
+    {
+        var room = WithEntryMarkers(0);
+        var board = room.Board;
+        var actor = board.Figures[0];
+        Assert.Equal(1, ActionEngine.Movement(room, board, actor, voluntary: false)
+            .ValidatePath([new(1, 0)], 1).Cost);
+        Assert.Equal(1, ActionEngine.Movement(room, board, actor).ValidatePath([new(1, 0)], 1, countSpaces: true).Cost);
+        var large = actor with { W = 1, H = 2 };
+        var move = ActionEngine.Movement(room, board, large);
+        Assert.Equal(4, move.ValidateRotation([new(0, 0), new(1, 0)], 4).Cost);
+        Assert.False(move.ValidateRotation([new(0, 0), new(1, 0)], 3).IsLegal);
+        Assert.Equal(4, move.ValidatePath([new(1, 0)], 4).Cost);
+        Assert.Equal(5, move.ValidatePath([new(1, 0), new(2, 0)], 5).Cost);
+    }
+
+    private static RoomState WithEntryMarkers(int successes)
+    {
+        var room = WithMissionRules(NewRoom(successes),
+            new("inspect", new("token", "controls"), null, null, null));
+        var board = room.Board;
+        board.Map = board.Map with { Edges = [] };
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "first" };
+        board.Tokens.Add(new("东格", "rubble", "碎石", null, 1, 0, true, null));
+        board.Tokens.Add(new("南格", "rubble", "碎石", null, 1, 1, true, null));
+        var marker = new TokenDef("rubble", "碎石", null, null)
+        {
+            EntryCost = new("p2", 4, "skill"), BlocksSight = true, BlocksDistance = true
+        };
+        return room with { Package = room.Package with { Tokens = [.. room.Package.Tokens, marker] } };
+    }
+
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(2, 2)]
+    [InlineData(5, 0)]
+    public void EntryMarkerDiscountAppliesPerStepAndOnlyForThisActivation(int successes, int points)
+    {
+        var room = WithEntryMarkers(successes);
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var check = new { type = "interact", figureId = actor.Id, target = new { kind = "figure", id = actor.Id } };
+        var before = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.Contains(actor.Id, before.TargetIds!);
+        Assert.Contains("碎石", before.TargetLabels![actor.Id]);
+        Assert.False(ActionEngine.Movement(room, board, actor).ValidatePath([new(1, 0)], 3).IsLegal);
+
+        InteractInStory(room, check);
+
+        Assert.Equal(successes, Assert.Single(board.Rolls).Test!.Total);
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+        Assert.Equal(0, board.ActionState.MovementPoints);
+        Assert.Throws<OperationError>(() => InteractInStory(room, check));
+        var engine = ActionEngine.Movement(room, board, actor);
+        var path = engine.ValidatePath([new(1, 0), new(1, 1), new(2, 1)], 20);
+        Assert.Equal(2 * points + 1, path.Cost);
+        Assert.Equal(points, engine.Reach(points).Single(c => c.Cell == new Cell(1, 0)).Cost);
+        var move = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "figure.move");
+        Assert.Equal(points == 0, move.Enabled);
+        if (points == 0)
+            Assert.Contains(move.CellOptions!, cell => cell is [1, 0]);
+
+        var saved = JsonSerializer.Serialize(board.ActionState, Database.Json);
+        board.ActionState = JsonSerializer.Deserialize<ActivationState>(saved, Database.Json)!;
+        Assert.Equal(points, ActionEngine.Movement(room, board, actor).ValidatePath([new(1, 0)], 4).Cost);
+        board.ActionState = new();
+        board.Activation = board.Activation with { Id = "second" };
+        Assert.Equal(4, ActionEngine.Movement(room, board, actor).ValidatePath([new(1, 0)], 4).Cost);
+        Assert.Contains(actor.Id, new BoardActions(room, board, "p2", default).InteractionTargetIds(actor));
+    }
+
+    [Fact]
+    public void EntryMarkerCanBeAnEndpointButNotATransitForMeasurement()
+    {
+        var room = WithEntryMarkers(0);
+        var board = room.Board;
+        var origin = MeasureTarget.At(new(0, 0));
+        var middle = MeasureTarget.At(new(1, 0));
+        var beyond = MeasureTarget.At(new(2, 0));
+        var geometry = TableGeometry.For(board, room.Package);
+        Assert.Equal(1, geometry.Distance(origin, middle));
+        Assert.Equal(1, geometry.Distance(middle, beyond));
+        Assert.True(geometry.HasSight(origin, middle));
+        Assert.Null(geometry.Distance(origin, beyond));
+        Assert.False(geometry.HasSight(origin, beyond));
+        var actor = board.Figures[0];
+        board.Figures[0] = actor with { Owner = "p1" };
+        Assert.Equal(1, ActionEngine.Movement(room, board, board.Figures[0]).ValidatePath([new(1, 0)], 1).Cost);
+        board.Tokens[1] = board.Tokens[1] with { FaceUp = false };
+        board.Interaction.Carriers[board.Tokens[2].Id] = actor.Id;
+        geometry = TableGeometry.For(board, room.Package);
+        Assert.Equal(2, geometry.Distance(origin, beyond));
+        Assert.True(geometry.HasSight(origin, beyond));
+        board.Figures[0] = actor;
+        Assert.Equal(1, ActionEngine.Movement(room, board, actor).ValidatePath([new(1, 0)], 1).Cost);
+        Assert.DoesNotContain(actor.Id, new BoardActions(room, board, "p2", default).InteractionTargetIds(actor));
+    }
+
     private static RoomState NewRoom(int surge)
     {
         var die = new DieDef("test-die", "检定骰", "灰", "attack", [new(0, surge, 0, 0, 0, 0, null)]);

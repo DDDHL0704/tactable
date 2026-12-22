@@ -21,6 +21,8 @@ internal sealed record ActivationState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsInsertedAction { get; init; }
     public int MovementPoints { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? EntryDiscounts { get; init; }
     // 旧存档只记录当前激活棋子。插入行动还需要区分同一时段内的其他棋子。
     public bool MovementStoppedByPush { get; init; }
     public string[] DisplacingFigures { get; init; } = [];
