@@ -10,6 +10,11 @@ internal static partial class EffectRuntime
     internal static bool HasBeforeInteraction(RoomState room) =>
         room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractBefore)) == true;
 
+    internal static bool MissionRespondsToInteraction(RoomState room, BoardState board) =>
+        SkirmishControl.Scenario(room, board) is { } scenario && room.Package.Effects?.Any(effect =>
+            effect.Source.Kind == "scenario" && effect.Source.Ref == scenario.Id
+            && (effect.Timing.Contains(RuleTiming.InteractAfter) || effect.Timing.Contains(RuleTiming.InteractBefore))) == true;
+
     internal static bool CanRespondBeforeInteraction(RoomState room, BoardState board, EffectWindow window)
     {
         if (!HasBeforeInteraction(room))
