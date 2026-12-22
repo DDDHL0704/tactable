@@ -774,7 +774,8 @@ internal static class StoryValidation
                         : Has(tokenRefs, action.SourceTokenRef) && action.SourceGroupRef is null)
                     && (action.Owner is null || IsGroupOwner(action.Owner)),
             "group.setOwner" => ValidGroup(action.GroupRef, null) && IsGroupOwner(action.Owner),
-            "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
+            "figure.evacuate" => action.Selector is { Match: null or "entered" } exitSelector
+                && ValidSelector(exitSelector with { Match = null })
                 && (action.MovementCost is null or > 0)
                 && ValidPosition(action.RegionId, action.Refs, action.Within),
             "region.setActive" => action.Active is not null
@@ -850,6 +851,9 @@ internal static class StoryValidation
                 && Has(regions, action.RegionId) && action.MovementPoints.ValueKind != JsonValueKind.Undefined
                 && ValidMovementPoints(action.MovementPoints)
                 && (action.ChooseSeat is null || IsSeat(action.ChooseSeat))
+                && (!action.CountSpaces || action.ChooseSeat is not null)
+                && (action.RequireAdjacent is null || action.RequireAdjacent.Match is null
+                    && ValidSelector(action.RequireAdjacent))
                 && (action.ReduceByAdjacent is null || action.ReduceByAdjacent.Match is null
                     && ValidSelector(action.ReduceByAdjacent)),
             "moveAction.reducePoints" => action.Value.ValueKind == JsonValueKind.Number

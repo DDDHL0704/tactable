@@ -473,6 +473,8 @@ public record ObjectAttackRules
     public string? IgnoreFigureBlockerSeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AttackerSeats { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HeroAttackersOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObjectDefenseDef? Defense { get; init; }
 }

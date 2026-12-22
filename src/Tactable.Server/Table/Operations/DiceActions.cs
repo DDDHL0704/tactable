@@ -201,7 +201,7 @@ internal sealed partial class BoardActions
             CheckManualTarget(figure, allowReserve: roll.Target is null);
             if (!FigureRules.CanBeTargeted(board, figure))
                 throw new OperationError("任务未允许攻击中立棋子");
-            if (!FigureDamage.CanSufferDamage(board, figure))
+            if (!FigureDamage.CanSufferDamage(board, figure, room.Package))
                 damage = 0;
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
             label = figure.Label;
