@@ -650,7 +650,14 @@ public sealed record SkirmishTracker(string Id, string Name, string? NameZh, boo
     // 填了就由引擎维护，数值是这一方控制了几个这些标记。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ControlledTokenDefIds { get; init; }
+    // 写了就算作额外胜利分：判胜时加上，不进已得分。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishBonus? Bonus { get; init; }
 }
+
+// 没写 per 的由任务效果加减。写了 per 的按当前局面算，条件没了就跟着没。
+public sealed record SkirmishBonus(int Points = 0, TargetSpec? Per = null, int[]? Tiers = null,
+    ConditionExpr? Condition = null);
 
 // 开局把 defIds 洗乱，每格暗放一枚。多出来的不进场。
 public sealed record RandomTokenPlacement(string[] DefIds, int[][] Cells);

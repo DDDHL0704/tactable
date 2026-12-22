@@ -10,6 +10,7 @@ internal static class SkirmishScoring
         var board = rules.Board;
         if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted || board.SkirmishResult is not null)
             return;
+        SkirmishBonusPoints.Refresh(rules);
 
         // 待选可分多次续跑。响应全部完成后才和操作开始时的快照比较，撤销时计分随桌面一起回退。
         var fallen = board.Figures.Where(f => f.Defeated).Select(f => f.Id).ToHashSet();
@@ -39,7 +40,8 @@ internal static class SkirmishScoring
 
         var redLost = Eliminated("p1");
         var blueLost = Eliminated("p2");
-        long Score(string seat) => EffectRuntime.TrackerValue(board, $"vp-{seat}")
+        // 额外胜利分只参与判胜，不写进已得分。
+        long Score(string seat) => (long)EffectRuntime.TrackerValue(board, $"vp-{seat}") + SkirmishBonusPoints.Total(board, seat)
             + awards.Where(a => a.Seat == seat).Sum(a => (long)a.Points);
         var red = Score("p1");
         var blue = Score("p2");

@@ -20,6 +20,21 @@ internal sealed partial class EffectValidation
             && target.Carrying is { MinCount: null or > 0 } carrying && ValidStrings(carrying.TokenDefIds),
             $"{label}的 carrying 需要棋子目标、不重复的 tokenDefIds 和正整数 minCount");
 
+    // 额外胜利分写在场景上，不随效果校验，这里单独查筛选和条件。
+    internal static void ValidateBonus(PackageDef package, ScenarioDef scenario)
+    {
+        foreach (var tracker in scenario.Trackers ?? [])
+        {
+            if (tracker.Bonus?.Per is not { } per)
+                continue;
+            var label = $"场景 {scenario.Id} 的计数器 {tracker.Id} 的 bonus";
+            ValidateTarget(per, label + ".per");
+            Require((per.TokenDefIds ?? []).All(id => package.Tokens.Any(token => token.Id == id)), $"{label}.per 有未定义的标记物");
+            if (tracker.Bonus.Condition is { } condition)
+                ValidateCondition(condition, label + ".condition", 0);
+        }
+    }
+
     private static void ValidateCarriedBy(TargetSpec target, string label) =>
         Require(target.CarriedBy is null || target.ObjectKind == "token" && Text(target.CarriedBy),
             $"{label}的 carriedBy 需要 token 目标，填 owner、opponent 或棋子引用");
