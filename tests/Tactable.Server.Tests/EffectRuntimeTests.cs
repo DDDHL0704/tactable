@@ -10141,14 +10141,13 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "红方", "p1", token);
         var group = await Place(red, "p1", 1, 1, token);
         var attacker = group.FigureIds[0];
-        if (mode != "noTarget")
-            await Place(red, "p2", 2, 1, token);
+        var defender = mode == "noTarget" ? null : (await Place(red, "p2", 2, 1, token)).FigureIds[0];
         var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
         if (mode == "attacked")
             table = await red.Apply(new
             {
                 type = "attack.roll", attackerFigureId = attacker,
-                targetFigureId = table.Figures.Single(figure => figure.Owner == "p2").Id,
+                targetFigureId = defender,
                 attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
             }, token);
 
