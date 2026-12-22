@@ -1081,6 +1081,75 @@ public sealed class SkirmishOpeningTests
     }
 
     [Theory]
+    [InlineData("subset")]
+    [InlineData("missing")]
+    [InlineData("intersection")]
+    public async Task RosterListChecksEveryFriendlyDeploymentAgainstEachUpgrade(string mode)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        CardDef Kit(string id, string[] allowed) => new(id, id, "upgrade", 1, null, null, null)
+            { SkirmishUpgrade = new(null, "regular") { AllowedArmyUnitIds = allowed } };
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with { Cost = 4 }).ToArray(),
+            Cards = [.. demo.Cards, Kit("kit", ["p1-unit-1", "p1-unit-2", "p1-unit-3"]),
+                Kit("limit", ["p1-unit-3"])]
+        });
+        await game.Group("p1", 3);
+        await game.Group("p1", mode == "missing" ? 4 : 2);
+        await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        if (mode == "intersection")
+            await game.Red.Apply(new { type = "card.add", defId = "limit", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        if (mode == "subset")
+        {
+            var view = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+            Assert.Null(view.Action.Choice!.Options);
+            Assert.Contains("部署费用较低", (await game.Pending(game.Blue, view)).Action.Choice!.Prompt);
+            return;
+        }
+        var rejected = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
+        Assert.False(rejected.Ok);
+        Assert.Contains(mode == "missing" ? "「kit」的组军名单" : "「limit」的组军名单", rejected.Error);
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("duplicate")]
+    [InlineData("unknown")]
+    [InlineData("campaign")]
+    [InlineData("exclusive")]
+    public async Task RosterListRequiresDistinctUsableUnitsAndAllowsTheRequiredUnit(string mode)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var upgrade = new SkirmishUpgradeDef(null, "regular")
+        {
+            AllowedArmyUnitIds = mode switch
+            {
+                "empty" => [],
+                "duplicate" => ["p1-unit-3", "p1-unit-3"],
+                "unknown" => ["unknown"],
+                _ => ["p1-unit-3"]
+            },
+            RequiredUnitId = mode == "exclusive" ? "p1-unit-1" : null
+        };
+        var package = demo with
+        {
+            Id = "roster",
+            Units = demo.Units.Select(u => u.Id == "p1-unit-3" && mode == "campaign"
+                ? u with { Mode = "campaign" } : u with { Unique = true }).ToArray(),
+            Cards = [.. demo.Cards, new("kit", "编队", "upgrade", 1, null, null, null) { SkirmishUpgrade = upgrade }]
+        };
+        using var result = await http.PutAsJsonAsync("/api/packages/roster", package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Contains("组军名单", await result.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
     [InlineData(null, true, -1)]
     [InlineData("unknown", true, -1)]
     [InlineData("p1-unit-3", false, -1)]
