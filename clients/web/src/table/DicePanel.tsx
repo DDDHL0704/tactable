@@ -479,10 +479,14 @@ function RollCard(p: {
   const settled = anim ? Math.max(...anim.land.values()) : undefined;
   const m = r.measure;
   const ranged = m?.ranged !== false;
-  // 只有占多格的棋子和物件（#1078 附加格指向它）才需要说瞄准哪一格；单格目标写了也是重复。
+  // 只有占多格的棋子和物件才需要说瞄准哪一格；单格目标写了也是重复。
+  // 新记录自带 targetMultiCell（目标打掉、刷新后也在）；没有 targetLabel 的旧记录才按当前桌面推断。
   const targetFigure = r.targetFigureId ? p.view.figures.find((f) => f.id === r.targetFigureId) : undefined;
   const targetObject = r.target?.kind === "token" ? r.target.id : null;
-  const bigTarget = Boolean(targetFigure && targetFigure.w * targetFigure.h > 1) || p.view.tokens.some((t) => targetObject && t.attackTargetId === targetObject);
+  const bigTarget =
+    r.targetMultiCell === true ||
+    (!r.targetLabel &&
+      (Boolean(targetFigure && targetFigure.w * targetFigure.h > 1) || p.view.tokens.some((t) => targetObject && t.attackTargetId === targetObject)));
   const weapon = r.kind === "attack" ? weaponName(r, p.view, p.pkg) : null;
 
   return (

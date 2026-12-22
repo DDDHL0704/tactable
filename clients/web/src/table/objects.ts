@@ -96,15 +96,21 @@ export function withObjectHealth(tokens: Token[], t: Token): Token {
 /** 开着的门、失能的门不能攻击；拆掉的已经不在列表里。 */
 export const canAttackDoor = (d: DoorObject) => d.health !== null && !d.open && !d.incapacitated;
 
-/** 攻击记录的目标名字；标记物已经不在场时退回笼统的叫法。 */
+/**
+ * 攻击记录的目标名字。桌上还找得到目标就按界面的叫法写（英雄带单位名，和攻击方一致）；
+ * 找不到（标记物打掉后被移走）再用记录自带的出手时名字 targetLabel，旧记录没有才退回笼统的叫法。
+ */
 export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {
   const target: AttackTarget | null = r.target ?? (r.targetFigureId ? { kind: "figure", id: r.targetFigureId } : null);
-  if (!target || target.kind === "figure") return figureName(view.figures.find((f) => f.id === target?.id), units);
+  if (!target || target.kind === "figure") {
+    const f = view.figures.find((x) => x.id === target?.id);
+    return f || !r.targetLabel ? figureName(f, units) : r.targetLabel;
+  }
   if (target.kind === "token") {
     const t = view.tokens.find((x) => x.id === target.id);
-    return t ? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) : "标记物";
+    return t ? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) : r.targetLabel || "标记物";
   }
   // 门的名字只在剧本门组上有；拆掉后门边不在地图里了，门组还在，名字照样找得到。
   const door = view.story?.doors?.find((d) => d.id === target.id);
-  return door?.nameZh?.trim() || door?.name?.trim() || "门";
+  return door?.nameZh?.trim() || door?.name?.trim() || r.targetLabel || "门";
 }
