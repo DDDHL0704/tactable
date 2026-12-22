@@ -22,7 +22,7 @@ internal static partial class CommandPlay
         if (candidates.Length > 1)
         {
             rules.Ask(seat, "effect", "选择实际打出的手牌",
-                candidates.Select(c => new ChoiceOptionView(c.Id, PlayLabel(rules, c, def))).ToArray(), PhysicalChoice,
+                candidates.Select(c => new ChoiceOptionView(c.Id, PlayLabel(rules, c, def)) { CardId = c.Id }).ToArray(), PhysicalChoice,
                 JsonSerializer.SerializeToElement(new PhysicalRequest(seat, figureId, def.Id, response), Database.Json),
                 resumeSeat: rules.Seat);
             return;

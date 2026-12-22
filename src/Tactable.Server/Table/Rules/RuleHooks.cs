@@ -26,6 +26,7 @@ internal sealed class RuleHooks
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
         RuleBatchContext.RegisterEffectOrder(this);
+        RuleBatchContext.RegisterCommandOffers(this);
         RegisterContinuation(FigureConditionHooks.ResumePath, FigureConditionHooks.ResumeInterruptedPath);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
         RegisterContinuation(EffectRuntime.MovementContinuationId, EffectRuntime.ResumeAfterHooks);

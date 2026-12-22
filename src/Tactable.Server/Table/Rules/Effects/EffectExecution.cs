@@ -550,9 +550,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return;
         if (!state.CostPaid && Definition.Source.CommandResponse is not null)
         {
-            ChoiceOptionView[] options = Source.CommandUsers is { } users
-                ? users.Select(id => new ChoiceOptionView(id, GroupDisplay.Figure(Board, Board.Figures.Single(f => f.Id == id)))).ToArray()
-                : [new("play", "打出")];
+            var options = CommandPlay.ResponseOffer(rules, Source).Choices.ToArray();
             if (Pick("playCommand", options, $"是否打出指令牌「{Source.Label}」？", optional: true) is not { } selected)
                 return;
             if (Source.CommandUsers is not null)

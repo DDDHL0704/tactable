@@ -160,6 +160,10 @@ public sealed record ChoiceOptionView(string Id, string Label)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Preview { get; init; }
+
+    // 这一项要打出的手牌实例。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CardId { get; init; }
 }
 public sealed record InstanceMarkerView(string Id, string Label, int Count);
 public sealed record SecretMarkerView
