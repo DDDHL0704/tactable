@@ -44,7 +44,7 @@ import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
-import { PlanBuilder, rosterFor } from "./PlanBuilder";
+import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
 const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
@@ -2691,7 +2691,12 @@ function SeatPanel(p: {
     ? (view.zones.find((z) => z.id === `${seat}-play`)?.cards ?? []).reduce((sum, c) => sum + (c.faceUp && c.defId ? (pkg.cards.find((d) => d.id === c.defId && d.skirmishUpgrade)?.cost ?? 0) : 0), 0)
     : 0;
   const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0) + upgradeCost;
-  const roster = rosterFor(pkg, seat, view.mode === "campaign");
+  // 本方场上升级牌的组军名单（#1074）：手动加部署组时只列名单里的单位，几张取交集。
+  const allowed =
+    view.mode === "skirmish"
+      ? armyList((view.zones.find((z) => z.id === `${seat}-play`)?.cards ?? []).filter((c) => c.faceUp && !c.disabled).map((c) => pkg.cards.find((d) => d.id === c.defId)))
+      : null;
+  const roster = rosterFor(pkg, seat, view.mode === "campaign").filter((u) => !allowed || allowed.has(u.id));
   // 任务规定这一方不能自己加的单位（#215）：留在列表里但按不动，悬停写原因；服务器只发自己座位的。
   const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
   const unitPeek = useUnitPeek(pkg);

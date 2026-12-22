@@ -4198,6 +4198,11 @@ a.button.primary {
   border-color: var(--seat);
   box-shadow: 0 0 0 1px var(--seat);
 }
+/* 已选但不在升级牌组军名单里的单位（#1074）：红框，和底栏的提示对上。 */
+.pb-unit.outside {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
 .pb-art {
   width: 34px;
   height: 34px;
