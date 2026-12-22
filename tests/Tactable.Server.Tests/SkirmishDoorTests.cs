@@ -153,6 +153,40 @@ public sealed class SkirmishDoorTests
         Assert.Equal(inside, result.Ok);
     }
 
+    // 抽到的任务和开房场景部署区不同。棋子只在新部署区里，能开门说明用的是抽到的场景。
+    [Fact]
+    public async Task DrawnMissionBringsItsOwnDoorsAndZones()
+    {
+        await using var game = new Game();
+        var package = await Package(game, new { id = "east", edgeIds = new[] { "v:1,0", "v:1,1" }, name = "东门" });
+        var supplies = package.Scenarios.Single(s => s.Id == "supplies");
+        await game.Join(package with
+        {
+            Scenarios = [supplies with { Doors = null, SkirmishMissionDecks = new() { ["p1"] = ["vault"], ["p2"] = ["vault"] } },
+                supplies with { Id = "vault", Name = "库房", Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])] }],
+            Units = package.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray(),
+            Effects = [new("zone-only", 1, new("scenario", "vault"), "passive", [RuleTiming.InteractCheck],
+                JsonSerializer.Deserialize<EffectOp[]>("""[{"type":"blockInteraction"}]""", Database.Json)!)
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                    {"type":"all","all":[{"type":"compare","ref":"interact.targetKind","operator":"eq","value":"door"},
+                      {"type":"not","not":{"type":"deploymentZone","ref":"interact.figure","zoneOwner":"self"}}]}
+                    """, Database.Json)
+            }]
+        });
+        var red = await game.Group("p1", 3);
+        await game.Group("p2", 3);
+        await game.Decks();
+        var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
+        Assert.Equal(["east", "west"], view.Doors!.Select(door => door.Id));
+        view = await game.Choose(game.Red, view, "p1");
+        view = await game.Choose(game.Red, view, "0,0");
+        await game.Choose(game.Blue, await game.Pending(game.Blue, view), "11,9");
+        await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        view = await game.Red.Apply(new { type = "interact", figureId = red.FigureIds[0], target = new { kind = "door", id = "east" } }, game.Token);
+        Assert.Equal([true, true], Open(view, "v:1,0", "v:1,1"));
+    }
+
     [Theory]
     [InlineData("missing", "v:9,9")]
     [InlineData("shared", "v:3,0")]

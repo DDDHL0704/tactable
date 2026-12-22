@@ -65,9 +65,7 @@ internal sealed partial class EffectExecution
     {
         var id = Reference(expression.Ref) ?? DefaultTarget ?? Source.FigureId;
         var figure = Board.Figures.Find(item => item.Id == id && EffectRuntime.InPlay(item));
-        // 抽任务的房间按抽到的场景取部署区。
-        var scenario = SkirmishControl.Scenario(rules.Room, Board)
-            ?? rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId);
+        var scenario = rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId);
         if (figure is null || scenario is null)
             return false;
 
