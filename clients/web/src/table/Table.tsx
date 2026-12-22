@@ -37,7 +37,7 @@ import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, t
 import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
+import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints } from "./hints";
@@ -246,6 +246,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   );
   // 遭遇战按控制标记计分（#949）：实际抽到的场景（view.scenarioId 跟着抽取换）里配的那类标记，服务器不让手动翻面和拾取。
   const controlTokenDef = view.mode === "skirmish" ? (pkg.scenarios.find((s) => s.id === view.scenarioId)?.skirmishControl?.tokenDefId ?? null) : null;
+  // 遭遇战任务命名的房间、点位（#1089）：跟着实际抽到的场景，一直画在棋盘上。
+  const sceneRegions = useMemo(
+    () => pkg.scenarios.find((s) => s.id === view.scenarioId)?.regions?.map((r) => ({ id: r.id, name: zhName(r), cells: r.cells })),
+    [pkg, view.scenarioId],
+  );
 
   // 遭遇战的胜负由服务器判（#889）：全灭对方的普通棋子，或胜利点到 40 且领先。在桌面上提示一次，点掉就不再挡着；
   // 撤销会把结果一起撤回，横幅跟着收起，之后再判出来照样提示。
@@ -912,6 +917,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
+            regions: sceneRegions?.length ? sceneRegions : undefined,
             hints: hints.length ? hints : undefined,
             routeFigureId: movingId,
             // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。
@@ -1792,6 +1798,7 @@ function StatusHud({
           )}
         </div>
       )}
+      <TokenPools view={view} pkg={pkg} />
       {view.mode === "skirmish" && (
         <div className="scoreboard">
           {(["p1", "p2"] as Seat[]).map((s) => {
@@ -3066,7 +3073,8 @@ function TokenInspector(p: {
             )}
           </div>
         )}
-        {view.you && (p.story || crate) && mine.length > 0 && !carrier && (
+        {/* 遭遇战没有剧本，任务标记（含随机暗放、只知道能拾取的暗面标记，#1092）也在这里拾取。 */}
+        {view.you && (p.story || crate || objective) && mine.length > 0 && !carrier && (
           <div className="token-interact">
             <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
               {mine.map((f) => {
@@ -3634,6 +3642,49 @@ function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker
           ×
         </button>
       )}
+    </span>
+  );
+}
+
+/**
+ * 地图旁的随机堆（#1092），放在状态条上，双方抬眼就能看到：堆名，亮着的标记画出来写名字，
+ * 暗面的画一枚背面写还剩几枚。同一堆的背面相同，按场景里这堆的标记定义画。
+ */
+function TokenPools({ view, pkg }: { view: TableView; pkg: ContentPackage }) {
+  const pools = view.tokenPools ?? [];
+  if (!pools.length) return null;
+  const defs = new Map(pkg.tokens.map((d) => [d.id, d]));
+  const scenePools = pkg.scenarios.find((s) => s.id === view.scenarioId)?.tokenPools ?? [];
+  return (
+    <span className="hud-pools">
+      {pools.map((pool) => {
+        const back = defs.get(scenePools.find((x) => x.id === pool.id)?.defIds[0] ?? pool.faceUp[0] ?? "");
+        return (
+          <span key={pool.id} className="hud-pool">
+            {pool.name}
+            {pool.faceUp.map((id, i) => {
+              const d = defs.get(id);
+              const name = d ? zhName(d) : id;
+              return (
+                <span key={i} className="pool-token">
+                  <span className="token-art mini" style={{ ["--tok" as string]: d?.color ?? "#aaa" }}>
+                    {d?.image ? <img src={assetUrl(d.image)} alt="" draggable={false} /> : <b>{name.slice(0, 1)}</b>}
+                  </span>
+                  {name}
+                </span>
+              );
+            })}
+            {pool.faceDown > 0 && (
+              <span className="pool-token" title={`暗面 ${pool.faceDown} 枚`}>
+                <span className="token-art mini" style={{ ["--tok" as string]: back?.backColor ?? TOKEN_BACK }}>
+                  {back?.backImage && <img src={assetUrl(back.backImage)} alt="" draggable={false} />}
+                </span>
+                ×{pool.faceDown}
+              </span>
+            )}
+          </span>
+        );
+      })}
     </span>
   );
 }

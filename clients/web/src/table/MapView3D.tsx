@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitD
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, regionLabelAt, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -30,6 +30,8 @@ function seatColors(el: Element): Record<Owner, string> {
 const ACCENT = 0xd8b169;
 /** 地形和通行例外的提示色，和 2D 的 .map-hint 一样是淡紫。 */
 const HINT = 0xb994f0;
+/** 场景区域的点线，和 2D 的 .region-line 同色。 */
+const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
@@ -495,6 +497,8 @@ class Board3D {
   private slotHot: string | null = null;
   private slotSpan = 1;
   private zoneLayer = new THREE.Group();
+  /** 场景区域（#1089）：米白点线圈出范围，名字压在上沿，和 2D 一样。 */
+  private regionLayer = new THREE.Group();
   private pingLayer = new THREE.Group();
   private pieces = new Map<string, THREE.Group>();
   private pieceKeys = new Map<string, string>();
@@ -542,7 +546,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -579,7 +583,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1257,6 +1261,24 @@ class Board3D {
   }
 
   /**
+   * 场景区域：轮廓和 2D 一样往格子里多缩一些。点线抬到困难地形（高约 0.12）上面，压在碎石格里的区域也看得见；
+   * 名字的字不做深度测试，棋子挡不住。
+   */
+  setRegions(regions: MapRegion[] | undefined) {
+    clearGroup(this.regionLayer);
+    const inset = ZONE_INSET * 3;
+    for (const r of regions ?? []) {
+      if (!r.cells.length) continue;
+      for (const [x1, y1, x2, y2] of zoneShape(r.cells, inset).segs) dashes(this.regionLayer, x1, y1, x2, y2, 0.05, 0.05, 0.08, 0.13, false, REGION);
+      const [lx, ly] = regionLabelAt(r.cells);
+      const label = textSprite(r.name);
+      label.center.set(0, 0.5);
+      label.position.set(lx + inset, 0.06, ly + inset);
+      this.regionLayer.add(label);
+    }
+  }
+
+  /**
    * 地形和通行例外（#184），和 2D 一样：一组格子沿外圈画虚线，有例外的墙、门、阻挡边沿边画虚线。
    * 边上的虚线不做深度测试，被墙挡着也看得见。每块提示铺一层透明的底，鼠标停上去在地图上显示说明（hoverHint）。
    */
@@ -1639,6 +1661,12 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setDoorPick(latest.current.doorPick);
   }, [ready, doorPickKey, mapKey]);
+
+  // 区域只随场景变（抽任务后换场景），按内容比较。
+  const regionKey = JSON.stringify(props.regions ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setRegions(latest.current.regions);
+  }, [ready, regionKey]);
 
   // 提示按内容比较，推送来同样的提示时不重建。
   const hintKey = JSON.stringify(props.hints ?? null);
