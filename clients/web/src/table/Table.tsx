@@ -1897,11 +1897,6 @@ function StatusHud({
 }
 
 type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; cells: { x: number; y: number }[] };
-/** 剧本部署窗口另定的基础费用（#1104）：服务器只写在可用操作的 label 里（“部署（基础费用 4）”），没写就是按各组卡上的费用。 */
-const windowPrice = (label: string | undefined) => {
-  const m = label ? /基础费用 (\d+)/.exec(label) : null;
-  return m ? Number(m[1]) : null;
-};
 
 /**
  * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment；剧本部署窗口（#181）里来自
@@ -1943,12 +1938,13 @@ function StatusDeploy({
   const manual =
     open && !windowDeploy && !view.story && !regions.length && !open.deployableGroupIds.length && !open.reinforceableGroupIds.length ? manualDeploy(view, units, threat) : null;
   // 没有候选的一栏不显示，两栏都空、也没有同伴部署效果就整行不显示。
-  // 剧本部署窗口（#1104）的栏名用服务器给的 label：窗口可能另定基础费用（“部署（基础费用 4）”），这时每组都按它，不按卡上印的费用。
+  // 剧本部署窗口（#1104）的栏名用服务器给的 label。窗口另定了基础费用时带 baseCost（#1114），每组都按它，不按卡上印的费用；
+  // 0 是免费，不能当没有，所以只看字段在不在。
   const windowReinforce = option(view, "status.reinforce");
   const lists = open
     ? [
-        { kind: "deploy" as const, title: windowDeploy?.label ?? "部署", price: windowPrice(windowDeploy?.label), ids: manual?.deploy ?? open.deployableGroupIds },
-        { kind: "reinforce" as const, title: windowReinforce?.label ?? "增援", price: windowPrice(windowReinforce?.label), ids: manual?.reinforce ?? open.reinforceableGroupIds },
+        { kind: "deploy" as const, title: windowDeploy?.label ?? "部署", price: windowDeploy?.baseCost ?? null, ids: manual?.deploy ?? open.deployableGroupIds },
+        { kind: "reinforce" as const, title: windowReinforce?.label ?? "增援", price: windowReinforce?.baseCost ?? null, ids: manual?.reinforce ?? open.reinforceableGroupIds },
       ].filter((l) => l.ids.length > 0)
     : [];
   if (!lists.length && !effects.length) return null;
