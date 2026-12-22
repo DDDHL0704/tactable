@@ -374,8 +374,13 @@ internal sealed partial class BoardActions
         EnqueueAttackWindow(rules, canReplace ? RuleTiming.AttackReplaceTarget : RuleTiming.AttackBeforeDeclare);
     }
 
-    private void EnqueueAttackDeclaration(RuleBatchContext rules) =>
+    private void EnqueueAttackDeclaration(RuleBatchContext rules)
+    {
+        if (CurrentAttack.Position?.Target is { Kind: "token" } target
+            && board.Tokens.Find(item => item.Id == target.Id) is { } token)
+            RevealObject(token, rules);
         EnqueueAttackWindow(rules, RuleTiming.AttackDeclare);
+    }
 
     private void EnqueueAttackWindow(RuleBatchContext rules, string timing) =>
         EffectRuntime.Enqueue(rules, timing, CurrentAttack.Id, AttackWindow());

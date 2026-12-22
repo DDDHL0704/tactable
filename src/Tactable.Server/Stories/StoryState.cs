@@ -112,7 +112,8 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
 
 internal sealed record PriorityActivation(string GroupId, int Round);
 
-internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false);
+internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RevealOnAttackOrDamage = false);
 internal sealed record StoryTokenRemoval(string Reason, string? Seat,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryClaim? Claim = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClaimantFigureId = null);
