@@ -149,6 +149,8 @@ internal static class StoryValidation
                         && ids.All(id => units.TryGetValue(id, out var unit) && unit is { Side: "p2", Mode: not "skirmish" })
                     : !ally.LoanIfUnowned && !ally.UnusedOnly && !(ally.Disabled && ally.SplitCost)),
                     $"场景 {scenario.Id} 的开场盟友规则无效");
+            Require(script.OptionalDeploymentMinHeroDistance is null or > 0,
+                $"场景 {scenario.Id} 的可选部署最小英雄距离必须为正整数");
             Require(script.OpenDeploymentExcludedTags is null || ValidTags(script.OpenDeploymentExcludedTags),
                 $"场景 {scenario.Id} 的开放部署组标签限制无效");
             Require(script.OpenDeploymentExcludedFactions is null || ValidTags(script.OpenDeploymentExcludedFactions),
