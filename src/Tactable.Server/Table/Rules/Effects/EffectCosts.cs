@@ -188,7 +188,7 @@ internal sealed partial class EffectExecution
         // 旧内容可以把 marker 当作普通计数器编号。
         if (cost is { Marker: null, Type: not (null or "action" or "surge"), Amount: > 0 })
         {
-            var index = Board.Trackers.FindIndex(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));
+            var index = SkirmishTrackers.Index(Board, cost.Type, Seat);
             if (index < 0)
                 return false;
             payments.Add(index, cost.Amount);
@@ -206,8 +206,7 @@ internal sealed partial class EffectExecution
                 && Source.FigureId is { } figureId && figureId == EffectRuntime.Text(values.GetValueOrDefault("attack.attacker"));
             if (controllingAttacker && owner != Seat)
                 return false;
-            var index = owner is null ? -1 : Board.Trackers.FindIndex(item => item.Id == additional.Id
-                && (item.Owner is null || item.Owner == owner));
+            var index = owner is null ? -1 : SkirmishTrackers.Index(Board, additional.Id, owner);
             if (additional.Amount <= 0 || index < 0)
                 return false;
             // 两笔费用可能解析到同一项共享计数器，按实际落到的条目合计。

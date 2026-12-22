@@ -1084,7 +1084,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 .Sum(zone => zone.Cards.Count(card => !card.Disabled && card.DefId is { } id && commandIds.Contains(id))));
         }
         var tracker = Board.Trackers.Find(item => item.Id == key
-            && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key) || key == ModePreset.ThreatLevel));
+            && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key) || key == ModePreset.ThreatLevel))
+            ?? Board.Trackers.Find(item => item.Id == $"{key}-{Seat}");
         return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));
     }
 
