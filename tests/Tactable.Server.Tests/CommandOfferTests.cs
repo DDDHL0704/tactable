@@ -119,6 +119,32 @@ public sealed class CommandOfferTests
         Assert.Equal(play ? 1 : 3, Game.Cards(view, "p1-hand").Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PhaseListLeavesOutCardsThatCannotResolve(bool usable)
+    {
+        await using var game = await Game.Start(card => card.Id is "p1-card-01" or "p1-card-03"
+            ? card with { CommandWindow = RuleTiming.RoundStart } : card,
+            [new("needs-enemy", 1, new("card", "p1-card-01"), "triggered", [RuleTiming.CommandCardPlay],
+                [JsonSerializer.Deserialize<EffectOp>("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""", Database.Json)!])
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                    """{"type":"hasTargets","target":{"kind":"enemy","objectKind":"figure"}}""", Database.Json)
+            }]);
+        if (usable)
+            await game.Place("p2", "p2-unit-3", 2, 1);
+        var limited = await game.Hold("p1", "p1-card-01");
+        var free = await game.Hold("p1", "p1-card-03");
+        var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        // 用不上的牌不列。只剩一张能打时直接问打不打。
+        Assert.Equal(usable ? [limited, free, "@skip"] : ["play", "@skip"], view.Action.Choice!.Options!.Select(o => o.Id));
+        if (!usable)
+            Assert.Equal(free, view.Action.Choice.Options![0].CardId);
+        view = await game.Choose("p1", view, usable ? limited : "play");
+        Assert.Equal(usable ? limited : free, Assert.Single(Game.Cards(view, "p1-discard")).Id);
+    }
+
     private static EffectDef Response(string card, string role, int accuracy) =>
         new($"response-{card}", 1, new("card", card) { CommandResponse = role }, "triggered", [RuleTiming.AttackRoll],
             [JsonSerializer.Deserialize<EffectOp>($$"""{"type":"modifyRoll","roll":"current","field":"accuracy","delta":{{accuracy}}}""",

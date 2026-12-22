@@ -356,7 +356,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选，列法见下条。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
-- 同一时点能打的指令牌一次列完，阶段窗口（`commandWindow`）和手牌响应（`commandResponse`）相同。
+- 同一时点能打的指令牌一次列完，阶段窗口（`commandWindow`）和手牌响应（`commandResponse`）相同。阶段窗口不列公开前检查通不过的牌（没有合法目标、不满足条件或付不起费用）。
   - 有两张以上时，每张牌一项，选项编号是手牌实例编号。复制牌当成另一张牌打时，编号是 `<实例编号>:<牌定义编号>`。只有一枚棋子能打时，`label` 带上这枚棋子。末项 `@skip` 是“都不打”，选了就结束该方本时点的询问。
   - 选中的牌有几枚棋子能打时，再问一次由谁打。选项编号是棋子编号，末项 `@back` 回到牌列表。
   - 只有一张时直接问打不打。选 `play` 打出，有几枚棋子可选时改选棋子编号，选 `@skip` 保留手牌。

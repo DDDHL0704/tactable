@@ -20,7 +20,8 @@ internal static partial class CommandPlay
     internal static bool IsCommand(RoomState room, CardView card) =>
         room.Package.Cards.Any(c => c.Id == card.DefId && c.Deck == "command");
 
-    private static string? CommandPlayError(RuleBatchContext rules, string seat, Play play, CardDef definition)
+    private static string? CommandPlayError(RuleBatchContext rules, string seat, Play play, CardDef definition,
+        bool asAction = true)
     {
         const string actionError = "请由当前激活棋子支付指令牌所需行动";
         var effects = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
@@ -61,7 +62,7 @@ internal static partial class CommandPlay
             return actionError;
         // 公开后效果一条都用不上，牌会白白弃掉。公开前就拦下，牌留在手里。
         var usable = effects.Where(e => e.Source.CommandResponse is null).ToArray();
-        var played = EffectRuntime.CommandPlayWindow(rules.Board, seat, play.CardId, play.FigureId, true);
+        var played = EffectRuntime.CommandPlayWindow(rules.Board, seat, play.CardId, play.FigureId, asAction);
         return usable.Length == 0 || usable.Any(e => e.Fallback is not null
             || CanResolve(rules, seat, play.CardId, play.FigureId, definition, e, played))
             ? null : "现在没有合法目标，或不满足这张牌的使用条件";
@@ -128,6 +129,9 @@ internal static partial class CommandPlay
 
         bool Matches(string? figureId)
         {
+            // 和公开前用同一个检查，免得列出来的牌点了打出又被跳过。
+            if (CommandPlayError(rules, seat, new(card.Id, figureId), def, false) is not null)
+                return false;
             if (!def.CommandRequiresMatch)
                 return true;
             var window = EffectRuntime.CommandPlayWindow(rules.Board, seat, card.Id, figureId, false);
