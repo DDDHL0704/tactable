@@ -34,6 +34,8 @@ internal sealed partial class StoryEngine
         for (var i = 0; i < tokens.Length; i++)
         {
             var face = faces[i];
+            var id = tokens[i].Id;
+            state.Tokens[id] = state.Tokens[id] with { RevealOnAttackOrDamage = action.RevealOnAttackOrDamage };
             board.Tokens[board.Tokens.IndexOf(tokens[i])] = tokens[i] with
             {
                 DefId = face.Id,
