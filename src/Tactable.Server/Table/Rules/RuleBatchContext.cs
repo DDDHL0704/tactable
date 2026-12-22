@@ -369,7 +369,7 @@ internal sealed partial class RuleBatchContext
                     // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
                     if (hook.Trigger.Timing == RuleTiming.RoundStart)
                         EffectRuntime.Expire(Room, Board);
-                    if (hook.OrderBy is not null && AskEffectOrder(hook))
+                    if (hook.OrderBy is not null ? AskEffectOrder(hook) : AskCommandOffers())
                         break;
                     batch.Queue.RemoveAt(0);
                     var previous = Story?.CaptureHookState();

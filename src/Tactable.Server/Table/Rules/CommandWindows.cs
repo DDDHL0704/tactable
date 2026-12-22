@@ -9,7 +9,8 @@ internal static partial class CommandPlay
 {
     internal const string EndAfterStatus = "command.endAfterStatus";
     private const string PhaseChoice = "command.phase";
-    private sealed record PhaseCard(string Seat, string CardId, string? DefId = null);
+    // CardId 为空时列出 Timing 能打的全部手牌。升级前存档里排着的是单张牌，没有 Timing，仍按单张问完。
+    private sealed record PhaseCard(string Seat, string? CardId, string? DefId = null, string? Timing = null, string[]? Played = null);
 
     internal static bool Blocked(BoardState board, string seat) =>
         board.Effects.CommandPlayBlockedRound.TryGetValue(seat, out var round) && round == board.Round;
@@ -64,20 +65,30 @@ internal static partial class CommandPlay
     {
         if (rules.Room.Mode != "skirmish")
             return false;
-        var queued = false;
-        foreach (var seat in new[] { rules.Board.Initiative, EffectRuntime.Opponent(rules.Board.Initiative) })
+        string[] seats = [rules.Board.Initiative, EffectRuntime.Opponent(rules.Board.Initiative)];
+        if (!seats.Any(seat => PhaseOffers(rules, new(seat, null, Timing: timing)).Count > 0))
+            return false;
+        // 后手方到自己的窗口才列牌。先手方的出牌可能改变它能打哪些。
+        foreach (var seat in seats)
+            rules.EnqueueContinuation(PhaseChoice, JsonSerializer.SerializeToElement(new PhaseCard(seat, null, Timing: timing), Database.Json));
+        return true;
+    }
+
+    // 同一时点同名牌只能打一张，已打过的名称不再列出。
+    private static List<CommandOffer> PhaseOffers(RuleBatchContext rules, PhaseCard window)
+    {
+        var offers = new List<CommandOffer>();
+        var names = new HashSet<string>(window.Played ?? []);
+        foreach (var card in WithCopies(rules, PlayableCards(rules, Zone(rules, window.Seat, "hand"))))
         {
-            var names = new HashSet<string>();
-            foreach (var card in WithCopies(rules, PlayableCards(rules, Zone(rules, seat, "hand"))))
-            {
-                if (rules.Room.Package.Cards.FirstOrDefault(c => c.Id == card.DefId && c.CommandWindow == timing)
-                    is not { } def || !PhaseOptions(rules, seat, card, def).Any() || !names.Add(def.Name))
-                    continue;
-                rules.EnqueueContinuation(PhaseChoice, JsonSerializer.SerializeToElement(new PhaseCard(seat, card.Id, def.Id), Database.Json));
-                queued = true;
-            }
+            if (rules.Room.Package.Cards.FirstOrDefault(c => c.Id == card.DefId && c.CommandWindow == window.Timing)
+                is not { } def || names.Contains(def.Name))
+                continue;
+            var users = PhaseOptions(rules, window.Seat, card, def).ToArray();
+            if (users.Length > 0 && names.Add(def.Name))
+                offers.Add(new(card, PlayLabel(rules, card, def), users, def.CommandUser is not null));
         }
-        return queued;
+        return offers;
     }
 
     private static IEnumerable<ChoiceOptionView> PhaseOptions(RuleBatchContext rules, string seat, CardView card, CardDef def)
@@ -96,7 +107,7 @@ internal static partial class CommandPlay
         else
             foreach (var figure in rules.Board.Figures)
                 if (EligibleForCard(rules, seat, figure.Id, card, def) && Matches(figure.Id))
-                    yield return new(figure.Id, figure.Label);
+                    yield return new(figure.Id, GroupDisplay.Figure(rules.Board, figure));
 
         bool Matches(string? figureId)
         {
@@ -120,24 +131,57 @@ internal static partial class CommandPlay
         }
     }
 
-    private static void AskPhase(RuleBatchContext rules, JsonElement data)
+    private static void AskPhase(RuleBatchContext rules, PhaseCard window)
     {
-        var (seat, id, defId) = data.Deserialize<PhaseCard>(Database.Json)!;
-        if (HandCard(rules, Zone(rules, seat, "hand"), id) is not { } physical
-            || WithCopies(rules, [physical]).FirstOrDefault(c => c.DefId == (defId ?? physical.DefId)) is not { } card)
+        List<CommandOffer> offers;
+        if (window.CardId is null)
+            offers = PhaseOffers(rules, window);
+        else
+        {
+            if (HandCard(rules, Zone(rules, window.Seat, "hand"), window.CardId) is not { } physical
+                || WithCopies(rules, [physical]).FirstOrDefault(c => c.DefId == (window.DefId ?? physical.DefId)) is not { } card)
+                return;
+            var def = rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
+            offers = PhaseOptions(rules, window.Seat, card, def).ToArray() is { Length: > 0 } users
+                ? [new(card, PlayLabel(rules, card, def), users, def.CommandUser is not null)] : [];
+        }
+        if (offers.Count == 0)
             return;
-        var def = rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
-        var options = PhaseOptions(rules, seat, card, def).ToArray();
-        if (options.Length > 0)
-            rules.Ask(seat, "effect", $"是否打出指令牌「{PlayLabel(rules, card, def)}」？",
-                [.. options, new("@skip", "跳过")], PhaseChoice, data, resumeSeat: rules.Seat);
+        var single = offers.Count == 1 ? offers[0] : null;
+        var data = single is null ? window : window with { CardId = single.Card.Id, DefId = single.Card.DefId };
+        rules.Ask(window.Seat, "effect", single is null ? CommandOffer.Prompt : $"是否打出指令牌「{single.Label}」？",
+            single is null ? CommandOffer.List(offers) : [.. single.Choices, new("@skip", "跳过")],
+            PhaseChoice, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: rules.Seat);
     }
 
     private static void ResolvePhase(RuleBatchContext rules, string option, JsonElement? data)
     {
         if (option == "@skip")
             return;
-        var (seat, id, defId) = data!.Value.Deserialize<PhaseCard>(Database.Json)!;
-        SelectPhysical(rules, seat, id, option == "play" ? null : option, defId, null);
+        var window = data!.Value.Deserialize<PhaseCard>(Database.Json)!;
+        var list = window with { CardId = null, DefId = null };
+        if (option == CommandOffer.Back)
+        {
+            AskPhase(rules, list);
+            return;
+        }
+        if (window.CardId is null)
+        {
+            var offer = PhaseOffers(rules, window).Single(o => o.Id == option);
+            window = window with { CardId = offer.Card.Id, DefId = offer.Card.DefId };
+            if (offer.Users.Length > 1)
+            {
+                rules.Ask(window.Seat, "effect", offer.UserPrompt, offer.UserChoices,
+                    PhaseChoice, JsonSerializer.SerializeToElement(window, Database.Json), resumeSeat: rules.Seat);
+                return;
+            }
+            option = offer.Users[0].Id;
+        }
+        var defId = window.DefId ?? HandCard(rules, Zone(rules, window.Seat, "hand"), window.CardId!)!.DefId;
+        // 这张牌的响应、效果和弃置都结完，再列一次还能打的牌。
+        if (window.Timing is not null)
+            rules.EnqueueContinuationNext(PhaseChoice, JsonSerializer.SerializeToElement(list with
+                { Played = [.. window.Played ?? [], rules.Room.Package.Cards.Single(c => c.Id == defId).Name] }, Database.Json));
+        SelectPhysical(rules, window.Seat, window.CardId!, option == "play" ? null : option, defId, null);
     }
 }

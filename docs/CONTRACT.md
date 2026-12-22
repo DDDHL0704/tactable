@@ -354,7 +354,13 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.duringActivation: true` 只允许当前激活的使用者打出，插入行动不算，不能与 `commandWindow` 同用。`commandUser.adjacentEnemy: true` 要求至少一枚在场、未失能的敌方棋子与使用者相邻。两者均在公开前校验。
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
-- 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选。选 `play` 打出，无需指定棋子。有 `commandUser` 时改选使用棋子编号。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选，列法见下条。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
+- 同一时点能打的指令牌一次列完，阶段窗口（`commandWindow`）和手牌响应（`commandResponse`）相同。
+  - 有两张以上时，每张牌一项，选项编号是手牌实例编号。复制牌当成另一张牌打时，编号是 `<实例编号>:<牌定义编号>`。只有一枚棋子能打时，`label` 带上这枚棋子。末项 `@skip` 是“都不打”，选了就结束该方本时点的询问。
+  - 选中的牌有几枚棋子能打时，再问一次由谁打。选项编号是棋子编号，末项 `@back` 回到牌列表。
+  - 只有一张时直接问打不打。选 `play` 打出，有几枚棋子可选时改选棋子编号，选 `@skip` 保留手牌。
+  - 一张牌结算完，还有能打的就再列一次。打过的同名牌不再列出。响应之间夹着会生效的其他效果时，先结算那个效果，再列后面的牌。
+  - 这些选项和取消响应、选实体牌的选项都带 `options[].cardId`，值是要打的手牌实例编号。借用的牌在对手公开弃牌区里找。对方和旁观者收到的 `optionCount` 固定为 0，不透露有几张。
 - 遭遇战指令牌响应 `source.commandResponse: "afterSpecial"` 仅用于 `special.after`，须设置 `commandUser.duringActivation: true`。当前棋子花行动发动的特殊能力、花行动打出的指令牌或弃置状态行动全部结算完毕后，由该棋子响应一次。普通行动、未支付行动的效果、被取消的指令牌和插入行动不触发。
 - 指令牌响应 `source.commandResponse: "effectUser"` 仅用于 `effect.after`，须配置 `commandUser`。单位主动能力全部结算后，按 `effect.figure` 检查本方原使用者。可用 `effect.id` 限定能力。通过 `completion.targetRef` 导出原目标时，首步追加攻击可用 `effect.target` 锁定目标，并设置 `requireCandidate: true`，目标失效时不询问。
 - 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
@@ -1197,7 +1203,7 @@ type ActionOption = {
 type ChoiceView = {
   movingTokenId?: string;
   optionCount: number; id?: string; kind?: string; prompt?: string;
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; cardId?: string }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
                 selectedCells: { x: number; y: number }[] };
 };
@@ -1251,7 +1257,7 @@ type Roll = {
 
 地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
 
-无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。 仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
+无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`，选项是手牌时对方收到 0。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。 仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
 `seats[*].playerId` 在房间列表和桌面里是不可用于入房的公开占位标识，空位为 null。当前座位由 `you` 表示。浏览器本地的 UUID 只用于自己调用 `JoinRoom`。
 
