@@ -1065,7 +1065,7 @@ internal sealed partial class EffectExecution
             return;
         var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == ArgText("unitDefId"));
         if (unit is null || unit.Figures != 1 || unit.Mode is not null && unit.Mode != rules.Room.Mode
-            || unit.Side is not null && unit.Side != owner.Owner)
+            || rules.Room.Mode == "campaign" && unit.Side is not null && unit.Side != owner.Owner)
             return;
         if (Board.Story is not null
             && rules.Room.Package.Scenarios.Single(scenario => scenario.Id == rules.Room.ScenarioId)

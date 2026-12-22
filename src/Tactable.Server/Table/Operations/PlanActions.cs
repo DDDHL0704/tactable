@@ -15,7 +15,8 @@ internal sealed partial class BoardActions
         {
             var unit = Find(room.Package.Units, group.UnitDefId, def => def.Id, "单位");
             var name = ContentName.Display(unit.Name, unit.NameZh);
-            if (!string.IsNullOrEmpty(unit.Side) && unit.Side != seat)
+            // side 是战役里的座位分工。遭遇战两边都能用任意阵营，混编由组军检查把关。
+            if (room.Mode == "campaign" && !string.IsNullOrEmpty(unit.Side) && unit.Side != seat)
                 throw new OperationError($"单位 {name} 不属于当前座位");
             RequireRosterUnit(unit, seat);
             return (Unit: unit, group.Count, Label: group.Label ?? name);
