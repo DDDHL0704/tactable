@@ -145,6 +145,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => setWeapon(null), [targeting]);
   // 状态条下沿（含展开的待选区），地图按它把要点的格子让出来。
   const [hudBottom, setHudBottom] = useState(0);
+  // 状态条本身（不含提示行、待选区）的下沿，整图适配时留出来（见 useHudBottom）。
+  const [hudBase, setHudBase] = useState(0);
   // 右下角骰卡和详情占的那块，地图同样让开（审计第 6 条）。
   const dock = useDock();
   // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
@@ -255,7 +257,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     [pkg, view.scenarioId],
   );
 
-  // 遭遇战的胜负由服务器判（#889）：全灭对方的普通棋子，或胜利点到 40 且领先。在桌面上提示一次，点掉就不再挡着；
+  // 遭遇战的胜负由服务器判（#889）：全灭对方的普通棋子，或胜利分到 40 且领先。在桌面上提示一次，点掉就不再挡着；
   // 撤销会把结果一起撤回，横幅跟着收起，之后再判出来照样提示。
   const skirmishResult = view.mode === "skirmish" ? (view.skirmishResult ?? null) : null;
   const winner = skirmishResult?.winner;
@@ -437,15 +439,25 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     });
   };
 
-  const select = (id: string | null) => {
+  // 玩家在激活中关掉了详情：这一次激活里，开始激活、换下一枚、点状态条的移动攻击互动都只选中、不再弹详情，
+  // 免得每做一步就盖住地图。点棋子照常打开；换了下一组激活就恢复。
+  const activationKey = view.activation ? `${view.round}:${view.activation.groupId}` : null;
+  const quietFor = useRef<string | null>(null);
+  const select = (id: string | null, auto = false) => {
     if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
-    openDetails();
+    if (!(auto && activationKey && quietFor.current === activationKey)) openDetails();
     setTokenId(null);
     setDoorId(null);
     setSelectedId(id);
     setReach(null);
     setMeasure(null);
     setBenchPick((cur) => (cur?.id === id ? cur : null));
+  };
+  const closeDetails = () => {
+    quietFor.current = activationKey;
+    select(null);
+    // 收起要压过 select 里的打开，下一次自动选中时详情才不出来。
+    if (activationKey) shutDetails();
   };
 
   // 替换（#211）后本次激活可能保留编号、换成另一组的棋子：选中的是原来行动的那枚，就跟着选新的；瞄准作废。
@@ -457,7 +469,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTargeting(null);
     // 什么都没选时开始新激活：只跟自己的棋子。对方的棋子不自动弹详情，免得对方行动时遮住地图。
     const mineActing = view.figures.find((f) => f.id === actingFigureId)?.owner === view.you;
-    if (actingFigureId && selectedId === prev && (prev !== null || mineActing)) select(actingFigureId);
+    // 自己的棋子开始行动时，选着的棋子详情没开（关掉了，或被骰卡收起）也跟过去，和什么都没选一样。
+    if (actingFigureId && (selectedId === prev || (mineActing && detailsShut)) && (prev !== null || mineActing)) select(actingFigureId, true);
     // 只在行动的棋子换了时跟一次，选中状态的其他变化不触发。
   }, [actingFigureId]);
 
@@ -500,7 +513,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     // 从攻击、互动改主意走路：先退出选目标，不然底部还写着点目标，第一下点格子只会退出选目标（审计 TAU-018）。
     setTargeting(null);
     setInteracting(null);
-    select(f.id);
+    select(f.id, true);
     // 服务器管行动（A 包）：花 1 个行动换移动点，可落格随后由 figure.move 的 cellOptions 标出。
     if (view.action) {
       dropReach();
@@ -515,11 +528,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTargeting(id);
   };
   const nowAttack = (f: Figure) => {
-    select(f.id);
+    select(f.id, true);
     aimAt(f.id);
   };
   const nowInteract = (f: Figure) => {
-    select(f.id);
+    select(f.id, true);
     setTargeting(null);
     setInteracting(f.id);
   };
@@ -939,6 +952,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
             focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : fightCells,
             topInset: hudBottom,
+            hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
             resetView,
             turnView,
@@ -1132,6 +1146,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
           onHudBottom={setHudBottom}
+          onHudBase={setHudBase}
           pickingGroup={pickGroup?.id ?? null}
           onStartGroup={startGroup}
           onSwitchNext={switchNext}
@@ -1176,7 +1191,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {winner && winner !== winSeen && (
           <div className={`victory ${winner}`} onClick={() => setWinSeen(winner)}>
             {view.seats[winner].label} 获胜
-            <small>{skirmishResult?.reason === "elimination" ? "对方棋子全部被击败" : `胜利点到 ${VICTORY} 分且领先`}</small>
+            <small>{skirmishResult?.reason === "elimination" ? "对方棋子全部被击败" : `胜利分达到 ${VICTORY} 且领先`}</small>
           </div>
         )}
         {ask && (
@@ -1222,7 +1237,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               placeOn={(benchOn?.id === selected.id && !benchPick?.reason) || (Boolean(statusGroup(selected)) && placing?.kind === "deploy" && placing.groupId === selected.groupId)}
               onPlaceOne={statusReserve(selected) ? () => setBenchPick(benchOn?.id === selected.id ? null : { id: selected.id, reason: true }) : undefined}
               placeOneOn={benchOn?.id === selected.id && Boolean(benchPick?.reason)}
-              onClose={() => select(null)}
+              onClose={closeDetails}
               onAttack={view.you ? () => aimAt(selected.id) : undefined}
               targeting={targeting === selected.id}
               run={run}
@@ -1512,8 +1527,8 @@ export function whoseTurn(view: TableView): Seat | null {
 }
 
 /**
- * 回合、先手、轮到谁、威胁（战役）、胜利点（遭遇战）放在地图正上方，双方抬眼就能看到。
- * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利点各调各的。
+ * 回合、先手、轮到谁、威胁（战役）、胜利分（遭遇战）放在地图正上方，双方抬眼就能看到。
+ * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利分各调各的。
  */
 /**
  * 量状态条下沿，写到地图上的 --hud-bottom。状态条会换行、待选区展开时会变高，
@@ -1572,10 +1587,18 @@ function useDock() {
   return { ref, key, measure, narrow };
 }
 
-function useHudBottom(onChange: (px: number) => void) {
+/**
+ * 量状态条下沿。onChange 拿整条的（含提示行和展开的待选区），地图按它让出要点的格子；
+ * onBase 拿不含提示行、待选区的那部分，取同一宽度下见过的最高值，整图适配按它留出顶上的位置。
+ * 取最高值：窄屏时激活中按钮多、状态条会多折一两行，按当下高度留，每次激活开始结束地图都要缩放一次。
+ */
+function useHudBottom(onChange: (px: number) => void, onBase: (px: number) => void) {
   const observer = useRef<ResizeObserver | null>(null);
   const changed = useRef(onChange);
   changed.current = onChange;
+  const based = useRef(onBase);
+  based.current = onBase;
+  const tallest = useRef({ width: 0, px: 0 });
   return useCallback((el: HTMLDivElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
@@ -1585,6 +1608,19 @@ function useHudBottom(onChange: (px: number) => void) {
       const px = el.offsetTop + el.offsetHeight;
       board.style.setProperty("--hud-bottom", `${px}px`);
       changed.current(px);
+      const rows = [...el.children].filter(
+        (c) => !c.matches(".hud-prompt, .choice-panel") && !["absolute", "fixed"].includes(getComputedStyle(c).position),
+      );
+      if (!rows.length) return;
+      const rects = rows.map((c) => c.getBoundingClientRect());
+      const css = getComputedStyle(el);
+      const tall =
+        Math.max(...rects.map((r) => r.bottom)) - Math.min(...rects.map((r) => r.top)) + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
+      const base = Math.round(el.offsetTop + Math.max(tall, parseFloat(css.minHeight) || 0));
+      const t = tallest.current;
+      if (t.width !== board.clientWidth) tallest.current = { width: board.clientWidth, px: base };
+      else if (base > t.px) t.px = base;
+      based.current(tallest.current.px);
     };
     observer.current = new ResizeObserver(place);
     observer.current.observe(el);
@@ -1613,6 +1649,7 @@ function StatusHud({
   onResolveChoice,
   onHoverChoice,
   onHudBottom,
+  onHudBase,
   pickingGroup,
   onStartGroup,
   onSwitchNext,
@@ -1641,6 +1678,7 @@ function StatusHud({
   onHoverChoice: (optionId: string | null) => void;
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
+  onHudBase: (px: number) => void;
   /** 正在挑先动棋子的组；点组按钮交给 onStartGroup，组里不止一枚能动时先挑。 */
   pickingGroup: string | null;
   onStartGroup: (g: Group) => void;
@@ -1651,17 +1689,20 @@ function StatusHud({
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
-  const hudRef = useHudBottom(onHudBottom);
+  const hudRef = useHudBottom(onHudBottom, onHudBase);
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
   const startLabels = option(view, "activation.start")?.targetLabels;
   const anyOnMap = view.figures.some((f) => f.x !== null && !f.defeated);
+  // 遭遇战第一轮还没有棋子上场时先手还没定（标准开场要先比部署费用或掷先手骰），这时不写先手，免得看成已经定了。
+  // 自由开场摆上第一枚棋子后就出来，照样能点着换。服务器没有“先手已定”的字段，按有没有棋子上场判断。
+  const initiativeShown = view.mode === "skirmish" && (view.round > 1 || anyOnMap || Boolean(view.activation));
   // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
   const trackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
-  // 额外胜利分（#1107）：和胜利点写在一起，双方一眼看到合计；可能有几项，按方加总。
+  // 额外胜利分（#1107）：和胜利分写在一起，双方一眼看到合计；可能有几项，按方加总。
   const bonusOf = (s: Seat | null) => view.trackers.filter((t) => t.bonus && t.owner !== null && t.owner === s);
   // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
   const phased = view.mode === "campaign" && view.phase !== undefined;
@@ -1747,7 +1788,7 @@ function StatusHud({
           )}
         </span>
       )}
-      {view.mode === "skirmish" && <span className="hud-init">
+      {initiativeShown && <span className="hud-init">
         先手
         {canSwap ? (
           <button className={`initiative ${view.initiative}`} title="点一下把先手交给对方" disabled={choosing} onClick={() => void run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
@@ -1859,17 +1900,17 @@ function StatusHud({
                 title={
                   bonus.length
                     ? `${name(s)}已得 ${value} 分，${bonus.map((b) => b.name).join("、")}另算 ${extra} 分，合计到 ${VICTORY} 分获胜；额外分随局面变，没了就不算`
-                    : `${name(s)}的胜利点，到 ${VICTORY} 分获胜`
+                    : `${name(s)}的胜利分，到 ${VICTORY} 分获胜`
                 }
               >
                 {mine && (
-                  <button className="step" title="胜利点减 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
+                  <button className="step" title="胜利分减 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
                     −
                   </button>
                 )}
                 <span className="vp-value">{value}</span>
                 {mine && (
-                  <button className="step" title="胜利点加 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
+                  <button className="step" title="胜利分加 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
                     +
                   </button>
                 )}
@@ -3815,12 +3856,12 @@ function TokenPools({ view, pkg }: { view: TableView; pkg: ContentPackage }) {
   );
 }
 
-/** 座位自己建的计数器（比如某种资源）。预设的胜利点、威胁值在顶栏。 */
+/** 座位自己建的计数器（比如某种资源）。预设的胜利分、威胁值在顶栏。 */
 function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: Run }) {
   const [naming, setNaming] = useState(false);
   const mine = view.you === seat;
   const paused = Boolean(view.action?.choice);
-  // 额外胜利分（#1107）写在顶栏胜利点旁，这里不重复列。
+  // 额外胜利分（#1107）写在顶栏胜利分旁，这里不重复列。
   const list = view.trackers.filter((t) => t.owner === seat && !PRESET_TRACKERS.has(t.id) && !t.bonus);
   if (!mine && list.length === 0) return null;
   return (

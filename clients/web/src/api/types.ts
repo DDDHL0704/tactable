@@ -434,7 +434,7 @@ export type Zone = {
   /** 本轮借来的指令牌（#1034）：只在本方手牌区、只发给本人。编号指向对手公开弃牌区里的牌，牌不在手牌里，也不算手牌数。 */
   borrowedCommandIds?: string[];
 };
-/** bonus（#1107）：这一方的额外胜利分。判胜时和胜利点加在一起算，但不是已得的分，局面变了可能就没了；双方都看得到。 */
+/** bonus（#1107）：这一方的额外胜利分。判胜时和胜利分加在一起算，但不是已得的分，局面变了可能就没了；双方都看得到。 */
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number; bonus?: boolean };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
 export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
@@ -562,7 +562,7 @@ export type TableView = {
   action?: ActionContext;
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
   pendingDefeat?: { figureId: string } | null;
-  /** 遭遇战服务器判出的胜负（#889）：全灭对方普通棋子，或胜利点到 40 且领先。撤销会一起撤回。 */
+  /** 遭遇战服务器判出的胜负（#889）：全灭对方普通棋子，或胜利分到 40 且领先。撤销会一起撤回。 */
   skirmishResult?: { winner: Seat; reason: "elimination" | "points" } | null;
   figures: Figure[];
   tokens: Token[];

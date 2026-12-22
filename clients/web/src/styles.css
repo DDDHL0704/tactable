@@ -653,7 +653,7 @@ select {
   color: var(--seat);
   background: var(--seat-soft);
 }
-/* 额外胜利分（#1107）：跟在胜利点后面，字小一号；进度条上接着画一段浅色。 */
+/* 额外胜利分（#1107）：跟在胜利分后面，字小一号；进度条上接着画一段浅色。 */
 .vp-bonus {
   margin-left: 4px;
   font-size: 12px;
@@ -1718,6 +1718,7 @@ select {
 }
 .deck-builder footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
@@ -1728,9 +1729,17 @@ select {
   color: var(--text);
   font: 700 15px/1 var(--font-num);
 }
+/* 窄屏放不下时一项一项整块换行，不把“军队 5 组”拆成一字一行；按钮也整排落到下一行。 */
 .pb-sum {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.pb-sum > span {
+  white-space: nowrap;
+}
+.pb-sum > .pb-warn {
+  white-space: normal;
 }
 /* 遭遇战超出部署费、指令牌张数或预算时整项标红；服务器开局时按同样的规则检查。 */
 .pb-sum .over,
@@ -4400,7 +4409,7 @@ a.button.primary {
   border-color: var(--text-2);
 }
 
-/* ---- 地图正上方的状态条：回合、先手、轮到谁、威胁或胜利点 ---- */
+/* ---- 地图正上方的状态条：回合、先手、轮到谁、威胁或胜利分 ---- */
 
 /* 宽度随内容居中，左右留一点边。 */
 .status-hud {
