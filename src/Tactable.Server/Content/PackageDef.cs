@@ -661,7 +661,7 @@ public sealed record SkirmishHazardRule(string TokenDefId, int Damage, int Movem
 public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int SpeedPenalty = 0);
 // 哪些标记可以拾取，以及带着时的加减。Interact 为 false 时只能由任务效果给。
 public sealed record SkirmishCarryRule(string[] TokenDefIds, int? Limit = null, int Speed = 0, int Health = 0,
-    UnitSize? BaseSize = null, bool Interact = true);
+    UnitSize? BaseSize = null, bool Interact = true, string? TokenOwner = null);
 public sealed record SkirmishControlRule(string TokenDefId, int Points, int? BackPoints = null,
     ControlMarkerSupply? Markers = null);
 public sealed record ControlMarkerSupply(int Count, string InitiativeLabel, string OpponentLabel);
@@ -699,6 +699,10 @@ public sealed record ScenarioToken(string DefId, int X, int Y)
     public string? Audience { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? FaceUp { get; init; }
+
+    // 属于选了哪个部署区的一方，填该区的 seat。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Zone { get; init; }
 }
 public sealed record ScenarioZone(string Seat, string Name, int[][] Cells)
 {

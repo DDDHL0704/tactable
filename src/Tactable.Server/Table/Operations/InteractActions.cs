@@ -851,7 +851,7 @@ internal sealed partial class BoardActions
         ? SkirmishCarry.Rule(room, board, token.DefId) : null;
 
     private string? CarryUnavailable(FigureView actor, TokenView token) => CarryRule(token) is not { } rule ? null
-        : rule.Interact ? SkirmishCarry.Unavailable(board, rule, actor) : "这种标记不能通过互动拾取";
+        : rule.Interact ? SkirmishCarry.Unavailable(board, rule, actor, token) : "这种标记不能通过互动拾取";
 
     private bool CanCarrySupplyCrates(FigureView actor) =>
         board.Story is not null && actor.Owner == "p2"
@@ -868,7 +868,7 @@ internal sealed partial class BoardActions
         if (CarryUnavailable(figure, token) is { } unavailable)
             throw new OperationError(unavailable);
         if (crate ? !CanCarrySupplyCrates(figure)
-            : token.Health is not null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
+            : token.Health is not null && CarryRule(token) is null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
             throw new OperationError("这不是可携带的任务标记");
 
         var target = new AttackTarget("token", token.Id);

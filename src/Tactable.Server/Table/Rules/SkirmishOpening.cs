@@ -41,6 +41,8 @@ internal static class SkirmishOpening
             var zone = Scenario(rules.Room).Zones.Single(z => z.Seat == option);
             // 部署区按首轮选择固定，轮末交接先手不能把区域也换回去。
             rules.Board.SkirmishZonesSwapped = seat != option;
+            if (rules.Board.SkirmishZonesSwapped)
+                SkirmishTokens.SwapOwners(rules.Board, Scenario(rules.Room));
             rules.Log(Zone, $"{rules.Room.Seats[seat].Label} 选择部署区 {zone.Name}");
             // 任务可以在摆第一枚棋子之前插入选择，全部结算完再部署。
             rules.Enqueue(RuleTiming.SkirmishBeforeDeployment, RuleTiming.SkirmishBeforeDeployment);
