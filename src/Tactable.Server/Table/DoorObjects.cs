@@ -83,7 +83,7 @@ internal static class DoorObjects
 
     public static string? OpeningBlockReason(RoomState room, BoardState board, StoryDoor door, string seat, FigureView actor) =>
         OpeningBlockReason(board, door, board.Story is not null && MissionAffiliation.Seat(room.Package, actor) is null
-            ? null : seat) ?? EffectRuntime.InteractionBlocked(room, board, actor, "door");
+            ? null : seat) ?? EffectRuntime.InteractionBlocked(room, board, actor, "door", door.Id);
 
     private static string? OpeningBlockReason(BoardState board, StoryDoor door, string? seat)
     {

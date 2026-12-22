@@ -153,6 +153,31 @@ public sealed class SkirmishDoorTests
         Assert.Equal(inside, result.Ok);
     }
 
+    // 一扇门只对室内的棋子上锁，别的门照常能开。
+    [Theory]
+    [InlineData("east", true, false)]
+    [InlineData("east", false, true)]
+    [InlineData("h:0,2", true, true)]
+    public async Task MissionCanLockOneDoorForFiguresInside(string door, bool inside, bool opens)
+    {
+        await using var game = new Game();
+        var package = await Package(game, new { id = "east", edgeIds = new[] { "v:1,0", "v:1,1" }, name = "东门" },
+            Effect("inside-locked", RuleTiming.InteractCheck, """[{"type":"blockInteraction"}]""", "passive", """
+                {"type":"all","all":[{"type":"compare","ref":"interact.target","operator":"eq","value":"east"},
+                  {"type":"hasTargets","target":{"kind":"context","objectKind":"figure","selector":"interact.figure","exterior":false}}]}
+                """));
+        await game.Join(package with
+        {
+            Maps = package.Maps.Select(map => map.Id == "yard" ? map with
+            {
+                Edges = [.. map.Edges, new("h:0,2", "door", false)], InteriorCells = inside ? [[0, 0], [0, 1]] : [[5, 5]]
+            } : map).ToArray()
+        });
+        var figureId = await Start(game, 0, 1);
+        var result = await game.Red.Do(new { type = "interact", figureId, target = new { kind = "door", id = door } }, game.Token);
+        Assert.Equal((opens, opens ? null : "该棋子当前不能互动"), (result.Ok, result.Error));
+    }
+
     // 抽到的任务和开房场景部署区不同。棋子只在新部署区里，能开门说明用的是抽到的场景。
     [Fact]
     public async Task DrawnMissionBringsItsOwnDoorsAndZones()

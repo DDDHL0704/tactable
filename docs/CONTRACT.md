@@ -320,7 +320,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `deferDefeatUntilActivation` 在来源棋子完成本轮任意一次棋子激活前延后规则击败和退出。伤害照常记到生命上限。棋子自己的 `activation.end` 响应结算后，若伤害仍达到生命上限，则进入常规击败窗口，沿用致命伤害的来源。下轮重新检查。棋子首次负伤照常翻面。
 - `blockDamageRecovery` 在规则效果、剧本扣减伤害和休息时阻止来源棋子恢复伤害，疲劳恢复照常结算。桌面手动修正可直接更正伤害或在场状态。
 - `interact.check` 在投影候选和校验互动发起者时运行。来源为单位、状态或遭遇战场景，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction` 或单位来源的 `allowHeroInteraction`。`blockInteraction` 省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
-  - 场景来源只能用 `blockInteraction`，省略 `target` 时限制所有棋子。检查开门时提供 `interact.targetKind: "door"`，其余互动不提供。例如部署区外的棋子不能互动开门：`conditions` 写成“`interact.targetKind` 等于 `door`，且 `interact.figure` 不在双方部署区”。
+  - 场景来源只能用 `blockInteraction`，省略 `target` 时限制所有棋子。检查开门时提供 `interact.targetKind: "door"` 和门的编号 `interact.target`，其余互动不提供。用编号可以只对某一扇门限制，例如这扇门对室内的棋子上锁。例如部署区外的棋子不能互动开门：`conditions` 写成“`interact.targetKind` 等于 `door`，且 `interact.figure` 不在双方部署区”。
 - `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件和遭遇战终端都调用该只读查询。省略 `target` 时仅排除来源棋子。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子、`move.action` 的行动棋子或 `activation.start` 刚开始激活的棋子。后一种用 `mode: "activated"`，可选择发动或跳过，可用 `source.speed` 读取该棋子的当前速度。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
@@ -1387,11 +1387,12 @@ type Roll = {
       "then": [{ "type": "score", "points": 6 }] }] }] }
 ```
 
-遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean, tokenOwner?: "owner" | "opponent"}]`，声明本任务里哪些标记可以拾取：
+遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean, tokenOwner?: "owner" | "opponent", stack?: boolean, movementLoss?: number}]`，声明本任务里哪些标记可以拾取：
 
 - 列出的标记不必是 `kind: "objective"`，补给箱也可以。同一种标记在别的场景里不受影响。暗放的标记要能拾取，定义仍须写 `kind: "objective"`。
 - `limit` 是每枚棋子最多带几个，按整条规则合计，省略不限。到上限后不再列为互动目标，直接提交也会被拒绝。
-- `speed`、`health` 是携带时的加减，可为负数。带几个都只加一次，不同规则可以相加。失去生命加成后伤害已够的棋子按现有流程击败。
+- `speed`、`health` 是携带时的加减，可为负数。默认带几个都只加一次，填 `stack: true` 时按个数累加，不同规则可以相加。失去生命加成后伤害已够的棋子按现有流程击败。
+- `movementLoss` 是拾取时失去几点移动，不够就全部失去。只影响正在激活的棋子。
 - `baseSize` 只允许这种体型的棋子拾取。`interact: false` 表示不能互动拾取，只能由任务效果用 `pickUpToken` 给。 `tokenOwner` 限定只能拾取属于本方或对方的标记，没有归属的标记不能拾取。 带生命的标记写进规则后也能拾取，已受的伤害保留。
 - 能互动拾取的标记在桌面视图里带 `kind: "objective"`，和任务标记一样显示。拾取仍走 `interact` 或 `token.pickup`，花 1 个互动行动。被击败时标记掉在所在格。携带时的攻击和防御加减用现有攻击时点写。 遭遇战里正被携带的标记不能被攻击。
 - 同一种标记只能属于一条规则，也不能是计分标记。不能和剧本同时使用。
