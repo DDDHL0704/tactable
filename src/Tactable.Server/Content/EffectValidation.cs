@@ -10,7 +10,7 @@ namespace Tactable.Server.Content;
 internal sealed partial class EffectValidation
 {
     private static readonly HashSet<string> TargetKinds = [
-        "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice", "context"];
+        "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice", "context", "all"];
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
 
     private readonly IReadOnlyDictionary<string, DieDef> dice;
@@ -409,7 +409,10 @@ internal sealed partial class EffectValidation
                 && choices.Select(choice => choice.Id).Distinct(StringComparer.Ordinal).Count() == choices.Length,
                 $"{label}的 choices 需要有效且不重复的编号、提示和选项");
         if (effect.Target is { } target)
+        {
             ValidateTarget(target, $"{label}的 target");
+            Require(target.Kind != "all", $"{label}的 target 要选出目标，kind 不能用 all");
+        }
         var effectTimings = effect.Timing ?? [];
         if (effect.Conditions is { } expression)
             ValidateCondition(expression, $"{label}的 conditions", 0,
@@ -622,6 +625,8 @@ internal sealed partial class EffectValidation
             $"{label}的 faction 需要 figure 或 hero 目标及非空阵营编号");
         Require(target.TokenDefIds is null || target.ObjectKind == "token" && ValidStrings(target.TokenDefIds),
             $"{label}的 tokenDefIds 需要 token 目标及非空且不重复的定义编号");
+        Require(target.ControlledBy is null || target.ObjectKind == "token" && target.ControlledBy is "owner" or "opponent",
+            $"{label}的 controlledBy 需要 token 目标，填 owner 或 opponent");
         Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero")
             && target.NearToken is { DefIds: { } ids, Range: >= 0 } && ValidStrings(ids),
             $"{label}的 nearToken 需要 figure 或 hero 目标、非空且不重复的 defIds 和非负 range");

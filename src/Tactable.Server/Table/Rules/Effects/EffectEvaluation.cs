@@ -419,6 +419,7 @@ internal sealed partial class EffectExecution
                 (spec.BaseSize is null || item.Figure is { } sizedFigure
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
+                (spec.ControlledBy is not { } side || ControlledBy(item, side)) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&

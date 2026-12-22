@@ -49,8 +49,7 @@ internal static class SkirmishControl
     {
         var board = rules.Board;
         var score = board.Trackers.FindIndex(t => t.Id == $"vp-{seat}");
-        var tracker = board.Trackers[score];
-        board.Trackers[score] = ModePreset.WithTrackerValue(tracker, (long)tracker.Value + points);
+        ModePreset.SetTracker(rules.Room, board, score, (long)board.Trackers[score].Value + points);
         rules.Log("skirmish.score", $"{rules.Room.Seats[seat].Label} {reason}，获得 {points} 胜利点");
     }
 

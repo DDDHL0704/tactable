@@ -31,6 +31,8 @@ internal sealed partial class EffectExecution
         ["consumeChoice"] = effect => effect.ConsumeChoice(),
         ["chooseTargets"] = effect => effect.ChooseTargets(),
         ["forEachTarget"] = effect => effect.ForEach(),
+        ["forEachSeat"] = effect => effect.ForEachSeat(),
+        ["score"] = effect => effect.Score(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["revealStoryEvent"] = effect => effect.RevealStoryEvent(),
@@ -259,7 +261,7 @@ internal sealed partial class EffectExecution
         }
         var steps = Enumerable.Range(0, times)
             .SelectMany(_ => ability.Operations.Select(operation => new EffectStep(operation,
-                Step.DefaultTarget, target, Step.AbilityDepth + 1))).ToArray();
+                Step.DefaultTarget, target, Step.AbilityDepth + 1, Seat: Step.Seat))).ToArray();
         state.Steps.InsertRange(1, steps);
     }
 
@@ -472,7 +474,8 @@ internal sealed partial class EffectExecution
         if (targets.Length > Number("limit", 1))
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
-        state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation => new EffectStep(operation, target.Id))));
+        state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation =>
+            new EffectStep(operation, target.Id, Seat: Step.Seat))));
     }
 
     private EffectTarget[] OrderedSelection(TargetSpec spec)
