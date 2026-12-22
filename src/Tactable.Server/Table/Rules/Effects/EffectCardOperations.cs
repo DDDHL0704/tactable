@@ -664,19 +664,25 @@ internal sealed partial class EffectExecution
             var drawn = deck.Cards.Take(Number("count", 1)).TakeWhile(card => UsableCommand(card, Seat)).ToArray();
             if (drawn.Length == 0)
                 return;
+            if (PauseForCommandSearch(deck, hand, drawn.Length, prompt))
+                return;
             for (var i = 0; i < drawn.Length; i++)
                 state.Selections[$"drawn:{i}"] = drawn[i].Id;
-            DrawCards(deck, hand, drawn.Length, Seat, "owner");
+            DrawCards(deck, hand, drawn.Length, Seat, "owner", allowSearch: false);
         }
-        if (prompt is null)
-            return;
+        if (prompt is not null)
+            DiscardDrawn(hand, discard!, prompt);
+    }
+
+    private void DiscardDrawn(ZoneState hand, ZoneState discard, string prompt)
+    {
         var options = (from card in hand.Cards
                        where state.Selections.Any(entry => entry.Key.StartsWith("drawn:", StringComparison.Ordinal)
                            && entry.Value == card.Id)
                        join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
                        select new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh))).ToArray();
         if (Pick("discardDrawn", options, prompt) is { } selected)
-            MoveSelectedCard(hand, discard!, selected, shuffle: false);
+            MoveSelectedCard(hand, discard, selected, shuffle: false);
     }
 
     private void RedrawSourceCommand()
@@ -955,8 +961,21 @@ internal sealed partial class EffectExecution
         DrawCards(deck, destination, number, owner, visibility);
     }
 
-    private void DrawCards(ZoneState deck, ZoneState destination, int number, string owner, string? visibility)
+    private bool PauseForCommandSearch(ZoneState deck, ZoneState hand, int count, string? prompt)
     {
+        var start = rules.AppendedHookIndex;
+        if (!QueueCommandSearch(rules, deck, hand, count, prompt))
+            return false;
+        state.Changed = true;
+        WaitForAppendedHooks(start, CommandDrawContinuation);
+        return true;
+    }
+
+    private void DrawCards(ZoneState deck, ZoneState destination, int number, string owner, string? visibility,
+        bool allowSearch = true)
+    {
+        if (allowSearch && owner == destination.Owner && PauseForCommandSearch(deck, destination, number, null))
+            return;
         if (CommandPlay.DrawBlocked(Board))
         {
             number = deck.Cards.Take(number).TakeWhile(c => !CommandPlay.IsCommand(rules.Room, c)).Count();
