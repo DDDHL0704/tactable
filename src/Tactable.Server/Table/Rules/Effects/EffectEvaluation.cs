@@ -23,6 +23,7 @@ internal sealed partial class EffectExecution
             "not" => !Matches(expression.Not),
             "hasTargets" => Candidates(expression.Target!, limit: false).Length >= (expression.Target!.MinCount ?? 1),
             "canAttack" => CanAttack(expression),
+            "canInteract" => CanInteract(expression.Ref!),
             "markerCount" => MarkerCountMatches(expression),
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
@@ -47,7 +48,12 @@ internal sealed partial class EffectExecution
             "sourceControlsToken" => SourceControlsToken(expression.Ref!),
             "regionControlled" => ControlRegions()
                     .FirstOrDefault(region => region.Id == expression.Ref) is { } region
-                && TableGeometry.RegionController(rules.Room, Board, region) == expression.Value!.Value.GetString(),
+                && TableGeometry.RegionController(rules.Room, Board, region) == expression.Value!.Value.GetString() switch
+                {
+                    "owner" => Seat,
+                    "opponent" => EffectRuntime.Opponent(Seat),
+                    var fixedSeat => fixedSeat
+                },
             _ => false
         };
     }
@@ -355,7 +361,7 @@ internal sealed partial class EffectExecution
         var nearbyTokens = spec.NearToken is { DefIds: { } tokenIds }
             ? SpatialObjects("token").Where(token => token.TokenDefId is { } id && tokenIds.Contains(id)).ToArray()
             : [];
-        var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == spec.Selector);
+        var region = spec.Kind == "region" ? ControlRegions().FirstOrDefault(item => item.Id == spec.Selector) : null;
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
         var excludedId = spec.ExcludeRef is null ? null : Reference(spec.ExcludeRef);
         var includeWithdrawn = spec.IncludeWithdrawn == true;
@@ -422,6 +428,7 @@ internal sealed partial class EffectExecution
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
                 (spec.ControlledBy is not { } side || ControlledBy(item, side)) &&
                 (spec.AwayFrom is not { } away || IsAwayFrom(item, away)) &&
+                (spec.WithoutMark is not { } markKey || !HasTargetMark(item, markKey)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken

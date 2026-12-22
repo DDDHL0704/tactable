@@ -200,6 +200,10 @@
 - 任务标记定义可加正整数 `dropOnDamage`。携带者单次实际承受的伤害达到门槛时，标记掉在受伤时的占格内。多格沿用 `token.chooseDropCell`。伤害和掉落在同一批次保存和撤销。手动修正伤害仍走原有流程。
 - 标记定义可填 `backImage` 和 `backColor`。背面图沿用 `image` 的资源编号及 ZIP 路径格式，颜色沿用 `color` 的格式。字段都可省略。
 - 桌面的 `TableView.tokens[]` 随可见实例返回背面字段。暗面实例按原有权限隐藏正面。前端按投影的 `faceUp` 决定是否使用背面图和颜色，两项都缺省时画默认背面。剧本 `token.assign` 分配正面时保留原实例的背面。
+- 没有剧本的桌面（含遭遇战）也遮暗面标记。不知道正面的一方和旁观者收到 `defId: null`、`label: "暗面标记"`、`color: null`，不发 `health`、`damage` 和 `terrain`，日志只写“暗面标记”，互动和攻击候选也不透露它是哪种标记。
+  - 谁知道正面：手动暗放的一方，和把它翻回背面的一方，仍收到 `faceUp: false` 和真实的 `defId`、`label`、`color`。翻到正面后双方都看得到。场景里写 `faceUp: false` 的标记开局就暗放在桌上，双方都不知道正面。没有剧本的战役桌面里，指挥官方始终知道。
+  - `skirmishControl` 配了 `backPoints` 的计分标记两面都公开，朝下时照常发定义。
+  - 旧存档里已经朝下的标记没有记录是谁放的，双方都看不到正面，翻开即可。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
@@ -252,7 +256,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; nearToken?: { defIds: string[]; range: number };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -290,7 +294,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
 - 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
-- `limits.perRoundPerGroup` 填正整数，只用于单位效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
+- `limits.perRoundPerGroup` 填正整数，用于单位效果，或带 `source.activationActor: true` 的任务主动效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
 - 单位、状态和卡牌的触发效果或响应可加 `orderBy: "controller"`。同一触发窗口内，同一方有多项这样标记的可用效果时，由该方选先后。攻击中断可改填 `orderBy: "activePlayer"`，由当前激活方排列同一窗口这样标记的中断，插入行动不改变激活方。跨座位只列公开效果。没有当前激活方时沿用原顺序。手动提醒和付涌动效果不参与排序。
 - 场景、任务和故事书有多条同时触发的公开任务规则时，给各条填 `orderBy: "mission"`。战役由指挥官方选择先后，遭遇战由本轮先手选择。名称用 `nameZh` 或提示区分。仅限公开的触发效果，私有窗口不向另一方列出候选。
@@ -402,7 +406,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - 用 `compare` 读取 `room.mode`，按 `campaign` 或 `skirmish` 选择效果分支。
 - `TargetSpec.woundedOnly: true` 只选在场、未失能的负伤棋子，用于 `figure` 和 `hero`，不能与 `healthyOnly: true` 同用。
-- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
+- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`，遭遇战可用的编号与 `regionControlled.ref` 相同。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
 - 战役的非空间英雄筛选可用 `objectKind: "hero"` 与 `includeWithdrawn: true` 纳入撤离英雄。要同时纳入失去行动能力的英雄，再填 `includeIncapacitated: true`。用 `forEachTarget` 逐人发放标记时，内层 `changeMarker.target` 用 `kind: "context"`、`selector: "iteration.target"`、`objectKind: "hero"` 和相同的纳入选项。
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。对单位来源效果可填 `perActivation` 覆盖本次激活内最多执行次数，按单位棋子实例计数；同一调用的 `times` 受剩余次数限制。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
@@ -413,6 +417,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target`、`collectTargets.target` 和 `score.per`。要选出单个目标的操作不接受它。
 - `awayFrom: {ref, range}` 只留下离 `ref` 超过 `range` 格的对象，隔着墙量不出距离的也留下。`ref` 与 `anchor` 的写法相同。和 `range`、`anchor` 一起用，可以找“离目标 2 格内、但离攻击者不在 2 格内”的标记。
 - `terrain` 按当前地形筛选 `objectKind: "space"` 的格子，含标记物带来的地形。例如用 `{"kind":"context","objectKind":"space","selector":"movement.enteredSpaces","terrain":"~"}` 判断本步是否进入困难地形。
+- `withoutMark` 填 `markOnce` 的 `key`，去掉当前周期内已被同一效果按 `targetRef` 计过次的对象。用于“每个终端每轮限一次”，用过的终端不再列为选项，也不会让人白花行动。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
@@ -500,8 +505,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
 - `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。标准开场按实际选择的部署区判断。换先手不交换部署区。旧存档没有选区记录时沿用原座位。
 - 遭遇战中，地图 `tileCells` 的每个实例和剧本标有 `controlTile: true` 的区域都可单独选择。编号冲突时只使用剧本定义，未揭示的区域不会从地图补回。选择范围包含同格和相邻格，判定板块控制只算实际占格。未标注板块时提供手动结算选项，不从背景图推算。标记按实例编号处理，仅选未被携带的正面标记或可计分的背面任务标记。先排除不参与控制的棋子再扣减，双方都还有人就继续争夺。轮末效果、控制计分和补抽完成后，换轮清除控制修正。
-- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断指定剧本区域是否已揭示且由该方独占。遭遇战也可用地图 `tileCells` 的实例编号作为 `ref`。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
+- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断指定剧本区域是否已揭示且由该方独占。`value` 可填 `p1`、`p2`，或相对当前结算方的 `owner`、`opponent`。遭遇战的 `ref` 也可填场景 `regions` 的编号、内建部署区 `zone.self` 和 `zone.opponent`，或地图 `tileCells` 的实例编号。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
 - `{"type":"sourceControlsToken","ref":"panel"}` 要求来源棋子本人参与控制指定剧本标记，且该标记归本方独占。只认公开、正面、在场、未被携带且未失能的标记。`ref` 填剧本引用。和区域归属一样，不能在 `control.check` 条件内反查。
+- `{"type":"canInteract","ref":"source.figure"}` 判断棋子当前能否互动，遵守 `blockInteraction` 限制。任务用 `source.activationActor` 提供互动时要加这个条件，因为它不走 `action.interact`，也不触发 `interact.*` 时点。不能在 `interact.check` 里使用。
 - `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`sharedTag` 需要 `ref` 和 `otherRef`，两者可引用可见棋子或本效果刚展示的部署组 `revealedGroup`；至少有一个单位特性同时存在于两项引用时成立。`otherRef` 仅用于 `sharedTag`。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
 **冻结的操作参数**
@@ -1294,6 +1300,20 @@ type Roll = {
 
 遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 加上本批次开始前该组公开生效的附属升级牌费用。同批次内转附后再全灭的组按收到的附属费用计算。负费用同样计入，先合计再处理减分和减半。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
 
+任务让棋子和标记互动时，写成带 `source.activationActor` 的主动效果。例如每组每轮可和联络点互动一次得 2 分：
+
+```json
+{ "id": "contact", "schemaVersion": 1, "nameZh": "联络",
+  "source": { "kind": "scenario", "ref": "supplies", "activationActor": true },
+  "mode": "activated", "timing": ["effect.activate"],
+  "cost": { "type": "action", "amount": 1 }, "limits": { "perRoundPerGroup": 1 },
+  "conditions": { "type": "all", "all": [
+    { "type": "canInteract", "ref": "source.figure" },
+    { "type": "hasTargets", "target": { "kind": "range", "anchor": "source.figure", "range": 1,
+      "objectKind": "token", "tokenDefIds": ["contact-point"] } } ] },
+  "operations": [{ "type": "score", "points": 2, "reason": "联络" }] }
+```
+
 遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number}`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
 
 轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
@@ -1314,6 +1334,32 @@ type Roll = {
     { "type": "score", "points": 5, "reason": "控制补给箱",
       "per": { "kind": "all", "objectKind": "token", "tokenDefIds": ["crate"], "controlledBy": "owner" } }
   ] }] }
+```
+
+遭遇战场景可填 `regions: { id, name, nameZh?, cells }[]`，给任务用到的房间或点位命名。结构沿用剧本区域，只收这四个字段，不能和剧本同时使用。编号在场景内唯一，不能以 `zone.` 开头，也不能和地图 `tileCells` 的编号重复；刚好是一整块板块时直接用板块编号。区域按底座实际占格判断，相邻不算。
+
+- `zone.self` 和 `zone.opponent` 是内建编号，指当前结算方和对方的部署区。开局换过部署区时按换后的归属。
+- 只要有棋子在区域内就得分，用 `hasTargets` 配 `region` 目标；要独占才得分，用 `regionControlled`。
+- 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。`roll` 默认只有掷骰方看得到，任务掷骰要填 `visibility: "all"`。
+
+例如进入大厅得 6 分，再由先手掷骰决定补给箱的位置：
+
+```json
+{ "regions": [
+  { "id": "hall", "name": "大厅", "cells": [[5, 0], [6, 0]] },
+  { "id": "point-2", "name": "点位 2", "cells": [[3, 0]] } ] }
+```
+
+```json
+[ { "type": "forEachSeat", "operations": [
+    { "type": "if", "condition": { "type": "hasTargets",
+        "target": { "kind": "region", "selector": "hall", "objectKind": "figure", "relation": "ally" } },
+      "then": [{ "type": "score", "points": 6, "reason": "进入大厅" }] } ] },
+  { "type": "forEachSeat", "limit": 1, "operations": [
+    { "type": "roll", "dice": ["blue"], "storeAs": "spawn", "visibility": "all" },
+    { "type": "if", "condition": { "type": "compare", "ref": "spawn.accuracy", "operator": "eq", "value": 2 },
+      "then": [{ "type": "placeToken", "tokenDefId": "crate",
+        "destination": { "kind": "region", "selector": "point-2", "objectKind": "space" } }] } ] } ]
 ```
 
 当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利点达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
@@ -1796,7 +1842,7 @@ type StoryResultDef = {
 - `TableView.story.revealedRegions?: string[]` 向双方公开当前地图阶段已揭示的隐藏区域编号。含隐藏区域的剧本中才发送。桌面地图本身只包含已揭示的格子、贴图和门边。
 - `TableView.story.deployRegions?: StoryRegion[]` 向双方公开当前地图阶段已揭示且启用的部署区，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
-- 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和公开初始布置沿用现有字段。暗面初始标记省略 `defId` 和 `attackable`，格子和朝向仍公开。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
+- 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和公开初始布置沿用现有字段。暗面初始标记省略 `defId` 和 `attackable`，格子和朝向仍公开。没有剧本的场景同样省略暗面标记的定义。保存公开版本时按格子找回原定义，可以删除暗面标记，移动或新增要通过 ZIP。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
 
 ### 存档和奖励预填
 

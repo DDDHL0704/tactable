@@ -127,10 +127,10 @@ internal sealed record RoomState(
         Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
     {
         var seat = SeatOf(player);
-        var visibleTokens = Board.Story is null ? (IEnumerable<TokenView>)Board.Tokens : StoryVisibility.Tokens(this, seat);
+        var visibleTokens = Board.Story is null ? TokenFaces.View(this, seat) : StoryVisibility.Tokens(this, seat);
         var tokens = visibleTokens.Select(token => token with
         {
-            AttackRules = null, Incapacitated = token.IsIncapacitated,
+            AttackRules = null, FaceAudience = null, Incapacitated = token.IsIncapacitated,
             AttackTargetId = token is { FaceUp: true, AttackTargetId: { } id }
                 && Board.Tokens.Any(t => t.Id == id && t.FaceUp && t.Health.HasValue
                     && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, id, seat))) ? id : null
@@ -255,12 +255,12 @@ internal sealed record RoomState(
     internal static List<TokenView> ScenarioTokens(PackageDef package, ScenarioDef scenario)
     {
         var definitions = package.Tokens.ToDictionary(token => token.Id);
-        var placements = scenario.Tokens.Where(PackageEndpoints.IsPublicToken).ToArray();
+        var placements = scenario.Tokens.Where(token => token.Audience is null or "all").ToArray();
         var tokens = placements.Select(token =>
         {
             var definition = definitions[token.DefId];
             var label = ContentName.Display(definition.Name, definition.NameZh);
-            var instance = new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null)
+            var instance = new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, token.FaceUp ?? true, null)
             {
                 BackImage = definition.BackImage,
                 BackColor = definition.BackColor

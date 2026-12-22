@@ -4,6 +4,10 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
+    private static bool UsesCondition(ConditionExpr? expression, string type) => expression is not null
+        && (expression.Type == type || UsesCondition(expression.Not, type)
+            || (expression.All ?? []).Concat(expression.Any ?? []).Any(item => UsesCondition(item, type)));
+
     // 遭遇战任务用的操作。它们替双方结算，只允许任务来源使用。
     private bool ValidateSkirmishOperation(string type, Arguments args, OperationScope scope, int depth)
     {

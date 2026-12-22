@@ -12,11 +12,16 @@ internal static class SkirmishControl
     internal static SkirmishControlRule? Rule(RoomState room, BoardState board) =>
         Scenario(room, board)?.SkirmishControl;
 
-    internal static bool InZone(ScenarioDef scenario, BoardState board, FigureView figure, string seat)
+    internal static IEnumerable<ScenarioZone> Zones(ScenarioDef scenario, BoardState board, string seat)
     {
         if (board.SkirmishZonesSwapped)
             seat = EffectRuntime.Opponent(seat);
-        var zones = scenario.Zones.Where(zone => zone.Seat == seat);
+        return scenario.Zones.Where(zone => zone.Seat == seat);
+    }
+
+    internal static bool InZone(ScenarioDef scenario, BoardState board, FigureView figure, string seat)
+    {
+        var zones = Zones(scenario, board, seat);
         return BoardActions.OccupiedCells(board, figure).Any(cell =>
             zones.Any(zone => zone.Cells.Any(point => point is [var x, var y] && x == cell.X && y == cell.Y)));
     }

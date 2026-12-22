@@ -390,10 +390,10 @@ internal sealed partial class BoardActions
         // 入口和部署点用定义 ID 标识，暗面和不同语言的标记也用同一判定。
         if (token.DefId == "entrance" || token.DefId?.StartsWith("deployment-", StringComparison.Ordinal) == true)
             return [];
-        var crate = CampaignSupply.IsCrate(room.Package, token);
+        var crate = CampaignSupply.IsCrate(room.Package, token) && (board.Story is not null || KnowsFace(token));
         var missionInteraction = HasMissionTokenInteraction(token.Id);
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
-            && (token.FaceUp || seat == "p1" || missionInteraction);
+            && (KnowsFace(token) || missionInteraction);
         if (IsCarriedToken(token.Id) && (!objective || crate))
         {
             // 只有明确允许搬运补给箱的同伴能让英雄领取携带中的箱子。
@@ -542,6 +542,9 @@ internal sealed partial class BoardActions
         return LegalOptions(geometry, actor, target, position, choices.ToArray());
     }
 
+    private bool KnowsFace(TokenView token) => token.FaceUp
+        || (board.Story is null ? TokenFaces.CanSee(room, board, token, seat) : seat == "p1");
+
     private TokenView RequireInteractionToken(string id) => board.Story is null
         ? Find(board.Tokens, id, token => token.Id, "标记物") : StoryVisibility.RequireToken(board, id, seat);
 
@@ -572,7 +575,7 @@ internal sealed partial class BoardActions
             return [];
         }
 
-        var known = token.FaceUp || seat == "p1";
+        var known = KnowsFace(token);
         var storyToken = board.Story?.Tokens.GetValueOrDefault(token.Id);
         var definitions = known ? (room.Package.Effects ?? []).Where(effect =>
             effect.Mode == "activated" && effect.Fallback is null && effect.Target is { Kind: "target", Selector: { } selector }

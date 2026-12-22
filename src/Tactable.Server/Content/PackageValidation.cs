@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Content;
 
@@ -359,6 +360,9 @@ internal static partial class PackageValidation
                     && AttackableOptions.Read(part.Attackable, definition.Attackable) is null,
                     $"场景 {scenario.Id} 的附加目标格须指向唯一公开主标记，且自身不能另有生命");
             }
+
+            Require(SkirmishRegions.Valid(scenario, package.Maps.Single(map => map.Id == scenario.MapId)),
+                $"场景 {scenario.Id} 的 regions 需要唯一编号、名字和有效格子，编号不能用 zone. 开头或板块编号，也不能和剧本同时使用");
 
             if (scenario.SkirmishHazard is { } hazard)
             {
