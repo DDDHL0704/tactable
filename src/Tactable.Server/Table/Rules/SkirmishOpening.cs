@@ -10,7 +10,9 @@ internal static class SkirmishOpening
 {
     internal const string Prepare = "skirmish.prepare";
     private const string Initiative = "skirmish.initiative";
+    private const string AskZone = "skirmish.askZone";
     private const string Zone = "skirmish.zone";
+    private const string Deploy = "skirmish.deploy";
     private const string Delayed = "skirmish.delayed";
     private const string DelayedZone = "skirmish.delayedZone";
     private const string Figure = "skirmish.figure";
@@ -30,6 +32,8 @@ internal static class SkirmishOpening
     internal static void Register(RuleHooks hooks)
     {
         hooks.RegisterChoice(Initiative, (rules, option, _) => ChooseZone(rules, option));
+        hooks.RegisterContinuation(AskZone, (rules, trigger) => AskForZone(rules, trigger.Data!.Value.GetString()!));
+        hooks.RegisterContinuation(Deploy, (rules, trigger) => BeginPlacement(rules, trigger.Data!.Value.GetString()!));
         hooks.RegisterChoice(Zone, (rules, option, data) =>
         {
             var first = rules.Board.Initiative;
@@ -38,9 +42,11 @@ internal static class SkirmishOpening
             // 部署区按首轮选择固定，轮末交接先手不能把区域也换回去。
             rules.Board.SkirmishZonesSwapped = seat != option;
             if (rules.Board.SkirmishZonesSwapped)
-                SkirmishTokens.SwapOwners(rules.Board);
+                SkirmishTokens.SwapOwners(rules.Board, Scenario(rules.Room));
             rules.Log(Zone, $"{rules.Room.Seats[seat].Label} 选择部署区 {zone.Name}");
-            BeginPlacement(rules, seat == first ? option : Other(option));
+            // 任务可以在摆第一枚棋子之前插入选择，全部结算完再部署。
+            rules.Enqueue(RuleTiming.SkirmishBeforeDeployment, RuleTiming.SkirmishBeforeDeployment);
+            rules.EnqueueContinuation(Deploy, JsonSerializer.SerializeToElement(seat == first ? option : Other(option)));
         });
         hooks.RegisterContinuation(Delayed, (rules, trigger) =>
         {
@@ -112,7 +118,7 @@ internal static class SkirmishOpening
         rules.Board.Initiative = seat;
         rules.Board.NextActivationSeat = null;
         rules.Log(Initiative, $"{rules.Room.Seats[seat].Label} 获得首轮先手");
-        var scenario = DrawMission(rules, seat);
+        DrawMission(rules, seat);
         // 任务已经抽取。只有一方持有选区升级时，选区者和先部署者才会分开。
         var red = SkirmishRoster.HasUpgrade(rules, "p1", u => u.ChooseZoneDeployLast);
         var blue = SkirmishRoster.HasUpgrade(rules, "p2", u => u.ChooseZoneDeployLast);
@@ -123,16 +129,21 @@ internal static class SkirmishOpening
             rules.Board.Initiative = Other(chooser);
             rules.Log(Initiative, $"升级生效，{rules.Room.Seats[chooser].Label} 选区，{rules.Room.Seats[Other(chooser)].Label} 先部署并持有首轮先手");
         }
-        rules.Ask(chooser, "effect", red != blue ? "选择本方部署区，对方先部署" : "先手选择部署区", scenario.Zones
-            .Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(), Zone, JsonSerializer.SerializeToElement(chooser));
+        rules.Enqueue(RuleTiming.SkirmishBeforeZones, RuleTiming.SkirmishBeforeZones);
+        rules.EnqueueContinuation(AskZone, JsonSerializer.SerializeToElement(chooser));
     }
 
-    private static ScenarioDef DrawMission(RuleBatchContext rules, string seat)
+    private static void AskForZone(RuleBatchContext rules, string chooser) =>
+        rules.Ask(chooser, "effect", chooser == rules.Board.Initiative ? "先手选择部署区" : "选择本方部署区，对方先部署",
+            Scenario(rules.Room).Zones.Select(zone => new ChoiceOptionView(zone.Seat, zone.Name)).ToArray(),
+            Zone, JsonSerializer.SerializeToElement(chooser));
+
+    private static void DrawMission(RuleBatchContext rules, string seat)
     {
         // 规则参考手册第 18 页。只抽先手的牌堆，选区和后续待选不再抽取。
         var scenario = Scenario(rules.Room);
         if (scenario.SkirmishMissionDecks is not { } decks)
-            return scenario;
+            return;
         var pool = decks[seat];
         var id = pool[ReplayRandom.GetInt32(pool.Length)];
         var package = rules.Room.Package;
@@ -141,7 +152,7 @@ internal static class SkirmishOpening
         var previous = SkirmishTrackers.For(scenario).Select(tracker => tracker.Id).ToHashSet();
         board.Trackers.RemoveAll(tracker => previous.Contains(tracker.Id));
         board.Trackers.AddRange(SkirmishTrackers.For(selected));
-        board.SkirmishScenarioId = id;
+        rules.SelectScenario(id);
         var map = package.Maps.Single(item => item.Id == selected.MapId);
         board.Map = map with { Edges = [.. map.Edges] };
         board.Tokens.Clear();
@@ -152,7 +163,6 @@ internal static class SkirmishOpening
         board.Interaction.UsedChecks.Clear();
         DoorObjects.Initialize(board, selected.Doors ?? []);
         rules.Log("skirmish.mission", $"{rules.Room.Seats[seat].Label} 抽到任务「{ContentName.Display(selected.Name, selected.NameZh)}」");
-        return selected;
     }
 
     private static Cell[] Cells(RoomState room, string zone) => Scenario(room).Zones.Single(z => z.Seat == zone)

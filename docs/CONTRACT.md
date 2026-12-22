@@ -233,7 +233,7 @@ type EffectDef = {
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.defeatCheck" | "damage.recoverCheck" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "special.after" | "deploy.cost" |
-    "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
+    "skirmish.beforeZones" | "skirmish.beforeDeployment" | "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
     "figure.beforeLeaveSpace" | "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.strainSuffered" | "figure.markerDiscarded" | "token.destroyed")[];
   operations: EffectOp[];
   recordDefeatAtMissionEnd?: boolean;
@@ -257,12 +257,12 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; carrying?: { tokenDefIds: string[]; minCount?: number }; carriedBy?: string; nearToken?: { defIds: string[]; range: number; none?: boolean };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; groupMarker?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; carrying?: { tokenDefIds: string[]; minCount?: number }; carriedBy?: string; nearToken?: { defIds: string[]; range: number; none?: boolean };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   emptySpaceOnly?: boolean; healthyOnly?: boolean; woundedOnly?: boolean; lowestBy?: "damage"; respectCardEffectImmunity?: boolean;
-  deploymentState?: "ready" | "readyForExchange" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
+  deploymentState?: "ready" | "readyForExchange" | "used" | "spent" | "deployed" | "open" | "reserve" | "all" | "army";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
   unitUnique?: boolean;
@@ -337,6 +337,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
 - 效果操作 `roll` 可用 `roller` 引用实际掷骰棋子，如 `source.figure` 或 `iteration.target`。提供棋子时，结果生成后先走 `dice.roll` 响应，然后把最终的图标合计写入 `storeAs` 和它的子字段，再继续原效果。响应可读取 `roll.figure`、`roll.rerollable`，可用 `source.rollScope` 按阵营和距离等筛选掷骰棋子。单位、状态和绑定棋子的卡牌缺省只响应自己的掷骰，未绑定棋子的卡牌缺省按掷骰方匹配。响应方须能看到掷骰。此窗口用 `rerollDie` 重掷 `free` 骰池。`choose` 由能看到骰面的掷骰方逐颗选择，每颗骰最多重掷一次。省略 `roller` 和玩家发起自由掷骰时沿用原流程。
 - `skirmish.setupComplete` 在遭遇战首轮开场布置结束、首次激活前触发一次。先手方可在双方完成布置后确认。直接开始首次激活或手动结束首轮时，服务器也会关闭布置并结算该时点。有开场效果入队时，结算完再提交激活或结束回合。开场效果和布置确认一起保存及撤销。
+- `skirmish.beforeZones` 和 `skirmish.beforeDeployment` 只在标准开场 `skirmish.prepare` 中各触发一次。前者在抽到任务、定下先手之后，选部署区之前。后者在选完部署区之后，留组和摆第一枚棋子之前。抽到的任务自己的效果当场生效。待选全部结清后开场才继续，和开场一起撤销。这时棋子都还没上场，选组用 `deploymentState: "army"`。手动摆放的自由开场不触发这两个时点。
 - `figure.leaveSpace` 和 `figure.enterSpace` 提供布尔值 `movement.lastStep`，仅在走到本次移动路径的最后一步时为真。单步路径也为真。途中中止不会补发终点事件。分次提交的移动各有自己的终点。判断是否在某格结束移动时，用进格窗口结合 `movement.toSpaces` 检查完整底座，按需要筛选 `movement.mode` 排除放置。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - 离格前、离格和进格窗口可用 `compare` 检查三个布尔值。`movement.figure.mobile` 表示棋子或所属组当前具有机动能力，仅本次路线按机动通行不算获得能力。`movement.figure.massive` 表示巨型。`movement.crossedImpassable` 表示本步正交平移一格时底座前沿越过了地图上一段或多段 `impassable` 边，通行例外不抹掉边的类型。离格前按计划的下一步判断。斜移、转向、放置及非相邻跳转均返回 false。推动也检查跨边，限定主动移动时须同时判断 `movement.mode` 为 `voluntary`。
@@ -424,6 +425,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `selectedZone` 填 `value: "p1" | "p2"`，在当前这一方开局选的是场景里该编号的部署区时成立。轮换先手不影响结果。只用于遭遇战。
 - `poolToken` 填 `ref`（随机堆编号）和 `value`（标记定义编号），该堆里有这种标记亮着时成立。随机堆见第 9 节。
 - `withoutMark` 填 `markOnce` 的 `key`，去掉当前周期内已被同一效果按 `targetRef` 计过次的对象。用于“每个终端每轮限一次”，用过的终端不再列为选项，也不会让人白花行动。
+- `groupMarker` 填标记编号，只留下所在部署组带有该标记的棋子。用于“被选中的组”一类规则。要按组筛选时用 `markerCount`。
 - `markerCount: {markerId, operator, value}` 按对象身上某类标记的数量筛选，用于棋子、标记物和部署组目标，比较方式与同名条件相同，没有该标记时按 0 算。`markerId: "power"` 合计四类强化。例如只给还没有补给的箱子计分。
 - `carrying: {tokenDefIds, minCount?}` 只留携带着这些标记的棋子，几种合起来至少 `minCount` 个，默认 1。用于棋子目标。例如 `{"kind":"all","objectKind":"figure","relation":"ally","includeSelf":true,"carrying":{"tokenDefIds":["supply-box"]}}`。
 - `carriedBy` 只留被携带的标记，用于标记物目标。填 `owner` 或 `opponent` 按携带者属于哪方筛选，也可填棋子引用，例如 `source.figure`。
@@ -476,6 +478,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `token.destroyed` 在遭遇战标记物被攻击或效果摧毁、已经离场后触发，移除不算。窗口提供 `destroyed.tokenDefId`、`destroyed.owner`（归属方，没有时为空）、`destroyed.seat`（动手的一方）、`destroyed.figure`（动手的棋子，可能为空）、`destroyed.space`（原来所在格，可作 `anchor`）和 `destroyed.damage`（最后一击实际承受的伤害，不超过剩余生命，直接摧毁为 0）。门被打坏不触发。
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
 - `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
+- `figure.defeated` 可用 `defeat.figure.cost` 读取被击败棋子的单体费用：单棋子单位取部署费，多棋子单位取补员费，同伴为 0。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
 - `minDamage` 按棋子当前已承受的伤害筛选 `figure` 或 `hero`。下限为非负整数，填 1 可只列出有伤害的棋子。
@@ -495,6 +498,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
 - 棋子目标可用 `unitUnique` 按单位定义的唯一性筛选。设为 false 只选非唯一单位，省略则不限。可与距离、关系和特性同时使用。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
+- `deploymentState: "army"` 列出双方军队里还没全灭的部署组，棋子不必在场，包含留组，不含同伴。用 `relation` 限定本方或对方。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
 - `cost.actionOptions` 给出按 1、2、… 个行动依次支付时的选项说明，至少两项，非空且互不重复。仅用于 `commandUser.duringActivation: true` 的指令牌，须为唯一的 `card.commandPlay` 触发效果，基础费用为 `type: "action", amount: 1`，不与其他费用合用。揭示前检查至少能支付一个通用行动。取消不扣费。结算时只列能支付的选项，只有一项时自动支付。效果用 `cost.actions` 读取实际支付量。
 - `cost.chooseMovementPoints: true` 与固定移动点费用二选一。发动者在 1 到当前余额之间选择支付点数。后续操作用 `{"ref":"cost.movementPoints"}` 读取实际支付量。允许来源场上牌用 `source.allowExhausted` 在横置期间继续提供这项能力。
@@ -550,6 +554,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `deferDefeatUntilActivation` | 无参数。用于 `figure.defeatCheck` |
 | `blockDamageRecovery` | 无参数。用于 `damage.recoverCheck` |
 | `reduceDefeatPoints` | `amount` 为正整数。仅限 `nonUniqueGroupDefeated` 响应。该组本次全灭的胜利点价值减少指定数值，最低为 0。若同时有 `halfVictoryPoints`，先减少部署牌分值，再将所得胜利点减半向下取整。原部署费用仍用于同分判定。 |
+| `doubleDefeatPoints` | 无参数。只用于任务来源的 `figure.defeated`。本次击败的部署组全灭时，对方得到的胜利点翻倍，累计击败费用不变。通常配条件 `defeat.lastInGroup`。先算减分，再翻倍，最后算减半。 |
 | `defeat` | `target`。可选布尔值 `halfVictoryPoints` 仅用于指令牌的 `card.commandPlay`，为真时本次击败若使部署组全灭，对方获得的该组胜利点减半并向下取整。击败被替代或仍有组员时不影响后续计分。 |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
@@ -617,7 +622,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围）、`perActivation?`（单位来源效果在本次激活内的执行上限） |
 | `payOpponentScore` | 防守方指令牌在 `attack.beforeSurges` 的首步。打出且未被取消后，由防守方选择正整数胜利点，最多支付现有余额。双方计分等额转移，后续操作用 `storeAs` 指定的键引用实付值。无可支付点数或结果已锁定时不询问。 |
 | `transferScore` | `amount?`（正整数，默认 1），用于 `round.end` 或 `attack.declare`。将目标棋子所属座位的对手计分转给该座位，最多转移对手现有计分。省略目标时使用效果来源棋子。 |
-| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
+| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。也可引用部署组，如 `activation.groupId`，用来做“每组每轮第一次”。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、`attack.beforeSurges`、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure?` 为发起棋子实例的上下文引用，例如 `attack.attacker`。省略 `figure` 时发出无发起棋子的信号。效果操作完成后按队列顺序处理。指定棋子但找不到实例，或任务已结束时跳过。 |
 | `revealStoryEvent` | 可填 `prompt`。任务结束前由指挥官方从带 `earlyReveal` 且尚未触发、跳过或提前公开的事件中选择一项。候选为空时直接继续。选中后通过 `story.revealedEvents` 公开说明，事件照常等待自己的触发条件。 |
@@ -750,6 +755,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
 | `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
+| `placeSecretMarker` | `markerId`、`label`、`target`（必须筛选 `objectKind: "deploymentGroup"`）、`optional?`。只用于任务来源。当前座位在所选组上暗放一枚标记，每组最多一枚，已放过的组不再列出。揭示前只有放置方看得到是哪一种。 |
+| `revealSecretMarkers` | `target`（必须筛选 `objectKind: "deploymentGroup"`）。只用于任务来源。揭示所选组上暗放的标记，变成普通的部署组标记，之后可用 `markerCount` 判断。没有暗放标记时跳过。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
@@ -1128,7 +1135,8 @@ type TableView = {
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
-            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number; setAside?: boolean }[];
+            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number; setAside?: boolean;
+            secretMarkers?: { id?: string; label?: string }[] }[];   // 暗放在组上的标记，一枚一项。对方和旁观者收到空对象
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; speed?: number; damage: number; strain: number; conditions: string[];
@@ -1428,6 +1436,28 @@ type Roll = {
         "destination": { "kind": "region", "selector": "point-2", "objectKind": "space" } }] } ] } ]
 ```
 
+任务可以让双方在部署前暗选部署组，都选完才同时公开。做法是在同一个效果里用 `forEachSeat` 依次选，选择只记在效果里，全部选完再放公开标记。中途对方只知道有人在选，日志不写选了哪组。例如双方各暗选一组侦察组，侦察组全灭时击败分翻倍：
+
+```json
+[{ "id": "pick", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+   "mode": "triggered", "timing": ["skirmish.beforeZones"],
+   "operations": [
+     { "type": "forEachSeat", "operations": [
+       { "type": "choose", "choiceId": "pick", "required": true, "prompt": "选择本方一组",
+         "source": { "kind": "playerChoice", "objectKind": "deploymentGroup", "deploymentState": "army", "relation": "ally" } },
+       { "type": "collectTargets", "storeAs": "picked",
+         "target": { "kind": "context", "objectKind": "deploymentGroup", "selector": "choice.pick" } }] },
+     { "type": "forEachTarget", "limit": 2, "target": { "kind": "context", "objectKind": "deploymentGroup", "selector": "picked" },
+       "operations": [{ "type": "changeMarker", "markerId": "scout", "label": "侦察组", "delta": 1,
+         "target": { "kind": "context", "objectKind": "deploymentGroup", "selector": "iteration.target" } }] }] },
+ { "id": "double", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+   "mode": "triggered", "timing": ["figure.defeated"],
+   "conditions": { "type": "all", "all": [
+     { "type": "compare", "ref": "defeat.lastInGroup", "operator": "eq", "value": true },
+     { "type": "markerCount", "ref": "defeat.groupId", "markerId": "scout", "operator": "gte", "value": 1 }] },
+   "operations": [{ "type": "doubleDefeatPoints" }] }]
+```
+
 没有剧本的场景可用 `trackers: { id, name, nameZh?, perSeat, value }[]` 声明公开计数器，抽任务的场景在抽中后生效。
 
 - `value` 是初始值，非负整数。`perSeat: true` 双方各有一份，桌上的编号是 `<id>-p1`、`<id>-p2`；填 `false` 时双方共用一份。
@@ -1453,6 +1483,7 @@ type Roll = {
  { "id": "mist", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
    "mode": "triggered", "timing": ["attack.roll"], "operations": [
      { "type": "modifyRoll", "roll": "current", "field": "accuracy", "delta": { "ref": "fog", "multiplier": -1 } } ] }]
+```
 
 遭遇战场景可填 `doors: [{id, edgeIds, name?, nameZh?, locked?, attackable?, openSeats?}]`，把几条门边算成一扇门。字段和规则沿用第 11 节的剧本门。同一张地图的不同任务可以各写各的，抽到哪个任务就用哪个。`edgeIds` 须是地图上的门边，每条边只能属于一扇门。省略 `locked`、`attackable`、`openSeats` 时取地图门边的初值，各边须一致。没写进 `doors` 的门边仍各算一扇。不能和剧本同时使用。
 

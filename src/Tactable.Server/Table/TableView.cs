@@ -66,6 +66,10 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachedTokenCount { get; init; }
 
+    // 只在投影时填写。对手只看得到暗放了几枚。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecretMarkerView[]? SecretMarkers { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DisplayLabel { get; init; }
 
@@ -154,6 +158,13 @@ public sealed record ChoiceOptionView(string Id, string Label)
     public string? Preview { get; init; }
 }
 public sealed record InstanceMarkerView(string Id, string Label, int Count);
+public sealed record SecretMarkerView
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+}
 
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
