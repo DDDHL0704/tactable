@@ -23,7 +23,8 @@ internal sealed partial class RuleBatchContext
         this.batch = batch;
         story?.BindBatch(this);
     }
-    internal const int MaxPerEffectAndTiming = 16;
+    // 只用来拦住互相触发的死循环。回合末几个单位各走几格，“进入一格”的效果正常就会触发二十多次。
+    internal const int MaxPerEffectAndTiming = 64;
     internal int SavedAgendaEffectCount { get; }
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
