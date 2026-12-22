@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
-import type { CardDef, ContentPackage, Op, Plan, Seat, Zone } from "../api/types";
+import type { CardDef, ContentPackage, Op, Plan, Seat, UnitDef, Zone } from "../api/types";
 import { CardFace, CardPeek } from "./CardArea";
 import { origName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -26,6 +26,51 @@ export function rosterFor(pkg: ContentPackage, seat: Seat, campaign: boolean) {
   const heroes = new Set((pkg.storybooks ?? []).flatMap((b) => b.preparation?.decks ?? []).flatMap((d) => (d.kind === "heroClass" && d.unitDefId ? [d.unitDefId] : [])));
   const priced = pkg.units.some((u) => u.cost > 0);
   return own.filter((u) => u.mode === "skirmish" || (!heroes.has(u.id) && !(priced && !(u.cost > 0))));
+}
+
+/**
+ * 方案里找不到部署组可附的附属升级牌（#1054）。每张要附到一个符合条件的不同部署组，条件和服务器一致：
+ * 单位有部署牌、是专属牌要求的单位、unique 和 massive 相等、tagsAny 命中一项特性。
+ * 逐张找组，组已被占就试着把先附的那张挪到别的组，所以先选的通用牌不会挤掉专属牌的唯一位置。
+ * 可选组少的牌先找，一样少的再看整个名单里能附的单位少不少（专属牌只有一个）：
+ * 两张牌抢一个组时，报出来的是另有选择的那张，加一组合适的单位就能解决。
+ * 只是组军时的提示：自由开场还能在桌上加组，最终以服务器开场时的检查为准。
+ */
+function unattached(plan: Plan, defOf: Map<string, CardDef>, units: UnitDef[]): CardDef[] {
+  const groups = plan.groups.flatMap((g) => {
+    const u = units.find((x) => x.id === g.unitDefId);
+    return u ? Array<UnitDef>(g.count).fill(u) : [];
+  });
+  const fits = (d: CardDef, u: UnitDef) => {
+    const up = d.skirmishUpgrade!;
+    const a = up.attachment!;
+    return (
+      u.hasDeploymentCard !== false &&
+      (!up.requiredUnitId || up.requiredUnitId === u.id) &&
+      (a.unique == null || a.unique === Boolean(u.unique)) &&
+      (a.massive == null || a.massive === Boolean(u.massive)) &&
+      (!a.tagsAny || a.tagsAny.some((t) => u.tags?.includes(t)))
+    );
+  };
+  const choices = (d: CardDef) => groups.filter((u) => fits(d, u)).length;
+  const reach = (d: CardDef) => units.filter((u) => fits(d, u)).length;
+  const slots = plan.cards
+    .flatMap((c) => {
+      const d = defOf.get(c.cardDefId);
+      return d?.skirmishUpgrade?.attachment ? Array<CardDef>(c.count).fill(d) : [];
+    })
+    .sort((a, b) => choices(a) - choices(b) || reach(a) - reach(b));
+  const holder = new Map<number, number>(); // 组的序号 → 附在上面的牌的序号
+  const place = (s: number, seen: Set<number>): boolean =>
+    groups.some((u, g) => {
+      if (seen.has(g) || !fits(slots[s], u)) return false;
+      seen.add(g);
+      const prior = holder.get(g);
+      if (prior !== undefined && !place(prior, seen)) return false;
+      holder.set(g, s);
+      return true;
+    });
+  return slots.filter((_, s) => !place(s, new Set()));
 }
 
 /**
@@ -92,6 +137,7 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const commands = skirmish ? picked((d) => d.deck === "command") : [];
   const commandCount = commands.reduce((a, c) => a + c.count, 0);
   const commandBudget = 15 + sum(upgrades, (d) => d.skirmishUpgrade?.commandCostBonus ?? 0);
+  const unfit = skirmish ? [...new Set(unattached(plan, defOf, units).map(zhName))] : [];
 
   // busy 要等重渲染才禁用按钮，连点时第二下可能已经进来；用 ref 当场挡住。
   const lock = useRef(false);
@@ -254,6 +300,7 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
               <span className={commandCount !== 15 || sum(commands, (d) => d.cost ?? 0) > commandBudget ? "over" : undefined}>
                 指令牌 <b>{commandCount}</b>/15 张 <b>{sum(commands, (d) => d.cost ?? 0)}</b>/{commandBudget} 点
               </span>
+              {unfit.length > 0 && <span className="over">{unfit.map((n) => `「${n}」`).join("")}没有可附的部署组</span>}
             </span>
           ) : (
             <span className="pb-sum">
