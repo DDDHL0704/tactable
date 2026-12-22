@@ -16,6 +16,7 @@ internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKi
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, int Penalty = 0,
     bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false)
 {
+    public bool SharedProgress { get; init; }
     public int AdjacentBonus { get; init; }
     public string[]? CombinedAttributes { get; init; }
     public StoryCheckThreatResponse? ThreatResponse { get; init; }

@@ -35,6 +35,8 @@ public sealed class StoryTokenInteractionTests
     [InlineData("carriedOnGround")]
     [InlineData("conflictingRange")]
     [InlineData("unknownGroup")]
+    [InlineData("sharedOnReference")]
+    [InlineData("unknownClaim")]
     public async Task RejectsInvalidInteractionLinksAndModifiers(string error)
     {
         await using var app = new TactableApp();
@@ -59,6 +61,14 @@ public sealed class StoryTokenInteractionTests
             rule["carriedByActor"] = true;
         if (error == "conflictingRange")
             rule["requireSameSpace"] = true;
+        if (error == "sharedOnReference")
+            rule["check"] = JsonNode.Parse("""
+                {"attributes":["skill"],"requiredSuccesses":2,"sharedProgress":true}
+                """);
+        if (error == "unknownClaim")
+            rule["when"] = JsonNode.Parse("""
+                {"type":"figure","selector":{"claimedRef":"missing"},"state":"wounded"}
+                """);
         if (error == "unknownGroup")
             rule["check"] = JsonNode.Parse("""
                 {"attributes":["skill"],"requiredSuccesses":1,"targetAdjacentModifiers":[
@@ -70,6 +80,108 @@ public sealed class StoryTokenInteractionTests
                 """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TokenProgressCanBeSharedAcrossTargetsOfOneRule(bool shared)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"ref":"left","defId":"beacon","x":3,"y":1},{"ref":"right","defId":"beacon","x":3,"y":2}]
+            """);
+        package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!["fixedAttributeSuccesses"] = 1;
+        var script = scenario["script"]!;
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"repair","target":{"kind":"token","defId":"beacon"},
+              "check":{"attributes":["strength"],"requiredSuccesses":2}}]
+            """);
+        if (shared)
+            script["interactions"]![0]!["check"]!["sharedProgress"] = true;
+        script["events"] = JsonNode.Parse("""
+            [{"id":"lit","name":"亮灯","when":{"type":"token","state":"interacted","refs":["right"]},
+              "story":{"text":"修复完成"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var actor = initial.Figures.First(f => f.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        Task<TableView> Repair(int y) => hero.Apply(new { type = "interact", figureId = actor.Id,
+            target = new { kind = "token", id = initial.Tokens.Single(t => t.Y == y).Id } }, token);
+        var first = await Repair(1);
+        Assert.Equal(1, Assert.Single(first.Rolls).Test!.Retained);
+        var second = await Repair(2);
+        Assert.Equal(shared ? 2 : 1, second.Rolls.Single(r => r.Seq == second.Seq).Test!.Total);
+        Assert.Equal(shared, second.Story!.Events.Any(e => e.Id == "lit"));
+    }
+
+    [Theory]
+    [InlineData("claimed", true)]
+    [InlineData("removed", false)]
+    public async Task OnlyClaimantCanEvacuateAfterRestart(string reason, bool claimed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var player = Guid.NewGuid().ToString();
+        string room;
+        string actorId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await Package(http);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"] = JsonNode.Parse("""
+                [{"id":"depot","name":"仓库","cells":[[2,1],[2,2],[3,1]]}]
+                """);
+            script["interactions"] = JsonNode.Parse("""
+                [{"id":"take","target":{"kind":"token","ref":"cart"},"actor":{"hero":true}}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"take","name":"交接","when":{"type":"token","state":"interacted","refs":["cart"]},
+                  "actions":[{"type":"token.remove","byActor":true}]},
+                 {"id":"leave","name":"离开","when":{"type":"round","timing":"end","rounds":[1]},
+                  "actions":[{"type":"figure.evacuate","selector":{"claimedRef":"cart"},"regionId":"depot"}]}]
+                """);
+            script["events"]![0]!["actions"]![0]!["reason"] = reason;
+            script["results"] = JsonNode.Parse("""
+                [{"id":"done","winner":"p2","story":{"text":"交接完成"},
+                  "when":{"type":"figure","state":"evacuated","selector":{"heroes":true,"claimedRef":"cart","match":"all"}}}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            await using var hero = new TableSession(app, player);
+            room = await StoryEngineTests.Start(http, player, token);
+            var initial = await hero.Connect(room, "运输队", token);
+            var actor = initial.Figures.Last(f => f.Owner == "p2");
+            actorId = actor.Id;
+            var cart = initial.Tokens.Single(t => t.X == 3);
+            await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+            var taken = await hero.Apply(new { type = "interact", figureId = actor.Id,
+                target = new { kind = "token", id = cart.Id } }, token);
+            Assert.DoesNotContain(taken.Tokens, t => t.Id == cart.Id);
+            await hero.Apply(new { type = "activation.end" }, token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, player);
+        await restored.Connect(room, "运输队", token);
+        await using var officer = new TableSession(restarted);
+        await officer.Join(room, "守卫", "p1", token);
+        await restored.Apply(new { type = "round.end" }, token);
+        var finished = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(claimed, finished.Figures.Single(f => f.Id == actorId).Evacuated);
+        Assert.False(finished.Figures.Single(f => f.Owner == "p2" && f.Id != actorId).Evacuated);
+        Assert.Equal(claimed ? "done" : null, finished.Story!.Result?.Id);
     }
 
     [Fact]

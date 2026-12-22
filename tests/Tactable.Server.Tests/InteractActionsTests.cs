@@ -1269,7 +1269,8 @@ public sealed class InteractActionsTests
         Assert.Equal(1, Assert.Single(room.Board.Figures, figure => figure.Id == actor.Id).Damage);
         Assert.Equal(0, Assert.Single(room.Board.Figures, figure => figure.Id == other.Id).Damage);
         var story = room.Board.Story!;
-        Assert.Equal(new StoryTokenRemoval(passed ? "claimed" : "removed", "p2"), story.RemovedTokens["controls"]);
+        Assert.Equal(new StoryTokenRemoval(passed ? "claimed" : "removed", "p2",
+            ClaimantFigureId: passed ? actor.Id : null), story.RemovedTokens["controls"]);
         Assert.Single(story.Events, entry => entry.Id == (passed ? "claim" : "discard"));
         Assert.DoesNotContain(story.Events, entry => entry.Id == (passed ? "discard" : "claim"));
         Assert.Equal(hero, story.Events.Any(entry => entry.Id == "hero-check"));
