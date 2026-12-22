@@ -1535,16 +1535,17 @@ type Roll = {
       "tokenDefIds": ["beacon"], "controlledBy": "owner" } } }] }
 ```
 
-例如每轮末巡逻兵各向最近的棋子走 2 格，几枚一样近时由先手选：
+任务效果里的待选默认由触发这次时点的一方做，轮末就是点结束回合的人。要由先手做，套一层 `limit: 1` 的 `forEachSeat`。例如每轮末巡逻兵各向最近的棋子走 2 格，几枚一样近时由先手选：
 
 ```json
 [{ "id": "hunt", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
    "mode": "triggered", "timing": ["round.end"], "operations": [
-     { "type": "forEachTarget", "limit": 8, "target": { "kind": "all", "objectKind": "token", "tokenDefIds": ["rover"] }, "operations": [
-       { "type": "choose", "choiceId": "prey", "required": true, "prompt": "选择追赶谁",
-         "source": { "kind": "playerChoice", "objectKind": "figure", "anchor": "iteration.target", "nearest": true } },
-       { "type": "pushToken", "spaces": 2, "toward": "choice.prey",
-         "target": { "kind": "context", "objectKind": "token", "selector": "iteration.target" } }] }] }]
+     { "type": "forEachSeat", "limit": 1, "operations": [
+       { "type": "forEachTarget", "limit": 8, "target": { "kind": "all", "objectKind": "token", "tokenDefIds": ["rover"] }, "operations": [
+         { "type": "choose", "choiceId": "prey", "required": true, "prompt": "选择追赶谁",
+           "source": { "kind": "playerChoice", "objectKind": "figure", "anchor": "iteration.target", "nearest": true } },
+         { "type": "pushToken", "spaces": 2, "toward": "choice.prey",
+           "target": { "kind": "context", "objectKind": "token", "selector": "iteration.target" } }] }] }] }]
 ```
 
 遭遇战场景可填 `doors: [{id, edgeIds, name?, nameZh?, locked?, attackable?, openSeats?}]`，把几条门边算成一扇门。字段和规则沿用第 11 节的剧本门。同一张地图的不同任务可以各写各的，抽到哪个任务就用哪个。`edgeIds` 须是地图上的门边，每条边只能属于一扇门。省略 `locked`、`attackable`、`openSeats` 时取地图门边的初值，各边须一致。没写进 `doors` 的门边仍各算一扇。不能和剧本同时使用。
