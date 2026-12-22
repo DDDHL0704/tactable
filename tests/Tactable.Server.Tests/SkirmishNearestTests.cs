@@ -61,11 +61,11 @@ public sealed class SkirmishNearestTests
     }
 
     private const string Hunt = """
-        [{"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"token","tokenDefIds":["rover"]},"operations":[
+        [{"type":"forEachSeat","limit":1,"operations":[{"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"token","tokenDefIds":["rover"]},"operations":[
           {"type":"choose","choiceId":"prey","required":true,"prompt":"选择追赶谁",
             "source":{"kind":"playerChoice","objectKind":"figure","anchor":"iteration.target","nearest":true}},
           {"type":"pushToken","spaces":2,"toward":"choice.prey",
-            "target":{"kind":"context","objectKind":"token","selector":"iteration.target"}}]}]
+            "target":{"kind":"context","objectKind":"token","selector":"iteration.target"}}]}]}]
         """;
 
     [Fact]
@@ -97,6 +97,11 @@ public sealed class SkirmishNearestTests
         var ended = await game.Choose(game.Red, await EndRound(game), red);
         Assert.Null(ended.Action.Choice);
         Assert.Equal((2, 0), Cell(ended, "rover"));
+
+        // 第二轮蓝方先手，由蓝方选，红方看不到选项。
+        var second = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Null(second.Action.Choice!.Options);
+        Assert.Equal([red], Options(await game.Pending(game.Blue, second)));
     }
 
     [Theory]
