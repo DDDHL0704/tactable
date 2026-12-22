@@ -550,6 +550,8 @@ public sealed record StoryAction(string Type)
     public string[]? DefIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Shuffle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RevealOnAttackOrDamage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FigureSelector? Selector { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

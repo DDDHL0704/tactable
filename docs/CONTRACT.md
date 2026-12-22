@@ -2047,7 +2047,7 @@ type StoryResultDef = {
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `region.reveal` | `regionId`，揭示当前地图阶段中带 `hidden: true` 的区域，恢复其格子、贴图和地图边。操作进入同一批日志和撤销；重复揭示不再产生变化。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
-| `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |
+| `token.assign` | `refs, defIds, shuffle?, revealOnAttackOrDamage?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。可攻击标记可填 `revealOnAttackOrDamage: true`，分配后指挥方也看不到暗面身份。自动攻击确认目标后、宣告效果前翻开，手动攻击在掷骰时翻开。未成为主目标的标记实际受到正伤害时也翻开。预览和手动修正不翻开。揭示仍受标记原有可见范围限制。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。用 `ref, byActor: true` 把指定标记交给本批次实际发起互动的棋子，此时省略 `refs`、`groupRef` 和 `index`。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。用 `refs` 时接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |
 | `token.claim` | `chooseSeat, tokenOptions: [{ref, when?}]`。按当前桌面条件筛选该座位可见、正面朝上且无人携带的在场标记物。无候选跳过，单项直接拿取，多项由该座位通过 `story.chooseToken` 选择一枚。以标记物实例编号选择，移除原因是 `claimed`，记在选择方名下。 |

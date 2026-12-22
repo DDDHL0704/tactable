@@ -35,7 +35,12 @@ internal static class StoryVisibility
         Allows(story.Tokens.GetValueOrDefault(tokenId)?.Audience, seat);
 
     public static bool CanSeeTokenFace(StoryState story, TokenView token, string? seat) =>
-        token.FaceUp || seat == "p1" || seat == "p2" && story.Tokens.GetValueOrDefault(token.Id)?.FaceKnownToHeroes == true;
+        token.FaceUp || (seat switch
+        {
+            "p1" => story.Tokens.GetValueOrDefault(token.Id)?.RevealOnAttackOrDamage != true,
+            "p2" => story.Tokens.GetValueOrDefault(token.Id)?.FaceKnownToHeroes == true,
+            _ => false
+        });
 
     public static bool CanSeeGroup(BoardState board, string groupId, string? seat) =>
         seat == "p1" || board.Story?.UnrevealedReserveGroups.ContainsKey(groupId) != true;
