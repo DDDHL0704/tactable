@@ -437,7 +437,10 @@ internal sealed partial class StoryEngine
         var label = token.FaceUp ? token.Label : "暗面标记";
         if (action == "token.remove")
         {
-            RemoveStoryToken(token, reason ?? "removed", actorSeat);
+            // 领取后物件已离场。只记实际互动者，不从当前激活组或座位反推。
+            var claimant = byActor && reference is null && reason == "claimed"
+                ? tokenCheck?.FigureId ?? interactingFigureId : null;
+            RemoveStoryToken(token, reason ?? "removed", actorSeat, claimant);
             return new(action, $"{BoardActions.TokenRemovalVerb(reason)}标记物 {label}", audience);
         }
 
@@ -448,7 +451,7 @@ internal sealed partial class StoryEngine
         return new(action, $"翻面标记物 {label}", audience);
     }
 
-    private void RecordRemoval(string id, string reason, string? seat, TokenView? token = null)
+    private void RecordRemoval(string id, string reason, string? seat, TokenView? token = null, string? claimant = null)
     {
         if (state.Tokens.GetValueOrDefault(id)?.Ref is not { } reference)
             return;
@@ -459,7 +462,7 @@ internal sealed partial class StoryEngine
             && (script.Setup?.Actions ?? []).Concat(script.Events.SelectMany(item => item.Actions ?? []))
                 .Any(action => action.Type == "deploy.openWindow" && action.NearestToClaimedTokenRefs?.Contains(reference) == true)
             ? new(++state.ClaimSequence, state.MapStageId, token.X, token.Y) : null;
-        state.RemovedTokens[reference] = new(reason, seat, claim);
+        state.RemovedTokens[reference] = new(reason, seat, claim, claimant);
     }
 
     internal void RevealInteractionToken(string tokenId, string seat, bool publicly)

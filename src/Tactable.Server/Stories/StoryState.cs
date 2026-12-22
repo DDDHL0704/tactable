@@ -113,7 +113,8 @@ internal sealed record PriorityActivation(string GroupId, int Round);
 
 internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false);
 internal sealed record StoryTokenRemoval(string Reason, string? Seat,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryClaim? Claim = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryClaim? Claim = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClaimantFigureId = null);
 internal sealed record StoryClaim(int Sequence, string StageId, int X, int Y);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
 internal sealed record StoryLog(string Type, string Text, string? Audience = null);
