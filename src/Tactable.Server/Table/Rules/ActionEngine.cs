@@ -996,9 +996,12 @@ internal static class ActionEngine
     internal static bool IsMassive(RoomState room, FigureView figure) =>
         room.Package.Units.Any(unit => unit.Id == figure.UnitDefId && unit.Massive);
 
-    internal static HashSet<Cell>? ForbiddenInterior(RoomState room, MapDef map, FigureView? figure) =>
-        room.Mode == "campaign" && map.InteriorCells is { Length: > 0 } cells
-            && figure is not null && IsMassive(room, figure)
+    internal static bool HasMassiveInteriorPermission(BoardState board, FigureView figure) =>
+        board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.AllowMassiveInterior == true;
+
+    internal static HashSet<Cell>? ForbiddenInterior(RoomState room, BoardState board, FigureView? figure) =>
+        room.Mode == "campaign" && board.Map.InteriorCells is { Length: > 0 } cells
+            && figure is not null && IsMassive(room, figure) && !HasMassiveInteriorPermission(board, figure)
             ? cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet() : null;
 
     internal static bool PushPrevented(BoardState board, FigureView figure) =>
@@ -1062,7 +1065,7 @@ internal static class ActionEngine
             // 只用本次测算可见的棋子，避免预览暴露隐藏的部署组。
             var otherIds = board.Figures.Where(other => other.Id != figure.Id && IsMassive(room, other))
                 .Select(other => other.Id).ToHashSet();
-            forbidden = ForbiddenInterior(room, map, figure) ?? [];
+            forbidden = ForbiddenInterior(room, board, figure) ?? [];
             forbidden.UnionWith(figures.Where(other => otherIds.Contains(other.Id)).SelectMany(other => other.Cells));
         }
         bool IgnoresCost(string cost) => exemptions?.Contains(cost) == true
