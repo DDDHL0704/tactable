@@ -518,7 +518,9 @@ internal static class StoryValidation
                         or "figure.place" or "token.place" or "token.move")
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && (action.Placement?.PushSpaces is null || action.Type == "token.move")
-                    && (action.DamageDice is null || action is { Type: "figure.adjust", ByActor: true })
+                    && (action.DamageDice is null || action is { Type: "figure.adjust", Damage: null }
+                        && (action.ByActor || action.ChooseSeat is not null)
+                        && action.DamageDice.Length is > 0 and <= 100 && action.DamageDice.All(dice.Contains))
                     && (!action.IncludeOpeningAlly || !setup && action is
                         { Type: "hero.place", OffMapOnly: true, HeroId: null, UnitDefId: null, Damage: null })
                     && (setup || action.Type != "ally.reserve")
@@ -868,8 +870,6 @@ internal static class StoryValidation
 
         private bool ValidActorAdjustment(StoryAction action) => action.GroupRef is null && action.Index is null
             && action.ChooseSeat is null && action.Selector is null
-            && (action.DamageDice is null || action.Damage is null
-                && action.DamageDice.Length is > 0 and <= 100 && action.DamageDice.All(dice.Contains))
             && ValidMovementPoints(action.MovementPoints)
             && (action.ConditionsAdd ?? []).All(conditionDefs.Contains)
             && (action.ConditionsRemove ?? []).All(conditionDefs.Contains);

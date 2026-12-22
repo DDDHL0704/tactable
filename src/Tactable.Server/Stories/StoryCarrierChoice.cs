@@ -12,7 +12,7 @@ internal sealed partial class StoryEngine
     private sealed record CarrierChoice(PlacementFrame[] Frames, ChoiceContinuation Signals);
     private sealed record FigureAdjustmentChoice(PlacementFrame[] Frames, ChoiceContinuation Signals);
 
-    private StoryLog? StartFigureAdjustmentChoice(StoryAction action, PlacementFrame frame, string? timing)
+    private StoryLog? StartFigureAdjustmentChoice(StoryAction action, string? audience, string? timing)
     {
         var seat = action.ChooseSeat!;
         var figures = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
@@ -21,7 +21,7 @@ internal sealed partial class StoryEngine
         if (figures.Length == 0)
             return new(action.Type, "没有符合条件的棋子");
         if (figures.Length == 1)
-            return AdjustFigure(action, figures[0]);
+            return AdjustFigure(action, figures[0], audience);
 
         var options = figures.Select(figure => new ChoiceOptionView(figure.Id,
             GroupDisplay.Figure(board, figure))).ToArray();
@@ -38,13 +38,14 @@ internal sealed partial class StoryEngine
         RestoreChoiceSignals(pending.Signals);
         placementFrames.AddRange(pending.Frames);
         var frame = placementFrames[^1];
-        var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
+        var item = frame.EventId is { } id ? script.Events.Single(entry => entry.Id == id) : null;
+        var actions = item is null ? script.Setup?.Actions : item.Actions;
         var action = actions![frame.NextAction - 1];
         var figure = board.Figures.Find(candidate => candidate.Id == option
             && IsDeployed(candidate) && !candidate.IsIncapacitated && SelectsFigure(action.Selector!, candidate));
         if (figure is null || !StoryVisibility.CanSeeFigure(board, option, action.ChooseSeat))
             throw new OperationError("该棋子当前不能选择");
-        RecordAction(frame, AdjustFigure(action, figure));
+        RecordAction(frame, AdjustFigure(action, figure, item?.Audience));
         CheckResult(frame.Timing);
         ResumeActionFrames(pending.Signals.Timing);
     }
