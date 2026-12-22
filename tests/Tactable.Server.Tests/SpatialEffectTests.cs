@@ -835,6 +835,36 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task OpeningGroupedDoorRequiresClosedDoorInRangeBeforePaying()
+    {
+        var room = await Create("""
+            {
+              "id":"open-yard","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "operations":[{"type":"openDoor","target":{"kind":"range","range":2,"anchor":"source.figure","objectKind":"door"}}]
+            }
+            """, edges: [new("v:2,1", "door", false), new("v:2,2", "door", false), new("v:6,1", "door", false)],
+            doors: [new("yard-door", ["v:2,1", "v:2,2"])]);
+        var board = room.Board;
+        var guard = Figure("guard", 1, 1) with { GroupId = "guards" };
+        board.Figures.Add(guard);
+        board.Groups.Add(new(guard.GroupId, guard.Owner, guard.UnitDefId, guard.Label, false, [guard.Id]));
+        board.Activation = new(guard.GroupId, guard.Owner, guard.Id, 2, []) { Id = "guard-turn" };
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+
+        var rules = Batch(room, new RuleBatch("open-yard"));
+        EffectRuntime.Activate(rules, Assert.Single(Options()).Id);
+        rules.Drain();
+        Assert.All(board.Map.Edges.Take(2), edge => Assert.True(edge.Open));
+        Assert.False(board.Map.Edges[2].Open);
+        Assert.Equal(1, board.Activation.ActionsLeft);
+
+        board.Activation = new(guard.GroupId, guard.Owner, guard.Id, 2, []) { Id = "next-turn" };
+        Assert.Empty(Options());
+    }
+
+    [Fact]
     public async Task ClosingGroupedDoorOffersOnlyOpenDoorsAndLetsTheDisplacedFiguresControllerChoose()
     {
         var room = await Create("""

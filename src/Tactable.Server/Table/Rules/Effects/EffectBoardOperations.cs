@@ -602,7 +602,8 @@ internal sealed partial class EffectExecution
         var actions = Number("actions", 1, incapacitate ? 1 : 2);
         ActionEngine.SetActivationLimits(Board, figure, new(actions,
             Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"), Read<string[]>("allowedEffects"),
-            Read<bool>("preventPush"), Read<bool>("movementPointsOnlyDuringActivation")));
+            Read<bool>("preventPush"), Read<bool>("movementPointsOnlyDuringActivation"),
+            Read<bool>("movementPointsOnlyFromMove")));
         if (incapacitate)
         {
             var flags = new Dictionary<string, bool>(figure.Flags) { ["incapacitated"] = true };
