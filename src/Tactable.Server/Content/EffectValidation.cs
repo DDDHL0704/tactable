@@ -338,8 +338,8 @@ internal sealed partial class EffectValidation
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
         if (effect.Limits is { PerRoundPerGroup: { } groupRoundLimit })
-            Require(groupRoundLimit > 0 && effect.Source.Kind == "unit",
-                $"{label}的 perRoundPerGroup 需要单位来源和正整数次数");
+            Require(groupRoundLimit > 0 && (effect.Source.Kind == "unit" || effect.Source.ActivationActor),
+                $"{label}的 perRoundPerGroup 需要单位来源或 activationActor，以及正整数次数");
         if (effect.Limits is { PerRoundByActivationTokens: true } roundLimit)
             Require(roundLimit.PerRound is null && effect.Source.Kind != "mission",
                 $"{label}的 perRoundByActivationTokens 需要棋子来源，且不能同时设置 perRound");
@@ -418,6 +418,10 @@ internal sealed partial class EffectValidation
         if (effect.Conditions is { } expression)
             ValidateCondition(expression, $"{label}的 conditions", 0,
                 allowControlQuery: !effectTimings.Contains(RuleTiming.ControlCheck));
+
+        // 互动限制若反查能否互动，会无限递归。
+        Require(!effectTimings.Contains(RuleTiming.InteractCheck) || !UsesCondition(effect.Conditions, "canInteract"),
+            $"{label}的 interact.check 不能再用 canInteract 条件");
 
         var missionSource = effect.Source.Kind is "scenario" or "mission" or "storybook";
         if (effect.OrderBy is not null)
@@ -630,6 +634,7 @@ internal sealed partial class EffectValidation
             $"{label}的 controlledBy 需要 token 目标，填 owner 或 opponent");
         Require(target.AwayFrom is null || target.AwayFrom is { Ref: { } center, Range: >= 0 } && Text(center),
             $"{label}的 awayFrom 需要非空 ref 和非负 range");
+        Require(target.WithoutMark is null || Text(target.WithoutMark), $"{label}的 withoutMark 需要 markOnce 的 key");
         Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
             $"{label}的 terrain 需要 space 目标，填地图地形字符");
         Require(target.TokenSide is null || target.ObjectKind == "token" && target.TokenSide is "front" or "back",
@@ -747,6 +752,7 @@ internal sealed partial class EffectValidation
             "moreTargets" => expression.Target is not null && expression.Than is not null,
             "selectedZone" => expression.Value is { } zone && String(zone) is "p1" or "p2",
             "poolToken" => Text(expression.Ref) && expression.Value is { } face && Text(String(face)),
+            "canInteract" => Text(expression.Ref),
             "canAttack" => Text(expression.Ref) && (expression.TargetRef is null || Text(expression.TargetRef)),
             "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
                 && (expression.Target is { } markerTarget

@@ -23,6 +23,7 @@ internal sealed partial class EffectExecution
             "not" => !Matches(expression.Not),
             "hasTargets" => Candidates(expression.Target!, limit: false).Length >= (expression.Target!.MinCount ?? 1),
             "canAttack" => CanAttack(expression),
+            "canInteract" => CanInteract(expression.Ref!),
             "markerCount" => MarkerCountMatches(expression),
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
@@ -430,6 +431,7 @@ internal sealed partial class EffectExecution
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
                 (spec.ControlledBy is not { } side || ControlledBy(item, side)) &&
                 (spec.AwayFrom is not { } away || IsAwayFrom(item, away)) &&
+                (spec.WithoutMark is not { } markKey || !HasTargetMark(item, markKey)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>

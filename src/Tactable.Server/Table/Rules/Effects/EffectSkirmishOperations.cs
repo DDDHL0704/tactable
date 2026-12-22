@@ -60,6 +60,16 @@ internal sealed partial class EffectExecution
         state.Values[key + ".count"] = JsonSerializer.SerializeToElement(ids.Length);
     }
 
+    // 任务提供的互动不走通用互动入口，仍要遵守棋子不能互动的限制。
+    private bool CanInteract(string reference) => FindTarget(Reference(reference))?.Figure is { } figure
+        && EffectRuntime.InPlay(figure) && EffectRuntime.InteractionBlocked(rules.Room, Board, figure) is null;
+
+    // 与 markOnce 的 targetRef 配套。用过的对象不再列入候选，免得白花行动。
+    private bool HasTargetMark(EffectTarget target, string key) => Board.Effects.Marks.Any(mark =>
+        mark.TargetId == target.Id && mark.Key == key
+        && (mark.EffectId is null || mark.EffectId == Definition.Id || mark.EffectId == Source.Id)
+        && mark.Period == EffectRuntime.Period(Board, mark.Scope, state.Window.AttackId));
+
     // 隔着墙量不出距离也算远离。
     private bool IsAwayFrom(EffectTarget target, AwayFromSpec away)
     {
