@@ -109,8 +109,39 @@ public sealed class StoryChoiceTests
         Assert.Equal(2, finished.Trackers.Single(tracker => tracker.Id == "panic").Value);
     }
 
-    [Fact]
-    public async Task StoryCanAskASeatToChooseAFigureForDamage()
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("unknown")]
+    [InlineData("fixed")]
+    [InlineData("no-choice")]
+    public async Task RejectsInvalidDamageDiceForChosenFigure(string invalid)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var action = JsonNode.Parse("""
+            {"type":"figure.adjust","chooseSeat":"p1","selector":{"seat":"p2"}}
+            """)!.AsObject();
+        var die = package["dice"]![0]!["id"]!.GetValue<string>();
+        action["damageDice"] = invalid == "empty" ? new JsonArray() : new JsonArray(invalid == "unknown" ? "missing" : die);
+        if (invalid == "fixed")
+            action["damage"] = 1;
+        if (invalid == "no-choice")
+            action.Remove("chooseSeat");
+        var item = JsonNode.Parse("""
+            {"id":"volley","name":"远程齐射","mode":"manual","when":{"type":"manual"},"hint":{"text":"选择一枚棋子"}}
+            """)!;
+        item["actions"] = new JsonArray(action);
+        package["scenarios"]![0]!["script"]!["events"] = new JsonArray(item);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task StoryCanAskASeatToChooseAFigureForDamage(bool rollDamage, bool singleTarget)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -122,12 +153,37 @@ public sealed class StoryChoiceTests
               "hint":{"text":"选择一枚棋子"},"actions":[{"type":"figure.adjust","chooseSeat":"p1",
                 "selector":{"seat":"p2","match":"all"},"damage":2}]}]
             """);
+        object? heroes = null;
+        if (singleTarget)
+        {
+            var other = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!.DeepClone();
+            other["id"] = "other-hero";
+            package["units"]!.AsArray().Add(other);
+            package["scenarios"]![0]!["script"]!["events"]![0]!["actions"]![0]!["selector"]!["unitDefId"] = "p2-unit-3";
+            heroes = new[]
+            {
+                new { id = "scout", unitDefId = "p2-unit-3", name = "巡线员" },
+                new { id = "runner", unitDefId = "other-hero", name = "联络员" }
+            };
+        }
+        if (rollDamage)
+        {
+            var item = package["scenarios"]![0]!["script"]!["events"]![0]!;
+            item["audience"] = "p1";
+            var action = item["actions"]![0]!.AsObject();
+            action.Remove("damage");
+            action["damageDice"] = new JsonArray("impact", "impact");
+            package["dice"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"impact","name":"伤害骰","color":"#123456","pool":"attack",
+                 "faces":[{"damage":1},{"damage":1},{"damage":1},{"damage":1},{"damage":1},{"damage":1}]}
+                """));
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
         await using var hero = new TableSession(app);
         await using var officer = new TableSession(app);
-        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token, heroes: heroes);
         var initial = await hero.Connect(room, "运输队", token);
         await officer.Join(room, "守卫", "p1", token);
         var figures = initial.Figures.Where(figure => figure.Owner == "p2").Take(2).ToArray();
@@ -136,14 +192,29 @@ public sealed class StoryChoiceTests
         await hero.Apply(new { type = "figure.move", figureId = figures[1].Id, x = 5, y = 2, reason = "布置棋子" }, token);
 
         var pending = await officer.Apply(new { type = "story.trigger", eventId = "volley" }, token);
-        var choice = Assert.IsType<ChoiceView>(pending.Action.Choice);
-        Assert.Equal("story.adjustFigure", choice.Kind);
-        var selected = figures[0];
-        var resolved = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
-            optionId = selected.Id, seq = pending.Seq, requestId = "select-figure" }, token);
+        var selected = singleTarget ? figures.Single(f => f.UnitDefId == "p2-unit-3") : figures[0];
+        var resolved = pending;
+        if (!singleTarget)
+        {
+            var choice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+            Assert.Equal("story.adjustFigure", choice.Kind);
+            Assert.Empty(pending.Rolls);
+            resolved = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                optionId = selected.Id, seq = pending.Seq, requestId = "select-figure" }, token);
+        }
+        if (rollDamage)
+        {
+            var roll = Assert.Single(resolved.Rolls);
+            Assert.Equal(selected.Id, roll.TargetFigureId);
+            Assert.Equal(2, roll.Dice.Length);
+            Assert.Empty((await hero.View(view => view.Seq == resolved.Seq, token)).Rolls);
+        }
         Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == selected.Id).Damage);
-        Assert.Equal(0, resolved.Figures.Single(figure => figure.Id == figures[1].Id).Damage);
+        Assert.All(resolved.Figures.Where(f => f.Id != selected.Id), f => Assert.Equal(0, f.Damage));
         Assert.Null(resolved.Action.Choice);
+        var restored = await officer.Apply(new { type = "undo" }, token);
+        Assert.Empty(restored.Rolls);
+        Assert.Equal(0, restored.Figures.Single(figure => figure.Id == selected.Id).Damage);
     }
 
     [Fact]
