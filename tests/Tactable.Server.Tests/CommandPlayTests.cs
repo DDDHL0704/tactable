@@ -201,6 +201,12 @@ public sealed class CommandPlayTests
         await player.Apply(new { type = "card.add", defId = $"{seat}-card-01", zoneId }, token);
         var hand = await player.Apply(new { type = "card.add", defId = $"{seat}-card-02", zoneId }, token);
         var plays = hand.Zones.Single(z => z.Id == zoneId).Cards.Select(c => new { cardId = c.Id }).ToArray();
+        if (expected == (seat == "p1" ? redScore : blueScore))
+        {
+            var refused = await player.Do(new { type = "card.playCommands", plays, seq = hand.Seq, requestId = "no-lead" }, token);
+            Assert.Equal("现在没有合法目标，或不满足这张牌的使用条件", refused.Error);
+            return;
+        }
         var done = await player.Apply(new { type = "card.playCommands", plays }, token);
         Assert.Equal(expected, done.Trackers.Single(t => t.Id == tracker).Value);
         var undo = await player.Apply(new { type = "undo" }, token);
