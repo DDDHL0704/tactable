@@ -41,7 +41,7 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
-import { MapView, type MapViewProps, type Ping } from "./MapView";
+import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
@@ -582,10 +582,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       (myChoice?.options ?? []).flatMap((o) => {
         // 落点选项（编号 cell:x:y）由 choiceCells 画成可落格。#1052 起这类选项也带 cell，这里再画准星就重了一层，
         // 落点上站着棋子时还和 occupiedChoice 的框同键。
-        if (optionCell(myChoice?.kind, o.id)) return [];
+        if (optionCell(myChoice?.kind, o)) return [];
         // 服务器给了零基坐标就用它（目标改向 #251；#1060 起攻击、顺劈、效果选格都带）。下面按编号和标签找格子的只作兜底。
         // 剧情检定选目标标记还带标记实例（#666）：准星画在那一枚上，点哪枚选哪项。
-        if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(o.tokenId ? { tokenId: o.tokenId } : {}) }];
+        // 剧情选标记（story.chooseToken）#1106 起也带 cell，编号就是标记编号：照旧记下这一枚，同格几枚时点哪枚选哪项。
+        if (o.cell) {
+          const tokenId = o.tokenId ?? view.tokens.find((x) => x.id === o.id && !x.carrierFigureId)?.id;
+          return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(tokenId ? { tokenId } : {}) }];
+        }
         const target = targetCell(myChoice?.kind, o.id);
         if (target) return [{ ...target, key: o.id }];
         const m = /（(\d+)，(\d+)）/.exec(o.label);
@@ -614,7 +618,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const choiceCells = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
-        const c = optionCell(myChoice?.kind, o.id);
+        const c = optionCell(myChoice?.kind, o);
         return c ? [{ ...c, key: o.id }] : [];
       }),
     [myChoice],
@@ -632,6 +636,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     [...choiceMarks, ...choiceCells].find((m) => !("tokenId" in m) && m.x === t.x && m.y === t.y)?.key;
   const figureCells = (f: Figure) =>
     f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
+  // 区域名字避开棋子和地上的标记：名字写在区域上沿，会压住那格棋子的血条，有棋子时挪到区域里别的空处。
+  const mapRegions = useMemo(() => {
+    if (!sceneRegions?.length) return undefined;
+    const figures = new Set<string>();
+    for (const f of view.figures) {
+      if (f.defeated || f.x === null || f.y === null) continue;
+      for (let i = 0; i < f.w * f.h; i++) figures.add(`${f.x + (i % f.w)},${f.y + Math.floor(i / f.w)}`);
+    }
+    const taken = new Set(figures);
+    for (const t of view.tokens) if (!t.carrierFigureId) taken.add(`${t.x},${t.y}`);
+    return sceneRegions.map((r) => ({ ...r, labelAt: regionLabelAt(r.cells, r.name, taken, figures) }));
+  }, [sceneRegions, view.figures, view.tokens]);
   /**
    * 点中棋子时选哪个待选项：大型目标的几个占格各是一个选项，按点中的那一格选。
    * 点中的格上没有选项时，这枚棋子只对应一个选项（选携带者这类，准星只画在左上格）才选它；对应几个就不猜，等玩家点准星或待选区的按钮。
@@ -938,7 +954,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
-            regions: sceneRegions?.length ? sceneRegions : undefined,
+            regions: mapRegions,
             hints: hints.length ? hints : undefined,
             routeFigureId: movingId,
             // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。
@@ -1645,6 +1661,8 @@ function StatusHud({
   // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
   const trackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
+  // 额外胜利分（#1107）：和胜利点写在一起，双方一眼看到合计；可能有几项，按方加总。
+  const bonusOf = (s: Seat | null) => view.trackers.filter((t) => t.bonus && t.owner !== null && t.owner === s);
   // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
   const phased = view.mode === "campaign" && view.phase !== undefined;
   // 剧本部署窗口（#181）期间暂停激活和换轮，状态条只说在等指挥官方部署；它也可能开在轮末的状态阶段里。
@@ -1815,7 +1833,7 @@ function StatusHud({
       )}
       {manual && !view.action?.choice && (
         <div className="hud-manual-row">
-          {trackers.map((t) => (
+          {[...trackers, ...bonusOf(view.you)].map((t) => (
             <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} paused={choosing} run={run} />
           ))}
           {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
@@ -1831,8 +1849,19 @@ function StatusHud({
             const t = vp(s);
             const value = t?.value ?? 0;
             const mine = t && view.you === s;
+            const bonus = bonusOf(s);
+            const extra = bonus.reduce((n, b) => n + b.value, 0);
+            const pct = (n: number) => Math.min(100, (n / VICTORY) * 100);
             return (
-              <div key={s} className={`vp ${s}`} title={`${name(s)}的胜利点，到 ${VICTORY} 分获胜`}>
+              <div
+                key={s}
+                className={`vp ${s}`}
+                title={
+                  bonus.length
+                    ? `${name(s)}已得 ${value} 分，${bonus.map((b) => b.name).join("、")}另算 ${extra} 分，合计到 ${VICTORY} 分获胜；额外分随局面变，没了就不算`
+                    : `${name(s)}的胜利点，到 ${VICTORY} 分获胜`
+                }
+              >
                 {mine && (
                   <button className="step" title="胜利点减 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
                     −
@@ -1844,8 +1873,14 @@ function StatusHud({
                     +
                   </button>
                 )}
+                {bonus.length > 0 && (
+                  <span className="vp-bonus">
+                    额外 <b>{extra}</b>
+                  </span>
+                )}
                 <span className="vp-bar">
-                  <i style={{ width: `${Math.min(100, (value / VICTORY) * 100)}%` }} />
+                  <i style={{ width: `${pct(value)}%` }} />
+                  {extra > 0 && <i className="extra" style={{ width: `${pct(value + extra) - pct(value)}%` }} />}
                 </span>
               </div>
             );
@@ -1862,6 +1897,11 @@ function StatusHud({
 }
 
 type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; cells: { x: number; y: number }[] };
+/** 剧本部署窗口另定的基础费用（#1104）：服务器只写在可用操作的 label 里（“部署（基础费用 4）”），没写就是按各组卡上的费用。 */
+const windowPrice = (label: string | undefined) => {
+  const m = label ? /基础费用 (\d+)/.exec(label) : null;
+  return m ? Number(m[1]) : null;
+};
 
 /**
  * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment；剧本部署窗口（#181）里来自
@@ -1903,10 +1943,12 @@ function StatusDeploy({
   const manual =
     open && !windowDeploy && !view.story && !regions.length && !open.deployableGroupIds.length && !open.reinforceableGroupIds.length ? manualDeploy(view, units, threat) : null;
   // 没有候选的一栏不显示，两栏都空、也没有同伴部署效果就整行不显示。
+  // 剧本部署窗口（#1104）的栏名用服务器给的 label：窗口可能另定基础费用（“部署（基础费用 4）”），这时每组都按它，不按卡上印的费用。
+  const windowReinforce = option(view, "status.reinforce");
   const lists = open
     ? [
-        { kind: "deploy" as const, title: "部署", ids: manual?.deploy ?? open.deployableGroupIds },
-        { kind: "reinforce" as const, title: "增援", ids: manual?.reinforce ?? open.reinforceableGroupIds },
+        { kind: "deploy" as const, title: windowDeploy?.label ?? "部署", price: windowPrice(windowDeploy?.label), ids: manual?.deploy ?? open.deployableGroupIds },
+        { kind: "reinforce" as const, title: windowReinforce?.label ?? "增援", price: windowPrice(windowReinforce?.label), ids: manual?.reinforce ?? open.reinforceableGroupIds },
       ].filter((l) => l.ids.length > 0)
     : [];
   if (!lists.length && !effects.length) return null;
@@ -1925,7 +1967,7 @@ function StatusDeploy({
             if (!g) return null;
             const unit = units.get(g.unitDefId);
             // 按钮上是基础费用。战役效果可能减费（#158），实际扣多少以服务器为准；要选怎么减的会停在待选区。
-            const cost = l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null);
+            const cost = l.price ?? (l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null));
             // 正在地图上点落点的组也算选中：按钮高亮的就是点格子时会放下去的那组。
             const placingThis = placing?.kind === l.kind && placing.groupId === id;
             const on = placingThis || (picked?.kind === l.kind && picked.groupId === id);
@@ -2094,9 +2136,12 @@ const targetCell = (kind: string | undefined, id: string) => {
   const m = kind === TEST_TARGET ? /^cell:(\d+):(\d+)$/.exec(id) : null;
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 };
-function optionCell(kind: string | undefined, id: string) {
+function optionCell(kind: string | undefined, o: { id: string; cell?: { x: number; y: number } | null }) {
   if (kind === TEST_TARGET) return null;
-  const m = /^cell:(\d+):(\d+)$/.exec(id) ?? (kind === "story.placeCell" ? /^(\d+),(\d+)$/.exec(id) : null);
+  // 剧情放置的落点 #1106 起都带 cell（英雄、盟友、剧情部署和标记移动），先用它；旧存档里早生成的待选没有，再按编号“x,y”解析。
+  // 不带 cell 的（比如结束移动）编号也不是坐标，留在待选区当按钮。
+  if (kind === "story.placeCell" && o.cell) return { x: o.cell.x, y: o.cell.y };
+  const m = /^cell:(\d+):(\d+)$/.exec(o.id) ?? (kind === "story.placeCell" ? /^(\d+),(\d+)$/.exec(o.id) : null);
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
 
@@ -2141,7 +2186,7 @@ function ChoicePanel({
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
-    const cells = choice.options.filter((o) => optionCell(choice.kind, o.id)).length;
+    const cells = choice.options.filter((o) => optionCell(choice.kind, o)).length;
     // 选骰子的待选，选项都写成“第 N 颗，某某骰……”；检定付疲劳重掷（#349）写成“重掷第 N 颗骰”。
     const dieOption = (label: string) => /^(重掷)?第 \d+ 颗[，骰]/.test(label);
     // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
@@ -2175,7 +2220,7 @@ function ChoicePanel({
         <p className="choice-prompt">{choice.prompt}</p>
         <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
-          {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => {
+          {choice.options.filter((o) => !optionCell(choice.kind, o)).map((o) => {
             const die = rolled(o) ?? faceOf(o);
             const color = dieColor(o);
             return (
@@ -3128,6 +3173,8 @@ function TokenInspector(p: {
             {back ? `${name}（背面）` : name}
             {/* 打满伤害后留在原地（#404），和棋子详情一样写在名字后面。 */}
             {host.incapacitated && <span className="face-tag">失去行动能力</span>}
+            {/* 归属方（#1102）：任务里“本方的、对方的标记”按它算，写在名字后面，用那一方的颜色。 */}
+            {token.owner && <span className={`face-tag owner ${token.owner}`}>{p.seatName(token.owner)}</span>}
           </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
@@ -3777,7 +3824,8 @@ function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: R
   const [naming, setNaming] = useState(false);
   const mine = view.you === seat;
   const paused = Boolean(view.action?.choice);
-  const list = view.trackers.filter((t) => t.owner === seat && !PRESET_TRACKERS.has(t.id));
+  // 额外胜利分（#1107）写在顶栏胜利点旁，这里不重复列。
+  const list = view.trackers.filter((t) => t.owner === seat && !PRESET_TRACKERS.has(t.id) && !t.bonus);
   if (!mine && list.length === 0) return null;
   return (
     <div className="trackers">
