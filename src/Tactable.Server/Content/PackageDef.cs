@@ -497,6 +497,8 @@ public sealed record AdjacentBlockDef(string Seat, int Block)
     public bool PerFigure { get; init; }
 }
 
+public sealed record TokenEntryCost(string Seat, int Points, string? Attribute);
+
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -517,6 +519,12 @@ public sealed record TokenDef(string Id, string Name, string? Color, string? Ima
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BlocksSight { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BlocksDistance { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TokenEntryCost? EntryCost { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PreventVoluntaryStop { get; init; }

@@ -414,7 +414,8 @@ internal static class ActionEngine
 
             if (board.Activation is { ActionsLeft: 0 } spent && board.ActionState.ActionsSpent
                 && board.ActionState.MovementPoints == 0
-                && !CanUseFreeInteraction(rules.Room, board, spent.Seat))
+                && !CanUseFreeInteraction(rules.Room, board, spent.Seat)
+                && !CanMoveWithoutPoints(rules.Room, board))
             {
                 EndActivation(rules, spent);
                 previous = null;
@@ -813,6 +814,16 @@ internal static class ActionEngine
         return ModePreset.EndSkirmishRound(rules.Board, rules.Room.Seats);
     }
 
+    private static bool CanMoveWithoutPoints(RoomState room, BoardState board)
+    {
+        if (!TokenEntryCosts.CanMoveFree(board) || CurrentFigure(board) is not { } actor
+            || MoveBlocked(room, board, actor) is not null)
+            return false;
+        var movement = Movement(room, board, actor);
+        return movement.Reach(0).Any(step => step.CanEnd && step.Path.Count > 0)
+            || movement.RotationOptions(MovementFootprint.Of(actor), 0).Length > 0;
+    }
+
     private static bool CanUseFreeInteraction(RoomState room, BoardState board, string seat) =>
         CurrentFigure(board) is { } figure
         && new BoardActions(room, board, seat, default).HasFreeInteraction(figure);
@@ -1090,6 +1101,7 @@ internal static class ActionEngine
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
             blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
+            entryCosts: voluntary ? TokenEntryCosts.Costs(room, board, figure) : null,
             companionIds: board.Groups.Where(group => group.IsCompanion).SelectMany(group => group.FigureIds).ToHashSet());
     }
 
