@@ -65,7 +65,7 @@ internal static class SkirmishOpening
             var zone = data!.Value.GetString()!;
             var id = option.Split('@')[0];
             var figure = rules.Board.Figures.Single(f => f.Id == id);
-            var candidates = SkirmishPlacement.Options(rules, Remaining(rules.Board, figure.Owner, Reserved(rules.Board, figure)), Cells(rules.Room, zone));
+            var candidates = SkirmishPlacement.Options(rules, Remaining(rules.Board, figure.Owner, Scope(rules, figure)), Cells(rules.Room, zone));
             ChooseCell(rules, zone, candidates.Single(candidate => candidate.Id == option));
         });
         hooks.RegisterChoice(Place, (rules, option, data) =>
@@ -78,7 +78,7 @@ internal static class SkirmishOpening
             var y = int.Parse(position[1], System.Globalization.CultureInfo.InvariantCulture);
             rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
             rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到{CellLabel.For(x, y)}");
-            ChooseFigure(rules, figure.Owner, next.ZoneSeat, Reserved(rules.Board, figure));
+            ChooseFigure(rules, figure.Owner, next.ZoneSeat, Scope(rules, figure));
         });
     }
 
@@ -165,15 +165,26 @@ internal static class SkirmishOpening
         rules.Log("skirmish.mission", $"{rules.Room.Seats[seat].Label} 抽到任务「{ContentName.Display(selected.Name, selected.NameZh)}」");
     }
 
-    private static Cell[] Cells(RoomState room, string zone) => Scenario(room).Zones.Single(z => z.Seat == zone)
-        .Cells.Select(cell => new Cell(cell[0], cell[1])).Distinct().ToArray();
+    private static Cell[] Cells(RoomState room, string area)
+    {
+        // 任务延后部署的组放进命名区域，其余按座位取部署区。
+        var scenario = Scenario(room);
+        var cells = scenario.Zones.FirstOrDefault(z => z.Seat == area) is { } zone ? zone.DeployCells ?? zone.Cells
+            : scenario.Regions!.Single(region => region.Id == area).Cells;
+        return cells.Select(cell => new Cell(cell[0], cell[1])).Distinct().ToArray();
+    }
 
     internal static void BeginPlacement(RuleBatchContext rules, string zone)
     {
         var first = rules.Board.Initiative;
         if (SkirmishAttachments.Assign(rules, first, firstZone: zone)
             && SkirmishAttachments.Assign(rules, Other(first), firstZone: zone))
-            ChooseFigure(rules, first, zone);
+        {
+            if (SkirmishGroupDeployment.Alternating(rules))
+                SkirmishGroupDeployment.NextGroup(rules, first);
+            else
+                ChooseFigure(rules, first, zone);
+        }
     }
 
     internal static void AfterGroup(RuleBatchContext rules, GroupView ended)
@@ -198,10 +209,14 @@ internal static class SkirmishOpening
     private static GroupView? Reserved(BoardState board, FigureView figure) =>
         board.Groups.Find(g => g.Id == figure.GroupId && g.SetAside);
 
+    // 逐组摆放时记住正在摆哪一组。通常的开局整军一起摆，没有这个范围。
+    private static GroupView? Scope(RuleBatchContext rules, FigureView figure) => Reserved(rules.Board, figure)
+        ?? (SkirmishGroupDeployment.Alternating(rules) ? SkirmishGroupDeployment.LeadGroup(rules.Board, figure) : null);
+
     // 留组进场时只摆该组，不把其他候场棋子带进本次部署。
-    private static IEnumerable<FigureView> Deploying(BoardState board, string seat, GroupView? reserved) =>
-        board.Figures.Where(f => f.Owner == seat && (reserved is null
-            ? Reserved(board, f) is null : f.GroupId == reserved.Id));
+    private static IEnumerable<FigureView> Deploying(BoardState board, string seat, GroupView? group) =>
+        board.Figures.Where(f => f.Owner == seat && (group is null ? Reserved(board, f) is null
+            : f.GroupId == group.Id || !group.SetAside && SkirmishGroupDeployment.LeadGroup(board, f).Id == group.Id));
 
     private static FigureView[] Remaining(BoardState board, string seat, GroupView? reserved) =>
         Deploying(board, seat, reserved).Where(f => f.X is null).ToArray();
@@ -213,15 +228,21 @@ internal static class SkirmishOpening
             ChooseFigure(rules, Other(first), zone);
     }
 
-    private static void ChooseFigure(RuleBatchContext rules, string seat, string zone, GroupView? reserved = null)
+    internal static void ChooseFigure(RuleBatchContext rules, string seat, string zone, GroupView? reserved = null)
     {
         var figures = Remaining(rules.Board, seat, reserved);
         if (figures.Length == 0)
         {
+            if (reserved is { SetAside: false })
+            {
+                SkirmishGroupDeployment.AfterGroup(rules, reserved);
+                return;
+            }
             if (reserved is not null)
             {
                 var group = reserved with { SetAside = false };
                 rules.Board.Groups[rules.Board.Groups.IndexOf(reserved)] = group;
+                SkirmishAttachments.AttachWaiting(rules, group);
                 GroupAttachments.Deployed(rules, group);
                 return;
             }
@@ -251,7 +272,7 @@ internal static class SkirmishOpening
     {
         var figure = candidate.Figure;
         var seat = figure.Owner;
-        var reserved = Reserved(rules.Board, figure);
+        var reserved = Scope(rules, figure);
         var total = Deploying(rules.Board, seat, reserved).Count();
         var index = total - Remaining(rules.Board, seat, reserved).Length + 1;
         var options = candidate.Cells.Select(cell => new ChoiceOptionView(

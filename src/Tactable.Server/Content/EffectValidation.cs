@@ -34,6 +34,7 @@ internal sealed partial class EffectValidation
         effectIds = effects.Select(effect => effect.Id).ToHashSet(StringComparer.Ordinal);
         storybooks = package.Storybooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         tokenPools = package.Scenarios.SelectMany(scenario => scenario.TokenPools ?? []).ToLookup(pool => pool.Id, pool => pool.DefIds);
+        missionRegions = package.Scenarios.SelectMany(scenario => scenario.Regions ?? []).Select(region => region.Id).ToHashSet(StringComparer.Ordinal);
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }
 
