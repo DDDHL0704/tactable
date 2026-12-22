@@ -27,6 +27,8 @@ export type MapViewProps = {
    * 带 cell 的是站着棋子的待选落点（#833、#851），框成可落格的颜色，不是攻击准星。
    */
   marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean }[];
+  /** 轮末逐枚移动危险标记时正在挪的那枚（#1060）：单独描一圈，和它能去的可落格对上。 */
+  movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
   focus?: { x: number; y: number }[];
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
@@ -500,7 +502,14 @@ export function MapView(props: MapViewProps) {
   const stack = useMemo(() => stackLayout(props.figures), [props.figures]);
   const tokenPlace = useMemo(() => tokenLayout(props.tokens, props.figures), [props.tokens, props.figures]);
   const tokenMark = (t: Token) => (
-    <TokenMark key={t.id} token={t} def={t.defId ? props.tokenDefs.get(t.defId) : undefined} faded={dragging === t.id} place={tokenPlace.get(t.id)} />
+    <TokenMark
+      key={t.id}
+      token={t}
+      def={t.defId ? props.tokenDefs.get(t.defId) : undefined}
+      faded={dragging === t.id}
+      moving={props.movingTokenId === t.id}
+      place={tokenPlace.get(t.id)}
+    />
   );
   const showMarks = !artMode || props.overlay;
 
@@ -1228,14 +1237,17 @@ function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: nu
   );
 }
 
-function TokenMark({ token, def, faded, place }: { token: Token; def: TokenDef | undefined; faded: boolean; place?: { dx: number; dy: number; s: number } }) {
+function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; place?: { dx: number; dy: number; s: number } }) {
+  const { token, def, faded, place } = p;
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;
   const r = 15;
-  const hex = Array.from({ length: 6 }, (_, i) => {
-    const a = (Math.PI / 3) * i + Math.PI / 6;
-    return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
-  }).join(" ");
+  const hexOf = (rad: number) =>
+    Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i + Math.PI / 6;
+      return `${cx + rad * Math.cos(a)},${cy + rad * Math.sin(a)}`;
+    }).join(" ");
+  const hex = hexOf(r);
   const look = tokenLook(token, def);
   // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
   const label = tokenName({ ...token, faceUp: true }, def);
@@ -1243,13 +1255,14 @@ function TokenMark({ token, def, faded, place }: { token: Token; def: TokenDef |
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g
-      className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}${token.incapacitated ? " incapacitated" : ""}`}
+      className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}${token.incapacitated ? " incapacitated" : ""}${p.moving ? " moving" : ""}`}
       data-token={token.id}
       style={{ ["--tok" as string]: look.color }}
       transform={transform}
     >
       <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
       <polygon className="token-base" points={hex} />
+      {p.moving && <polygon className="token-ring" points={hexOf(r + 5)} />}
       {look.image ? (
         <image href={assetUrl(look.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
       ) : (

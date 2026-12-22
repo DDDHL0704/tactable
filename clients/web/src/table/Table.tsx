@@ -529,8 +529,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
   // 能“放到地图”的：自己的、在备战区、没被击败也没退出任务，而且是两次激活之间（开局布置也算）、不在状态阶段、没有待选。
   // 和从组卡拖进地图不用写理由的那种情况一致，能不能放、放哪由服务器判断。
+  // 留组（#1065）的棋子由服务器在门槛达到时发待选整组部署，不从备战区手动拖上去。
   const benchable = (f: Figure | undefined) =>
-    Boolean(f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.awaitingReinforcement && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice);
+    Boolean(
+      f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.awaitingReinforcement && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice &&
+        !view.groups.find((g) => g.id === f.groupId)?.setAside,
+    );
   /**
    * 战役状态阶段指挥官方从备战区上场要整组部署（#669）：这枚所在的组整组都在备战区时返回这组，
    * 拖它进地图或点“放到地图”就开始点这一组的落点，点齐后一次交 status.deploy（费用、落点由服务器校验）。
@@ -559,14 +563,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         // 落点选项（编号 cell:x:y）由 choiceCells 画成可落格。#1052 起这类选项也带 cell，这里再画准星就重了一层，
         // 落点上站着棋子时还和 occupiedChoice 的框同键。
         if (optionCell(myChoice?.kind, o.id)) return [];
-        // 服务器给了零基坐标就用它（目标改向，#251）；旧格式的标签“（x，y）”只作兜底。
+        // 服务器给了零基坐标就用它（目标改向 #251；#1060 起攻击、顺劈、效果选格都带）。下面按编号和标签找格子的只作兜底。
         // 剧情检定选目标标记还带标记实例（#666）：准星画在那一枚上，点哪枚选哪项。
         if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(o.tokenId ? { tokenId: o.tokenId } : {}) }];
         const target = targetCell(myChoice?.kind, o.id);
         if (target) return [{ ...target, key: o.id }];
         const m = /（(\d+)，(\d+)）/.exec(o.label);
         if (m) return [{ x: Number(m[1]), y: Number(m[2]), key: o.id }];
-        // #1051 起攻击目标、顺劈、掉落标记这些选项改写成日志的“第 N 行第 M 列”（从 1 数），编号仍是序号、不带 cell，准星靠它定位。
+        // 标签里的“第 N 行第 M 列”（从 1 数，#1051）：万一哪类选项还没带 cell，靠它兜底。
         const rc = /第 (\d+) 行第 (\d+) 列/.exec(o.label);
         if (rc) return [{ x: Number(rc[2]) - 1, y: Number(rc[1]) - 1, key: o.id }];
         // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
@@ -872,6 +876,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             movementLinks: view.movementLinks,
             figures: view.figures,
             tokens: view.tokens,
+            movingTokenId: view.action?.choice?.movingTokenId ?? null,
             units,
             tokenDefs,
             conditions,
@@ -2835,6 +2840,12 @@ function UnitCard(p: {
                 {t.text}
               </span>
             ))}
+          {/* 遭遇战留组（#1065）：开场没上场，门槛写在旁边附着的升级牌上，达到后服务器发待选整组部署。 */}
+          {g.setAside && (
+            <span className="face-tag" title="开场留下的部署组：对方组激活后，本方横置和全灭的组数达到附属牌的门槛，再整组部署">
+              留组
+            </span>
+          )}
           {/* 剧本挂在这组身上的任务标记（#228），只数本席看得见的。 */}
           {g.attachedTokenCount ? (
             <span className="attached-tokens" title={`身上挂着 ${g.attachedTokenCount} 枚任务标记`}>
@@ -2907,11 +2918,11 @@ function UnitCard(p: {
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
                   f.flags.incapacitated && "失去行动能力",
-                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : "在备战区，拖到地图上部署"),
+                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : g.setAside ? "留组，等延迟部署" : "在备战区，拖到地图上部署"),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                draggable={p.mine && !paused && f.x === null && !f.defeated && !f.awaitingReinforcement}
+                draggable={p.mine && !paused && f.x === null && !f.defeated && !f.awaitingReinforcement && !g.setAside}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
                   e.dataTransfer.effectAllowed = "move";

@@ -2285,6 +2285,13 @@ button.initiative:hover {
 .token.back image {
   filter: grayscale(1) brightness(0.8);
 }
+/* 轮末逐枚移动危险标记（#1060）：正在挪的那枚外面再描一圈强调色，和棋子选中的边一个颜色。 */
+.token-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  pointer-events: none;
+}
 .token text {
   fill: rgba(0, 0, 0, 0.78);
   font: 700 13px var(--font-num);
