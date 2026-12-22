@@ -479,7 +479,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 在场棋子和英雄可用 `minRange` 限定最短距离，边界包含在内。可以只设下限。与 `range` 同用时下限不能超过上限，两个界限都按完整底座到中心的最短距离判断。
 - `kind: "playerChoice"` 和 `objectKind: "damageable"` 或 `"figure"` 可配正整数 `attackTargetRadius`。填 `"figure"` 仅列棋子，不含门和标记。以本次指定的目标格为中心，沿用范围伤害测距，含中心格、可选棋子、正面可受伤标记和关闭的可受伤门。无需命中。缺少攻击目标格时无候选。不能同时指定 selector、anchor、range 或视线筛选。可配 `excludeRef: "attack.target"` 排除原目标，用相同筛选的 `hasTargets` 检查候选。配合 `damage` 只对选中的一项结算伤害和摧毁。
 - `objectKind: "damageable"` 默认包含棋子和可受伤的标记物。填 `tokensOnly: true` 时只选可见、正面、有生命值的标记物。
-- `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
+- `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。用 `mission.role.<id>` 可选当前担任该岗位的可见英雄，未分配时没有候选。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。 `defeat.groupId` 是被击败棋子所在组的实例编号，开放组也提供。`setDeploymentGroupRestrictions.groupRef` 可直接引用它。若该部署组由剧本引用，`defeat.groupRef` 是该实例的剧本组编号，可用 `compare` 筛选。同单位定义的其他部署组各有自己的编号。击败响应结束后，若全组仍然被击败，其余附属牌留在持有方场上区并解除附属。
 - `figure.defeated` 可用 `defeat.carried.<标记定义编号>` 读取被击败时带着几个这种标记。没带时没有这个值，比较条件不成立。响应时标记已经掉在地上。
@@ -832,7 +832,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。轮转标记随最后一枚额外标记一起转交，轮末由实际持有人交出。放置标记时只记账。
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。
 - 遭遇战指令牌的 `extraAction` 可设 `perHostileDefeat: true`。要求 `commandUser.duringActivation: true`，在 `card.commandPlay` 只执行这一步，目标为 `self`，不填 `actionKind`。按当前激活内实际被击败的敌方棋子数增加通用行动。打出前的击败一并补计，后续只加新增的次数。插入行动期间的击败归外层激活。替代击败和手动确认不计。
-- `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
+- `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。由互动引发的事件可用 `context` 的 `selector: "mission.interactingFigure"` 选中当次互动的棋子。经过剧情待选仍指向原互动者。事件直接结束任务时进入任务结算时点。
 - 规则时点触发的剧情事件，其任务作用域效果按入队顺序运行，排在同一时点尚未执行的钩子前。剧情或效果待选恢复后沿用该顺序。
 - `extraMovement` 给正在激活的棋子增加移动点。给其他棋子时，默认存到该棋子的下次激活。填写 `immediateOutsideActivation: true` 时，激活外由控制方在当前批次选择合法终点或跳过。按地形、占格和状态计算合法路线，沿途触发移动及区域钩子，落点要能容纳完整底座。巨型棋子沿用插入移动的推离流程，推离结算完才继续原效果。花费这些点数不触发行动结束。未用完的点数立即丢弃。棋子无法移动或没有合法终点时，效果直接继续。
 - `move.mobileTransit: true` 仅用于 `mode: "voluntarySpaces"`、`destination.kind: "playerChoice"` 的选格移动。只在本条路线内按机动计算通行，墙、关闭的门及地图边界仍阻挡。终点底座的每一格都不能是阻挡或不可通行地形，即使棋子原有机动也一样。离格响应后继续校验剩余路线，移动结束后恢复原通行规则。
@@ -1857,7 +1857,7 @@ type StoryRoute = {
 - 同时填写正整数 `check.strainRerollLimit` 可限定一次付费最多重掷几颗。达到上限时自动完成选骰并继续检定。其他效果已重掷的骰不可再选，也不计入这次付费的上限。省略上限时使用原有选骰流程。
 - `check.strainBonus: {cost, successes}` 允许检定英雄在选定互动和属性后、揭示标记及掷骰前承受疲劳，增加本次成功数。两项均为正整数。剩余耐力足够时，发起座位收到 `interact.checkStrainBonus` 通用待选，可用 `pay` 支付或用 `skip` 跳过。同时配置威胁响应时，先选疲劳，再选威胁。掷骰前从实际检定的英雄扣费，成功数计入 `test.successModifier`，失败时随规则累计。费用、检定和互动属于同一个可续跑、可撤销的批次。
 - `check.requiredSuccessesDelta` 可用整数或 `{trackerId, multiplier}`，按提交时计数器值调整基础门槛。基础门槛为 0 时最低为 0，其余最低为 1。累计成功数按原规则保留。
-- 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
+- 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。单项加 `includeSameSpace: true` 时也计入底座覆盖标记物所在格的棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
 - 以 `target.kind: "token"` 和 `target.defId` 匹配多枚标记时，可设 `check.sharedProgress: true`。同一任务内同一互动规则在不同标记上累计成功数，检定通过后归零。骰卡、互动事件和限次仍按实际目标记录。不能与 `oncePerTarget: true` 或 `retainSuccesses: false` 同用。
@@ -2037,7 +2037,7 @@ type StoryResultDef = {
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.defeated` | `groupRef, index, placement`。在后续剧情中免费重新部署原组已击败的一枚棋子。`index` 从 1 开始，按原组顺序编号。在场、撤离、退出或尚未创建的棋子跳过。落点按普通剧情部署规则选择，保留组和棋子编号，清除伤害、疲劳、状态和旗标。每枚可单独指定起点。此动作不受组的常规增援和重新部署禁令影响，也不解除禁令。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
-| `hero.assignRole` | 事件动作，填 `id, roleLabel`。由 `p2` 在 `story.assignRole` 选择英雄棋子，暂时离图的英雄也可选。每组按持有的激活标记总数分配，排除已击败、退出或撤离的英雄。重复岗位和无剩余名额时跳过。重置换图清空岗位。 |
+| `hero.assignRole` | 事件动作，填 `id, roleLabel`。由 `chooseSeat` 指定的座位（默认 `p2`）在 `story.assignRole` 选择可见的英雄棋子，暂时离图的英雄也可选。可填 `blockDeclarationWhenGuarded: true`，有健康且未失能的同阵营棋子相邻时，敌方不能对该英雄宣告攻击。已有攻击和其他伤害照常处理。剧情条件的棋子选择器可用 `heroRole` 指定岗位编号，不能与组、单位、座位或序号混用。每组按持有的激活标记总数分配，排除已击败、退出或撤离的英雄。重复岗位和无剩余名额时跳过。重置换图清空岗位。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, includeOpeningAlly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。剧情事件中可用 `includeOpeningAlly: true` 一并放回最近一次换图收起、仍在图外且由 p2 控制的开场盟友。排除已击败、退出、撤离和剧情固定组。须填写 `offMapOnly: true`，并省略 `heroId`、`unitDefId` 和 `damage`。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |

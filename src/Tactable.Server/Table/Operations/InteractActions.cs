@@ -492,7 +492,8 @@ internal sealed partial class BoardActions
             var adjacent = check.TargetAdjacentModifiers?.Where(item => board.Figures.Any(other =>
                 other.Id != actor.Id && MissionInteractions.IsOnBoard(other)
                 && MissionInteractions.Matches(board, room.Package, other, item.Figure)
-                && geometry.IsAdjacent(position.TokenEndpoint!.Value, MeasureTarget.ForFigure(other.Id))))
+                && (geometry.IsAdjacent(position.TokenEndpoint!.Value, MeasureTarget.ForFigure(other.Id))
+                    || item.IncludeSameSpace && OccupiedCells(board, other).Any(position.Cells.Contains))))
                 .Sum(item => item.Delta) ?? 0;
             AttributeCheck Test(string attribute, int required) => new(attribute, required, checked(penalty - Math.Min(0, adjacent)),
                 !check.OncePerTarget && check.DamagePerSuccess is null && (check.RetainSuccesses ?? true), check.Reveal, check.OncePassed)

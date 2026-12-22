@@ -173,6 +173,36 @@ public sealed class NeutralFigureProtectionTests
         Assert.DoesNotContain(target.Id, actions.AttackOptions(actor).Targets);
     }
 
+    [Fact]
+    public void GuardedRoleRestrictsDeclarationsOnlyWhileAHealthyAllyIsAdjacent()
+    {
+        var room = NewRoom();
+        var board = room.Board;
+        var hero = board.Figures[0];
+        var ally = board.Figures[1] with { Owner = "p2" };
+        board.Figures[1] = ally;
+        var enemy = board.Figures[2];
+        board.Story!.HeroGroups.Add(hero.GroupId);
+        var check = new ConditionExpr("hasTargets")
+        {
+            Target = new("context") { ObjectKind = "figure", Selector = "mission.role.lead", MinCount = 1 }
+        };
+        var execution = Execution(room, """{"type":"changeMarker","markerId":"focus","delta":1}""");
+        Assert.False(execution.Matches(check));
+        board.Story.HeroRoles.Add("lead", new(hero.Id, "领队", true));
+        Assert.True(execution.Matches(check));
+        var actions = new BoardActions(room, board, "p1", default, Context(room));
+        Assert.DoesNotContain(hero.Id, actions.AttackOptions(enemy).Targets);
+        Assert.Equal(1, FigureDamage.ApplyDamage(Context(room), hero.Id, 1).Damage);
+        board.Figures[1] = ally with { Flags = new() { ["wounded"] = true } };
+        Assert.Contains(hero.Id, actions.AttackOptions(enemy).Targets);
+        board.Figures[1] = ally with { X = 3 };
+        Assert.Contains(hero.Id, actions.AttackOptions(enemy).Targets);
+        board.Figures[1] = ally;
+        board.Story.HeroRoles["lead"] = new(hero.Id, "领队");
+        Assert.Contains(hero.Id, actions.AttackOptions(enemy).Targets);
+    }
+
     private static EffectExecution Execution(RoomState room, string json, string? target = null,
         RuleBatchContext? rules = null)
     {
