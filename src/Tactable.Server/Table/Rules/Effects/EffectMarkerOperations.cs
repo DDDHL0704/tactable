@@ -147,14 +147,7 @@ internal sealed partial class EffectExecution
         {
             // 待选数量上限不影响余额。
             var total = Candidates(target, limit: false).DistinctBy(candidate => candidate.Id)
-                .Sum(candidate =>
-                {
-                    var markers = candidate.Figure?.Markers ?? (candidate.Kind == "deploymentGroup"
-                        ? FindMarkerGroup(candidate.Id)?.Markers : null);
-                    return expression.MarkerId == "power"
-                        ? InstanceMarkers.Power.Sum(marker => (long)InstanceMarkers.Count(markers, marker.Id))
-                        : InstanceMarkers.Count(markers, expression.MarkerId!);
-                });
+                .Sum(candidate => MarkerTotal(candidate, expression.MarkerId!));
             return Compare(JsonSerializer.SerializeToElement(total), expression.Operator!, expression.Value!.Value);
         }
 
@@ -369,7 +362,7 @@ internal sealed partial class EffectExecution
                 var target = new TargetSpec("context")
                 {
                     Selector = from.Id,
-                    ObjectKind = from.IsDeploymentGroup ? "deploymentGroup" : "figure"
+                    ObjectKind = from.IsDeploymentGroup ? "deploymentGroup" : from.IsToken ? "token" : "figure"
                 };
                 var arguments = new Dictionary<string, JsonElement>(operation.Arguments!)
                 {

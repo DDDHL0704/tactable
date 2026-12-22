@@ -635,6 +635,7 @@ internal sealed partial class EffectValidation
         Require(target.AwayFrom is null || target.AwayFrom is { Ref: { } center, Range: >= 0 } && Text(center),
             $"{label}的 awayFrom 需要非空 ref 和非负 range");
         Require(target.WithoutMark is null || Text(target.WithoutMark), $"{label}的 withoutMark 需要 markOnce 的 key");
+        ValidateMarkerCount(target, label);
         Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
             $"{label}的 terrain 需要 space 目标，填地图地形字符");
         Require(target.TokenSide is null || target.ObjectKind == "token" && target.TokenSide is "front" or "back",
@@ -756,7 +757,7 @@ internal sealed partial class EffectValidation
             "canAttack" => Text(expression.Ref) && (expression.TargetRef is null || Text(expression.TargetRef)),
             "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
                 && (expression.Target is { } markerTarget
-                    ? markerTarget.ObjectKind is "deploymentGroup" or "hero" or "figure"
+                    ? markerTarget.ObjectKind is "deploymentGroup" or "hero" or "figure" or "token"
                         && expression.Ref is null && expression.Card is null
                         && (MarkerId(expression.MarkerId) || expression.MarkerId == "power")
                     : MarkerId(expression.MarkerId)

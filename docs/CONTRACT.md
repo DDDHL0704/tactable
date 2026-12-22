@@ -257,7 +257,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; nearToken?: { defIds: string[]; range: number };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -423,6 +423,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `selectedZone` 填 `value: "p1" | "p2"`，在当前这一方开局选的是场景里该编号的部署区时成立。轮换先手不影响结果。只用于遭遇战。
 - `poolToken` 填 `ref`（随机堆编号）和 `value`（标记定义编号），该堆里有这种标记亮着时成立。随机堆见第 9 节。
 - `withoutMark` 填 `markOnce` 的 `key`，去掉当前周期内已被同一效果按 `targetRef` 计过次的对象。用于“每个终端每轮限一次”，用过的终端不再列为选项，也不会让人白花行动。
+- `markerCount: {markerId, operator, value}` 按对象身上某类标记的数量筛选，用于棋子、标记物和部署组目标，比较方式与同名条件相同，没有该标记时按 0 算。`markerId: "power"` 合计四类强化。例如只给还没有补给的箱子计分。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
@@ -503,7 +504,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的大小比较也可用 `{"ref":"..."}` 读取第二个整数。任一引用缺失或读到非整数时条件不成立。`compare` 的 `in` 可用同样的写法读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
-- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 的 `objectKind` 可填 `deploymentGroup`、`hero` 或 `figure`，合计座位可见且符合筛选的所有实例余额。没有符合的实例时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
+- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 的 `objectKind` 可填 `deploymentGroup`、`hero`、`figure` 或 `token`，合计座位可见且符合筛选的所有实例余额。没有符合的实例时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
 - 棋子目标可用 `attackableBy` 列出非空且不重复的攻击者引用，例如 `["source.figure", "choice.ally"]`。每个候选必须同时通过所有攻击者的当前合法攻击预检。适用于 `figure` 或 `hero`，可用于 `choose.source` 和 `hasTargets`。引用失效时没有候选，沿用 `canAttack` 的状态、射程、视线和递归检查。
 - `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。填 `controlAttacker: true` 时，按 `extraAttack.controlAttacker` 的临时操控规则由效果座位预检。默认使用棋子所属座位。`controlAttacker` 仅适用于 `canAttack`。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
@@ -655,7 +656,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?`、`roller?`（棋子引用） |
 | `test` | `attribute` 或 `attributes`、`target`（仅 `mission.event` 可改填 `heroRole` 岗位 ID，直接由任职英雄检定，离图也有效。无有效人选时跳过并向 `storeAs` 写 0）、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。`strainBonus?` 可填 `{cost, successes}` 固定支付，或 `{maxCost, successesPerCost}` 选择额度，两项均为正整数。选择额度时，检定英雄的控制方可在 0 至 `maxCost` 点间选择，且不能超过剩余耐力，每点增加 `successesPerCost` 个成功。费用在创建骰记录前通过通用效果待选处理，所获成功数计入 `test.successModifier`。费用窗口不使用 `strainBonus`。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。岗位检定可加 `adjacentAllies: true`。仅在该次检定的三个响应窗口内，同方任职英雄、换图暂收的开场盟友及在场友军彼此视为相邻、距离 1 且有视线。响应沿用持有者及实际费用，不改变落点。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正）。指挥方在 `deploy.cost` 对本次 `deploy` 改价还可指定 `figureCount`，为 1 到组人数的整数，同次只能指定一次，不与 `duration` 合用 |
-| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子或部署组 `target`，或牌实例引用 `card` |
+| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子、标记物或部署组 `target`，或牌实例引用 `card` |
 | `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。同一棋子可接收多枚。默认每种最多选一次。可用 `powerId` 固定发放一种强化，允许重复，不能同时按防御骰分配。可填 `powerByDefenseDie`，键为防御骰编号，值为强化编号。此时只列当前面含匹配防御骰的棋子，每枚只选匹配的强化，允许重复。此操作作为首步且没有匹配棋子时跳过费用和待选。 |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |
@@ -683,7 +684,21 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 部署组标记使用 `objectKind: "deploymentGroup"`。用 `deploymentState: "open"` 选择还在备战区的组。部署成功后，在 `deploy.after` 可用 `{"kind":"context","objectKind":"deploymentGroup","selector":"deploy.groupId"}` 引用该组，并用 `sameGroupAs: "deploy.groupId"` 筛选接收标记的棋子。`markerCount.ref` 也接受可见的部署组实例引用。强化标记的持有上限适用于接收标记的棋子。
 
-`transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。
+`transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。来源也可以是标记物。
+
+标记物身上的标记双方都看得到，随标记物移动，标记物离场时一起消失。例如每轮末，双方把自己控制的补给箱上的强化标记分给箱子所在格或相邻的友军，每个箱子再得 2 分：
+
+```json
+{ "type": "forEachSeat", "operations": [
+  { "type": "forEachTarget", "limit": 16,
+    "target": { "kind": "all", "objectKind": "token", "tokenDefIds": ["supply-crate"], "controlledBy": "owner" },
+    "operations": [
+      { "type": "transferMarker", "markerId": "power", "amount": "all",
+        "target": { "kind": "context", "objectKind": "token", "selector": "iteration.target" },
+        "destination": { "kind": "playerChoice", "objectKind": "figure", "relation": "ally",
+          "anchor": "iteration.target", "range": 1 } },
+      { "type": "score", "points": 2 } ] } ] }
+```
 
 `distributePowerMarkers` 指定 `powerId` 时最多分配 32 枚，其余模式最多四枚。数量为 0 或无合法接收者时直接跳过。用 `sameGroupAs: "activation.groupId"` 可限定到当前激活组。超出持有上限时，各棋子的控制方分别选保留项，整批选择完成后一起写入。待选沿用 `effect`，支持重连续跑和撤销。
 

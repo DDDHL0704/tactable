@@ -8,6 +8,12 @@ internal sealed partial class EffectValidation
         && (expression.Type == type || UsesCondition(expression.Not, type)
             || (expression.All ?? []).Concat(expression.Any ?? []).Any(item => UsesCondition(item, type)));
 
+    private static void ValidateMarkerCount(TargetSpec target, string label) =>
+        Require(target.MarkerCount is null || target.ObjectKind is "figure" or "hero" or "token" or "deploymentGroup"
+            && target.MarkerCount is { } count && (MarkerId(count.MarkerId) || count.MarkerId == "power")
+            && ValidComparison(count.Operator, count.Value, numeric: true),
+            $"{label}的 markerCount 需要棋子、标记物或部署组目标，以及 markerId、operator 和整数 value");
+
     // 遭遇战任务用的操作。它们替双方结算，只允许任务来源使用。
     private bool ValidateSkirmishOperation(string type, Arguments args, OperationScope scope, int depth)
     {
