@@ -1099,6 +1099,17 @@ internal sealed partial class EffectExecution
                 return;
             cell = selected;
         }
+        else if (ArgText("placement") == "heroSpace")
+        {
+            var cells = TargetCandidates(new("playerChoice") { ObjectKind = "hero" })
+                .Where(item => item.Figure is { } hero && EffectRuntime.InPlay(hero)
+                    && StoryVisibility.CanSeeGroup(Board, hero.GroupId, owner.Owner))
+                .SelectMany(item => MovementFootprint.Of(item.Figure!).Cells()).Distinct().ToArray();
+            if (PickCell("companionCell", cells, $"选择 {label} 要部署到的英雄占格", choosingSeat: owner.Owner)
+                is not { } selected)
+                return;
+            cell = selected;
+        }
         RemoveCompanion(previous);
         var group = BoardActions.AddGroup(Board, unit, owner.Owner, label, activationTokens: 0) with
         {

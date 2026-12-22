@@ -12,6 +12,68 @@ namespace Tactable.Server.Tests;
 public sealed class InstanceMarkerTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompanionCanShareAChosenHeroSpaceWithoutChangingOwner(bool withHeroes)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var companion = demo.Units.Single(unit => unit.Id == "p1-unit-1") with
+        {
+            Id = "practice-drone",
+            Name = "练习无人机",
+            Figures = 1
+        };
+        var deploy = Effect("deploy-companion", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+            """[{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"},"placement":"heroSpace"}]""") with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "source.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+            }
+        };
+        const string packageId = "companion-hero-space";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Units = [.. demo.Units, companion], Effects = [deploy] }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, "campaign", packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var host = await Place(red, "p1", 1, token);
+        if (withHeroes)
+        {
+            var first = await Place(blue, "p2", 3, token, "p2-unit-3");
+            await Place(blue, "p2", 4, token, "p2-unit-4");
+            await blue.Apply(new { type = "activation.start", groupId = first.Id }, token);
+            await blue.Apply(new { type = "activation.end" }, token);
+        }
+        var started = await red.Apply(new { type = "activation.start", groupId = host.Id }, token);
+        Assert.DoesNotContain(started.Groups, group => group.IsCompanion);
+        if (!withHeroes)
+        {
+            Assert.Null(started.Action.Choice);
+            return;
+        }
+
+        var options = started.Action.Choice!.Options!;
+        Assert.Equal(["cell:3:1", "cell:4:1", "cell:5:1"], options.Select(option => option.Id).Order());
+        Assert.All(options, option => Assert.NotNull(option.Cell));
+        var placed = await Resolve(red, started, "cell:5:1", token);
+        var drone = Assert.Single(placed.Groups, group => group.CompanionOfFigureId == host.FigureIds[0]);
+        Assert.Equal("p1", drone.Owner);
+        var figure = Assert.Single(placed.Figures, item => item.GroupId == drone.Id);
+        Assert.Equal((5, 1), (figure.X, figure.Y));
+        Assert.Contains(placed.Figures, item => item.Owner == "p2" && item.X == 4 && item.Y == 1 && item.W == 2);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task CompanionSharesMovementDestinationsWithoutHidingRegularOccupants(bool enterEnemy)
