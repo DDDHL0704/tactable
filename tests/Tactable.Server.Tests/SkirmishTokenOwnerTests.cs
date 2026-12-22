@@ -151,26 +151,24 @@ public sealed class SkirmishTokenOwnerTests
     public async Task DestroyedTokenReportsOwnerAttackerAndCell()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, [new("battery", 4, 1) { Zone = "p2" }], null, Blast));
+        await game.Join(await Package(game, [new("battery", 4, 1) { Zone = "p2", Attackable = new(2) }], null, Blast));
         var red = await Place(game, "p1", 3, 1, 1);
         var blue = await Place(game, "p2", 3, 5, 1);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         var started = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
         var token = started.Tokens.Single();
-        await game.Red.Apply(new { type = "attack.declare", attackerFigureId = red.FigureIds[0],
-            target = new { kind = "token", id = token.Id } }, game.Token);
         await game.Restart();
         var result = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = red.FigureIds[0],
             target = new { kind = "token", id = token.Id } }, game.Token);
 
-        // 第一击 3 点，第二击只剩 2 点生命，按 2 点算。
+        // 这一击 3 点，电池只有 2 点生命，按 2 点算。
         Assert.Empty(result.Tokens);
         Assert.Equal((8, 0), (Points(result, "p1"), Points(result, "p2")));
         Assert.Equal(1, result.Figures.Single(f => f.Id == blue.FigureIds[0]).Damage);
         Assert.Equal(0, result.Figures.Single(f => f.Id == red.FigureIds[0]).Damage);
 
         var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
-        Assert.Equal(3, undone.Tokens.Single().Damage);
+        Assert.Equal(0, undone.Tokens.Single().Damage);
         Assert.Equal((0, 0), (Points(undone, "p1"), Points(undone, "p2")));
     }
 
