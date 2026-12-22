@@ -76,6 +76,7 @@ internal sealed record RuleBatch(string Id)
     public Dictionary<string, int> TransferredAttachmentCosts { get; init; } = [];
     public Dictionary<string, long> DefeatPointReductions { get; init; } = [];
     public HashSet<string> HalfVictoryPointGroups { get; init; } = [];
+    public HashSet<string> DoubleVictoryPointGroups { get; init; } = [];
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
     public bool RoundEndPending { get; set; }
@@ -91,6 +92,7 @@ internal sealed record RuleBatch(string Id)
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         DefeatPointReductions = new(DefeatPointReductions),
         HalfVictoryPointGroups = [.. HalfVictoryPointGroups],
+        DoubleVictoryPointGroups = [.. DoubleVictoryPointGroups],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
         PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers),
         AfterInsertedActions = AfterInsertedActions is null ? null : [.. AfterInsertedActions],

@@ -433,6 +433,7 @@ internal sealed partial class EffectExecution
                 (spec.AwayFrom is not { } away || IsAwayFrom(item, away)) &&
                 (spec.WithoutMark is not { } markKey || !HasTargetMark(item, markKey)) &&
                 (spec.MarkerCount is not { } markerCount || HasMarkerCount(item, markerCount)) &&
+                (spec.GroupMarker is not { } groupMarker || HasGroupMarker(item, groupMarker)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>
@@ -620,6 +621,13 @@ internal sealed partial class EffectExecution
         if (stateFilter is "used" or "spent")
         {
             foreach (var group in UsedDeploymentGroups(includeHeroTokens: stateFilter == "spent"))
+                yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
+            yield break;
+        }
+
+        if (stateFilter == "army")
+        {
+            foreach (var group in ArmyGroups())
                 yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
             yield break;
         }

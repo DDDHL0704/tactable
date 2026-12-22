@@ -54,6 +54,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public Dictionary<string, long>? SkirmishDefeatedCosts { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, PooledToken[]>? TokenPools { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecretGroupMarker[]? SecretGroupMarkers { get; set; }
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }
@@ -153,7 +155,10 @@ internal sealed record RoomState(
         groups = groups.Select(group =>
         {
             var display = GroupDisplay.Group(Board, group);
-            return display == group.Label ? group : group with { DisplayLabel = display };
+            return (display == group.Label ? group : group with { DisplayLabel = display }) with
+            {
+                SecretMarkers = SecretGroupMarker.View(Board, group, seat)
+            };
         }).ToArray();
         var visibleFigureIds = figures.Select(figure => figure.Id).ToHashSet();
         var projectedTokens = tokens.Select(token => token with
