@@ -72,14 +72,17 @@ public sealed class StoryGroundTokenTests
         var pick = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
         Assert.Equal("story.chooseToken", pick.Action.Choice!.Kind);
         Assert.Equal([ids[3], ids[4]], pick.Action.Choice.Options!.Select(o => o.Id));
+        Assert.Contains(pick.Action.Choice.Options!, o => o.Id == ids[3] && o.Cell is { X: 3, Y: 1 });
         var move = await officer.Apply(Choose(pick, ids[3]), token);
         Assert.Contains(move.Log, entry => entry.Text.Contains("守卫 拿取"));
         Assert.DoesNotContain(move.Tokens, t => t.Id == ids[3]);
         var cell = await officer.Apply(Choose(move, ids[4]), token);
         Assert.Equal("story.placeCell", cell.Action.Choice!.Kind);
         Assert.DoesNotContain(cell.Action.Choice.Options!, o => o.Id == "5,1");
+        Assert.Contains(cell.Action.Choice.Options!, o => o.Id == "3,1" && o.Cell is { X: 3, Y: 1 });
         var next = await officer.Apply(Choose(cell, "3,1"), token);
         Assert.Equal([ids[5], "done"], next.Action.Choice!.Options!.Select(o => o.Id));
+        Assert.Null(next.Action.Choice.Options![1].Cell);
         var finished = await officer.Apply(Choose(next, "done"), token);
         Assert.Equal(3, finished.Tokens.Single(t => t.Id == ids[4]).X);
         Assert.Contains(finished.Story!.Events, e => e.Id == "counted");
