@@ -303,6 +303,7 @@ public sealed class StoryTokenInteractionTests
         await using var restarted = new TactableApp(storage.DataPath);
         await using var restored = new TableSession(restarted, player);
         var pending = await restored.Connect(room, "运输队", token);
+        Assert.Contains(pending.Action.Choice!.Options!, o => o.Id == "5,1" && o.Cell is { X: 5, Y: 1 });
         var finished = await restored.Apply(Choose(pending, "5,1"), token);
         Assert.Equal(new[] { "roll", "arrive" }, finished.Story!.Events.Select(item => item.Id));
         Assert.Equal(budget - 1, finished.Action.MovementPoints);
