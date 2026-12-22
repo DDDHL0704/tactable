@@ -2748,11 +2748,13 @@ public sealed class InteractActionsTests
         Assert.Equal(1, restarted.Board.Tokens[0].X);
     }
 
-    [Fact]
-    public void ObjectiveCanRejectVoluntaryDropAndStillDropOnDefeat()
+    [Theory]
+    [InlineData("objective")]
+    [InlineData("terminal")]
+    public void CarriedTokenCanRejectVoluntaryDropAndStillDropOnDefeat(string kind)
     {
         var room = NewRoom(surge: 1);
-        var cargo = room.Package.Tokens[0] with { Kind = "objective", AllowVoluntaryDrop = false };
+        var cargo = room.Package.Tokens[0] with { Kind = kind, AllowVoluntaryDrop = false };
         room = room with { Package = room.Package with { Tokens = [cargo] } };
         var carrier = room.Board.Figures[0];
         var token = room.Board.Tokens[0];

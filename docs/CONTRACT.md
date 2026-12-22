@@ -197,7 +197,7 @@
 - 标记物定义可加 `tokens[].preventVoluntaryStop: true`。标记公开、正面朝上且未被携带时，主动移动或转向结束后的完整底座不得覆盖该格。可经过该格，照常计算移动费用并触发入格效果。推动和被推离不受此限制。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
-- 任务标记定义可填 `allowVoluntaryDrop: false`，携带者提交 `token.drop` 时会被拒绝。缺省或填 `true` 时可主动放下。负伤、击败、伤害门槛和剧本事件引起的掉落仍按各自规则结算。
+- 任务标记和终端定义可填 `allowVoluntaryDrop: false`，携带者提交 `token.drop` 时会被拒绝。缺省或填 `true` 时可主动放下。负伤、击败、伤害门槛和剧本事件引起的掉落仍按各自规则结算。
 - 任务标记定义可加正整数 `dropOnDamage`。携带者单次实际承受的伤害达到门槛时，标记掉在受伤时的占格内。多格沿用 `token.chooseDropCell`。伤害和掉落在同一批次保存和撤销。手动修正伤害仍走原有流程。
 - 标记定义可填 `backImage` 和 `backColor`。背面图沿用 `image` 的资源编号及 ZIP 路径格式，颜色沿用 `color` 的格式。字段都可省略。
 - 桌面的 `TableView.tokens[]` 随可见实例返回背面字段。暗面实例按原有权限隐藏正面。前端按投影的 `faceUp` 决定是否使用背面图和颜色，两项都缺省时画默认背面。剧本 `token.assign` 分配正面时保留原实例的背面。
@@ -2271,7 +2271,7 @@ type StoryMapStage = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
 };
-type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; departingLandingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; ownerAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
+type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; offsetRotation?: 90 | -90; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; departingLandingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; ownerAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
 type StoryMapMoves = {
   seq: number;
   figures?: { figureId: string; cell: [number, number] | null }[];
@@ -2287,6 +2287,7 @@ type StoryMapMoves = {
 - `map.switch` 写在事件的第一个动作，每个事件至多一次，目标须与当前阶段不同，也可切回 `initial`。自动事件在条件满足时换图，落点按本节的剧本设置和默认规则处理。需要恢复已毁门时填写 `restoreDoors: true`。手动事件由指挥官方用 `Do({type: "story.trigger", eventId, mapMoves?})` 触发。只有含 `map.switch` 的事件接收 `mapMoves`。提供该字段时，`seq` 必须等于当前桌面的 `seq`，棋子和标记物的 ID 分别指当前地图上的实例且各填一次。省略 `mapMoves` 时按剧本设置和默认规则处理所有实例。自动事件落点无效时整批失败，可修正桌面后重试原操作。
 - 场上棋子和标记物的默认落点为 `[x + dx, y + dy]`。`offset` 缺省时取 `[0, 0]`，导入时检查该字段由两个整数组成。同一事件的后续动作仍使用目标阶段的坐标。指定 `cell` 时直接使用该目标格。棋子的 `cell: null` 表示回备战区，标记物的 `cell: null` 表示从旧地图收起。`reset: true` 时忽略偏移，未指定落点的场上棋子和标记物分别回备战区及收起。保留或移动的实例沿用 ID、引用、归属、状态和可见性。回备战区的棋子也沿用这些数据。清图和迁移只更新布置状态，轮次、计数器、任务进度和已揭示剧情随房间延续。
 - 填写 `offsetRegionId` 时，偏移只用于完整占格都在来源区域内的棋子，以及格子在区域内的标记物。区域使用切换前阶段声明的 `cells`。其余对象使用原坐标，显式 `mapMoves` 优先。该字段要求填写 `offset` 且关闭 `reset`。导入时区域须在至少一个可用的来源阶段中声明。切换时当前阶段须有该区域。
+- `offsetRotation` 只和 `offsetRegionId`、`offset` 一起用，不能同时设 `departingRegionId`。先旋转再平移。顺时针 90 度把每格映到 `[dx-y, dy+x]`，逆时针 -90 度映到 `[dx+y, dy-x]`。完整底座随区域旋转，宽高互换，取旋转后左上格为锚点。跨区域的底座保持原状。显式落点覆盖锚点，保留旋转后的宽高。标记物仍优先使用手动落点和剧本指定落点。缺省只平移。
 - 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内未被携带的标记物。检查位置时使用偏移前的坐标。`mapMoves.tokens` 和 `tokenLandings` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
 - `tokenLandings` 按剧情标记物引用指定目标格，只迁移换图时仍在桌上的实例。导入时检查引用已定义、坐标是目标地图的有效格。手动提交的 `mapMoves.tokens` 优先，其次用 `tokenLandings`，其余标记物按收起、重置和默认落点规则处理。
 - 指挥官方的 `story.pending[]` 在手动换图事件上可带只读 `tokenLandings`，以桌面标记实例 ID 为键，值为目标格 `{x, y}`。只列当前在场且对该座位可见的指定标记。没有匹配项时省略。

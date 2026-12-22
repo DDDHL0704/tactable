@@ -258,8 +258,8 @@ internal static partial class PackageValidation
         Require(package.Tokens.All(token => token.Kind is null or "crate" or "objective" or "terminal"), "标记物 kind 无效");
         Require(package.Tokens.All(token => token.DropOnDamage is null ||
             token.Kind == "objective" && token.DropOnDamage > 0), "标记物掉落伤害门槛无效");
-        Require(package.Tokens.All(token => token.AllowVoluntaryDrop is null || token.Kind == "objective"),
-            "只有任务标记可设置主动放下规则");
+        Require(package.Tokens.All(token => token.AllowVoluntaryDrop is null || token.Kind is "objective" or "terminal"),
+            "只有任务标记和终端可设置主动放下规则");
         Require(package.Tokens.All(token => token.EntryCost is null
             || token.EntryCost is { Seat: "p1" or "p2", Points: > 0 } cost
                 && (cost.Attribute is null || !string.IsNullOrWhiteSpace(cost.Attribute))), "标记物入格费用无效");

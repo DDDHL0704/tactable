@@ -415,6 +415,82 @@ public sealed class StoryMapStageTests
     }
 
     [Theory]
+    [InlineData("terminal", true)]
+    [InlineData("objective", true)]
+    [InlineData("crate", false)]
+    public async Task ImportChecksVoluntaryDropKind(string kind, bool allowed)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["tokens"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "cargo", ["name"] = "货物", ["kind"] = kind, ["allowVoluntaryDrop"] = false
+        });
+        using var response = await StoryDataTests.Import(http, package);
+        if (allowed)
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        else
+            Assert.Contains("主动放下", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(45, true, false)]
+    [InlineData(90, false, false)]
+    [InlineData(-90, true, true)]
+    public async Task ImportChecksRegionRotation(int angle, bool region, bool departing)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        SetOffset(package, "[6,0]");
+        var action = SetOffsetRegion(package, "loading-area");
+        action["offsetRotation"] = angle;
+        if (!region)
+            action.AsObject().Remove("offsetRegionId");
+        if (departing)
+            action["departingRegionId"] = "loading-area";
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("map.switch.offsetRotation", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(90, "[6,-1]", 2, 4, 4)]
+    [InlineData(-90, "[0,7]", 3, 2, 2)]
+    public async Task SwitchRotatesCompleteFootprintAndTokensOnlyInRegion(int angle, string offset,
+        int cartY, int tokenX, int tokenY)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        SetOffset(package, offset);
+        SetOffsetRegion(package, "loading-area")["offsetRotation"] = angle;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]!.AsArray().Last()!["cells"]!.AsArray().Add(JsonNode.Parse("[4,3]"));
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        await officer.Join(roomId, "守卫", "p1", cancellation);
+        var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
+        var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
+        var before = await officer.Apply(new { type = "figure.move", figureId, x = 3, y = 3, reason = "布置换图前棋子" }, cancellation);
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
+        var cart = Assert.Single(switched.Figures, figure => figure.Id == figureId);
+        Assert.Equal((3, cartY), Position(switched, figureId));
+        Assert.Equal((1, 2), (cart.W, cart.H));
+        Assert.Contains(before.Tokens[0] with { X = tokenX, Y = tokenY }, switched.Tokens);
+        Assert.Contains(before.Tokens[1], switched.Tokens);
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        var restored = Assert.Single(undone.Figures, figure => figure.Id == figureId);
+        Assert.Equal((2, 1), (restored.W, restored.H));
+        Assert.Equal(Position(before, figureId), Position(undone, figureId));
+    }
+
+    [Theory]
     [InlineData("missing-area", true, false)]
     [InlineData("loading-area", false, false)]
     [InlineData("loading-area", true, true)]
