@@ -638,6 +638,9 @@ public sealed record ScenarioDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryDoor[]? Doors { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AlternateDeployment { get; init; }
+
     internal bool HasSkirmishZones() => Zones is { Length: 2 } && Zones.All(z => z.Cells.Length > 0)
         && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
@@ -697,4 +700,9 @@ public sealed record ScenarioToken(string DefId, int X, int Y)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? FaceUp { get; init; }
 }
-public sealed record ScenarioZone(string Seat, string Name, int[][] Cells);
+public sealed record ScenarioZone(string Seat, string Name, int[][] Cells)
+{
+    // 开局可摆放的格子比部署区大时填写。部署区本身仍按 cells 判断。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[][]? DeployCells { get; init; }
+}
