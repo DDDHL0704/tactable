@@ -178,12 +178,35 @@ internal static class FigureConditionHooks
         InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit);
     }
 
+    private static bool CrossedImpassable(BoardState board, MovementFootprint previous, MovementFootprint next,
+        Cell[] from, Cell[] to)
+    {
+        var dx = next.Cell.X - previous.Cell.X;
+        var dy = next.Cell.Y - previous.Cell.Y;
+        // 只看正交平移时底座前沿越过的边。斜移没有记录经过哪个拐角，转向也没有逐格轨迹。
+        if (previous.W != next.W || previous.H != next.H || Math.Abs(dx) + Math.Abs(dy) != 1)
+            return false;
+        foreach (var cell in to)
+        {
+            if (from.Contains(cell))
+                continue;
+            var edgeId = dx == 0 ? $"h:{cell.X},{cell.Y - Math.Min(dy, 0)}"
+                : $"v:{cell.X - Math.Min(dx, 0)},{cell.Y}";
+            if (board.Map.Edges.Any(edge => edge.Kind == "impassable" && edge.Id == edgeId))
+                return true;
+        }
+        return false;
+    }
+
     private static Dictionary<string, JsonElement> StepValues(RuleBatchContext context, FigureView figure,
         MovementFootprint previous, MovementFootprint next, string mode)
     {
         var from = previous.Cells();
         var to = next.Cells();
         return EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
+            ("movement.figure.mobile", EffectRuntime.IsMobile(context.Board, figure)),
+            ("movement.figure.massive", ActionEngine.IsMassive(context.Room, figure)),
+            ("movement.crossedImpassable", mode != "place" && CrossedImpassable(context.Board, previous, next, from, to)),
             ("movement.mode", mode), ("activation.figure", context.Board.Activation?.FigureId),
             ("movement.fromX", previous.Cell.X), ("movement.fromY", previous.Cell.Y),
             ("movement.toX", next.Cell.X), ("movement.toY", next.Cell.Y),
