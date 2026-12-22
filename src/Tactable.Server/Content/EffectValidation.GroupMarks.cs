@@ -6,10 +6,12 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
-    // 部署组上的暗放标记和击败分翻倍，只给任务来源用。
-    private static bool ValidateGroupMarkOperation(string type, Arguments args, OperationScope scope)
+    private readonly HashSet<string> missionRegions;
+
+    // 部署组上的暗放标记、击败分翻倍和延后部署，只给任务来源用。
+    private bool ValidateGroupMarkOperation(string type, Arguments args, OperationScope scope)
     {
-        if (type is not ("doubleDefeatPoints" or "placeSecretMarker" or "revealSecretMarkers"))
+        if (type is not ("doubleDefeatPoints" or "placeSecretMarker" or "revealSecretMarkers" or "setAsideGroup" or "deployAsideGroup"))
             return false;
         Require(scope.MissionSource, $"{args.Label}只能用于任务来源");
         if (type == "doubleDefeatPoints")
@@ -21,8 +23,16 @@ internal sealed partial class EffectValidation
         args.Target("target");
         Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "deploymentGroup",
             $"{args.Label}的 target 必须筛选部署组");
-        if (type == "revealSecretMarkers")
+        if (type == "setAsideGroup")
+            Require(OnlyAt(scope.Timing, RuleTiming.SkirmishBeforeZones, RuleTiming.SkirmishBeforeDeployment),
+                $"{args.Label}只能用于开局部署前");
+        if (type is "revealSecretMarkers" or "setAsideGroup")
             return true;
+        if (type == "deployAsideGroup")
+        {
+            args.Check("regionId", value => String(value) is { } id && missionRegions.Contains(id));
+            return true;
+        }
         args.Check("markerId", value => MarkerId(String(value)));
         args.String("label");
         args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);

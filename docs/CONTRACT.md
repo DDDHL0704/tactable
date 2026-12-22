@@ -233,7 +233,7 @@ type EffectDef = {
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.defeatCheck" | "damage.recoverCheck" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "special.after" | "deploy.cost" |
-    "skirmish.beforeZones" | "skirmish.beforeDeployment" | "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
+    "skirmish.beforeZones" | "skirmish.beforeDeployment" | "skirmish.groupDeployed" | "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
     "figure.beforeLeaveSpace" | "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.strainSuffered" | "figure.markerDiscarded")[];
   operations: EffectOp[];
   recordDefeatAtMissionEnd?: boolean;
@@ -338,6 +338,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 效果操作 `roll` 可用 `roller` 引用实际掷骰棋子，如 `source.figure` 或 `iteration.target`。提供棋子时，结果生成后先走 `dice.roll` 响应，然后把最终的图标合计写入 `storeAs` 和它的子字段，再继续原效果。响应可读取 `roll.figure`、`roll.rerollable`，可用 `source.rollScope` 按阵营和距离等筛选掷骰棋子。单位、状态和绑定棋子的卡牌缺省只响应自己的掷骰，未绑定棋子的卡牌缺省按掷骰方匹配。响应方须能看到掷骰。此窗口用 `rerollDie` 重掷 `free` 骰池。`choose` 由能看到骰面的掷骰方逐颗选择，每颗骰最多重掷一次。省略 `roller` 和玩家发起自由掷骰时沿用原流程。
 - `skirmish.setupComplete` 在遭遇战首轮开场布置结束、首次激活前触发一次。先手方可在双方完成布置后确认。直接开始首次激活或手动结束首轮时，服务器也会关闭布置并结算该时点。有开场效果入队时，结算完再提交激活或结束回合。开场效果和布置确认一起保存及撤销。
 - `skirmish.beforeZones` 和 `skirmish.beforeDeployment` 只在标准开场 `skirmish.prepare` 中各触发一次。前者在抽到任务、定下先手之后，选部署区之前。后者在选完部署区之后，留组和摆第一枚棋子之前。抽到的任务自己的效果当场生效。待选全部结清后开场才继续，和开场一起撤销。这时棋子都还没上场，选组用 `deploymentState: "army"`。手动摆放的自由开场不触发这两个时点。
+- `skirmish.groupDeployed` 在轮流部署的场景里，每摆完一个部署组触发一次，全部结算完才轮到对方。可用 `deploy.groupId`、`deploy.figures`（组内棋子数组）和 `deploy.seat`。
 - `figure.leaveSpace` 和 `figure.enterSpace` 提供布尔值 `movement.lastStep`，仅在走到本次移动路径的最后一步时为真。单步路径也为真。途中中止不会补发终点事件。分次提交的移动各有自己的终点。判断是否在某格结束移动时，用进格窗口结合 `movement.toSpaces` 检查完整底座，按需要筛选 `movement.mode` 排除放置。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - 离格前、离格和进格窗口可用 `compare` 检查三个布尔值。`movement.figure.mobile` 表示棋子或所属组当前具有机动能力，仅本次路线按机动通行不算获得能力。`movement.figure.massive` 表示巨型。`movement.crossedImpassable` 表示本步正交平移一格时底座前沿越过了地图上一段或多段 `impassable` 边，通行例外不抹掉边的类型。离格前按计划的下一步判断。斜移、转向、放置及非相邻跳转均返回 false。推动也检查跨边，限定主动移动时须同时判断 `movement.mode` 为 `voluntary`。
@@ -751,6 +752,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
 | `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
+| `setAsideGroup` | `target`（必须筛选 `objectKind: "deploymentGroup"`）。只用于任务来源的 `skirmish.beforeZones` 和 `skirmish.beforeDeployment`。把所选组放在一旁，规则和升级牌留组一样：`groups[].setAside` 为真，不上场、不激活，不参与全灭判负，仍计入组军费用。 |
+| `deployAsideGroup` | `target`（必须筛选 `objectKind: "deploymentGroup"`）、`regionId`（场景 `regions` 里的编号）。只用于任务来源。当前效果结算完后，由组的主人把放在一旁的组逐枚摆进该区域，放不下时取最近的合法格。整组落位后清除 `setAside`，触发部署后效果。不在一旁的组跳过。 |
 | `placeSecretMarker` | `markerId`、`label`、`target`（必须筛选 `objectKind: "deploymentGroup"`）、`optional?`。只用于任务来源。当前座位在所选组上暗放一枚标记，每组最多一枚，已放过的组不再列出。揭示前只有放置方看得到是哪一种。 |
 | `revealSecretMarkers` | `target`（必须筛选 `objectKind: "deploymentGroup"`）。只用于任务来源。揭示所选组上暗放的标记，变成普通的部署组标记，之后可用 `markerCount` 判断。没有暗放标记时跳过。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
@@ -1388,6 +1391,35 @@ type Roll = {
       "per": { "kind": "all", "objectKind": "token", "tokenDefIds": ["crate"], "controlledBy": "owner" } }
   ] }] }
 ```
+
+遭遇战场景可以改动开局部署，两个字段都只用于没有剧本的场景：
+
+- `alternateDeployment: true` 改为轮流部署，场景须有双方部署区。从先手开始，每次选一组并摆完，再轮到对方。未部署的组比对方少时可以让过，选项编号为 `@pass`，和激活时的让过规则一样。一方摆完后，另一方接着摆完剩下的组。同伴跟着它所属的组一起摆，不单独计数。选组用 `effect` 待选，选项编号为组实例编号。只剩一组又不能让过时不询问。
+- `zones[].deployCells: [[x,y], ...]` 是开局可摆放的格子，比部署区大时填写。部署区本身仍按 `cells` 判断，得分、区域和控制都不受影响。
+
+例如双方轮流部署，每组部署后各棋子可以移动至多 3 格。另一个任务让双方各留一组，第一轮结束时从升降台进场：
+
+```json
+[{ "id": "advance", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+   "mode": "triggered", "timing": ["skirmish.groupDeployed"],
+   "operations": [{ "type": "forEachTarget", "limit": 8,
+     "target": { "kind": "context", "objectKind": "figure", "selector": "deploy.figures" },
+     "operations": [{ "type": "move", "mode": "voluntarySpaces", "points": 3, "allowStay": true,
+       "target": { "kind": "context", "objectKind": "figure", "selector": "iteration.target" },
+       "destination": { "kind": "playerChoice", "objectKind": "space" } }] }] },
+ { "id": "aside", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "vault" },
+   "mode": "triggered", "timing": ["skirmish.beforeDeployment"],
+   "operations": [{ "type": "forEachSeat", "operations": [{ "type": "setAsideGroup",
+     "target": { "kind": "playerChoice", "objectKind": "deploymentGroup", "deploymentState": "army", "relation": "ally" } }] }] },
+ { "id": "arrive", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "vault" },
+   "mode": "triggered", "timing": ["round.end"], "conditions": { "type": "round", "round": 1 },
+   "operations": [{ "type": "forEachSeat", "operations": [{ "type": "forEachTarget", "limit": 16,
+     "target": { "kind": "ally", "objectKind": "deploymentGroup", "deploymentState": "army" },
+     "operations": [{ "type": "deployAsideGroup", "regionId": "lift",
+       "target": { "kind": "context", "objectKind": "deploymentGroup", "selector": "iteration.target" } }] }] }] }]
+```
+
+任务留组时，如果某张附属升级只有留着的组能用，开场先不附，该组上场后自动附上。
 
 遭遇战场景可填 `regions: { id, name, nameZh?, cells }[]`，给任务用到的房间或点位命名。结构沿用剧本区域，只收这四个字段，不能和剧本同时使用。编号在场景内唯一，不能以 `zone.` 开头，也不能和地图 `tileCells` 的编号重复；刚好是一整块板块时直接用板块编号。区域按底座实际占格判断，相邻不算。
 

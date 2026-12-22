@@ -71,9 +71,18 @@ internal static class SkirmishAttachments
                     && group.FigureIds.All(id => board.Figures.Any(f => f.Id == id && f.X is null && !f.Defeated));
             return beforeDeployment || !GroupAttachments.OffMap(board, group.Id);
         }
-        return upgrades.Where(x => x.Card.AttachedToGroupId is null)
+        var slots = upgrades.Where(x => x.Card.AttachedToGroupId is null)
             .OrderByDescending(x => x.Def!.SkirmishUpgrade!.Attachment!.DeployAfterSpentGroups is not null)
             .Select(x => new Slot(x.Card, x.Def!, groups.Where(g => Eligible(g, x.Def!.SkirmishUpgrade!)).ToArray())).ToArray();
+        // 任务可以把部署组放在一旁。只有那组能用的升级先不附，等该组上场。
+        var aside = board.Groups.Where(g => g.Owner == seat && g.SetAside && !used.Contains(g.Id)).ToArray();
+        foreach (var slot in slots.Where(s => aside.Any(g => Fits(s, g))).ToArray())
+            if (!CanAssign(slots))
+                slots = slots.Where(s => s != slot).ToArray();
+        return slots;
+
+        bool Fits(Slot slot, GroupView group) => slot.Definition.SkirmishUpgrade!.Attachment!.DeployAfterSpentGroups is null
+            && Matches(package.Units.Single(u => u.Id == group.UnitDefId), slot.Definition.SkirmishUpgrade);
     }
 
     private static bool Matches(UnitDef unit, SkirmishUpgradeDef upgrade)
@@ -113,6 +122,13 @@ internal static class SkirmishAttachments
     {
         if (!CanAssign(Slots(rules, seat, beforeDeployment)))
             throw Invalid(rules, seat);
+    }
+
+    // 放在一旁的组上场后，附上之前留着的升级。每组最多一张。
+    internal static void AttachWaiting(RuleBatchContext rules, GroupView group)
+    {
+        if (Slots(rules, group.Owner, beforeDeployment: false).FirstOrDefault(s => s.Candidates.Any(g => g.Id == group.Id)) is { } slot)
+            Attach(rules, slot.Card.Id, group);
     }
 
     internal static bool Assign(RuleBatchContext rules, string seat, string? nextZone = null, string? firstZone = null)
