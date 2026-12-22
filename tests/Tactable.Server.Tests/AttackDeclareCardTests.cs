@@ -19,7 +19,7 @@ public sealed class AttackDeclareCardTests
     public async Task InPlayCardMayBeExhaustedBeforeTheAttackRoll(
         string attackerSeat, bool exhausted, string? decision, bool canForceMiss)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

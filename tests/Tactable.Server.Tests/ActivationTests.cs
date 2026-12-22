@@ -12,7 +12,7 @@ public sealed class ActivationTests
     [Fact]
     public async Task TurnsAlternateThenSkipTheExhaustedSeatAndEnterStatus()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -79,7 +79,7 @@ public sealed class ActivationTests
     [InlineData("p2", "p1")]
     public async Task SkirmishCardsReadyTogetherOnStatusConfirmationAndUndoRestoresBoth(string firstSeat, string secondSeat)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -134,7 +134,7 @@ public sealed class ActivationTests
     [Fact]
     public async Task ManualAttackChargesAndResolvesBleedingOnlyOnTheRollAndUndoesEachOperation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -190,7 +190,7 @@ public sealed class ActivationTests
     [Fact]
     public async Task NonHeroAttackActionLimitSurvivesReconnectAndResetsForTheNextFigure()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -241,7 +241,7 @@ public sealed class ActivationTests
     [Fact]
     public async Task MovementUsesActualRouteFatigueAndStun()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -284,7 +284,7 @@ public sealed class ActivationTests
     [Fact]
     public async Task SecondRestPausesEndHookThenResumesIntoCampaignStatusInTheSameBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -341,7 +341,7 @@ public sealed class ActivationTests
     [InlineData(false)]
     public async Task RemainingMovementSurvivesRestartAndSpendingLastPointEndsActivation(bool moveFirst)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();

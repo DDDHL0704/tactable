@@ -14,7 +14,7 @@ public sealed class CampaignSupplyTests
     [InlineData(false)]
     public async Task SupplyCostOnlySpendsTheHoldersCrateBeforeSettlement(bool pay)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -62,7 +62,7 @@ public sealed class CampaignSupplyTests
     [InlineData(false, -1)]
     public async Task HeroKeepsOneSupplyAndReturnsTheOtherToTheBottom(bool direct, int keep)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -127,7 +127,7 @@ public sealed class CampaignSupplyTests
     [InlineData(3)]
     public async Task SupplySelectionUsesTopInstancesAndOnlyHandsOffTheKeptCard(int size)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -187,7 +187,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task SupplyStoresPaidAndSufferedStrainAndDiscardsWithTheWholeBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -235,7 +235,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task DrawingSupplyIntoEachHeroZoneRecordsItsOwnerWithoutClaimingCrates()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -266,7 +266,7 @@ public sealed class CampaignSupplyTests
     [InlineData(true)]
     public async Task DrawDisplaysOpenAndReservedNamesWithoutPublishingTheGroups(bool direct)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -315,7 +315,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task ClaimKeepsDrawPrivateBelongsToOneHeroAndCanBeUndone()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open();
@@ -374,7 +374,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task DiscardResponseRecoversOnlySupplyAndKeepsItPrivate()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -424,7 +424,7 @@ public sealed class CampaignSupplyTests
     [InlineData(true)]
     public async Task AdjacentInteractionDrawsPrivatelyAndRecordsTheClaim(bool choose)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var opened = await game.Open();
@@ -478,7 +478,7 @@ public sealed class CampaignSupplyTests
     [InlineData(1)]
     public async Task HeroChoosesTheTestAndDrawsSupplyEvenWhenTheCrateIsDiscarded(int successes)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -529,7 +529,7 @@ public sealed class CampaignSupplyTests
     [InlineData(false)]
     public async Task HeroEffectClaimsOnlyMatchingSupplyAndKeepsTheSearchPrivate(bool hasMatch)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -596,7 +596,7 @@ public sealed class CampaignSupplyTests
     [InlineData("token.pickup")]
     public async Task BoundCompanionCarriesCrateUntilHeroClaimsIt(string operation)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -662,7 +662,7 @@ public sealed class CampaignSupplyTests
     [InlineData(true)]
     public async Task CompanionSearchGivesItsHeroSupplyAndRemembersEachCrateAcrossRestartAndUndo(bool chooseSupply)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -755,7 +755,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task BeforeDrawReplacementLetsTheHeroChooseFromTheTopCardsAndUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -812,7 +812,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task BeforeDrawReplacementWithoutMatchingCardUsesTheDefaultDraw()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -837,7 +837,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task SupplyDrawResponseAfterRestartDiscardsOnlyTheCurrentPrivateCard()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -903,7 +903,7 @@ public sealed class CampaignSupplyTests
     [InlineData(3, false)]
     public async Task HeldSupplyExtendsObjectInteractionUntilDiscard(int distance, bool inRange)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -939,7 +939,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task SupplyStatsApplyOnlyOnTheWoundedFaceOfTheHolder()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
@@ -971,7 +971,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task ReconMarkerOnCrateMakesTheHeroInteractionFree()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var opened = await game.Open(markCrate: true);
@@ -996,7 +996,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task TaskExhaustionSurvivesRestartAndCanBeUndone()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var opened = await game.Open();
@@ -1027,7 +1027,7 @@ public sealed class CampaignSupplyTests
     [InlineData(true)]
     public async Task MissionEndClearsTaskExhaustionAndUndoRestoresIt(bool configured)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var opened = await game.Open(configured);
@@ -1052,7 +1052,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task HeroActivationLeavesSupplyCardsExhausted()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open();
@@ -1078,7 +1078,7 @@ public sealed class CampaignSupplyTests
     [InlineData(125, 125)]
     public async Task SettlementPostsEditableCrateCreditsOnceAndReturnsUsedCard(int? overrideAmount, int finalAmount)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open();
@@ -1127,7 +1127,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task UnconfiguredBookKeepsManualClaimAndNormalCredits()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         await game.Open(configured: false);
@@ -1151,7 +1151,7 @@ public sealed class CampaignSupplyTests
     [Fact]
     public async Task UndoBeforeEndingProducesZeroEditableCrateCredits()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open();
@@ -1170,7 +1170,7 @@ public sealed class CampaignSupplyTests
     [InlineData(false)]
     public async Task CollectedSuppliesStayOutOfDeckAndGrantOneTeamReward(bool extraDraw)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>

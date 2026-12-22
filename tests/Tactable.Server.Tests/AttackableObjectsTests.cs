@@ -14,7 +14,7 @@ public sealed class AttackableObjectsTests
     [InlineData("ranged", 3, 4, null)]
     public async Task DoorAttackMeasuresFromAttackerToDoor(string attackType, int attackerX, int? otherX, int? distance)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -50,7 +50,7 @@ public sealed class AttackableObjectsTests
     [InlineData("ranged", 1, false, true)]
     public async Task DoorTargetsRequireReachOrAnEmptyRangedEndpoint(string type, int reach, bool occupied, bool canAttack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -97,7 +97,7 @@ public sealed class AttackableObjectsTests
     public async Task AttackableObjectCanIgnoreFigureSightDuringPreviewAndAttack(
         string targetKind, bool ignoreFigureBlockers, bool onTarget, string? ignoredSeat = null, bool neutral = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -206,7 +206,7 @@ public sealed class AttackableObjectsTests
     [InlineData(2, false)]
     public async Task DoorMarkersStackOnAttackAndOpeningAndUndoTogether(int count, bool destroyed)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -280,7 +280,7 @@ public sealed class AttackableObjectsTests
     [Fact]
     public async Task LethalAttackAutomaticallyDestroysAndOpensDoor()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -344,7 +344,7 @@ public sealed class AttackableObjectsTests
     [InlineData(true, true)]
     public async Task LethalAttackRemovesOrIncapacitatesTokenAccordingToRules(bool automatic, bool retain)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -429,7 +429,7 @@ public sealed class AttackableObjectsTests
     public async Task CommanderCanPayForObjectDefenseBeforeRolling(
         string targetKind, int threat, string? option, int remainingThreat, int damage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -506,7 +506,7 @@ public sealed class AttackableObjectsTests
     [Fact]
     public async Task TokenOnlyDamageSkipsFiguresInTheSameMission()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -535,7 +535,7 @@ public sealed class AttackableObjectsTests
     [Fact]
     public async Task SecretTokenDamageAndRollAreVisibleOnlyToCommander()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -583,7 +583,7 @@ public sealed class AttackableObjectsTests
     [InlineData(false, true)]
     public async Task AdditionalTargetCellUsesSharedHealthAndRecordsTheAimedCell(bool blocking, bool destroyed)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

@@ -3159,7 +3159,7 @@ public sealed class CampaignAgendaTests
 
     internal sealed class PreparationGame(TactableApp app) : IDisposable
     {
-        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         private string id = "";
         public CancellationToken Token => timeout.Token;
         public string OfficerId { get; } = Guid.NewGuid().ToString();

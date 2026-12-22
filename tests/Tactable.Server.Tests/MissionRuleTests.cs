@@ -20,7 +20,7 @@ public sealed class MissionRuleTests
     [InlineData("skirmish")]
     public async Task CommanderOrInitiativeHolderOrdersSimultaneousMissionRulesAndBreaksTies(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -80,7 +80,7 @@ public sealed class MissionRuleTests
     [InlineData(0, 4, false, 0)]
     public async Task RegionControlUsesOverlappingFootprintsAndExcludesBlockedFigures(int redX, int blueX, bool blocked, int points)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

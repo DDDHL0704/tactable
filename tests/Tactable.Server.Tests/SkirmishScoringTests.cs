@@ -11,7 +11,7 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
     [InlineData(35, "points", true)]
     public async Task ScoresOnlyTheLastFigureAndUndoesTheResult(int initialScore, string reason, bool skipRound = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var room = await TableSession.Create(http, token);

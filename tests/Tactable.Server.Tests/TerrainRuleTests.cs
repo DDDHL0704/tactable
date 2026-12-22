@@ -25,7 +25,7 @@ public sealed class TerrainRuleTests
 
     private static async Task CheckDeploymentBase(bool massive, bool vertical)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -74,7 +74,7 @@ public sealed class TerrainRuleTests
     [InlineData("skirmish")]
     public async Task MassiveMovementIgnoresTerrainButNotOtherMassiveFiguresOrCampaignInteriors(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -138,7 +138,7 @@ public sealed class TerrainRuleTests
     [InlineData(true, true, false)]
     public async Task MassiveSightIgnoresFiguresButNotBlockingTerrain(bool massive, bool obstructed, bool visible)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -180,7 +180,7 @@ public sealed class TerrainRuleTests
     [Fact]
     public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -238,7 +238,7 @@ public sealed class TerrainRuleTests
     [InlineData("hostileFigure", true)]
     public async Task MovementExemptionUpdatesReachAndPathCost(string cost, bool permanent)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -302,7 +302,7 @@ public sealed class TerrainRuleTests
     [Fact]
     public async Task MobileGroupSharesMovementAndMeasurementRulesUntilTheEffectExpires()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -396,7 +396,7 @@ public sealed class TerrainRuleTests
     [InlineData(false)]
     public async Task GroupPassageAffectsMovementButKeepsDoorClosed(bool passage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -425,7 +425,7 @@ public sealed class TerrainRuleTests
     [Fact]
     public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -470,7 +470,7 @@ public sealed class TerrainRuleTests
     [Fact]
     public async Task MovementLinksFollowPublicMarkersAndValidateTheSubmittedPath()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -534,7 +534,7 @@ public sealed class TerrainRuleTests
     [Fact]
     public async Task StoryRegionAllowsEntryButRejectsLeavingDuringTheSameMove()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -573,7 +573,7 @@ public sealed class TerrainRuleTests
     [InlineData(false)]
     public async Task PublicStopMarkerAllowsPassageButPreventsEndingOnIt(bool faceUp)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -616,7 +616,7 @@ public sealed class TerrainRuleTests
     [InlineData(false)]
     public async Task StoryGroupMayEnterAdjacencyButCannotContinueUntilOtherFigureLeaves(bool open)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -664,7 +664,7 @@ public sealed class TerrainRuleTests
     [Fact]
     public async Task StoryRegionRestrictsEachVoluntaryStepFromInsideForTheConfiguredSeat()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

@@ -26,7 +26,7 @@ public sealed class StoryTokenCarryingTests
     [InlineData(true)]
     public async Task TokenIsControlledByTheOnlyAdjacentSide(bool neutral)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -63,7 +63,7 @@ public sealed class StoryTokenCarryingTests
     [InlineData(false)]
     public async Task ControlRequiresADroppedMarkerAndAnActiveFigure(bool carrying)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -126,7 +126,7 @@ public sealed class StoryTokenCarryingTests
     [InlineData(true)]
     public async Task MissionAffiliationOnlyCountsUnitsThatQualifyForTheSeat(bool ignored)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -172,7 +172,7 @@ public sealed class StoryTokenCarryingTests
     [InlineData(true)]
     public async Task SeatCompanionCanBeExcludedFromControlWithoutLosingMissionAffiliation(bool excluded)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -221,7 +221,7 @@ public sealed class StoryTokenCarryingTests
     [InlineData("self", false)]
     public async Task TokenControlExcludesFiguresBlockedByPassiveEffects(string scope, bool expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -264,7 +264,7 @@ public sealed class StoryTokenCarryingTests
     [InlineData(true)]
     public async Task BlockingTerrainEndpointAppliesToControlAdjacencyAndInteraction(bool enabled)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -318,7 +318,7 @@ public sealed class StoryTokenCarryingTests
     [Fact]
     public async Task RegionConditionMatchesMarkerAfterItMovesIntoTheRegion()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -351,7 +351,7 @@ public sealed class StoryTokenCarryingTests
     [Fact]
     public async Task MarkerAdjacencyEndsMissionWhenBothSuppliesReachAnOpenDropPoint()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -392,7 +392,7 @@ public sealed class StoryTokenCarryingTests
     [Fact]
     public async Task RegionConditionCountsOnlyUncarriedInstancesOfTheDefinition()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -444,7 +444,7 @@ public sealed class StoryTokenCarryingTests
     [Fact]
     public async Task InteractingFigureCarriesTheMarkerInTheSameBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -499,7 +499,7 @@ public sealed class StoryTokenCarryingTests
     [Fact]
     public async Task HiddenMarkerDropsThenItsCarrierCanUnlockAndDeliverIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

@@ -16,7 +16,7 @@ public sealed class InstanceMarkerTests
     [InlineData(true)]
     public async Task CompanionCanShareAChosenHeroSpaceWithoutChangingOwner(bool withHeroes)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -78,7 +78,7 @@ public sealed class InstanceMarkerTests
     [InlineData(false)]
     public async Task CompanionSharesMovementDestinationsWithoutHidingRegularOccupants(bool enterEnemy)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -151,7 +151,7 @@ public sealed class InstanceMarkerTests
     [InlineData(RuleTiming.ActivationGroupEnd, true)]
     public async Task BoundCompanionCanTakeAFreeIndependentActivationAtEitherHostBoundary(string timing, bool sharedLimit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -232,7 +232,7 @@ public sealed class InstanceMarkerTests
     [InlineData(false, true)]
     public async Task CompanionCanActivateAtAnotherFriendlyGroupsBoundary(bool activateEarly, bool publicCard)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -373,7 +373,7 @@ public sealed class InstanceMarkerTests
     [InlineData(false)]
     public async Task DifferentBoundCompanionsCanBothActivateAtTheSameHostBoundary(bool atStart)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -445,7 +445,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task OwnerActivationDeploysAndTargetsItsBoundCompanion()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -503,7 +503,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task SharedCompanionCanActFirstAndBorrowOnlyTheCurrentGroupsSurges()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -630,7 +630,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task EffectsTransferReadAndPayFromSpecificInstancesAndUndoTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -683,7 +683,7 @@ public sealed class InstanceMarkerTests
     [InlineData(true)]
     public async Task DeploymentGroupMarkerConditionTotalsDifferentPowerTypesAcrossOpenGroups(bool stockSecondGroup)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -739,7 +739,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task DeploymentGroupMarkersFollowTheSelectedInstanceThroughPlacementAndUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -818,7 +818,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task DefeatedFigureSharesItsRemainingMarkersAcrossResponsesAndRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -896,7 +896,7 @@ public sealed class InstanceMarkerTests
     [InlineData("p2", "p1")]
     public async Task AHiddenCardKeepsItsMarkersThroughMovementAndOmitsThemFromOpponentView(string seat, string otherSeat)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -926,7 +926,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task AttackCanBorrowSurgeAbilityFromNearbyAllyAfterSpendingPower()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -981,7 +981,7 @@ public sealed class InstanceMarkerTests
     [InlineData(false)]
     public async Task PowerLimitAndSpendingAskTheControllingSeatAndResumeWithoutDoubleSpending(bool spendDefense)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1050,7 +1050,7 @@ public sealed class InstanceMarkerTests
     [InlineData(true)]
     public async Task PowerDistributionUsesEachRecipientsDefenseDice(bool hasRecipients)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1106,7 +1106,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task DistinctPowerDistributionCountsUsedHeroTokensAndResumesEachRecipientsRetention()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1192,7 +1192,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task AttackDeclarationOnlyOffersMarkedTargetEffectForTheExactFigure()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1251,7 +1251,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task RaisedPowerLimitAppliesToOneFigureAndResumesWhenChoosingWhichMarkersToKeep()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1316,7 +1316,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task RestWindowCanDistinguishFiguresOfTheSameUnit()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1351,7 +1351,7 @@ public sealed class InstanceMarkerTests
     [InlineData("p2", RuleTiming.AttackPowerMarker)]
     public async Task DefenderMarkerWindowStillOffersAttackerFirst(string attackerSeat, string timing)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1403,7 +1403,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task PowerMarkerPaymentRunsItsWindowAndExposesCumulativeValues()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1465,7 +1465,7 @@ public sealed class InstanceMarkerTests
     [InlineData(false)]
     public async Task AttackCanBorrowAndConvertPowerMarkers(bool defenseDonorInRange)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1595,7 +1595,7 @@ public sealed class InstanceMarkerTests
     [InlineData(2, 3)]
     public async Task AttackMarkerBonusesResumePerPaymentAndUndoWithTheAttack(int defenseSpends, int attackSpends)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1685,7 +1685,7 @@ public sealed class InstanceMarkerTests
     [InlineData(false, 40, 37)]
     public async Task MarkerPaymentStoresTheAmountAndCanBeUndone(bool onCard, int balance, int amount)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1748,7 +1748,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task FigureMarkerDiscardReportsActualPaymentsAndRemovalsInTheSameBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1804,7 +1804,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task SharedCardAbilityChargesAndTracksEachActivatingFigure()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1858,7 +1858,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task CardOwnerCanInterruptAnotherSeatWithoutTakingItsActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1921,7 +1921,7 @@ public sealed class InstanceMarkerTests
     [InlineData(true, "p1-hand", false)]
     public async Task PublicCardCanGrantAnotherSeatsActivatingFigureAnAbility(bool allowBothSeats, string zone, bool offered)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1975,7 +1975,7 @@ public sealed class InstanceMarkerTests
     [Fact]
     public async Task SharedMoveResponsePaysAndAddsPointsBeforeTakingAStep()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

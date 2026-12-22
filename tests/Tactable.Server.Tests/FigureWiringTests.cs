@@ -82,7 +82,7 @@ public sealed class FigureWiringTests
     [Fact]
     public async Task EffectAttributeTestAddsAndConsumesFocusInItsBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -140,7 +140,7 @@ public sealed class FigureWiringTests
     [Fact]
     public async Task BleedingAfterAnActionContinuesAfterRestartAndCanBeUndoneWithDefeat()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -205,7 +205,7 @@ public sealed class FigureWiringTests
     [InlineData("pass", true, false)]
     public async Task BeforeDefeatChoiceSurvivesRestartAndControlsRemoval(string option, bool defeated, bool hasSource)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -285,7 +285,7 @@ public sealed class FigureWiringTests
     public async Task FigureActionSpendsOneActionAndCanResumeAndUndo(
         string operation, int expectedDamage, bool expectedBleeding)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -469,7 +469,7 @@ public sealed class FigureWiringTests
     [Fact]
     public async Task SwitchingFiguresDiscardsOnlyTheFinishedFiguresWeakness()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

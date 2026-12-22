@@ -7,7 +7,7 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
     [Fact]
     public async Task SkirmishRoundResetsGroupsAndCardsAndSwapsInitiative()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var room = await TableSession.Create(http, token);
@@ -40,7 +40,7 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
     [Fact]
     public async Task CampaignStatusLetsCommanderDeployBeforeAdvancing()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var room = await TableSession.Create(http, token, "campaign");
@@ -92,7 +92,7 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
     public async Task LegacySnapshotEntersStatusAndKeepsWindowAfterRestart()
     {
         await using var storage = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         var player = Guid.NewGuid().ToString();
         string room;

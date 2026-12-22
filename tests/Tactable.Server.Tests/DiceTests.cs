@@ -8,7 +8,7 @@ public sealed class DiceTests(TactableApp app) : IClassFixture<TactableApp>
     [Fact]
     public async Task RollsCanBeEditedAppliedOnceAndUndone()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;

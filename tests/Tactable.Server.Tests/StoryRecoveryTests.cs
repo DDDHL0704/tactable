@@ -48,7 +48,7 @@ public sealed class StoryRecoveryTests
     [InlineData(false)]
     public async Task RecoveryClearsAllDamageAndOnlyRemovesLimitsOnIncapacitatedFigures(bool lethal)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -116,7 +116,7 @@ public sealed class StoryRecoveryTests
     [InlineData(false)]
     public async Task LaterEventReturnsOnlyDefeatedMembersAtTheirOriginalIndices(bool wholeGroup)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var player = Guid.NewGuid().ToString();

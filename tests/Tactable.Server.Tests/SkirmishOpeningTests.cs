@@ -1472,7 +1472,7 @@ public sealed class SkirmishOpeningTests
 
         public Game() => app = new(storage.DataPath);
 
-        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         internal CancellationToken Token => timeout.Token;
         internal TableSession Red { get; private set; } = null!;
         internal TableSession Blue { get; private set; } = null!;

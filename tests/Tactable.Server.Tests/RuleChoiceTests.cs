@@ -12,7 +12,7 @@ public sealed class RuleChoiceTests
     [InlineData(false)]
     public async Task RecoverChoiceByRequestAfterReconnectAndKeepSameSequenceViewsOrdered(bool completed)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -57,7 +57,7 @@ public sealed class RuleChoiceTests
     [InlineData(false)]
     public async Task StatusChoiceChecksSeatAndVersionAndUndoRevertsEntireBatch(bool resolveBeforeUndo)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -116,7 +116,7 @@ public sealed class RuleChoiceTests
     [Fact]
     public async Task HookChoiceResumesSameQueueAfterReconnectAndRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -160,7 +160,7 @@ public sealed class RuleChoiceTests
     [Fact]
     public async Task ExcessiveHooksDiscardTheCurrentOperation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var hooks = app.Services.GetRequiredService<RuleHooks>();

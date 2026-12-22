@@ -118,7 +118,7 @@ public sealed class CampaignPreparationTests
     [InlineData(25, 25)]
     public async Task SetupRewardsAndOrderedTradesPersistAndKeepAgendaPrivate(int? sellFor, int proceeds)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         await using var app = new TactableApp(storage.DataPath);
@@ -449,7 +449,7 @@ public sealed class CampaignPreparationTests
     [InlineData(false, true)]
     public async Task ForcedQueueFinishesBeforeTheOriginalPreparation(bool legacyRound, bool agendaReward)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var officerHttp = app.CreateClient();

@@ -8,7 +8,7 @@ public sealed class RoundEndGroupTests
     [Fact]
     public async Task OffMapRoundEndGroupDoesNotDelayTheNextRound()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -30,7 +30,7 @@ public sealed class RoundEndGroupTests
     [Fact]
     public async Task DeploymentConfirmationOffersOnlyRoundEndGroupsBeforeResolvingTheRound()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

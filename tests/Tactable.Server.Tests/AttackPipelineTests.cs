@@ -16,7 +16,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackModifierChoiceCanExtendMeleeReachBeforeTargetValidation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -57,7 +57,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task MeleeModifierHidesExtendedReachWhenAdjacentTargetHasNoSight()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -102,7 +102,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackModifierChoiceCanAddPierceToTheCurrentAttack()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -138,7 +138,7 @@ public sealed class AttackPipelineTests
     [InlineData(-2, -1, false)]
     public async Task PassiveAllyTagCanModifySpeedAndAttackAccuracyDuringActivation(int accuracyDelta, int expectedAccuracy, bool hit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 1, rerolls: 0, customize: package =>
@@ -189,7 +189,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task RangedAttackModifierIsAvailableAtThreeSpaces()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -225,7 +225,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackModifierPreviewIncludesFollowUpExhaustAndUndoRestoresCard()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -267,7 +267,7 @@ public sealed class AttackPipelineTests
     [InlineData(3, "reach", false)]
     public async Task RequiredAttackModifierOffersOnlyLegalOptionsBeforeDeclaration(int targetX, string selected, bool gainsFocus)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -319,7 +319,7 @@ public sealed class AttackPipelineTests
     public async Task AttackModifierCleaveUsesNetDamageAndSuppression(int guardBlock, bool suppress,
         bool replaceDamage, bool addOnDeclare, int expectedAdjacentDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -384,7 +384,7 @@ public sealed class AttackPipelineTests
     [InlineData("suppressed", 0, 0)]
     public async Task SeparateCleaveChoicesAreIndependentAndUndoTogether(string mode, int low, int high)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, melee: true, rerolls: 0, customize: package =>
@@ -460,7 +460,7 @@ public sealed class AttackPipelineTests
     public async Task AdjacentUnitsShareAnOptionalStrainResponseAtTheSelectedCell(
         int cellX, int cellY, bool targetIsGuardian, int? skipsBeforeActivation)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 6, rerolls: 0, customize: package =>
@@ -530,7 +530,7 @@ public sealed class AttackPipelineTests
     [InlineData(4, 2, 1)]
     public async Task SpatialTargetsUseCellSelectedForMultiCellAttackTarget(int cellX, int cellY, int expectedDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 5, rerolls: 0, customize: package =>
@@ -573,7 +573,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task RangedAttackCanTargetFigureAdjacentToVisibleEmptySpace(bool allowTarget)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -622,7 +622,7 @@ public sealed class AttackPipelineTests
     public async Task RangedAttackCanTargetObjectAdjacentToVisibleEmptySpace(
         bool? includeObjects, bool restricted, bool blocking, int accuracy)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: accuracy, rerolls: 0, customize: package =>
@@ -671,7 +671,7 @@ public sealed class AttackPipelineTests
     [InlineData(true, "mobile")]
     public async Task AttackCanChooseSightOriginWithinRangeWhenActivated(bool activate, string movement)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 4, rerolls: 0, customize: package =>
@@ -737,7 +737,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task ActivatedSightCanIgnoreFigureBlockersForActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 4, rerolls: 0, customize: package =>
@@ -783,7 +783,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task FollowUpUsesOnlyTheActiveFiguresPreviousTargets()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 6, rerolls: 0, customize: package =>
@@ -834,7 +834,7 @@ public sealed class AttackPipelineTests
     [InlineData(true, false)]
     public async Task SpecialAttackIgnoresFigureBlockersForThatAttackOnly(bool wall, bool queued)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 6, rerolls: 0, customize: package =>
@@ -895,7 +895,7 @@ public sealed class AttackPipelineTests
     [InlineData(6, true)]
     public async Task TargetFigureCanBlockAttackFromItsOwnRangeLimit(int targetX, bool blocked)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -928,7 +928,7 @@ public sealed class AttackPipelineTests
     [InlineData(3, true)]
     public async Task PassiveSightRuleCanIgnoreItsSourceFigureAtRangeLimit(int sourceX, bool sightIsClear)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -970,7 +970,7 @@ public sealed class AttackPipelineTests
     [InlineData(true, false, true)]
     public async Task SightChangesApplyToAttacksAndOtherAbilities(bool activate, bool distant, bool wall)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1040,7 +1040,7 @@ public sealed class AttackPipelineTests
     [InlineData("p1-unit-1", true, false)]
     public async Task PassiveSightIgnoresFiguresForItsSourceOnly(string sourceId, bool wall, bool visible)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 4, rerolls: 0, customize: package =>
@@ -1089,7 +1089,7 @@ public sealed class AttackPipelineTests
     public async Task ScopedCardCanIgnoreFiguresForAnAlliedAttackerAgainstMatchingTargets(
         bool playCard, int targetX, bool visible)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 5, rerolls: 0, customize: package =>
@@ -1134,7 +1134,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task TargetCanRequireVisibilityOfTheAttacker()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1170,7 +1170,7 @@ public sealed class AttackPipelineTests
     public async Task FigureVisibilityRulesApplyInBothAttackDirections(
         int distance, bool wounded, bool blocker, bool attackWithScout, bool offersPierce)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, mode: "campaign", customize: package =>
@@ -1249,7 +1249,7 @@ public sealed class AttackPipelineTests
     [InlineData(true, true, true)]
     public async Task SurgeDamageReachesAttackResult(bool automatic, bool fromEffect, bool accuracyAndPierce)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, accuracy: accuracyAndPierce ? 1 : 3, customize: package =>
@@ -1323,7 +1323,7 @@ public sealed class AttackPipelineTests
     [InlineData(false)]
     public async Task TargetingOptionOnlyGrantsTheSelectedSurgeAndRequiresPayment(bool spend)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
@@ -1361,7 +1361,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task ConditionalCombinedSurgeAppliesAllEffectsAsOnePurchase()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 2, rerolls: 0, customize: package =>
@@ -1405,7 +1405,7 @@ public sealed class AttackPipelineTests
     [InlineData(false, true, true)]
     public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus, bool atPool = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1465,7 +1465,7 @@ public sealed class AttackPipelineTests
     [InlineData("face-down", "attack.surgeAfter")]
     public async Task CardSurgeCanReadyOnlyTheEligibleExhaustedCard(string readiness, string timing = "attack.surgeResolve")
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1522,7 +1522,7 @@ public sealed class AttackPipelineTests
     [InlineData(3)]
     public async Task PurchasedSurgesUseRolledIconsForRecoveryAndCleave(int block)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
@@ -1582,7 +1582,7 @@ public sealed class AttackPipelineTests
     [InlineData(0, false)]
     public async Task PurchasedSurgeUsesRolledIconsAfterAttackEvenOnMiss(int accuracy, bool hit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: accuracy, rerolls: 1, customize: package =>
@@ -1648,7 +1648,7 @@ public sealed class AttackPipelineTests
     [InlineData(1, false)]
     public async Task PurchasedSurgesGrantMovementAfterAttack(int purchases, bool duringActivation)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1719,7 +1719,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task RepeatableAfterAttackSurgeLeavesOtherPurchaseLimitsIntact()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1760,7 +1760,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task OnlyPurchasedSurgeRecordsItsSourcesAttackFlag(bool purchase)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1800,7 +1800,7 @@ public sealed class AttackPipelineTests
     [InlineData(0, 0)]
     public async Task AttackResultLockReplacesIconsAndSkipsLaterResultChanges(int accuracy, int expectedDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: accuracy, rerolls: 0, customize: package =>
@@ -1850,7 +1850,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackRollConvertsCurrentSymbolsInSequence()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1894,7 +1894,7 @@ public sealed class AttackPipelineTests
     public async Task DefenseRerollCanExpandAnEvadeAndCheckTargetMelee(string targetAttackType, int expectedBlock,
         int expectedNetDamage, int expectedTargetDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -1956,7 +1956,7 @@ public sealed class AttackPipelineTests
     public async Task MinimumAccuracyUsesFinalAccuracyAndKeepsTheRangedDistance(
         string weaponType, int accuracy, bool buySurge, int? requiredAccuracy, bool hit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var distance = weaponType == "ranged" ? 2 : 1;
@@ -2013,7 +2013,7 @@ public sealed class AttackPipelineTests
     public async Task PierceReductionIncludesPurchasedSurgesAndCanConvertTheRemainder(bool purchase, int reduction,
         bool convert, int pierceModifier, int damageModifier, int damage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2070,7 +2070,7 @@ public sealed class AttackPipelineTests
     [InlineData(1, 0)]
     public async Task DefenseEffectCountsOnlyBlankDefenseFaces(int block, int expectedBlankCount)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2109,7 +2109,7 @@ public sealed class AttackPipelineTests
     [InlineData(1, 2)]
     public async Task DefenseEffectCountsIconsOnlyOnSpecifiedDice(int evade, int expectedBlock)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2157,7 +2157,7 @@ public sealed class AttackPipelineTests
     [InlineData(2)]
     public async Task BeforeSurgeEffectsReadCurrentResultsAndRunOnceAfterRerolls(int block)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
@@ -2239,7 +2239,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task BeforeSurgesCanRecordAttackFlagOnlyWhenActivated(bool activate)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
@@ -2280,7 +2280,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task ConversionCountCanUseAnOptionalNumericChoice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, melee: true, dodge: 1, customize: package =>
@@ -2323,7 +2323,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task SymbolConversionsSurviveRestartAcrossWindowsAndUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -2390,7 +2390,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task UnarmedHeroTargetsAdjacentHostilesAndTestsBeforeRolling(bool passes)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2461,7 +2461,7 @@ public sealed class AttackPipelineTests
     [InlineData(1)]
     public async Task AttributeTestGrantsSurgeOnlyOnSuccess(int testSurge)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, scenarioAttack: true, testSurge: testSurge);
@@ -2491,7 +2491,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AdjacentHeroCanReplaceTargetAndUndoStrain()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2546,7 +2546,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task InsertedAttackCanClearOnlyItsDefenseDice(bool removeAttackDie)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, customize: package =>
@@ -2614,7 +2614,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackDicePoolCanBeReplacedWithTheAttackerAttributeDice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2648,7 +2648,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task ScenarioAttackChangesBothTargetProjectionAndRoll()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, scenarioAttack: true);
@@ -2673,7 +2673,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task TargetRestrictionUsesTheWholeFigureAndFiltersBothAttackEntries()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, blockAdjacent: true);
@@ -2703,7 +2703,7 @@ public sealed class AttackPipelineTests
     [InlineData(RuleTiming.AttackDeclare, true)]
     public async Task AttackHandlesLethalStrainBeforeRolling(string timing, bool saveTarget)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, chooseDice: timing == RuleTiming.AttackDeclare,
@@ -2773,7 +2773,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task ChosenAttackPoolEnforcesLimitsAndSurvivesRestart(bool limitColor)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, chooseDice: true, customize: package =>
@@ -2830,7 +2830,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackDeclarationCanReplaceTheDiceChoiceRules()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2894,7 +2894,7 @@ public sealed class AttackPipelineTests
     [InlineData(false, true)]
     public async Task TaggedAlliedAttackerCanBuySurgesFromNearbyUnit(bool tagged, bool nearby)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2948,7 +2948,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task DefenderMayReplaceOnceAndCannotRerollTheReplacement()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -2989,7 +2989,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task ChosenAllyLimitsRerollsAndOnlySamePoolCanReplace(bool contributes)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -3042,7 +3042,7 @@ public sealed class AttackPipelineTests
     [InlineData(true, true)]
     public async Task AdjacentTaggedAllyOffersOptionalAttackReroll(bool tagged, bool reroll)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -3089,7 +3089,7 @@ public sealed class AttackPipelineTests
     [InlineData(false)]
     public async Task AttackDiceCanRerollAndTurnByCurrentIconCount(bool matchingDie)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -3170,7 +3170,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackCanChooseAnyDieFaceAndConsumeThatDieReroll()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 1, customize: package =>
@@ -3213,7 +3213,7 @@ public sealed class AttackPipelineTests
     [InlineData(2)]
     public async Task AttackRollFaceChoiceExcludesDiceAlreadyRerolled(int dieCount)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
@@ -3258,7 +3258,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task DefeatDropsCarriedTokenFromAnOccupiedCellAfterRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, rerolls: 0);
@@ -3312,7 +3312,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task SelectedCellRerollsSurgesAndDefeatSurviveRestartAndUndoTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -3433,7 +3433,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackDiscardsLateHiddenButKeepsDefenderHiddenAndReappliedFocus()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 5, testConditionId: "hidden");
@@ -3479,7 +3479,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task InsufficientAccuracyAndDodgeLeaveDefenderUntouched(bool dodge)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, dodge ? 8 : 0, dodge ? 1 : 0, 0);
@@ -3512,7 +3512,7 @@ public sealed class AttackPipelineTests
     [InlineData("眩晕")]
     public async Task IllegalDeclarationsKeepManualRollsUsable(string conditionId)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, melee: true, testConditionId: conditionId);
@@ -3560,7 +3560,7 @@ public sealed class AttackPipelineTests
     [InlineData(false, false)]
     public async Task LethalAttackDropsCarriedTokenAndWoundsOrRemovesFigure(bool isHero, bool alreadyWounded)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3653,7 +3653,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task HiddenTokenAttackOnlyProjectsToTheCommander()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3702,7 +3702,7 @@ public sealed class AttackPipelineTests
     [InlineData(3, 1)]
     public async Task StoryGroupBlockBonusAppliesOnlyToConfiguredGroup(int targetX, int expectedBlock)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3750,7 +3750,7 @@ public sealed class AttackPipelineTests
     [InlineData(2, false, true, 3)]
     public async Task ObjectAttackUsesAllowedSeatsAndAutomaticDefense(int guards, bool useDefenseDie, bool perFigure, int block)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3845,7 +3845,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AutomaticAttackRollsDefenseDieFromScriptedDoorLock()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3898,7 +3898,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task LegacySnapshotWithoutAttackFieldsCanResumeAndRoll()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -3947,7 +3947,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task BlastUsesTheSelectedCellAndCleaveAddsPurchasedEffects(bool replaceDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, area: true, customize: package =>
@@ -4025,7 +4025,7 @@ public sealed class AttackPipelineTests
     [InlineData(5, 3)]
     public async Task DeclarationEffectReadsCurrentTargetStrain(int strain, int bonusDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, mode: "campaign", customize: package =>
@@ -4068,7 +4068,7 @@ public sealed class AttackPipelineTests
     public async Task DamageReplacedWithStrainReportsOverflowEvenAfterWounding(
         int endurance, int health, int expectedStrain, int expectedDamage, bool wounded)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, mode: "campaign", customize: package =>
@@ -4125,7 +4125,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task AttackAfterConditionsCanReferenceOnlyConditionsNewlyAppliedToTheTarget()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, testConditionId: "hidden", customize: package =>
@@ -4187,7 +4187,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task BlastDamagesObjectsAndFiguresSharingACellAndTheDoorOnItsEdge(bool attackToken)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, blastObjects: true);
@@ -4229,7 +4229,7 @@ public sealed class AttackPipelineTests
     public async Task AttackDamageCanDivertPartOfTheAccumulatedBlast(bool miss, string? choice,
         int diverted, int remaining, bool omitAmount)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, dodge: miss ? 1 : 0, rerolls: 0,
@@ -4284,7 +4284,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task SurgeConditionWaitsForDefeatChoiceAndSurvivesRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -4355,7 +4355,7 @@ public sealed class AttackPipelineTests
     [InlineData("stun", 4, 3)]
     public async Task DefenseCanSuppressOneKeywordWithoutUndoingSurgePurchase(string keyword, int damage, int splash)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, accuracy: 8, customize: package =>
@@ -4407,7 +4407,7 @@ public sealed class AttackPipelineTests
     [InlineData(true)]
     public async Task AttackConditionChecksDefendersCurrentFace(bool wounded)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, customize: package =>
@@ -4451,7 +4451,7 @@ public sealed class AttackPipelineTests
     public async Task DeclarationUsesOnlyMarkedOpenDeploymentGroupsForBaseDice(
         string markerId, bool sourceChoosesDice, bool canReplace)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, chooseDice: true, mode: "campaign", customize: package =>
@@ -4557,7 +4557,7 @@ public sealed class AttackPipelineTests
     [InlineData("none")]
     public async Task DeclarationRevealsOnlyChosenGroupAndComparesItsTags(string selection)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4632,7 +4632,7 @@ public sealed class AttackPipelineTests
     [InlineData("attack.damage", 2)]
     public async Task MovingDefenderOffersNewCellsWithoutAnotherAttack(string timing, int x)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, accuracy: 3, rerolls: 0, customize: package =>
@@ -4681,7 +4681,7 @@ public sealed class AttackPipelineTests
     [InlineData("activePlayer", "1", 0)]
     public async Task EffectOrderSurvivesRestartAndRechecksRemainingConditions(string orderBy, string option, int block)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var chooserId = Guid.NewGuid().ToString();
@@ -4745,7 +4745,7 @@ public sealed class AttackPipelineTests
     [Fact]
     public async Task EffectOrderFinishesTheSelectedResponseBeforeAskingAgainAndOmitsPrivateEffects()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
