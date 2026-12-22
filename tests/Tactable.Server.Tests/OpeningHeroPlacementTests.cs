@@ -202,7 +202,7 @@ public sealed class OpeningHeroPlacementTests
         Assert.True(options.Length >= 2);
         var chosen = options[1].Id;
         var after = await Pick(officer, table, chosen, game.Token);
-        Assert.Equal(chosen, Assert.Single(after.Figures.Where(f => f.Damage == 1)).Id);
+        Assert.Equal(chosen, Assert.Single(after.Figures, f => f.Damage == 1).Id);
     }
 
     [Fact]
