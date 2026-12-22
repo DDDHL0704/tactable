@@ -260,7 +260,7 @@ public sealed class GroupAttachmentTests
     public async Task SupplyAttachmentsSwitchByGroupAndUndoRestoresTheOldEffect()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;

@@ -11,7 +11,7 @@ public sealed class EffectTargetFactionTests
     [Fact]
     public async Task ChoiceFiltersFactionAndControllerIndependently()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

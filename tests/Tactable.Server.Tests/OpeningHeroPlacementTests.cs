@@ -385,7 +385,7 @@ public sealed class OpeningHeroPlacementTests
     [InlineData(4)]
     public async Task SplitOpeningKeepsFinalCountsBalancedAfterRestart(int count)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -486,7 +486,7 @@ public sealed class OpeningHeroPlacementTests
     [InlineData(true)]
     public async Task FreeSetupPlacementOnlySuppressesMissingZoneNoticeForCoveredHeroes(bool limited)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

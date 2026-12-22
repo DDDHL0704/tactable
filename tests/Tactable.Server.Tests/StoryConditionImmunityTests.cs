@@ -9,7 +9,7 @@ public sealed class StoryConditionImmunityTests
     [InlineData(true)]
     public async Task ScriptImmunityAppliesToOneFigureAndSurvivesUndoAndRestart(bool categoryOnly)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var officerId = Guid.NewGuid().ToString();

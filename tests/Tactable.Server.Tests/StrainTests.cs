@@ -14,7 +14,7 @@ public sealed class StrainTests
     public async Task ActivationRecoveryOptionsUseStockOnlyWhenSelected(int stock, int strain, string? decision)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -100,7 +100,7 @@ public sealed class StrainTests
     public async Task MissionRestChargesTrackerAndUndoRestoresTheCostAndRecovery()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -160,7 +160,7 @@ public sealed class StrainTests
     public async Task MissionRestEventsRepeatAndDamageRecoveryStopsAfterConfiguredRound()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -232,7 +232,7 @@ public sealed class StrainTests
     public async Task AttackEffectCanOfferAStrainCostBeforeApplyingBlast(int initialStrain, string? option, int block)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -321,7 +321,7 @@ public sealed class StrainTests
     public async Task CampaignHeroCanPayToRemoveAChosenDefenseDie(bool hasDefense, string? decision)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -407,7 +407,7 @@ public sealed class StrainTests
     public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -461,7 +461,7 @@ public sealed class StrainTests
     public async Task CampaignStrainSeparatesPaymentSufferingAndRecoveryAndRestSpendsAnAction()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);

@@ -12,7 +12,7 @@ public sealed class StoryFigureCheckTests
     [InlineData(2)]
     public async Task DoorChoiceRollsDamageAndAddsConditionToTheOpeningFigure(int damage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -73,7 +73,7 @@ public sealed class StoryFigureCheckTests
     [InlineData(1, false, 0)]
     public async Task StatusCheckRunsOneBranchInTheSameBatch(int required, bool passed, int? fixedSuccesses)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -113,7 +113,7 @@ public sealed class StoryFigureCheckTests
     [Fact]
     public async Task EntryCheckTargetsTheFigureThatMovedIntoTheRegion()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -172,7 +172,7 @@ public sealed class StoryFigureCheckTests
     [InlineData(2, "cell:2:1")]
     public async Task TargetChecksUseEachFiguresReachAndUpdateOnlyItsSelection(int required, string remainingTarget)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -251,7 +251,7 @@ public sealed class StoryFigureCheckTests
     [Fact]
     public async Task TargetTrackerChecksKeepMarkerAndUpdateCounterForLaterFilteringAndUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

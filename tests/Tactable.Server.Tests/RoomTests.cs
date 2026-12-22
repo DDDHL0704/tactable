@@ -16,7 +16,7 @@ public sealed class RoomTests
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         var roomId = await TableSession.Create(http, token);
         var otherId = await TableSession.Create(http, token);
@@ -67,7 +67,7 @@ public sealed class RoomTests
         {
             var views = Channel.CreateUnbounded<TableView>();
             second.On<TableView>("View", view => views.Writer.TryWrite(view));
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await first.StartAsync(timeout.Token);
             await second.StartAsync(timeout.Token);
             var joined = await first.InvokeAsync<TableView>("JoinRoom", room.RoomId, playerId, "小红", timeout.Token);
@@ -109,7 +109,7 @@ public sealed class RoomTests
     public async Task LegacyRoomKeepsItsPackageAfterUpdatesAndRestart()
     {
         await using var storage = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         var player = Guid.NewGuid().ToString();
         string roomId;

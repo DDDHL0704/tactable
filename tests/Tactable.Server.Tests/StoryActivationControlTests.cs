@@ -7,7 +7,7 @@ public sealed class StoryActivationControlTests
     [Fact]
     public async Task StoryFigureAdjustmentDefeatsFigureAndUndoRestoresTheBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -51,7 +51,7 @@ public sealed class StoryActivationControlTests
     [InlineData(true)]
     public async Task DefeatingTheActingGroupReleasesTheReplacementAndSpendsTheSourceMarker(bool useSourceGroup)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();

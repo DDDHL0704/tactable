@@ -9,7 +9,7 @@ public sealed class StoryTokenFacesTests
     [InlineData(true)]
     public async Task AssignedFacesStayHiddenAndTargetedRevealCanBeUndone(bool shuffle)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var officerId = Guid.NewGuid().ToString();

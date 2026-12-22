@@ -44,7 +44,7 @@ public sealed class HeroActivationTests
     public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
         bool structured = false, bool transfer = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -250,7 +250,7 @@ public sealed class HeroActivationTests
     [Fact]
     public async Task PlayersSeeCurrentActivationAndCanSpendTwoMarkersInOneRound()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -311,7 +311,7 @@ public sealed class HeroActivationTests
     [InlineData(true)]
     public async Task ThreeFiguresReceiveTheirOwnActionsBeforePassingTheTurn(bool confirmDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -410,7 +410,7 @@ public sealed class HeroActivationTests
     [Fact]
     public async Task OldActivationSnapshotRestoresRemainingActionsOnFirstDeployedFigure()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();

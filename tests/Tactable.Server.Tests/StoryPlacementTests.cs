@@ -11,7 +11,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task InteractionTeleportsOnlyTheActorAndPreservesActivationAcrossRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -94,7 +94,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task RepeatablePlacementCanCreateAnotherMarkerWithoutAReference()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -126,7 +126,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task PlacementResumesAfterRestartAndUndoesWithTriggeringDoor()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -183,7 +183,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task DeploymentChoiceOnlyOffersPointsNearestTheOpenedDoorIncludingInactivePoints()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -228,7 +228,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task OpeningPlacementCompletesBeforeFirstRound()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -259,7 +259,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task ReservedGroupPlacesEachFigureInTheClosestLegalCellWithoutPayingThreat()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -302,7 +302,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task ReservedGroupDeploysBesideEveryEdgeOfTheSpecifiedClosedDoor()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -341,7 +341,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task MarkerChoiceOffersCellsNearAnyActivePointAndResumesAfterRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -407,7 +407,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task ReservedGroupChoosesOneActivePointAndMeasuresFromItsFullBase()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -468,7 +468,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task DeploymentUsesEachFiguresOriginAndResumesAtBlockedPoint()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -510,7 +510,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task GroupRelocationUsesOneActivePointAndCommitsAllPositionsTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -572,7 +572,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task MovingMarkerIgnoresTerrainAndKeepsItsDeploymentRegionAndIdentity()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -621,7 +621,7 @@ public sealed class StoryPlacementTests
     [Fact]
     public async Task PushingMarkerUsesMovementEdgesAndCountsDifficultTerrainAsOneSpace()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

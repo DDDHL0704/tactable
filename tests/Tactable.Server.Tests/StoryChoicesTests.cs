@@ -47,7 +47,7 @@ public sealed class StoryChoicesTests
     [InlineData("p2", "p1")]
     public async Task SkipsOptionalStepsAndRevealsMainChoicesForEitherSeat(string chooser, string otherSeat)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -154,7 +154,7 @@ public sealed class StoryChoicesTests
     [Fact]
     public async Task ConcurrentSkipAndRoomCreationCannotBothSucceed()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

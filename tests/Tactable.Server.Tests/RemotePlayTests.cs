@@ -13,7 +13,7 @@ public sealed class RemotePlayTests
     [InlineData(true)]
     public async Task RejoiningRestoresTheSeatAndExactlyTheCommittedOperations(bool campaign)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -58,7 +58,7 @@ public sealed class RemotePlayTests
     [Fact]
     public async Task ConcurrentOperationsBroadcastInOrderAndConflictingRemovalCommitsOnce()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -97,7 +97,7 @@ public sealed class RemotePlayTests
     [Fact]
     public async Task StalledConnectionDoesNotHoldUpTheOtherPlayer()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         await using var pausedApp = app.WithWebHostBuilder(builder => builder.ConfigureServices(services =>

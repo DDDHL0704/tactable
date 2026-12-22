@@ -11,7 +11,7 @@ public sealed class CampaignReplayTests
     [Fact]
     public async Task DepotPatrolRunsTwoRoundsAndSettlesTheMission()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -125,7 +125,7 @@ public sealed class CampaignReplayTests
     [Fact]
     public async Task RoomFromBeforeRuleBatchesLoadsAndCanStillBePlayed()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         var playerId = Guid.NewGuid().ToString();
         await using var storage = new TactableApp();

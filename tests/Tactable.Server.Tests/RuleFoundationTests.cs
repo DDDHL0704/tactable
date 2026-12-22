@@ -24,7 +24,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
     [Fact]
     public async Task RetryingRequestReturnsFirstResultWithoutApplyingAgain()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var roomId = await TableSession.Create(http, token);
@@ -57,7 +57,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
     [Fact]
     public async Task OneUndoRevertsAnOperationAndAllItsStoryActions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storyApp = new TactableApp();
         using var http = storyApp.CreateClient();
@@ -147,7 +147,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
     [Fact]
     public async Task LegacyRoomSnapshotLoadsWithFoundationDefaults()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();

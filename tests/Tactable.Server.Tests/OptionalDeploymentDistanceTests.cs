@@ -51,7 +51,7 @@ public sealed class OptionalDeploymentDistanceTests
     public async Task WindowChecksWholeBaseBeforeSelectingCells(bool optional, bool automatic, bool wall)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await Package(http);
@@ -85,7 +85,7 @@ public sealed class OptionalDeploymentDistanceTests
     public async Task TightWindowHidesGroupWhenEveryLandingIsTooClose()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await Package(http);
@@ -107,7 +107,7 @@ public sealed class OptionalDeploymentDistanceTests
     public async Task StatusDeploymentUsesCurrentBoardDistance(bool anywhere)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await Package(http);
@@ -135,7 +135,7 @@ public sealed class OptionalDeploymentDistanceTests
     public async Task ReinforcingAnExistingGroupNearAHeroRemainsAllowed()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await Package(http);

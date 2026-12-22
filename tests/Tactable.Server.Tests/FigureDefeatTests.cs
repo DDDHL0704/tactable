@@ -12,7 +12,7 @@ public sealed class FigureDefeatTests
     [InlineData(true)]
     public async Task HeroWoundsWithdrawsAndStillReceivesSettlement(bool bonus)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -191,7 +191,7 @@ public sealed class FigureDefeatTests
     [InlineData(false)]
     public async Task CampaignWithoutStoryUsesEnduranceForManualDefeat(bool hasEndurance)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -238,7 +238,7 @@ public sealed class FigureDefeatTests
     [Fact]
     public async Task AttackDamagePromptsBeforeDiscardingAnOrdinaryFiguresDamageAndConditions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

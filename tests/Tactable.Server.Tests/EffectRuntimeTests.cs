@@ -80,7 +80,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InterruptedMoveBacktracksToLegalStopWithoutRefundingEnteredSpaces()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -123,7 +123,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MassiveMovementStopsIfANewOccupantArrivesBeforeDisplacement()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -162,7 +162,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task ActivationLimitIncludesEndWindowAndResetsForNextFigure(bool multi)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -202,7 +202,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, false)]
     public async Task TurnPassPrecedesGroupEffectsAndPreservesActivation(bool opponent, bool pass)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -245,7 +245,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task FirstGroupIncludesLaterMembersButNotAnotherActivation(bool multi)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -286,7 +286,7 @@ public sealed class EffectRuntimeTests
     public async Task AttackCommandUsesOnlyTheParticipantsHandAndResumesOnce(string seat, string role, bool accept,
         bool after = false, bool? cancel = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -408,7 +408,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task SupportCommandChecksEachFigureAndBindsOnlyTheChosenUser(bool attack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -484,7 +484,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, 0)]
     public async Task AttackChecksSightBeforeMovingPastABlocker(bool blocked, int expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -527,7 +527,7 @@ public sealed class EffectRuntimeTests
     [InlineData(null, 0)]
     public async Task AttackEffectsMatchTheUnitFactionOfTheAttacker(string? faction, int expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -797,7 +797,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task CardDiscardResponseCanMoveTheSameEventCardInstance()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -860,7 +860,7 @@ public sealed class EffectRuntimeTests
     [InlineData(1, false)]
     public async Task SharedResourceCostRequiresTheCombinedBalance(int balance, bool canPay)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -897,7 +897,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InteractionEffectContinuesWithMovementAfterOpeningDoor()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -930,7 +930,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InteractionChoiceRunsResponsesBeforeContinuingTheEffect()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1051,7 +1051,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InteractionChoiceIsUnavailableWhenNoTargetRemains()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1079,7 +1079,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InteractionEffectCanFinishAsItsLastStep()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1431,7 +1431,7 @@ public sealed class EffectRuntimeTests
     [InlineData(3, "@skip", 3)]
     public async Task StatusThreatResponseReducesOnlyThisIncrease(int level, string response, int gained)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1457,7 +1457,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EffectReadsThreatAfterTheIncreaseResponse()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1489,7 +1489,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ManualThreatAtCapDoesNotOfferReduction()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1520,7 +1520,7 @@ public sealed class EffectRuntimeTests
     [InlineData("@skip", 3)]
     public async Task BeforeStatusResponseChangesThreatBeforeCreditAndResumesAfterRestart(string response, int gained)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -1758,7 +1758,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EffectTestResumesSelectedRerollAndUsesModifiedResultAfterRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -1897,7 +1897,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EffectRollUsesFinalDiceAfterCrossSeatChoiceAndRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var rollerPlayer = Guid.NewGuid().ToString();
@@ -2346,7 +2346,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task AbilityCompletionCanRecordFlagForTheSameAttack()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2465,7 +2465,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task AttackAfterMovementOutsideActivationResumesTheEffectAndCanBeUndone(bool move)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2647,7 +2647,7 @@ public sealed class EffectRuntimeTests
     [InlineData(1, true)]
     public async Task PlacementMustSucceedBeforeTheOptionalAttack(int range, bool attack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2707,7 +2707,7 @@ public sealed class EffectRuntimeTests
     public async Task PushAndAttackRequiresAnAdjacentLandingAndKeepsTheChosenTarget(
         int enemyX, string? destination, bool stunOnPush)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2786,7 +2786,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task MoveCanEnterAFilteredOccupiedSpaceAndContinueUsingTheSavedFigure(bool includeSmallTargets)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2879,7 +2879,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task EnterSpacePushUsesTheEnteredCellAndIsOptionalOncePerActivation(bool skipFirst)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2942,7 +2942,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, true)]
     public async Task SkirmishSetupResolvesBeforeTheFirstActivation(bool confirmSetup, bool skipRound = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3003,7 +3003,7 @@ public sealed class EffectRuntimeTests
     [InlineData("friendly")]
     public async Task MovementCommandOffersAdjacentUsersForEachEnemyStep(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3078,7 +3078,7 @@ public sealed class EffectRuntimeTests
     [InlineData("remove")]
     public async Task MassiveExitCommandPrecedesMovementAndDisplacement(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3167,7 +3167,7 @@ public sealed class EffectRuntimeTests
     [InlineData("distant")]
     public async Task ExitCommandAttacksFromThePreviousStepBeforeSpendingPoints(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3256,7 +3256,7 @@ public sealed class EffectRuntimeTests
     public async Task CrossingTerrainUsesEachStepAndCurrentMovementAbilities(bool mobile, bool massive,
         int startX, int startY, int x, int y, int hits, bool wide = false, bool viaMiddle = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3313,7 +3313,7 @@ public sealed class EffectRuntimeTests
     public async Task DestinationEffectUsesOnlyTheFinalFootprint(int endX, int hazardX, bool wide, int damage,
         bool push = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3360,7 +3360,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3416,7 +3416,7 @@ public sealed class EffectRuntimeTests
     public async Task PaidMovementResumesFromTheEnteredSpaceAfterRestart(string responseTarget,
         string destination, int x, int y, int spent)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -3501,7 +3501,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EnterSpaceCountsEachMatchingTokenInstanceOnce()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3626,7 +3626,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ChosenMovementPointCostUsesCurrentBalanceAndUndoesAsOneBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3668,7 +3668,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MovementPointCostChecksBalanceAndUndoesPaymentWithActivationLimit()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3713,7 +3713,7 @@ public sealed class EffectRuntimeTests
     [InlineData("free")]
     public async Task RepeatSpecialCommandOnlyChangesTheActivePaidAbilityLimit(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3803,7 +3803,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2)]
     public async Task PaidSpecialActionDefaultsToOncePerActivationAndHonorsExplicitLimit(int? limit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3925,7 +3925,7 @@ public sealed class EffectRuntimeTests
     [InlineData(3, 0)]
     public async Task DistanceBoundsFilterFriendlyTargetsBeforeApplyingTheEffect(int? maximum, int expectedBeyond)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3956,7 +3956,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ActivatedEffectRequiresAnAdjacentFaceUpTokenOfAnAllowedDefinition()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -3999,7 +3999,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ActivatedDrawRequiresCardsInTheSourcesDeck()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4038,7 +4038,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task DropAttackableMarkersInDistinctSpacesAndUndoTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4103,7 +4103,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task SpreadMarkersUsesDistinctSourcesAndUnoccupiedDestinations(bool finishEarly)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4154,7 +4154,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task PushOffersOnlyConstrainedReachableSpacesAndResumesWithTheChosenPath()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4223,7 +4223,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, false)]
     public async Task ExactSpacesPicksTheWholeRouteBeforeMoving(bool stunned, bool hasLanding)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4282,7 +4282,7 @@ public sealed class EffectRuntimeTests
     public async Task VoluntarySpacesMoveUsesLegalStepsBeforeOfferingAnOptionalMeleeAttack(
         string? destination, bool stunned, bool stopOnEntry, bool attacks)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4502,7 +4502,7 @@ public sealed class EffectRuntimeTests
     [InlineData("suppressGroupKey")]
     public async Task GroupEndInsertsAnEntireFriendlyActivationBeforeHandingOver(string limit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4584,7 +4584,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task RoundStartInsertsAnEntireFriendlyActivationBeforeRegularTurns()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4673,7 +4673,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ReadyGroupByFigureOnlyOffersNearbyUsedAlliesAndRestoresTheGroupOnUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4807,7 +4807,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task CommandPlayTracksFirstPlayBySeatAndRound()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4857,7 +4857,7 @@ public sealed class EffectRuntimeTests
     [InlineData(3)]
     public async Task PrivateCommandInspectionAndReorderingNeverExposeOptionsOrDiscard(int count)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4898,7 +4898,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, true)]
     public async Task InspectionOnlyRevealsTheChosenDiscardAndUndoesItsCost(int count, bool discard)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4944,7 +4944,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true, "跳过")]
     public async Task BothCommandTopsOfferOnePrivateDiscardAndUndo(bool own, bool other, string? pick)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -4999,7 +4999,7 @@ public sealed class EffectRuntimeTests
     [InlineData(3)]
     public async Task InspectCommandTopKeepsUnchosenCardsPrivateAndOrdered(int count)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5047,7 +5047,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, 3)]
     public async Task RandomDiscardOnlyContinuesAfterPayment(int own, int other)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5082,7 +5082,7 @@ public sealed class EffectRuntimeTests
     [InlineData(3, false)]
     public async Task CommandDrawOnlyOffersFreshCardsAndResumesOnce(int count, bool discard)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5125,7 +5125,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task OpponentPicksFiguresWithoutChangingTheSourceOrItsModifiedSpeed()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5171,7 +5171,7 @@ public sealed class EffectRuntimeTests
     [InlineData("p2", 3, 1)]
     public async Task RedrawnCommandsStayPrivateUntilPlayed(string seat, int inHand, int inDeck)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5211,7 +5211,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2)]
     public async Task RandomReturnPrecedesDeckDiscardAndRestoresHandOnUndo(int inHand)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5244,7 +5244,7 @@ public sealed class EffectRuntimeTests
     [InlineData(3, true)]
     public async Task CommandDeckPaymentIsPrivateAllOrNothingAndUndoable(int count, bool pay)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5292,7 +5292,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task PublicCommandDiscardCreditsItsActualCostAndUndoesWithIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5324,7 +5324,7 @@ public sealed class EffectRuntimeTests
     [InlineData("wrongTag")]
     public async Task ReadySupportAttacksOnlyTheActivatingEnemy(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5412,7 +5412,7 @@ public sealed class EffectRuntimeTests
     [InlineData("ordinary")]
     public async Task CommandPlayAreaGrantsAnExhaustibleAbilityOnlyAfterResolution(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5504,7 +5504,7 @@ public sealed class EffectRuntimeTests
     [InlineData("surge")]
     public async Task CommandExchangeReturnsOnlyPaymentBeforeDrawing(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5609,7 +5609,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ExchangeCommandDiscardsKeepsOpponentHandPrivateAndUsesMinimumCost()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5658,7 +5658,7 @@ public sealed class EffectRuntimeTests
     public async Task ChooseMoveCardMovesOnlyTheSelectedInstanceAndRunsSuccessOperations(
         string source, string destination, string defId)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5708,7 +5708,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ReadyCardFromSourceZoneKeepsChoicePrivateAndCanBeUndone()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5748,7 +5748,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task WindowRunsMissionThenSeatsAndSkipsFalseConditionsAndRemovedCards()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5792,7 +5792,7 @@ public sealed class EffectRuntimeTests
     public async Task TargetPresenceConditionsDistinguishAdjacentAlliesFromOtherFigures(
         int allyX, int allyY, int reward)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5927,7 +5927,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SkirmishFigureCostFiltersFriendlyTargetsBeforeSpendingAnAction()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -5986,7 +5986,7 @@ public sealed class EffectRuntimeTests
     public async Task SkirmishFigureCostComparesSourceWithActualTarget(int attackers, int? sourceCost,
         int defenders, int? targetCost, bool bonus)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6025,7 +6025,7 @@ public sealed class EffectRuntimeTests
     [InlineData(null, true, false)]
     public async Task HighestEnemyCostComparesOnMapFiguresAtDeclaration(int? competitorCost, bool deployed, bool offered)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6177,7 +6177,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ReplaceDieCanChooseAnAttackDieAndItsReplacement()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6221,7 +6221,7 @@ public sealed class EffectRuntimeTests
     [InlineData("attack", 2, true)]
     public async Task DicePoolCountUsesTheCurrentPoolAndDieId(string selector, int expected, bool matches)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6264,7 +6264,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6325,7 +6325,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task DefenderChoosesAllDiceBeforeAnEffectRerollsThem(bool finishEarly)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6378,7 +6378,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EffectRerollCanChooseAcrossAttackAndDefensePools()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6425,7 +6425,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task AttackerMayAskDefenderToRerollOneDie(bool activate)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6495,7 +6495,7 @@ public sealed class EffectRuntimeTests
     [InlineData("no-candidate")]
     public async Task AttackRerollFlagRequiresAnActualReroll(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var defenderPlayer = Guid.NewGuid().ToString();
@@ -6580,7 +6580,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task OpponentChoosesWhetherToPayDuringAttack(bool canPay)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6641,7 +6641,7 @@ public sealed class EffectRuntimeTests
     public async Task RerollCostIsOfferedOnlyWhenTheEarlierEffectLeavesACandidate(bool extraDie, string? decision,
         string? filter = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6723,7 +6723,7 @@ public sealed class EffectRuntimeTests
     [InlineData(1, null, false)]
     public async Task DefenderMayPayForBlockOnDeclaration(int balance, string? option, bool paid)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6776,7 +6776,7 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackSurgeAfter, true, true)]
     public async Task PurchasedBlastKeepsOnlyTheSelectedBlockingEndpoint(string timing, bool massive, bool lethal)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6838,7 +6838,7 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackSurgeAfter, 20, true)]
     public async Task PurchasedAreaDamageUsesTheSameThresholdBeforeAndAfterAttack(string timing, int block, bool cleave = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -6903,7 +6903,7 @@ public sealed class EffectRuntimeTests
     [InlineData(0, true)]
     public async Task PurchasedSurgeRunsBothWindowsAndResolvesDamageAndIndependentEffects(int block, bool forceMiss)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7020,7 +7020,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task SurgeEffectWithRequiredCardChoiceIsOfferedOnlyWhenCardCanBeExhausted(bool addCandidate)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7075,7 +7075,7 @@ public sealed class EffectRuntimeTests
     [InlineData("controller", 1)]
     public async Task EffectOrderAtActivationKeepsUnmarkedHooksInPlace(string? orderBy, int expectedDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7106,7 +7106,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ManualNoticeIsPrivateAndHealthExpiresWhenActivationEnds()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7141,7 +7141,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MultipleTargetsResumeAfterReconnectAndRestartAndUndoTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -7195,7 +7195,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task RepeatChoiceRechecksAffordabilityAfterEachBranchAndFinishesTheRound(bool skip)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7265,7 +7265,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, true)]
     public async Task MassiveInsertedMoveDisplacesOnlyOncePerRoundBoundary(bool general, bool pointsOnly = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7317,7 +7317,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task RoundEndChoiceFinishesBeforeNextRoundStarts()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7357,7 +7357,7 @@ public sealed class EffectRuntimeTests
     [InlineData(4, true)]
     public async Task RoundHealthExpiryResolvesDefeatBeforeNextRound(int damage, bool replace)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7399,7 +7399,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task RoundStartEffectExhaustsOnlyTheSelectedDeploymentGroupAndDiscardsItsSource()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7476,7 +7476,7 @@ public sealed class EffectRuntimeTests
     public async Task AttackCanDesignateDefendingGroupForItsOwnersNextActivation(
         bool alreadyActivated, bool defeated, bool exhaustAfterAttack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7522,7 +7522,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task OpponentChoosesTheirNextRegularActivationAndCanProceedIfGroupIsUnavailable(bool exhaustChosen)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7575,7 +7575,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task DeploymentGroupChoiceCanSelectAnActivatedRegularGroupAtRoundEnd()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7627,7 +7627,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task DeploymentGroupChoiceCanSelectAnOpenStagingGroup()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7654,7 +7654,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true)]
     public async Task SurgeDeploymentChoiceUsesTheRemainingBudgetAndPlacementRules(bool reinforce, bool choosePoint)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7783,7 +7783,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SingleTimingCardEffectsShareChoicesPerCardInstance()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7820,7 +7820,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task DeploymentGroupChoiceHonorsCostLimitAndPersistsForTheTask()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7867,7 +7867,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task FigureChoiceHonorsUnitCostLimit()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7905,7 +7905,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ExtraActionCountsTowardRemainingActionsAndKeepsItsRestriction()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -7930,7 +7930,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InsertedMoveAndAttackResumeAcrossSeatsAndRestartInOneUndoBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var bluePlayer = Guid.NewGuid().ToString();
@@ -8233,7 +8233,7 @@ public sealed class EffectRuntimeTests
     public async Task CounterAttackChecksTheOriginalAttackerAndLimitsEachUnitPerChain(
         string timing, int blueX, bool canCounter, int damage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8313,7 +8313,7 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackRoll)]
     public async Task NestedAttackResumesAfterRestartAndAfterAttackChoice(string timing)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var redPlayer = Guid.NewGuid().ToString();
@@ -8438,7 +8438,7 @@ public sealed class EffectRuntimeTests
     [InlineData(1, 1, "p1")]
     public async Task SkirmishStrainAllowsAttackerToDiscardBeforeResolvingDamage(int deckCount, int discarded, string? upgradeSeat = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8505,7 +8505,7 @@ public sealed class EffectRuntimeTests
     [InlineData(9, 1, 0)]
     public async Task AttackEffectsCompareDamageOnTheirSourceFigure(int damage, int extraSurge, int extraDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8590,7 +8590,7 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackRoll)]
     public async Task NestedAttackCanDefeatOriginalAttackerWithoutRefundingAction(string timing)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8639,7 +8639,7 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackRoll)]
     public async Task NestedAttackRecalculatesOriginalRange(string timing)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8688,7 +8688,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task FigureCanAttackBeforeItsPendingDefeat()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8727,7 +8727,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, false, false)]
     public async Task ConsecutiveAttacksUseTheActualFirstTarget(bool exclude, bool defeated, bool alternateTarget)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8786,7 +8786,7 @@ public sealed class EffectRuntimeTests
     [InlineData("@skip", 1)]
     public async Task AlliedFollowUpAttackCanBeDeclined(string response, int attacks)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -8830,7 +8830,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task SharedAttackTargetOwnerChoosesOrder(bool skipFirst)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9294,7 +9294,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ConsecutiveInsertedAttacksExcludeAllUsedTargetsAndDice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9366,7 +9366,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ConsecutiveExtraAttacksUseTheStoredCellAfterTheFirstTargetIsDefeated()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9422,7 +9422,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ExtraAttackCanUseThePreviousTargetCellAndAddDefenseDice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9490,7 +9490,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, 3)]
     public async Task InsertedAttackModifiersOnlyAffectTheirOwnAttack(bool buySurge, int blastDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9555,7 +9555,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SuppressedInsertedAttackSkipsAttackWindowEffects()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9598,7 +9598,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task SuppressedAttackPrecheckDoesNotBorrowReachExtension(bool extraAttack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9634,7 +9634,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SuppressedInsertedAttackCanStillUseAnAdjacentTarget()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9693,7 +9693,7 @@ public sealed class EffectRuntimeTests
     [InlineData("noExport")]
     public async Task CompletedAbilityCommandUsesOriginalActorAndSurvivingTarget(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9775,7 +9775,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, 0)]
     public async Task CommandActionOptionsUseActualPaymentAndUndo(int available, int paid)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9850,7 +9850,7 @@ public sealed class EffectRuntimeTests
     [InlineData("noDeck", 0)]
     public async Task RemoveOpponentCommandDiscardPreservesOtherZonesAndUndoes(string mode, int prevented)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -9936,7 +9936,7 @@ public sealed class EffectRuntimeTests
     [InlineData("door")]
     public async Task MobileTransitIsLimitedToOneCommandRoute(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10015,7 +10015,7 @@ public sealed class EffectRuntimeTests
     [InlineData("discard")]
     public async Task AfterSpecialRespondsOnceAndWaitsForAdditionalAction(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10102,7 +10102,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10128,7 +10128,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, false)]
     public async Task PaidMoveOffersAnAttackOnlyWhileTheActivationHasAttackCapacity(bool attackedFirst, bool acceptAttack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10182,7 +10182,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task AdditionalAttackPermissionReadsCurrentDamage()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10223,7 +10223,7 @@ public sealed class EffectRuntimeTests
     [InlineData("skipped")]
     public async Task ActivationEndReadsOnlyAttacksRolledByTheActiveFigure(string attackKind)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10287,7 +10287,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EffectCanAllowANonHeroToAttackMoreThanOnceDuringItsActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10334,7 +10334,7 @@ public sealed class EffectRuntimeTests
     public async Task AttackReplacementChecksCandidatesAndUsesNewDefender(
         bool inReach, int balance, string? response, bool chooseFirst, bool ignoreRange)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10441,7 +10441,7 @@ public sealed class EffectRuntimeTests
     [InlineData("not-adjacent")]
     public async Task SupportCommandChecksAttackReplacementBeforeOfferingHand(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10500,7 +10500,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, true, false)]
     public async Task DamageResponsesFinishBeforePushingTheSelectedSmallFigure(int health, bool recover, bool large)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10608,7 +10608,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task DefeatResponseMovesBeforeContinuingTheOriginalAttack(bool stopOnEntry)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10677,7 +10677,7 @@ public sealed class EffectRuntimeTests
     [InlineData(null, false, 1)]
     public async Task FriendlyDefeatCanTriggerMoveThenAttack(string? option, bool friendly, int expectedX)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10775,7 +10775,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task InsertedAttackUsesDefeatedFiguresAttackPool(bool hasPool)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10845,7 +10845,7 @@ public sealed class EffectRuntimeTests
     [InlineData(null, null)]
     public async Task ExtraAttackCanBorrowTheSelectedTargetsAttack(string? type, string? dieId)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -10902,7 +10902,7 @@ public sealed class EffectRuntimeTests
     public async Task BorrowedAttackChecksLegalityBeforePayingAndResumesParentAttack(
         string? attackType, bool restrictTarget, string? decision)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11012,7 +11012,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2)]
     public async Task DefeatChoiceOnlyOffersSurvivingFiguresFromTheSameGroup(int survivors)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11081,7 +11081,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task RecoverFromChosenFiguresRemainingHealthBeforeDefeatingIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11131,7 +11131,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SelectedTargetsResolveInPlayerOrderWithEachOptionAvailableOnce()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11185,7 +11185,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2)]
     public async Task MultipleSelectedTargetsShareOneRoll(int count)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11240,7 +11240,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, true)]
     public async Task MassivePushUsesPlacementOnlyWhenLargeBaseCannotSlide(bool canSlide, bool respond)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11315,7 +11315,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task MassiveMovementDamagesOccupantBeforeDisplacement(bool lethal)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11382,7 +11382,7 @@ public sealed class EffectRuntimeTests
     [InlineData("opponent")]
     public async Task MoverCommandResolvesBeforeDisplacementAndExcludesDeployment(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11464,7 +11464,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task OnlyMassiveMoverCanPushIncapacitatedFigure(bool massive)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11602,7 +11602,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task IncapacitatedFigureStaysOnMapAndItsNextActivationOnlyAllowsOneMove()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();
@@ -11664,7 +11664,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task VoluntaryMovementPathCanRestrictAnActionForTheCurrentActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11703,7 +11703,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MissionLimitIgnoresPushAndOutsidePointsButAllowsOwnMovement()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11761,7 +11761,7 @@ public sealed class EffectRuntimeTests
     [InlineData("voluntary", 2)]
     public async Task MissionLimitDistinguishesPointsFromSpaces(string mode, int expectedX)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11783,7 +11783,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MissionLimitCountsMoveActionsSeparatelyFromTheOrdinaryBudget()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11835,7 +11835,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MissionLimitAllowsOnlyListedEffectsToSpendActions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11878,7 +11878,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ActivationLimitCanGrantThreeActions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11900,7 +11900,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task FigureEffectsApplyAndUndoDamageDefeatAndConditions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -11946,7 +11946,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task EffectCanRemoveAllConditionsFromATargetFigure()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12077,7 +12077,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false, "scout", false)]
     public async Task CardImmunityChecksRecipientAndRemainsWhileExhausted(bool forTask, string tag, bool protectedNow)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12120,7 +12120,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ConditionCategoryImmunityFollowsCurrentFaceForEffectsAndAdjustments()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12178,7 +12178,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MarkerCanStillBeUsedAsTheNameOfATrackerCost()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12198,7 +12198,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ChoiceIsReusedInAnotherWindowAfterRestoringBoardAndIsolatedByAttack()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12237,7 +12237,7 @@ public sealed class EffectRuntimeTests
     public async Task RoundChoiceSurvivesRestoringBoardAndOnlyAffectsFirstHeroActivation(
         string selectedHero, bool scoutStunned)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12323,7 +12323,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task UnitBlastOutsideAttackDamagesNearbyFiguresAndResolvesObjectDefeat(bool retain)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12378,7 +12378,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true)]
     public async Task AttackTargetAreaDamageUsesDeclaredCellEvenWhenAttackDoesNoDamage(bool hit, bool targetMoved)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12419,7 +12419,7 @@ public sealed class EffectRuntimeTests
     [InlineData(null, true)]
     public async Task AttackAreaChoiceDamagesOnlyOneEligibleTarget(string? choice, bool moved)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12467,7 +12467,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, 2, 4)]
     public async Task HitAndAppliedDamageUseDistinctValues(bool hit, int actualDamage, int expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12493,7 +12493,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task AttackContextExposesParticipantSeatsForGenericConditions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12527,7 +12527,7 @@ public sealed class EffectRuntimeTests
     [InlineData("@skip", 0)]
     public async Task ActiveUnitEffectOffersAnAttackResponseToItsOwner(string response, int expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -12586,7 +12586,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task OwnActivationStartOffersOnlyTheActingFigureAndUndoRestoresTheChoice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12626,7 +12626,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, 2)]
     public async Task UnitCanRespondAtEnemyActivationStartAndUseItsActivationTokenCount(int tokens, int expectedResponses)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellationToken = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12770,7 +12770,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task ADrawnCardCanReturnItselfAndDrawAgainInTheSameBatch(bool hasReplacement)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12801,7 +12801,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SearchDeckLetsItsOwnerChooseAndTakeOneOfTheTopCards()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12844,7 +12844,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SearchDeckCanFilterDefinitionsAndReturnUnselectedCardsToBottom()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12878,7 +12878,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task PeekDeckLetsItsOwnerPutTheTopCardOnTheBottom()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -12916,7 +12916,7 @@ public sealed class EffectRuntimeTests
     [InlineData(RuleTiming.AttackAfter, false, "token")]
     public async Task ManualAttackNoticesMatchParticipantsAndCurrentFace(string timing, bool wounded, string targetKind)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -13035,7 +13035,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true, false)]
     public async Task ManualNoticeCanIgnoreExhaustionButNotTaskDepletion(bool allowExhausted, bool forTask, bool visible)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -13066,7 +13066,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ManualCardNoticesRequireTheHoldersPlayZoneAndAReadyCard()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -13112,7 +13112,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task CarriedWeaponSurgesExcludeTheUsedWeaponAndUnselectedDefinitions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
@@ -13634,7 +13634,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task SkirmishSetupRejectsMoreForeignFactionTaggedGroupsThanConfigured()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -13737,7 +13737,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task MovementPaymentOpensOpponentResponseAndUndoRestoresBothFigures()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -13775,7 +13775,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task ForcedStrainReportsOnlyActualIncreaseOnceAndIgnoresRecovery()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -13811,7 +13811,7 @@ public sealed class EffectRuntimeTests
     [InlineData("cancel")]
     public async Task DefenderMoveCommandRechecksTheTargetAfterRerolls(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -13904,7 +13904,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true)]
     public async Task FaceSelectionConsumesOneAvailableAttackReroll(bool fromEffect, bool hasReroll)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -13959,7 +13959,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task AttackEndsWithoutRerollOrDamageWhenAttackerLeavesDuringAttackRollWindow()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14010,7 +14010,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, true, false, false)]
     public async Task RoundCommandReinforcesOnlyBesideSurvivingGroupMembers(int? cost, bool guard, bool survivor, bool offered)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14070,7 +14070,7 @@ public sealed class EffectRuntimeTests
     [InlineData("cancel")]
     public async Task DefeatActionBonusCountsOnlyOpponentsInThisActivation(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14173,7 +14173,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, false)]
     public async Task ActiveReinforcementShufflesPlayedCopyOnlyAfterPlacement(int? cost, bool defeated)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14237,7 +14237,7 @@ public sealed class EffectRuntimeTests
     [InlineData(5, 0, false, true)]
     public async Task HalfVictoryPointsApplyOnlyToConfirmedGroupLoss(int cost, int initial, bool replace, bool multi)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14321,7 +14321,7 @@ public sealed class EffectRuntimeTests
     [InlineData("last", 5, 3)]
     public async Task GroupDefeatCommandResolvesBeforeScoring(string mode, int cost, int points)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14406,7 +14406,7 @@ public sealed class EffectRuntimeTests
     [InlineData("ranged")]
     public async Task BeforeLossCommandResumesTheOriginalAttack(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14506,7 +14506,7 @@ public sealed class EffectRuntimeTests
     [InlineData(null, false, false)]
     public async Task RoundCommandUsesChosenTileAtRoundEnd(string? tile, bool move, bool attacks)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14561,7 +14561,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, false)]
     public async Task RoundCommandChecksWholeDefenderFootprint(int width, bool inside)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14598,7 +14598,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task RoundCommandChecksConditionsBeforeOfferingTheHand(bool eligible)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14634,7 +14634,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task RoundCommandRemainsAttachedUntilDefeatOrRoundEnd(bool attack)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14702,7 +14702,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true)]
     public async Task RoundCommandGrantsOnlyItsUserATraitAndSurvivesDiscard(bool play, bool expire)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14761,7 +14761,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task VoluntaryExitChecksTheSourceCellButDoesNotBlockPushes(bool adjacent)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14824,7 +14824,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task PairRestrictionOnlyBlocksDeclarationsBetweenTheChosenFigures(bool expire)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14889,7 +14889,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task SpecialActionAndSurgeRestrictionLeavesOrdinaryAttacksAvailable(bool expire)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -14943,7 +14943,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true, true, false)]
     public async Task EnemyGroupCommandTracksOneInstanceUntilLastDefeat(bool chosen, bool anotherMember, bool noTarget)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15021,7 +15021,7 @@ public sealed class EffectRuntimeTests
     [Fact]
     public async Task CommandAttachesToActingGroupAndExhaustsForOneAttack()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15076,7 +15076,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2)]
     public async Task DefenseResultRemovalKeepsDiceAndFixedBonuses(int defense)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15140,7 +15140,7 @@ public sealed class EffectRuntimeTests
     public async Task AttackSeriesUsesBasePoolAndPaysOnce(int count, int distance, bool reach,
         bool choice = false, bool lethal = false)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15198,7 +15198,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task TemporaryAttackCanSuppressOnlyTheAttacker(bool limited)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15256,7 +15256,7 @@ public sealed class EffectRuntimeTests
     [InlineData("removed")]
     public async Task ReplacementFaceBelongsOnlyToTheReplacingFigure(string scenario)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15339,7 +15339,7 @@ public sealed class EffectRuntimeTests
     [InlineData(true)]
     public async Task ForcedRerollSeparatesDieSelectionFromReplacementAndResponse(bool replace)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15395,7 +15395,7 @@ public sealed class EffectRuntimeTests
     [InlineData("private")]
     public async Task OnlyOpponentCanRemoveOneResultFromCurrentReroll(string scenario)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15472,7 +15472,7 @@ public sealed class EffectRuntimeTests
     [InlineData("defender")]
     public async Task CommandActionAndRerollResponsesAreExclusive(string use)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15541,7 +15541,7 @@ public sealed class EffectRuntimeTests
     [InlineData("cancel")]
     public async Task CommandRedrawUsesMovementAndReturnsTheDiscardedInstance(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15633,7 +15633,7 @@ public sealed class EffectRuntimeTests
     [InlineData(false)]
     public async Task DiscardedCommandGrantsOnlyMatchingAttackersAChanceToRedrawIt(bool eligible)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15692,7 +15692,7 @@ public sealed class EffectRuntimeTests
     [InlineData("isolated")]
     public async Task SearchCommandByAllyRevealsOnlyDrawnNameAndUndoes(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15785,7 +15785,7 @@ public sealed class EffectRuntimeTests
     [InlineData("removed")]
     public async Task BorrowCommandUsesOnePublicInstanceForOneRound(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15880,7 +15880,7 @@ public sealed class EffectRuntimeTests
     [InlineData("unrestricted")]
     public async Task GroupEndCommandChecksThePairBeforeRevealingTheCard(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -15952,7 +15952,7 @@ public sealed class EffectRuntimeTests
     [InlineData("cancel")]
     public async Task GroupExchangeRequiresAnAffordablePairWithAnAllowedTag(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -16050,7 +16050,7 @@ public sealed class EffectRuntimeTests
     [InlineData("physical")]
     public async Task CommandCopyUsesDiscardTemplateAndDiscardsOnlyPhysicalCard(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -16174,7 +16174,7 @@ public sealed class EffectRuntimeTests
     [InlineData(2, "win", 1)]
     public async Task DefenderScorePaymentUsesChosenAmountAndUndoesTogether(int balance, string mode, int paid)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

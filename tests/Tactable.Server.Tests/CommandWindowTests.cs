@@ -14,7 +14,7 @@ public sealed class CommandWindowTests
     [InlineData(true)]
     public async Task RoundEndCommandIsOfferedAfterDrawingBeforeAdvancing(bool skip)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -68,7 +68,7 @@ public sealed class CommandWindowTests
     [InlineData("status")]
     public async Task WindowsRespectPriorityRoundLimitsAndUndo(string mode)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

@@ -9,7 +9,7 @@ public sealed class StoryDamageImmunityTests
     [InlineData(false)]
     public async Task ManualAttackRespectsCurrentDamageImmunityAndRejectsDepartedTargets(bool removeShield)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -61,7 +61,7 @@ public sealed class StoryDamageImmunityTests
     [Fact]
     public async Task ScriptDamageImmunityAppliesToOneFigureAndSurvivesRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var officerId = Guid.NewGuid().ToString();

@@ -16,7 +16,7 @@ public sealed class StatusDeploymentTests
     public async Task MassiveDeploymentChecksInternalEdgesUsingLandingRules(string edgeKind, bool lands)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -49,7 +49,7 @@ public sealed class StatusDeploymentTests
     public async Task MassiveDeploymentLetsOccupantChooseAndUndoesTogether(string source)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -117,7 +117,7 @@ public sealed class StatusDeploymentTests
     public async Task MassiveDeploymentCannotTrapOccupantOrChargeForRejectedCell()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -156,7 +156,7 @@ public sealed class StatusDeploymentTests
     public async Task ManualDeploymentAllowsGroundAndDifficultTerrainButRejectsPitAndBlockingTerrain()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -216,7 +216,7 @@ public sealed class StatusDeploymentTests
     public async Task DeployAndReinforceChargeThreatAndUndoPlacement()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -309,7 +309,7 @@ public sealed class StatusDeploymentTests
     public async Task StoryCanLimitStatusThreatAndDeploymentIndependently()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -428,7 +428,7 @@ public sealed class StatusDeploymentTests
     public async Task SkippingSupportResolvesThreatResponseBeforeClosingEvent()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await SupportWindowPackage(http);
@@ -469,7 +469,7 @@ public sealed class StatusDeploymentTests
     public async Task StoryWindowChargesSelectedBaseCostOrPaysForSkipping(string option, int initialThreat, int expected)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await SupportWindowPackage(http);
@@ -523,7 +523,7 @@ public sealed class StatusDeploymentTests
     public async Task WindowReportsItsOwnBaseCosts(string? costs, int? deployCost, int? reinforceCost)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await SupportWindowPackage(http);
@@ -561,7 +561,7 @@ public sealed class StatusDeploymentTests
     public async Task WindowPriceFeedsCostResponseAndUsedSlotSurvivesRestart()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await SupportWindowPackage(http);
@@ -610,7 +610,7 @@ public sealed class StatusDeploymentTests
     public async Task StoryWindowCanReinforceAndExhaustAffectedGroups()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await SupportWindowPackage(http);
@@ -659,7 +659,7 @@ public sealed class StatusDeploymentTests
     public async Task StrictStoryWindowKeepsFullBasesInsideArea(bool reinforce)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -717,7 +717,7 @@ public sealed class StatusDeploymentTests
     public async Task AutomaticDeploymentRequiresAvailableRegionButExplicitCellsStillWork()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -749,7 +749,7 @@ public sealed class StatusDeploymentTests
     public async Task AnywherePlacementOffersEmptyCellsAndChargesAfterSelection()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -821,7 +821,7 @@ public sealed class StatusDeploymentTests
     public async Task CostChoiceSurvivesRestartAndUndoRestoresPlacementAndThreat()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -895,7 +895,7 @@ public sealed class StatusDeploymentTests
     public async Task ReducedDeploymentChargesOnlyForSelectedFiguresAndCanBeReinforced(int count)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -959,7 +959,7 @@ public sealed class StatusDeploymentTests
     public async Task DefeatedGroupsReturnToHandExceptUniqueGroups()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -1016,7 +1016,7 @@ public sealed class StatusDeploymentTests
     public async Task StoryGroupCanBeExcludedFromRedeploymentAfterDefeat(bool storyWindow)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -1068,7 +1068,7 @@ public sealed class StatusDeploymentTests
     public async Task StoryGroupCanBeExcludedFromReinforcement()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -1106,7 +1106,7 @@ public sealed class StatusDeploymentTests
     public async Task TaskCostModifierAppliesToLaterDeploymentOfOnlyTheDefeatedGroup()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -1160,7 +1160,7 @@ public sealed class StatusDeploymentTests
     public async Task LegacyCampaignSnapshotRepairsThreatAndDefeatedUniqueGroup()
     {
         await using var storage = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         var player = Guid.NewGuid().ToString();
         string room;

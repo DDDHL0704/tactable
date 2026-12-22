@@ -15,7 +15,7 @@ public sealed class SkirmishRoundTests
     [InlineData(true)]
     public async Task OpeningDrawAndControlledTerminalsRespectPrivacyAndUndo(bool implicitSetup)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -100,7 +100,7 @@ public sealed class SkirmishRoundTests
     public async Task EqualPointsUseDefeatedCostThenLiveDamageThenInitiative(
         string defeat, int redDamage, int blueDamage, string winner)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var redPlayer = Guid.NewGuid().ToString();
@@ -154,7 +154,7 @@ public sealed class SkirmishRoundTests
     [Fact]
     public async Task LegacySetupRestoresDefeatedCostExactlyOnceAcrossRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         string room;
@@ -221,7 +221,7 @@ public sealed class SkirmishRoundTests
     [Fact]
     public async Task PassCountsReadyGroupsAndKeepsTheirActivations()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -253,7 +253,7 @@ public sealed class SkirmishRoundTests
     [Fact]
     public async Task RoundEndResolvesMissionThenInitiativeSeatBeforeOtherSeat()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

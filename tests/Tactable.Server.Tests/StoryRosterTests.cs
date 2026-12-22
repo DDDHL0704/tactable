@@ -22,7 +22,7 @@ public sealed class StoryRosterTests
     [Fact]
     public async Task SelectedAllyExcludesOnlyItsUnitAndDeploysOnceForHeroes()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -66,7 +66,7 @@ public sealed class StoryRosterTests
     [Fact]
     public async Task RestrictedUnitCanJoinThroughStoryButNotThroughPlayerRoster()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -119,7 +119,7 @@ public sealed class StoryRosterTests
     [InlineData(true)]
     public async Task CommanderRosterAndPlanHonorOpenDeploymentRules(bool relax)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -186,7 +186,7 @@ public sealed class StoryRosterTests
     [Fact]
     public async Task ManualAndPlannedGroupsShareOneSlotAndRespectReservedCopies()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

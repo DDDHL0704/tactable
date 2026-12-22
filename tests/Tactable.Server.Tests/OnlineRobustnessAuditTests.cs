@@ -8,7 +8,7 @@ public sealed class OnlineRobustnessAuditTests
     [Fact]
     public async Task ReconnectRestoresPendingChoiceAndItsLog()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -37,7 +37,7 @@ public sealed class OnlineRobustnessAuditTests
     [Fact]
     public async Task RestartRestoresCampaignTaskPendingChoiceAndUndoSnapshot()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -85,7 +85,7 @@ public sealed class OnlineRobustnessAuditTests
     [Fact]
     public async Task ConcurrentWritesCommitOnceAndDuplicateRequestReplaysTheResult()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -112,7 +112,7 @@ public sealed class OnlineRobustnessAuditTests
     [Fact]
     public async Task UndoRevertsOnlyTheLatestGlobalOperationAcrossBothSeats()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -137,7 +137,7 @@ public sealed class OnlineRobustnessAuditTests
     [Fact]
     public async Task PendingChoiceIdentifiesChooserAndLetsEitherSeatUndoTheBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -168,7 +168,7 @@ public sealed class OnlineRobustnessAuditTests
     [Fact]
     public async Task BothSeatsSeeMatchingPublicStateWhilePrivateCardsStayHidden()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

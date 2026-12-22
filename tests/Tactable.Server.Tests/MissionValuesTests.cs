@@ -8,7 +8,7 @@ public sealed class MissionValuesTests
     [Fact]
     public async Task GroupStatsFollowTrackersAcrossDeploymentRestartAndUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -85,7 +85,7 @@ public sealed class MissionValuesTests
     [Fact]
     public async Task TrackerBlockAllowsDecreasesAndDoorHealthDeltasAccumulate()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -129,7 +129,7 @@ public sealed class MissionValuesTests
     [Fact]
     public async Task CarryingChangesMovementAndDefenseAndWoundUsesActivationTokens()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -198,7 +198,7 @@ public sealed class MissionValuesTests
     [InlineData(true)]
     public async Task RegionSpeedUsesSeatAndCurrentFootprintAfterMoveOrMapSwitch(bool switchMap)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

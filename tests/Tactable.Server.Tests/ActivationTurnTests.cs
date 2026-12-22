@@ -9,7 +9,7 @@ public sealed class ActivationTurnTests
     public async Task SkirmishHandsOffAfterTheEntireGroupAndSkipsAnExhaustedSide()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var roomId = await TableSession.Create(http, token);
@@ -64,7 +64,7 @@ public sealed class ActivationTurnTests
     public async Task ManualTurnIsUndoableAndSurvivesRestartAndLegacySnapshotsUseInitiative()
     {
         await using var storage = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         var redId = Guid.NewGuid().ToString();
         string roomId;

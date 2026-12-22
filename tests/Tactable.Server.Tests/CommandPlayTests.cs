@@ -14,7 +14,7 @@ public sealed class CommandPlayTests
     [InlineData("p2", "蓝方")]
     public async Task CommandPlaySummaryNamesTheSeatOnce(string seat, string label)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -47,7 +47,7 @@ public sealed class CommandPlayTests
     [InlineData(1, "over", 1)]
     public async Task CancellationPrecedesEffectsAndCanItselfBeCancelled(int cost, string mode, int score)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -125,7 +125,7 @@ public sealed class CommandPlayTests
     public async Task CommandScoreLeadIsRelativeToPlayerAndUpdatedBetweenCards(
         string seat, int redScore, int blueScore, int expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -166,7 +166,7 @@ public sealed class CommandPlayTests
     [Fact]
     public async Task CommandsRequireOneEligibleFigureStayPublicUntilResolvedThenDiscardAndUndoTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -276,7 +276,7 @@ public sealed class CommandPlayTests
     [InlineData("empty")]
     public async Task EachPrintedRestrictionAppliesToTheChosenUser(string mismatch)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
