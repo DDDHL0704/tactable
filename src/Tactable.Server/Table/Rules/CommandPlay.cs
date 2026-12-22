@@ -158,7 +158,7 @@ internal static partial class CommandPlay
             : WithCopies(rules, [physical]).FirstOrDefault(c => c.DefId == play.CopyDefId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
-            && (response is not null || CommandPlayError(rules, batch.Seat, play, definition) is null)
+            && (response is not null || CommandPlayError(rules, batch.Seat, play, definition, !phase) is null)
             && EligibleForCard(rules, batch.Seat, play.FigureId, card, definition))
         {
             var start = rules.AppendedHookIndex;
