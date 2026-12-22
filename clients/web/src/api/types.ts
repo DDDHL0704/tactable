@@ -434,7 +434,8 @@ export type Zone = {
   /** 本轮借来的指令牌（#1034）：只在本方手牌区、只发给本人。编号指向对手公开弃牌区里的牌，牌不在手牌里，也不算手牌数。 */
   borrowedCommandIds?: string[];
 };
-export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
+/** bonus（#1107）：这一方的额外胜利分。判胜时和胜利点加在一起算，但不是已得的分，局面变了可能就没了；双方都看得到。 */
+export type Tracker = { id: string; name: string; owner: Seat | null; value: number; bonus?: boolean };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
 export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
 /** resultRemoved（#1006）：对手在重掷后移除了这颗的结果。骰面和重掷记录照旧保留，不再计入任何图标；缺省为假。 */
