@@ -251,9 +251,9 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
   value?: unknown; tag?: string; otherRef?: string; phase?: string; round?: number; distance?: number;
   lineOfSight?: boolean; state?: string; seat?: Seat; targetRef?: string; controlAttacker?: boolean; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
-  "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
+  "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; nearToken?: { defIds: string[]; range: number };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -410,6 +410,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - 棋子目标可用 `nearFigure` 要求附近有另一枚符合条件的可见棋子。内层填 `kind: "adjacent"` 或 `kind: "range"`，`objectKind` 填 `figure` 或 `hero`，可用 `minCount` 要求更多棋子。起点是正在筛选的外层候选，内层省略 `anchor` 和 `nearFigure`。秘密议程可在 `hasTargets` 和首个 `choose.source` 使用同一目标筛选。
 - `objectKind: "token"` 可用 `tokenDefIds` 筛选标记物，填一个或多个不重复的定义编号。仅公开身份的正面标记可匹配。可结合 `adjacent` 或 `range` 检查位置，也可用在待选中。
+- `objectKind: "token"` 可用 `controlledBy` 按控制方筛选，`owner` 指效果当前这一方，`opponent` 指对方。沿用标记控制规则：同格或相邻处只有一方棋子才算控制，被携带的标记没有控制方。
+- `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target` 和 `score.per`。要选出单个目标的操作不接受它。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
@@ -704,6 +706,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
+| `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
+| `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利点。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
@@ -1299,6 +1303,17 @@ type Roll = {
 - `backPoints` 为非负整数。棋子可通过 `interact` 翻转该类标记，每方每轮合计一次。反面也参与控制，按 `backPoints` 计分。
 - `markers` 让双方开局各领 `count` 枚标记（正整数）。首轮先手和对手分别使用两个不同的非空标签。只读计数器 `control-p1`、`control-p2` 记录余量。每方在同一目标上只得分一次，须有余量。得分后将一枚本方标记移到目标的 `markers`，编号与该方计数器相同。交换先手不交换标记。
 
+除上述固定写法外，任务计分可写成来源为 `scenario` 的 `round.end` 效果，用 `forEachSeat` 和 `score` 组合。它在 `skirmishDelivery`、`skirmishControl` 之前结算，双方都算完且待选结清后才判胜。第一轮不触发 `round.start`，每轮开始时的任务效果要把 `skirmish.setupComplete` 和 `round.start` 都写进 `timing`。例如每控制一个补给箱得 5 分：
+
+```json
+{ "id": "crate-score", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+  "mode": "triggered", "timing": ["round.end"],
+  "operations": [{ "type": "forEachSeat", "operations": [
+    { "type": "score", "points": 5, "reason": "控制补给箱",
+      "per": { "kind": "all", "objectKind": "token", "tokenDefIds": ["crate"], "controlledBy": "owner" } }
+  ] }] }
+```
+
 当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利点达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
 
 遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
@@ -1705,7 +1720,7 @@ type StoryResultDef = {
 
 `figure.adjust` 可用 `byActor: true` 调整本批次发起互动的在场棋子，包括执行互动开门的棋子。标记物互动检定通过或失败时使用实际检定者。剧情待选解决后仍使用同一个发起者。此写法省略 `groupRef`、`index`、`chooseSeat` 和 `selector`。找不到在场发起者时跳过动作，只给指挥官方记原因。
 
-`byActor: true` 可用 `damageDice: [骰子 ID, ...]` 代替固定 `damage`。最多掷 100 枚已登记的骰，只合计骰面伤害。掷骰和调整共用本批次，投影使用现有 `Roll.kind: "dice"`，受事件可见范围限制。即使掷出零伤害，动作里的其他调整仍会执行。
+`byActor: true` 或 `chooseSeat` 指定座位选一枚棋子时，可用 `damageDice: [骰子 ID, ...]` 代替固定 `damage`。最多掷 100 枚已登记的骰，只合计骰面伤害。选目标时先确定棋子再掷骰。只有一枚候选时直接掷骰，没有候选时跳过。掷骰和调整共用本批次，投影使用现有 `Roll.kind: "dice"`，受事件可见范围限制。即使掷出零伤害，动作里的其他调整仍会执行。
 
 `figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。在进入区域事件中可用 `selector: {seat: "p2", match: "entered"}, regionId: "depot"` 对本批次进入该区域的棋子检定。用 `refs` 时按地上的标记定位。沿移动路径经过目标格也计为进入。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
 
