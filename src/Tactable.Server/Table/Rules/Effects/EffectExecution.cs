@@ -8,7 +8,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
-    int AbilityDepth = 0, int? AttacksLeft = null);
+    int AbilityDepth = 0, int? AttacksLeft = null, string? Seat = null, EffectSeatLoop? SeatLoop = null);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
@@ -451,7 +451,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private BoardState Board => rules.Board;
     private ActiveEffect Source => state.Source;
     private EffectDef Definition => Source.Definition;
-    private string Seat => Source.Seat;
+    // 任务效果可以替双方轮流结算。步骤写了座位时，由那一方选择和计分。
+    private string Seat => state.Steps.FirstOrDefault()?.Seat ?? Source.Seat;
     private EffectStep Step => state.Steps[0];
     private bool attackStarted;
     private bool waitingForHooks;
@@ -1148,5 +1149,5 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private void Insert(IEnumerable<EffectOp> operations, string? target = null) =>
         state.Steps.InsertRange(1, operations.Select(operation => new EffectStep(operation,
-            target ?? Step.DefaultTarget, Step.TargetOverride, Step.AbilityDepth)).ToArray());
+            target ?? Step.DefaultTarget, Step.TargetOverride, Step.AbilityDepth, Seat: Step.Seat)).ToArray());
 }

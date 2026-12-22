@@ -105,7 +105,7 @@ internal sealed partial class EffectValidation
                 args.String("prompt");
                 break;
             case "forEachTarget":
-                args.Target("target", scope.Target);
+                args.Target("target", scope.Target, each: true);
                 args.Check("order", value => String(value) == "selection" && args.Has("target")
                     && args["target"].ValueKind == JsonValueKind.Object
                     && args["target"].TryGetProperty("kind", out var kind) && String(kind) == "context", optional: true);
@@ -432,7 +432,7 @@ internal sealed partial class EffectValidation
                 ValidateMissionRoute(args);
                 break;
             default:
-                return false;
+                return ValidateSkirmishOperation(type, args, scope, depth);
         }
         return true;
     }

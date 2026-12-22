@@ -1453,12 +1453,14 @@ internal sealed partial class EffectValidation
             return false;
         }
 
-        public void Target(string key, TargetSpec? inherited = null, bool optional = false)
+        public void Target(string key, TargetSpec? inherited = null, bool optional = false, bool each = false)
         {
             if (!Has(key) && (inherited is not null || optional))
                 return;
             var field = $"{label}的参数「{key}」";
-            ValidateTarget(ReadObject<TargetSpec>(this[key], field), field);
+            var target = ReadObject<TargetSpec>(this[key], field);
+            ValidateTarget(target, field);
+            Require(each || target.Kind != "all", $"{field}要选出目标，kind 不能用 all");
         }
     }
 }
