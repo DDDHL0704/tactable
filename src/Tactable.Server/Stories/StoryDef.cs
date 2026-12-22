@@ -303,6 +303,8 @@ public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool 
     public bool NoReinforce { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NoRedeploy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SetAsideOnDefeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryGroupStats? Stats { get; init; }
 }

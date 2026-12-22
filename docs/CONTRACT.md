@@ -1882,6 +1882,8 @@ type StoryRoute = {
 - `stats.preventExitAdjacentTo` 可填 `p1` 或 `p2`。该组棋子与指定阵营的在场棋子相邻时不能主动离格或转向。按完整底座逐步检查，进入相邻格后可停下。墙和关门照常阻隔相邻。推动不受影响。
 - `stats.blockBonus` 可填整数，默认 0。该组的棋子在自动攻击中防御时，将此修正与防御骰及携带标记的格挡修正相加。
 - p1 剧本组可设 `activateAtRoundEnd: true`。该组不参加常规轮转和插入激活。确认部署后，按此时可行动的组生成名单，沿用 `activation.start` 选择顺序并逐组行动一次。离场组跳过，名单清空后才触发轮末条件。期间不能用 `round.end` 再次进入状态阶段。
+- 战役中，指挥方的单棋子剧本组可填 `setAsideOnDefeat: true`。棋子在场时，规则伤害的击败前响应处理完仍将击败，或手动修正后确认击败，就将它放在一旁。清除伤害、疲劳、状态、棋子标记和剩余移动点，携带物落在离场占格。多格底座由所属方选格。不会产生击败或全灭事件。
+- 暂离时保留组和棋子编号，`groups[].setAside` 为真，棋子无坐标且 `defeated` 为假。此时不能通过普通部署返场。事件可用 `figure` 的 `state: "setAside"` 检查，再以 `deploy` 免费部署原组。实际放置后才解除搁置。未配置时沿用普通击败流程。
 - `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
 - `script.movementLinks` 可填 `[{fromRef, toRef}]`。每项引用两个不同的任务标记物，两端都在地图上、公开朝上、未被携带且未失去功能时，单格棋子移动可从任一端直接走到另一端。跨区一步照常检查落格地形、占位和移动花费。可达格和提交的移动路线都用标记当前坐标。`TableView.movementLinks` 也发当前坐标，一条双向连接分别给出两个方向，可用于拼接拖动路径。没有可用连接时省略。具体棋子能否走这一步、能否停在终点，仍由服务端按该棋子的移动规则判断。数格、视线、互动和推动仍按地图本身判断。
@@ -1960,7 +1962,7 @@ type StoryResultDef = {
 | `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "entered" \| "inside" \| "controlled" \| "adjacent"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "heroCardsReleased" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figure` | `selector, state: "deployed" \| "setAside" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "heroCardsReleased" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `figureDamage` | `selector, op, value`。比较棋子当前累计伤害与非负整数。 |
 | `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
