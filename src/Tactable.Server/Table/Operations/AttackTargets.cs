@@ -331,6 +331,8 @@ internal sealed partial class BoardActions
         var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
         if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
             return new(target, label, [], ObjectIncapacitated);
+        if (IsCarriedInSkirmish(target.Id))
+            return new(target, label, [], "标记正被携带");
         var objectAttackRules = token?.AttackRules ?? state?.AttackRules;
         if (!CanAttackObject(objectAttackRules, attacker))
             return new(target, label, [], ObjectAttackerBlocked);
@@ -383,6 +385,9 @@ internal sealed partial class BoardActions
         _ => false
     };
 
+    // 剧本任务的携带标记各有规则，只在遭遇战里一律排除。
+    private bool IsCarriedInSkirmish(string tokenId) => board.Story is null && IsCarriedToken(tokenId);
+
     private IEnumerable<TokenView> AttackParts(TokenView target)
     {
         yield return target;
@@ -423,7 +428,7 @@ internal sealed partial class BoardActions
             yield break;
 
         foreach (var token in board.Tokens)
-            if (token.Health.HasValue && !token.IsIncapacitated && (excluded?.Kind != "token" || token.Id != excluded.Id)
+            if (token.Health.HasValue && !token.IsIncapacitated && !IsCarriedInSkirmish(token.Id) && (excluded?.Kind != "token" || token.Id != excluded.Id)
                 && (board.Story is null ? TokenFaces.CanSee(room, board, token, seat) : StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
                 yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);

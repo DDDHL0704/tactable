@@ -739,6 +739,8 @@ internal sealed partial class EffectValidation
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.Value("health", 1, optional: true);
                     args.Check("terrain", value => String(value) is "~" or "x" or "#", optional: true);
+                    args.Check("owner", value => String(value) is "owner" or "opponent", optional: true);
+                    args.String("storeAs", optional: true);
                     args.Check("linkToCard", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     if (args["linkToCard"].ValueKind == JsonValueKind.True)

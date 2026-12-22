@@ -501,19 +501,23 @@ internal sealed partial class EffectExecution
             var health = Number("health", 1);
             attackable = attackable is null ? new(health) : attackable with { Health = health };
         }
+        var placed = new List<string>();
         foreach (var target in selected)
         {
             var cell = target.Point.Cell;
-            var token = new TokenView(RoomState.NewId(), definition.Id, label, definition.Color, cell.X, cell.Y, true, null)
+            var token = new TokenView(RoomState.NewId(), definition.Id, label, definition.Color, cell.X, cell.Y, true, TokenOwner(ArgText("owner")))
             {
                 BackImage = definition.BackImage,
                 BackColor = definition.BackColor,
                 Terrain = ArgText("terrain") ?? definition.Terrain
             };
             Board.Tokens.Add(AttackableOptions.Initialize(token, attackable));
+            placed.Add(token.Id);
             if (Read<bool>("linkToCard") && Source.CardId is { } cardId)
                 Board.Effects.CardTokens[cardId] = token.Id;
         }
+        if (ArgText("storeAs") is { } key)
+            state.Values[key] = JsonSerializer.SerializeToElement(placed);
         state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
         state.Changed = true;
     }
