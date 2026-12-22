@@ -31,17 +31,21 @@ internal static partial class TableGeometry
         var terrain = ignoreTerrain
             ? map.Terrain.Select(row => new string(row.Select(cell => cell == '_' ? '_' : '.').ToArray())).ToArray()
             : Terrain(board, package, actor, ignoredTokenId: ignoredTokenId, ignoredTargetTokenId: ignoredTargetTokenId);
-        var blockingIds = package.Tokens.Where(def => def.BlocksSight).Select(def => def.Id).ToHashSet();
-        var sightBlockers = blockingIds.Count == 0 ? null : board.Tokens.Where(token =>
-                token.FaceUp && token.DefId is { } id && blockingIds.Contains(id)
-                && !board.Interaction.Carriers.ContainsKey(token.Id)
-                && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))
-            .Select(token => new Cell(token.X, token.Y));
+        IEnumerable<Cell>? Blockers(Func<TokenDef, bool> applies)
+        {
+            var blockingIds = package.Tokens.Where(applies).Select(def => def.Id).ToHashSet();
+            return blockingIds.Count == 0 ? null : board.Tokens.Where(token =>
+                    token.FaceUp && token.DefId is { } id && blockingIds.Contains(id)
+                    && token.CarrierFigureId is null && !board.Interaction.Carriers.ContainsKey(token.Id)
+                    && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))
+                .Select(token => new Cell(token.X, token.Y));
+        }
         return new(map.Width, map.Height, terrain,
             map.Edges.Where(edge => (!ignoreTerrain || edge.Kind is not ("blocking" or "impassable"))
                     && ignoresEdge?.Invoke(edge.Id, footprint) != true)
                 .Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
-            new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true), sightBlockers);
+            new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
+            Blockers(def => def.BlocksSight), Blockers(def => def.BlocksDistance));
     }
 
     internal static string? TokenController(RoomState room, BoardState board, TokenView token, BoardGeometry geometry)

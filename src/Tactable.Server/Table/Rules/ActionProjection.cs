@@ -101,7 +101,8 @@ internal static class ActionProjection
         var leaveReason = actorReason ?? ActionEngine.MoveBlocked(room, board, figure!);
         var attackBlocked = actorReason is null ? FigureConditionHooks.AttackBlocked(room.Package, figure!) : null;
         var points = board.ActionState.MovementPoints;
-        var movement = leaveReason is null && points > 0 ? ActionEngine.Movement(room, board, figure!, seat) : null;
+        var movement = leaveReason is null && (points > 0 || TokenEntryCosts.CanMoveFree(board))
+            ? ActionEngine.Movement(room, board, figure!, seat) : null;
         var rotations = movement?.RotationOptions(MovementFootprint.Of(figure!), points) ?? [];
         var cells = movement is not null
             ? movement.Reach(points)
@@ -125,14 +126,16 @@ internal static class ActionProjection
         return
         [
             Option("move", "移动行动", ActionReason("move") ?? leaveReason),
-            Option("figure.move", "花费移动点", leaveReason ?? (points == 0 ? "没有可用移动点"
-                : cells.Length == 0 && rotations.Length == 0 ? "没有可达格" : null), cells: cells)
+            Option("figure.move", "花费移动点", leaveReason ?? (cells.Length != 0 || rotations.Length != 0
+                ? null : points == 0 ? "没有可用移动点" : "没有可达格"), cells: cells)
                 with { RotationOptions = rotations.Length == 0 ? null : rotations },
             Option("action.strainMove", "支付疲劳换移动点",
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
                 attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks) with { Weapons = weapons },
-            Option("interact", "互动", interactions.Length == 0 ? interactReason ?? "没有合法目标" : null, interactions),
+            Option("interact", "互动", interactions.Length == 0 ? interactReason ?? "没有合法目标" : null, interactions)
+                with { TargetLabels = figure is not null && interactions.Contains(figure.Id)
+                    && actions.EntryCheckLabel(figure) is { } label ? new() { [figure.Id] = label } : null },
             .. rest,
             .. discardable.Length > 0
                 ? new[] { Option("figure.conditionDiscard", "解除状态", ActionReason("special"), discardable) } : [],

@@ -336,7 +336,8 @@ internal sealed partial class BoardActions
                 .Select(token => new AttackTarget("token", token.Id)),
             .. board.Figures.Where(figure => MissionInteractions.IsOnBoard(figure)
                     && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
-                    && MissionInteractions.ForFigure(room, board, figure).Any())
+                    && (MissionInteractions.ForFigure(room, board, figure).Any()
+                        || board.Activation?.FigureId == figure.Id && EntryChecks(figure).Any()))
                 .Select(figure => new AttackTarget("figure", figure.Id))
         ];
 
@@ -373,7 +374,9 @@ internal sealed partial class BoardActions
         {
             if (asHero)
                 return [];
-            var other = board.Figures.Find(figure => figure.Id == target.Id && figure.Id != actor.Id
+            if (target.Id == actor.Id)
+                return EntryChecks(actor);
+            var other = board.Figures.Find(figure => figure.Id == target.Id
                 && MissionInteractions.IsOnBoard(figure) && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat));
             if (other is null)
                 return [];
@@ -1366,6 +1369,15 @@ internal sealed partial class BoardActions
         board.Rolls[index] = roll with { Test = test, Applied = true, Seed = state.Seed };
         var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
         CommitInteractionCheck(context, figure, state.Candidate, result, test.AutomaticSuccesses, roll.Label!);
+        if (state.Candidate.Rule.ResultActionId == ReduceEntryCost)
+        {
+            // 零成功也用掉本次机会，只记录所有重掷和修正完成后的结果。
+            board.ActionState = board.ActionState with
+            {
+                EntryDiscounts = new(board.ActionState.EntryDiscounts ?? []) { [state.Candidate.Rule.Id] = result.TotalSuccesses }
+            };
+            return;
+        }
         if (state.Selection.Target.Kind == "token")
             context.Story?.RecordTokenCheck(state.Selection.Target.Id, figure.Id, seat, result.Passed);
         if (result.Passed)

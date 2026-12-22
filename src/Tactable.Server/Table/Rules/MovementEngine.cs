@@ -45,6 +45,7 @@ internal sealed class MovementEngine
     private readonly Cell? _start;
     private readonly Cell[] _offsets;
     private readonly int _difficultTerrainCost;
+    private readonly Dictionary<Cell, int>? _entryCosts;
     private readonly bool _ignoreHostileMovementCost;
     private readonly bool _restrictTerrainEnd;
     private readonly bool _mobile;
@@ -66,13 +67,14 @@ internal sealed class MovementEngine
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
         HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null,
-        bool restrictTerrainEnd = false, HashSet<string>? companionIds = null)
+        bool restrictTerrainEnd = false, HashSet<string>? companionIds = null, Dictionary<Cell, int>? entryCosts = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
         _height = height;
         _terrain = terrain.ToArray();
         _difficultTerrainCost = difficultTerrainCost;
+        _entryCosts = entryCosts;
         _ignoreHostileMovementCost = ignoreHostileMovementCost || mobile;
         _restrictTerrainEnd = restrictTerrainEnd;
         _mobile = mobile;
@@ -148,7 +150,7 @@ internal sealed class MovementEngine
 
                 var total = cost + stepCost;
                 var canEnd = CanEnd(to);
-                if (total > movementPoints || (total == movementPoints && !canEnd))
+                if (total > movementPoints || (total == movementPoints && !canEnd && _entryCosts is null))
                     continue;
 
                 if (!reached.TryGetValue(to, out var best) || total < best.Cost)
@@ -243,7 +245,7 @@ internal sealed class MovementEngine
 
     public int[][] RotationOptions(MovementFootprint current, int movementPoints)
     {
-        if (current.W == current.H || _offsets.Length is not (2 or 6) || movementPoints < 1)
+        if (current.W == current.H || _offsets.Length is not (2 or 6) || movementPoints < 0)
             return [];
 
         return [.. from y in Enumerable.Range(current.Cell.Y - current.W + 1, current.W + current.H - 1)
@@ -279,9 +281,8 @@ internal sealed class MovementEngine
             return new(null, "不能主动停在该标记格");
         if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
             return new(null, "转向后的底座不能占用该位置");
-        if (movementPoints < 1)
-            return new(1, "移动点不足");
-        return new(1, null);
+        var cost = EntryCost(before, after) ?? 1;
+        return new(cost, movementPoints < cost ? "移动点不足" : null);
 
         bool IsQuarterTurn(Cell[] cells)
         {
@@ -390,7 +391,18 @@ internal sealed class MovementEngine
         // 规则参考手册第 11、16、19 页。
         var entered = after;
         var terrainCost = !_mobile && entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
-        return (long)terrainCost + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
+        return (long)(EntryCost(before, after) ?? terrainCost) + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
+    }
+
+    private int? EntryCost(Cell[] before, Cell[] after)
+    {
+        if (_entryCosts is null)
+            return null;
+        int? cost = null;
+        foreach (var cell in after)
+            if (!before.Contains(cell) && _entryCosts.TryGetValue(cell, out var points))
+                cost = Math.Max(cost ?? 0, points);
+        return cost;
     }
 
     // 大底座有一格在区内就算进区。逐步比较底座，防止一条路径先进入再离开。
