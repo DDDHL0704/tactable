@@ -314,7 +314,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `interact.check` 在投影候选和校验互动发起者时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction` 或单位来源的 `allowHeroInteraction`。`blockInteraction` 省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
 - `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件和遭遇战终端都调用该只读查询。省略 `target` 时仅排除来源棋子。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
-- 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
+- 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子、`move.action` 的行动棋子或 `activation.start` 刚开始激活的棋子。后一种用 `mode: "activated"`，可选择发动或跳过，可用 `source.speed` 读取该棋子的当前速度。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
 - 场上牌可用 `source.duringAnyActivation: true` 让持牌方在任一方棋子激活期间使用 `effect.activate`。仅支持以 `cost.exhaustForTask: true` 为唯一费用的主动效果，不与授予能力或部署组附属混用。攻击、部署和待选期间没有该入口。持牌方从自己的 `action.available` 发动，当前激活棋子和剩余行动数保持不变。
 - 对公开场上牌的 `effect.activate` 可再填 `source.grantToAnySeat: true`。双方当前激活的在场棋子都能按 `grantTo` 条件获得主动入口。筛选关系以持牌方为准，发动和付款归当前棋子所属座位。暗面牌和私有牌区的牌只向持牌方提供能力。
@@ -532,7 +532,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `allowHeroInteraction` | `attributes`（非空属性名数组）。用于单位被动效果的 `interact.check`。允许来源棋子满足门和标记物互动中的 `hero: true` 发起者条件。只开放列出的属性检定，组合检定要求每项属性都在清单内。其余条件、检定方式和累计进度沿用原规则。 |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
 | `blockControl` | `target?`（棋子目标筛选）。`control.check` 被动限制，筛选命中的棋子不参与控制计数 |
-| `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。目标棋子本轮不再触发所列能力，下轮自动恢复。附属牌可在 `group.attached` 使用 `duration: {type: "attachment"}` 代替 `target`，其所附部署组的棋子（含增援）在该牌生效期间停用所列能力 |
+| `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。省略时长时，目标棋子本轮不再触发所列能力，下轮自动恢复。正面场上牌用 `grantTo` 在 `activation.start` 授予主动效果时，首步可用 `duration: {type: "activation"}`，不填目标和前置选择。只停用激活棋子当前面持有且尚未停用的所列能力，没有匹配项就不询问、不付费。该次激活结束即恢复。附属牌可在 `group.attached` 使用 `duration: {type: "attachment"}` 代替 `target`，其所附部署组的棋子（含增援）在该牌生效期间停用所列能力 |
 | `blockFigureSight` | 无参数。用于 `visibility.check` |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的涌动照常花费，其余效果继续结算。 |

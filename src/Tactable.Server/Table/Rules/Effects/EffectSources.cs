@@ -190,7 +190,6 @@ internal static partial class EffectRuntime
                 switch (source.Kind)
                 {
                     case "unit":
-                        var face = source.Face ?? (manual ? LegacyUnitFace(definition) : null);
                         if (definition.Cost?.Type == "surge" && attacker is not null && attacker.UnitDefId != source.Ref
                             && surgeProvider is not null && surgeProvider.UnitDefId == source.Ref && CanUseUnitEffect(surgeProvider))
                         {
@@ -203,9 +202,7 @@ internal static partial class EffectRuntime
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
 
-                        bool CanUseUnitEffect(FigureView figure) =>
-                            (face is null || figure.IsWounded == (face == "wounded"))
-                            && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.SuppressedEffectIds?.Contains(definition.Id) != true;
+                        bool CanUseUnitEffect(FigureView figure) => HasUnitAbility(board, figure, definition);
                     case "condition":
                         foreach (var figure in board.Figures.Where(figure => window.Participates(figure) && figure.Conditions.Contains(source.Ref)))
                             yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
@@ -525,6 +522,7 @@ internal static partial class EffectRuntime
                             var grantAttackDice = source.GrantTo is not null && trigger.Timing == RuleTiming.AttackDicePool;
                             var grantsImmunity = trigger.Timing == RuleTiming.ConditionApplyCheck;
                             var checkCard = grantsImmunity || activeModification || holderWeapon || manual || selectingSight || checkingTarget
+                                || source.GrantTo is not null && trigger.Timing == RuleTiming.ActivationStart
                                 || grantAttackDice || onDeclaration || effect.Cost?.Type == "surge"
                                 || interactionBefore && effect.Mode == "activated";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
@@ -622,6 +620,13 @@ internal static partial class EffectRuntime
                     order, effect, label, seat, figureId, cardId, hidden);
             }
         }
+    }
+
+    internal static bool HasUnitAbility(BoardState board, FigureView figure, EffectDef definition)
+    {
+        var face = definition.Source.Face ?? (definition.Fallback == "manual" ? LegacyUnitFace(definition) : null);
+        return (face is null || figure.IsWounded == (face == "wounded"))
+            && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.SuppressedEffectIds?.Contains(definition.Id) != true;
     }
 
     private static string? LegacyUnitFace(EffectDef effect)

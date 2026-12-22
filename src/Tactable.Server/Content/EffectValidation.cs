@@ -285,7 +285,8 @@ internal sealed partial class EffectValidation
                 && (effect.Source.GroupAttachment is null or "attached") && !manual
                 && (effect.Source.GroupAttachment == "attached"
                     || effect.Mode == "activated" && (OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate)
-                        || OnlyAt(effect.Timing ?? [], RuleTiming.AttackDicePool) && effect.Cost?.Type != "surge")
+                        || (OnlyAt(effect.Timing ?? [], RuleTiming.AttackDicePool)
+                            || OnlyAt(effect.Timing ?? [], RuleTiming.ActivationStart)) && effect.Cost?.Type != "surge")
                     || effect.Mode == "passive" && OnlyAt(effect.Timing ?? [], RuleTiming.ConditionApplyCheck)
                     || effect.Mode == "triggered" && OnlyAt(effect.Timing ?? [], RuleTiming.MoveAction)),
                 $"{label}的 source.grantTo 只用于场上牌授予能力，或附属牌按目标棋子提供效果");
@@ -572,7 +573,9 @@ internal sealed partial class EffectValidation
             CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda,
             MissionSource: missionSource, UnitActivation: effect.Source.Kind == "unit" && effect.Mode == "activated"
                 && effectTimings is [RuleTiming.EffectActivate], DiscardCommand: effect.Source.CommandDiscardFor is not null
-                    || effect.Source.CommandRedrawOnDefeat is not null);
+                    || effect.Source.CommandRedrawOnDefeat is not null,
+            GrantAtStart: effect.Source is { GrantTo: not null, GroupAttachment: null } && effect.Mode == "activated"
+                && effectTimings is [RuleTiming.ActivationStart] && effect.Choices is null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 
