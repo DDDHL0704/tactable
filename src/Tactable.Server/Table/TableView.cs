@@ -40,6 +40,10 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TokenPoolView[]? TokenPools { get; init; }
+
+    // 遭遇战场景的门组。剧本桌面从 story.doors 读。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryDoor[]? Doors { get; init; }
 }
 
 // 暗面只给枚数，不给编号和次序，翻回去后也认不出是哪一枚。

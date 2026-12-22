@@ -66,6 +66,7 @@ internal sealed partial class EffectExecution
         ["chooseDoorAction"] = effect => effect.ChooseDoorAction(),
         ["openAdjacentUnlockedDoor"] = effect => effect.OpenAdjacentUnlockedDoor(),
         ["closeDoor"] = effect => effect.CloseDoor(),
+        ["openDoor"] = effect => effect.OpenDoor(),
         ["pushToken"] = effect => effect.PushToken(),
         ["flipToken"] = effect => effect.FlipToken(),
         ["drawPoolToken"] = effect => effect.DrawPoolToken(),

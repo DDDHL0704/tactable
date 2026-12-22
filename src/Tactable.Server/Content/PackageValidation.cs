@@ -366,6 +366,8 @@ internal static partial class PackageValidation
             Require(SkirmishTrackers.Valid(scenario),
                 $"场景 {scenario.Id} 的 trackers 需要唯一编号、名字和非负初始值，编号不能和胜利点等预设计数器重复，也不能和剧本同时使用");
             ValidateSkirmishTokens(package, scenario, map);
+            Require(SkirmishDoors.Valid(scenario, map, package.Dice.Select(die => die.Id).ToHashSet()),
+                $"场景 {scenario.Id} 的 doors 无效。编号不能重复，每条门边只能属于一扇门，也不能和剧本同时使用");
 
             if (scenario.SkirmishHazard is { } hazard)
             {
