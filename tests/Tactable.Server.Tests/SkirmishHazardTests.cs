@@ -33,9 +33,9 @@ public sealed class SkirmishHazardTests
         };
     }
 
-    private static async Task<(GroupView Red, GroupView Blue)> Start(Game game)
+    private static async Task<(GroupView Red, GroupView Blue)> Start(Game game, PackageDef? package = null)
     {
-        await game.Join(await Package(game, new("sensor", 1, 2, 6)));
+        await game.Join(package ?? await Package(game, new("sensor", 1, 2, 6)));
         var red = await game.Group("p1", 3);
         var blue = await game.Group("p2", 3);
         await game.Red.Apply(new { type = "figure.move", figureId = red.FigureIds[0], x = 1, y = 1 }, game.Token);
@@ -105,6 +105,31 @@ public sealed class SkirmishHazardTests
         Assert.Contains(undo.Tokens, t => t.Id == token.Id);
     }
 
+    // 标了增援区的场景，只能放在区域里能站的格子。
+    [Fact]
+    public async Task ReinforcementStaysInsideTheDeployRegion()
+    {
+        await using var game = new Game();
+        var package = await Package(game, new("sensor", 1, 2, 6, "camp"));
+        package = package with
+        {
+            Scenarios = package.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+            {
+                Regions = [new("camp", "营地", null, [[4, 1], [4, 2], [5, 2]], null)]
+            }).ToArray()
+        };
+        var map = package.Maps.Single(m => m.Id == package.Scenarios.Single(s => s.Id == "supplies").MapId);
+        map.Terrain[2] = map.Terrain[2][..5] + "#" + map.Terrain[2][6..];
+        await Start(game, package);
+        var place = await game.Choose(game.Red, await game.Red.Apply(new { type = "round.end" }, game.Token), "deploy");
+        Assert.Equal(["cell:4:1", "cell:4:2"], place.Action.Choice!.Options!.Select(o => o.Id));
+        await game.Restart();
+        var next = await game.Choose(game.Red, await game.Pending(game.Red, place), "cell:4:2");
+        Assert.Single(next.Tokens, t => t is { X: 4, Y: 2 });
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(2, undo.Tokens.Count(t => t.DefId == "sensor"));
+    }
+
     [Fact]
     public async Task WallBlocksSightAndMovementAndEndOfRoundUsesNextInitiative()
     {
@@ -150,5 +175,17 @@ public sealed class SkirmishHazardTests
         using var result = await http.PutAsJsonAsync("/api/packages/hazard", package with { Id = "hazard" }, game.Token);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Contains("危险标记", await result.Content.ReadAsStringAsync(game.Token));
+    }
+
+    [Fact]
+    public async Task UnknownDeployRegionIsRejected()
+    {
+        await using var game = new Game();
+        var package = await Package(game, new("sensor", 1, 1, 1, "camp"));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        using var result = await http.PutAsJsonAsync("/api/packages/hazard", package with { Id = "hazard" }, game.Token);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Contains("增援区域「camp」不存在", await result.Content.ReadAsStringAsync(game.Token));
     }
 }
