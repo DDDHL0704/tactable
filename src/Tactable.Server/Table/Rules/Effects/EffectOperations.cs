@@ -144,6 +144,7 @@ internal sealed partial class EffectExecution
         ["preventCommandDraw"] = effect => effect.PreventCommands(draw: true),
         ["preventOpponentCommands"] = effect => effect.PreventCommands(draw: false),
         ["revealCommandForScore"] = effect => effect.RevealCommandForScore(),
+        [CommandDrawContinuation] = effect => effect.SearchOnDraw(),
         ["drawCommands"] = effect => effect.DrawCommands(),
         ["returnRandomCommand"] = effect => effect.ReturnRandomCommand(),
         ["redrawSourceCommand"] = effect => effect.RedrawSourceCommand(),

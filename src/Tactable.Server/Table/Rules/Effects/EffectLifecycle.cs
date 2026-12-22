@@ -34,7 +34,8 @@ internal static partial class EffectRuntime
             case "card.draw":
                 var from = rules.Room.Board.Zones.Single(zone => zone.Id == input.Text("fromZoneId"));
                 var to = rules.Board.Zones.Single(zone => zone.Id == input.Text("toZoneId"));
-                var drawn = from.Cards.Take(input.Int("count")).ToArray();
+                // 抽牌替换尚未确认时不发抽牌事件，实际入手后由替换流程发出。
+                var drawn = from.Cards.Take(input.Int("count")).Where(c => to.Cards.Any(t => t.Id == c.Id)).ToArray();
                 for (var i = 0; i < drawn.Length; i++)
                 {
                     var card = drawn[i];
