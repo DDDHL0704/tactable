@@ -138,6 +138,12 @@ internal static partial class PackageValidation
                 if (upgrade.Allies is { } allies)
                     Require(upgrade.Faction is not null && !string.IsNullOrWhiteSpace(allies.Faction)
                         && allies.Faction != upgrade.Faction && allies.Limit > 0, "混编升级牌须指定本方、另一阵营和正数上限");
+                if (upgrade.AllowedArmyUnitIds is { } allowed)
+                    Require(allowed.Length > 0 && allowed.Distinct().Count() == allowed.Length
+                        && allowed.All(key => package.Units.Any(unit => unit.Id == key
+                            && unit.Mode != "campaign" && unit.HasDeploymentCard != false && unit.Cost >= 0))
+                        && (upgrade.RequiredUnitId is null || allowed.Contains(upgrade.RequiredUnitId)),
+                        "升级牌的组军名单须包含可用的遭遇战部署单位，不能重复或排除专属单位");
                 if (upgrade.RequiredUnitId is { } id)
                     Require(package.Units.Any(u => u.Id == id && u.Unique && u.HasDeploymentCard != false
                         && (long)u.Cost + card.Cost >= 0), "专属升级牌需要有效的独特部署单位，抵扣不能超过单位费用");
