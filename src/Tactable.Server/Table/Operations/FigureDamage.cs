@@ -468,6 +468,7 @@ internal static class FigureDamage
         if (lastDefeated && context.Room.Mode == "skirmish")
         {
             context.DefeatPointReductions.Remove(before.GroupId);
+            context.DoubleVictoryPointGroups.Remove(before.GroupId);
             if (halfVictoryPoints)
                 context.HalfVictoryPointGroups.Add(before.GroupId);
             else

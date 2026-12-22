@@ -634,6 +634,8 @@ internal sealed partial class EffectValidation
             $"{label}的 controlledBy 需要 token 目标，填 owner 或 opponent");
         Require(target.AwayFrom is null || target.AwayFrom is { Ref: { } center, Range: >= 0 } && Text(center),
             $"{label}的 awayFrom 需要非空 ref 和非负 range");
+        Require(target.GroupMarker is null || MarkerId(target.GroupMarker) && target.ObjectKind == "figure",
+            $"{label}的 groupMarker 需要标记编号，且只用于棋子");
         Require(target.WithoutMark is null || Text(target.WithoutMark), $"{label}的 withoutMark 需要 markOnce 的 key");
         ValidateMarkerCount(target, label);
         Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
@@ -683,7 +685,7 @@ internal sealed partial class EffectValidation
         Require(target.ExcludeRef is null || Text(target.ExcludeRef), $"{label}的 excludeRef 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",
             $"{label}的 objectKind 无效");
-        Require(target.DeploymentState is null or "ready" or "readyForExchange" or "used" or "spent" or "deployed" or "open" or "reserve" or "all",
+        Require(target.DeploymentState is null or "ready" or "readyForExchange" or "used" or "spent" or "deployed" or "open" or "reserve" or "all" or "army",
             $"{label}的 deploymentState 无效");
         Require(target.SurgeDeployment is null || target.ObjectKind == "deploymentGroup" && (target.SurgeDeployment switch
         {

@@ -1,0 +1,54 @@
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+// 暗放在部署组上的标记。揭示前只有放置方能看到是哪一种。
+internal sealed record SecretGroupMarker(string GroupId, string Seat, string Id, string Label)
+{
+    internal static SecretMarkerView[]? View(BoardState board, GroupView group, string? seat) =>
+        board.SecretGroupMarkers?.Where(marker => marker.GroupId == group.Id)
+            .Select(marker => marker.Seat == seat ? new SecretMarkerView { Id = marker.Id, Label = marker.Label } : new())
+            .ToArray() is { Length: > 0 } markers ? markers : null;
+}
+
+internal sealed partial class EffectExecution
+{
+    // 开局时棋子还没上场，按军队名单选组。放在一旁的组也在名单里。
+    private IEnumerable<GroupView> ArmyGroups() => Board.Groups.Where(group => group.Owner is "p1" or "p2"
+        && !group.IsCompanion && !GroupAttachments.LastDefeated(Board, group.Id)
+        && StoryVisibility.CanSeeGroup(Board, group.Id, Seat));
+
+    private bool HasGroupMarker(EffectTarget target, string id) =>
+        InstanceMarkers.Count(FindMarkerGroup(target.Figure?.GroupId)?.Markers, id) > 0;
+
+    private void DoubleDefeatPoints() => state.Changed |= rules.DoubleVictoryPointGroups.Add(Reference("defeat.groupId")!);
+
+    private void PlaceSecretMarker()
+    {
+        var placed = Board.SecretGroupMarkers ?? [];
+        // 每组最多暗放一枚，已经放过的不再列为选项。
+        var target = Target(legal: item => item.Kind == "deploymentGroup" && placed.All(marker => marker.GroupId != item.Id),
+            optional: Read<bool>("optional"));
+        if (target is null)
+            return;
+        Board.SecretGroupMarkers = [.. placed, new(target.Id, Seat, ArgText("markerId")!, ArgText("label")!)];
+        rules.Log("group.secretMarker", $"{EffectLabel}，{rules.Room.Seats[Seat].Label} 在 {target.Label} 上暗放 1 枚标记");
+        state.Changed = true;
+    }
+
+    private void RevealSecretMarkers()
+    {
+        if (Target() is not { Kind: "deploymentGroup" } target || Board.SecretGroupMarkers is not { } secret)
+            return;
+        var index = Board.Groups.FindIndex(group => group.Id == target.Id);
+        foreach (var marker in secret.Where(marker => marker.GroupId == target.Id))
+        {
+            // 揭示后就是普通的部署组标记，条件和计数沿用原有写法。
+            var group = Board.Groups[index];
+            Board.Groups[index] = group with { Markers = InstanceMarkers.Change(group.Markers, marker.Id, marker.Label, 1) };
+            rules.Log("group.revealMarker", $"{EffectLabel}，{target.Label} 的暗放标记是{marker.Label}");
+            state.Changed = true;
+        }
+        Board.SecretGroupMarkers = secret.Where(marker => marker.GroupId != target.Id).ToArray();
+    }
+}
