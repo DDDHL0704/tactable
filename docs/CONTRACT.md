@@ -234,7 +234,7 @@ type EffectDef = {
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "special.after" | "deploy.cost" |
     "skirmish.beforeZones" | "skirmish.beforeDeployment" | "skirmish.groupDeployed" | "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
-    "figure.beforeLeaveSpace" | "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.strainSuffered" | "figure.markerDiscarded" | "token.destroyed")[];
+    "figure.beforeLeaveSpace" | "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.strainSuffered" | "figure.damageSuffered" | "figure.markerDiscarded" | "token.destroyed")[];
   operations: EffectOp[];
   recordDefeatAtMissionEnd?: boolean;
   conditions?: ConditionExpr;
@@ -344,6 +344,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 离格前、离格和进格窗口可用 `compare` 检查三个布尔值。`movement.figure.mobile` 表示棋子或所属组当前具有机动能力，仅本次路线按机动通行不算获得能力。`movement.figure.massive` 表示巨型。`movement.crossedImpassable` 表示本步正交平移一格时底座前沿越过了地图上一段或多段 `impassable` 边，通行例外不抹掉边的类型。离格前按计划的下一步判断。斜移、转向、放置及非相邻跳转均返回 false。推动也检查跨边，限定主动移动时须同时判断 `movement.mode` 为 `voluntary`。
 - `condition.applied` 支持 `activated` 响应。攻击和有明确来源棋子的效果施加状态时，提供 `condition.applier`、`condition.applier.owner` 和 `condition.instance`，分别为施加棋子、所属座位和本次新增的状态实例编号。手动修正不提供施加棋子。
 - `figure.strainSuffered` 在规则导致棋子实际增加疲劳时触发，包括支付费用、疲劳换移动点和剧本调整。窗口提供 `strain.figure` 与本次实际增加的 `strain.amount`。一次增加多点只触发一次。转为伤害的部分、恢复和手动修正不触发。
+- `figure.damageSuffered` 在规则导致棋子实际增加伤害时触发，提供 `damage.figure`、`damage.figure.owner` 和本次增加的 `damage.amount`。一次受到多点只触发一次，转化自疲劳的伤害也算。致命伤害先触发它，再进入击败流程。直接击败、恢复和手动修正不触发。
 - `figure.markerDiscarded` 在棋子实际花费标记或被效果移除标记后触发。窗口提供 `marker.figure`、`marker.id` 和实扣的 `marker.amount`。一次扣多枚只触发一次。同一批里的多次扣款各自触发。转交标记仍留在桌面上，归为转交。
 - 普通的 `figure.move` 先校验整条路线，然后逐步更新底座和扣除当步移动点。当前一步的响应和待选结算后，按当时的门、占格和移动点校验下一步。棋子被搬离当步底座、离场或不能继续移动时，取消余步及其费用。中途待选可在重启后继续，一次撤销恢复整条移动及响应。
 - `figure.beforeDisplacement` 在巨型棋子的 `figure.move`、插入移动或部署最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点（启用逐步离格响应的遭遇战中为最后一步的起点），部署棋子已落在选定位置。窗口提供 `movement.mode`（移动为 `voluntary`，部署为 `place`）、`movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
@@ -396,6 +397,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战指令牌可用 `source.commandResponse: "mover"` 响应 `figure.beforeDisplacement`。要求 `commandUser.massive: true`。开场完成后，仅本方巨型棋子普通移动或插入移动的最终落点触发，部署不触发。使用者和 `source.figure` 都是移动者。可用 `hasTargets` 预检 `movement.overlappingFigures` 中符合条件的目标。持牌方可选 `play` 或 `@skip`，结算或取消后再推离仍在场的棋子。
 - 遭遇战指令牌可用 `source.commandResponse: "support"` 响应 `figure.beforeLeaveSpace`。普通移动、插入移动和效果路径逐步检查可见的敌方棋子。用 `movement.leftSpaces` 筛选相邻使用者，用 `movement.figure` 指定攻击目标。首项为 `extraAttack` 且 `requireCandidate: true` 时仅列出当前能攻击目标的棋子。响应时移动者仍在原格，本步还没扣移动点。响应结束后重新检查移动者与路径。已离场则不再移动。巨型棋子进入重叠格前也逐步检查离格，整批推离另按下文处理。
 - 遭遇战指令牌的 `source.commandResponse: "support"` 也可响应 `figure.enterSpace`。只在可见的对方棋子进入格时检查手牌，按本步 `movement.enteredSpaces` 筛选使用者。同名牌同一步只问一次，可跳过。选定后 `source.figure` 指使用者，`movement.figure` 仍指移动者。
+- 写明“某事之后使用”的指令牌，用 `source.commandResponse: "support"` 配在对应时点：`activation.groupEnd`（任一方整组激活结束）、`figure.defeated`（用 `defeat.figure.owner`、`defeat.figure.unique` 区分）、`figure.damageSuffered`。逐个检查使用者和条件，仅持牌方收到询问，可跳过，不能用 `card.playCommands` 随时打出。
 - `source.commandRedrawOnDefeat` 填非空、不重复的特性列表。仅限遭遇战指令牌，用 `triggered` 响应 `figure.defeated`，操作只填 `redrawSourceCommand`，不填费用和前置选择。己方棋子被击败前具有任一所列特性时，向该方私下询问是否从己方公开弃牌堆抽回原实例。选择 `draw` 抽回，选 `@skip` 保留弃牌。禁止抽牌、牌区停用或实例不可用时不提供。
 - `source.commandDiscardFor` 填一项棋子特性。该指令牌在己方弃牌堆公开且可用时，己方具有该特性的攻击棋子可用 `attack.surgeResolve` 的主动涌动能力抽回该实例。受控攻击、禁止抽牌、牌区停用时不提供。单张牌的使用者条件只约束打出，不替代这里的特性要求。
 - `support` 也可分别配置一个 `test.roll` 和一个 `dice.roll` 响应，只响应本方棋子的检定或效果掷骰。每个候选使用者分别按 `commandUser` 和 `conditions` 筛选。可用 `source.figure` 排除掷骰者本人。持牌方直接选棋子编号打出或选 `@skip`，仅发一次私有待选。后续效果用选中的棋子作为来源。

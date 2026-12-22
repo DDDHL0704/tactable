@@ -307,6 +307,13 @@ internal static class FigureDamage
         var suffered = fromDamage ?? after.Damage > before.Damage;
         BoardActions.QueueDamageDrop(context, before, after.Damage - before.Damage);
         Store(context.Board, after);
+        // 只算这一次实际增加的伤害。致命时先响应受伤，再进入击败流程。
+        if (after.Damage > before.Damage)
+            EffectRuntime.Enqueue(context, RuleTiming.FigureDamageSuffered, $"damage:{RoomState.NewId()}",
+                new(before.Owner, before.Id, Values: EffectRuntime.Fields(("damage.figure", before.Id),
+                    ("damage.figure.owner", before.Owner),
+                    ("damage.amount", after.Damage - before.Damage),
+                    ("damage.audience", StoryVisibility.Intersect(audience, Audience(context.Board, before.Id))))));
         if (!HasLethalDamage(after, context.Room.Package) || context.PendingDefeats.Contains(after.Id))
             return after;
 
