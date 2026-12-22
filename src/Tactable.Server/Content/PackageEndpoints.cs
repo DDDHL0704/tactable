@@ -123,13 +123,16 @@ internal static class PackageEndpoints
         {
             HasScript = scenario.Script is not null,
             Script = null,
-            Tokens = scenario.Script is null ? scenario.Tokens : scenario.Tokens
-                .Where(token => token.Audience is null or "all")
-                .Select(token => token.FaceUp == false
-                    ? token with { DefId = null!, Ref = null, Attackable = default }
-                    : token with { Ref = null, AttackTargetRef = null }).ToArray()
+            Tokens = scenario.Script is null
+                ? scenario.Tokens.Select(token => token.FaceUp == false ? HideFace(token) : token).ToArray()
+                : scenario.Tokens.Where(token => token.Audience is null or "all")
+                    .Select(token => token.FaceUp == false ? HideFace(token)
+                        : token with { Ref = null, AttackTargetRef = null }).ToArray()
         }).ToArray()
     };
+
+    private static ScenarioToken HideFace(ScenarioToken token) =>
+        token with { DefId = null!, Ref = null, Attackable = default };
 
     internal static bool IsPublicToken(ScenarioToken token) => token.FaceUp != false && token.Audience is null or "all";
 

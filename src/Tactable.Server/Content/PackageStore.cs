@@ -101,12 +101,34 @@ internal sealed class PackageStore(Database database)
                 } : book).ToArray(),
             Scenarios = package.Scenarios!.Select(scenario => scenario is not null && scripts.TryGetValue(scenario.Id ?? "", out var saved)
                 ? scenario with { Script = saved.Script, Tokens = saved.Tokens, HasScript = null }
-                : scenario is null ? null! : scenario with { Script = null, HasScript = null }).ToArray()
+                : scenario is null ? null! : scenario with
+                {
+                    Script = null, HasScript = null,
+                    Tokens = RestoreDarkTokens(scenario, previous?.Scenarios.FirstOrDefault(item => item.Id == scenario.Id))
+                }).ToArray()
         };
         PackageValidation.Validate(package);
         var saved = Save(connection, package, seed: false, transaction);
         transaction.Commit();
         return Revision(saved);
+    }
+
+    // 公开版本不给暗面标记的定义。编辑器只能删它们，不能挪，按格子找回原来的标记。
+    private static ScenarioToken[] RestoreDarkTokens(ScenarioDef scenario, ScenarioDef? saved)
+    {
+        if (scenario.Tokens?.Any(token => token is { FaceUp: false, DefId: null }) != true)
+            return scenario.Tokens!;
+        var dark = (saved?.Tokens ?? []).Where(token => token.FaceUp == false).ToList();
+        return scenario.Tokens.Select(token =>
+        {
+            if (token is not { FaceUp: false, DefId: null })
+                return token;
+            var index = dark.FindIndex(item => item.X == token.X && item.Y == token.Y);
+            PackageValidation.Require(index >= 0, $"场景 {scenario.Id} 的暗面标记只能通过 ZIP 移动");
+            var original = dark[index];
+            dark.RemoveAt(index);
+            return original;
+        }).ToArray();
     }
 
     private static StoryPreparation? UpdateDeckNames(StoryPreparation? preparation, StoryPreparation? edit)
