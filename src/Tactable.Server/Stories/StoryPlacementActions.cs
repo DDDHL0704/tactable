@@ -238,7 +238,7 @@ internal sealed partial class StoryEngine
         string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null)
     {
         var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
-            CellLabel.For(cell.X, cell.Y))).ToArray();
+            CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
             figures, selected, candidates, selectedOrigin);
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,

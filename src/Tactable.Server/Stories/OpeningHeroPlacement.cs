@@ -101,7 +101,7 @@ internal static class OpeningHeroPlacement
         {
             var figure = figures[selected.Length];
             var options = candidates.Select(cell => new ChoiceOptionView(
-                FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y))).ToArray();
+                FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择英雄部署格", options, PlaceHero,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json),
                 new(figure.Id, GroupDisplay.Figure(rules.Board, figure), selected.Length + 1, figures.Length, selected));
