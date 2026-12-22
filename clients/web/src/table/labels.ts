@@ -75,6 +75,8 @@ export function tokenLook(t: Token, def: TokenDef | undefined, fallback = "#aaa"
   if (t.faceUp) return { color: t.color ?? def?.color ?? fallback, image: def?.image ?? undefined, known: true, dim: false };
   const known = isTokenBack(t);
   if (t.backImage) return { color: t.backColor ?? TOKEN_BACK, image: t.backImage, known, dim: false };
+  // 双面标记（#1092）朝下只是另一面，谁都知道是什么：底色用背面颜色，写名字头一个字，不压暗正面图。
+  if (def?.twoSided) return { color: t.backColor ?? TOKEN_BACK, image: undefined, known: true, dim: false };
   // 没有正面身份的自定义标记（defId 为空、也没配背面）翻过去还是原来的颜色，只是写问号。
   const color = t.backColor ?? (known ? TOKEN_BACK : (t.color ?? def?.color ?? fallback));
   return { color, image: known ? (def?.image ?? undefined) : undefined, known, dim: known };
