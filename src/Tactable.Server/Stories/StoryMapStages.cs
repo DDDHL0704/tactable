@@ -83,7 +83,7 @@ internal sealed partial class StoryEngine
                 return false;
             var footprint = Footprint(figure, point.X, point.Y);
             var massive = ActionEngine.IsMassive(room, figure);
-            if (massive && interior?.Overlaps(footprint) == true)
+            if (massive && interior?.Overlaps(footprint) == true && !ActionEngine.HasMassiveInteriorPermission(board, figure))
                 return false;
             if (!action.NearestLanding)
                 return footprint.All(cell => PackageValidation.IsPlayableCell(targetMap, cell.X, cell.Y));

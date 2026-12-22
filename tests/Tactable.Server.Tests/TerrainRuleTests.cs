@@ -391,6 +391,44 @@ public sealed class TerrainRuleTests
         Assert.False(expired.GetProperty("figures")[0].TryGetProperty("mobile", out _));
     }
 
+    [Fact]
+    public async Task MassiveInteriorPermissionAppliesOnlyToTheConfiguredGroup()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["figures"] = 1;
+        unit["massive"] = true;
+        var map = package["maps"]![0]!;
+        map["interiorCells"] = JsonNode.Parse("[[2,3],[3,3]]");
+        map["edges"] = new JsonArray();
+        var rows = map["terrain"]!.AsArray();
+        rows[3] = new string('.', rows[3]!.GetValue<string>().Length);
+        package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[2,3]],
+              "stats":{"allowMassiveInterior":true,"healthBonus":2}},
+             {"ref":"other","unitDefId":"p1-unit-1","seat":"p1","cells":[[4,3]]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await officer.Join(room, "守卫", "p1", token);
+        var allowed = Assert.Single(view.Figures, f => f.UnitDefId == "p1-unit-1" && f.X == 2 && f.Y == 3);
+        var other = Assert.Single(view.Figures, f => f.UnitDefId == "p1-unit-1" && f.X == 4 && f.Y == 3);
+        Assert.Equal(unit["health"]!.GetValue<int>() + 2, allowed.Health);
+        var reach = await officer.Invoke<ReachView>("QueryReach", [allowed.Id, 2], token);
+        Assert.Contains(reach.Cells, c => c is { X: 3, Y: 3, CanEnd: true });
+        Assert.DoesNotContain(reach.Cells, c => c is { X: 4, Y: 3, CanEnd: true });
+        var restricted = await officer.Invoke<ReachView>("QueryReach", [other.Id, 1], token);
+        Assert.DoesNotContain(restricted.Cells, c => c is { X: 3, Y: 3, CanEnd: true });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
