@@ -88,7 +88,7 @@ public sealed class CommandAfterEventTests
         await using var game = new Game();
         var (red, blue, _) = await Start(game, "p1", Strike.Replace("AMOUNT", "99"), Response("figure.defeated",
             """
-            "conditions":{"type":"compare","ref":"defeat.figure.owner","operator":"ne","value":{"ref":"source.seat"}},
+            "conditions":{"type":"not","not":{"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":{"ref":"source.seat"}}},
             """,
             Award("p1", 4)));
         var view = await PlayStrike(game, red);
