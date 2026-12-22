@@ -233,7 +233,7 @@ internal sealed record RoomState(
         var board = new BoardState(map with { Edges = [.. map.Edges] }, 1, campaign ? "p2" : "p1")
         {
             Zones = CreateZones(),
-            Trackers = ModePreset.Trackers(request.Mode),
+            Trackers = [.. ModePreset.Trackers(request.Mode), .. SkirmishTrackers.For(scenario)],
             SkirmishScenarioId = !campaign && scenario.SkirmishMissionDecks is not null ? scenario.Id : null,
             Tokens = ScenarioTokens(package, scenario), TokenPools = SkirmishTokens.Pools(scenario)
         };

@@ -440,7 +440,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             throw new OperationError("计分标记余量由任务自动结算");
         if (verb == "移除")
         {
-            if (ModePreset.IsPresetTracker(tracker.Id))
+            if (ModePreset.IsPresetTracker(tracker.Id) || SkirmishTrackers.IsDefined(room, board, tracker.Id))
                 throw new OperationError("预设计数器只能调整数值");
             board.Trackers.RemoveAt(index);
             MissionValues.RefreshHealth(room, board, tracker.Id);
