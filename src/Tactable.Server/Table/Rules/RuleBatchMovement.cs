@@ -119,7 +119,7 @@ internal sealed partial class RuleBatchContext
             };
         }
         FigureConditionHooks.NotifyMovementPath(this, figure, [cell], footprints: [next],
-            pathId: $"movement:{batch.Id}:{figure.Id}:{step}");
+            pathId: $"movement:{batch.Id}:{figure.Id}:{step}", hasMoreSteps: step + 1 < movement.Footprints.Length);
 
         if (step + 1 < movement.Footprints.Length)
             batch.Movement = movement with { NextStep = step + 1, Spent = spent, ExitChecked = false };
