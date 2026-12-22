@@ -442,7 +442,7 @@ internal sealed partial class EffectExecution
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || spec.NearToken.None != nearbyTokens.Any(token =>
-                    geometry!.Distance(item.Point, token.Point) is { } distanceToToken
+                    token.Id != item.Id && geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
                 (spec.MinDamage is null || item.Figure is { } damaged && damaged.Damage >= spec.MinDamage) &&
                 (spec.MinStrain is null || item.Figure is { } strained && strained.Strain >= spec.MinStrain) &&

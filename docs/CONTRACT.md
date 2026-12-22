@@ -434,7 +434,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
-- `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。 `objectKind: "space"` 也可用，按格子到标记的距离算，例如用 `selector: "movement.enteredSpaces"` 和 `range: 0` 判断这一步走进了哪种标记所在的格，路过也算。 加 `none: true` 时反过来，要求指定范围内没有这类标记，例如 `range: 0` 用来避开已有箱子的格子。
+- `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。 `objectKind: "space"` 也可用，按格子到标记的距离算，例如用 `selector: "movement.enteredSpaces"` 和 `range: 0` 判断这一步走进了哪种标记所在的格，路过也算。 `objectKind: "token"` 也可用，按两枚标记的距离算，不和自己比，例如排除旁边已有同类标记的面板。 加 `none: true` 时反过来，要求指定范围内没有这类标记，例如 `range: 0` 用来避开已有箱子的格子。
 - `activation.turn` 仅在对方也有可激活组时，在本方选定常规组后、`activation.beforeStart` 前触发。提供 `activation.seat` 和 `activation.groupId`。插入和轮末激活不触发。未让过时继续原组的激活前响应。
 - `activation.start` 的 `activation.firstGroup` 表示本次是该方本轮第一次组激活。同组换棋子时仍为真。重置后再次激活同一组为假。
 - `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。
@@ -1389,7 +1389,7 @@ type Roll = {
 - 列出的标记不必是 `kind: "objective"`，补给箱也可以。同一种标记在别的场景里不受影响。暗放的标记要能拾取，定义仍须写 `kind: "objective"`。
 - `limit` 是每枚棋子最多带几个，按整条规则合计，省略不限。到上限后不再列为互动目标，直接提交也会被拒绝。
 - `speed`、`health` 是携带时的加减，可为负数。带几个都只加一次，不同规则可以相加。失去生命加成后伤害已够的棋子按现有流程击败。
-- `baseSize` 只允许这种体型的棋子拾取。`interact: false` 表示不能互动拾取，只能由任务效果用 `pickUpToken` 给。 `tokenOwner` 限定只能拾取属于本方或对方的标记，没有归属的标记不能拾取。
+- `baseSize` 只允许这种体型的棋子拾取。`interact: false` 表示不能互动拾取，只能由任务效果用 `pickUpToken` 给。 `tokenOwner` 限定只能拾取属于本方或对方的标记，没有归属的标记不能拾取。 带生命的标记写进规则后也能拾取，已受的伤害保留。
 - 能互动拾取的标记在桌面视图里带 `kind: "objective"`，和任务标记一样显示。拾取仍走 `interact` 或 `token.pickup`，花 1 个互动行动。被击败时标记掉在所在格。携带时的攻击和防御加减用现有攻击时点写。 遭遇战里正被携带的标记不能被攻击。
 - 同一种标记只能属于一条规则，也不能是计分标记。不能和剧本同时使用。
 

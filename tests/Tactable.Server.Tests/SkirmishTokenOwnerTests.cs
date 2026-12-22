@@ -50,6 +50,14 @@ public sealed class SkirmishTokenOwnerTests
               {"type":"score","points":3,"per":{"kind":"all","objectKind":"token","tokenDefIds":["battery"],"carriedBy":"owner"}}]}]}
         """;
 
+    // 只算旁边没有电池的信标。
+    private const string Apart = """
+        {"id":"apart","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+          "mode":"triggered","timing":["round.end"],"operations":[{"type":"forEachSeat","operations":[
+            {"type":"score","points":1,"per":{"kind":"all","objectKind":"token","relation":"ally","tokenDefIds":["beacon"],
+              "nearToken":{"defIds":["battery"],"range":1,"none":true}}}]}]}
+        """;
+
     // 敌方棋子被击败时，在原地放一枚本方标记，上面记着它的单体费用。
     private const string Capture = """
         {"id":"capture","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
@@ -196,6 +204,31 @@ public sealed class SkirmishTokenOwnerTests
 
         var ended = await game.Blue.Apply(new { type = "round.end" }, game.Token);
         Assert.Equal((5, 0), (Points(ended, "p1"), Points(ended, "p2")));
+    }
+
+    [Fact]
+    public async Task AttackableTokenCanBeCarriedUnderTheRule()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, [new("battery", 1, 1)], [new(["battery"])]));
+        var red = await Place(game, "p1", 3, 1, 2);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var started = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        var picked = await game.Red.Apply(new { type = "token.pickup", figureId = red.FigureIds[0],
+            tokenId = started.Tokens.Single().Id }, game.Token);
+        Assert.Equal((red.FigureIds[0], 5), (picked.Tokens.Single().CarrierFigureId, picked.Tokens.Single().Health));
+    }
+
+    [Fact]
+    public async Task TokensCanBeFilteredByNearbyTokens()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, [new("beacon", 1, 1) { Zone = "p1" }, new("beacon", 5, 5) { Zone = "p1" },
+            new("battery", 2, 2)], null, Apart));
+        await Place(game, "p1", 3, 0, 0);
+        await Place(game, "p2", 3, 9, 9);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        Assert.Equal(1, Points(await game.Red.Apply(new { type = "round.end" }, game.Token), "p1"));
     }
 
     [Fact]
