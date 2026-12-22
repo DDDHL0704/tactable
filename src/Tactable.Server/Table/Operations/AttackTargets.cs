@@ -199,7 +199,7 @@ internal sealed partial class BoardActions
             "noneAllowed" => "该棋子本任务不能宣告攻击",
             "linkedFigureOnly" when target.Kind == "figure" && target.Id != deployment.LinkedFigureId
                 => "该棋子只能攻击关联的棋子",
-            _ => null
+            _ => SkirmishCarry.AttackBlocked(room, board, attacker)
         };
     }
 

@@ -1,3 +1,4 @@
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -30,6 +31,31 @@ internal static class SkirmishCarry
             ? $"每枚棋子最多携带 {limit} 个这种标记" : null;
     }
 
+    // 只隔一条不可通行的边或一个角时，这种标记不算在旁边。一般规则里照样相邻，所以只在拾取时另查。
+    internal static bool AcrossImpassable(RoomState room, BoardState board, SkirmishCarryRule rule, FigureView figure, TokenView token)
+    {
+        if (!rule.BlockedByImpassable)
+            return false;
+        var cell = new Cell(token.X, token.Y);
+        var cells = BoardActions.OccupiedCells(board, figure);
+        var geometry = TableGeometry.For(board, room.Package, figure);
+        return geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.At(cell))
+            && !geometry.StepNeighbors(cell).Any(cells.Contains);
+    }
+
+    internal static string? AttackBlocked(RoomState room, BoardState board, FigureView figure)
+    {
+        if (board.Interaction.Carriers.Count == 0)
+            return null;
+        var token = Rules(room, board).Where(rule => rule.NoAttackBaseSize is { } size && figure.W == size.W && figure.H == size.H)
+            .SelectMany(rule => Carried(board, figure.Id, rule.TokenDefIds)).FirstOrDefault();
+        return token is null ? null : $"携带{token.Label}时不能攻击";
+    }
+
+    internal static bool DeniesVictory(RoomState room, BoardState board, string seat) => board.Interaction.Carriers.Count > 0
+        && Rules(room, board).Where(rule => rule.DenyOpponentVictory).Any(rule => board.Figures.Any(figure =>
+            figure.Owner != seat && EffectRuntime.InPlay(figure) && Carried(board, figure.Id, rule.TokenDefIds).Any()));
+
     internal static int Speed(RoomState room, BoardState board, FigureView figure) =>
         Bonus(room, board, figure.Id, rule => rule.Speed);
 
@@ -58,6 +84,7 @@ internal static class SkirmishCarry
     internal static bool Valid(ScenarioDef scenario, HashSet<string> tokenDefIds) => scenario.Carry is not { } rules
         || scenario.Script is null && rules.Length > 0
             && rules.All(rule => rule is { TokenDefIds.Length: > 0, Limit: null or > 0, BaseSize: null or { W: > 0, H: > 0 },
+                    NoAttackBaseSize: null or { W: > 0, H: > 0 },
                     TokenOwner: null or "owner" or "opponent" }
                 && rule.TokenDefIds.All(tokenDefIds.Contains))
             && rules.SelectMany(rule => rule.TokenDefIds).ToArray() is var ids && ids.Distinct().Count() == ids.Length
