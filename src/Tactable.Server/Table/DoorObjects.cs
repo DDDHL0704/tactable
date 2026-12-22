@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -18,7 +20,7 @@ internal static class DoorObjects
 {
     public static StoryDoor[] Groups(RoomState room, BoardState board) =>
         StoryDeploymentCells.CurrentStage(room, board) is { } stage
-            ? [.. board.Story!.PlacedDoors.Values, .. StoryMapReveal.VisibleDoors(stage, board.Story)] : [];
+            ? [.. board.Story!.PlacedDoors.Values, .. StoryMapReveal.VisibleDoors(stage, board.Story)] : SkirmishDoors.For(room, board);
 
     public static StoryDoor? Find(BoardState board, StoryDoor[] groups, string id)
     {
@@ -59,6 +61,18 @@ internal static class DoorObjects
     public static bool IsOpen(BoardState board, StoryDoor door) =>
         board.Map.Edges.Where(edge => door.EdgeIds.Contains(edge.Id)).All(edge => edge.Open);
 
+    // 门的当前状态双方都看得到，攻击规则只在服务器里用。
+    public static StoryDoor View(BoardState board, StoryDoor door)
+    {
+        var current = board.DoorObjects.GetValueOrDefault(door.Id);
+        return door with
+        {
+            Attackable = default, Locked = current?.Locked == true ? true : null, OpenSeats = OpeningSeats(board, door),
+            Health = current?.Health, Damage = current?.Health is not null ? current.Damage : null,
+            Incapacitated = current?.IsIncapacitated == true
+        };
+    }
+
     public static void Open(BoardState board, StoryDoor door) => board.Map = board.Map with
     {
         Edges = board.Map.Edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = true } : edge).ToArray()
@@ -69,7 +83,7 @@ internal static class DoorObjects
 
     public static string? OpeningBlockReason(RoomState room, BoardState board, StoryDoor door, string seat, FigureView actor) =>
         OpeningBlockReason(board, door, board.Story is not null && MissionAffiliation.Seat(room.Package, actor) is null
-            ? null : seat);
+            ? null : seat) ?? EffectRuntime.InteractionBlocked(room, board, actor, "door");
 
     private static string? OpeningBlockReason(BoardState board, StoryDoor door, string? seat)
     {
