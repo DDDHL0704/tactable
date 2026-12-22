@@ -1482,6 +1482,7 @@ type Roll = {
 遭遇战场景可填 `regions: { id, name, nameZh?, cells }[]`，给任务用到的房间或点位命名。结构沿用剧本区域，只收这四个字段，不能和剧本同时使用。编号在场景内唯一，不能以 `zone.` 开头，也不能和地图 `tileCells` 的编号重复；刚好是一整块板块时直接用板块编号。区域按底座实际占格判断，相邻不算。
 
 - `zone.self` 和 `zone.opponent` 是内建编号，指当前结算方和对方的部署区。开局换过部署区时按换后的归属。
+- 任务效果引用的区域不存在时，导入会报错。可引用的有场景 `regions`、地图板块编号和这两个内建编号。
 - 只要有棋子在区域内就得分，用 `hasTargets` 配 `region` 目标；要独占才得分，用 `regionControlled`。
 - 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。`roll` 默认只有掷骰方看得到，任务掷骰要填 `visibility: "all"`。
 
@@ -1527,13 +1528,18 @@ type Roll = {
    "operations": [{ "type": "doubleDefeatPoints" }] }]
 ```
 
-没有剧本的场景可用 `trackers: { id, name, nameZh?, perSeat, value, controlledTokenDefIds? }[]` 声明公开计数器，抽任务的场景在抽中后生效。
+没有剧本的场景可用 `trackers: { id, name, nameZh?, perSeat, value, controlledTokenDefIds?, bonus? }[]` 声明公开计数器，抽任务的场景在抽中后生效。
 
 - `value` 是初始值，非负整数。`perSeat: true` 双方各有一份，桌上的编号是 `<id>-p1`、`<id>-p2`；填 `false` 时双方共用一份。
 - 效果里一律写 `id`，每方一份的自动取当前结算方的那份。可用于 `resource`、`cost.type`、`cost.resource`、`counter` 条件和数值引用。`resource.target: "opponent"` 改对方的那份。
 - 双方都看得到数值，变动写进公开日志。玩家可以手动调数值，不能移除。
 - 编号不能用 `vp`、`control`、`threat` 这类预设编号，也不能和剧本同时使用。
-- 填 `controlledTokenDefIds` 后数值由引擎维护，等于这一方现在控制了几个这些标记（正面朝上的才算）。移动、拾取和效果结算后都会重算，手动改的数值也会被盖掉。要写 `perSeat: true`、`value: 0`。
+- 填 `controlledTokenDefIds` 后数值由引擎维护，等于这一方现在控制了几个这些标记（正面朝上的才算）。移动、拾取和效果结算后都会重算，手动改的数值也会被盖掉。要写 `perSeat: true`、`value: 0`，不能和 `bonus` 同时填。
+- `bonus` 把计数器算作额外胜利分，须填 `perSeat: true`。判胜和比较分数时加上，不写进已得的胜利点，也不能花掉或转走。桌上的计数器带 `bonus: true`，双方都看得到。
+  - `bonus: {}` 由任务效果用 `resource` 加减。
+  - `bonus: { per, points }` 按当前局面算，每符合一个给 `points` 分。`per` 是 `all` 或 `region` 的棋子、标记物筛选，站在各自一方看。局面变了，每次操作结算完就重算。
+  - `tiers: [2, 5, 10]` 代替 `points`，表示有 1、2、3 个时各给几分，再多按最后一档。
+  - `condition` 可再加一个条件，不满足时为 0。
 
 地图边的 `passThrough.trackerId` 可以直接写这种编号，这样控制某个标记的一方可以穿过一段墙，移动、视线、数格和相邻都放行，对方照样被挡：
 
@@ -1563,6 +1569,14 @@ type Roll = {
  { "id": "mist", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
    "mode": "triggered", "timing": ["attack.roll"], "operations": [
      { "type": "modifyRoll", "roll": "current", "field": "accuracy", "delta": { "ref": "fog", "multiplier": -1 } } ] }]
+```
+
+例如每控制 1 座信标视为多 6 分，走开就没有：
+
+```json
+{ "trackers": [{ "id": "beacons", "name": "信标加分", "perSeat": true, "value": 0,
+    "bonus": { "points": 6, "per": { "kind": "all", "objectKind": "token",
+      "tokenDefIds": ["beacon"], "controlledBy": "owner" } } }] }
 ```
 
 遭遇战场景可填 `doors: [{id, edgeIds, name?, nameZh?, locked?, attackable?, openSeats?}]`，把几条门边算成一扇门。字段和规则沿用第 11 节的剧本门。同一张地图的不同任务可以各写各的，抽到哪个任务就用哪个。`edgeIds` 须是地图上的门边，每条边只能属于一扇门。省略 `locked`、`attackable`、`openSeats` 时取地图门边的初值，各边须一致。没写进 `doors` 的门边仍各算一扇。不能和剧本同时使用。
