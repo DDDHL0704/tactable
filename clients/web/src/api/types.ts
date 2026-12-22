@@ -214,6 +214,10 @@ export type TokenDef = {
   allowVoluntaryDrop?: boolean;
   /** 两面都公开的标记（#1092）：朝下只表示状态，照常带 defId 和名字，按 backImage、backColor 画另一面。 */
   twoSided?: boolean;
+  /** 战役标记的入格费（#1091）：这一方主动花移动点进入时按 points 算；有 attribute 的可先对自己做一次检定减费。 */
+  entryCost?: { seat: Seat; points: number; attribute?: string | null } | null;
+  /** 数格不能穿过这一格（#1091），可以从这里数起或数到这里。 */
+  blocksDistance?: boolean;
 };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };

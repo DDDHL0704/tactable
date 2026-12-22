@@ -40,7 +40,7 @@ import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
-import { mapHints } from "./hints";
+import { mapHints, tokenRules } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
@@ -661,15 +661,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     if (weapon && !liveWeapon && attackOption) setWeapon(null);
   }, [weapon, liveWeapon, attackOption]);
+  const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
   const pickTargets = targeting && view.action
     ? (weapons.find((w) => w.cardId === liveWeapon)?.targetIds ?? attackOption?.targetIds ?? [])
-    : interacting && interacting === view.action?.figureId
-      ? (option(view, "interact")?.targetIds ?? [])
-      : [];
+    : (interactTargets?.targetIds ?? []);
+  // 互动目标里有正在行动的棋子自己（#1091 入格前的减费检定）：按钮写服务器给的检定说明，不写自己的名字。
+  const selfCheck = interactTargets && interacting && pickTargets.includes(interacting) ? (interactTargets.targetLabels?.[interacting] ?? null) : null;
   // 合法目标逐个列在提示条里（不再让服务器列出：只有一个目标时服务器会直接出手）。点哪个才对哪个出手，和在地图上点它一样。
   const named = pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
     const f = view.figures.find((x) => x.id === id);
-    if (f) return [{ target: { kind: "figure", id }, label: figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+    if (f) return [{ target: { kind: "figure", id }, label: (id === interacting && selfCheck) || figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
     const t = view.tokens.find((x) => x.id === id);
     if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
     const d = doors.find((x) => x.id === id);
@@ -944,7 +945,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (picked) resolveChoice(picked);
               else if (f && pickFigures.some((x) => x.id === f.id)) pickFigure(f);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
-              else if (interacting && id && id !== interacting) interactWith(interacting, { kind: "figure", id });
+              // 点自己：服务器把自己列为互动目标时（#1091 减费检定）就对自己互动，不然照旧只是选中。
+              else if (interacting && id && (id !== interacting || pickTargets.includes(id))) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
@@ -1218,6 +1220,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               story={Boolean(live.story)}
               scoring={Boolean(controlTokenDef) && selectedToken.defId === controlTokenDef}
               lastFigure={lastFigure.current}
+              seatName={seatName}
               onClose={() => setTokenId(null)}
               run={run}
             />
@@ -3002,10 +3005,13 @@ function TokenInspector(p: {
   /** 遭遇战计分用的控制标记（#949）：服务器不让手动翻面和拾取，这两个按钮不给；能翻面的走行动里的互动。 */
   scoring: boolean;
   lastFigure: string | null;
+  seatName: (s: Seat) => string;
   onClose: () => void;
   run: Run;
 }) {
   const { token, view, def } = p;
+  // 地形、入格费、挡数格（#1091），和地图上的提示同一份说法。
+  const rules = tokenRules(token, def, p.seatName);
   // 启用补给的任务（桌上有公共补给牌堆）里，英雄方点通用补给箱：只能由在场的已登记英雄领取，领了就抽一张补给牌。
   const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
   const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
@@ -3051,6 +3057,7 @@ function TokenInspector(p: {
             ×
           </button>
         </header>
+        {rules.length > 0 && <p className="token-rules">{rules.join("；")}</p>}
         {view.you && host.health != null && (
           <ObjectDamage health={host.health} damage={host.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: host.id }, damage })} />
         )}

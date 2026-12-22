@@ -2658,6 +2658,12 @@ button.initiative:hover {
   font-size: 20px;
   color: rgba(0, 0, 0, 0.72);
 }
+/* 标记对移动、数格的影响（#1091），一行小字。 */
+.token-rules {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
 /* 选谁和领取排一行，放不下时按钮换到下一行，不挤出详情（审计 TAU-053）。 */
 .token-interact {
   display: flex;
