@@ -1014,6 +1014,10 @@ internal sealed partial class EffectValidation
                     args.Check("count", value => Integer(value, 1));
                     args.String("discardOnePrompt", optional: true);
                     break;
+                case "revealCommandForScore":
+                    Require(OnlyAt(scope.Timing, RuleTiming.RoundEnd),
+                        $"{position}的指令牌堆顶计分只用于 round.end");
+                    break;
                 case "inspectBothCommandTops":
                 case "claimTerminals":
                 case "preventMutualAttacks":
