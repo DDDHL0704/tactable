@@ -645,7 +645,12 @@ public sealed record ScenarioDef(
         && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
 
-public sealed record SkirmishTracker(string Id, string Name, string? NameZh, bool PerSeat, int Value);
+public sealed record SkirmishTracker(string Id, string Name, string? NameZh, bool PerSeat, int Value)
+{
+    // 填了就由引擎维护，数值是这一方控制了几个这些标记。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ControlledTokenDefIds { get; init; }
+}
 
 // 开局把 defIds 洗乱，每格暗放一枚。多出来的不进场。
 public sealed record RandomTokenPlacement(string[] DefIds, int[][] Cells);
@@ -661,7 +666,8 @@ public sealed record SkirmishHazardRule(string TokenDefId, int Damage, int Movem
 public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int SpeedPenalty = 0);
 // 哪些标记可以拾取，以及带着时的加减。Interact 为 false 时只能由任务效果给。
 public sealed record SkirmishCarryRule(string[] TokenDefIds, int? Limit = null, int Speed = 0, int Health = 0,
-    UnitSize? BaseSize = null, bool Interact = true, string? TokenOwner = null);
+    UnitSize? BaseSize = null, bool Interact = true, string? TokenOwner = null, UnitSize? NoAttackBaseSize = null,
+    bool BlockedByImpassable = false, bool DenyOpponentVictory = false);
 public sealed record SkirmishControlRule(string TokenDefId, int Points, int? BackPoints = null,
     ControlMarkerSupply? Markers = null);
 public sealed record ControlMarkerSupply(int Count, string InitiativeLabel, string OpponentLabel);
