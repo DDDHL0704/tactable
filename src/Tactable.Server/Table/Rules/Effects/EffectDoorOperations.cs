@@ -22,6 +22,23 @@ internal sealed partial class EffectExecution
     private static bool SpansDoor(IEnumerable<(Cell First, Cell Second)> edges, IReadOnlyList<Cell> footprint) =>
         edges.Any(edge => footprint.Contains(edge.First) && footprint.Contains(edge.Second));
 
+    private bool CanOpenDoor(EffectTarget target) => ClosedEffectDoor(target) is not null;
+
+    private StoryDoor? ClosedEffectDoor(EffectTarget target) => target.Kind == "door"
+        && DoorObjects.Find(Board, DoorObjects.Groups(rules.Room, Board), target.Id) is { } door
+        && !DoorObjects.IsOpen(Board, door) ? door : null;
+
+    // 效果直接开门，不看上锁和开门座位。
+    private void OpenDoor()
+    {
+        if (Target(legal: CanOpenDoor, prompt: "选择要打开的门", optional: Read<bool>("optional")) is not { } target
+            || ClosedEffectDoor(target) is not { } door)
+            return;
+        DoorObjects.Open(Board, door);
+        rules.Log("door.open", $"{EffectLabel}，打开{DoorLabel.For(Board.Map, door)}");
+        state.Changed = true;
+    }
+
     private void CloseDoor()
     {
         if (Target(legal: CanCloseDoor, prompt: "选择要关闭的门") is not { } target

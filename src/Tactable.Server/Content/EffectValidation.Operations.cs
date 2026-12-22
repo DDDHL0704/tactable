@@ -697,6 +697,9 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.String("regionId");
                     break;
+                case "openDoor":
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    goto case "closeDoor";
                 case "closeDoor":
                     args.Target("target");
                     Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "door",

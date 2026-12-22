@@ -537,7 +537,7 @@ internal sealed partial class EffectValidation
         if (effectTimings.Contains(RuleTiming.InteractCheck))
         {
             Require(OnlyAt(effectTimings, RuleTiming.InteractCheck)
-                && effect.Source.Kind is "unit" or "condition"
+                && effect.Source.Kind is "unit" or "condition" or "scenario"
                 && effect is
                 {
                     Mode: "passive", Fallback: null, Cost: null, Limits: null,

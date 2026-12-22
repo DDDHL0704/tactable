@@ -148,7 +148,7 @@ internal static class SkirmishOpening
         board.Interaction.Carriers.Clear();
         board.Interaction.RetainedSuccesses.Clear();
         board.Interaction.UsedChecks.Clear();
-        DoorObjects.Initialize(board, []);
+        DoorObjects.Initialize(board, selected.Doors ?? []);
         rules.Log("skirmish.mission", $"{rules.Room.Seats[seat].Label} 抽到任务「{ContentName.Display(selected.Name, selected.NameZh)}」");
         return selected;
     }

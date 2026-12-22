@@ -201,6 +201,7 @@ internal sealed record RoomState(
         {
             SkirmishResult = Board.SkirmishResult,
             TokenPools = SkirmishTokens.View(this),
+            Doors = SkirmishDoors.View(this, Board),
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
@@ -237,7 +238,7 @@ internal sealed record RoomState(
             Tokens = ScenarioTokens(package, scenario), TokenPools = SkirmishTokens.Pools(scenario)
         };
 
-        DoorObjects.Initialize(board, []);
+        DoorObjects.Initialize(board, scenario.Doors ?? []);
         return new(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
             new()
             {
