@@ -294,6 +294,10 @@ internal static class StoryValidation
                         || transition.Offset.ValueKind == JsonValueKind.Array && transition.Reset != true
                         && HasSourceRegion(regionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offsetRegionId 必须引用来源阶段的区域、填写 offset 且关闭 reset");
+                    Require(transition.OffsetRotation is null
+                        || transition.OffsetRotation is 90 or -90 && transition.OffsetRegionId is not null
+                        && transition.DepartingRegionId is null,
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offsetRotation 需要平移区域、角度为 90 或 -90 且不能设置离场区域");
                     Require(transition.StowTokensInRegionId is not { } stowRegionId
                         || transition.Reset != true && HasSourceRegion(stowRegionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.stowTokensInRegionId 必须引用来源阶段的区域且关闭 reset");

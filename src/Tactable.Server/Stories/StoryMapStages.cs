@@ -64,8 +64,18 @@ internal sealed partial class StoryEngine
             return region.Cells.Select(cell => (cell[0], cell[1])).ToHashSet();
         }
 
-        (long X, long Y) ShiftedLanding(int x, int y, bool applyOffset) =>
-            ((long)x + (applyOffset ? dx : 0), (long)y + (applyOffset ? dy : 0));
+        (long X, long Y) ShiftedLanding(int x, int y, bool applyOffset, int width = 1, int height = 1)
+        {
+            if (!applyOffset)
+                return (x, y);
+            // 按完整底座旋转。顺时针时左下格变成新左上格，逆时针时取右上格。
+            return action.OffsetRotation switch
+            {
+                90 => ((long)dx - y - height + 1, (long)dy + x),
+                -90 => ((long)dx + y, (long)dy - x - width + 1),
+                _ => ((long)dx + x, (long)dy + y)
+            };
+        }
 
         (int X, int Y)? DefaultLanding((long X, long Y) point) =>
             !reset && point.X >= 0 && point.X < targetMap.Width && point.Y >= 0 && point.Y < targetMap.Height
@@ -143,8 +153,10 @@ internal sealed partial class StoryEngine
             }
             var region = departing ? departingLandings : null;
             // 离场棋子先让保留段的棋子占位，再从平移坐标找下一段的最近空格。
-            var origin = ShiftedLanding(x, y, region is not null || offsetCells is null
-                || Footprint(figure, x, y).All(offsetCells.Contains));
+            var shift = region is not null || offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains);
+            var origin = ShiftedLanding(x, y, shift, figure.W, figure.H);
+            if (shift && action.OffsetRotation is not null)
+                figure = figure with { W = figure.H, H = figure.W };
             var explicitMove = figureMoves.TryGetValue(figure.Id, out var move);
             var cell = explicitMove ? move : region is null ? DefaultLanding(origin) : null;
             landings.Add((figure, origin, cell, explicitMove, region));
@@ -197,7 +209,7 @@ internal sealed partial class StoryEngine
             }
             if (cell is null && (figure.GroupId == state.OpeningAllyGroupId || state.ExtraAllyGroupIds.Contains(figure.GroupId)))
                 state.StowedOpeningAllies.Add(figure.Id);
-            board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
+            board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = cell?.X, Y = cell?.Y };
         }
 
         foreach (var groupId in placedFigures.Select(figure => figure.GroupId).Distinct())
