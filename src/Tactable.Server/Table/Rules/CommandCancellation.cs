@@ -49,7 +49,7 @@ internal static partial class CommandPlay
                         ActionEngine.Unit(rules.Room, f).Tags ?? []).Contains(cancel.FriendlyGroupTag!))
                 .Select(f => f.GroupId).Distinct().Count();
             if (cost <= limit && names.Add(def.Name))
-                yield return new(card.Id, ContentName.Display(def.Name, def.NameZh));
+                yield return new(card.Id, ContentName.Display(def.Name, def.NameZh)) { CardId = card.Id };
         }
     }
 
