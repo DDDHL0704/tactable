@@ -341,6 +341,19 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
     }
 
     [Fact]
+    public async Task AssetUploadChecksTheRequestedPackageEvenWhenTheAssetAlreadyExists()
+    {
+        using var client = app.CreateClient();
+        using var form = Form(Image, "figure.png");
+        using var uploaded = await client.PostAsync("/api/packages/demo/assets", form);
+        uploaded.EnsureSuccessStatusCode();
+
+        using var duplicate = Form(Image, "figure.png");
+        using var missing = await client.PostAsync("/api/packages/missing-package/assets", duplicate);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task UploadRecognizesGlbByHeaderAndServesIt()
     {
         using var client = app.CreateClient();

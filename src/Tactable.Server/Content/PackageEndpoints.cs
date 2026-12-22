@@ -58,7 +58,7 @@ internal static class PackageEndpoints
         app.MapPost("/api/packages/{id}/assets", async (string id, HttpRequest request,
             PackageStore store, AssetStore assets) =>
         {
-            if (store.Get(id) is null)
+            if (!store.Exists(id))
             {
                 return Results.NotFound();
             }
