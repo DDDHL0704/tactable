@@ -207,8 +207,8 @@ public sealed class SkirmishSeatEffectTests
             {"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"token","tokenDefIds":["beacon"]},"operations":[
               {"type":"removeToken","target":{"kind":"context","objectKind":"token","selector":"iteration.target"}}]}
             """,
-            """{"type":"mark","scope":"round","key":"once"}""",
-            """{"type":"mark","scope":"round","key":"once"}""",
+            """{"type":"markOnce","scope":"round","key":"once","limit":1}""",
+            """{"type":"markOnce","scope":"round","key":"once","limit":1}""",
             """{"type":"placeToken","tokenDefId":"beacon","destination":{"kind":"region","selector":"yard","objectKind":"space"}}""");
         await game.Join(package with
         {
