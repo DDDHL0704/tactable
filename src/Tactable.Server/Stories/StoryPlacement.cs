@@ -75,7 +75,7 @@ internal static class StoryPlacement
 
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
-        bool deploy = false, bool measureFootprint = false)
+        bool deploy = false, bool measureFootprint = false, HashSet<Cell>? excluded = null)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
@@ -122,6 +122,8 @@ internal static class StoryPlacement
             if (area?.Contains(cell) == false || pushDestinations?.Contains(cell) == false)
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
+            if (excluded?.Overlaps(footprint) == true)
+                continue;
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
                     || (ignoreLandingTerrain ? terrain[point.Y][point.X] == '_'
                         : !TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X])) || interior?.Contains(point) == true
