@@ -1220,7 +1220,7 @@ internal sealed partial class EffectValidation
                     if (args["target"].ValueKind != JsonValueKind.String)
                         args.Target("target", scope.Target);
                     else
-                        args.Check("target", value => String(value) is "p1" or "p2" or "owner");
+                        args.Check("target", value => String(value) is "p1" or "p2" or "owner" or "opponent");
                     break;
                 case "payOpponentScore":
                     Require(depth == 0 && index == 0 && OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),

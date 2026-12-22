@@ -615,13 +615,14 @@ internal sealed partial class EffectExecution
         var owner = ArgText("target") switch
         {
             "owner" => Seat,
+            "opponent" => EffectRuntime.Opponent(Seat),
             "p1" or "p2" => ArgText("target"),
             _ => Target()?.Owner
         };
         if (owner is null)
             return;
         var id = ArgText("resourceId");
-        var index = Board.Trackers.FindIndex(item => item.Id == id && (item.Owner is null || item.Owner == owner));
+        var index = SkirmishTrackers.Index(Board, id!, owner);
         if (index == -1)
             throw new OperationError($"找不到效果使用的资源「{id}」");
         var tracker = Board.Trackers[index];
@@ -637,7 +638,8 @@ internal sealed partial class EffectExecution
         }
         var updated = ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + delta);
         var detail = $"{tracker.Name} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
-        if (tracker.Owner is null || tracker.Owner == Audience)
+        // 遭遇战的计数器双方都看得到，变动也公开记录。
+        if (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish")
             state.Details.Add(detail);
         else
             rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
