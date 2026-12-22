@@ -1650,6 +1650,7 @@ type StoryRoute = {
 - 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
+- 以 `target.kind: "token"` 和 `target.defId` 匹配多枚标记时，可设 `check.sharedProgress: true`。同一任务内同一互动规则在不同标记上累计成功数，检定通过后归零。骰卡、互动事件和限次仍按实际目标记录。不能与 `oncePerTarget: true` 或 `retainSuccesses: false` 同用。
 - `oncePassed: true` 在同一目标实例通过后停用该规则。`retainSuccesses: false` 每次从零计数。可加 `penalty: {distance, figure, successes}`。发起棋子距任一符合 `figure` 筛选的其他在场棋子不超过 `distance` 时，本次掷出的成功数扣 `successes`，最低为零，已保留的成功数照常加入。`RollView.test.rolled` 为原始点数，`penalty` 为本次扣分值，`total` 为用于判定的累计值。
 - `oncePerTarget: true` 每条规则对同一目标实例只允许一次检定。无论通过或失败，都在检定和重掷全部结算后停用，失败不保留成功数。不同棋子共用该目标的尝试次数。另一个同定义的目标仍可检定。尝试次数随桌面恢复和整批撤销。
 - 棋子目标的 `check.damagePerSuccess` 可设为正整数。通过检定后，用本次最终成功数乘以该值，给目标造成伤害。重掷和成功数修正全部完成后只结算一次，失败不累计进度。伤害接入原有击败响应和整批撤销。
@@ -1754,6 +1755,8 @@ type StoryResultDef = {
 | `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
 
 `figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}`、`{heroes: true}`、`{seat}` 或 `{carryingRef}`。可追加 `carryingRef` 筛选指定任务标记的携带者，追加 `onMap: true` 筛选当前在场者，追加 `wasDeployed: true` 筛选曾在场者，或用 `wounded: true | false` 筛选当前负伤状态。用 `mobile: true | false` 筛选棋子此时是否有机动，按实际移动规则读取棋子和组的效果。普通条件用 `match: "any" | "all"`，默认 `any`。`all` 要求集合非空。统计数量时省略 `match`。全体英雄负伤包含因伤退出的英雄。
+
+`figure.selector` 还可单用或追加 `claimedRef`，按任务标记引用筛选领取它的棋子。用 `token.remove` 配 `byActor: true, reason: "claimed"` 并省略 `ref` 记录实际互动者。标记离场后仍能判断该棋子负伤、退出或撤离。重新放置同一引用时清除记录。仅有座位的领取记录和缺少棋子编号的旧存档均不匹配。
 
 `figureDamage` 沿用上述棋子筛选与 `match`，支持 `eq`、`gte`、`lte`。无匹配棋子时条件不成立。可用在结算奖励条件中，以 `wasDeployed: true` 读取已撤离棋子的伤害，以 `onMap: true` 限定在场棋子。
 

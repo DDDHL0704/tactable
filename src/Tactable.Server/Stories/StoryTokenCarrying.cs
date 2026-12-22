@@ -76,10 +76,10 @@ internal sealed partial class StoryEngine
         return default;
     }
 
-    internal void RemoveStoryToken(TokenView token, string reason, string? seat)
+    internal void RemoveStoryToken(TokenView token, string reason, string? seat, string? claimant = null)
     {
         // 携带中的标记坐标仍可能是拾取前的位置，离场前先检查携带关系。
-        RecordRemoval(token.Id, reason, seat, board.Interaction.Carriers.ContainsKey(token.Id) ? null : token);
+        RecordRemoval(token.Id, reason, seat, board.Interaction.Carriers.ContainsKey(token.Id) ? null : token, claimant);
         TakeTokenOffMap(token);
         batch?.MarkTokenRemovalRecorded(token.Id);
     }
