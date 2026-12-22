@@ -59,7 +59,7 @@ internal sealed partial class BoardActions
                     throw new OperationError(ObjectAttackerBlocked);
                 instanceId = state?.InstanceId;
                 audience = ObjectAudience(board, target);
-                targetLabel = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+                targetLabel = token is not null ? TokenLabel(RevealObject(token, rules)) : DoorLabel.For(board.Map, door!);
                 if (token is not null)
                 {
                     var options = AttackParts(token).Select(part =>

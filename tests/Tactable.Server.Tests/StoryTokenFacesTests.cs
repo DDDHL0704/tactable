@@ -110,4 +110,102 @@ public sealed class StoryTokenFacesTests
         var hiddenAgain = await rejoinedHero.View(view => view.Seq == undone.Seq, token);
         Assert.All(hiddenAgain.Tokens.Where(item => !item.FaceUp), item => Assert.Null(item.DefId));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var officerId = Guid.NewGuid().ToString();
+        var heroId = Guid.NewGuid().ToString();
+        string room;
+        string attackerId;
+        string targetId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var scenario = package["scenarios"]![0]!;
+            scenario["tokens"] = JsonNode.Parse("""
+                [{"defId":"crate","ref":"crate","x":5,"y":0,"faceUp":false,"attackable":{"health":8}},
+                 {"defId":"crate","ref":"near","x":5,"y":1,"faceUp":false,"attackable":{"health":8}}]
+                """);
+            scenario["script"]!["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"token.assign","refs":["crate","near"],"defIds":["beacon","crate"],
+                  "shuffle":true,"revealOnAttackOrDamage":true}]
+                """);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"wave","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.declare"],"operations":[{"type":"addBlast","amount":1}]}]
+                """);
+            var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+            unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+            var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
+            foreach (var face in die["faces"]!.AsArray())
+            {
+                face!["damage"] = 2;
+                face["accuracy"] = 8;
+                face["surge"] = 0;
+            }
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            await using var hero = new TableSession(app, heroId);
+            await using var officer = new TableSession(app, officerId);
+            room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+            var initial = await hero.Connect(room, "运输队", token);
+            targetId = Assert.Single(initial.Tokens, t => t.Y == 0).Id;
+            var assigned = await officer.Join(room, "守卫", "p1", token);
+            foreach (var seat in new[] { initial, assigned })
+                Assert.All(seat.Tokens, item =>
+                {
+                    Assert.False(item.FaceUp);
+                    Assert.Null(item.DefId);
+                    Assert.Null(item.Color);
+                    Assert.Equal("暗面标记", item.Label);
+                });
+            var created = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+            var attacker = created.Figures.First(f => f.UnitDefId == "p2-unit-1");
+            attackerId = attacker.Id;
+            await hero.Apply(new { type = "figure.move", figureId = attackerId, x = 2, y = 0 }, token);
+            if (automatic)
+                await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var defender = new TableSession(restarted, officerId);
+        await using var player = new TableSession(restarted, heroId);
+        var restored = await defender.Connect(room, "守卫", token);
+        Assert.All(restored.Tokens, item => Assert.Null(item.DefId));
+        await player.Connect(room, "运输队", token);
+        var target = new { kind = "token", id = targetId };
+        var view = automatic
+            ? await player.Apply(new { type = "attack.declare", attackerFigureId = attackerId, target }, token)
+            : await player.Apply(new { type = "attack.roll", attackerFigureId = attackerId, target,
+                attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        var seen = await defender.View(v => v.Seq == view.Seq, token);
+        foreach (var seat in new[] { view, seen })
+        {
+            var direct = Assert.Single(seat.Tokens, item => item.Id == targetId);
+            Assert.True(direct.FaceUp);
+            Assert.NotNull(direct.DefId);
+            Assert.Equal(direct.Label, Assert.Single(seat.Rolls).TargetLabel);
+            Assert.Equal(automatic ? 2 : 1, seat.Log.Count(entry => entry.Text.Contains("揭示标记物")));
+            var near = Assert.Single(seat.Tokens, item => item.Id != targetId);
+            Assert.Equal(automatic, near.FaceUp);
+            if (automatic)
+            {
+                Assert.Equal(1, near.Damage);
+                Assert.Equal(new[] { "beacon", "crate" }, seat.Tokens.Select(item => item.DefId).Order().ToArray());
+            }
+            else
+                Assert.Null(near.DefId);
+        }
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        var hidden = await defender.View(v => v.Seq == undone.Seq, token);
+        Assert.All(hidden.Tokens, item => Assert.Null(item.DefId));
+    }
 }
