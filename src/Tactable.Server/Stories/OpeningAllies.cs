@@ -127,7 +127,7 @@ internal static class OpeningAllies
         if (cells.Length > 0)
         {
             var figure = figures[selected.Length];
-            var options = cells.Select(cell => new ChoiceOptionView(CellId(cell), CellLabel.For(cell.X, cell.Y))).ToArray();
+            var options = cells.Select(cell => new ChoiceOptionView(CellId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择盟友部署格", options, PlaceAlly,
                 JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json),
                 new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
