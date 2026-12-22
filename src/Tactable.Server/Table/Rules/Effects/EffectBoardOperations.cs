@@ -394,9 +394,10 @@ internal sealed partial class EffectExecution
         var fitAroundDestination = Read<bool>("fitAroundDestination");
         var current = MovementFootprint.Of(figure);
         var currentCells = current.Cells().ToHashSet();
-        return TargetCandidates(TargetSpecFor("destination"), item => item.Kind == "space")
-            .Select(item => (item.Id, Footprints: FootprintsAt(item.Point.Cell)))
-            .Where(item => item.Footprints.Length > 0).ToDictionary(item => item.Id, item => item.Footprints);
+        var footprints = new Dictionary<string, MovementFootprint[]>();
+        return TargetCandidates(TargetSpecFor("destination"), item => item.Kind == "space"
+                && (footprints[item.Id] = FootprintsAt(item.Point.Cell)).Length > 0)
+            .ToDictionary(item => item.Id, item => footprints[item.Id]);
 
         MovementFootprint[] FootprintsAt(Cell destination)
         {
@@ -463,10 +464,13 @@ internal sealed partial class EffectExecution
         var cells = StoryPlacement.Candidates(rules.Room, Board, placement, null, [], null, movingToken: token)
             .Where(cell => (cell.X != token.X || cell.Y != token.Y) && blocked?.Contains(cell) != true)
             .Select(cell => Space(cell.X, cell.Y)).ToArray();
+        cells = PushDestinations(target, cells, out var canStay);
+        if (cells.Length == 0)
+            return;
         var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
             ? "暗面标记" : target.Label;
         var selected = Pick("destination", cells.Select(TargetOption).ToArray(),
-            $"选择将 {label} 推到哪一格", optional: true, movingTokenId: token.Id);
+            $"选择将 {label} 推到哪一格", optional: canStay, movingTokenId: token.Id);
         if (selected is null)
             return;
         var cell = cells.Single(item => item.Id == selected).Point.Cell;
