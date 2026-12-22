@@ -219,6 +219,10 @@ public sealed record TokenView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CarrierFigureId { get; init; }
+
+    // 谁知道暗面标记的正面，只存在桌面里，不发给玩家。旧存档没有这项，按谁都不知道处理。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FaceAudience { get; init; }
 }
 public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards)
 {

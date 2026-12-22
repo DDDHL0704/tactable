@@ -130,6 +130,9 @@ public sealed class SkirmishControlTests
             new { type = "interact", figureId = group.FigureIds.Single(), target = new { kind = "token", id } };
         var flipped = await game.Red.Apply(Flip(red, left), game.Token);
         Assert.False(flipped.Tokens.Single(t => t.Id == left).FaceUp);
+        // 两面都计分的标记朝下只表示状态，对手照样认得。
+        var opponent = await game.Blue.View(v => v.Seq == flipped.Seq, game.Token);
+        Assert.Equal("beacon", opponent.Tokens.Single(t => t.Id == left).DefId);
         Assert.False((await game.Red.Do(Flip(red, middle), game.Token)).Ok);
         var restored = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.True(restored.Tokens.Single(t => t.Id == left).FaceUp);

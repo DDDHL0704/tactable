@@ -360,9 +360,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             BackImage = def?.BackImage,
             BackColor = def?.BackColor
         };
-        board.Tokens.Add(AttackableOptions.Initialize(token, def?.Attackable));
-        return $"放置 {label} 到{CellLabel.For(x, y)}";
+        board.Tokens.Add(AttackableOptions.Initialize(TokenFaces.Turn(token, token.FaceUp, seat), def?.Attackable));
+        return $"放置 {LogLabel(token)} 到{CellLabel.For(x, y)}";
     }
+
+    // 剧本桌面的暗面日志只发给指挥官方，照旧写正面。其他桌面的日志双方都看得到。
+    private string LogLabel(TokenView token) => board.Story is null ? TokenFaces.PublicLabel(token) : token.Label;
 
     private string Token(string verb)
     {
@@ -377,16 +380,18 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         {
             if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
                 throw new OperationError("计分标记不能手动翻面");
-            board.Tokens[index] = token with { FaceUp = !token.FaceUp };
+            board.Tokens[index] = TokenFaces.Turn(token, !token.FaceUp, seat);
+            // 翻面的一瞬间双方都看得到正面。
+            return $"翻面标记物 {token.Label}";
         }
         else
         {
             var (x, y) = Cell();
             board.Tokens[index] = token with { X = x, Y = y };
-            return $"移动 {token.Label} 到{CellLabel.For(x, y)}";
+            return $"移动 {LogLabel(token)} 到{CellLabel.For(x, y)}";
         }
 
-        return $"{verb}标记物 {token.Label}";
+        return $"{verb}标记物 {LogLabel(token)}";
     }
 
     internal void RemoveBoardToken(TokenView token)
