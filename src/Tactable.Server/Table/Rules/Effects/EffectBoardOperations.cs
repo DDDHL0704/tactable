@@ -369,7 +369,7 @@ internal sealed partial class EffectExecution
             return;
         var placements = PlacementOptions(figure);
         var prompt = $"选择把 {GroupDisplay.Figure(Board, figure)} 放到哪一格";
-        var destination = Target("destination", item => placements.ContainsKey(item.Id), prompt);
+        var destination = Target("destination", item => placements.ContainsKey(item.Id), prompt, optional: Read<bool>("optional"));
         if (destination is null)
             return;
 
@@ -448,6 +448,7 @@ internal sealed partial class EffectExecution
         var placement = new StoryPlacementDef(Seat)
         {
             PushSpaces = spaces,
+            IgnoreTerrain = Read<bool>("ignoreTerrain"),
             AllowOccupied = Read<bool>("allowOccupied")
         };
         // 同类标记只限制终点。按选择方可见的正面判断，避免从缺失的选项推断暗面内容。
@@ -462,7 +463,7 @@ internal sealed partial class EffectExecution
         var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
             ? "暗面标记" : target.Label;
         var selected = Pick("destination", cells.Select(TargetOption).ToArray(),
-            $"选择将 {label} 推到哪一格", optional: true);
+            $"选择将 {label} 推到哪一格", optional: true, movingTokenId: token.Id);
         if (selected is null)
             return;
         var cell = cells.Single(item => item.Id == selected).Point.Cell;
@@ -470,6 +471,7 @@ internal sealed partial class EffectExecution
         var audience = StoryVisibility.Intersect(Audience, Board.Story?.Tokens.GetValueOrDefault(token.Id)?.Audience);
         rules.Log("token.move", $"将 {label} 推到{CellLabel.For(cell.X, cell.Y)}", audience);
         state.Changed = true;
+        Insert(Read<EffectOp[]>("onMoved") ?? []);
     }
 
     // 空格按在场棋子的完整底座判断。标记物可以共格。

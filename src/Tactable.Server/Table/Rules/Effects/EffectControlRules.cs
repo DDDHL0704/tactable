@@ -39,6 +39,25 @@ internal sealed record ControlReduction(string Kind, string Id, string Seat);
 
 internal sealed partial class EffectExecution
 {
+    private bool SourceControlsToken(string reference)
+    {
+        if (Board.Story is not { } story
+            || Board.Figures.Find(item => item.Id == Source.FigureId) is not { } actor
+            || !EffectRuntime.InPlay(actor) || actor.IsIncapacitated
+            || MissionAffiliation.Seat(rules.Room.Package, actor) != Seat
+            || Board.Tokens.Find(item => story.Tokens.GetValueOrDefault(item.Id)?.Ref == reference) is not { } token
+            || !token.FaceUp || token.IsIncapacitated || token.CarrierFigureId is not null
+            || !StoryVisibility.CanSeeToken(story, token.Id, null))
+            return false;
+
+        // 同阵营其他棋子控制标记时，来源本人也必须参与控制。
+        var geometry = TableGeometry.For(Board, rules.Room.Package);
+        return geometry.Distance(MeasureTarget.ForFigure(actor.Id),
+                   TableGeometry.TokenEndpoint(rules.Room, Board, token)) is <= 1
+            && !EffectRuntime.ControlBlocked(rules.Room, Board, actor)
+            && TableGeometry.TokenController(rules.Room, Board, token, geometry) == Seat;
+    }
+
     private void ClaimTerminals()
     {
         if (rules.Room.Mode != "skirmish")

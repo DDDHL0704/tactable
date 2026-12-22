@@ -44,6 +44,7 @@ internal sealed partial class EffectExecution
             "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
             "deploymentZone" => IsInDeploymentZone(expression),
+            "sourceControlsToken" => SourceControlsToken(expression.Ref!),
             "regionControlled" => ControlRegions()
                     .FirstOrDefault(region => region.Id == expression.Ref) is { } region
                 && TableGeometry.RegionController(rules.Room, Board, region) == expression.Value!.Value.GetString(),
