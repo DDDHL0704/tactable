@@ -192,7 +192,7 @@ internal static partial class EffectRuntime
         var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));
         if (first is
                 { Type: "place" or "move" or "chooseInteract" or "chooseDoorAction" or "closeDoor" or "openDoor"
-                    or "searchSupplyCrate" or "exhaust" or "extraAttack" or "attachToGroup" or "deploySeatCompanion" or "deployTemporaryUnit" })
+                    or "searchSupplyCrate" or "exhaust" or "extraAttack" or "insertAction" or "attachToGroup" or "deploySeatCompanion" or "deployTemporaryUnit" })
             state.Steps.Add(new(first, null));
         var execution = new EffectExecution(rules, state);
         return execution.CanPayPreviewCosts() && execution.HasRequiredMovementCandidate()

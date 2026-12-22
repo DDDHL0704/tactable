@@ -10122,6 +10122,54 @@ public sealed class EffectRuntimeTests
         Assert.Contains(after.Rolls, roll => roll.AttackerFigureId == group.FigureIds[0]);
     }
 
+    // 计为攻击行动的特殊行动，在攻击次数或行动用完、没有目标时都不该列出。
+    [Theory]
+    [InlineData("ready", true)]
+    [InlineData("attacked", false)]
+    [InlineData("noTarget", false)]
+    public async Task SpecialAttackIsOfferedOnlyWhileItCanStart(string mode, bool offered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("charged", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","countsAsAction":true}""") with
+            { Mode = "activated" };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var attacker = group.FigureIds[0];
+        if (mode != "noTarget")
+            await Place(red, "p2", 2, 1, token);
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (mode == "attacked")
+            table = await red.Apply(new
+            {
+                type = "attack.roll", attackerFigureId = attacker,
+                targetFigureId = table.Figures.Single(figure => figure.Owner == "p2").Id,
+                attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+            }, token);
+
+        Assert.Equal(offered, table.Action.Available.Any(option => option.Type == "effect.activate"));
+        if (!offered)
+            return;
+        var id = table.Action.Available.Single(option => option.Type == "effect.activate").Id;
+        table = await red.Apply(new { type = "effect.activate", effectId = id }, token);
+        Assert.Equal("action.inserted", table.Action.Choice?.Kind);
+        table = await red.Apply(Choose(table, "attack"), token);
+        while (table.Action.Choice is { } choice)
+            table = await red.Apply(Choose(table, (choice.Options!.FirstOrDefault(o => o.Id == "finish") ?? choice.Options![0]).Id), token);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        // 打过一次就不再列出，撤销回去又能用。
+        Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+        table = await red.Apply(new { type = "undo" }, token);
+        while (table.Action.ActionsLeft < 2 || table.Action.Choice is not null)
+            table = await red.Apply(new { type = "undo" }, token);
+        Assert.Contains(table.Action.Available, option => option.Type == "effect.activate");
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

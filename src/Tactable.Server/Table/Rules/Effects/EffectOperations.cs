@@ -1119,15 +1119,16 @@ internal sealed partial class EffectExecution
                 return;
         }
         var surges = Read<SurgeDef[]>("surges");
-        var countsAsActionValue = Arg("countsAsAction");
-        var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            && countsAsActionValue.GetBoolean();
-        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
-            Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
-            Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
-            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id));
+        rules.InsertAction(InsertedOrder(figure, points, attackTarget, attack, surges));
         state.Changed = true;
     }
+
+    private InsertedAction InsertedOrder(FigureView figure, int? points, AttackTarget? target, AttackDef? attack, SurgeDef[]? surges) =>
+        new(figure.Id, ArgText("actionKind"), points, target, attack, surges,
+            CountsAsAction: Arg("countsAsAction").ValueKind == JsonValueKind.True,
+            Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
+            Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
+            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id);
 
     private string? ResolveAttackWeapon(string? selector) => selector switch
     {
@@ -1166,6 +1167,12 @@ internal sealed partial class EffectExecution
                 ? FindTarget(Reference(reference)) is { } target && CanReplaceAttackTargetWith(target, ignoreRange)
                 : TargetCandidates(TargetSpecFor("target")).Any(target => CanReplaceAttackTargetWith(target, ignoreRange));
         }
+        if (operation == "insertAction")
+            // 只插入一次计费攻击的能力，打不了就不列出，免得发动后没有效果或白付行动。
+            return ArgText("actionKind") != "attack"
+                || Arg("countsAsAction").ValueKind != JsonValueKind.True && Arg("countsAsAttack").ValueKind != JsonValueKind.True
+                || TargetCandidates(TargetSpecFor("target")).Any(candidate => candidate.Figure is { } figure
+                    && InsertedOrder(figure, null, null, Read<AttackDef>("attack"), null).CanAttack(rules, figure));
         if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
