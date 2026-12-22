@@ -32,22 +32,23 @@ internal static partial class EffectRuntime
         });
     }
 
-    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor) =>
-        InteractionChecks(room, board, actor, "blockInteraction").Any() ? "该棋子当前不能互动" : null;
+    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor, string? targetKind = null) =>
+        InteractionChecks(room, board, actor, "blockInteraction", targetKind).Any() ? "该棋子当前不能互动" : null;
 
     internal static bool CanUseHeroInteraction(RoomState room, BoardState board, FigureView actor, string attribute) =>
         InteractionChecks(room, board, actor, "allowHeroInteraction").Any(operation =>
             operation.Arguments!["attributes"].EnumerateArray().Any(value => value.GetString() == attribute));
 
     private static IEnumerable<EffectOp> InteractionChecks(RoomState room, BoardState board, FigureView actor,
-        string operationType)
+        string operationType, string? targetKind = null)
     {
         if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractCheck)
                 && effect.Operations[0].Type == operationType) != true)
             yield break;
 
         var window = new EffectWindow(actor.Owner, actor.Id, Values: Fields(
-            ("interact.figure", actor.Id), ("interact.figureCost", FigureCost(room, board, actor))));
+            ("interact.figure", actor.Id), ("interact.figureCost", FigureCost(room, board, actor)),
+            ("interact.targetKind", targetKind)));
         var trigger = new RuleTrigger(RuleTiming.InteractCheck, actor.Id,
             JsonSerializer.SerializeToElement(window, Database.Json), actor.Owner);
         var rules = new RuleBatchContext(room, board, actor.Owner, null, ProjectedHooks,
@@ -63,7 +64,7 @@ internal static partial class EffectRuntime
             var execution = new EffectExecution(rules, new(source, trigger, window));
             var applies = operation.Arguments?.TryGetValue("target", out var value) == true
                 ? execution.MatchesFigureScope(value.Deserialize<TargetSpec>(Database.Json)!, actor.Id)
-                : source.FigureId == actor.Id;
+                : source.FigureId == actor.Id || source.Definition.Source.Kind == "scenario";
             if (applies && execution.Matches(source.Definition.Conditions))
                 yield return operation;
         }
