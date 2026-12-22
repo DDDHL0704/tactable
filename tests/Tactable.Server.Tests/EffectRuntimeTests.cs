@@ -10099,6 +10099,31 @@ public sealed class EffectRuntimeTests
         Assert.Contains(undone.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
     }
 
+    // 能力没写“限自己激活时”，也只在自己激活时列出。
+    [Fact]
+    public async Task UnitAbilitiesAreListedOnlyForTheActingFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("flame", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"damage","target":{"kind":"self"},"amount":1}""") with { Mode = "activated", Cost = new("action", 1) };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var groups = new[] { await Place(red, "p1", 1, 1, token), await Place(red, "p1", 3, 1, token) };
+        foreach (var group in groups)
+        {
+            var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            var option = Assert.Single(view.Action.Available, o => o.Type == "effect.activate");
+            Assert.Contains(group.FigureIds[0], option.Id);
+            view = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+            Assert.Equal(1, view.Figures.Single(f => f.Id == group.FigureIds[0]).Damage);
+            await red.Apply(new { type = "activation.end" }, token);
+        }
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
