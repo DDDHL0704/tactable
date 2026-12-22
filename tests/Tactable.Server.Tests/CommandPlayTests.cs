@@ -63,7 +63,7 @@ public sealed class CommandPlayTests
             """, Database.Json)!;
         await game.Join(demo with
         {
-            Cards = [.. demo.Cards, new("strike", "突击", "command", 0, null, null, null) { CommandUser = new() { AnyFigure = true } }],
+            Cards = [.. demo.Cards, new("strike", "突击", "command", 0, null, null, null) { CommandUser = new(null, null, null) { AnyFigure = true } }],
             Effects = [effect]
         });
         var red = await game.Group("p1", 3);
