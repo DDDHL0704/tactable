@@ -13,7 +13,8 @@ type Step = { to: "deck" | "play"; count: number };
 const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "开局方案", packageId, groups: [], cards: [] });
 
 /**
- * 本方能用的单位：没标阵营的，或者阵营和座位一致的。
+ * 本方能用的单位。战役按座位分工：没标 side 的，或者 side 和座位一致的。遭遇战（#1126）两边都能选任意阵营，不看 side，
+ * 一支军队能不能混编由服务器开场时按 faction 检查，前端不另加规则。
  * 单位填了 mode（#273）就只按它：和房间模式对得上才列，服务器建组和载入方案也按这个校验。
  * 没填 mode 的旧内容，遭遇战再去掉看着像战役专用的单位：内容包里同一个英雄常另有遭遇战版，名字一样、点数不同，混在一起首玩容易拿错。
  * - 故事书英雄职业牌堆指向的单位；
@@ -21,7 +22,7 @@ const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "�
  */
 export function rosterFor(pkg: ContentPackage, seat: Seat, campaign: boolean) {
   const mode = campaign ? "campaign" : "skirmish";
-  const own = pkg.units.filter((u) => (!u.side || u.side === seat) && (!u.mode || u.mode === mode));
+  const own = pkg.units.filter((u) => (!campaign || !u.side || u.side === seat) && (!u.mode || u.mode === mode));
   if (campaign) return own;
   const heroes = new Set((pkg.storybooks ?? []).flatMap((b) => b.preparation?.decks ?? []).flatMap((d) => (d.kind === "heroClass" && d.unitDefId ? [d.unitDefId] : [])));
   const priced = pkg.units.some((u) => u.cost > 0);
@@ -74,6 +75,20 @@ function unattached(plan: Plan, defOf: Map<string, CardDef>, units: UnitDef[]): 
 }
 
 /**
+ * 部署牌阵营的中文名。内容包没有单独的阵营名表，从遭遇战升级牌取：升级牌堆叫“……·名字”，牌上的 faction 就是这个阵营，
+ * 不带 faction 的那堆是无阵营单位。取不到就用阵营编号。键用空串表示无阵营。
+ */
+function factionLabels(cards: CardDef[]) {
+  const names = new Map<string, string>();
+  for (const c of cards) {
+    const tail = c.skirmishUpgrade && c.deck.includes("·") ? c.deck.split("·").pop()!.trim() : "";
+    const key = c.skirmishUpgrade?.faction ?? "";
+    if (tail && !names.has(key)) names.set(key, tail);
+  }
+  return (key: string) => names.get(key) ?? (key || "其他");
+}
+
+/**
  * 升级牌的组军名单（#1074）：每张带 allowedArmyUnitIds 的升级牌都要满足，几张就取交集；一张都没有是 null（不限）。
  * 标准开场时服务器按同样的口径查本方全部部署组（同伴和升级牌不算）。
  */
@@ -92,7 +107,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const { pkg, seat, deck, play, run, onClose } = p;
   // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按显示的名字排（有中文按拼音）。
   const units = rosterFor(pkg, seat, p.campaign).sort((a, b) => a.cost - b.cost || zhName(a).localeCompare(zhName(b), "zh-Hans-CN"));
-  const cards = pkg.cards.filter((c) => !c.side || c.side === seat);
+  // 卡牌的 side 也只在战役里按座位筛；遭遇战的指令牌和升级牌两边都能用（#1126）。
+  const cards = pkg.cards.filter((c) => !p.campaign || !c.side || c.side === seat);
   // 遭遇战只用得上指令牌和升级牌：战役包里几十个战役牌堆不列，指令牌排最前、默认打开。包里两样都没有时照旧全列。
   const kept = p.campaign ? [] : cards.filter((c) => c.deck === "command" || c.skirmishUpgrade).map((c) => c.deck);
   const decks = [...new Set(kept.length ? kept : cards.map((c) => c.deck))].sort(
@@ -156,6 +172,24 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const outside = (id: string) => Boolean(allowed && !allowed.has(id));
   const shown = units.filter((u) => !outside(u.id) || groupCount(u.id) > 0);
   const offList = shown.filter((u) => outside(u.id)).map(zhName);
+  // 遭遇战名单按阵营分页，一次看一个阵营：本座位常用的阵营（单位 side 和座位一致）排前，无阵营的排最后。
+  // 默认打开方案里组数最多的阵营，没选过就是排第一的。只是换着看，已选的组照样算在底栏里，别的阵营也随时能点过去混编。
+  const factionOf = (u: UnitDef) => u.faction ?? "";
+  const factionName = factionLabels(cards);
+  const homeCount = (f: string) => units.filter((u) => factionOf(u) === f && u.side === seat).length;
+  const factions = skirmish
+    ? [...new Set(shown.map(factionOf))].sort((a, b) => Number(!a) - Number(!b) || homeCount(b) - homeCount(a) || factionName(a).localeCompare(factionName(b), "zh-Hans-CN"))
+    : [];
+  const pickedOf = (f: string) =>
+    plan.groups.reduce((a, g) => {
+      const u = units.find((x) => x.id === g.unitDefId);
+      return a + (u && factionOf(u) === f ? g.count : 0);
+    }, 0);
+  const [factionPick, setFactionPick] = useState<string | null>(null);
+  useEffect(() => setFactionPick(null), [plan.id]);
+  const mostPicked = [...factions].sort((a, b) => pickedOf(b) - pickedOf(a))[0];
+  const factionOpen = factions.length < 2 ? null : factionPick !== null && factions.includes(factionPick) ? factionPick : mostPicked;
+  const listed = factionOpen === null ? shown : shown.filter((u) => factionOf(u) === factionOpen);
 
   // busy 要等重渲染才禁用按钮，连点时第二下可能已经进来；用 ref 当场挡住。
   const lock = useRef(false);
@@ -262,9 +296,22 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
         </header>
         <div className="db-body">
           <input className="pb-name" value={plan.name} maxLength={30} onChange={(e) => setPlan({ ...plan, name: e.target.value })} />
-          {shown.length > 0 && (
+          {factionOpen !== null && (
+            <nav className="pb-factions">
+              {factions.map((f) => {
+                const n = pickedOf(f);
+                return (
+                  <button key={f} className={f === factionOpen ? "on" : ""} onClick={() => setFactionPick(f)}>
+                    <span>{factionName(f)}</span>
+                    {n > 0 && <b>{n}</b>}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+          {listed.length > 0 && (
             <ul className="pb-units">
-              {shown.map((u) => {
+              {listed.map((u) => {
                 const n = groupCount(u.id);
                 return (
                   <li
