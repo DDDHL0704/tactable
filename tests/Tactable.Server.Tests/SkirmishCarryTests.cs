@@ -116,6 +116,7 @@ public sealed class SkirmishCarryTests
         Assert.Equal(speed, moving.Action.MovementPoints);
         var picked = await game.Red.Apply(new { type = "token.pickup", figureId = figure, tokenId = started.Tokens[1].Id }, game.Token);
         Assert.Equal(speed - Math.Min(lost, speed!.Value), picked.Action.MovementPoints);
+        Assert.Contains(picked.Log, entry => entry.Text.Contains($"失去 {Math.Min(lost, speed.Value)} 点移动"));
         var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal((speed, speed), ((int?)undone.Action.MovementPoints, undone.Figures.Single(f => f.Id == figure).Speed));
     }

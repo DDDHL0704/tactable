@@ -65,8 +65,11 @@ internal static class SkirmishCarry
     // 一条规则默认只加一次，多带几个不叠加。写了 stack 的按个数加。
     private static int Bonus(RoomState room, BoardState board, string figureId, Func<SkirmishCarryRule, int> value) =>
         board.Interaction.Carriers.Count == 0 ? 0
-            : Rules(room, board).Where(rule => value(rule) != 0)
-                .Sum(rule => value(rule) * (Carried(board, figureId, rule.TokenDefIds).Count() is var count && rule.Stack ? count : Math.Min(count, 1)));
+            : Rules(room, board).Where(rule => value(rule) != 0).Sum(rule =>
+            {
+                var count = Carried(board, figureId, rule.TokenDefIds).Count();
+                return value(rule) * (rule.Stack ? count : Math.Min(count, 1));
+            });
 
     // 拾取后失去移动点，不够就全部失去。没在激活的棋子没有移动点可失去。
     internal static void LoseMovement(RuleBatchContext rules, FigureView figure, TokenView token)
@@ -78,7 +81,7 @@ internal static class SkirmishCarry
         if (lost <= 0)
             return;
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - lost };
-        rules.Log("token.pickup", $"{GroupDisplay.Figure(board, figure)} 拾取{token.Label}，失去 {lost} 点移动", FigureDamage.Audience(board, figure.Id));
+        rules.Log("token.pickup", $"{GroupDisplay.Figure(board, figure)} 因拾取标记失去 {lost} 点移动", FigureDamage.Audience(board, figure.Id));
     }
 
     // 拾取、转交、掉落和移除都可能改变生命。统一在每步结算后核对，失去加成后伤害够了就按现有流程击败。
