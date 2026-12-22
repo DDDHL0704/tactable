@@ -17,7 +17,7 @@ public sealed class SkirmishTokenOwnerTests
               "per":{"kind":"all","objectKind":"token","relation":"ally","tokenDefIds":["beacon"]}}]}]}
         """;
 
-    // 电池被摧毁，动手方按最后一击得分，归属方的对手得 6 分，同格和相邻的棋子各受 1 点伤害。
+    // 电池被摧毁，动手方按最后一次伤害得分，归属方的对手得 6 分，同格和相邻的棋子各受 1 点伤害。
     private const string Blast = """
         {"id":"blast","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
           "mode":"triggered","timing":["token.destroyed"],
