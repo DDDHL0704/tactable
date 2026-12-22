@@ -159,7 +159,9 @@ internal sealed record RoomState(
         var projectedTokens = tokens.Select(token => token with
         {
             CarrierFigureId = Board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId)
-                && visibleFigureIds.Contains(carrierId) ? carrierId : null
+                && visibleFigureIds.Contains(carrierId) ? carrierId : null,
+            // 本任务能拾取的标记按任务标记显示。看不到正面的没有定义编号，不会套用。
+            Kind = SkirmishCarry.Rule(this, Board, token.DefId)?.Interact == true ? "objective" : token.Kind
         }).ToArray();
         var manualCardDefIds = (Package.Effects ?? [])
             .Where(effect => effect.Fallback == "manual" && effect.Source.Kind == "card")

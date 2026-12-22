@@ -187,6 +187,8 @@ internal static partial class EffectRuntime
             }));
             if (defeat.ActivationTokens is { } tokens)
                 values.TryAdd("defeat.activationTokens", JsonSerializer.SerializeToElement(tokens));
+            foreach (var carried in (defeat.Carried ?? []).GroupBy(id => id))
+                values.TryAdd($"defeat.carried.{carried.Key}", JsonSerializer.SerializeToElement(carried.Count()));
             if (defeat.Observers is { } observers)
                 values.TryAdd("defeat.observers", JsonSerializer.SerializeToElement(observers));
             if (defeat.Cells is { Length: > 0 } cells)

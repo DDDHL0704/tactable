@@ -180,6 +180,9 @@ public sealed record TargetSpec(string Kind)
     public MarkerCountSpec? MarkerCount { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CarryingSpec? Carrying { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? NearFigure { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -306,6 +309,7 @@ public sealed record TargetSpec(string Kind)
 }
 
 public sealed record AwayFromSpec(string? Ref, int? Range);
+public sealed record CarryingSpec(string[]? TokenDefIds, int? MinCount);
 public sealed record MarkerCountSpec(string? MarkerId, string? Operator, JsonElement? Value);
 public sealed record TokenProximitySpec(string[]? DefIds, int? Range)
 {
