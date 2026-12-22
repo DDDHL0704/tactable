@@ -103,7 +103,7 @@ public sealed class SkirmishTokenOwnerTests
         return group;
     }
 
-    private static async Task<OpResult> TryPickUp(TableSession player, Game game, TableView view, string figureId, string tokenId) =>
+    private static async Task<TableResult> TryPickUp(TableSession player, Game game, TableView view, string figureId, string tokenId) =>
         await player.Do(new { type = "token.pickup", figureId, tokenId, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
 
     [Theory]
