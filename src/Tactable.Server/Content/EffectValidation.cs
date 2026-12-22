@@ -413,7 +413,7 @@ internal sealed partial class EffectValidation
         var effectTimings = effect.Timing ?? [];
         if (effect.Conditions is { } expression)
             ValidateCondition(expression, $"{label}的 conditions", 0,
-                allowRegionControl: !effectTimings.Contains(RuleTiming.ControlCheck));
+                allowControlQuery: !effectTimings.Contains(RuleTiming.ControlCheck));
 
         var missionSource = effect.Source.Kind is "scenario" or "mission" or "storybook";
         if (effect.OrderBy is not null)
@@ -717,7 +717,7 @@ internal sealed partial class EffectValidation
                 $"{label}的 deploymentState 和 maxDeploymentCostOf 只用于 deploymentGroup");
     }
 
-    private static void ValidateCondition(ConditionExpr? expression, string label, int depth, bool allowRegionControl = true)
+    private static void ValidateCondition(ConditionExpr? expression, string label, int depth, bool allowControlQuery = true)
     {
         Require(depth <= 24, $"{label}嵌套过深");
         if (expression is null)
@@ -760,8 +760,9 @@ internal sealed partial class EffectValidation
             "firstActivation" => expression.Scope is "figure" or "group" or "seat"
                 && expression.Action is null && expression.TargetRef is null,
             "deploymentZone" => expression.ZoneOwner is null or "self" or "opponent",
-            // 区域归属本身会查询 control.check，禁止该时点再反查区域。
-            "regionControlled" => allowRegionControl && Text(expression.Ref)
+            // 控制归属本身会查询 control.check，禁止该时点再反查归属。
+            "sourceControlsToken" => allowControlQuery && Text(expression.Ref),
+            "regionControlled" => allowControlQuery && Text(expression.Ref)
                 && expression.Value is { } owner && String(owner) is "p1" or "p2",
             "counter" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "storyVariable" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
@@ -790,9 +791,9 @@ internal sealed partial class EffectValidation
             ValidateTarget(target, label);
         }
         foreach (var child in expression.All ?? expression.Any ?? [])
-            ValidateCondition(child, label, depth + 1, allowRegionControl);
+            ValidateCondition(child, label, depth + 1, allowControlQuery);
         if (expression.Not is { } negated)
-            ValidateCondition(negated, label, depth + 1, allowRegionControl);
+            ValidateCondition(negated, label, depth + 1, allowControlQuery);
     }
 
     private static bool ValidComparison(string? op, JsonElement? value, bool numeric = false)

@@ -689,6 +689,8 @@ internal sealed partial class EffectValidation
                         optional: true);
                     args.Check("fitAroundDestination", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     ValidateBranch(args, "onPlaced", scope, depth, optional: true);
                     break;
                 case "pushOutsideRegion":
@@ -701,6 +703,9 @@ internal sealed partial class EffectValidation
                         args.Label + "的 target 必须筛选门");
                     break;
                 case "pushToken":
+                    args.Check("ignoreTerrain", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    ValidateBranch(args, "onMoved", scope, depth, optional: true);
                     args.Target("target");
                     Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "token",
                         args.Label + "的 target 必须筛选标记物");

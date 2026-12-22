@@ -88,11 +88,15 @@ internal static class StoryPlacement
         var terrain = ignoreLandingTerrain ? map.Terrain
             : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
         var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
-        var pushDestinations = placement.PushSpaces is { } spaces && movingToken is not null
-            ? PushDestinations(room, board, terrain, movingToken, spaces, ignoreEdge)
-            : null;
         var geometry = TableGeometry.For(board, room.Package, figure, ignoredTokenId: movingToken?.Id,
             ignoreTerrain: placement.IgnoreTerrain);
+        // 忽略地形的标记物仍不能越过墙、关闭的门或地图外格。
+        var pushDestinations = placement.PushSpaces is { } spaces && movingToken is not null
+            ? placement.IgnoreTerrain
+                ? geometry.CellsByDistance([new Cell(movingToken.X, movingToken.Y)])
+                    .TakeWhile(item => item.Distance <= spaces).Select(item => item.Cell).ToHashSet()
+                : PushDestinations(room, board, terrain, movingToken, spaces, ignoreEdge)
+            : null;
         // 巨型底座落位时能跨地形边，不能跨墙和关闭的门。部署点测距仍按原地图。
         var landingGeometry = massiveDeployment && !placement.IgnoreTerrain
             ? TableGeometry.For(board, room.Package, figure, ignoreTerrain: true)
