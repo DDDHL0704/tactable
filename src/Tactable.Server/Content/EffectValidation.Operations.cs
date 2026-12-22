@@ -636,6 +636,14 @@ internal sealed partial class EffectValidation
                                 optional: true);
                         Require(!args.Has("allowStay"), args.Label + "的 occupiedTarget 不使用 allowStay");
                     }
+                    else if (args.Has("direction"))
+                    {
+                        args.Check("direction", Direction);
+                        Require(!args.Has("destination") && String(args["mode"]) == "push",
+                            args.Label + "的 direction 只能用于推动，不能和 destination 同时使用");
+                        foreach (var option in new[] { "optional", "allowStay", "requireCandidate" })
+                            Require(!args.Has(option), args.Label + "的 " + option + " 需要使用格子筛选");
+                    }
                     else if (args["destination"] is { ValueKind: JsonValueKind.Object } destination &&
                         destination.TryGetProperty("kind", out _))
                     {
