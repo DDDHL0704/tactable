@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -3891,38 +3891,48 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
       if (!n.delete(key)) n.add(key);
       return n;
     });
-  const items = useMemo(
-    () =>
-      [
-        ...logBatches(view.log).map((b) => ({ at: b.at, node: <LogBatchItem key={`l${b.key}`} batch={b} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
-        ...view.chat.map((c, i) => ({
+  const items = useMemo(() => {
+    // 聊天的 key 同样不用下标：视图只带最近 50 条，满了以后下标整体前移。
+    const nth = new Map<string, number>();
+    return [
+      ...logBatches(view.log).map((b) => ({ key: `l${b.key}`, at: b.at, node: <LogBatchItem key={`l${b.key}`} batch={b} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
+      ...view.chat.map((c) => {
+        const n = nth.get(c.at) ?? 0;
+        nth.set(c.at, n + 1);
+        const key = `c${c.at}-${n}`;
+        return {
+          key,
           at: Date.parse(c.at),
           node: (
-            <li key={`c${c.at}${i}`} className={`chat ${c.seat ?? ""}`}>
+            <li key={key} className={`chat ${c.seat ?? ""}`}>
               <b>{c.nickname}</b>
               {c.text}
             </li>
           ),
-        })),
-      ].sort((a, b) => a.at - b.at),
-    [view.log, view.chat, open],
-  );
+        };
+      }),
+    ].sort((a, b) => a.at - b.at);
+  }, [view.log, view.chat, open]);
   // 只滚日志自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，
   // 底部出一个“新 N 条”，点了回到底部（界面检查第 17 条）。
-  // 按日志行数判断有没有新内容：同一批里追加的行（攻击选完涌动出结果）也算；展开、收起不滚。
+  // 看最后一行变没变来判断有没有新内容，不看条数：视图只带最近 200 条日志、50 条聊天，满了以后条数不再涨。
+  // 同一批里追加的行（攻击选完涌动出结果）也算；展开、收起不滚。
+  // 用 layout effect：满了以后头上的旧行掉出去，浏览器的滚动锚定会把位置往上挪并在下一帧发 scroll 事件，
+  // 普通 effect 可能晚于这个事件，那时 stick 已被误判成“人往上翻了”。赶在绘制前滚到底就没有这个先后问题。
   const stick = useRef(true);
   const [unread, setUnread] = useState(0);
-  const lines = view.log.length + view.chat.length;
-  const seen = useRef({ lines: 0, items: 0 });
-  useEffect(() => {
+  const lastLine = view.log.at(-1);
+  const lastChat = view.chat.at(-1);
+  const tail = [view.log.length, lastLine?.seq, lastLine?.at, lastLine?.text, view.chat.length, lastChat?.at, lastChat?.text].join("|");
+  const seen = useRef<{ tail: string; keys: Set<string> }>({ tail: "", keys: new Set() });
+  useLayoutEffect(() => {
     const box = boxRef.current;
-    const grew = lines > seen.current.lines;
-    const added = items.length - seen.current.items;
-    seen.current = { lines, items: items.length };
-    if (!box || !grew) return;
+    const before = seen.current;
+    seen.current = { tail, keys: new Set(items.map((it) => it.key)) };
+    if (!box || tail === before.tail) return;
     if (stick.current) box.scrollTop = box.scrollHeight;
-    else setUnread((n) => n + Math.max(added, 1));
-  }, [lines]);
+    else setUnread((n) => n + Math.max(items.filter((it) => !before.keys.has(it.key)).length, 1));
+  }, [tail]);
   const toBottom = () => {
     const box = boxRef.current;
     if (box) box.scrollTop = box.scrollHeight;
