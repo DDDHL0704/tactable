@@ -126,6 +126,10 @@ public sealed record ActionOptionView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackWeaponOption[]? Weapons { get; init; }
+
+    // 部署窗口另定的基础费用，0 是免费。没有另定时省略，按单位费用算。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BaseCost { get; init; }
 }
 public sealed record AttackWeaponOption(string CardId, string Label, string[] TargetIds);
 public sealed record ChoiceView(int OptionCount,
