@@ -15,6 +15,7 @@ internal sealed partial class EffectExecution
         "chooseDoorAction" => InteractionFigure() is { } figureId
             && new BoardActions(rules.Room, Board, Seat, default, rules)
                 .EffectDoorActions(figureId, AllowsDoorInteraction(), DoorDamage()).Any(),
+        "openDoor" => Read<bool>("optional") || TargetCandidates(TargetSpecFor("target"), CanOpenDoor).Length > 0,
         "closeDoor" => TargetCandidates(TargetSpecFor("target"), CanCloseDoor).Length > 0,
         "searchSupplyCrate" => CompanionSupplyRecipient() is { } recipient && SearchableSupplyCrates(recipient.Companion).Any(),
         _ => true
