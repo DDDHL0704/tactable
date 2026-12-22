@@ -249,7 +249,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; nearToken?: { defIds: string[]; range: number };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; nearToken?: { defIds: string[]; range: number };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -407,7 +407,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子目标可用 `nearFigure` 要求附近有另一枚符合条件的可见棋子。内层填 `kind: "adjacent"` 或 `kind: "range"`，`objectKind` 填 `figure` 或 `hero`，可用 `minCount` 要求更多棋子。起点是正在筛选的外层候选，内层省略 `anchor` 和 `nearFigure`。秘密议程可在 `hasTargets` 和首个 `choose.source` 使用同一目标筛选。
 - `objectKind: "token"` 可用 `tokenDefIds` 筛选标记物，填一个或多个不重复的定义编号。仅公开身份的正面标记可匹配。可结合 `adjacent` 或 `range` 检查位置，也可用在待选中。
 - `objectKind: "token"` 可用 `controlledBy` 按控制方筛选，`owner` 指效果当前这一方，`opponent` 指对方。沿用标记控制规则：同格或相邻处只有一方棋子才算控制，被携带的标记没有控制方。
-- `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target` 和 `score.per`。要选出单个目标的操作不接受它。
+- `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target`、`collectTargets.target` 和 `score.per`。要选出单个目标的操作不接受它。
+- `awayFrom: {ref, range}` 只留下离 `ref` 超过 `range` 格的对象，隔着墙量不出距离的也留下。`ref` 与 `anchor` 的写法相同。和 `range`、`anchor` 一起用，可以找“离目标 2 格内、但离攻击者不在 2 格内”的标记。
+- `terrain` 按当前地形筛选 `objectKind: "space"` 的格子，含标记物带来的地形。例如用 `{"kind":"context","objectKind":"space","selector":"movement.enteredSpaces","terrain":"~"}` 判断本步是否进入困难地形。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
@@ -704,6 +706,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
 | `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利点。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
+| `collectTargets` | `target`（目标筛选，不能用 `playerChoice` 或 `random`）、`storeAs`。把符合筛选的全部对象记进名单，不弹待选。同一效果里多次用同一个 `storeAs` 时合并，重复的只留一个。之后用 `kind: "context"`、`selector: "<storeAs>"` 逐个处理，`<storeAs>.count` 是个数。名单在 `forEachSeat` 换边后保留，适合“双方各自选定后，被选中的棋子各受一次伤害”。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |

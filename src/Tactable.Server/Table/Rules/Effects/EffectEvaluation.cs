@@ -373,6 +373,7 @@ internal sealed partial class EffectExecution
                 : BoardTargets(spec.ObjectKind, includeWithdrawn)
         };
         var occupiedCells = spec.EmptySpaceOnly == true ? OccupiedFigureCells() : null;
+        var terrain = spec.Terrain is null ? null : TableGeometry.Terrain(Board, rules.Room.Package, actor: null);
         var result = pool.Where(item =>
                 MatchesMapCells(spec, item.Figure) &&
                 (!targetable || CanTarget(item)) &&
@@ -420,6 +421,8 @@ internal sealed partial class EffectExecution
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
                 (spec.ControlledBy is not { } side || ControlledBy(item, side)) &&
+                (spec.AwayFrom is not { } away || IsAwayFrom(item, away)) &&
+                (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&

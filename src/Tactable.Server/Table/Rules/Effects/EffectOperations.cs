@@ -33,6 +33,7 @@ internal sealed partial class EffectExecution
         ["forEachTarget"] = effect => effect.ForEach(),
         ["forEachSeat"] = effect => effect.ForEachSeat(),
         ["score"] = effect => effect.Score(),
+        ["collectTargets"] = effect => effect.CollectTargets(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["revealStoryEvent"] = effect => effect.RevealStoryEvent(),

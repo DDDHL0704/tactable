@@ -24,6 +24,12 @@ internal sealed partial class EffectValidation
                     Require(ReadObject<TargetSpec>(args["per"], args.Label + "的 per").Kind is not ("playerChoice" or "random"),
                         $"{args.Label}的 per 只数数，请用 all 或其他不需要选择的 kind");
                 break;
+            case "collectTargets":
+                args.Target("target", each: true);
+                Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").Kind is not ("playerChoice" or "random"),
+                    $"{args.Label}收下全部符合筛选的对象，请用 all 或其他不需要选择的 kind");
+                args.String("storeAs");
+                break;
             default:
                 return false;
         }
