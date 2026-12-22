@@ -521,7 +521,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 持续议程在 `mission.start` 用 `choose.remember: "campaignHero"` 选英雄时，`source.objectKind` 须为 `hero`。任务内与 `card` 一样，确认结算后还会把所选英雄的存档编号按 `choiceId` 写入该持有实例的 `agendaHeroChoices`。下次任务自动匹配新棋子，原英雄不在候选时跳过选择。放弃任务不保存本次选择。
 - 卡牌来源的 `choose.remember: "card"` 按来源卡牌实例保存所选编号，任务结束时清除。同一牌实例的其他效果可用 `source.cardChoice.<choiceId>` 读取，单时点效果也能保存和读取。当前效果仍可用 `choice.<choiceId>` 读取本次选项。
 - 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
-- 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
+- 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。扣分最多扣到 0，不会出现负分，对方得到的分不受影响。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的大小比较也可用 `{"ref":"..."}` 读取第二个整数。任一引用缺失或读到非整数时条件不成立。`compare` 的 `in` 可用同样的写法读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
 - `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 的 `objectKind` 可填 `deploymentGroup`、`hero`、`figure` 或 `token`，合计座位可见且符合筛选的所有实例余额。没有符合的实例时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
