@@ -278,10 +278,10 @@ internal sealed partial class EffectExecution
 
     private EffectTarget[] TargetCandidates(TargetSpec? spec, Func<EffectTarget, bool>? legal = null)
     {
-        var candidates = spec is not null ? Candidates(spec, limit: false, targetable: true)
-            : FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
-                && CanTarget(target) ? [target] : [];
-        return legal is null ? candidates : candidates.Where(legal).ToArray();
+        if (spec is not null)
+            return Candidates(spec, limit: false, targetable: true, legal: legal);
+        return FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
+            && CanTarget(target) && legal?.Invoke(target) != false ? [target] : [];
     }
 
     private bool CanTarget(EffectTarget target) => target.Figure is null
@@ -313,7 +313,8 @@ internal sealed partial class EffectExecution
     }
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null,
-        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null, bool targetable = false)
+        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null, bool targetable = false,
+        Func<EffectTarget, bool>? legal = null)
     {
         if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
             return [];
@@ -360,7 +361,7 @@ internal sealed partial class EffectExecution
             spec = spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
-            || spec.MinRange.HasValue || spec.LineOfSight.HasValue;
+            || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
@@ -479,13 +480,18 @@ internal sealed partial class EffectExecution
                         ? nearbyFigures.Count(figure => IsWithin(geometry!, item, figure, nearby))
                         : item.Figure is null ? 0
                         : Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length)
-                    >= (nearby.MinCount ?? 1)))
+                    >= (nearby.MinCount ?? 1))
+                && legal?.Invoke(item) != false)
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         if (spec.LowestBy == "damage" && result.Length > 0)
         {
             var minimumDamage = result.Min(item => item.Figure!.Damage);
             result = result.Where(item => item.Figure!.Damage == minimumDamage).ToArray();
         }
+        // 先去掉不合法的再比远近，否则最近的格子放不下时会一个都选不到。隔着走不通的不算。
+        if (spec.Nearest)
+            result = result.Select(item => (Item: item, Distance: Distance(item))).Where(item => item.Distance is not null)
+                .GroupBy(item => item.Distance).MinBy(group => group.Key)?.Select(item => item.Item).ToArray() ?? [];
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
         int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??

@@ -17,6 +17,9 @@ internal sealed partial class EffectExecution
             state.Values.Remove(key);
         foreach (var (key, value) in loop.Choices)
             state.Values[key] = value;
+        // 双方都做完一遍后，条件还成立就再来一遍，例如还有没移动过的标记。
+        if (loop.Remaining.Length == 0 && Read<ConditionExpr>("repeatWhile") is { } again && Matches(again))
+            loop = loop with { Remaining = SeatOrder() };
         if (loop.Remaining is not [var seat, .. var rest])
             return;
 

@@ -257,7 +257,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; groupMarker?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; carrying?: { tokenDefIds: string[]; minCount?: number }; carriedBy?: string; nearToken?: { defIds: string[]; range: number; none?: boolean };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; nearest?: boolean; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; groupMarker?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; carrying?: { tokenDefIds: string[]; minCount?: number }; carriedBy?: string; nearToken?: { defIds: string[]; range: number; none?: boolean };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -420,6 +420,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind: "token"` 可用 `controlledBy` 按控制方筛选，`owner` 指效果当前这一方，`opponent` 指对方。沿用标记控制规则：同格或相邻处只有一方棋子才算控制，被携带的标记没有控制方。
 - `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target`、`collectTargets.target` 和 `score.per`。要选出单个目标的操作不接受它。
 - `awayFrom: {ref, range}` 只留下离 `ref` 超过 `range` 格的对象，隔着墙量不出距离的也留下。`ref` 与 `anchor` 的写法相同。和 `range`、`anchor` 一起用，可以找“离目标 2 格内、但离攻击者不在 2 格内”的标记。
+- `nearest: true` 只留离 `anchor` 最近的对象，一样近的都留。先按其他条件筛，再比远近，可配合 `lineOfSight` 找“视线内最近的棋子”。隔着走不通、量不出距离的不算。用在 `place` 的 `destination` 上就是“尽可能靠近”，放不下的格子先排除。
 - `terrain` 按当前地形筛选 `objectKind: "space"` 的格子，含标记物带来的地形。例如用 `{"kind":"context","objectKind":"space","selector":"movement.enteredSpaces","terrain":"~"}` 判断本步是否进入困难地形。
 - 标记目标可填 `tokenSide: "front" | "back"`，只选正面或背面朝上的标记。
 - `moreTargets` 填 `target` 和 `than` 两个筛选，前者的对象数严格多于后者时成立，例如比较双方在一个区域里的棋子数。只数数，不弹待选。加 `measure: "figureCost"` 改为比较两边棋子的单体费用总和，多人组按增援费算每枚。相等时都不成立。
@@ -608,7 +609,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）、`onPlaced?`（成功放置后执行的操作数组）、`requireCandidate?` 和 `fitAroundDestination?`（布尔值）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点。`requireCandidate` 筛掉没有合法落点的棋子，且本操作为效果首步时，没有落点就不提供发动或支付费用。`fitAroundDestination` 允许所选空格位于完整底座内任意位置。可横放或竖放，若有多种合法落法，再选底座占格。可以在 `onPlaced` 中用 `extraAttack` 的 `optional` 提供攻击。若费用填 `countsAsAttack: true`，跳过攻击也占用本次激活的攻击行动额度。`optional: true` 允许跳过选格。即使只剩一个合法格也询问，跳过不执行 `onPlaced`。 |
 | `pushOutsideRegion` | `target`（在场棋子）、`regionId`（当前地图区域编号）。底座与区域相交时，按合法推移路线找最近的可占格，完整底座必须在区域外。只有一格时自动落位，并列时由棋子控制方选。没有合法落点时该批次报错 |
 | `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，默认可与棋子同格。设 `allowOccupied: false` 可排除在场棋子的完整底座占格，已有标记物仍可同格。填写 `source?`（筛选 `objectKind: "token"` 的 `TargetSpec`）时，逐枚选择在场标记物作为来源，再选它对应的放置格。`destination` 直接填写相邻、范围或视线要求，省略 `anchor`。每个来源最多选一次，没有可用落点的来源不会出现。候选不足时按实际可用数量放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命、防御和地形。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。可用 `terrain?`（`~`、`x` 或 `#`）覆盖本批标记物实例的地形。卡牌效果可填 `linkToCard: true` 将单枚新标记关联到来源牌实例。此时省略 `source`，`count` 为 1。之后该牌可用 `source.placedToken` 读取这枚标记并以它的当前格为中心。标记离场、被携带或对效果座位不可见时引用为空。再次关联时以最新标记为准。 遭遇战可填 `owner: "owner" | "opponent"` 写明归属，`storeAs` 记下放置的标记，供后面的步骤用 `kind: "context"` 引用。 |
-| `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为非负整数或数值表达式，例如引用检定的 `storeAs`。结果为 0 时直接继续后续效果。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。可填布尔值 `excludeSameDef`，默认关闭。开启后，推动有定义的正面标记时，其他可见、正面、未被携带且定义相同的标记只阻挡终点，途中可经过。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。`ignoreTerrain: true` 忽略地形格和地形边，墙、关闭的门和地图外格仍阻挡。选格待选向选择方提供 `movingTokenId` 和选项 `cell`。只有实际改变坐标后才执行 `onMoved` 操作数组。逐格处理时用 `spaces: 1`，把下一步放入本步的 `onMoved`，跳过即停止。 |
+| `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为非负整数或数值表达式，例如引用检定的 `storeAs`。结果为 0 时直接继续后续效果。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。可填布尔值 `excludeSameDef`，默认关闭。开启后，推动有定义的正面标记时，其他可见、正面、未被携带且定义相同的标记只阻挡终点，途中可经过。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。`ignoreTerrain: true` 忽略地形格和地形边，墙、关闭的门和地图外格仍阻挡。选格待选向选择方提供 `movingTokenId` 和选项 `cell`。只有实际改变坐标后才执行 `onMoved` 操作数组。逐格处理时用 `spaces: 1`，把下一步放入本步的 `onMoved`，跳过即停止。任务规定往哪走时，`toward`（引用，如 `choice.prey`）只留离它最近的终点，不能停在原地，已经不能更近就不动；`mostAdjacent`（用 `all` 或 `region` 的棋子筛选）只留相邻棋子最多的终点，原地就是最多时可以不动。两项不能同时填 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
 | `extraAttack` | `attacker`、`perAttackDie?`（按自身基础攻击骰数重复）、`weaponOf?`、`target?`、`controlAttacker?`（由效果座位临时操控攻击棋子，见第 7 节）、`attackerCondition?`（确认追加攻击后、宣告前给攻击棋子施加的状态编号）、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeTargetRefs?`（普通攻击待选排除的对象引用）、`excludeDiceRefs?`（临时攻击排除的选骰记录引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
@@ -746,7 +747,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
-| `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
+| `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
 | `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利点。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
 | `collectTargets` | `target`（目标筛选，不能用 `playerChoice` 或 `random`）、`storeAs`。把符合筛选的全部对象记进名单，不弹待选。同一效果里多次用同一个 `storeAs` 时合并，重复的只留一个。之后用 `kind: "context"`、`selector: "<storeAs>"` 逐个处理，`<storeAs>.count` 是个数。名单在 `forEachSeat` 换边后保留，适合“双方各自选定后，被选中的棋子各受一次伤害”。 |
 | `discardCarried` | `tokenDefIds`、`target?`（一枚棋子）、`count?`（数值或 `"all"`，默认 1）、`storeAs?`。弃掉该棋子携带的标记，不够时有几个弃几个，实际枚数记入 `storeAs`。没带时记 0 并继续 |
@@ -1531,6 +1532,18 @@ type Roll = {
 { "trackers": [{ "id": "beacons", "name": "信标加分", "perSeat": true, "value": 0,
     "bonus": { "points": 6, "per": { "kind": "all", "objectKind": "token",
       "tokenDefIds": ["beacon"], "controlledBy": "owner" } } }] }
+```
+
+例如每轮末巡逻兵各向最近的棋子走 2 格，几枚一样近时由先手选：
+
+```json
+[{ "id": "hunt", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+   "mode": "triggered", "timing": ["round.end"], "operations": [
+     { "type": "forEachTarget", "limit": 8, "target": { "kind": "all", "objectKind": "token", "tokenDefIds": ["rover"] }, "operations": [
+       { "type": "choose", "choiceId": "prey", "required": true, "prompt": "选择追赶谁",
+         "source": { "kind": "playerChoice", "objectKind": "figure", "anchor": "iteration.target", "nearest": true } },
+       { "type": "pushToken", "spaces": 2, "toward": "choice.prey",
+         "target": { "kind": "context", "objectKind": "token", "selector": "iteration.target" } }] }] }]
 ```
 
 遭遇战场景可填 `doors: [{id, edgeIds, name?, nameZh?, locked?, attackable?, openSeats?}]`，把几条门边算成一扇门。字段和规则沿用第 11 节的剧本门。同一张地图的不同任务可以各写各的，抽到哪个任务就用哪个。`edgeIds` 须是地图上的门边，每条边只能属于一扇门。省略 `locked`、`attackable`、`openSeats` 时取地图门边的初值，各边须一致。没写进 `doors` 的门边仍各算一扇。不能和剧本同时使用。
