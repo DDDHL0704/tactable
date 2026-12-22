@@ -186,7 +186,7 @@ public sealed class SkirmishGroupDeploymentTests
         await game.Join(package with
         {
             Cards = [.. package.Cards, kit],
-            Units = package.Units.Select(u => u.Id == "p1-unit-2" ? u with { Cost = 1 } : u).ToArray()
+            Units = package.Units.Select(u => u.Id == "p1-unit-2" ? u with { Cost = 1, Unique = true } : u).ToArray()
         });
         await game.Group("p1", 3);
         var late = await game.Group("p1", 2);
