@@ -2,7 +2,7 @@ using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules;
 
-// 任务自带的公开计数器。每方一份的在桌上写成“编号-座位”，和胜利点的写法一致。
+// 任务自带的公开计数器。每方一份的在桌上写成“编号-座位”，和胜利分的写法一致。
 internal static class SkirmishTrackers
 {
     internal static IEnumerable<TrackerView> For(ScenarioDef scenario) =>
@@ -10,6 +10,11 @@ internal static class SkirmishTrackers
         from seat in tracker.PerSeat ? new[] { "p1", "p2" } : [null]
         select new TrackerView(seat is null ? tracker.Id : $"{tracker.Id}-{seat}",
             ContentName.Display(tracker.Name, tracker.NameZh), seat, tracker.Value) { Bonus = tracker.Bonus is not null };
+
+    // 双方各有一份时，日志要写明是谁的。
+    internal static string Label(RoomState room, TrackerView tracker) =>
+        room.Mode == "skirmish" && tracker.Owner is { } seat && room.Seats.GetValueOrDefault(seat) is { } side
+            ? $"{side.Label} {tracker.Name}" : tracker.Name;
 
     // 效果里只写编号。先找同名的，再找当前这一方的那份。
     internal static int Index(BoardState board, string id, string seat)

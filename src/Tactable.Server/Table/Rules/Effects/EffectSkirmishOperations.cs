@@ -41,7 +41,7 @@ internal sealed partial class EffectExecution
 
     private void Score()
     {
-        // 同一场景可以拿去开别的模式，那里没有胜利点。
+        // 同一场景可以拿去开别的模式，那里没有胜利分。
         if (rules.Room.Mode != "skirmish")
             return;
         var count = Read<TargetSpec>("per") is { } per ? Candidates(per, limit: true).Length : 1;

@@ -683,7 +683,8 @@ export type ChoiceView = {
   prompt?: string;
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
   /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null }[];
+  /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null; cardId?: string | null }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
   /** 这个待选对应的攻击骰卡（#330），只发给选择方、且该方看得到这张卡时才有；嵌套攻击后可能指向更早的卡。 */
   rollId?: string;

@@ -131,7 +131,7 @@ internal sealed partial class EffectExecution
         {
             var tracker = Board.Trackers[index];
             var updated = ModePreset.SetTracker(rules.Room, Board, index, tracker.Value - amount);
-            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {amount} 点{tracker.Name}，{tracker.Value} → {updated.Value}。",
+            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {amount} 点{tracker.Name}，{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value} → {updated.Value}。",
                 Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
         }
         if (actions > 0)

@@ -650,7 +650,7 @@ internal sealed partial class EffectExecution
             return;
         }
         var updated = ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + delta);
-        var detail = $"{tracker.Name} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
+        var detail = $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
         // 遭遇战的计数器双方都看得到，变动也公开记录。
         if (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish")
             state.Details.Add(detail);
@@ -674,7 +674,7 @@ internal sealed partial class EffectExecution
     {
         var high = ScorePaymentLimit();
         if (high < 1)
-            throw new OperationError("没有可支付的胜利点");
+            throw new OperationError("没有可支付的胜利分");
 
         // 正常对局不到 40 分。手动设成大数时，先缩小范围，避免按计分值创建海量选项。
         var low = 1;
@@ -691,8 +691,8 @@ internal sealed partial class EffectExecution
                 low = mid + 1;
         }
         var options = Enumerable.Range(low, high - low + 1)
-            .Select(n => new ChoiceOptionView(n.ToString(), $"支付 {n} 点胜利点")).ToArray();
-        if (Pick("payment", options, "选择支付给对方的胜利点", always: true) is not { } selected)
+            .Select(n => new ChoiceOptionView(n.ToString(), $"支付 {n} 胜利分")).ToArray();
+        if (Pick("payment", options, "选择支付给对方的胜利分", always: true) is not { } selected)
             return;
 
         var amount = int.Parse(selected, CultureInfo.InvariantCulture);
@@ -701,7 +701,7 @@ internal sealed partial class EffectExecution
         ModePreset.SetTracker(rules.Room, Board, from, (long)Board.Trackers[from].Value - amount);
         ModePreset.SetTracker(rules.Room, Board, to, (long)Board.Trackers[to].Value + amount);
         state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(amount);
-        state.Details.Add($"{rules.Room.Seats[Seat].Label}向对方支付 {amount} 点胜利点。");
+        state.Details.Add($"{rules.Room.Seats[Seat].Label} 向对方支付 {amount} 胜利分。");
         state.Changed = true;
     }
 
@@ -725,7 +725,7 @@ internal sealed partial class EffectExecution
         var fromUpdated = ModePreset.SetTracker(rules.Room, Board, fromIndex, (long)from.Value - transferred);
         var to = Board.Trackers[toIndex];
         var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
-        rules.Log("effect.result", $"{GroupDisplay.Figure(Board, figure)} 转移 {transferred} 点计分，{from.Value} → {fromUpdated.Value}，{to.Value} → {toUpdated.Value}。",
+        rules.Log("effect.result", $"{GroupDisplay.Figure(Board, figure)} 转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
             Stories.StoryVisibility.Intersect(Audience, figure.Owner));
         state.Changed = true;
     }
@@ -1119,15 +1119,16 @@ internal sealed partial class EffectExecution
                 return;
         }
         var surges = Read<SurgeDef[]>("surges");
-        var countsAsActionValue = Arg("countsAsAction");
-        var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            && countsAsActionValue.GetBoolean();
-        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
-            Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
-            Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
-            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id));
+        rules.InsertAction(InsertedOrder(figure, points, attackTarget, attack, surges));
         state.Changed = true;
     }
+
+    private InsertedAction InsertedOrder(FigureView figure, int? points, AttackTarget? target, AttackDef? attack, SurgeDef[]? surges) =>
+        new(figure.Id, ArgText("actionKind"), points, target, attack, surges,
+            CountsAsAction: Arg("countsAsAction").ValueKind == JsonValueKind.True,
+            Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
+            Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
+            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id);
 
     private string? ResolveAttackWeapon(string? selector) => selector switch
     {
@@ -1166,6 +1167,12 @@ internal sealed partial class EffectExecution
                 ? FindTarget(Reference(reference)) is { } target && CanReplaceAttackTargetWith(target, ignoreRange)
                 : TargetCandidates(TargetSpecFor("target")).Any(target => CanReplaceAttackTargetWith(target, ignoreRange));
         }
+        if (operation == "insertAction")
+            // 只插入一次计费攻击的能力，打不了就不列出，免得发动后没有效果或白付行动。
+            return ArgText("actionKind") != "attack"
+                || Arg("countsAsAction").ValueKind != JsonValueKind.True && Arg("countsAsAttack").ValueKind != JsonValueKind.True
+                || TargetCandidates(TargetSpecFor("target")).Any(candidate => candidate.Figure is { } figure
+                    && InsertedOrder(figure, null, null, Read<AttackDef>("attack"), null).CanAttack(rules, figure));
         if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));

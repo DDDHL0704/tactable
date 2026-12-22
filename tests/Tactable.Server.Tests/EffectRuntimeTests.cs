@@ -843,7 +843,7 @@ public sealed class EffectRuntimeTests
         };
         var room = TestRoom(package with { Effects = [effect] });
         room.Board.Trackers[0] = room.Board.Trackers[0] with { Value = 3 };
-        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 2));
+        room.Board.Trackers.Add(new("vp-p2", "胜利分", "p2", 2));
         PackageValidation.Validate(room.Package);
         var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("resource-roll"));
         EffectRuntime.Enqueue(context, RuleTiming.ActivationStart, "activation", new());
@@ -1128,7 +1128,7 @@ public sealed class EffectRuntimeTests
         };
         var room = TestRoom(package with { Effects = [effect], Scenarios = package.Scenarios
             .Select(item => item.Id == scenario.Id ? scenario : item).ToArray() });
-        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 3));
+        room.Board.Trackers.Add(new("vp-p2", "胜利分", "p2", 3));
         room.Board.Figures.AddRange([
             NoticeFigure("in-zone-a", "group-a", "p1", Unit, 1, 1) with { W = 2 },
             NoticeFigure("in-zone-b", "group-b", "p1", Unit, 2, 1),
@@ -10099,6 +10099,31 @@ public sealed class EffectRuntimeTests
         Assert.Contains(undone.Zones.Single(z => z.Id == "p1-hand").Cards, c => c.DefId == card);
     }
 
+    // 能力没写“限自己激活时”，也只在自己激活时列出。
+    [Fact]
+    public async Task UnitAbilitiesAreListedOnlyForTheActingFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("flame", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"damage","target":{"kind":"self"},"amount":1}""") with { Mode = "activated", Cost = new("action", 1) };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var groups = new[] { await Place(red, "p1", 1, 1, token), await Place(red, "p1", 3, 1, token) };
+        foreach (var group in groups)
+        {
+            var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            var option = Assert.Single(view.Action.Available, o => o.Type == "effect.activate");
+            Assert.Contains(group.FigureIds[0], option.Id);
+            view = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+            Assert.Equal(1, view.Figures.Single(f => f.Id == group.FigureIds[0]).Damage);
+            await red.Apply(new { type = "activation.end" }, token);
+        }
+    }
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {
@@ -10120,6 +10145,53 @@ public sealed class EffectRuntimeTests
         var after = await player.Apply(Choose(started, "attack"), token);
         Assert.Equal(1, after.Action.ActionsLeft);
         Assert.Contains(after.Rolls, roll => roll.AttackerFigureId == group.FigureIds[0]);
+    }
+
+    // 计为攻击行动的特殊行动，在攻击次数或行动用完、没有目标时都不该列出。
+    [Theory]
+    [InlineData("ready", true)]
+    [InlineData("attacked", false)]
+    [InlineData("noTarget", false)]
+    public async Task SpecialAttackIsOfferedOnlyWhileItCanStart(string mode, bool offered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("charged", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","countsAsAction":true}""") with
+            { Mode = "activated" };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var attacker = group.FigureIds[0];
+        var defender = mode == "noTarget" ? null : (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (mode == "attacked")
+            table = await red.Apply(new
+            {
+                type = "attack.roll", attackerFigureId = attacker,
+                targetFigureId = defender,
+                attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+            }, token);
+
+        Assert.Equal(offered, table.Action.Available.Any(option => option.Type == "effect.activate"));
+        if (!offered)
+            return;
+        var id = table.Action.Available.Single(option => option.Type == "effect.activate").Id;
+        table = await red.Apply(new { type = "effect.activate", effectId = id }, token);
+        Assert.Equal("action.inserted", table.Action.Choice?.Kind);
+        table = await red.Apply(Choose(table, "attack"), token);
+        while (table.Action.Choice is { } choice)
+            table = await red.Apply(Choose(table, (choice.Options!.FirstOrDefault(o => o.Id == "finish") ?? choice.Options![0]).Id), token);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        // 打过一次就不再列出，撤销回去又能用。
+        Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+        table = await red.Apply(new { type = "undo" }, token);
+        while (table.Action.ActionsLeft < 2 || table.Action.Choice is not null)
+            table = await red.Apply(new { type = "undo" }, token);
+        Assert.Contains(table.Action.Available, option => option.Type == "effect.activate");
     }
 
     [Theory]
@@ -12571,7 +12643,7 @@ public sealed class EffectRuntimeTests
             Hint = new("响应攻击")
         };
         var room = TestRoom(package with { Effects = [effect] });
-        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 0));
+        room.Board.Trackers.Add(new("vp-p2", "胜利分", "p2", 0));
         room.Board.Figures.AddRange([
             NoticeFigure("attacker", "attackers", "p1", Unit, 1, 1),
             NoticeFigure("defender", "defenders", "p2", Enemy, 2, 1)
@@ -14033,7 +14105,7 @@ public sealed class EffectRuntimeTests
 
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
-        { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
+        { Trackers = [new("vp-p1", "胜利分", "p1", 0)] });
 
     [Theory]
     [InlineData(3, true, true, true)]
@@ -15650,7 +15722,8 @@ public sealed class EffectRuntimeTests
         {
             Assert.Equal(cardId, Assert.Single(Cards(view, "hand")).Id);
             Assert.Empty(Cards(attack, "discard"));
-            Assert.DoesNotContain(Cards(attack, "hand"), c => c.DefId is not null);
+            // 对手看不到牌面，但张数要对。
+            Assert.Null(Assert.Single(Cards(attack, "hand")).DefId);
         }
         else
             Assert.Equal(cardId, Assert.Single(Cards(attack, "discard")).Id);
@@ -15798,6 +15871,7 @@ public sealed class EffectRuntimeTests
         Assert.Contains(other.Log, l => l.Text.Contains("洗混指令牌堆"));
         Assert.DoesNotContain(other.Log, l => l.Text.Contains("演习乙") || l.Text.Contains("演习丙"));
         Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
+        Assert.Equal(Zone(view, "hand").Cards.Length, Zone(other, "hand").Cards.Length);
         if (drew)
             Assert.Equal("p1-card-02", Zone(view, "hand").Cards.Single().DefId);
         else

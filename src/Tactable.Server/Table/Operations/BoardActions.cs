@@ -454,7 +454,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             return $"{verb}计数器 {tracker.Name}";
         }
         var updated = ModePreset.SetTracker(room, board, index, value);
-        return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {updated.Value}";
+        return $"{verb}计数器 {SkirmishTrackers.Label(room, tracker)}，{tracker.Value} → {updated.Value}";
     }
 
     private string SetInitiative()

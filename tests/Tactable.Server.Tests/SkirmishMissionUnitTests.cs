@@ -192,6 +192,49 @@ public sealed class SkirmishMissionUnitTests
         Assert.Null(undone.SkirmishResult);
     }
 
+    // 回合末五名向导各走 4 格，进格效果在同一次结算里触发 20 次。
+    [Fact]
+    public async Task SeveralEscortsCanWalkInOneRoundEnd()
+    {
+        const string march = """
+            {"id":"march","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["round.end"],"operations":[
+                {"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"figure","tags":["guide"]},
+                  "operations":[{"type":"move","mode":"voluntarySpaces","points":4,"allowStay":true,"resolveMovementHooks":true,
+                    "target":{"kind":"context","objectKind":"figure","selector":"iteration.target"},
+                    "destination":{"kind":"playerChoice","objectKind":"space"}}]}]}
+            """;
+        const string step = """
+            {"id":"step","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["figure.enterSpace"],"conditions":{"type":"tag","ref":"movement.figure","tag":"guide"},
+              "operations":[{"type":"forEachSeat","operations":[{"type":"score","points":1}]}]}
+            """;
+        int[] columns = [0, 1, 3, 5, 10];
+        await using var game = new Game();
+        await game.Join(await Package(game, columns.Select(x => new ScenarioToken("guide", x, 0) { Zone = "p1" }).ToArray(), Escort, march, step));
+        await Place(game, "p1", 3, 2, 8);
+        await Place(game, "p2", 3, 9, 8);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        foreach (var _ in columns)
+        {
+            if (view.Action.Choice?.Options is null)
+                view = await game.Pending(game.Red, view);
+            // 行走顺序跟着随机编号变。向导可以同格，不用避开先走的。
+            var cell = view.Action.Choice!.Options!.First(o => columns.Any(x => o.Id == $"cell:{x}:4"));
+            view = await game.Choose(game.Red, view, cell.Id);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(columns.Length, view.Figures.Count(f => f.UnitDefId == "guide-unit" && f.Y == 4));
+        Assert.Equal((20, 20), (Points(view, "p1"), Points(view, "p2")));
+
+        await game.Restart();
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        while (undone.Figures.Any(f => f.UnitDefId == "guide-unit" && f.Y != 0))
+            undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(0, Points(undone, "p1"));
+    }
+
     [Fact]
     public async Task LosingAnEscortDoesNotEndTheGameOrAwardAGroup()
     {
