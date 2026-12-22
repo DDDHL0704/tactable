@@ -63,6 +63,7 @@ public sealed class SkirmishMissionActionTests
         var package = await Package(game, responds ? [Report] : []);
         await game.Join(package with
         {
+            Tokens = [.. package.Tokens, new("terminal", "终端", "#4080c0", null)],
             Scenarios = package.Scenarios.Select(s => s.Id != "supplies" ? s : s with
                 { Tokens = [new("beacon", 1, 0), new("terminal", 3, 0)] }).ToArray()
         });
