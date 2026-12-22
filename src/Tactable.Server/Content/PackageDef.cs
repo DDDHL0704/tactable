@@ -363,6 +363,9 @@ public sealed record SkirmishUpgradeDef(string? Faction, string? Rank, bool Uniq
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int CommandCostBonus { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AllowedArmyUnitIds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UniqueArmy { get; init; }
 

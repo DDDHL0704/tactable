@@ -36,6 +36,8 @@ internal static class SkirmishRoster
             var definition = cards[card.DefId];
             if (!card.FaceUp || card.Disabled || card.SecretOwner is not null)
                 throw new OperationError($"{label} 的升级牌必须公开生效");
+            if (upgrade.AllowedArmyUnitIds is { } allowed && units.Any(unit => !allowed.Contains(unit.Id)))
+                throw new OperationError($"{label} 的部署组不符合升级牌「{ContentName.Display(definition.Name, definition.NameZh)}」的组军名单");
             if (upgrade.RequiredUnitId is { } id)
             {
                 if (!units.Any(unit => unit.Id == id))
