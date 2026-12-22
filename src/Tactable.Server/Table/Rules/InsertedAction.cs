@@ -55,13 +55,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         }
 
         var options = new List<ChoiceOptionView>();
-        var canAttack = ActionKind != "move"
-            && (!CountsAsAttack || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
-            && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
-            && new BoardActions(rules.Room, rules.Board, figure.Owner, default, attackSourceEffectId: SourceEffectId)
-                .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
-                    weaponAttackType: WeaponAttackType, modifiers: Modifiers)
-                .Targets.Length > 0;
+        var canAttack = ActionKind != "move" && CanAttack(rules, figure);
         if (FollowUpAttack)
         {
             if (canAttack)
@@ -74,6 +68,16 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell }));
         Ask(rules, figure, options);
     }
+
+    internal bool CanAttack(RuleBatchContext rules, FigureView figure) =>
+        (!CountsAsAttack && !CountsAsAction || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
+        // 计为行动时还要付得起。和开始攻击时用同一套检查，避免列出后又拒绝。
+        && (!CountsAsAction || ActionEngine.ActionReason(rules.Room, rules.Board, rules.Board.Activation!, figure, "attack") is null)
+        && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
+        && new BoardActions(rules.Room, rules.Board, figure.Owner, default, attackSourceEffectId: SourceEffectId)
+            .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
+                weaponAttackType: WeaponAttackType, modifiers: Modifiers)
+            .Targets.Length > 0;
 
     private void Ask(RuleBatchContext rules, FigureView figure, List<ChoiceOptionView> options)
     {
