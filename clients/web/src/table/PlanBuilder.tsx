@@ -93,7 +93,11 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按显示的名字排（有中文按拼音）。
   const units = rosterFor(pkg, seat, p.campaign).sort((a, b) => a.cost - b.cost || zhName(a).localeCompare(zhName(b), "zh-Hans-CN"));
   const cards = pkg.cards.filter((c) => !c.side || c.side === seat);
-  const decks = [...new Set(cards.map((c) => c.deck))].sort((a, b) => a.localeCompare(b, "zh-Hans-CN", { numeric: true }));
+  // 遭遇战只用得上指令牌和升级牌：战役包里几十个战役牌堆不列，指令牌排最前、默认打开。包里两样都没有时照旧全列。
+  const kept = p.campaign ? [] : cards.filter((c) => c.deck === "command" || c.skirmishUpgrade).map((c) => c.deck);
+  const decks = [...new Set(kept.length ? kept : cards.map((c) => c.deck))].sort(
+    (a, b) => Number(b === "command") - Number(a === "command") || a.localeCompare(b, "zh-Hans-CN", { numeric: true }),
+  );
   const unitPeek = useUnitPeek();
   const [deckOpen, setDeckOpen] = useState(decks[0] ?? "");
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
@@ -298,7 +302,7 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
                   const n = pickedIn(d);
                   return (
                     <button key={d} className={d === deckOpen ? "on" : ""} onClick={() => setDeckOpen(d)}>
-                      <span>{d}</span>
+                      <span>{d === "command" ? "指令牌" : d}</span>
                       {n > 0 && <b>{n}</b>}
                     </button>
                   );
