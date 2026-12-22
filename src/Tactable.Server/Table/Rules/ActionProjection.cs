@@ -26,12 +26,16 @@ internal static class ActionProjection
             {
                 if (seat == deploymentWindowSeat)
                 {
-                    // 先验证费用，保留可以另外指定落点的组。
                     var window = board.Story?.DeploymentWindow;
-                    var deployment = StatusDeployment.View(room,
-                        (window?.MaxTotalCost is not null || window?.DeploymentDiscount is not null || window?.WindowCosts is not null)
-                        && canCompleteDeployment is not null
-                            ? order => canCompleteDeployment(order with { PreviewCostOnly = true }) : null);
+                    var checkDistance = window?.OptionalDeployment == true && room.Package.Scenarios
+                        .Single(item => item.Id == room.ScenarioId).Script?.OptionalDeploymentMinHeroDistance is not null;
+                    var checkCost = window?.MaxTotalCost is not null || window?.DeploymentDiscount is not null
+                        || window?.WindowCosts is not null;
+                    // 只有整组可选部署需要试放，增援不受英雄距离限制。
+                    var deployment = StatusDeployment.View(room, (checkDistance || checkCost) && canCompleteDeployment is not null
+                        ? order => checkDistance && !order.Reinforce ? canCompleteDeployment(order)
+                            : !checkCost || canCompleteDeployment(order with { PreviewCostOnly = true })
+                        : null);
                     var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
                     var costs = window?.WindowCosts;

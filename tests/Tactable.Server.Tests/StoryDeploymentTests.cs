@@ -1652,6 +1652,7 @@ public sealed class StoryDeploymentTests
     [InlineData("required")]
     [InlineData("optional")]
     [InlineData("restricted")]
+    [InlineData("too-close")]
     [InlineData("status")]
     public async Task SeatCompanionReDeploysOnlyInOptionalDeployment(string deployment)
     {
@@ -1683,6 +1684,13 @@ public sealed class StoryDeploymentTests
         var effects = package["effects"]!.AsArray();
         var windowOperation = effects[1]!["operations"]![0]!;
         windowOperation["optionalDeployment"] = deployment != "required";
+        if (deployment == "too-close")
+        {
+            script["optionalDeploymentMinHeroDistance"] = 3;
+            script["setup"]!["fixedHeroPlacements"] = JsonNode.Parse("""[{"unitDefId":"p2-unit-3","cell":[1,1]}]""");
+            windowOperation["regionId"] = "west";
+            windowOperation["strictRegion"] = true;
+        }
         if (deployment == "restricted")
         {
             windowOperation["regionId"] = "east";
@@ -1750,7 +1758,7 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain(afterHero.Action.Available, item => item.Type == "effect.activate");
 
         var act = deploymentView.Action.Available.SingleOrDefault(item => item.Type == "effect.activate");
-        if (deployment == "required")
+        if (deployment is "required" or "too-close")
         {
             Assert.Null(act);
             Assert.False((await officer.Do(new { type = "effect.activate", effectId = "replace-rover" }, token)).Ok);

@@ -1,6 +1,8 @@
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -22,6 +24,33 @@ internal static class StoryDeploymentCells
         return areas is { Length: > 0 }
             ? areas.SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet()
             : null;
+    }
+
+    public static HashSet<Cell>? NearHeroes(RoomState room, BoardState board, FigureView figure)
+    {
+        if (board.Story is not { } story
+            || room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script?.OptionalDeploymentMinHeroDistance
+                is not { } minimum)
+            return null;
+
+        var geometry = TableGeometry.For(board, room.Package);
+        var blocked = new HashSet<Cell>();
+        var terrain = ActionEngine.IsMassive(room, figure) || EffectRuntime.IsMobile(board, figure)
+            ? TableGeometry.Terrain(board, room.Package, actor: null) : null;
+        foreach (var hero in board.Figures.Where(f => story.HeroGroups.Contains(f.GroupId) && StatusDeployment.IsOnMap(f)))
+        {
+            var source = MeasureTarget.ForFigure(hero.Id);
+            blocked.UnionWith(geometry.CellsByDistance(source).TakeWhile(step => step.Distance < minimum)
+                .Select(step => step.Cell));
+            // 机动或巨型棋子可占用阻挡格。该格只能作数格终点，不能让距离穿过它。
+            if (terrain is null)
+                continue;
+            for (var y = 0; y < terrain.Length; y++)
+            for (var x = 0; x < terrain[y].Length; x++)
+                if (terrain[y][x] == '#' && geometry.Distance(source, MeasureTarget.ForMobileObject(new(x, y))) < minimum)
+                    blocked.Add(new(x, y));
+        }
+        return blocked;
     }
 
     public static StoryRegion[] ResolveRegions(StoryMapStage? stage, BoardState board)

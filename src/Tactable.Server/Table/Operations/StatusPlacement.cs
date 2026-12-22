@@ -40,10 +40,12 @@ internal sealed partial class BoardActions
         if (explicitCells is not null && explicitCells.Length != placing.Length)
             throw new OperationError("请给每枚部署棋子指定一个格子");
 
+        var excluded = pending.OptionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
         while (selected.Length < placing.Length)
         {
             var figure = placing[selected.Length];
-            var candidates = StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure, deploy: true);
+            var candidates = StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure,
+                deploy: true, excluded: excluded);
             Cell cell;
             if (explicitCells is not null)
             {
