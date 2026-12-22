@@ -512,6 +512,49 @@ public sealed class StatusDeploymentTests
         Assert.Equal(expected, Threat(await commander.Apply(done, token)));
     }
 
+    // 字段只写窗口另定的费用，免费要写 0，没有另定就不带。实际扣的威胁要和它一致。
+    [Theory]
+    [InlineData("""{"deploy":3,"reinforce":1}""", 3, 1)]
+    [InlineData("""{"deploy":0,"reinforce":0}""", 0, 0)]
+    [InlineData("""{"deploy":4}""", 4, null)]
+    [InlineData(null, null, null)]
+    public async Task WindowReportsItsOwnBaseCosts(string? costs, int? deployCost, int? reinforceCost)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        package["units"]![0]!["cost"] = 5;
+        package["units"]![0]!["reinforceCost"] = 2;
+        if (costs is not null)
+            package["scenarios"]![0]!["script"]!["events"]![0]!["actions"]![0]!["windowCosts"] = JsonNode.Parse(costs);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        await commander.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.Owner == "p1" && group.Id != guard.Id);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 10 }, token);
+
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        foreach (var (type, cost) in new[] { ("status.deploy", deployCost), ("status.reinforce", reinforceCost), ("status.deployDone", null) })
+        {
+            var option = Assert.Single(opened.Action.Available, item => item.Type == type);
+            Assert.Equal(cost, option.BaseCost);
+            Assert.Equal(cost is not null, JsonSerializer.SerializeToNode(option, Database.Json)!.AsObject().ContainsKey("baseCost"));
+        }
+
+        var reinforced = await commander.Apply(new { type = "status.reinforce", groupId = guard.Id }, token);
+        Assert.Equal(10 - (reinforceCost ?? 2), Threat(reinforced));
+        var deployed = await commander.Apply(new { type = "status.deploy", groupId = reserve.Id }, token);
+        Assert.Equal(Threat(reinforced) - (deployCost ?? 5), Threat(deployed));
+    }
+
     [Fact]
     public async Task WindowPriceFeedsCostResponseAndUsedSlotSurvivesRestart()
     {
