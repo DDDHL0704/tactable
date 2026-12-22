@@ -851,7 +851,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
 - `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
-- 已支付行动的特殊效果可用 `insertAction` 配置 `actionKind: "attack"`、`countsAsAttack: true`。棋子须正在激活，且符合当前的攻击额度、行动限制与目标规则。确认合法目标格时占用攻击额度，剩余行动数沿用效果扣费后的值。跳过或攻击目标未确认时保留额度。`countsAsAttack` 和 `countsAsAction` 二选一。可先使用 `move.mode: "voluntarySpaces"` 按格数移动，再给出这个攻击待选。
+- 已支付行动的特殊效果可用 `insertAction` 配置 `actionKind: "attack"`、`countsAsAttack: true`。棋子须正在激活，且符合当前的攻击额度、行动限制与目标规则。确认合法目标格时占用攻击额度，剩余行动数沿用效果扣费后的值。跳过或攻击目标未确认时保留额度。`countsAsAttack` 和 `countsAsAction` 二选一。可先使用 `move.mode: "voluntarySpaces"` 按格数移动，再给出这个攻击待选。 `countsAsAction` 在开始攻击时才扣行动，同样看剩余行动、攻击额度和合法目标。首步是这种计费攻击的主动能力，打不了时不列出。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
 - `claimInitiative` 和 `waitForReadyLead` 用于 `round.start` 或 `card.commandPlay`。轮初指令牌用 `commandWindow: "round.start"`。牌被取消时不改变先手和激活资格。暂缓期间不能插入整组激活，另一方也不能向暂缓方让过。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
