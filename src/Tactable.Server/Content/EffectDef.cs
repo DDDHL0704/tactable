@@ -183,6 +183,9 @@ public sealed record TargetSpec(string Kind)
     public CarryingSpec? Carrying { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupMarker { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? NearFigure { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

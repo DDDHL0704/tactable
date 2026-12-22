@@ -195,6 +195,9 @@ internal sealed partial class EffectExecution
         ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
         ["defeat"] = effect => effect.Defeat(),
         ["reduceDefeatPoints"] = effect => effect.ReduceDefeatPoints(),
+        ["doubleDefeatPoints"] = effect => effect.DoubleDefeatPoints(),
+        ["placeSecretMarker"] = effect => effect.PlaceSecretMarker(),
+        ["revealSecretMarkers"] = effect => effect.RevealSecretMarkers(),
         ["addCleave"] = effect => effect.AddCleave(),
         ["addBlast"] = effect => effect.AddBlast(),
         ["reduceBlast"] = effect => effect.ReduceBlast(),
@@ -570,7 +573,8 @@ internal sealed partial class EffectExecution
         string? targetId = null;
         if (ArgText("targetRef") is { } targetRef)
         {
-            if (ContextTargets(targetRef).Take(2).ToArray() is not [var target])
+            // 引用也可以是部署组，用来做“每组每轮第一次”。
+            if (ContextTargets(targetRef).Concat(ContextTargets(targetRef, "deploymentGroup")).Take(2).ToArray() is not [var target])
                 return;
             targetId = target.Id;
         }
