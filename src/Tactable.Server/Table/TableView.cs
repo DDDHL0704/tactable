@@ -296,7 +296,12 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
 }
-public sealed record TrackerView(string Id, string Name, string? Owner, int Value);
+public sealed record TrackerView(string Id, string Name, string? Owner, int Value)
+{
+    // 额外胜利分。判胜时和已得的胜利点相加。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Bonus { get; init; }
+}
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

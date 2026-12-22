@@ -73,6 +73,7 @@ internal sealed partial class EffectValidation
             Require(Text(effect.Id) && ids.Add(effect.Id), $"{label}的编号不能为空或重复");
             Require(found, $"{label}的来源引用无效");
             validator.ValidateEffect(effect, label);
+            ValidateMissionRegions(package, effect, label);
         }
     }
 
