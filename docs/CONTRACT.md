@@ -1460,7 +1460,7 @@ type Roll = {
             { "tokenDefIds": ["heavy-crate"], "noAttackBaseSize": { "w": 1, "h": 1 } }] }
 ```
 
-遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。处于阻挡地形时，该标记可作为互动和判断控制的量距端点，不能借此穿过阻挡格。以下两种选项互斥。
+遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。遭遇战的标记处于阻挡地形时，都可作为互动和判断控制的量距端点，效果里的 `controlledBy` 也一样，不能借此穿过阻挡格。以下两种选项互斥。
 
 - `backPoints` 为非负整数。棋子可通过 `interact` 翻转该类标记，每方每轮合计一次。反面也参与控制，按 `backPoints` 计分。
 - `markers` 让双方开局各领 `count` 枚标记（正整数）。首轮先手和对手分别使用两个不同的非空标签。只读计数器 `control-p1`、`control-p2` 记录余量。每方在同一目标上只得分一次，须有余量。得分后将一枚本方标记移到目标的 `markers`，编号与该方计数器相同。交换先手不交换标记。

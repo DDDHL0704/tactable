@@ -85,8 +85,8 @@ internal static partial class TableGeometry
     public static MeasureTarget TokenEndpoint(RoomState room, BoardState board, TokenView token)
     {
         var cell = new Cell(token.X, token.Y);
-        // 仅将计分物件所在格作为量距端点，阻挡格本身仍不能穿过。
-        if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
+        // 遭遇战任务会把标记摆在阻挡格上，旁边的棋子要能互动和控制。只作量距端点，阻挡格本身仍不能穿过。
+        if (room.Mode == "skirmish")
             return MeasureTarget.ForMobileObject(cell);
         var mobile = MissionInteractions.TokenRef(board, token.Id) is { } reference
             && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
