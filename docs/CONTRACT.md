@@ -763,7 +763,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
 | `setAsideGroup` | `target`（必须筛选 `objectKind: "deploymentGroup"`）。只用于任务来源的 `skirmish.beforeZones` 和 `skirmish.beforeDeployment`。把所选组放在一旁，规则和升级牌留组一样：`groups[].setAside` 为真，不上场、不激活，不参与全灭判负，仍计入组军费用。 |
 | `deployAsideGroup` | `target`（必须筛选 `objectKind: "deploymentGroup"`）、`regionId`（场景 `regions` 里的编号）。只用于任务来源。当前效果结算完后，由组的主人把放在一旁的组逐枚摆进该区域，放不下时取最近的合法格。整组落位后清除 `setAside`，触发部署后效果。不在一旁的组跳过。 |
-| `placeSecretMarker` | `markerId`、`label`、`target`（必须筛选 `objectKind: "deploymentGroup"`）、`optional?`。只用于任务来源。当前座位在所选组上暗放一枚标记，每组最多一枚，已放过的组不再列出。揭示前只有放置方看得到是哪一种。 |
+| `placeSecretMarkers` | `markers: {markerId, label, optional?}[]`（1 到 8 枚）、`target`（必须筛选 `objectKind: "deploymentGroup"`）。只用于任务来源。当前座位按 `markers` 的顺序逐枚选组，每组最多一枚，选过的组不再列出，`optional: true` 的可以跳过。全部选完才一起放下，对手只看到哪些组有标记，看不到放置先后。揭示前只有放置方看得到是哪一种。例如 `{"type":"placeSecretMarkers","markers":[{"markerId":"trap","label":"陷阱"},{"markerId":"cache","label":"储备","optional":true}],"target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}}`。 |
 | `revealSecretMarkers` | `target`（必须筛选 `objectKind: "deploymentGroup"`）。只用于任务来源。揭示所选组上暗放的标记，变成普通的部署组标记，之后可用 `markerCount` 判断。没有暗放标记时跳过。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |

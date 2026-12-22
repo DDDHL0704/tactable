@@ -1,3 +1,4 @@
+using Tactable.Server.Content;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -23,16 +24,35 @@ internal sealed partial class EffectExecution
 
     private void DoubleDefeatPoints() => state.Changed |= rules.DoubleVictoryPointGroups.Add(Reference("defeat.groupId")!);
 
-    private void PlaceSecretMarker()
+    private void PlaceSecretMarkers()
     {
-        var placed = Board.SecretGroupMarkers ?? [];
-        // 每组最多暗放一枚，已经放过的不再列为选项。
-        var target = Target(legal: item => item.Kind == "deploymentGroup" && placed.All(marker => marker.GroupId != item.Id),
-            optional: Read<bool>("optional"));
-        if (target is null)
+        var markers = Read<SecretMarkerSpec[]>("markers")!;
+        var before = Board.SecretGroupMarkers ?? [];
+        var candidates = TargetCandidates(Read<TargetSpec>("target")!);
+        var chosen = new Dictionary<string, SecretGroupMarker>(StringComparer.Ordinal);
+        for (var i = 0; i < markers.Length; i++)
+        {
+            // 每组最多暗放一枚，已经放过的不再列为选项。
+            var open = candidates.Where(item => !chosen.ContainsKey(item.Id) && before.All(marker => marker.GroupId != item.Id))
+                .Select(TargetOption).ToArray();
+            if (open.Length == 0)
+                break;
+            var key = $"secret:{i}";
+            var id = Pick(key, open, $"选择暗放「{markers[i].Label}」的部署组（{i + 1}/{markers.Length}）", always: true,
+                optional: markers[i].Optional);
+            if (id is not null)
+                chosen[id] = new(id, Seat, markers[i].MarkerId!, markers[i].Label!);
+            else if (!state.Selections.ContainsKey(key))
+                return; // 还在等这一枚。没选跳过就不往下走。
+        }
+
+        // 全部选完才一起放下，按桌上的组顺序记，对手不能按先后猜出哪枚是哪种。
+        var groups = Board.Groups.Where(group => chosen.ContainsKey(group.Id)).ToArray();
+        if (groups.Length == 0)
             return;
-        Board.SecretGroupMarkers = [.. placed, new(target.Id, Seat, ArgText("markerId")!, ArgText("label")!)];
-        rules.Log("group.secretMarker", $"{EffectLabel}，{rules.Room.Seats[Seat].Label} 在 {target.Label} 上暗放 1 枚标记");
+        Board.SecretGroupMarkers = [.. before, .. groups.Select(group => chosen[group.Id])];
+        rules.Log("group.secretMarker", $"{EffectLabel}，{rules.Room.Seats[Seat].Label} 在 "
+            + $"{string.Join("、", groups.Select(group => group.Label))} 上各暗放 1 枚标记");
         state.Changed = true;
     }
 
