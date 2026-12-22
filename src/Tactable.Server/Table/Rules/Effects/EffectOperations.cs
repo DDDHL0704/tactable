@@ -649,7 +649,11 @@ internal sealed partial class EffectExecution
             resourceStarted = true;
             return;
         }
-        var updated = ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + delta);
+        var value = (long)tracker.Value + delta;
+        // 胜利分扣到 0 为止，不会欠分。
+        if (delta < 0 && rules.Room.Mode == "skirmish" && tracker.Id is ("vp-p1" or "vp-p2"))
+            value = Math.Max(0, value);
+        var updated = ModePreset.SetTracker(rules.Room, Board, index, value);
         var detail = $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
         // 遭遇战的计数器双方都看得到，变动也公开记录。
         if (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish")

@@ -54,6 +54,21 @@ public sealed class SkirmishSeatEffectTests
 
     private static Task<TableView> EndRound(Game game) => game.Blue.Apply(new { type = "round.end" }, game.Token);
 
+    [Fact]
+    public async Task LosingMorePointsThanYouHaveStopsAtZero()
+    {
+        await using var game = new Game();
+        static string Change(string seat, int delta) =>
+            $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":{{delta}}}""";
+        await game.Join(await Package(game, Change("p1", 2), Change("p1", -5), Change("p2", 5)));
+        await Deploy(game);
+        var view = await EndRound(game);
+        Assert.Equal((0, 5), (Points(view, "p1"), Points(view, "p2")));
+        await game.Restart();
+        view = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal((0, 0), (Points(view, "p1"), Points(view, "p2")));
+    }
+
     // 标记摆在阻挡格上也能控制。更里面那个隔着一格阻挡格，挨不到。
     [Fact]
     public async Task TokenOnBlockedTerrainIsControlledFromTheNextSpace()
