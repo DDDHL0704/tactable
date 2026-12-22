@@ -399,7 +399,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - 用 `compare` 读取 `room.mode`，按 `campaign` 或 `skirmish` 选择效果分支。
 - `TargetSpec.woundedOnly: true` 只选在场、未失能的负伤棋子，用于 `figure` 和 `hero`，不能与 `healthyOnly: true` 同用。
-- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
+- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`，遭遇战可用的编号与 `regionControlled.ref` 相同。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
 - 战役的非空间英雄筛选可用 `objectKind: "hero"` 与 `includeWithdrawn: true` 纳入撤离英雄。要同时纳入失去行动能力的英雄，再填 `includeIncapacitated: true`。用 `forEachTarget` 逐人发放标记时，内层 `changeMarker.target` 用 `kind: "context"`、`selector: "iteration.target"`、`objectKind: "hero"` 和相同的纳入选项。
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。对单位来源效果可填 `perActivation` 覆盖本次激活内最多执行次数，按单位棋子实例计数；同一调用的 `times` 受剩余次数限制。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
@@ -497,7 +497,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
 - `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。标准开场按实际选择的部署区判断。换先手不交换部署区。旧存档没有选区记录时沿用原座位。
 - 遭遇战中，地图 `tileCells` 的每个实例和剧本标有 `controlTile: true` 的区域都可单独选择。编号冲突时只使用剧本定义，未揭示的区域不会从地图补回。选择范围包含同格和相邻格，判定板块控制只算实际占格。未标注板块时提供手动结算选项，不从背景图推算。标记按实例编号处理，仅选未被携带的正面标记或可计分的背面任务标记。先排除不参与控制的棋子再扣减，双方都还有人就继续争夺。轮末效果、控制计分和补抽完成后，换轮清除控制修正。
-- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断指定剧本区域是否已揭示且由该方独占。遭遇战也可用地图 `tileCells` 的实例编号作为 `ref`。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
+- `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断指定剧本区域是否已揭示且由该方独占。`value` 可填 `p1`、`p2`，或相对当前结算方的 `owner`、`opponent`。遭遇战的 `ref` 也可填场景 `regions` 的编号、内建部署区 `zone.self` 和 `zone.opponent`，或地图 `tileCells` 的实例编号。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
 - `{"type":"sourceControlsToken","ref":"panel"}` 要求来源棋子本人参与控制指定剧本标记，且该标记归本方独占。只认公开、正面、在场、未被携带且未失能的标记。`ref` 填剧本引用。和区域归属一样，不能在 `control.check` 条件内反查。
 - `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`sharedTag` 需要 `ref` 和 `otherRef`，两者可引用可见棋子或本效果刚展示的部署组 `revealedGroup`；至少有一个单位特性同时存在于两项引用时成立。`otherRef` 仅用于 `sharedTag`。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
@@ -1311,6 +1311,32 @@ type Roll = {
     { "type": "score", "points": 5, "reason": "控制补给箱",
       "per": { "kind": "all", "objectKind": "token", "tokenDefIds": ["crate"], "controlledBy": "owner" } }
   ] }] }
+```
+
+遭遇战场景可填 `regions: { id, name, nameZh?, cells }[]`，给任务用到的房间或点位命名。结构沿用剧本区域，只收这四个字段，不能和剧本同时使用。编号在场景内唯一，不能以 `zone.` 开头，也不能和地图 `tileCells` 的编号重复；刚好是一整块板块时直接用板块编号。区域按底座实际占格判断，相邻不算。
+
+- `zone.self` 和 `zone.opponent` 是内建编号，指当前结算方和对方的部署区。开局换过部署区时按换后的归属。
+- 只要有棋子在区域内就得分，用 `hasTargets` 配 `region` 目标；要独占才得分，用 `regionControlled`。
+- 一个编号点位可配成一格或几格的区域。掷骰后按数值分支，把标记放进对应区域；区域有多个格子时由当前结算方选。`roll` 默认只有掷骰方看得到，任务掷骰要填 `visibility: "all"`。
+
+例如进入大厅得 6 分，再由先手掷骰决定补给箱的位置：
+
+```json
+{ "regions": [
+  { "id": "hall", "name": "大厅", "cells": [[5, 0], [6, 0]] },
+  { "id": "point-2", "name": "点位 2", "cells": [[3, 0]] } ] }
+```
+
+```json
+[ { "type": "forEachSeat", "operations": [
+    { "type": "if", "condition": { "type": "hasTargets",
+        "target": { "kind": "region", "selector": "hall", "objectKind": "figure", "relation": "ally" } },
+      "then": [{ "type": "score", "points": 6, "reason": "进入大厅" }] } ] },
+  { "type": "forEachSeat", "limit": 1, "operations": [
+    { "type": "roll", "dice": ["blue"], "storeAs": "spawn", "visibility": "all" },
+    { "type": "if", "condition": { "type": "compare", "ref": "spawn.accuracy", "operator": "eq", "value": 2 },
+      "then": [{ "type": "placeToken", "tokenDefId": "crate",
+        "destination": { "kind": "region", "selector": "point-2", "objectKind": "space" } }] } ] } ]
 ```
 
 当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利点达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
