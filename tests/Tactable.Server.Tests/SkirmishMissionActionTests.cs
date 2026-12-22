@@ -48,6 +48,41 @@ public sealed class SkirmishMissionActionTests
           "mode":"passive","timing":["interact.check"],"operations":[{"type":"blockInteraction"}]}
         """;
 
+    private const string Report = """
+        {"id":"report","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+          "mode":"triggered","timing":["interact.after"],"operations":[{"type":"score","points":3}]}
+        """;
+
+    // 标记只有在任务会响应互动时才列成互动目标。终端只看控制权，从不列出。
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TokensAreInteractableOnlyWhenTheMissionResponds(bool responds)
+    {
+        await using var game = new Game();
+        var package = await Package(game, responds ? [Report] : []);
+        await game.Join(package with
+        {
+            Scenarios = package.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+                { Tokens = [new("beacon", 1, 0), new("terminal", 3, 0)] }).ToArray()
+        });
+        var group = await Place(game, "p1", 3, (2, 0));
+        await Place(game, "p2", 3, (9, 8));
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await Activate(game, group);
+        string Id(string defId) => view.Tokens.Single(t => t.DefId == defId).Id;
+        var targets = view.Action.Available.Where(o => o.Type == "interact" && o.Enabled).SelectMany(o => o.TargetIds!).ToArray();
+        Assert.Equal(responds ? [Id("beacon")] : [], targets);
+        foreach (var defId in new[] { "terminal", "beacon" })
+        {
+            var result = await game.Red.Do(new { type = "interact", figureId = group.FigureIds[0],
+                target = new { kind = "token", id = Id(defId) }, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
+            Assert.Equal(responds && defId == "beacon", result.Ok);
+        }
+        var points = (await game.Red.View(v => v.Seq >= view.Seq + (responds ? 1 : 0), game.Token)).Trackers.Single(t => t.Id == "vp-p1").Value;
+        Assert.Equal(responds ? 3 : 0, points);
+    }
+
     private static async Task<PackageDef> Package(Game game, params string[] effects)
     {
         var demo = await game.Demo();
