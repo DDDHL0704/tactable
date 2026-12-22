@@ -41,7 +41,8 @@ internal sealed partial class StoryEngine
         state.TrackerAdjustmentPending = false;
         RestoreChoiceSignals(pending.Signals);
         placementFrames.AddRange(pending.Frames);
-        CheckResult(placementFrames[^1].Timing);
+        // 直接关闭部署窗口触发的资源响应没有待续跑的剧情动作。
+        CheckResult(placementFrames.LastOrDefault()?.Timing);
         ResumeActionFrames(pending.Signals.Timing);
     }
 
@@ -160,12 +161,13 @@ internal sealed partial class StoryEngine
     private StoryLog OpenDeploymentWindow(StoryAction action) =>
         OpenDeploymentWindow(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds,
             action.MaxGroups, action.AllowInactiveRegion, action.AllowReinforcement, action.ExhaustGroups, action.StrictRegion,
-            optionalDeployment: action.OptionalDeployment == true, useRegionOrigin: action.NearestToClaimedTokenRefs is not null);
+            optionalDeployment: action.OptionalDeployment == true, useRegionOrigin: action.NearestToClaimedTokenRefs is not null,
+            windowCosts: action.WindowCosts);
 
     public StoryLog OpenDeploymentWindow(string? regionId, string[]? unitDefIds, string[]? excludeUnitDefIds,
         int? maxGroups, bool allowInactiveRegion, bool allowReinforcement, bool exhaustGroups, bool strictRegion,
         int? maxTotalCost = null, bool optionalDeployment = false, StoryDeploymentDiscount? deploymentDiscount = null,
-        bool useRegionOrigin = false)
+        bool useRegionOrigin = false, StoryWindowCosts? windowCosts = null)
     {
         if (state.DeploymentWindowOpen)
             return new("deploy.openWindow", "剧本部署窗口已打开");
@@ -177,7 +179,7 @@ internal sealed partial class StoryEngine
         // 临时部署点只存进窗口，其他规则仍按地图的启用状态判断。
         state.DeploymentWindow = new(regionId, unitDefIds, excludeUnitDefIds, maxGroups, allowInactiveRegion,
             allowReinforcement, exhaustGroups, strictRegion, maxTotalCost, optionalDeployment, deploymentDiscount)
-        { UseRegionOrigin = useRegionOrigin };
+        { UseRegionOrigin = useRegionOrigin, WindowCosts = windowCosts };
         state.DeploymentWindowOpen = true;
         return new("deploy.openWindow", allowReinforcement
             ? "指挥官方可以花费威胁部署或增援" : "指挥官方可以花费威胁部署");
@@ -187,10 +189,14 @@ internal sealed partial class StoryEngine
     {
         if (!state.DeploymentWindowOpen)
             throw new OperationError("当前没有剧本部署窗口");
+        var window = state.DeploymentWindow;
         state.DeploymentWindowOpen = false;
         state.DeploymentWindow = null;
+        // 免费增援也占用名额。只有一次都没落位才领取放弃部署的威胁。
+        var gain = window is { DeployedGroups: 0, WindowCosts.UnusedThreat: { } amount }
+            ? SetTracker(ModePreset.Threat, amount, true) : null;
         batch!.Enqueue(RuleTiming.DeployWindowClosed, "deploy-window-closed");
-        return "完成剧本部署";
+        return gain is null ? "完成剧本部署" : $"放弃剧本部署。{gain.Text}";
     }
 
     private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)

@@ -29,16 +29,20 @@ internal static class ActionProjection
                     // 先验证费用，保留可以另外指定落点的组。
                     var window = board.Story?.DeploymentWindow;
                     var deployment = StatusDeployment.View(room,
-                        (window?.MaxTotalCost is not null || window?.DeploymentDiscount is not null)
+                        (window?.MaxTotalCost is not null || window?.DeploymentDiscount is not null || window?.WindowCosts is not null)
                         && canCompleteDeployment is not null
                             ? order => canCompleteDeployment(order with { PreviewCostOnly = true }) : null);
                     var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
-                    var deploy = Option("status.deploy", "花费威胁部署", deployReason, groups);
-                    var done = Option("status.deployDone", "完成剧本部署", null);
+                    var costs = window?.WindowCosts;
+                    var deploy = Option("status.deploy", costs?.Deploy is { } price
+                        ? $"部署（基础费用 {price}）" : "花费威胁部署", deployReason, groups);
+                    var done = Option("status.deployDone", window is { DeployedGroups: 0, WindowCosts.UnusedThreat: { } gain }
+                        ? $"放弃部署，增加 {gain} 点威胁" : "完成剧本部署", null);
                     var reinforcements = deployment.ReinforceableGroupIds;
                     available = board.Story?.DeploymentWindow?.AllowReinforcement == true
-                        ? [deploy, Option("status.reinforce", "花费威胁增援",
+                        ? [deploy, Option("status.reinforce", costs?.Reinforce is { } fee
+                            ? $"增援（基础费用 {fee}）" : "花费威胁增援",
                             reinforcements.Length == 0 ? "没有可增援的组" : null, reinforcements), done]
                         : [deploy, done];
                 }

@@ -383,13 +383,8 @@ public sealed class StatusDeploymentTests
         Assert.Equal(reserve.Id, Assert.Single(restored.StatusDeployment!.DeployableGroupIds));
     }
 
-    [Fact]
-    public async Task StoryWindowCanReinforceAndExhaustAffectedGroups()
+    private static async Task<JsonObject> SupportWindowPackage(HttpClient http)
     {
-        await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var token = timeout.Token;
-        using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         package["units"]![0]!["figures"] = 2;
         package["units"]![0]!["reinforceCost"] = 2;
@@ -406,6 +401,125 @@ public sealed class StatusDeploymentTests
               "actions":[{"type":"deploy.openWindow","regionId":"depot","allowReinforcement":true,
                           "exhaustGroups":true,"maxGroups":2}]}]
             """);
+        return package;
+    }
+
+    [Theory]
+    [InlineData("""{"deploy":-1}""")]
+    [InlineData("""{"reinforce":0}""")]
+    [InlineData("""{"unusedThreat":1}""")]
+    [InlineData("{}")]
+    public async Task InvalidStoryWindowCostsFailImport(string costs)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        var window = package["scenarios"]![0]!["script"]!["events"]![0]!["actions"]![0]!.AsObject();
+        window.Remove("maxGroups");
+        window.Remove("allowReinforcement");
+        window["windowCosts"] = JsonNode.Parse(costs);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
+    [Fact]
+    public async Task SkippingSupportResolvesThreatResponseBeforeClosingEvent()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"ration","schemaVersion":1,"source":{"kind":"card","ref":"p2-card-01"},
+              "mode":"activated","timing":["resource.beforeIncrease"],
+              "conditions":{"type":"compare","ref":"resource.source","operator":"eq","value":"mission"},
+              "operations":[{"type":"reduceResourceIncrease","amount":1}]}]
+            """);
+        var events = package["scenarios"]![0]!["script"]!["events"]!.AsArray();
+        events[0]!["actions"]![0]!["windowCosts"] = JsonNode.Parse("""{"unusedThreat":3}""");
+        events.Add(JsonNode.Parse("""
+            {"id":"after","name":"核对","when":{"type":"timing","timing":"deploy.windowClosed"},
+             "actions":[{"type":"tracker.set","id":"threat-level","value":{"trackerId":"threat","multiplier":1}}]}
+            """));
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await hero.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 0 }, token);
+        await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        await commander.Apply(new { type = "status.deployDone" }, token);
+        var pending = await hero.View(view => view.Action.Choice is not null, token);
+        var after = await hero.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice!.Id,
+            optionId = "activate", seq = pending.Seq, requestId = Guid.NewGuid() }, token);
+        Assert.Equal(2, Threat(after));
+        Assert.Equal(2, after.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+    }
+
+    [Theory]
+    [InlineData("deploy", 3, 0)]
+    [InlineData("reinforce", 0, 0)]
+    [InlineData("skip", 2, 4)]
+    public async Task StoryWindowChargesSelectedBaseCostOrPaysForSkipping(string option, int initialThreat, int expected)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        package["units"]![0]!["cost"] = 5;
+        var window = package["scenarios"]![0]!["script"]!["events"]![0]!["actions"]![0]!;
+        window["maxGroups"] = 1;
+        window["windowCosts"] = JsonNode.Parse("""{"deploy":3,"reinforce":0,"unusedThreat":2}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        await commander.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.Owner == "p1" && group.Id != guard.Id);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = initialThreat }, token);
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        ActionOptionView Action(TableView view, string type) => Assert.Single(view.Action.Available, item => item.Type == type);
+        Assert.True(Action(opened, "status.reinforce").Enabled);
+        Assert.Equal(initialThreat >= 3, Action(opened, "status.deploy").Enabled);
+        Assert.Contains("增加 2 点威胁", Action(opened, "status.deployDone").Label);
+        var deploy = new { type = "status.deploy", groupId = reserve.Id };
+        if (initialThreat < 3)
+            Assert.False((await commander.Do(deploy, token)).Ok);
+        if (option != "skip")
+        {
+            var after = option == "deploy" ? await commander.Apply(deploy, token)
+                : await commander.Apply(new { type = "status.reinforce", groupId = guard.Id }, token);
+            Assert.Equal(expected, Threat(after));
+            Assert.False(Action(after, "status.reinforce").Enabled);
+            Assert.DoesNotContain("增加", Action(after, "status.deployDone").Label);
+        }
+        var done = new { type = "status.deployDone" };
+        var closed = await commander.Apply(done, token);
+        Assert.Equal(expected, Threat(closed));
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.False((await commander.Do(done, token)).Ok);
+        var restored = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(option == "skip" ? initialThreat : expected, Threat(restored));
+        Assert.Equal(expected, Threat(await commander.Apply(done, token)));
+    }
+
+    [Fact]
+    public async Task StoryWindowCanReinforceAndExhaustAffectedGroups()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
