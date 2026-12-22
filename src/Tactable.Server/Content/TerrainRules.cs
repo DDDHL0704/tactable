@@ -31,6 +31,9 @@ public sealed record EdgePassage : TerrainScope
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Adjacent { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdjacentGroup { get; init; }
 }
 
 internal static partial class PackageValidation
@@ -41,7 +44,8 @@ internal static partial class PackageValidation
                 rule is { Terrain: "." or "~" or "x" or "#", Cells.Length: > 0 }
                 && ValidTerrainScope(rule)
                 && rule.Cells.All(cell => cell is { Length: 2 } && IsPlayableCell(map, cell[0], cell[1])))
-            && map.Edges.All(edge => (edge.PassThrough ?? []).All(rule => rule is not null && ValidTerrainScope(rule))),
+            && map.Edges.All(edge => (edge.PassThrough ?? []).All(rule => rule is not null && ValidTerrainScope(rule)
+                && (rule.AdjacentGroup is null || edge.Kind == "door" && rule.Adjacent && !string.IsNullOrWhiteSpace(rule.AdjacentGroup)))),
             $"{label} 的地形覆盖或通行例外无效");
     }
 

@@ -33,6 +33,7 @@ internal sealed class RuleHooks
         RegisterContinuation(EffectRuntime.DamageContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectExecution.RoundStartActivationContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectExecution.InsertedActionsContinuationId, EffectRuntime.ResumeAfterHooks);
+        RegisterContinuation(BoardActions.GuardObject, BoardActions.BeginObjectGuard);
         RegisterContinuation(EffectExecution.RollContinuationId, EffectExecution.FinishRoll);
         RegisterContinuation(EffectExecution.TestRollContinuationId, EffectExecution.ContinueTestRoll);
         RegisterContinuation(EffectExecution.TestBeforeRollContinuationId, EffectExecution.ContinueTestBeforeRoll);

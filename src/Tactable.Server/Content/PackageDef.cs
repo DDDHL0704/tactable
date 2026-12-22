@@ -486,6 +486,9 @@ public sealed record ObjectDefenseDef
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Dice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdjacentHeroTest { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AdjacentBlockDef? AdjacentBlock { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObjectDefenseThreatResponse? ThreatResponse { get; init; }

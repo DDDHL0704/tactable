@@ -173,7 +173,7 @@ internal sealed partial class BoardActions
         ApplyObjectAttackDamage(rules!, target, damage, "效果", audience);
 
     private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
-        string source, string? audience, string? sourceFigureId = null)
+        string source, string? audience, string? sourceFigureId = null, string? primaryAttackId = null, bool guarded = false)
     {
         if (damage <= 0)
             return 0;
@@ -184,6 +184,9 @@ internal sealed partial class BoardActions
         if ((token?.Health ?? state?.Health) is not { } health || token?.IsIncapacitated == true || state?.IsIncapacitated == true)
             return 0;
         var door = state is null ? null : DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id);
+        if (!guarded && (token?.AttackRules ?? state?.AttackRules)?.Defense?.AdjacentHeroTest is { } attribute
+            && QueueObjectGuard(rules, token, door, target, damage, source, audience, sourceFigureId, primaryAttackId, attribute))
+            return 0;
         if (token is not null)
             token = RevealObject(token, rules);
         var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);

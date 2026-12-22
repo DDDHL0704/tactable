@@ -27,7 +27,7 @@ internal sealed partial class EffectExecution
         else if (target.Figure is { } figure)
             ApplyFigureDamage(figure, amount);
         else
-            new BoardActions(rules.Room, Board, Seat, default).ApplyEffectTokenDamage(target.Id, amount);
+            new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectTokenDamage(target.Id, amount, Audience, Source.FigureId);
         state.Changed = true;
         if (resolveHooks)
             WaitForAppendedHooks(start, EffectRuntime.DamageContinuationId);

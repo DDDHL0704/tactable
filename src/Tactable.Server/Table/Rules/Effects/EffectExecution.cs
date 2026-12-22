@@ -77,7 +77,12 @@ internal static partial class EffectRuntime
             if (EffectExecution.IsEffectTest(trigger))
             {
                 values.TryAdd("test.audience", JsonSerializer.SerializeToElement(roll?.TargetAudience));
-                if (Text(Field(Field(Field(Field(data, "effect"), "source"), "definition"), "id")) is { } effectId)
+                if (Field(data, "guard").ValueKind == JsonValueKind.Object)
+                {
+                    values.TryAdd("test.kind", JsonSerializer.SerializeToElement("effect"));
+                    values.TryAdd("test.source", JsonSerializer.SerializeToElement(BoardActions.GuardObject));
+                }
+                else if (Text(Field(Field(Field(Field(data, "effect"), "source"), "definition"), "id")) is { } effectId)
                 {
                     values.TryAdd("test.kind", JsonSerializer.SerializeToElement("effect"));
                     values.TryAdd("test.source", JsonSerializer.SerializeToElement(effectId));
