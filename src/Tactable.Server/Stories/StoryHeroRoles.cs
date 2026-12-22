@@ -27,13 +27,14 @@ internal sealed partial class StoryEngine
     {
         if (state.HeroRoles.ContainsKey(action.Id!))
             return null;
-        var options = board.Figures.Where(HasRoleSlot)
+        var chooser = action.ChooseSeat ?? "p2";
+        var options = board.Figures.Where(figure => HasRoleSlot(figure) && StoryVisibility.CanSeeFigure(board, figure.Id, chooser))
             .Select(figure => new ChoiceOptionView(figure.Id, GroupDisplay.Figure(board, figure))).ToArray();
         if (options.Length == 0)
-            return new(action.Type, $"没有英雄可担任{action.RoleLabel}", "p2");
+            return new(action.Type, $"没有英雄可担任{action.RoleLabel}", chooser);
 
         var data = new HeroRoleChoice([.. placementFrames], SaveChoiceSignals(timing));
-        batch!.Ask("p2", HeroRoleChoiceKind, $"选择担任{action.RoleLabel}的英雄", options,
+        batch!.Ask(chooser, HeroRoleChoiceKind, $"选择担任{action.RoleLabel}的英雄", options,
             HeroRoleChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json));
         return null;
     }
@@ -45,10 +46,12 @@ internal sealed partial class StoryEngine
         placementFrames.AddRange(pending.Frames);
         var frame = placementFrames[^1];
         var action = script.Events.Single(item => item.Id == frame.EventId).Actions![frame.NextAction - 1];
-        var figure = board.Figures.Find(item => item.Id == option && HasRoleSlot(item));
-        if (figure is null || !state.HeroRoles.TryAdd(action.Id!, new(option, action.RoleLabel!)))
+        var chooser = action.ChooseSeat ?? "p2";
+        var figure = board.Figures.Find(item => item.Id == option && HasRoleSlot(item)
+            && StoryVisibility.CanSeeFigure(board, item.Id, chooser));
+        if (figure is null || !state.HeroRoles.TryAdd(action.Id!, new(option, action.RoleLabel!, action.BlockDeclarationWhenGuarded)))
             throw new OperationError("不能为该英雄分配此岗位");
-        RecordAction(frame, new(action.Type, $"{GroupDisplay.Figure(board, figure)}担任{action.RoleLabel}", "p2"));
+        RecordAction(frame, new(action.Type, $"{GroupDisplay.Figure(board, figure)}担任{action.RoleLabel}", chooser));
         CheckResult(frame.Timing);
         ResumeActionFrames(pending.Signals.Timing);
     }

@@ -539,6 +539,10 @@ internal sealed partial class EffectExecution
 
     private IEnumerable<EffectTarget> ContextTargets(string? key, string? kind = null, bool includeWithdrawn = false)
     {
+        if (kind is null or "hero" or "figure" && key?.StartsWith("mission.role.", StringComparison.Ordinal) == true
+            && Board.Story?.HeroRoles.GetValueOrDefault(key["mission.role.".Length..]) is { } role)
+            return BoardTargets("hero", includeWithdrawn).Where(item => item.Id == role.FigureId);
+
         if (kind != "deploymentGroup" && key?.StartsWith("mission.group.", StringComparison.Ordinal) == true
             && Board.Story?.Groups.GetValueOrDefault(key["mission.group.".Length..]) is { } group)
             return BoardTargets(kind == "hero" ? "hero" : "figure", includeWithdrawn)

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Tactable.Geometry;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
 
@@ -25,6 +26,13 @@ public sealed class StoryFigureCheckTests
              {"id":"trap","name":"机关","mode":"manual","when":{"type":"manual"},"maxUses":1,
               "hint":{"text":"触发机关"},"actions":[{"type":"figure.adjust","byActor":true,
               "damageDice":["trap-die"],"conditionsAdd":["stalled"]}]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"tag-opener","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"trap"},
+              "operations":[{"type":"changeMarker","markerId":"watch","label":"警戒","delta":1,
+                "target":{"kind":"context","selector":"mission.interactingFigure","objectKind":"figure"}}]}]
             """);
         package["dice"]!.AsArray().Add(new JsonObject
         {
@@ -57,11 +65,14 @@ public sealed class StoryFigureCheckTests
         Assert.Equal("trap-die", Assert.Single(roll.Dice).DieId);
         var affected = Assert.Single(result.Figures, figure => figure.Conditions.Contains("stalled"));
         Assert.Equal(actor.Id, affected.Id);
+        Assert.Equal(actor.Id, Assert.Single(result.Figures,
+            figure => InstanceMarkers.Count(figure.Markers, "watch") == 1).Id);
         Assert.Equal(damage, affected.Damage);
         Assert.All(result.Figures.Where(figure => figure.Id != actor.Id), figure => Assert.Equal(0, figure.Damage));
 
         var restored = await hero.Apply(new { type = "undo" }, token);
         Assert.Empty(restored.Rolls);
+        Assert.All(restored.Figures, figure => Assert.Equal(0, InstanceMarkers.Count(figure.Markers, "watch")));
         Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == "v:6,4").Open);
         Assert.DoesNotContain(restored.Figures, figure => figure.Conditions.Contains("stalled"));
     }
