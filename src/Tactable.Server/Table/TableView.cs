@@ -37,7 +37,13 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UndoTargetView? UndoTarget { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TokenPoolView[]? TokenPools { get; init; }
 }
+
+// 暗面只给枚数，不给编号和次序，翻回去后也认不出是哪一枚。
+public sealed record TokenPoolView(string Id, string Name, string[] FaceUp, int FaceDown);
 
 public sealed record UndoTargetView(string Id,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat = null,

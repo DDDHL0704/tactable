@@ -201,6 +201,7 @@
   - 谁知道正面：手动暗放的一方，和把它翻回背面的一方，仍收到 `faceUp: false` 和真实的 `defId`、`label`、`color`。翻到正面后双方都看得到。场景里写 `faceUp: false` 的标记开局就暗放在桌上，双方都不知道正面。没有剧本的战役桌面里，指挥官方始终知道。
   - `skirmishControl` 配了 `backPoints` 的计分标记两面都公开，朝下时照常发定义。
   - 旧存档里已经朝下的标记没有记录是谁放的，双方都看不到正面，翻开即可。
+- 标记物定义可加 `tokens[].twoSided: true`，表示两面都公开。没有剧本的桌面上，它朝下只表示状态，`faceUp: false` 时照常发 `defId` 和 `label`，前端按 `backImage`、`backColor` 画另一面。按 `tokenDefIds`、`nearToken` 筛选时朝下的也算，要分两面就加 `tokenSide`。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
@@ -414,10 +415,14 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target`、`collectTargets.target` 和 `score.per`。要选出单个目标的操作不接受它。
 - `awayFrom: {ref, range}` 只留下离 `ref` 超过 `range` 格的对象，隔着墙量不出距离的也留下。`ref` 与 `anchor` 的写法相同。和 `range`、`anchor` 一起用，可以找“离目标 2 格内、但离攻击者不在 2 格内”的标记。
 - `terrain` 按当前地形筛选 `objectKind: "space"` 的格子，含标记物带来的地形。例如用 `{"kind":"context","objectKind":"space","selector":"movement.enteredSpaces","terrain":"~"}` 判断本步是否进入困难地形。
+- 标记目标可填 `tokenSide: "front" | "back"`，只选正面或背面朝上的标记。
+- `moreTargets` 填 `target` 和 `than` 两个筛选，前者的对象数严格多于后者时成立，例如比较双方在一个区域里的棋子数。只数数，不弹待选。
+- `selectedZone` 填 `value: "p1" | "p2"`，在当前这一方开局选的是场景里该编号的部署区时成立。轮换先手不影响结果。只用于遭遇战。
+- `poolToken` 填 `ref`（随机堆编号）和 `value`（标记定义编号），该堆里有这种标记亮着时成立。随机堆见第 9 节。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
-- `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。
+- `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。 `objectKind: "space"` 也可用，按格子到标记的距离算，例如用 `selector: "movement.enteredSpaces"` 和 `range: 0` 判断这一步走进了哪种标记所在的格，路过也算。
 - `activation.turn` 仅在对方也有可激活组时，在本方选定常规组后、`activation.beforeStart` 前触发。提供 `activation.seat` 和 `activation.groupId`。插入和轮末激活不触发。未让过时继续原组的激活前响应。
 - `activation.start` 的 `activation.firstGroup` 表示本次是该方本轮第一次组激活。同组换棋子时仍为真。重置后再次激活同一组为假。
 - `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。
@@ -711,6 +716,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
 | `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利点。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
 | `collectTargets` | `target`（目标筛选，不能用 `playerChoice` 或 `random`）、`storeAs`。把符合筛选的全部对象记进名单，不弹待选。同一效果里多次用同一个 `storeAs` 时合并，重复的只留一个。之后用 `kind: "context"`、`selector: "<storeAs>"` 逐个处理，`<storeAs>.count` 是个数。名单在 `forEachSeat` 换边后保留，适合“双方各自选定后，被选中的棋子各受一次伤害”。 |
+| `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
+| `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
+| `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
@@ -1099,6 +1107,7 @@ type TableView = {
             x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" | "objective";
             markers?: { id: string; label: string; count: number }[];
             carrierFigureId?: string }[];
+  tokenPools?: { id: string; name: string; faceUp: string[]; faceDown: number }[];  // 地图旁的随机堆，faceUp 是亮着的标记定义编号，暗面只给枚数
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;
            cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true;
@@ -1341,6 +1350,33 @@ type Roll = {
     { "type": "if", "condition": { "type": "compare", "ref": "spawn.accuracy", "operator": "eq", "value": 2 },
       "then": [{ "type": "placeToken", "tokenDefId": "crate",
         "destination": { "kind": "region", "selector": "point-2", "objectKind": "space" } }] } ] } ]
+```
+
+没有剧本的场景可写随机标记，抽任务的场景在抽中后生效。洗乱和翻开的结果随房间保存，撤销和重启后不变。
+
+- `randomTokens: [{defIds, cells}]`：开局把 `defIds` 洗乱，`cells` 每格暗放一枚，双方都不知道正面。`defIds` 可重复，枚数不少于格数，多出来的不进场。组内是 `kind: "objective"` 时暗面实例也带 `kind: "objective"`，可以拾取。
+- `tokenPools: [{id, name, nameZh?, defIds, faceUpDefIds?}]`：放在地图旁的一堆标记，`faceUpDefIds` 里的开局亮着，其余面朝下。用 `drawPoolToken` 和 `hidePoolTokens` 操作，条件用 `poolToken`。双方看到亮着的标记和暗面枚数，看不到暗面是哪几种。
+- 同一组或同一堆的标记须 `kind`、`backImage`、`backColor` 都相同，不能是 `twoSided`。
+
+例如每轮从堆里翻开一枚天气，翻到大雾时补给箱翻到背面。补给箱是双面标记，正面的每个 5 分：
+
+```json
+{ "tokenPools": [{ "id": "weather", "name": "天气", "defIds": ["clear", "clear", "fog"] }] }
+```
+
+```json
+[{ "id": "weather-draw", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+   "mode": "triggered", "timing": ["skirmish.setupComplete", "round.start"],
+   "operations": [{ "type": "drawPoolToken", "pool": "weather", "previous": "hide", "cases": {
+     "fog": [{ "type": "forEachTarget", "limit": 8,
+       "target": { "kind": "all", "objectKind": "token", "tokenDefIds": ["crate"], "tokenSide": "front" },
+       "operations": [{ "type": "flipToken", "side": "back",
+         "target": { "kind": "context", "objectKind": "token", "selector": "iteration.target" } }] }] } }] },
+ { "id": "crate-front-score", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+   "mode": "triggered", "timing": ["round.end"],
+   "operations": [{ "type": "forEachSeat", "operations": [
+     { "type": "score", "points": 5, "per": { "kind": "all", "objectKind": "token", "tokenDefIds": ["crate"],
+       "tokenSide": "front", "controlledBy": "owner" } }] }] }]
 ```
 
 当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利点达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。

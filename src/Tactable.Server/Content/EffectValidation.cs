@@ -33,6 +33,7 @@ internal sealed partial class EffectValidation
         units = package.Units;
         effectIds = effects.Select(effect => effect.Id).ToHashSet(StringComparer.Ordinal);
         storybooks = package.Storybooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
+        tokenPools = package.Scenarios.SelectMany(scenario => scenario.TokenPools ?? []).ToLookup(pool => pool.Id, pool => pool.DefIds);
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }
 
@@ -631,9 +632,11 @@ internal sealed partial class EffectValidation
             $"{label}的 awayFrom 需要非空 ref 和非负 range");
         Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
             $"{label}的 terrain 需要 space 目标，填地图地形字符");
-        Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero")
+        Require(target.TokenSide is null || target.ObjectKind == "token" && target.TokenSide is "front" or "back",
+            $"{label}的 tokenSide 需要 token 目标，填 front 或 back");
+        Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero" or "space")
             && target.NearToken is { DefIds: { } ids, Range: >= 0 } && ValidStrings(ids),
-            $"{label}的 nearToken 需要 figure 或 hero 目标、非空且不重复的 defIds 和非负 range");
+            $"{label}的 nearToken 需要 figure、hero 或 space 目标、非空且不重复的 defIds 和非负 range");
         if (target.NearFigure is { } nearby)
         {
             var nearbyLabel = $"{label}的 nearFigure";
@@ -741,6 +744,9 @@ internal sealed partial class EffectValidation
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
             "hasTargets" => expression.Target is not null,
+            "moreTargets" => expression.Target is not null && expression.Than is not null,
+            "selectedZone" => expression.Value is { } zone && String(zone) is "p1" or "p2",
+            "poolToken" => Text(expression.Ref) && expression.Value is { } face && Text(String(face)),
             "canAttack" => Text(expression.Ref) && (expression.TargetRef is null || Text(expression.TargetRef)),
             "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
                 && (expression.Target is { } markerTarget
@@ -796,8 +802,14 @@ internal sealed partial class EffectValidation
 
         if (expression.Target is { } target)
         {
-            Require(expression.Type is "hasTargets" or "markerCount", $"{label}的 target 仅用于 hasTargets 和 markerCount");
+            Require(expression.Type is "hasTargets" or "markerCount" or "moreTargets",
+                $"{label}的 target 仅用于 hasTargets、markerCount 和 moreTargets");
             ValidateTarget(target, label);
+        }
+        if (expression.Than is { } than)
+        {
+            Require(expression.Type == "moreTargets", $"{label}的 than 仅用于 moreTargets");
+            ValidateTarget(than, label);
         }
         foreach (var child in expression.All ?? expression.Any ?? [])
             ValidateCondition(child, label, depth + 1, allowControlQuery);

@@ -505,6 +505,10 @@ public sealed record TokenDef(string Id, string Name, string? Color, string? Ima
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BackColor { get; init; }
 
+    // 两面都公开的标记。朝下只表示状态，不遮正面。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TwoSided { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Terrain { get; init; }
 
@@ -611,10 +615,26 @@ public sealed record ScenarioDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryRegion[]? Regions { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RandomTokenPlacement[]? RandomTokens { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TokenPoolDef[]? TokenPools { get; init; }
+
     internal bool HasSkirmishZones() => Zones is { Length: 2 } && Zones.All(z => z.Cells.Length > 0)
         && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
 
+// 开局把 defIds 洗乱，每格暗放一枚。多出来的不进场。
+public sealed record RandomTokenPlacement(string[] DefIds, int[][] Cells);
+// 放在地图旁的一堆标记。未列入 faceUpDefIds 的开局面朝下。
+public sealed record TokenPoolDef(string Id, string Name, string[] DefIds)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? FaceUpDefIds { get; init; }
+}
 public sealed record SkirmishHazardRule(string TokenDefId, int Damage, int Movement, int DefeatPoints);
 public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int SpeedPenalty = 0);
 public sealed record SkirmishControlRule(string TokenDefId, int Points, int? BackPoints = null,

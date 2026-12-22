@@ -116,6 +116,8 @@ public sealed record ConditionExpr(string Type)
     public ConditionExpr[]? Any { get; init; }
     public ConditionExpr? Not { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TargetSpec? Than { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? Target { get; init; }
     public string? Ref { get; init; }
     public string? Operator { get; init; }
@@ -155,6 +157,9 @@ public sealed record TargetSpec(string Kind)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? TokenDefIds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TokenSide { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TokenProximitySpec? NearToken { get; init; }
