@@ -1701,7 +1701,7 @@ type StoryResultDef = {
 
 `figure.adjust` 可用 `byActor: true` 调整本批次发起互动的在场棋子，包括执行互动开门的棋子。标记物互动检定通过或失败时使用实际检定者。剧情待选解决后仍使用同一个发起者。此写法省略 `groupRef`、`index`、`chooseSeat` 和 `selector`。找不到在场发起者时跳过动作，只给指挥官方记原因。
 
-`byActor: true` 可用 `damageDice: [骰子 ID, ...]` 代替固定 `damage`。最多掷 100 枚已登记的骰，只合计骰面伤害。掷骰和调整共用本批次，投影使用现有 `Roll.kind: "dice"`，受事件可见范围限制。即使掷出零伤害，动作里的其他调整仍会执行。
+`byActor: true` 或 `chooseSeat` 指定座位选一枚棋子时，可用 `damageDice: [骰子 ID, ...]` 代替固定 `damage`。最多掷 100 枚已登记的骰，只合计骰面伤害。选目标时先确定棋子再掷骰。只有一枚候选时直接掷骰，没有候选时跳过。掷骰和调整共用本批次，投影使用现有 `Roll.kind: "dice"`，受事件可见范围限制。即使掷出零伤害，动作里的其他调整仍会执行。
 
 `figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。在进入区域事件中可用 `selector: {seat: "p2", match: "entered"}, regionId: "depot"` 对本批次进入该区域的棋子检定。用 `refs` 时按地上的标记定位。沿移动路径经过目标格也计为进入。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
 
