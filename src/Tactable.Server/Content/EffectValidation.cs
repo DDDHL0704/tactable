@@ -627,6 +627,10 @@ internal sealed partial class EffectValidation
             $"{label}的 tokenDefIds 需要 token 目标及非空且不重复的定义编号");
         Require(target.ControlledBy is null || target.ObjectKind == "token" && target.ControlledBy is "owner" or "opponent",
             $"{label}的 controlledBy 需要 token 目标，填 owner 或 opponent");
+        Require(target.AwayFrom is null || target.AwayFrom is { Ref: { } center, Range: >= 0 } && Text(center),
+            $"{label}的 awayFrom 需要非空 ref 和非负 range");
+        Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
+            $"{label}的 terrain 需要 space 目标，填地图地形字符");
         Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero")
             && target.NearToken is { DefIds: { } ids, Range: >= 0 } && ValidStrings(ids),
             $"{label}的 nearToken 需要 figure 或 hero 目标、非空且不重复的 defIds 和非负 range");
