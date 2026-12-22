@@ -40,7 +40,7 @@ public sealed class SkirmishMissionUnitTests
             "operations":[{"type":"damage","amount":8}]}]}
         """;
 
-    // 开局把同色的信使换成随行单位。
+    // 开局把同色的向导换成随行单位。
     private const string Escort = """
         {"id":"escort","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
           "mode":"triggered","timing":["skirmish.setupComplete"],"operations":[{"type":"forEachSeat","operations":[
@@ -48,7 +48,7 @@ public sealed class SkirmishMissionUnitTests
               "operations":[{"type":"tokenToUnit","unitDefId":"guide-unit","companion":true}]}]}]}
         """;
 
-    // 轮末每有一名信使得 1 分，再把它移动至多 4 格，走到另一枚友军旁边。
+    // 轮末每有一名向导得 1 分，再把它移动至多 4 格，走到另一枚友军旁边。
     private const string Walk = """
         {"id":"walk","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
           "mode":"triggered","timing":["round.end"],"operations":[{"type":"forEachSeat","operations":[
@@ -118,11 +118,16 @@ public sealed class SkirmishMissionUnitTests
         Assert.False(released.Groups.Single(g => g.Id == unit.GroupId).SeatCompanion);
         Assert.Equal(0, Points(released, "p1"));
 
-        // 单独成组，本轮就能激活。
+        // 重启后仍在，单独成组，本轮就能激活。
         await game.Restart();
-        var lead = released.Initiative == "p1" ? game.Red : game.Blue;
-        if (lead == game.Red)
-            Assert.Equal(unit.GroupId, (await game.Red.Apply(new { type = "activation.start", groupId = unit.GroupId }, game.Token)).Activation!.GroupId);
+        if (released.Initiative == "p2")
+        {
+            await game.Blue.Apply(new { type = "activation.start", groupId = released.Groups.Single(g => g.Owner == "p2").Id }, game.Token);
+            await game.Blue.Apply(new { type = "activation.end" }, game.Token);
+        }
+        var active = await game.Red.Apply(new { type = "activation.start", groupId = unit.GroupId }, game.Token);
+        Assert.Equal(unit.GroupId, active.Activation!.GroupId);
+        await game.Red.Apply(new { type = "activation.end" }, game.Token);
         var kept = await game.Red.Apply(new { type = "round.end" }, game.Token);
         Assert.Equal((6, 0), (Points(kept, "p1"), Points(kept, "p2")));
 
@@ -161,7 +166,7 @@ public sealed class SkirmishMissionUnitTests
             seq = ready.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
         Assert.False(refused.Ok);
 
-        // 红方先到 40 分，但蓝方的信使同时走出去，一起算完是蓝方多。
+        // 红方先到 40 分，但蓝方的向导同时走出去，一起算完是蓝方多。
         await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = 39 }, game.Token);
         await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = 36 }, game.Token);
         var asked = await game.Blue.Apply(new { type = "round.end" }, game.Token);
