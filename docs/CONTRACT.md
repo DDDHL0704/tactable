@@ -169,7 +169,7 @@
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位可带 `cardId?: string`，填写同一内容包中已有的卡牌定义编号，用于显示完整卡面。缺省、`null` 或全空白时，GET 响应省略该字段。
-- 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位的 `side` 是战役里的座位分工，可省略或填空值，表示两边都可用。遭遇战不看 `side`，两边都能选任意阵营，一支军队能否混编由组军检查按 `faction` 判断。
 - 单位可填 `ignoreMissionAffiliation: true`，让该单位跳过剧本按控制座位或阵营筛棋子的规则。标记控制也跳过该单位，可以用单位定义或小组编号直接指定。战斗、卡牌效果和操控权限仍用棋子的正常归属。
 - 单位可填 `faction?: string` 记录部署牌阵营，和控制座位 `side` 各自独立。`tags?: string[]` 记录单位特性编号。效果匹配标签时合并 `tags` 和原有的 `notes` 标签，按原值匹配。
 - 单位可填非空 `printedName` 作为牌面名称，供同名部署组筛选。未填时使用 `name`，不根据显示名或组号推断。
@@ -182,7 +182,7 @@
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
-- 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
+- 卡牌可带 `side`（`p1` 或 `p2`），供前端在战役里按座位筛选。遭遇战的指令牌和升级牌不按 `side` 筛。
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
 - 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
@@ -870,7 +870,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
 - 移动时，同伴可以停在其他棋子所在格，其他棋子也能停在同伴所在格。同伴不产生敌方占格的额外移动费用。同格的普通棋子照常影响落点和费用。可达格预览与实际移动使用相同判定。指定空格的放置仍检查全部棋子。
-- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。`placement: "heroSpace"` 由主人所属座位选一个可见在场英雄的占格，允许与英雄同格，选项带 `cell`。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
+- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。`placement: "heroSpace"` 由主人所属座位选一个可见在场英雄的占格，允许与英雄同格，选项带 `cell`。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。同伴定义的 `side` 只在战役里要与主人座位一致。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
 - 单位效果的 `source.companion` 引用首个在场的绑定同伴，或来源方允许与该单位定义共享激活的同伴。用 `source.companion.<unitDefId>` 按同伴定义定位。在场没有匹配同伴时引用为空。设置 `sharedActivationWith` 的同伴无独立激活标记。
 - `deploySeatCompanion` 由效果所属座位选择启用的部署点和最近的合法格。可选部署指允许部署的状态阶段，或标有 `optionalDeployment: true` 的剧本窗口。剧本窗口指定部署区时沿用该区和 `allowInactiveRegion`，`strictRegion` 要求整个底座都在区内。没有候选时略过效果并保留费用。重新部署在确认落点后用同定义的新棋子替换原棋子。该组在 `View.groups` 中带 `seatCompanion: true`。
 - 公开牌和附属牌可用 `source.companion.<unitDefId>` 引用本方在场的同定义座位同伴。用 `source.companionGroup.<unitDefId>` 引用其组，可交给 `readyGroup.groupRef`。使用 `insertCompanionActivation`，用 `hostScope: "friendly"` 和 `unitDefId` 调度。座位同伴有一枚独立激活标记，结束激活时用掉，重置后可再次插入。常规激活和威胁部署候选排除该组。
@@ -1775,7 +1775,7 @@ type CampaignTask = {
 }
 ```
 
-`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误，或单位的 `side` 非空且与当前座位不同时，整次载入失败。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
+`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误时整次载入失败。战役房间里单位的 `side` 非空且与当前座位不同，也整次载入失败。遭遇战不看 `side`。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
 
 ### 撤销和重启
 
@@ -2060,12 +2060,12 @@ type StoryResultDef = {
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.recover` | `groupRef, index?`。清除在场棋子的全部伤害，省略编号时处理该组全部在场棋子。失能棋子同时解除失能并移除该棋子的激活限制，当前激活按基础行动差额调整。未失能棋子的行动限制保留。不会重新部署或改变组的横置状态，需要横置可再用 `group.setActivated`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式省略 `groupRef` 和 `index`。只填 `selector` 时，自动调整每枚符合条件的在场棋子。自动模式省略 `match`、`groupRef` 和 `index`。同一事件换图后调整时，按新图上的棋子及其当前机动状态筛选。 |
-| `figure.grantMovement` | `selector, regionId, movementPoints, chooseSeat?, reduceByAdjacent?`。默认给区域内符合筛选条件的每枚在场棋子指定数额的移动点。可填正整数 `minDistance`，改为只给到区域最近格的距离至少为该值的棋子。按底座和当前地图数格，区域不可达时不发点。`reduceByAdjacent` 是不带 `match` 的棋子筛选器，按与受益棋子相邻且符合筛选的在场棋子数量逐枚扣点，最低为零。相邻按地图几何和完整底座判断，每枚只扣一次，排除自身。所有额度在本动作执行时冻结。`chooseSeat` 可为 `p1` 或 `p2`，由指定座位逐枚选择移动，控制权保留。省略时，当前激活棋子直接加点，其他棋子由各自控制方选择。通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
+| `figure.grantMovement` | `selector, regionId, movementPoints, chooseSeat?, requireAdjacent?, reduceByAdjacent?, countSpaces?`。配置 `chooseSeat` 时可同时填 `countSpaces: true`，把额度作为可移动格数，经过困难地形等不额外扣点。默认给区域内符合筛选条件的每枚在场棋子指定数额的移动点。可填正整数 `minDistance`，改为只给到区域最近格的距离至少为该值的棋子。按底座和当前地图数格，区域不可达时不发点。`requireAdjacent` 是不带 `match` 的棋子筛选器。发放时只给与至少一枚符合筛选的其他在场棋子相邻的棋子发点。后续移动不重算资格。`reduceByAdjacent` 是不带 `match` 的棋子筛选器，按与受益棋子相邻且符合筛选的在场棋子数量逐枚扣点，最低为零。相邻按地图几何和完整底座判断，每枚只扣一次，排除自身。所有额度在本动作执行时冻结。`chooseSeat` 可为 `p1` 或 `p2`，由指定座位逐枚选择移动，控制权保留。省略时，当前激活棋子直接加点，其他棋子由各自控制方选择。通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
 | `waitForInsertedActions` | 无参数。等本批规则钩子和插入行动结算完，再从下一步继续剧情动作。可让前一个事件用 `mission.event` 效果排入行动，再由独立的自动后续事件等待并按移动后的位置处理检定。任务已结束时跳过续跑。 |
 | `moveAction.reducePoints` | `value` 为正整数。在移动行动的剧情中减少本次发放的移动点。最多减去本次剩余新增点数，保留行动前的余额。选择、移动行动费用及后续剧情属于同一可撤销批次。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
 | `figure.testTargets` | `selector, targetWithin, test: {attribute, requiredSuccesses}`，以及 `targetDefIds, minimumTargetCount` 或 `targetTrackers: [{tokenRef, trackerId, minimumValue, successDelta}]`。按棋子当前底座与标记物格的桌面距离，依次让符合条件的棋子选择一处可及的目标格或目标标记，或跳过，并进行一次检定。普通模式通过时移除所选格的一枚指定标记物，目标格数量门槛按每格实例计数。计数器模式按对应标记的剧情引用读取计数器门槛，通过时调整对应计数器并保留标记。两种模式不能混用，计数器模式的标记引用不能重复，门槛为正数，调整量不能为零。目标按棋子所属座位的可见性筛选。检定和选择沿同一批次保存、撤销。待选 `story.figureTestTarget` 的目标选项带 `cell`，计数器模式还带对应 `tokens[].id` 的 `tokenId`，按钮显示标记名称及计数器数值。 |
-| `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
+| `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。默认让当前占格符合出口条件的在场棋子撤离。指定 `selector.match: "entered"` 时只撤离本批次从出口外进入的在场棋子，沿用进入区域判定，路线中经过后离开也算。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
 | `figure.replace` | 用 `groupRef, sourceGroupRef?` 将在场的单棋子剧情组替换成目标单棋子组。省略来源时取本次互动的发起者。可改用 `sourceTokenRef` 从场上剧情标记替换成目标棋子，并用 `owner?` 指定目标控制方。或用 `sourceGroupRef?, ref, defId` 将来源剧情棋子替换成剧情标记，可选 `audience?`、`faceUp?`。待部署目标使用来源落点，标记和棋子之间替换时保留位置。来源离场，携带的标记随单位替换交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
@@ -2086,6 +2086,8 @@ type StoryResultDef = {
 剧情组的初始 `seat` 可为 `neutral`，使用未限定阵营的单位定义。桌面上该组与棋子的 `owner` 均为 `neutral`。中立棋子照常占格。互动由 `script.interactions` 授权，双方都可获得授权。中立组没有玩家可发动的激活。
 
 中立棋子默认免受伤害，攻击、能力和效果的操作目标会过滤它。剧情组 `stats.allowNeutralTargeting: true` 可明确允许它作为目标，`stats.allowNeutralDamage: true` 可明确允许它承受伤害。两项独立配置，默认 `false`，随组实例保存、恢复和撤销。承伤例外仍执行已有的伤害免疫及互动检定限定。攻击候选与提交共用目标保护，剧情伤害、范围伤害、互动检定伤害及疲劳溢出共用承伤保护。
+
+剧情组可设 `stats.protectedByHealthyHero: true`。每次结算伤害时，若与另一枚在场且未负伤的英雄相邻，本组该棋子免受伤害。按当前底座、门和墙判定。该保护不改变目标资格，也覆盖检定伤害和疲劳溢出。
 
 效果的条件查询、计数和空间锚点可以读取中立棋子。剧情授权的移动沿用 `figure.grantMovement`。带理由的手动 `figure.adjust` 可直接裁定修正数值。
 固定暗面分配可以由 `p1` 剧情待选决定。把分配动作写入各选项事件，并为选项事件设置 `audience: "p1"`。分配结果沿用暗面投影，随房间保存和撤销。随机分配批次撤销后再执行时重新抽取。
@@ -2531,8 +2533,8 @@ type StorySideDeck = {
 
 依据《规则参考手册》第 6、11、20 页，任务规则指定哪类物件能受攻击、生命值和防御。标记物和同格棋子是两个目标。关闭的门仍挡移动、数格和视线。锁门是否打开由任务规则决定。
 
-- 第 6 节标记物定义及第 2 节门边可加 `attackable: {health, attackerSeats?, defense?, ignoreFigureBlockers?, ignoreFigureBlockerSeat?}`，`health` 为正整数。场景初始标记、剧本 `token.place` 与 `script.doors[]` 可覆盖为同一结构或用 `null` 关闭攻击能力。门边、门组可加 `locked?: boolean`，默认未锁。一个门组以整扇门记录状态。组有配置时优先用组配置，组未配置时各引用边须使用一致的初值。初始伤害为零。
-- `attackerSeats` 列出可攻击该物件的棋子阵营，值用 `p1`、`p2`。省略或填 `null` 时双方都可攻击，空数组禁止双方选作目标。自动攻击和手动攻击都校验阵营。物件能否承受爆破或由玩家手动记伤，仍按该物件是否有生命判定。
+- 第 6 节标记物定义及第 2 节门边可加 `attackable: {health, attackerSeats?, heroAttackersOnly?, defense?, ignoreFigureBlockers?, ignoreFigureBlockerSeat?}`，`health` 为正整数。场景初始标记、剧本 `token.place` 与 `script.doors[]` 可覆盖为同一结构或用 `null` 关闭攻击能力。门边、门组可加 `locked?: boolean`，默认未锁。一个门组以整扇门记录状态。组有配置时优先用组配置，组未配置时各引用边须使用一致的初值。初始伤害为零。
+- `attackerSeats` 列出可攻击该物件的棋子阵营，值用 `p1`、`p2`。省略或填 `null` 时双方都可攻击，空数组禁止双方选作目标。可另设 `heroAttackersOnly: true` 限定攻击者为战役英雄。两项同时配置时必须都满足。自动攻击和手动攻击都检查这些限制。物件能否承受爆破或由玩家手动记伤，仍按该物件是否有生命判定。
 - `ignoreFigureBlockerSeat` 可填 `p1` 或 `p2`。对该物件的攻击预览、自动攻击和自由掷骰仅忽略指定阵营的棋子遮挡，与攻击方已有的视线例外合并。剧情中不参与阵营判定的棋子仍会挡线。不会腾空门边落点，也不会绕过墙。若同时设 `ignoreFigureBlockers: true`，仍忽略全部棋子。剧本动作 `object.set` 省略此字段时沿用原值，显式填 `null` 时清除阵营例外。
 - `ignoreFigureBlockers: true` 使对该物件的攻击候选预览、目标确认和实际视线检查忽略挡线棋子。墙、关门、阻挡边和地图仍照常遮挡。省略或填 `false` 时按普通视线规则检查。
 - 场景初始标记物可用 `attackTargetRef` 把自己的格作为另一枚标记的附加目标格。填写唯一公开主标记的 `ref`。两者都须公开且正面朝上，附加标记不能自带生命或串联引用。主标记可由剧本稍后设置生命。公开剧本包省略引用名。

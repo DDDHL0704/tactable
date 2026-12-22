@@ -40,8 +40,9 @@ internal sealed partial class BoardActions
     private const string AttackObjectDefenseChoice = "attack.objectDefense";
 
     private bool CanAttackObject(ObjectAttackRules? rules, FigureView? attacker) =>
-        rules?.AttackerSeats is not { } seats || attacker is not null
-        && ObjectRuleSeat(attacker) is { } seat && seats.Contains(seat);
+        (rules?.HeroAttackersOnly != true || attacker is not null && FigureDamage.IsHero(room, board, attacker))
+        && (rules?.AttackerSeats is not { } seats || attacker is not null
+            && ObjectRuleSeat(attacker) is { } seat && seats.Contains(seat));
 
     private string? ObjectRuleSeat(FigureView figure) =>
         board.Story is null ? figure.Owner : MissionAffiliation.Seat(room.Package, figure);
