@@ -3240,6 +3240,69 @@ public sealed class EffectRuntimeTests
         Assert.DoesNotContain("stun", undo.Figures.Single(f => f.Id == watcher).Conditions ?? []);
     }
 
+    [Theory]
+    [InlineData(false, false, 1, 1, 2, 1, 1)]
+    [InlineData(false, false, 2, 1, 1, 1, 1)]
+    [InlineData(false, false, 2, 1, 2, 2, 1)]
+    [InlineData(false, false, 2, 2, 2, 1, 1)]
+    [InlineData(false, false, 1, 1, 2, 2, 0)]
+    [InlineData(false, false, 2, 1, 3, 1, 0)]
+    [InlineData(true, false, 1, 1, 2, 1, 0)]
+    [InlineData(false, true, 1, 1, 2, 1, 0)]
+    [InlineData(false, false, 1, 1, 3, 1, 1, false, true)]
+    [InlineData(false, false, 1, 1, 2, 2, 2, false, true)]
+    [InlineData(false, false, 0, 1, 1, 1, 1, true)]
+    [InlineData(false, false, 1, 1, 2, 1, 0, true)]
+    public async Task CrossingTerrainUsesEachStepAndCurrentMovementAbilities(bool mobile, bool massive,
+        int startX, int startY, int x, int y, int hits, bool wide = false, bool viaMiddle = false)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var entry = Effect("crossing", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"strain","target":{"kind":"context","selector":"movement.figure"},"amount":2}""") with
+        {
+            Mode = "passive",
+            Conditions = new("all") { All = [
+                new("compare") { Ref = "movement.mode", Operator = "eq", Value = JsonSerializer.SerializeToElement("voluntary") },
+                new("compare") { Ref = "movement.crossedImpassable", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) },
+                new("compare") { Ref = "movement.figure.mobile", Operator = "eq", Value = JsonSerializer.SerializeToElement(false) },
+                new("compare") { Ref = "movement.figure.massive", Operator = "eq", Value = JsonSerializer.SerializeToElement(false) }
+            ] }
+        };
+        var flight = Effect("flight", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"grantMobile","groupRef":"activation.groupId","duration":{"type":"round"}}""");
+        var room = await Create(http, token, mobile ? [entry, flight] : [entry], package =>
+        {
+            var map = package.Maps[0];
+            return package with
+            {
+                Units = package.Units.Select(u => u.Id == Unit ? u with { Figures = 1, Health = 8, Massive = massive, Size = new(wide ? 2 : 1, 1) } : u).ToArray(),
+                Maps = [map with
+                {
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray(),
+                    Edges = [new("v:2,1", "impassable", false) { PassThrough = [new()] },
+                        new("h:2,2", "impassable", false) { PassThrough = [new()] }]
+                }, .. package.Maps.Skip(1)]
+            };
+        }, mode: "campaign");
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var group = await Place(red, "p1", startX, startY, token);
+        var figureId = group.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        var path = viaMiddle
+            ? new[] { new { x = 2, y = 1 }, new { x, y } } : [new { x, y }];
+        var moved = await red.Apply(new { type = "figure.move", figureId, x, y, path }, token);
+        var figure = moved.Figures.Single(item => item.Id == figureId);
+        Assert.Equal((x, y, hits * 2), (figure.X, figure.Y, figure.Damage));
+        var undo = await red.Apply(new { type = "undo" }, token);
+        var restored = undo.Figures.Single(item => item.Id == figureId);
+        Assert.Equal((startX, startY, 0), (restored.X, restored.Y, restored.Damage));
+    }
+
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {
