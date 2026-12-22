@@ -306,7 +306,7 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
 }
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value)
 {
-    // 额外胜利分。判胜时和已得的胜利点相加。
+    // 额外胜利分。判胜时和已得的胜利分相加。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Bonus { get; init; }
 }

@@ -843,7 +843,7 @@ public sealed class EffectRuntimeTests
         };
         var room = TestRoom(package with { Effects = [effect] });
         room.Board.Trackers[0] = room.Board.Trackers[0] with { Value = 3 };
-        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 2));
+        room.Board.Trackers.Add(new("vp-p2", "胜利分", "p2", 2));
         PackageValidation.Validate(room.Package);
         var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("resource-roll"));
         EffectRuntime.Enqueue(context, RuleTiming.ActivationStart, "activation", new());
@@ -1128,7 +1128,7 @@ public sealed class EffectRuntimeTests
         };
         var room = TestRoom(package with { Effects = [effect], Scenarios = package.Scenarios
             .Select(item => item.Id == scenario.Id ? scenario : item).ToArray() });
-        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 3));
+        room.Board.Trackers.Add(new("vp-p2", "胜利分", "p2", 3));
         room.Board.Figures.AddRange([
             NoticeFigure("in-zone-a", "group-a", "p1", Unit, 1, 1) with { W = 2 },
             NoticeFigure("in-zone-b", "group-b", "p1", Unit, 2, 1),
@@ -12571,7 +12571,7 @@ public sealed class EffectRuntimeTests
             Hint = new("响应攻击")
         };
         var room = TestRoom(package with { Effects = [effect] });
-        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 0));
+        room.Board.Trackers.Add(new("vp-p2", "胜利分", "p2", 0));
         room.Board.Figures.AddRange([
             NoticeFigure("attacker", "attackers", "p1", Unit, 1, 1),
             NoticeFigure("defender", "defenders", "p2", Enemy, 2, 1)
@@ -14033,7 +14033,7 @@ public sealed class EffectRuntimeTests
 
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
-        { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
+        { Trackers = [new("vp-p1", "胜利分", "p1", 0)] });
 
     [Theory]
     [InlineData(3, true, true, true)]

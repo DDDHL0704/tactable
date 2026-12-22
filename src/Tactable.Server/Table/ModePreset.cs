@@ -16,7 +16,7 @@ internal static class ModePreset
 
     public static List<TrackerView> Trackers(string mode) => mode == "campaign"
         ? [new(Threat, "威胁值", "p1", 0), new(ThreatLevel, "威胁等级", "p1", 1)]
-        : [new(RedScore, "胜利点", "p1", 0), new(BlueScore, "胜利点", "p2", 0)];
+        : [new(RedScore, "胜利分", "p1", 0), new(BlueScore, "胜利分", "p2", 0)];
 
     public static bool IsPresetTracker(string id) => IsScoreTracker(id) || id is Threat or ThreatLevel;
 

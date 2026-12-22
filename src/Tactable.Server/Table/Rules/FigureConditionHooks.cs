@@ -177,7 +177,14 @@ internal static class FigureConditionHooks
             return;
         }
         InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit);
+        // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
+        var end = path.Steps[^1];
+        if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)
+            rules.Log("effect.result", $"{GroupDisplay.Figure(rules.Board, moved)} {ArrivalText(path.Push, end)}",
+                FigureDamage.Audience(rules.Board, moved.Id));
     }
+
+    internal static string ArrivalText(bool push, Cell end) => $"{(push ? "被推到" : "移动到")}{CellLabel.For(end.X, end.Y)}。";
 
     private static bool CrossedImpassable(BoardState board, MovementFootprint previous, MovementFootprint next,
         Cell[] from, Cell[] to)

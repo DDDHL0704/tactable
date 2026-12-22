@@ -282,14 +282,20 @@ internal sealed partial class EffectExecution
         var end = path[^1];
         if (FigureConditionHooks.InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit))
         {
+            // 被离格响应打断时还没走到，走完剩下的路再写。
+            if (Board.Figures.Find(item => item.Id == figure.Id) is { } moved && moved.X == end.X && moved.Y == end.Y)
+                LogArrival();
             state.Changed = true;
             return;
         }
         ReplaceFigure(figure with { X = end.X, Y = end.Y });
+        LogArrival();
         if (trackRegions && rules.Story is not null)
             rules.RegionMovement = new(Board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);
         FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
         state.Changed = true;
+
+        void LogArrival() => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end));
     }
 
     private static Cell ReadCell(JsonElement value)
@@ -499,6 +505,15 @@ internal sealed partial class EffectExecution
             ? TokenPlacementFromSources(source, destination, count, optional, occupied, label)
             : TokenPlacementCells(TargetCandidates(destination).Where(item => !occupied.Contains(item.Point.Cell)).ToList(),
                 count, optional, destination.Kind == "playerChoice", label);
+        if (rules.IsPaused)
+            return;
+        // 数量对得上才算移动，否则仍分开写移除和放置。
+        var lifted = state.LiftedTokens.Where(token => token.DefId == definition.Id).Select(token => token.From).ToArray();
+        var moved = lifted.Length > 0 && lifted.Length == selected.Count;
+        if (moved)
+            state.LiftedTokens.RemoveAll(token => token.DefId == definition.Id);
+        else
+            LogLiftedAsRemoved(definition.Id);
         if (selected.Count == 0)
             return;
 
@@ -525,9 +540,35 @@ internal sealed partial class EffectExecution
         }
         if (ArgText("storeAs") is { } key)
             state.Values[key] = JsonSerializer.SerializeToElement(placed);
-        state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
+        // 移动单独记一行。折叠日志时，生效那行只留第一句。
+        if (moved)
+            rules.Log("token.move", $"{EffectLabel}，{label} 从{CellList(lifted)}移到{CellList(selected.Select(target => target.Point.Cell))}。", Audience);
+        else
+            state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
         state.Changed = true;
     }
+
+    // 效果先移除一种标记、随后又放同一种，在桌上就是把它挪了位置。移除时先记下原位，放好后写成一句。
+    // 暗面标记照旧分开写，免得从落点看出它原来是什么。
+    private bool LiftForPlacement(TokenView token)
+    {
+        if (Board.Story is not null || !token.FaceUp || !state.Steps.Skip(1).Any(step => step.Operation.Type == "placeToken"
+            && EffectRuntime.Text(step.Operation.Arguments?.GetValueOrDefault("tokenDefId") ?? default) == token.DefId))
+            return false;
+        state.LiftedTokens.Add(new(token.DefId!, token.Label, new(token.X, token.Y)));
+        return true;
+    }
+
+    // 没有放回来的就是移除，补上那一行。
+    private void LogLiftedAsRemoved(string? defId = null)
+    {
+        foreach (var token in state.LiftedTokens.Where(token => defId is null || token.DefId == defId))
+            rules.Log("token.remove", $"移除标记物 {token.Label}", Audience);
+        state.LiftedTokens.RemoveAll(token => defId is null || token.DefId == defId);
+    }
+
+    private static string CellList(IEnumerable<Cell> cells) =>
+        string.Join("、", cells.Select(cell => CellLabel.For(cell.X, cell.Y)));
 
     private List<EffectTarget> TokenPlacementCells(List<EffectTarget> candidates, int count, bool optional,
         bool alwaysChoose, string label)

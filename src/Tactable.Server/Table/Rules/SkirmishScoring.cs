@@ -23,7 +23,7 @@ internal static class SkirmishScoring
                 var attachment = rules.TransferredAttachmentCosts.TryGetValue(group.Id, out var transferred)
                     ? transferred : SkirmishAttachments.Cost(room, previous, group);
                 var cost = (long)room.Package.Units.Single(unit => unit.Id == group.UnitDefId).Cost + attachment;
-                // 同分比较累计击败费用。只调整胜利点，不改部署费用。
+                // 同分比较累计击败费用。只调整胜利分，不改部署费用。
                 var value = Math.Max(0, cost - rules.DefeatPointReductions.GetValueOrDefault(group.Id));
                 if (rules.DoubleVictoryPointGroups.Contains(group.Id))
                     value *= 2;
@@ -62,7 +62,7 @@ internal static class SkirmishScoring
             var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
             var score = board.Trackers[index];
             board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
-            rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利点");
+            rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利分");
         }
         if (redWins || blueWins)
         {
@@ -70,7 +70,7 @@ internal static class SkirmishScoring
             board.SkirmishResult = new(winner, decided ? "elimination" : "points");
         }
         if (board.SkirmishResult is { } result)
-            rules.Log("skirmish.end", $"遭遇战结束，{room.Seats[result.Winner].Label} 获胜，胜利点 {red} 比 {blue}");
+            rules.Log("skirmish.end", $"遭遇战结束，{room.Seats[result.Winner].Label} 获胜，{room.Seats["p1"].Label} {red} : {room.Seats["p2"].Label} {blue}");
     }
 
     private static Dictionary<string, long> PreviousCosts(RoomState room, BoardState board)
