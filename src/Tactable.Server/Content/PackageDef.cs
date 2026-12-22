@@ -637,6 +637,9 @@ public sealed record ScenarioAttackRedirect(string UnitDefId, int Strain);
 
 public sealed record ScenarioToken(string DefId, int X, int Y)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AttackTargetRef { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public System.Text.Json.JsonElement Attackable { get; init; }
 

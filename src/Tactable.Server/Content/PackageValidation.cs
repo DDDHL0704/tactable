@@ -346,6 +346,17 @@ internal static partial class PackageValidation
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
                 $"场景 {scenario.Id} 的标记物或部署区无效");
 
+            foreach (var part in scenario.Tokens!.Where(t => t.AttackTargetRef is not null))
+            {
+                var targets = scenario.Tokens!.Where(t => t.Ref == part.AttackTargetRef).ToArray();
+                var definition = package.Tokens.Single(t => t.Id == part.DefId);
+                Require(!string.IsNullOrWhiteSpace(part.AttackTargetRef)
+                    && targets is [{ AttackTargetRef: null } target]
+                    && PackageEndpoints.IsPublicToken(target) && PackageEndpoints.IsPublicToken(part)
+                    && AttackableOptions.Read(part.Attackable, definition.Attackable) is null,
+                    $"场景 {scenario.Id} 的附加目标格须指向唯一公开主标记，且自身不能另有生命");
+            }
+
             if (scenario.SkirmishHazard is { } hazard)
             {
                 var definition = package.Tokens.FirstOrDefault(t => t.Id == hazard.TokenDefId);

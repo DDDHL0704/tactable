@@ -166,7 +166,9 @@ internal sealed partial class BoardActions
             yield break;
 
         var centerTokenId = center.Kind == "token" ? center.Id : null;
-        var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId);
+        var originId = centerTokenId is not null && board.Tokens.Find(t => t.Id == centerTokenId) is { } source
+            ? AttackParts(source).FirstOrDefault(t => t.X == cell.Value.X && t.Y == cell.Value.Y)?.Id : centerTokenId;
+        var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: originId);
         // 只给被选中的占格保留棋子身份，沿途阻挡地形照常生效。
         var origin = mobileOrigin ? MeasureTarget.ForMobileObject(cell.Value)
             : center.Kind == "figure" && board.Figures.Any(f => f.Id == center.Id && Occupies(f, cell.Value))
@@ -184,12 +186,18 @@ internal sealed partial class BoardActions
             if ((!includeCenter && token.Id == centerTokenId) || !token.Health.HasValue || token.IsIncapacitated
                 || board.Story is not null && !StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
                 continue;
-            var tokenCell = new Cell(token.X, token.Y);
-            var targetGeometry = TableGeometry.TokenTerrain(board, room.Package, token) == "#"
-                ? TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId, ignoredTargetTokenId: token.Id)
-                : geometry;
-            if (center.Kind == "figure" && tokenCell == cell.Value || InRange(targetGeometry, MeasureTarget.At(tokenCell)))
-                yield return new("token", token.Id);
+            foreach (var part in AttackParts(token))
+            {
+                var tokenCell = new Cell(part.X, part.Y);
+                var targetGeometry = TableGeometry.TokenTerrain(board, room.Package, part) == "#"
+                    ? TableGeometry.For(board, room.Package, ignoredTokenId: originId, ignoredTargetTokenId: part.Id)
+                    : geometry;
+                if (center.Kind == "figure" && tokenCell == cell.Value || InRange(targetGeometry, MeasureTarget.At(tokenCell)))
+                {
+                    yield return new("token", token.Id);
+                    break;
+                }
+            }
         }
 
         var doors = DoorObjects.Groups(room, board);

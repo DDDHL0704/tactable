@@ -17,6 +17,7 @@ internal sealed partial class BoardActions
         string? instanceId = null;
         string? audience = null;
         var legacy = false;
+        Cell? targetCell = null;
         AttackMeasure? measure = null;
         RollDie[] dice;
         if (attack)
@@ -61,11 +62,19 @@ internal sealed partial class BoardActions
                 targetLabel = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
                 if (token is not null)
                 {
-                    var objectGeometry = TableGeometry.TokenTerrain(board, room.Package, token) is "#"
-                        ? TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id) : geometry;
-                    var to = MeasureTarget.At(new Cell(token.X, token.Y));
-                    measure = new(objectGeometry.Distance(from, to),
-                        sight.CanSee(objectGeometry, from, to, ignoreTargetOccupants: true), ranged);
+                    var options = AttackParts(token).Select(part =>
+                    {
+                        var map = TokenGeometry(geometry, attacker, part);
+                        var cell = new Cell(part.X, part.Y);
+                        var to = MeasureTarget.At(cell);
+                        return (cell, result: new AttackMeasure(map.Distance(from, to),
+                            sight.CanSee(map, from, to, ignoreTargetOccupants: true), ranged));
+                    }).ToArray();
+                    var chosen = options.OrderByDescending(o => o.result.Los)
+                        .ThenBy(o => o.result.Distance ?? int.MaxValue).First();
+                    measure = chosen.result;
+                    if (options.Length > 1)
+                        targetCell = chosen.cell;
                 }
                 else
                     measure = MeasureDoor(geometry, attacker, door!, ranged, sight);
@@ -86,7 +95,7 @@ internal sealed partial class BoardActions
             label, attacker?.Id, target?.Kind == "figure" ? target.Id : null, measure, dice,
             new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
-            Target = legacy ? null : target, TargetInstanceId = instanceId, TargetAudience = audience
+            Target = legacy ? null : target, TargetCell = targetCell, TargetInstanceId = instanceId, TargetAudience = audience
         });
         if (attack)
             RecordAttackRoll(roll);
