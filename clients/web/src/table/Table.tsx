@@ -4,6 +4,7 @@ import { assetUrl } from "../api/rest";
 import type {
   AttackTarget,
   Campaign,
+  CardDef,
   CampaignSides,
   ConditionDef,
   ContentPackage,
@@ -35,7 +36,7 @@ import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
-import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
+import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
@@ -1930,7 +1931,7 @@ function StatusHud({
       )}
       <DefeatAsk view={view} units={units} run={run} />
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} placing={placing} onPlace={onPlace} onHoverRegion={onHoverRegion} run={run} />}
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -2197,6 +2198,7 @@ function tileCellsOf(optionId: string, map: MapDef, regions: StoryRegion[]): [nu
 function ChoicePanel({
   view,
   dice,
+  cards,
   name,
   sending,
   onResolve,
@@ -2204,6 +2206,7 @@ function ChoicePanel({
 }: {
   view: TableView;
   dice: DieDef[];
+  cards: CardDef[];
   name: (s: Seat) => string;
   sending: boolean;
   onResolve: (optionId: string) => void;
@@ -2220,6 +2223,8 @@ function ChoicePanel({
   // 触屏点带估算的选项：第一下只摆出估算，再点同一项才提交；鼠标、键盘照旧一步。
   const touch = useRef(false);
   const [armed, setArmed] = useState<string | null>(null);
+  // 指着牌面选项时的大图。
+  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
@@ -2252,12 +2257,55 @@ function ChoicePanel({
     // 按钮只写板块名，服务器附的“第几行第几列”去掉，一屏摆得下二十多块。
     const label = (o: { id: string; label: string }) =>
       view.map.tileCells?.[o.id.replace(/^tile:/, "")] ? o.label.replace(/（第 \d+ 行第 \d+ 列）/, "") : o.label;
+    // 要打的指令牌（#1125）：选项带手牌实例编号，在本方手牌区找牌面；借来的牌在对手公开弃牌区里，一起找。
+    // 带牌面的选项画成一排小牌，太多时横着滚，不往下撑，免得盖住地图；指着放大，触屏第一下放大、再点才选。
+    const cardOf = (cardId?: string | null) => {
+      if (!cardId) return undefined;
+      const defId = view.zones.flatMap((z) => z.cards).find((c) => c.id === cardId)?.defId;
+      return defId ? cards.find((d) => d.id === defId) : undefined;
+    };
+    const shown = choice.options.filter((o) => !optionCell(choice.kind, o));
+    const faces = shown.flatMap((o) => {
+      const def = cardOf(o.cardId);
+      return def ? [{ o, def }] : [];
+    });
+    const plain = faces.length ? shown.filter((o) => !faces.some((f) => f.o === o)) : shown;
     return (
-      <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
+      <div className={faces.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
+        {faces.length > 0 && (
+          <div className="choice-cards" onMouseLeave={() => setPeek(null)}>
+            {faces.map(({ o, def }) => (
+              <button
+                key={o.id}
+                className={armed === o.id ? "choice-card armed" : "choice-card"}
+                aria-label={o.label}
+                disabled={sending}
+                onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
+                onMouseEnter={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+                onFocus={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+                onClick={(e) => {
+                  if (touch.current && armed !== o.id) {
+                    setArmed(o.id);
+                    setPeek({ def, rect: e.currentTarget.getBoundingClientRect() });
+                    return;
+                  }
+                  setPeek(null);
+                  onResolve(o.id);
+                }}
+              >
+                <span className={`mini-card ${view.you ?? ""}`}>
+                  <CardFace def={def} />
+                </span>
+                <span className="choice-card-label">{o.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} />}
         <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
-          {choice.options.filter((o) => !optionCell(choice.kind, o)).map((o) => {
+          {plain.map((o) => {
             const die = rolled(o) ?? faceOf(o);
             const color = dieColor(o);
             return (
