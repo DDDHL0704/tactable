@@ -2028,6 +2028,8 @@ type StoryResultDef = {
 
 剧本动作 `deploy.openWindow` 可填 `optionalDeployment: true`，让本窗口触发可选部署专用的能力和 `deploy.optional`。省略时沿用普通剧本窗口。
 
+战役的 `story.placeCell` 选格待选在 `options[].cell` 返回候选落点，适用于英雄、盟友、剧本部署和标记移动。`story.chooseToken` 的标记选项返回标记当前格，结束移动的 `done` 不带坐标。地图定位读 `cell`，提交仍用选项编号。旧存档里已生成的待选可能没有该字段。
+
 按认领位置选点时，同时填 `nearestToClaimedTokenRefs`（任务标记引用列表）和 `regionIds`（指挥方部署区列表），省略 `regionId`、`allowInactiveRegion` 和 `strictRegion`。在当前地图阶段，从指定标记中取最后一次以 `claimed` 移除、指挥方可见且未携带的标记原位置。各区首格为部署点，按数格规则选最近的启用点，并列时指挥方用 `story.placeCell` 选一个。整次窗口只使用这个点。没有认领记录或可达点时跳过开窗，继续后续动作。
 
 窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。指定 `strictRegion: true` 时必须填写 `regionId`，自动和手选的部署与增援都要求底座每格落在该区。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
