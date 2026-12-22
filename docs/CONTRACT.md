@@ -257,7 +257,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; groupMarker?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; nearToken?: { defIds: string[]; range: number };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; groupMarker?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; nearToken?: { defIds: string[]; range: number; none?: boolean };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -414,7 +414,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。对单位来源效果可填 `perActivation` 覆盖本次激活内最多执行次数，按单位棋子实例计数；同一调用的 `times` 受剩余次数限制。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
-- 棋子目标可用 `nearFigure` 要求附近有另一枚符合条件的可见棋子。内层填 `kind: "adjacent"` 或 `kind: "range"`，`objectKind` 填 `figure` 或 `hero`，可用 `minCount` 要求更多棋子。起点是正在筛选的外层候选，内层省略 `anchor` 和 `nearFigure`。秘密议程可在 `hasTargets` 和首个 `choose.source` 使用同一目标筛选。
+- 棋子目标可用 `nearFigure` 要求附近有另一枚符合条件的可见棋子。内层填 `kind: "adjacent"` 或 `kind: "range"`，`objectKind` 填 `figure` 或 `hero`，可用 `minCount` 要求更多棋子。起点是正在筛选的外层候选，内层省略 `anchor` 和 `nearFigure`。秘密议程可在 `hasTargets` 和首个 `choose.source` 使用同一目标筛选。 `objectKind: "space"` 也可用 `nearFigure`，按格子到棋子完整底座的距离算，内层不能写视线和 `minRange`。
 - `objectKind: "token"` 可用 `tokenDefIds` 筛选标记物，填一个或多个不重复的定义编号。仅公开身份的正面标记可匹配。可结合 `adjacent` 或 `range` 检查位置，也可用在待选中。
 - `objectKind: "token"` 可用 `controlledBy` 按控制方筛选，`owner` 指效果当前这一方，`opponent` 指对方。沿用标记控制规则：同格或相邻处只有一方棋子才算控制，被携带的标记没有控制方。
 - `kind: "all"` 取符合其他筛选条件的全部对象，不弹待选。只用在数数或逐个处理的地方，即 `hasTargets`、`forEachTarget.target`、`collectTargets.target` 和 `score.per`。要选出单个目标的操作不接受它。
@@ -430,7 +430,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
-- `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。 `objectKind: "space"` 也可用，按格子到标记的距离算，例如用 `selector: "movement.enteredSpaces"` 和 `range: 0` 判断这一步走进了哪种标记所在的格，路过也算。
+- `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。 `objectKind: "space"` 也可用，按格子到标记的距离算，例如用 `selector: "movement.enteredSpaces"` 和 `range: 0` 判断这一步走进了哪种标记所在的格，路过也算。 加 `none: true` 时反过来，要求指定范围内没有这类标记，例如 `range: 0` 用来避开已有箱子的格子。
 - `activation.turn` 仅在对方也有可激活组时，在本方选定常规组后、`activation.beforeStart` 前触发。提供 `activation.seat` 和 `activation.groupId`。插入和轮末激活不触发。未让过时继续原组的激活前响应。
 - `activation.start` 的 `activation.firstGroup` 表示本次是该方本轮第一次组激活。同组换棋子时仍为真。重置后再次激活同一组为假。
 - `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。

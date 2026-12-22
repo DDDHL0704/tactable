@@ -360,7 +360,10 @@ internal sealed partial class EffectExecution
         if (spec.LineOfSightTo is not null && sightDestination is not
             ({ Point.FigureId: not null } or { Kind: "space" or "token" or "door" or "damageable" }))
             return [];
-        var geometry = needsGeometry || spec.NearToken is not null ? Geometry(anchor?.Figure) : null;
+        // 一张图有几百格。按格筛附近棋子时，棋子只筛一次，再逐格量距离。
+        var nearbyFigures = spec is { ObjectKind: "space", NearFigure: { } around }
+            ? Candidates(around with { Kind = "all", Range = null }, limit: false) : null;
+        var geometry = needsGeometry || spec.NearToken is not null || nearbyFigures is not null ? Geometry(anchor?.Figure) : null;
         var nearbyTokens = spec.NearToken is { DefIds: { } tokenIds }
             ? SpatialObjects("token").Where(token => token.TokenDefId is { } id && tokenIds.Contains(id)).ToArray()
             : [];
@@ -436,7 +439,7 @@ internal sealed partial class EffectExecution
                 (spec.GroupMarker is not { } groupMarker || HasGroupMarker(item, groupMarker)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
-                (spec.NearToken is null || nearbyTokens.Any(token =>
+                (spec.NearToken is null || spec.NearToken.None != nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
                 (spec.MinDamage is null || item.Figure is { } damaged && damaged.Damage >= spec.MinDamage) &&
@@ -462,9 +465,11 @@ internal sealed partial class EffectExecution
                     && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&
                 (spec.AttackableBy is null || item.Figure is not null
                     && spec.AttackableBy.All(reference => CanAttack(Reference(reference), item.Id))) &&
-                (spec.NearFigure is not { } nearby || item.Figure is not null
-                    && Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length
-                        >= (nearby.MinCount ?? 1)))
+                (spec.NearFigure is not { } nearby || (nearbyFigures is not null
+                        ? nearbyFigures.Count(figure => IsWithin(geometry!, item, figure, nearby))
+                        : item.Figure is null ? 0
+                        : Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length)
+                    >= (nearby.MinCount ?? 1)))
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         if (spec.LowestBy == "damage" && result.Length > 0)
         {
