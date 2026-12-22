@@ -11781,6 +11781,39 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MissionLimitRequiresMoveActionEvenDuringOwnActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("move-only", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"setActivationLimits","target":{"kind":"self"},"movementPointsOnlyFromMove":true}""",
+                """{"type":"extraMovement","target":{"kind":"self"},"points":2}""",
+                """{"type":"move","target":{"kind":"self"},"mode":"voluntary","points":1,"destination":{"x":2,"y":1}}""",
+                """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}""")
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var active = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(1, active.Figures.Single(item => item.Id == group.FigureIds[0]).X);
+        var choice = Assert.IsType<ChoiceView>(active.Action.Choice);
+        Assert.Contains(choice.Options!, option => option.Id == "cell:2:1");
+        var ready = await red.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "pass",
+            requestId = Guid.NewGuid().ToString(), seq = active.Seq }, token);
+        Assert.Equal(0, ready.Action.MovementPoints);
+        var reason = ready.Action.Available.Single(option => option.Type == "action.strainMove").Reason;
+        Assert.Equal("任务限制了移动点来源，不能用疲劳换移动点", reason);
+        Assert.Equal(reason, (await red.Do(new { type = "action.strainMove" }, token)).Error);
+        var moved = await red.Apply(new { type = "action.move" }, token);
+        Assert.True(moved.Action.MovementPoints > 0);
+        var walked = await red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x = 2, y = 1 }, token);
+        Assert.Equal(moved.Action.MovementPoints - 1, walked.Action.MovementPoints);
+    }
+
+    [Fact]
     public async Task MissionLimitCountsMoveActionsSeparatelyFromTheOrdinaryBudget()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
