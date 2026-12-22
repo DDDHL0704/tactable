@@ -126,6 +126,53 @@ public sealed class NeutralFigureProtectionTests
         Assert.Equal(1, InstanceMarkers.Count(room.Board.Figures[2].Markers, "focus"));
     }
 
+    [Fact]
+    public void DamageProtectionTracksCurrentHeroPositionAndWoundsWithoutBlockingTargeting()
+    {
+        var room = NewRoom();
+        var board = room.Board;
+        var hero = board.Figures[0];
+        var neutral = board.Figures[1];
+        board.Story!.GroupStats[neutral.GroupId] = new()
+        {
+            AllowNeutralTargeting = true, AllowNeutralDamage = true, ProtectedByHealthyHero = true
+        };
+        var rules = Context(room);
+        Assert.Equal(1, FigureDamage.ApplyDamage(rules, neutral.Id, 1).Damage);
+        board.Story.HeroGroups.Add(hero.GroupId);
+        Assert.Contains(neutral.Id, new BoardActions(room, board, "p2", default, rules).AttackOptions(hero).Targets);
+        FigureDamage.ApplyDamage(rules, neutral.Id, 1, fromInteractionCheck: true);
+        FigureDamage.AdjustFromStory(rules, board.Figures[1], 1, 0, [], [], null);
+        FigureDamage.ChangeStrain(rules, neutral.Id, StrainMode.Suffer, 4);
+        Assert.Equal(1, board.Figures[1].Damage);
+        board.Figures[0] = hero with { X = 3 };
+        Assert.Equal(2, FigureDamage.ApplyDamage(rules, neutral.Id, 1).Damage);
+        board.Figures[0] = hero;
+        Assert.Equal(2, FigureDamage.ApplyDamage(rules, neutral.Id, 1).Damage);
+        board.Figures[0] = hero with { Flags = new() { ["wounded"] = true } };
+        Assert.Equal(3, FigureDamage.ApplyDamage(rules, neutral.Id, 1).Damage);
+    }
+
+    [Fact]
+    public void ObjectCanRequireAHeroEvenWhenAnotherAttackerHasTheSameSeat()
+    {
+        var room = NewRoom();
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var target = AttackableOptions.Initialize(new TokenView("box", null, "箱子", null, 1, 1, true, null),
+            new AttackableDef(3) { HeroAttackersOnly = true });
+        var updated = AttackableOptions.Update(JsonSerializer.SerializeToElement(new { health = 5 }),
+            target.Health, target.AttackRules);
+        Assert.True(updated.Rules!.HeroAttackersOnly);
+        board.Tokens.Add(target with { Health = updated.Health, AttackRules = updated.Rules });
+        var actions = new BoardActions(room, board, "p2", default, Context(room));
+        Assert.DoesNotContain(target.Id, actions.AttackOptions(actor).Targets);
+        board.Story!.HeroGroups.Add(actor.GroupId);
+        Assert.Contains(target.Id, actions.AttackOptions(actor).Targets);
+        board.Tokens[0] = target with { AttackRules = updated.Rules with { AttackerSeats = ["p1"] } };
+        Assert.DoesNotContain(target.Id, actions.AttackOptions(actor).Targets);
+    }
+
     private static EffectExecution Execution(RoomState room, string json, string? target = null,
         RuleBatchContext? rules = null)
     {

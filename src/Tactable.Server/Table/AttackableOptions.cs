@@ -62,6 +62,8 @@ internal static class AttackableOptions
                 ? definition.IgnoreFigureBlockers : rules?.IgnoreFigureBlockers == true,
             IgnoreFigureBlockerSeat = value.TryGetProperty("ignoreFigureBlockerSeat", out _)
                 ? definition.IgnoreFigureBlockerSeat : rules?.IgnoreFigureBlockerSeat,
+            HeroAttackersOnly = value.TryGetProperty("heroAttackersOnly", out _)
+                ? definition.HeroAttackersOnly : rules?.HeroAttackersOnly == true,
             AttackerSeats = value.TryGetProperty("attackerSeats", out _) ? definition.AttackerSeats : rules?.AttackerSeats,
             Defense = value.TryGetProperty("defense", out _) ? definition.Defense : rules?.Defense
         };
@@ -73,6 +75,7 @@ internal static class AttackableOptions
         && (first?.RetainOnDefeat == true) == (second?.RetainOnDefeat == true)
         && (first?.IgnoreFigureBlockers == true) == (second?.IgnoreFigureBlockers == true)
         && first?.IgnoreFigureBlockerSeat == second?.IgnoreFigureBlockerSeat
+        && (first?.HeroAttackersOnly == true) == (second?.HeroAttackersOnly == true)
         && (first?.AttackerSeats is { } seats
             ? second?.AttackerSeats is { } other && seats.ToHashSet().SetEquals(other)
             : second?.AttackerSeats is null)
@@ -82,8 +85,9 @@ internal static class AttackableOptions
         && first?.Defense?.ThreatResponse == second?.Defense?.ThreatResponse;
 
     public static ObjectAttackRules? Rules(ObjectAttackRules? definition) =>
-        definition is null or { AttackerSeats: null, Defense: null, RetainOnDefeat: false, IgnoreFigureBlockers: false, IgnoreFigureBlockerSeat: null } ? null
-            : new() { AttackerSeats = definition.AttackerSeats, Defense = definition.Defense,
+        definition is null or { AttackerSeats: null, HeroAttackersOnly: false, Defense: null, RetainOnDefeat: false, IgnoreFigureBlockers: false, IgnoreFigureBlockerSeat: null } ? null
+            : new() { AttackerSeats = definition.AttackerSeats, HeroAttackersOnly = definition.HeroAttackersOnly,
+                Defense = definition.Defense,
                 RetainOnDefeat = definition.RetainOnDefeat, IgnoreFigureBlockers = definition.IgnoreFigureBlockers,
                 IgnoreFigureBlockerSeat = definition.IgnoreFigureBlockerSeat };
 

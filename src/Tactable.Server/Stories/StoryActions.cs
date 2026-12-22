@@ -632,8 +632,11 @@ internal sealed partial class StoryEngine
     private StoryLog EvacuateFigures(StoryAction action)
     {
         var cells = PositionCells(action.RegionId, action.Refs, action.Within ?? 0);
-        var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
-            && IsAtPosition(figure, cells)).ToArray();
+        var selector = action.Selector!;
+        var figures = board.Figures.Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure)
+            && (selector.Match == "entered"
+                ? EnteredPosition(figure, candidate => IsAtPosition(candidate, cells))
+                : IsAtPosition(figure, cells))).ToArray();
         if (action.MovementCost is { } movementCost)
         {
             int Points(FigureView figure) => board.Activation?.FigureId == figure.Id
@@ -755,23 +758,30 @@ internal sealed partial class StoryEngine
         bool InRange(FigureView figure) => action.MinDistance is { } minimum
             ? IsDeployed(figure) && DistanceToRegion(geometry, figure, cells) >= minimum
             : IsAtPosition(figure, cells);
+        FigureView[] Candidates(FigureSelector? selector) => selector is null ? [] : board.Figures
+            .Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure)).ToArray();
+        bool Adjacent(FigureView figure, FigureView other) => other.Id != figure.Id
+            && geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.ForFigure(other.Id));
+        var required = Candidates(action.RequireAdjacent);
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
-            && InRange(figure) && ActionEngine.CanGainMovementPoints(board, figure)).ToArray();
-        var nearby = action.ReduceByAdjacent is null ? [] : board.Figures
-            .Where(figure => IsDeployed(figure) && SelectsFigure(action.ReduceByAdjacent, figure)).ToArray();
+            && InRange(figure) && ActionEngine.CanGainMovementPoints(board, figure)
+            && (action.RequireAdjacent is null || required.Any(other => Adjacent(figure, other)))).ToArray();
+        var nearby = Candidates(action.ReduceByAdjacent);
         // 先为全部棋子冻结额度，再交给玩家逐一选择，前一枚移动不会重算后一枚的额度。
         foreach (var figure in figures)
         {
-            var granted = Math.Max(0, points - nearby.Count(other => other.Id != figure.Id
-                && geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.ForFigure(other.Id))));
+            var granted = Math.Max(0, points - nearby.Count(other => Adjacent(figure, other)));
             if (granted == 0)
                 continue;
             if (board.Activation?.FigureId == figure.Id && action.ChooseSeat is null)
                 AddActiveMovementPoints(granted);
             else
-                batch!.InsertAction(new(figure.Id, "move", granted, null, ChooseSeat: action.ChooseSeat));
+                batch!.InsertAction(new(figure.Id, "move", granted, null,
+                    ChooseSeat: action.ChooseSeat, CountSpaces: action.CountSpaces));
         }
-        return figures.Length == 0 ? null : new(action.Type, $"符合条件的 {figures.Length} 枚棋子获得至多 {points} 点移动点");
+        return figures.Length == 0 ? null : new(action.Type, action.CountSpaces
+            ? $"符合条件的 {figures.Length} 枚棋子可各移动至多 {points} 格"
+            : $"符合条件的 {figures.Length} 枚棋子获得至多 {points} 点移动点");
     }
 
     private void AddActiveMovementPoints(int points) =>
