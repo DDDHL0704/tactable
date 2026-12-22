@@ -106,10 +106,13 @@ internal static class SkirmishHazards
         var board = rules.Board;
         if (remaining.Length == 0)
         {
-            // 场景未标出增援区，由先手按场景说明指定落点。
+            // 场景没标增援区时，由先手按场景说明指定落点。
+            var region = Rule(rules)!.DeployRegionId is { } id
+                ? SkirmishControl.Scenario(rules.Room, board)!.Regions!.Single(r => r.Id == id) : null;
             for (var y = 0; y < board.Map.Height; y++)
                 for (var x = 0; x < board.Map.Width; x++)
-                    if (board.Map.Terrain[y][x] is '.' or '~')
+                    if (board.Map.Terrain[y][x] is '.' or '~'
+                        && (region is null || region.Cells.Any(c => c[0] == x && c[1] == y)))
                         yield return new(x, y);
             yield break;
         }
@@ -137,7 +140,8 @@ internal static class SkirmishHazards
     {
         var board = rules.Board;
         var token = remaining.Length == 0 ? null : board.Tokens.Single(t => t.Id == remaining[0]);
-        var prompt = token is null ? "请按场景说明手动指定增援格"
+        var prompt = token is null
+            ? Rule(rules)!.DeployRegionId is null ? "请按场景说明手动指定增援格" : "选择增援格"
             : $"移动{token.Label}（{CellLabel.For(token.X, token.Y)}），可留在原格";
         var options = Destinations(rules, remaining).Select(c => new ChoiceOptionView(CellId(c), CellLabel.For(c.X, c.Y))
             { Cell = c }).ToArray();
