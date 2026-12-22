@@ -1,3 +1,4 @@
+using System.Text.Json;
 using static Tactable.Server.Content.PackageValidation;
 
 namespace Tactable.Server.Content;
@@ -13,6 +14,11 @@ internal sealed partial class EffectValidation
             && target.MarkerCount is { } count && (MarkerId(count.MarkerId) || count.MarkerId == "power")
             && ValidComparison(count.Operator, count.Value, numeric: true),
             $"{label}的 markerCount 需要棋子、标记物或部署组目标，以及 markerId、operator 和整数 value");
+
+    private static void ValidateCarrying(TargetSpec target, string label) =>
+        Require(target.Carrying is null || target.ObjectKind is "figure" or "hero"
+            && target.Carrying is { MinCount: null or > 0 } carrying && ValidStrings(carrying.TokenDefIds),
+            $"{label}的 carrying 需要棋子目标、不重复的 tokenDefIds 和正整数 minCount");
 
     // 遭遇战任务用的操作。它们替双方结算，只允许任务来源使用。
     private bool ValidateSkirmishOperation(string type, Arguments args, OperationScope scope, int depth)
@@ -39,6 +45,21 @@ internal sealed partial class EffectValidation
                 Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").Kind is not ("playerChoice" or "random"),
                     $"{args.Label}收下全部符合筛选的对象，请用 all 或其他不需要选择的 kind");
                 args.String("storeAs");
+                break;
+            case "discardCarried":
+            case "dropCarried":
+                args.Target("target", scope.Target);
+                args.Check("tokenDefIds", value => ArrayOf(value, id => String(id) is { } defId && tokenIds.Contains(defId))
+                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!));
+                if (String(args["count"]) != "all")
+                    args.Value("count", 0, optional: true);
+                args.String("storeAs", optional: true);
+                break;
+            case "pickUpToken":
+                Require(scope.MissionSource, $"{args.Label}只能用于任务来源");
+                args.String("token");
+                args.Target("target");
+                args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 break;
             default:
                 return false;

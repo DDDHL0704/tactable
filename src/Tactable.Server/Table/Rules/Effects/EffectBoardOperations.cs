@@ -1183,7 +1183,7 @@ internal static partial class EffectRuntime
         var figure = board.Figures[i];
         var face = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
         var effectiveBase = (figure.Health ?? face.Health) - figure.EffectHealthDelta;
-        var adjusted = AdjustStat(board, id, "health", effectiveBase);
+        var adjusted = AdjustStat(board, id, "health", effectiveBase + SkirmishCarry.Health(room, board, id));
         var inherited = figure.Health is null || figure.EffectHealthInherited;
         board.Figures[i] = figure with
         {
