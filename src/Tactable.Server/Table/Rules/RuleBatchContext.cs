@@ -335,6 +335,7 @@ internal sealed partial class RuleBatchContext
     {
         BoardActions.FollowObjectiveTokens(Board);
         SkirmishCarry.RefreshHealth(this);
+        SkirmishTrackers.SyncControl(this);
     }
 
     public void Drain()
