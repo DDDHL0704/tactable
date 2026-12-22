@@ -594,8 +594,8 @@ internal sealed partial class BoardActions
             && effect.Operations is [{ Type: "test" }]).ToArray() : [];
         // 规则参考手册第 15、24 页。遭遇战里只能和任务指定的对象互动，终端只看控制权。
         // 任务不响应互动时不列，免得白花一个行动。按任务判断，不逐个标记试，暗面标记不会因此露馅。
-        // 没选任务的自由桌不过滤，标记有什么用由玩家自己定。
-        if (definitions.Length == 0 && SkirmishControl.Scenario(room, board) is not null
+        // 没选任务的自由桌和玩家手放的无定义标记不过滤，有什么用由玩家自己定。
+        if (definitions.Length == 0 && token.DefId is not null && SkirmishControl.Scenario(room, board) is not null
             && (SkirmishCommandCards.IsTerminal(room, board, token) || !EffectRuntime.MissionRespondsToInteraction(room, board)))
             return [];
         if (definitions.Length == 0)
