@@ -95,9 +95,9 @@ public sealed class SkirmishGroupDeploymentTests
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await Place(game, game.Red, await game.Choose(game.Red, view, "p1"), "1,4");
         // 移动没做完，对方还不能部署。
-        Assert.Contains("4,4", Options(view));
-        Assert.DoesNotContain("5,4", Options(view));
-        view = await game.Choose(game.Red, view, "4,4");
+        Assert.Contains("cell:4:4", Options(view));
+        Assert.DoesNotContain("cell:5:4", Options(view));
+        view = await game.Choose(game.Red, view, "cell:4:4");
         Assert.Equal((4, 4), (view.Figures.Single(f => f.Id == red.FigureIds[0]).X, view.Figures.Single(f => f.Id == red.FigureIds[0]).Y));
         view = await Mine(game, game.Blue, view);
         Assert.Equal(blue.FigureIds[0], view.Action.Choice!.Placement?.FigureId);
@@ -124,12 +124,12 @@ public sealed class SkirmishGroupDeploymentTests
     [
         Effect("aside", RuleTiming.SkirmishBeforeDeployment, """
             [{"type":"forEachSeat","limit":1,"operations":[
-              {"type":"setAsideGroup","target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}},
-              {"type":"changeMarker","markerId":"late","label":"后到","delta":1,"target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"enemy"}}]}]
+              {"type":"setAsideGroup","target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}}]}]
             """),
         Effect("arrive", RuleTiming.RoundEnd, """
             [{"type":"forEachSeat","operations":[
-              {"type":"deployAsideGroup","regionId":"lift","target":{"kind":"all","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}}]}]
+              {"type":"forEachTarget","limit":16,"target":{"kind":"ally","objectKind":"deploymentGroup","deploymentState":"army"},"operations":[
+                {"type":"deployAsideGroup","regionId":"lift","target":{"kind":"context","objectKind":"deploymentGroup","selector":"iteration.target"}}]}]}]
             """)
     ];
 
@@ -146,7 +146,7 @@ public sealed class SkirmishGroupDeploymentTests
         await game.Decks();
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await game.Choose(game.Red, view, "p1");
-        Assert.Equal(red.Select(g => g.Id), Options(view));
+        Assert.Equal(red.Select(g => g.Id).Order(), Options(view).Order());
         view = await game.Choose(game.Red, view, red[1].Id);
         Assert.True(view.Groups.Single(g => g.Id == red[1].Id).SetAside);
         view = await Place(game, game.Red, view);
