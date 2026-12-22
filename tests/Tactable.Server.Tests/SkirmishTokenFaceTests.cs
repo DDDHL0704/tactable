@@ -145,11 +145,11 @@ public sealed class SkirmishTokenFaceTests
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         var red = await game.Red.Apply(new { type = "activation.start", groupId = group.Id }, game.Token);
         AssertHidden(red, id, 2, 1);
-        // 是不是任务标记也属于正面信息，所以互动只能给通用说法。
-        red = await game.Red.Apply(new { type = "interact", figureId = group.FigureIds[0], target = new { kind = "token", id } }, game.Token);
-        AssertHidden(red, id, 2, 1);
-        Assert.Null(red.Tokens.Single(t => t.Id == id).CarrierFigureId);
-        Assert.Contains(red.Log, entry => entry.Text.Contains("与 暗面标记 互动"));
+        Assert.DoesNotContain(red.Action.Available, option => option.Type == "interact" && option.Enabled);
+        // 是不是任务标记也属于正面信息，所以拒绝时只能给通用说法。
+        var refused = await game.Red.Do(new { type = "interact", figureId = group.FigureIds[0], target = new { kind = "token", id },
+            seq = red.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
+        Assert.Equal("目标不在互动范围内或当前不能互动", refused.Error);
     }
 
     [Theory]
