@@ -630,24 +630,46 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    internal bool HasAbilityToSuppress() =>
+        Step.Operation.Type != "suppressAbilities" || Read<DurationSpec>("duration")?.Type != "activation"
+        || ActivationAbilities().Length > 0;
+
+    private string[] ActivationAbilities()
+    {
+        if (Board.Activation is not { Id: not null, FigureId: { } id } || id != Source.FigureId
+            || Board.Figures.Find(item => item.Id == id) is not { } actor)
+            return [];
+
+        // 同一项能力可在不同单位上有各自的定义。只询问并停用当前棋子实际持有的项。
+        var ids = Read<string[]>("effectIds")!;
+        return (rules.Room.Package.Effects ?? []).Where(effect => effect.Source.Kind == "unit"
+            && effect.Source.Ref == actor.UnitDefId && ids.Contains(effect.Id)
+            && EffectRuntime.HasUnitAbility(Board, actor, effect)
+            && !EffectRuntime.IsAbilitySuppressed(Board, id, effect.Id)).Select(effect => effect.Id).ToArray();
+    }
+
     private void SuppressAbilities()
     {
-        var attachment = Read<DurationSpec>("duration")?.Type == "attachment";
+        var duration = Read<DurationSpec>("duration")?.Type;
+        var attachment = duration == "attachment";
+        var activation = duration == "activation";
         var cardId = attachment ? Source.CardId : null;
         var groupId = cardId is null ? null : Board.Zones.SelectMany(zone => zone.Cards)
             .FirstOrDefault(card => card.Id == cardId)?.AttachedToGroupId;
-        var figure = attachment ? null : Target(legal: item => item.Figure is not null)?.Figure;
+        var figure = attachment ? null : activation ? Board.Figures.Find(item => item.Id == Source.FigureId)
+            : Target(legal: item => item.Figure is not null)?.Figure;
         if (attachment ? groupId is null || cardId is null : figure is null)
             return;
 
-        var effectIds = Read<string[]>("effectIds")!;
+        var effectIds = activation ? ActivationAbilities() : Read<string[]>("effectIds")!;
         var added = 0;
         foreach (var effectId in effectIds)
         {
             var suppression = new SuppressedAbility(figure?.Id, effectId, attachment ? 0 : Board.Round)
             {
                 GroupId = groupId,
-                AttachmentCardId = cardId
+                AttachmentCardId = cardId,
+                ActivationId = activation ? Board.Activation?.Id : null
             };
             if (Board.Effects.SuppressedAbilities.Contains(suppression))
                 continue;
@@ -657,7 +679,7 @@ internal sealed partial class EffectExecution
 
         if (added == 0)
             return;
-        state.Details.Add(figure is null ? $"附属牌停用本组 {added} 项能力。" : $"{figure.Label} 本轮停用 {added} 项能力。");
+        state.Details.Add(figure is null ? $"附属牌停用本组 {added} 项能力。" : $"{figure.Label} {(activation ? "本次激活" : "本轮")}停用 {added} 项能力。");
         state.Changed = true;
     }
 
@@ -1130,7 +1152,10 @@ internal static partial class EffectRuntime
             && (item.AttachmentCardId is { } cardId
                 ? board.Figures.Any(figure => figure.Id == figureId && figure.GroupId == item.GroupId)
                     && IsAttachmentActive(board, cardId, item.GroupId)
-                : item.FigureId == figureId && item.Round == board.Round));
+                : item.FigureId == figureId && SuppressionActive(board, item)));
+
+    private static bool SuppressionActive(BoardState board, SuppressedAbility item) =>
+        item.ActivationId is { } id ? IsCurrentPeriod(board, "activation", id) : item.Round == board.Round;
 
     internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
     {
@@ -1200,7 +1225,7 @@ internal static partial class EffectRuntime
         board.Effects.DeploymentRestrictions.RemoveAll(item => item.Scope == "attachment"
             ? !IsAttachmentActive(board, item.Period, item.GroupId) : !IsCurrentPeriod(board, item.Scope, item.Period));
         board.Effects.SuppressedAbilities.RemoveAll(item => item.AttachmentCardId is { } cardId
-            ? !IsAttachmentActive(board, cardId, item.GroupId) : item.Round != board.Round);
+            ? !IsAttachmentActive(board, cardId, item.GroupId) : !SuppressionActive(board, item));
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.IsCurrent(board));
         board.Effects.Marks.RemoveAll(mark => !IsCurrentPeriod(board, mark.Scope, mark.Period));
