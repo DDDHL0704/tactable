@@ -173,6 +173,7 @@ export type CardDef = {
    * requiredUnitId 是专属牌要求部署的单位。填了 attachment（#1054）的要附到本方一个符合条件的部署组，每组至多一张：
    * tagsAny 命中一项特性、unique/massive 要相等，和 requiredUnitId 同时满足。专属牌的 attachment.surges（#1056）整份替换所附组的单位涌动。
    * attachment.grantedTags（#1058）给所附组和组里每枚棋子加特性，横置也算，组军和开场附属资格仍按原单位判断。
+   * allowedArmyUnitIds（#1074）是本方部署组只能用的单位名单，几张都有时取交集；同伴和升级牌不算，标准开场由服务器核对。
    */
   skirmishUpgrade?: {
     faction?: string | null;
@@ -180,6 +181,7 @@ export type CardDef = {
     unique?: boolean | null;
     commandCostBonus?: number | null;
     requiredUnitId?: string | null;
+    allowedArmyUnitIds?: string[] | null;
     attachment?: { tagsAny?: string[] | null; unique?: boolean | null; massive?: boolean | null; surges?: SurgeOption[] | null; grantedTags?: string[] | null } | null;
   } | null;
 };

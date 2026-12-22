@@ -74,6 +74,15 @@ function unattached(plan: Plan, defOf: Map<string, CardDef>, units: UnitDef[]): 
 }
 
 /**
+ * 升级牌的组军名单（#1074）：每张带 allowedArmyUnitIds 的升级牌都要满足，几张就取交集；一张都没有是 null（不限）。
+ * 标准开场时服务器按同样的口径查本方全部部署组（同伴和升级牌不算）。
+ */
+export function armyList(upgrades: (CardDef | undefined)[]): Set<string> | null {
+  const lists = upgrades.flatMap((d) => (d?.skirmishUpgrade?.allowedArmyUnitIds ? [d.skirmishUpgrade.allowedArmyUnitIds] : []));
+  return lists.length ? new Set(lists[0].filter((id) => lists.every((l) => l.includes(id)))) : null;
+}
+
+/**
  * 开局方案：挑部署组和卡牌，存成方案（只有自己看得到），放到桌面时由服务器一次载入，
  * 一次撤销就能整批撤掉。点单位或卡加一份，点右上角的数字减一份。
  * 卡有两种放法：洗进牌库（遭遇战的指令卡），或者直接摆到场上（战役的职业卡、物品）。
@@ -138,6 +147,11 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const commandCount = commands.reduce((a, c) => a + c.count, 0);
   const commandBudget = 15 + sum(upgrades, (d) => d.skirmishUpgrade?.commandCostBonus ?? 0);
   const unfit = skirmish ? [...new Set(unattached(plan, defOf, units).map(zhName))] : [];
+  // 组军名单（#1074）：单位列表只留名单里的；已经选了、不在名单里的照样列出（好减掉），框成红色，底栏点名。
+  const allowed = skirmish ? armyList(upgrades.map((c) => defOf.get(c.cardDefId))) : null;
+  const outside = (id: string) => Boolean(allowed && !allowed.has(id));
+  const shown = units.filter((u) => !outside(u.id) || groupCount(u.id) > 0);
+  const offList = shown.filter((u) => outside(u.id)).map(zhName);
 
   // busy 要等重渲染才禁用按钮，连点时第二下可能已经进来；用 ref 当场挡住。
   const lock = useRef(false);
@@ -244,12 +258,17 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
         </header>
         <div className="db-body">
           <input className="pb-name" value={plan.name} maxLength={30} onChange={(e) => setPlan({ ...plan, name: e.target.value })} />
-          {units.length > 0 && (
+          {shown.length > 0 && (
             <ul className="pb-units">
-              {units.map((u) => {
+              {shown.map((u) => {
                 const n = groupCount(u.id);
                 return (
-                  <li key={u.id} className={n ? `pb-unit ${seat} picked` : `pb-unit ${seat}`} onClick={() => addGroup(u.id, 1)} {...unitPeek.bind(u, seat)}>
+                  <li
+                    key={u.id}
+                    className={`pb-unit ${seat}${n ? " picked" : ""}${outside(u.id) ? " outside" : ""}`}
+                    onClick={() => addGroup(u.id, 1)}
+                    {...unitPeek.bind(u, seat)}
+                  >
                     <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" loading="lazy" /> : zhName(u).slice(0, 1)}</span>
                     <span className="pb-unit-name" title={origName(u) ?? u.name}>
                       {zhName(u)}
@@ -301,6 +320,7 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
                 指令牌 <b>{commandCount}</b>/15 张 <b>{sum(commands, (d) => d.cost ?? 0)}</b>/{commandBudget} 点
               </span>
               {unfit.length > 0 && <span className="over">{unfit.map((n) => `「${n}」`).join("")}没有可附的部署组</span>}
+              {offList.length > 0 && <span className="over">{offList.map((n) => `「${n}」`).join("")}不在升级牌的组军名单里</span>}
             </span>
           ) : (
             <span className="pb-sum">
