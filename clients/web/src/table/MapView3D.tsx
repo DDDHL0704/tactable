@@ -1270,7 +1270,7 @@ class Board3D {
     for (const r of regions ?? []) {
       if (!r.cells.length) continue;
       for (const [x1, y1, x2, y2] of zoneShape(r.cells, inset).segs) dashes(this.regionLayer, x1, y1, x2, y2, 0.05, 0.05, 0.08, 0.13, false, REGION);
-      const [lx, ly] = regionLabelAt(r.cells);
+      const [lx, ly] = r.labelAt ?? regionLabelAt(r.cells);
       const label = textSprite(r.name);
       label.center.set(0, 0.5);
       label.position.set(lx + inset, 0.06, ly + inset);
@@ -1662,7 +1662,7 @@ export function MapView3D(props: MapViewProps) {
     if (ready) boardRef.current?.setDoorPick(latest.current.doorPick);
   }, [ready, doorPickKey, mapKey]);
 
-  // 区域只随场景变（抽任务后换场景），按内容比较。
+  // 区域随场景变（抽任务后换场景），名字的位置随棋子走动变（labelAt），按内容比较。
   const regionKey = JSON.stringify(props.regions ?? null);
   useEffect(() => {
     if (ready) boardRef.current?.setRegions(latest.current.regions);
