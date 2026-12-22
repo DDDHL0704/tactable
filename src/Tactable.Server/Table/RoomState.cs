@@ -128,7 +128,13 @@ internal sealed record RoomState(
     {
         var seat = SeatOf(player);
         var visibleTokens = Board.Story is null ? (IEnumerable<TokenView>)Board.Tokens : StoryVisibility.Tokens(this, seat);
-        var tokens = visibleTokens.Select(token => token with { AttackRules = null, Incapacitated = token.IsIncapacitated }).ToArray();
+        var tokens = visibleTokens.Select(token => token with
+        {
+            AttackRules = null, Incapacitated = token.IsIncapacitated,
+            AttackTargetId = token is { FaceUp: true, AttackTargetId: { } id }
+                && Board.Tokens.Any(t => t.Id == id && t.FaceUp && t.Health.HasValue
+                    && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, id, seat))) ? id : null
+        }).ToArray();
         var log = StoryVisibility.Log(this, seat);
         var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves
@@ -249,7 +255,8 @@ internal sealed record RoomState(
     internal static List<TokenView> ScenarioTokens(PackageDef package, ScenarioDef scenario)
     {
         var definitions = package.Tokens.ToDictionary(token => token.Id);
-        return scenario.Tokens.Where(PackageEndpoints.IsPublicToken).Select(token =>
+        var placements = scenario.Tokens.Where(PackageEndpoints.IsPublicToken).ToArray();
+        var tokens = placements.Select(token =>
         {
             var definition = definitions[token.DefId];
             var label = ContentName.Display(definition.Name, definition.NameZh);
@@ -260,6 +267,19 @@ internal sealed record RoomState(
             };
             return AttackableOptions.Initialize(instance, AttackableOptions.Read(token.Attackable, definition.Attackable));
         }).ToList();
+        LinkAttackTargets(placements, tokens);
+        return tokens;
+    }
+
+    internal static void LinkAttackTargets(ScenarioToken[] placements, List<TokenView> tokens)
+    {
+        // 初始摆放顺序与实例一一对应。绑定实例后，即使同名标记重放也不继承旧目标格。
+        for (var i = 0; i < placements.Length; i++)
+            if (placements[i].AttackTargetRef is { } reference)
+            {
+                var target = Array.FindIndex(placements, t => t.Ref == reference);
+                tokens[i] = tokens[i] with { AttackTargetId = tokens[target].Id };
+            }
     }
 
     internal static List<ZoneState> CreateZones() =>
