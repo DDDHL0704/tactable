@@ -45,8 +45,13 @@ internal static class SkirmishScoring
             + awards.Where(a => a.Seat == seat).Sum(a => (long)a.Points);
         var red = Score("p1");
         var blue = Score("p2");
+        // 对方带着某些标记时不能获胜。标记掉落或换手后，下一次结算再按当时的分数判断。
+        bool Wins(string seat, bool reached) => reached && !SkirmishCarry.DeniesVictory(room, board, seat);
+        var decided = redLost != blueLost;
+        var redWins = Wins("p1", decided ? blueLost : red >= 40);
+        var blueWins = Wins("p2", decided ? redLost : blue >= 40);
         // 在交换先手前判断轮末是否已决胜。尚未结束时留给批次收尾统一入账，避免重复计分。
-        if (onlyIfEnding && redLost == blueLost && Math.Max(red, blue) < 40)
+        if (onlyIfEnding && !redWins && !blueWins)
             return;
         // 旧房间第一次记账时按操作前仍保留的全灭组补记。此后删组或改分都不改击败费用。
         board.SkirmishDefeatedCosts ??= previous.SkirmishSetupCompleted
@@ -59,12 +64,10 @@ internal static class SkirmishScoring
             board.Trackers[index] = ModePreset.WithTrackerValue(score, (long)score.Value + points);
             rules.Log("skirmish.score", $"{group.Label} 全组被击败，{room.Seats[opponent].Label} 获得 {points} 胜利点");
         }
-        if (redLost != blueLost)
-            board.SkirmishResult = new(redLost ? "p2" : "p1", "elimination");
-        else if (Math.Max(red, blue) >= 40)
+        if (redWins || blueWins)
         {
-            var winner = red == blue ? BreakTie(rules) : red > blue ? "p1" : "p2";
-            board.SkirmishResult = new(winner, "points");
+            var winner = redWins != blueWins ? redWins ? "p1" : "p2" : red == blue ? BreakTie(rules) : red > blue ? "p1" : "p2";
+            board.SkirmishResult = new(winner, decided ? "elimination" : "points");
         }
         if (board.SkirmishResult is { } result)
             rules.Log("skirmish.end", $"遭遇战结束，{room.Seats[result.Winner].Label} 获胜，胜利点 {red} 比 {blue}");

@@ -71,8 +71,10 @@ internal static partial class TableGeometry
     private static bool Matches(BoardState board, FigureView? actor, TerrainScope rule) =>
         (rule.Seat is null || actor?.Owner == rule.Seat)
         && (rule.UnitDefIds is null || actor is not null && rule.UnitDefIds.Contains(actor.UnitDefId))
-        && (rule.TrackerId is null || board.Trackers.Any(tracker =>
-            tracker.Id == rule.TrackerId && tracker.Owner is null && tracker.Value >= rule.MinValue));
+        && (rule.TrackerId is null || board.Trackers.Any(tracker => tracker.Value >= rule.MinValue
+            && (tracker.Id == rule.TrackerId && tracker.Owner is null
+                // 双方各一份的计数器看发起棋子那一方的。
+                || actor is not null && tracker.Owner == actor.Owner && tracker.Id == $"{rule.TrackerId}-{actor.Owner}")));
 
     private static bool HasMatchingEdgeTokens(BoardState board, string edgeId, string[] tokenDefIds)
     {
