@@ -307,7 +307,11 @@ public sealed record TargetSpec(string Kind)
 
 public sealed record AwayFromSpec(string? Ref, int? Range);
 public sealed record MarkerCountSpec(string? MarkerId, string? Operator, JsonElement? Value);
-public sealed record TokenProximitySpec(string[]? DefIds, int? Range);
+public sealed record TokenProximitySpec(string[]? DefIds, int? Range)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool None { get; init; }
+}
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CostSpec(string? Type = null, int Amount = 0)
