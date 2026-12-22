@@ -237,6 +237,8 @@ internal sealed partial class StoryEngine
             state.RoundEndGroups.Add(group.Id);
         if (definition.NoReinforce)
             state.NoReinforceGroups.Add(group.Id);
+        if (definition.SetAsideOnDefeat)
+            state.SetAsideOnDefeatGroups.Add(group.Id);
         if (definition.NoRedeploy)
             state.NoRedeployGroups.Add(group.Id);
         if (definition.Stats is { } stats)
@@ -246,6 +248,16 @@ internal sealed partial class StoryEngine
                 EffectRuntime.RefreshHealth(room, board, id);
         }
         return group;
+    }
+
+    private GroupView FinishDeployment(GroupView group)
+    {
+        state.UnrevealedReserveGroups.Remove(group.Id);
+        if (!group.SetAside)
+            return group;
+        var placed = group with { SetAside = false };
+        board.Groups[board.Groups.IndexOf(group)] = placed;
+        return placed;
     }
 
     private StoryLog? AddOpenStoryGroup(string reference)
@@ -294,7 +306,7 @@ internal sealed partial class StoryEngine
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
             BoardActions.DeploymentPush(batch, figure);
         }
-        state.UnrevealedReserveGroups.Remove(group.Id);
+        group = FinishDeployment(group);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");

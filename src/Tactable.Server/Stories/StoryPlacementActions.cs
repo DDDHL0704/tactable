@@ -282,7 +282,7 @@ internal sealed partial class StoryEngine
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
         foreach (var group in board.Groups.Where(group => newlyDeployed.Contains(group.Id)).ToArray())
-            GroupAttachments.Deployed(batch!, group);
+            GroupAttachments.Deployed(batch!, FinishDeployment(group));
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);

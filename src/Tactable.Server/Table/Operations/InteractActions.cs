@@ -972,7 +972,7 @@ internal sealed partial class BoardActions
             DropOrAsk(context, data.FigureId, figure.Owner, ids, cells);
     }
 
-    private static string[] CarriedTokens(BoardState board, string figureId) =>
+    internal static string[] CarriedTokens(BoardState board, string figureId) =>
         board.Interaction.Carriers.Where(item => item.Value == figureId).Select(item => item.Key).ToArray();
 
     internal static void QueueDamageDrop(RuleBatchContext context, FigureView figure, int damage)

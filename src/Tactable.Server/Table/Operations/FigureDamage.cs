@@ -367,6 +367,14 @@ internal static class FigureDamage
     private static FigureView Defeat(RuleBatchContext context, FigureView figure, string? audience,
         string? sourceFigureId, bool halfVictoryPoints)
     {
+        if (SetAsideInsteadOfDefeat(context.Room, context.Board, figure) is { } removed)
+        {
+            var carried = BoardActions.CarriedTokens(context.Board, figure.Id);
+            if (carried.Length > 0)
+                BoardActions.QueueCarriedDrop(context, figure, carried);
+            context.Log("figure.setAside", $"{figure.Label} 放在一旁", audience);
+            return removed;
+        }
         var tokens = context.Board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens;
         // 同批次的其他击败也会移走遮挡，响应时再测会把原来看不到的棋子算进去。
         var observers = EffectRuntime.InPlay(figure)
@@ -378,6 +386,23 @@ internal static class FigureDamage
         var result = ResolveDefeat(context.Room, context.Board, figure);
         EnqueueDefeat(context, figure, result, audience, tokens, sourceFigureId, observers, halfVictoryPoints);
         return result.Figure;
+    }
+
+    // 剧本组暂离不产生击败事件。保留原组和实例，等剧本再次部署。
+    internal static FigureView? SetAsideInsteadOfDefeat(RoomState room, BoardState board, FigureView figure)
+    {
+        if (room.Mode != "campaign" || figure.X is null || figure.Y is null
+            || board.Story?.SetAsideOnDefeatGroups.Contains(figure.GroupId) != true)
+            return null;
+        var index = board.Groups.FindIndex(group => group.Id == figure.GroupId);
+        board.Groups[index] = board.Groups[index] with { SetAside = true };
+        board.FigureConditions.Instances.Remove(figure.Id);
+        board.StoredMovementPoints.Remove(figure.Id);
+        GroupAttachments.ReturnSupply(board, figure.GroupId);
+        return Store(board, figure with
+        {
+            X = null, Y = null, Damage = 0, Strain = 0, Conditions = [], Flags = [], Markers = null
+        });
     }
 
     internal static FigureDefeatResult ResolveDefeat(RoomState room, BoardState board, FigureView figure, bool? hero = null)
