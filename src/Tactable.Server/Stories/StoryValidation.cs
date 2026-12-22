@@ -737,6 +737,11 @@ internal static class StoryValidation
                         && ValidDynamicPlacement(placement, allowedStages, deploy: true)
                     : allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true)),
             "deploy.openWindow" => action.MaxGroups is null or > 0
+                && (action.WindowCosts is not { } costs
+                    || (costs.Deploy is not null || costs.Reinforce is not null || costs.UnusedThreat is not null)
+                    && costs.Deploy is not < 0
+                    && (costs.Reinforce is null || action.AllowReinforcement && costs.Reinforce >= 0)
+                    && (costs.UnusedThreat is null || costs.UnusedThreat > 0 && action.MaxGroups is not null))
                 && (action.NearestToClaimedTokenRefs is null && action.RegionIds is null
                     || ValidTokenRefs(action.NearestToClaimedTokenRefs) && action.RegionId is null
                         && action.RegionIds is { Length: > 0 } points && points.All(id =>
