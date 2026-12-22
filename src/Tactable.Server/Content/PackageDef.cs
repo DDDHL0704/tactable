@@ -486,6 +486,9 @@ public sealed record ObjectDefenseDef
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Dice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AdjacentHeroTest { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AdjacentBlockDef? AdjacentBlock { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObjectDefenseThreatResponse? ThreatResponse { get; init; }
@@ -671,7 +674,9 @@ public sealed record TokenPoolDef(string Id, string Name, string[] DefIds)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? FaceUpDefIds { get; init; }
 }
-public sealed record SkirmishHazardRule(string TokenDefId, int Damage, int Movement, int DefeatPoints);
+// DeployRegionId 限定轮末增援能放在哪个区域。
+public sealed record SkirmishHazardRule(string TokenDefId, int Damage, int Movement, int DefeatPoints,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DeployRegionId = null);
 public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int SpeedPenalty = 0);
 // 哪些标记可以拾取，以及带着时的加减。Interact 为 false 时只能由任务效果给。
 public sealed record SkirmishCarryRule(string[] TokenDefIds, int? Limit = null, int Speed = 0, int Health = 0,

@@ -411,7 +411,7 @@ internal static class StatusDeployment
     public static (bool Deploy, bool Reinforce) Options(BoardState board, PackageDef package, GroupView group, UnitDef unit,
         FigureView[] figures)
     {
-        if (group.Owner != "p1" || group.SeatCompanion || unit.Side == "p2" || figures.Length == 0
+        if (group.Owner != "p1" || group.SeatCompanion || group.SetAside || unit.Side == "p2" || figures.Length == 0
             || board.Story is { } story && story.UnrevealedReserveGroups.ContainsKey(group.Id)
                 && story.OpenDeploymentGroups?.Contains(group.Id) != true
                 && !story.AdditionalOpenDeploymentGroups.Contains(group.Id)

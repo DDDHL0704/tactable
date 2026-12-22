@@ -13,6 +13,11 @@ internal sealed partial class BoardActions
         if (!StoryVisibility.CanSeeFigure(board, figure.Id, seat) || !FigureDamage.CanConfirmDefeat(room, board, figure))
             throw new OperationError("这个棋子没有待确认的击败");
 
+        if (FigureDamage.SetAsideInsteadOfDefeat(room, board, figure) is not null)
+        {
+            DropAfterManualDefeat(figure);
+            return $"{figure.Label} 放在一旁";
+        }
         var result = FigureDamage.ResolveDefeat(room, board, figure);
         GroupAttachments.AfterDefeat(board, figure.GroupId, result.Kind);
         EndLegacyDefeatActivation(result);

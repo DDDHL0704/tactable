@@ -303,6 +303,8 @@ public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool 
     public bool NoReinforce { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NoRedeploy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SetAsideOnDefeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryGroupStats? Stats { get; init; }
 }
@@ -512,6 +514,8 @@ public sealed record StoryAction(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OffsetRegionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OffsetRotation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StowTokensInRegionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, int[]>? TokenLandings { get; init; }
@@ -550,6 +554,8 @@ public sealed record StoryAction(string Type)
     public string[]? DefIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Shuffle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RevealOnAttackOrDamage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FigureSelector? Selector { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

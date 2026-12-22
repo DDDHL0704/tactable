@@ -802,4 +802,39 @@ public sealed class TerrainRuleTests
         board.Tokens[0] = board.Tokens[0] with { X = 0 };
         Assert.True(TableGeometry.For(board, package, nearby).Measure(from, end).Los);
     }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("gate", true)]
+    public async Task GroupedPassageOnlyExtendsAdjacencyAlongSameDoor(string? group, bool cross)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!.Deserialize<PackageDef>(Database.Json)!;
+        var passage = new EdgePassage { Seat = "p2", Adjacent = true, AdjacentGroup = group };
+        var map = new MapDef("hall", "走廊", 4, 3, ["....", "....", "...."],
+            [new("v:2,0", "door", false) { PassThrough = [passage] },
+             new("v:2,1", "door", false) { PassThrough = [passage] },
+             new("v:2,2", "door", false) { PassThrough = [passage with { AdjacentGroup = "other" }] }], null);
+        var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "步兵", 1, 0, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(map, 1, "p2") { Figures = [mover] };
+        var test = TableGeometry.TraversalOverride(board, mover)!;
+        Assert.True(test("v:2,0", [new(1, 0)]));
+        Assert.Equal(cross, test("v:2,1", [new(1, 0)]));
+        Assert.Equal(cross, test("v:2,0", [new(2, 1)]));
+        Assert.False(test("v:2,2", [new(1, 1)]));
+        Assert.False(test("v:2,1", [new(0, 1)]));
+        Assert.Null(TableGeometry.TraversalOverride(board, mover with { Owner = "p1" }));
+        var geometry = TableGeometry.For(board, package, mover);
+        var from = MeasureTarget.ForFigure(mover.Id);
+        var to = MeasureTarget.At(new(2, 1));
+        if (cross)
+        {
+            Assert.True(geometry.IsAdjacent(from, to));
+            Assert.True(geometry.HasSight(from, to));
+            Assert.Equal(1, geometry.Distance(from, to));
+            var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow, [], board);
+            Assert.Contains(ActionEngine.Movement(room, board, mover).Reach(1), c => c.Cell == new Cell(2, 1));
+        }
+    }
 }

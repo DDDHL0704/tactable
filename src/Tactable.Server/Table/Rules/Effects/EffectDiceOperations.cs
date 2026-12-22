@@ -13,8 +13,8 @@ internal sealed partial class EffectExecution
     internal const string TestBeforeRollContinuationId = "content.effect.continueTestBeforeRoll";
     internal const string TestResolveContinuationId = "content.effect.finishTest";
 
-    private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect,
-        bool ApplyConditions = false, string[]? TestTeam = null);
+    private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation? Effect,
+        bool ApplyConditions = false, string[]? TestTeam = null, ObjectGuard? Guard = null);
 
     private sealed record EffectRoll(string Seat, string FigureId, string RollId, string Seed, EffectContinuation Effect);
 
@@ -22,7 +22,8 @@ internal sealed partial class EffectExecution
     private bool testStarted;
 
     internal static bool IsEffectTest(RuleTrigger trigger) =>
-        EffectRuntime.Field(trigger.Data, "effect").ValueKind == JsonValueKind.Object;
+        EffectRuntime.Field(trigger.Data, "effect").ValueKind == JsonValueKind.Object
+        || EffectRuntime.Field(trigger.Data, "guard").ValueKind == JsonValueKind.Object;
 
     private void Roll()
     {
@@ -162,31 +163,7 @@ internal sealed partial class EffectExecution
             }
         }
 
-        RollDie[] dice = [];
-        byte[]? seed = null;
-        string? seedText = null;
-        if (pool is not null)
-        {
-            seed = ReplayRandom.GetBytes(32);
-            seedText = Convert.ToHexStringLower(seed);
-            var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
-            dice = pool
-                .Select((id, index) => actions.CastAttackDie(id, "test", seed, index)).ToArray();
-        }
-
-        var rollId = RoomState.NewId();
-        var rolled = RolledSuccesses(rules, dice);
-        var successes = checked((automatic ?? rolled) + paidSuccesses);
-        Board.RecordRoll(new(rollId, rules.Sequence, Seat, "test", attribute, figure.Id, null, null,
-            dice, new(0, 0, 0, 0, 0, 0, 0, []), null, false)
-        {
-            TargetAudience = Seat,
-            Test = new(Definition.Id, difficulty, rolled, successes, 0, successes >= difficulty)
-            {
-                AutomaticSuccesses = automatic,
-                SuccessModifier = paidSuccesses > 0 ? paidSuccesses : null
-            }
-        }, rules);
+        var (rollId, seedText) = RecordTest(rules, figure, Seat, Seat, Definition.Id, attribute, pool, automatic, difficulty, paidSuccesses);
 
         // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
         // 只带入本次任务的任职英雄、随行盟友和当前在场友军，排除留在备战区的其他单位。
@@ -201,6 +178,50 @@ internal sealed partial class EffectExecution
         rules.EnqueueNext(RuleTiming.TestBeforeRoll, rollId, JsonSerializer.SerializeToElement(test, Database.Json),
             TestBeforeRollContinuationId);
         testStarted = true;
+    }
+
+    private static (string Id, string? Seed) RecordTest(RuleBatchContext rules, FigureView figure,
+        string seat, string? audience, string ruleId, string attribute, string[]? pool, int? automatic,
+        int difficulty, int paidSuccesses)
+    {
+        RollDie[] dice = [];
+        byte[]? seed = null;
+        string? seedText = null;
+        if (pool is not null)
+        {
+            seed = ReplayRandom.GetBytes(32);
+            seedText = Convert.ToHexStringLower(seed);
+            var actions = new BoardActions(rules.Room, rules.Board, seat, default, rules);
+            dice = pool
+                .Select((id, index) => actions.CastAttackDie(id, "test", seed, index)).ToArray();
+        }
+
+        var rollId = RoomState.NewId();
+        var rolled = RolledSuccesses(rules, dice);
+        var successes = checked((automatic ?? rolled) + paidSuccesses);
+        rules.Board.RecordRoll(new(rollId, rules.Sequence, seat, "test", attribute, figure.Id, null, null,
+            dice, new(0, 0, 0, 0, 0, 0, 0, []), null, false)
+        {
+            TargetAudience = audience,
+            Test = new(ruleId, difficulty, rolled, successes, 0, successes >= difficulty)
+            {
+                AutomaticSuccesses = automatic,
+                SuccessModifier = paidSuccesses > 0 ? paidSuccesses : null
+            }
+        }, rules);
+
+        return (rollId, seedText);
+    }
+
+    internal static void TestObjectGuard(RuleBatchContext rules, FigureView figure, ObjectGuard guard)
+    {
+        var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
+        var pool = unit.Attributes?.GetValueOrDefault(guard.Attribute);
+        var (id, seed) = RecordTest(rules, figure, figure.Owner, guard.Audience, BoardActions.GuardObject,
+            guard.Attribute, pool, pool is null ? unit.FixedAttributeSuccesses : null, 1, 0);
+        var test = new EffectTest(figure.Owner, figure.Id, id, seed, null, ApplyConditions: true, Guard: guard);
+        rules.EnqueueNext(RuleTiming.TestBeforeRoll, id, JsonSerializer.SerializeToElement(test, Database.Json),
+            TestBeforeRollContinuationId);
     }
 
     internal static void ContinueTestBeforeRoll(RuleBatchContext rules, RuleTrigger trigger)
@@ -240,7 +261,12 @@ internal sealed partial class EffectExecution
 
         rules.Log("effect.test", $"「{AttributeNames.Display(roll.Label!)}」检定取得 {successes} 点，所需 {result.Required} 点。",
             roll.TargetAudience);
-        test.Effect.Changed = true;
+        if (test.Guard is { } guard)
+        {
+            BoardActions.ContinueObjectGuard(rules, guard, passed);
+            return;
+        }
+        test.Effect!.Changed = true;
         var execution = new EffectExecution(rules, test.Effect);
         execution.ApplyTestResult(test.FigureId, successes, passed);
         execution.CompleteStep();

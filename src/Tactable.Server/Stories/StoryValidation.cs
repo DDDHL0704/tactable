@@ -181,6 +181,7 @@ internal static class StoryValidation
                 Require(setup.Round is null or > 0 && setup.OpenGroupCount is null or >= 0
                     && setup.Groups.All(group => IsGroupOwner(group.Seat) && group.UnitDefId is not null
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
+                        && (!group.SetAsideOnDefeat || group.Seat == "p1" && unit.Figures == 1 && unit.Mode != "skirmish")
                         && (!group.ActivateAtRoundEnd || group.Seat == "p1")
                         && (!group.RotateOnSetup || !group.Reserve && unit.Size.W != unit.Size.H)
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
@@ -294,6 +295,10 @@ internal static class StoryValidation
                         || transition.Offset.ValueKind == JsonValueKind.Array && transition.Reset != true
                         && HasSourceRegion(regionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offsetRegionId 必须引用来源阶段的区域、填写 offset 且关闭 reset");
+                    Require(transition.OffsetRotation is null
+                        || transition.OffsetRotation is 90 or -90 && transition.OffsetRegionId is not null
+                        && transition.DepartingRegionId is null,
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offsetRotation 需要平移区域、角度为 90 或 -90 且不能设置离场区域");
                     Require(transition.StowTokensInRegionId is not { } stowRegionId
                         || transition.Reset != true && HasSourceRegion(stowRegionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.stowTokensInRegionId 必须引用来源阶段的区域且关闭 reset");
@@ -661,7 +666,7 @@ internal static class StoryValidation
                 "adjacent" => condition.Within is null && ValidPosition(condition.RegionId, condition.Refs, null),
                 "lineOfSight" => ValidTokenRefs(condition.Refs)
                     && condition.RegionId is null && condition.Within is null,
-                "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
+                "deployed" or "defeated" or "setAside" or "wounded" or "withdrawn" or "evacuated" => true,
                 "heroCardsReleased" => condition.Selector?.Heroes == true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false

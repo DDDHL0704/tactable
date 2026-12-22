@@ -15,6 +15,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public bool OpenDeploymentGroupsPublic { get; set; }
     public HashSet<string>? OpenDeploymentGroups { get; set; }
     public HashSet<string> AdditionalOpenDeploymentGroups { get; init; } = [];
+    public HashSet<string> SetAsideOnDefeatGroups { get; init; } = [];
     public HashSet<string> NoRedeployGroups { get; init; } = [];
     public HashSet<string> NoReinforceGroups { get; init; } = [];
     public HashSet<string> OpenDeploymentIgnoredTags { get; init; } = [];
@@ -112,7 +113,8 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
 
 internal sealed record PriorityActivation(string GroupId, int Round);
 
-internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false);
+internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RevealOnAttackOrDamage = false);
 internal sealed record StoryTokenRemoval(string Reason, string? Seat,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryClaim? Claim = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClaimantFigureId = null);

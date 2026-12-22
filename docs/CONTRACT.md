@@ -37,7 +37,8 @@
 - 地图可加 `tileCells?: Record<string, [number, number][]>`。每个键是地图上一个板块实例的显示名，重名板块须各自编号。每块至少有一个有效格，同一格不能重复归属。选项同时标明该板块第一个格子的位置。
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
-- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 多段门可在各段的 `passThrough` 中填写相同的 `adjacentGroup`（本图内非空分组名），仅限 `kind: "door"` 且 `adjacent: true`。发起棋子贴着组内任一段，即满足相邻要求。阵营、标记物等其他限制仍按所穿过的门段判定。省略时只看本段。
 - `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
 - 门边可写 `openSeats`，值是由 `"p1"` 和 `"p2"` 组成的数组。只允许列出的座位用互动打开，空数组允许零个座位。写了 `openSeats` 时以它判定开门权限。省略时两方都有开门资格，仍受 `locked` 限制。关着的门无论谁能开，几何阻挡都相同。
@@ -196,7 +197,7 @@
 - 标记物定义可加 `tokens[].preventVoluntaryStop: true`。标记公开、正面朝上且未被携带时，主动移动或转向结束后的完整底座不得覆盖该格。可经过该格，照常计算移动费用并触发入格效果。推动和被推离不受此限制。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
-- 任务标记定义可填 `allowVoluntaryDrop: false`，携带者提交 `token.drop` 时会被拒绝。缺省或填 `true` 时可主动放下。负伤、击败、伤害门槛和剧本事件引起的掉落仍按各自规则结算。
+- 任务标记和终端定义可填 `allowVoluntaryDrop: false`，携带者提交 `token.drop` 时会被拒绝。缺省或填 `true` 时可主动放下。负伤、击败、伤害门槛和剧本事件引起的掉落仍按各自规则结算。
 - 任务标记定义可加正整数 `dropOnDamage`。携带者单次实际承受的伤害达到门槛时，标记掉在受伤时的占格内。多格沿用 `token.chooseDropCell`。伤害和掉落在同一批次保存和撤销。手动修正伤害仍走原有流程。
 - 标记定义可填 `backImage` 和 `backColor`。背面图沿用 `image` 的资源编号及 ZIP 路径格式，颜色沿用 `color` 的格式。字段都可省略。
 - 桌面的 `TableView.tokens[]` 随可见实例返回背面字段。暗面实例按原有权限隐藏正面。前端按投影的 `faceUp` 决定是否使用背面图和颜色，两项都缺省时画默认背面。剧本 `token.assign` 分配正面时保留原实例的背面。
@@ -521,7 +522,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 持续议程在 `mission.start` 用 `choose.remember: "campaignHero"` 选英雄时，`source.objectKind` 须为 `hero`。任务内与 `card` 一样，确认结算后还会把所选英雄的存档编号按 `choiceId` 写入该持有实例的 `agendaHeroChoices`。下次任务自动匹配新棋子，原英雄不在候选时跳过选择。放弃任务不保存本次选择。
 - 卡牌来源的 `choose.remember: "card"` 按来源卡牌实例保存所选编号，任务结束时清除。同一牌实例的其他效果可用 `source.cardChoice.<choiceId>` 读取，单时点效果也能保存和读取。当前效果仍可用 `choice.<choiceId>` 读取本次选项。
 - 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
-- 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
+- 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。扣分最多扣到 0，不会出现负分，对方得到的分不受影响。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的大小比较也可用 `{"ref":"..."}` 读取第二个整数。任一引用缺失或读到非整数时条件不成立。`compare` 的 `in` 可用同样的写法读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
 - `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 的 `objectKind` 可填 `deploymentGroup`、`hero`、`figure` 或 `token`，合计座位可见且符合筛选的所有实例余额。没有符合的实例时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
@@ -1379,7 +1380,7 @@ type Roll = {
   "operations": [{ "type": "score", "points": 2, "reason": "联络" }] }
 ```
 
-遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number}`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
+遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number, deployRegionId?: string}`。`deployRegionId` 填场景 `regions` 里的区域编号，轮末增援只能放在该区域能站的格子；省略时由先手在全图任选。例：`{ "tokenDefId": "sensor", "damage": 1, "movement": 2, "defeatPoints": 6, "deployRegionId": "camp" }`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
 
 轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
 
@@ -1881,6 +1882,8 @@ type StoryRoute = {
 - `stats.preventExitAdjacentTo` 可填 `p1` 或 `p2`。该组棋子与指定阵营的在场棋子相邻时不能主动离格或转向。按完整底座逐步检查，进入相邻格后可停下。墙和关门照常阻隔相邻。推动不受影响。
 - `stats.blockBonus` 可填整数，默认 0。该组的棋子在自动攻击中防御时，将此修正与防御骰及携带标记的格挡修正相加。
 - p1 剧本组可设 `activateAtRoundEnd: true`。该组不参加常规轮转和插入激活。确认部署后，按此时可行动的组生成名单，沿用 `activation.start` 选择顺序并逐组行动一次。离场组跳过，名单清空后才触发轮末条件。期间不能用 `round.end` 再次进入状态阶段。
+- 战役中，指挥方的单棋子剧本组可填 `setAsideOnDefeat: true`。棋子在场时，规则伤害的击败前响应处理完仍将击败，或手动修正后确认击败，就将它放在一旁。清除伤害、疲劳、状态、棋子标记和剩余移动点，携带物落在离场占格。多格底座由所属方选格。不会产生击败或全灭事件。
+- 暂离时保留组和棋子编号，`groups[].setAside` 为真，棋子无坐标且 `defeated` 为假。此时不能通过普通部署返场。事件可用 `figure` 的 `state: "setAside"` 检查，再以 `deploy` 免费部署原组。实际放置后才解除搁置。未配置时沿用普通击败流程。
 - `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
 - `script.movementLinks` 可填 `[{fromRef, toRef}]`。每项引用两个不同的任务标记物，两端都在地图上、公开朝上、未被携带且未失去功能时，单格棋子移动可从任一端直接走到另一端。跨区一步照常检查落格地形、占位和移动花费。可达格和提交的移动路线都用标记当前坐标。`TableView.movementLinks` 也发当前坐标，一条双向连接分别给出两个方向，可用于拼接拖动路径。没有可用连接时省略。具体棋子能否走这一步、能否停在终点，仍由服务端按该棋子的移动规则判断。数格、视线、互动和推动仍按地图本身判断。
@@ -1959,7 +1962,7 @@ type StoryResultDef = {
 | `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "entered" \| "inside" \| "controlled" \| "adjacent"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "heroCardsReleased" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figure` | `selector, state: "deployed" \| "setAside" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "heroCardsReleased" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `figureDamage` | `selector, op, value`。比较棋子当前累计伤害与非负整数。 |
 | `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
@@ -2047,7 +2050,7 @@ type StoryResultDef = {
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `region.reveal` | `regionId`，揭示当前地图阶段中带 `hidden: true` 的区域，恢复其格子、贴图和地图边。操作进入同一批日志和撤销；重复揭示不再产生变化。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
-| `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |
+| `token.assign` | `refs, defIds, shuffle?, revealOnAttackOrDamage?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。可攻击标记可填 `revealOnAttackOrDamage: true`，分配后指挥方也看不到暗面身份。自动攻击确认目标后、宣告效果前翻开，手动攻击在掷骰时翻开。未成为主目标的标记实际受到正伤害时也翻开。预览和手动修正不翻开。揭示仍受标记原有可见范围限制。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。用 `ref, byActor: true` 把指定标记交给本批次实际发起互动的棋子，此时省略 `refs`、`groupRef` 和 `index`。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。用 `refs` 时接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |
 | `token.claim` | `chooseSeat, tokenOptions: [{ref, when?}]`。按当前桌面条件筛选该座位可见、正面朝上且无人携带的在场标记物。无候选跳过，单项直接拿取，多项由该座位通过 `story.chooseToken` 选择一枚。以标记物实例编号选择，移除原因是 `claimed`，记在选择方名下。 |
@@ -2270,7 +2273,7 @@ type StoryMapStage = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
 };
-type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; departingLandingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; ownerAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
+type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; offsetRotation?: 90 | -90; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; departingLandingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; ownerAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
 type StoryMapMoves = {
   seq: number;
   figures?: { figureId: string; cell: [number, number] | null }[];
@@ -2286,6 +2289,7 @@ type StoryMapMoves = {
 - `map.switch` 写在事件的第一个动作，每个事件至多一次，目标须与当前阶段不同，也可切回 `initial`。自动事件在条件满足时换图，落点按本节的剧本设置和默认规则处理。需要恢复已毁门时填写 `restoreDoors: true`。手动事件由指挥官方用 `Do({type: "story.trigger", eventId, mapMoves?})` 触发。只有含 `map.switch` 的事件接收 `mapMoves`。提供该字段时，`seq` 必须等于当前桌面的 `seq`，棋子和标记物的 ID 分别指当前地图上的实例且各填一次。省略 `mapMoves` 时按剧本设置和默认规则处理所有实例。自动事件落点无效时整批失败，可修正桌面后重试原操作。
 - 场上棋子和标记物的默认落点为 `[x + dx, y + dy]`。`offset` 缺省时取 `[0, 0]`，导入时检查该字段由两个整数组成。同一事件的后续动作仍使用目标阶段的坐标。指定 `cell` 时直接使用该目标格。棋子的 `cell: null` 表示回备战区，标记物的 `cell: null` 表示从旧地图收起。`reset: true` 时忽略偏移，未指定落点的场上棋子和标记物分别回备战区及收起。保留或移动的实例沿用 ID、引用、归属、状态和可见性。回备战区的棋子也沿用这些数据。清图和迁移只更新布置状态，轮次、计数器、任务进度和已揭示剧情随房间延续。
 - 填写 `offsetRegionId` 时，偏移只用于完整占格都在来源区域内的棋子，以及格子在区域内的标记物。区域使用切换前阶段声明的 `cells`。其余对象使用原坐标，显式 `mapMoves` 优先。该字段要求填写 `offset` 且关闭 `reset`。导入时区域须在至少一个可用的来源阶段中声明。切换时当前阶段须有该区域。
+- `offsetRotation` 只和 `offsetRegionId`、`offset` 一起用，不能同时设 `departingRegionId`。先旋转再平移。顺时针 90 度把每格映到 `[dx-y, dy+x]`，逆时针 -90 度映到 `[dx+y, dy-x]`。完整底座随区域旋转，宽高互换，取旋转后左上格为锚点。跨区域的底座保持原状。显式落点覆盖锚点，保留旋转后的宽高。标记物仍优先使用手动落点和剧本指定落点。缺省只平移。
 - 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内未被携带的标记物。检查位置时使用偏移前的坐标。`mapMoves.tokens` 和 `tokenLandings` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
 - `tokenLandings` 按剧情标记物引用指定目标格，只迁移换图时仍在桌上的实例。导入时检查引用已定义、坐标是目标地图的有效格。手动提交的 `mapMoves.tokens` 优先，其次用 `tokenLandings`，其余标记物按收起、重置和默认落点规则处理。
 - 指挥官方的 `story.pending[]` 在手动换图事件上可带只读 `tokenLandings`，以桌面标记实例 ID 为键，值为目标格 `{x, y}`。只列当前在场且对该座位可见的指定标记。没有匹配项时省略。
@@ -2544,7 +2548,8 @@ type StorySideDeck = {
 - 场景初始标记物可用 `attackTargetRef` 把自己的格作为另一枚标记的附加目标格。填写唯一公开主标记的 `ref`。两者都须公开且正面朝上，附加标记不能自带生命或串联引用。主标记可由剧本稍后设置生命。公开剧本包省略引用名。
 - 桌面附加标记的 `attackTargetId` 是当前主标记的实例编号。主标记移除、不可见、未设生命或翻到背面时省略。点附加格攻击时传主标记编号。攻击列表中同一物件只出现一次，`attack.cell` 通过 `options[].cell` 选择可瞄准的格。只有一个合法格时直接使用。每格独立判距离和视线，忽略该格自身标记的阻挡，保留其他格阻挡。自由掷骰优先采用可见且最近的格，等距时主格优先。多格攻击记录 `targetCell`，伤害、防御和击毁归主标记。爆破从命中格计算，波及同一物件多格只伤一次。其他标记的清理仍由剧本决定。
 - 以格为中心的爆破也伤及与该格相邻的可攻击物件。棋子与同格标记物视为相邻。门的相邻格是与门共边的格，扩大爆破半径时从中心数到其中任一格，再数一步到门。同一对象每次爆破只受一次伤害。
-- `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block, perFigure?}}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。设置 `perFigure: true` 后，每枚符合条件的棋子各加一次。标记物按所在格判断相邻，门按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
+- `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block, perFigure?}, adjacentHeroTest?}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。设置 `perFigure: true` 后，每枚符合条件的棋子各加一次。标记物按所在格判断相邻，门按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
+- 战役物件的 `defense.adjacentHeroTest` 可指定 `strength`、`insight` 或 `tech`。物件将受到正伤害时，所有相邻、在场、公开、健康且有该检定能力的英雄各检定一次，要求 1 个成功。每位通过者按自身激活标记总数减伤（含已用），最低减至 0。多格物件只算每位英雄一次。门以占据门边格为准。检定走常规三个时点，`test.kind` 为 `effect`，`test.source` 为 `object.guard`。检定记录属于英雄方。自动攻击的 `damageSuffered` 记录主目标减伤后的实伤，骰面合计不变。爆破和顺劈逐个物件结算。间接伤害全免时不会因承伤揭示暗面标记。手动修正数值不触发。
 - 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命、攻击规则或锁定，保留已有伤害。只写 `attackable.health` 时沿用当前阵营、防御和忽略棋子遮挡设置。写 `attackerSeats` 或 `defense` 时替换该字段，填 `null` 可恢复默认值。写 `ignoreFigureBlockers` 时替换该字段，填 `false` 恢复普通视线。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开普通锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的设置。配置了 `openSeats` 的门通过 `interact` 花一个行动打开，照常触发开门事件。有效的 `openSeats` 随桌面的门边或 `story.doors` 返回。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
 - `attack.roll` 可提交 `target: {kind: "figure" | "token" | "door", id}`，一次只传 `target` 或旧的 `targetFigureId`。门用第 11 节组 ID，无组的门用边 ID。`Roll` 加可选 `target`，非棋子目标的旧 `targetFigureId` 为 null。服务器只接受在场、可见且可攻击的对象。已打开或已拆除的门不能攻击。防御骰和固定格挡继续由玩家按任务规则填入骰池和修正值，无防御骰可传空数组。
 - 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。远程攻门只从有视线的门边空格取最近距离，沿途棋子照常挡线。普通近战须与门共边，延伸近战从攻击者数至可见的门边格再加一步。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。

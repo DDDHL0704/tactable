@@ -59,7 +59,7 @@ internal sealed partial class BoardActions
                     throw new OperationError(ObjectAttackerBlocked);
                 instanceId = state?.InstanceId;
                 audience = ObjectAudience(board, target);
-                targetLabel = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+                targetLabel = token is not null ? TokenLabel(RevealObject(token, rules)) : DoorLabel.For(board.Map, door!);
                 if (token is not null)
                 {
                     var options = AttackParts(token).Select(part =>
@@ -194,6 +194,7 @@ internal sealed partial class BoardActions
             throw new OperationError("请选择一次攻击掷骰");
         var damage = tally.Hit == false ? 0 : tally.NetDamage;
         string label;
+        var deferred = false;
         if (roll.TargetFigureId is { } figureId)
         {
             var figureIndex = Index(board.Figures, figureId, figure => figure.Id, "目标棋子");
@@ -221,10 +222,16 @@ internal sealed partial class BoardActions
             if (rules is null)
                 ChangeDamage(token, door, state, damage);
             else
+            {
+                var before = damage;
                 damage = ApplyObjectAttackDamage(rules, target, damage, "攻击", roll.TargetAudience, roll.AttackerFigureId);
+                deferred = before > 0 && damage == 0 && (token?.AttackRules ?? state?.AttackRules)?.Defense?.AdjacentHeroTest is not null;
+            }
         }
 
         board.Rolls[index] = roll with { Applied = true };
+        if (deferred)
+            return $"结算 {RollLabel(roll)}，{label} 先进行减伤检定";
         return $"结算 {RollLabel(roll)}，{label} 增加 {damage} 点伤害";
     }
 

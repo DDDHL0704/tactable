@@ -157,11 +157,23 @@ internal sealed partial class BoardActions
     private static int NewDamage(int previous, int delta) => checked((int)Math.Max(0, previous + (long)delta));
     private static string TokenLabel(TokenView token) => TokenFaces.PublicLabel(token);
 
+    // 只在目标已确定或确实要结算正伤害时调用。预览候选和手动修正不能探明暗面。
+    private TokenView RevealObject(TokenView token, RuleBatchContext? context)
+    {
+        if (token.FaceUp || board.Story?.Tokens.GetValueOrDefault(token.Id) is not { RevealOnAttackOrDamage: true } info)
+            return token;
+
+        var revealed = token with { FaceUp = true };
+        board.Tokens[board.Tokens.IndexOf(token)] = revealed;
+        context?.Log("token.reveal", $"揭示标记物 {revealed.Label}", info.Audience);
+        return revealed;
+    }
+
     internal int DamageEffectDoor(AttackTarget target, int damage, string? audience) =>
         ApplyObjectAttackDamage(rules!, target, damage, "效果", audience);
 
     private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
-        string source, string? audience, string? sourceFigureId = null)
+        string source, string? audience, string? sourceFigureId = null, string? primaryAttackId = null, bool guarded = false)
     {
         if (damage <= 0)
             return 0;
@@ -172,6 +184,11 @@ internal sealed partial class BoardActions
         if ((token?.Health ?? state?.Health) is not { } health || token?.IsIncapacitated == true || state?.IsIncapacitated == true)
             return 0;
         var door = state is null ? null : DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id);
+        if (!guarded && (token?.AttackRules ?? state?.AttackRules)?.Defense?.AdjacentHeroTest is { } attribute
+            && QueueObjectGuard(rules, token, door, target, damage, source, audience, sourceFigureId, primaryAttackId, attribute))
+            return 0;
+        if (token is not null)
+            token = RevealObject(token, rules);
         var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
         var previous = token?.Damage ?? state?.Damage ?? 0;
         var retain = (token?.AttackRules ?? state?.AttackRules)?.RetainOnDefeat == true;

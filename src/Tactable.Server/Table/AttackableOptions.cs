@@ -34,7 +34,8 @@ internal static class AttackableOptions
             return false;
         if (value.Defense is not { } defense)
             return true;
-        return defense.Block >= 0 && defense.Dice?.All(dice.Contains) != false
+        return defense.AdjacentHeroTest is (null or "strength" or "insight" or "tech")
+            && defense.Block >= 0 && defense.Dice?.All(dice.Contains) != false
             && (defense.ThreatResponse is null or { Cost: > 0, Block: > 0 })
             && (defense.AdjacentBlock is null || defense.AdjacentBlock is { Block: > 0 } adjacent
                 && StoryValidation.IsSeat(adjacent.Seat) && (long)defense.Block + adjacent.Block <= int.MaxValue);
@@ -81,6 +82,7 @@ internal static class AttackableOptions
             : second?.AttackerSeats is null)
         && (first?.Defense?.Block ?? 0) == (second?.Defense?.Block ?? 0)
         && (first?.Defense?.Dice ?? []).SequenceEqual(second?.Defense?.Dice ?? [])
+        && first?.Defense?.AdjacentHeroTest == second?.Defense?.AdjacentHeroTest
         && first?.Defense?.AdjacentBlock == second?.Defense?.AdjacentBlock
         && first?.Defense?.ThreatResponse == second?.Defense?.ThreatResponse;
 
