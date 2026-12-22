@@ -624,6 +624,9 @@ public sealed record ScenarioDef(
     public StoryRegion[]? Regions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishTracker[]? Trackers { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RandomTokenPlacement[]? RandomTokens { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -632,6 +635,8 @@ public sealed record ScenarioDef(
     internal bool HasSkirmishZones() => Zones is { Length: 2 } && Zones.All(z => z.Cells.Length > 0)
         && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
+
+public sealed record SkirmishTracker(string Id, string Name, string? NameZh, bool PerSeat, int Value);
 
 // 开局把 defIds 洗乱，每格暗放一枚。多出来的不进场。
 public sealed record RandomTokenPlacement(string[] DefIds, int[][] Cells);
