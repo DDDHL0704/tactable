@@ -37,6 +37,16 @@ internal sealed class PackageStore(Database database)
         return packages;
     }
 
+    // 每项素材单独上传，只查包编号，避免反复读取并反序列化整份内容。
+    public bool Exists(string id)
+    {
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM packages WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is not null;
+    }
+
     public PackageDef? Get(string id)
     {
         using var connection = database.Open();
