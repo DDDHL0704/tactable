@@ -18,7 +18,8 @@ internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivatio
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
     string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null,
-    bool CountsAsAttack = false, string? SourceEffectId = null, string? ChooseSeat = null, bool MovementPointsOnly = false)
+    bool CountsAsAttack = false, string? SourceEffectId = null, string? ChooseSeat = null, bool MovementPointsOnly = false,
+    bool CountSpaces = false)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -284,7 +285,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var points = Points ?? ActionEngine.Speed(rules.Room, rules.Board, figure);
         if (!MovementPointsOnly)
             points = SkirmishAttachments.MoveBudget(rules.Room, rules.Board, figure, points);
-        return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points)
+        return ActionEngine.Movement(rules.Room, rules.Board, figure).Reach(points, countSpaces: CountSpaces)
             .Where(move => move.CanEnd && (move.Cell.X != figure.X || move.Cell.Y != figure.Y));
     }
 

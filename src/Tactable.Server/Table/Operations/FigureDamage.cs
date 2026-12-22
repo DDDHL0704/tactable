@@ -32,12 +32,10 @@ internal static class FigureDamage
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        if (amount == 0 || figure.IsIncapacitated || !AllowsNeutralDamage(context.Board, figure)
-            || context.Board.FigureConditions.DamageImmuneFigureIds.Contains(figureId)
-            || !fromInteractionCheck && !AllowsOrdinaryDamage(context.Board, figure))
+        if (amount == 0 || !CanSufferDamage(context.Board, figure, context.Room.Package, fromInteractionCheck))
             return figure;
 
-        var suffered = SufferedDamage(context.Board, figure, context.Room.Package, amount, fromInteractionCheck);
+        var suffered = CappedDamage(figure, context.Room.Package, amount);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) },
             audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat);
     }
@@ -46,14 +44,30 @@ internal static class FigureDamage
         bool fromInteractionCheck = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return CanSufferDamage(board, figure, fromInteractionCheck)
-            ? Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage)) : 0;
+        return CanSufferDamage(board, figure, package, fromInteractionCheck) ? CappedDamage(figure, package, amount) : 0;
     }
 
-    internal static bool CanSufferDamage(BoardState board, FigureView figure, bool fromInteractionCheck = false) =>
+    private static int CappedDamage(FigureView figure, PackageDef package, int amount) =>
+        Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
+
+    // 同一批操作可能先移动或负伤，再结算伤害。按此时的底座和门墙判定。
+    private static bool ProtectedByHero(BoardState board, FigureView figure, PackageDef package)
+    {
+        if (board.Story is not { } story || story.GroupStats.GetValueOrDefault(figure.GroupId)?.ProtectedByHealthyHero != true
+            || figure.X is null || figure.Y is null || figure.Defeated)
+            return false;
+        var geometry = TableGeometry.For(board, package);
+        return board.Figures.Any(other => other.Id != figure.Id && story.HeroGroups.Contains(other.GroupId)
+            && other.X is not null && other.Y is not null && !other.Defeated && !other.IsWithdrawn && !other.IsWounded
+            && geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.ForFigure(other.Id)));
+    }
+
+    internal static bool CanSufferDamage(BoardState board, FigureView figure, PackageDef package,
+        bool fromInteractionCheck = false) =>
         !figure.IsIncapacitated && AllowsNeutralDamage(board, figure)
         && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
-        && (fromInteractionCheck || AllowsOrdinaryDamage(board, figure));
+        && (fromInteractionCheck || AllowsOrdinaryDamage(board, figure))
+        && !ProtectedByHero(board, figure, package);
 
     internal static bool AllowsOrdinaryDamage(BoardState board, FigureView figure) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.InteractionDamageOnly != true;
@@ -137,9 +151,7 @@ internal static class FigureDamage
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)
             || FigureConditionHooks.Retained(board, room.Package, figure, condition.Id)).ToArray());
-        if (figure.Damage > before.Damage || damage > 0 && AllowsNeutralDamage(board, figure)
-            && AllowsOrdinaryDamage(board, figure)
-            && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id))
+        if (figure.Damage > before.Damage || damage > 0 && CanSufferDamage(board, figure, room.Package))
             ResolveDamage(context, before, figure, audience);
     }
 

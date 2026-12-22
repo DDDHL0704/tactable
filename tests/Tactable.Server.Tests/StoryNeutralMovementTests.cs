@@ -9,6 +9,8 @@ public sealed class StoryNeutralMovementTests
     [InlineData("\"chooseSeat\":\"neutral\"")]
     [InlineData("\"reduceByAdjacent\":{\"seat\":\"missing\"}")]
     [InlineData("\"reduceByAdjacent\":{\"seat\":\"p1\",\"match\":\"all\"}")]
+    [InlineData("\"requireAdjacent\":{\"groupRef\":\"missing\"}")]
+    [InlineData("\"countSpaces\":true")]
     public async Task InvalidMovementSelectionIsRejected(string property)
     {
         await using var app = new TactableApp();
@@ -26,7 +28,10 @@ public sealed class StoryNeutralMovementTests
     [InlineData(4, false)]
     [InlineData(4, true)]
     [InlineData(1, false)]
-    public async Task StatusMovementFreezesEachFiguresBudgetAndUsesChosenSeat(int points, bool skip)
+    [InlineData(4, false, true)]
+    [InlineData(4, false, true, true)]
+    public async Task StatusMovementFreezesEachFiguresBudgetAndUsesChosenSeat(
+        int points, bool skip, bool requireSentry = false, bool evacuateOnEntry = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -57,6 +62,22 @@ public sealed class StoryNeutralMovementTests
                 {"type":"group.setOwner","groupRef":"guard","owner":"p2"},
                 {"type":"group.setOwner","groupRef":"sentry","owner":"p2"}]}]
             """);
+        if (requireSentry)
+            script["events"]![0]!["actions"]![0]!["requireAdjacent"] = JsonNode.Parse("""{"groupRef":"sentry"}""");
+        if (evacuateOnEntry)
+        {
+            // 移动两格必经困难地形。按移动点结算时到不了对面。
+            map["terrain"] = new JsonArray(Enumerable.Range(0, 10).Select(_ => (JsonNode?)JsonValue.Create("......~.....")).ToArray());
+            script["events"]![0]!["actions"]![0]!["countSpaces"] = true;
+            script["regions"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"exit","name":"出口","cells":[[6,3],[6,4],[6,5]]}
+                """));
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"leave","name":"撤离","when":{"type":"figure","selector":{"unitDefId":"courier"},
+                 "state":"entered","regionId":"exit"},"actions":[
+                 {"type":"figure.evacuate","selector":{"unitDefId":"courier","match":"entered"},"regionId":"exit"}]}
+                """));
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
@@ -83,6 +104,15 @@ public sealed class StoryNeutralMovementTests
         Assert.DoesNotContain(first.Options!, option => option.Id == "cell:8:4");
         var next = await hero.Apply(new { type = "choice.resolve", choiceId = first.Id,
             optionId = skip ? "pass" : "cell:7:4", seq = pending.Seq, requestId = "first-courier" }, token);
+        if (requireSentry)
+        {
+            Assert.Null(next.Action.Choice);
+            var moved = next.Figures.Single(figure => figure.Id == neutrals.Single(item => item.Y == 4).Id);
+            Assert.Equal(evacuateOnEntry, moved.Evacuated);
+            Assert.Equal(evacuateOnEntry ? (int?)null : 7, moved.X);
+            Assert.Equal(5, next.Figures.Single(figure => figure.Owner == "neutral" && figure.Y == 6).X);
+            return;
+        }
         var second = Assert.IsType<ChoiceView>(next.Action.Choice);
         Assert.Contains(second.Options!, option => option.Id == "cell:8:6");
         Assert.DoesNotContain(second.Options!, option => option.Id == "cell:9:6");
