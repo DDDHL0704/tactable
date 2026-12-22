@@ -499,6 +499,7 @@ internal sealed partial class BoardActions
                 AdjacentBonus = Math.Max(0, adjacent),
                 ThreatResponse = check.ThreatResponse,
                 StrainBonus = check.StrainBonus,
+                SharedProgress = check.SharedProgress,
                 OncePerTarget = check.OncePerTarget,
                 OncePerActivation = check.OncePerActivation,
                 StrainReroll = check.StrainReroll,
@@ -1137,10 +1138,10 @@ internal sealed partial class BoardActions
             seedText = Convert.ToHexStringLower(seed);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         }
-        var targetId = candidate.Target.Id;
+        var ledgerId = check.SharedProgress ? SharedCheckLedger : candidate.Target.Id;
         var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
         var priorRetained = check.RetainSuccesses
-            ? board.Interaction.RetainedSuccesses.GetValueOrDefault(targetId)?.GetValueOrDefault(progressId) ?? 0
+            ? board.Interaction.RetainedSuccesses.GetValueOrDefault(ledgerId)?.GetValueOrDefault(progressId) ?? 0
             : 0;
         var result = EvaluateInteractionCheck(candidate, dice, priorRetained, automatic);
         var rerollCost = check.StrainReroll.GetValueOrDefault();
@@ -1488,6 +1489,9 @@ internal sealed partial class BoardActions
         return check.RetainSuccesses ? result : result with { RetainedSuccesses = 0 };
     }
 
+    // 多格物件共用同一互动规则的进度。实际目标仍用于骰卡、移除和单目标限次。
+    private const string SharedCheckLedger = "mission:shared";
+
     private void CommitInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate,
         InteractionCheckResult result, int? automatic, string attribute)
     {
@@ -1495,14 +1499,15 @@ internal sealed partial class BoardActions
         var ledger = board.Interaction.RetainedSuccesses;
         var targetId = candidate.Target.Id;
         var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
-        var retainedByRule = ledger.GetValueOrDefault(targetId) ?? new Dictionary<string, int>();
+        var ledgerId = check.SharedProgress ? SharedCheckLedger : targetId;
+        var retainedByRule = ledger.GetValueOrDefault(ledgerId) ?? new Dictionary<string, int>();
         if (result.RetainedSuccesses > 0)
         {
             retainedByRule[progressId] = result.RetainedSuccesses;
-            ledger[targetId] = retainedByRule;
+            ledger[ledgerId] = retainedByRule;
         }
         else if (retainedByRule.Remove(progressId) && retainedByRule.Count == 0)
-            ledger.Remove(targetId);
+            ledger.Remove(ledgerId);
         if (check.OncePerTarget || (check.OncePassed && result.Passed))
         {
             if (!board.Interaction.UsedChecks.TryGetValue(targetId, out var used))

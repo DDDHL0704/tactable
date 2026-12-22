@@ -364,6 +364,9 @@ internal static class StoryValidation
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
+                    && (item.Check is not { SharedProgress: true }
+                        || item.Target is { Kind: "token", DefId: not null }
+                            && item.Check is { OncePerTarget: false, RetainSuccesses: not false })
                     && (item.Check is null || ValidInteractionCheck(item.Check, item.Target.Kind)),
                     $"场景 {scenario.Id} 的互动 {item.Id} 无效或引用不存在");
             }
@@ -692,6 +695,7 @@ internal static class StoryValidation
         private bool ValidSelector(FigureSelector? selector)
         {
             if (selector is null || selector.Match is not (null or "any" or "all")
+                || selector.ClaimedRef is not null && !tokenRefs.Contains(selector.ClaimedRef)
                 || selector.CarryingRef is not null && !tokenRefs.Contains(selector.CarryingRef))
                 return false;
             if (selector.GroupRef is not null)
@@ -699,7 +703,7 @@ internal static class StoryValidation
             if (selector.UnitDefId is not null)
                 return selector.Heroes != true && units.ContainsKey(selector.UnitDefId) && (selector.Seat is null || IsSeat(selector.Seat));
             return selector.Heroes == true || selector.Index is null
-                && (IsSeat(selector.Seat) || selector.CarryingRef is not null);
+                && (IsSeat(selector.Seat) || selector.CarryingRef is not null || selector.ClaimedRef is not null && selector.Seat is null);
         }
 
         private static bool IsGroupOwner(string? owner) => IsSeat(owner) || owner == "neutral";
