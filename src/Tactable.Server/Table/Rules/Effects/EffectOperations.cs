@@ -193,6 +193,8 @@ internal sealed partial class EffectExecution
         ["defeat"] = effect => effect.Defeat(),
         ["reduceDefeatPoints"] = effect => effect.ReduceDefeatPoints(),
         ["doubleDefeatPoints"] = effect => effect.DoubleDefeatPoints(),
+        ["setAsideGroup"] = effect => effect.SetAsideGroup(),
+        ["deployAsideGroup"] = effect => effect.DeployAsideGroup(),
         ["placeSecretMarker"] = effect => effect.PlaceSecretMarker(),
         ["revealSecretMarkers"] = effect => effect.RevealSecretMarkers(),
         ["addCleave"] = effect => effect.AddCleave(),

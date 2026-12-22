@@ -44,6 +44,7 @@ internal sealed class RuleHooks
         Stories.OpeningAllies.Register(this);
         Stories.OpeningHeroPlacement.Register(this);
         SkirmishOpening.Register(this);
+        SkirmishGroupDeployment.Register(this);
         RegisterContinuation(EffectExecution.CommandDrawContinuation, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(SkirmishCommandCards.AfterDraw, SkirmishCommandCards.FinishDraw);
         SkirmishAttachments.Register(this);

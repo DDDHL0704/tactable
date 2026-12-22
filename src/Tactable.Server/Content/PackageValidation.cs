@@ -349,6 +349,10 @@ internal static partial class PackageValidation
                     && zone.Cells is not null && zone.Cells.All(cell =>
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
                 $"场景 {scenario.Id} 的标记物或部署区无效");
+            Require((!scenario.AlternateDeployment || scenario.Script is null && scenario.HasSkirmishZones())
+                && scenario.Zones.All(zone => zone.DeployCells is not { } cells || cells.Length > 0 && scenario.Script is null
+                    && cells.All(cell => cell is [var x, var y] && IsPlayableCell(map, x, y))),
+                $"场景 {scenario.Id} 的 alternateDeployment 或 deployCells 无效");
 
             foreach (var part in scenario.Tokens!.Where(t => t.AttackTargetRef is not null))
             {
