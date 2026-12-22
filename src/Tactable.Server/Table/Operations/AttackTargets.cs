@@ -424,7 +424,7 @@ internal sealed partial class BoardActions
 
         foreach (var token in board.Tokens)
             if (token.Health.HasValue && !token.IsIncapacitated && (excluded?.Kind != "token" || token.Id != excluded.Id)
-                && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
+                && (board.Story is null ? TokenFaces.CanSee(room, board, token, seat) : StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
                 yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
 
