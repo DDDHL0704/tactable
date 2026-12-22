@@ -112,6 +112,8 @@ public sealed class SkirmishTrackerTests
         await game.Join(package with
         {
             Dice = (await game.Demo()).Dice,
+            // 蓝方费用更高，固定由红方决定先手，不靠掷骰。
+            Units = package.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray(),
             Scenarios =
             [
                 package.Scenarios.Single(s => s.Id == "supplies") with
