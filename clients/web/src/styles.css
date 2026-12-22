@@ -843,10 +843,52 @@ select {
   background: var(--accent);
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 }
-/* 部署组身上的标记（#410）：菱形，和地图上的标记角标一个形状。 */
-.group-markers i {
-  width: 11px;
+/*
+ * 部署组身上的标记（#410、#1098）：菱形加名字，菱形和地图上的标记角标一个形状。
+ * 暗放的（secret）虚线框，对方看不到；对方暗放的（back）只画灰色背面，不写字。
+ */
+.group-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 1px;
+}
+.group-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 4px;
+  font: 600 11px/18px var(--font-ui);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.group-mark i {
+  width: 9px;
+  height: 9px;
+  background: currentColor;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.group-mark b {
+  font: 700 11px/18px var(--font-num);
+}
+.group-mark.secret {
+  border-style: dashed;
+}
+.group-mark.back {
+  padding: 0 4px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, #8d929b 70%, transparent);
+  color: #8d929b;
+}
+/* 待选要选部署组时（轮流部署 #1101、任务暗选 #1098）：能选的组卡描一圈强调色，整张卡可点。 */
+.unit-card.pickable {
+  cursor: pointer;
+  box-shadow: var(--plate), inset 3px 0 0 var(--seat), inset 0 0 0 1.5px var(--accent);
+}
+.unit-card.pickable:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
 }
 .unit-cost {
   margin-left: auto;

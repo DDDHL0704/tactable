@@ -110,7 +110,7 @@ export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>
     const t = view.tokens.find((x) => x.id === target.id);
     return t ? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) : r.targetLabel || "标记物";
   }
-  // 门的名字只在剧本门组上有；拆掉后门边不在地图里了，门组还在，名字照样找得到。
-  const door = view.story?.doors?.find((d) => d.id === target.id);
+  // 门的名字只在门组上有（剧本的，或遭遇战场景配的 #1093）；拆掉后门边不在地图里了，门组还在，名字照样找得到。
+  const door = (view.doors ?? view.story?.doors)?.find((d) => d.id === target.id);
   return door?.nameZh?.trim() || door?.name?.trim() || r.targetLabel || "门";
 }
