@@ -55,6 +55,7 @@ internal sealed partial class EffectExecution
             return;
         BoardActions.ChangeTokenCarrier(Board, token, new(token.Id, new(x, y), figure.Id));
         rules.Log("token.pickup", $"{GroupDisplay.Figure(Board, figure)} 拾取 {token.Label}", Audience);
+        SkirmishCarry.LoseMovement(rules, figure, token);
         state.Changed = true;
     }
 }

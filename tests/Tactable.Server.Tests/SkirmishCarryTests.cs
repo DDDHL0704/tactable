@@ -94,6 +94,47 @@ public sealed class SkirmishCarryTests
             groupId = ready.Figures.Single(f => f.Id == figureId).GroupId }, game.Token);
     }
 
+    // 每件都减速，拾取当时还失去移动点，不够就扣到 0。
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(9, 9)]
+    public async Task HeavyCargoStacksAndCostsMovement(int loss, int lost)
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, Cargo(limit: null, speed: -2) with { Stack = true, MovementLoss = loss },
+            [new("cargo", 1, 1), new("cargo", 2, 1)]));
+        var figure = await Place(game, "p1", 3, 1, 2);
+        var started = await Activate(game, figure);
+        var speed = started.Figures.Single(f => f.Id == figure).Speed;
+        await game.Red.Apply(new { type = "token.pickup", figureId = figure, tokenId = started.Tokens[0].Id }, game.Token);
+        var moving = await game.Red.Apply(new { type = "action.move" }, game.Token);
+        Assert.Equal(speed - 2, moving.Action.MovementPoints);
+        await game.Red.Apply(new { type = "undo" }, game.Token);
+        await game.Red.Apply(new { type = "undo" }, game.Token);
+
+        moving = await game.Red.Apply(new { type = "action.move" }, game.Token);
+        Assert.Equal(speed, moving.Action.MovementPoints);
+        var picked = await game.Red.Apply(new { type = "token.pickup", figureId = figure, tokenId = started.Tokens[1].Id }, game.Token);
+        Assert.Equal(speed - Math.Min(lost, speed!.Value), picked.Action.MovementPoints);
+        Assert.Contains(picked.Log, entry => entry.Text.Contains($"失去 {Math.Min(lost, speed.Value)} 点移动"));
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal((speed, speed), ((int?)undone.Action.MovementPoints, undone.Figures.Single(f => f.Id == figure).Speed));
+    }
+
+    [Fact]
+    public async Task TwoHeavyItemsSlowTwice()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, Cargo(limit: null, speed: -2) with { Stack = true }, [new("cargo", 1, 1), new("cargo", 2, 1)]));
+        var figure = await Place(game, "p1", 3, 1, 2);
+        var view = await Activate(game, figure);
+        var speed = view.Figures.Single(f => f.Id == figure).Speed!.Value;
+        foreach (var token in view.Tokens)
+            view = await game.Red.Apply(new { type = "token.pickup", figureId = figure, tokenId = token.Id }, game.Token);
+        Assert.Equal(Math.Max(0, speed - 4), view.Figures.Single(f => f.Id == figure).Speed);
+        Assert.Equal(Math.Max(0, speed - 4), (await game.Restart()).Figures.Single(f => f.Id == figure).Speed);
+    }
+
     [Fact]
     public async Task CarriersFollowTheLimitAndSlowDown()
     {
