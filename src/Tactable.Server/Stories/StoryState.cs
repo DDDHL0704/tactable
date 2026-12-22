@@ -94,6 +94,7 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
     StoryDeploymentDiscount? DeploymentDiscount = null)
 {
     public bool UseRegionOrigin { get; init; }
+    public StoryWindowCosts? WindowCosts { get; init; }
 
     // 区域可包含预设的整组站位。按部署点选出的窗口仅从首格开始向外找落点。
     public StoryRegion DeploymentArea(StoryRegion region) =>

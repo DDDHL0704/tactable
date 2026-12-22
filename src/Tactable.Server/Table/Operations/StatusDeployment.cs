@@ -107,7 +107,8 @@ internal sealed partial class BoardActions
             throw new OperationError("这个部署组当前不能部署");
 
         FigureView[] placing = reinforce ? [figures.First(figure => figure.IsGroupVacancy)] : figures;
-        var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
+        var costs = surgeFunded ? null : window?.WindowCosts;
+        var baseCost = reinforce ? costs?.Reinforce ?? unit.ReinforceCost!.Value : costs?.Deploy ?? unit.Cost;
         var targetId = placing[0].Id;
         var optionalDeployment = !reinforce && !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
         if (!surgeFunded && !finish && rules is not null)
