@@ -597,7 +597,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addBlast` | `amount`（正整数或数值引用）。用于 `attack.declare`、`attack.dicePool`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve`。给本次攻击加爆炸值，与固定爆炸及已购买的涌动爆炸一起结算 |
 | `reduceBlast` | 用于 `attack.damage`。从 `attack.blast` 所示的累计爆炸值中扣减。填 `amount` 时最多扣该数（非负整数或数值引用），省略时最多扣完。填 `prompt` 后，若可扣数大于 1，由效果座位选择扣多少。可用 `storeAs` 保存实际扣减量，最低为 0。同一窗口的后续效果读取剩余值，`attack.after` 读取最终的爆炸值。显式 `blast` 操作独立结算 |
 | `damageAroundAttackTarget` | `radius`、`amount`，均为正整数或数值引用。用于 `attack.after` 或 `attack.surgeAfter`。本次攻击命中时，从指定的目标格结算范围伤害。中心及范围内可受攻击的棋子、标记物和关闭的门各承受一次。主目标被格挡到零伤害时也照常执行 |
-| `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces`、`exactSpaces` 或 `push`）、`resolveMovementHooks?`（布尔值）。用格子筛选时可填 `optional: true` 让玩家跳过。可填 `allowStay: true` 把符合终点条件的当前格也列入候选。可填 `requireCandidate: true` 筛掉没有合法终点的棋子。若本操作是效果首步，没有候选就不提供发动或扣费。用 `storeAs` 保存完成移动或选了原地的棋子 ID，供后续 `context` 目标引用。跳过或没有候选时保存空值。`occupiedTarget` 可替代 `destination`，填写筛选棋子的 `TargetSpec`，先选目标棋子，再从其占格中选择落点。可用 `storeOccupiedAs` 保存选中的棋子实例 ID，供后续 `context` 目标引用。此模式不支持 `allowStay` 和 `exactSpaces`。设 `resolveMovementHooks: true` 时，移动触发的响应先结算，再继续该效果。可填 `onMoved` 操作数组，在棋子实际移动至少一格后执行，再继续剩余效果。跳过或原地停留时略过该数组。坐标从 0 起，单轴小于 256 |
+| `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces`、`exactSpaces` 或 `push`）、`resolveMovementHooks?`（布尔值）。用格子筛选时可填 `optional: true` 让玩家跳过。可填 `allowStay: true` 把符合终点条件的当前格也列入候选。可用 `direction`（`north`、`south`、`east` 或 `west`）代替 `destination`，只用于 `mode: "push"`，沿直线推至多 `points` 格，被挡住就停下，一格都走不了则留在原地。可填 `requireCandidate: true` 筛掉没有合法终点的棋子。若本操作是效果首步，没有候选就不提供发动或扣费。用 `storeAs` 保存完成移动或选了原地的棋子 ID，供后续 `context` 目标引用。跳过或没有候选时保存空值。`occupiedTarget` 可替代 `destination`，填写筛选棋子的 `TargetSpec`，先选目标棋子，再从其占格中选择落点。可用 `storeOccupiedAs` 保存选中的棋子实例 ID，供后续 `context` 目标引用。此模式不支持 `allowStay` 和 `exactSpaces`。设 `resolveMovementHooks: true` 时，移动触发的响应先结算，再继续该效果。可填 `onMoved` 操作数组，在棋子实际移动至少一格后执行，再继续剩余效果。跳过或原地停留时略过该数组。坐标从 0 起，单轴小于 256 |
 | `interact` | `target`（棋子、标记物或门）、`figure?`（棋子引用）。复用互动候选、检定、费用和 `interact.after` 响应，完成后继续当前效果序列。互动作为当前效果的一部分执行，不另扣行动，但仍按互动规则扣除 `movementPointCost`。可填 `asHero: true`，只选门或标记物，并在本次互动满足剧本的 `hero: true` 发起者条件。可填 `bonusSuccesses`（正整数或数值表达式），只在本次互动需要检定时增加成功数。 |
 | `openAdjacentUnlockedDoor` | `target`（作为位置基准的在场棋子）。从该棋子底座贴着的关闭门中排除已锁门，并应用效果座位的开门权限。单扇自动打开，多扇由效果座位选择一扇。直接改变门状态，触发剧情开门条件。可写在 `move.onMoved` 中，结合 `move.storeAs` 引用推动过的棋子，并以 `relation: "enemy"` 限定敌方棋子。 |
 | `chooseDoorAction` | `figure?`（默认来源棋子或时点棋子）、`interact?`（默认 `true`）、`damage?`（正整数或数值表达式）。从底座贴着的关闭门中选择一扇及一项操作。互动走完整的免费互动流程，保留剧情条件、检定及响应。直接伤害只选有生命且仍可受伤的门，伤害足够时走正常的门摧毁流程。作为首步时先查候选，再提供效果和收取费用。使用现有 `effect` 待选。 |
@@ -746,7 +746,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
-| `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
+| `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?`（`selection` 或方向）。默认按实例编号处理。`order` 填 `north`、`south`、`east` 或 `west` 时，从最靠这一边的目标开始，占多格的看最靠边的一格。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
 | `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利点。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
 | `collectTargets` | `target`（目标筛选，不能用 `playerChoice` 或 `random`）、`storeAs`。把符合筛选的全部对象记进名单，不弹待选。同一效果里多次用同一个 `storeAs` 时合并，重复的只留一个。之后用 `kind: "context"`、`selector: "<storeAs>"` 逐个处理，`<storeAs>.count` 是个数。名单在 `forEachSeat` 换边后保留，适合“双方各自选定后，被选中的棋子各受一次伤害”。 |
@@ -754,6 +754,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `dropCarried` | 参数同 `discardCarried`。标记放回该棋子所在格，可再次拾取。占多格时由棋子所属方选落点 |
 | `pickUpToken` | 只用于任务来源。`token`（标记引用，例如 `iteration.target`）、`target`（一枚棋子）、`optional?`。不花行动，直接让棋子拾取。仍按场景 `carry` 的上限和体型筛选棋子，没有合适的棋子或标记已被携带时跳过 |
 | `changeToken` | 只用于任务来源。`target`（一枚标记）、`tokenDefId?`（换成哪种标记）、`owner?`（`owner`、`opponent` 或 `none`），至少填一个。位置和携带关系不变，换种类时按新定义重置生命 |
+| `swapTokens` | 只用于任务来源。`target` 和 `with` 各选一枚标记，交换两枚的位置。`optional?` 允许不换。被携带的标记不能选，站在上面的棋子不动。`storeAs?` 记下这两枚，供后面的步骤引用 |
+| `placeHiddenTokens` | 只用于任务来源。`tokenDefIds`（1 到 8 个标记定义编号，可重复）、`destination`（格子筛选）、`apart?`（这批标记彼此要超过几格，默认 0）、`storeAs?`。当前座位逐枚选格，全部选完一起暗放上桌，归属当前座位。对手只看得到位置和归属，看不到正面和选择过程，上桌顺序也会打乱 |
 | `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
 | `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
@@ -1385,6 +1387,34 @@ type Roll = {
   "operations": [{ "type": "forEachSeat", "operations": [
     { "type": "if", "condition": { "type": "compare", "ref": "destroyed.owner", "operator": "neq", "value": { "ref": "source.seat" } },
       "then": [{ "type": "score", "points": 6 }] }] }] }
+```
+
+标记换位、暗放和按方向推动的例子。轮末先手起，双方各可交换两个信标的位置，同一个信标一轮只动一次：
+
+```json
+{ "type": "forEachSeat", "operations": [
+  { "type": "swapTokens", "optional": true, "storeAs": "moved",
+    "target": { "kind": "playerChoice", "objectKind": "token", "tokenDefIds": ["beacon"], "withoutMark": "moved" },
+    "with": { "kind": "playerChoice", "objectKind": "token", "tokenDefIds": ["beacon"], "withoutMark": "moved" } },
+  { "type": "forEachTarget", "limit": 2, "target": { "kind": "context", "objectKind": "token", "selector": "moved" },
+    "operations": [{ "type": "markOnce", "key": "moved", "scope": "round", "limit": 1, "targetRef": "iteration.target",
+      "onSuccess": [{ "type": "collectTargets", "storeAs": "done",
+        "target": { "kind": "context", "objectKind": "token", "selector": "iteration.target" } }] }] }] }
+```
+
+双方各暗放一枚真坐标和两枚假坐标，彼此超过 3 格。之后用 `flipToken` 翻开，按 `tokenDefIds` 找出真坐标结算：
+
+```json
+{ "type": "forEachSeat", "operations": [{ "type": "placeHiddenTokens", "tokenDefIds": ["real", "fake", "fake"], "apart": 3,
+  "destination": { "kind": "playerChoice", "objectKind": "space", "terrain": "." } }] }
+```
+
+轮末从最东边开始，把室外每枚棋子向东推 1 格：
+
+```json
+{ "type": "forEachTarget", "limit": 64, "order": "east", "target": { "kind": "all", "objectKind": "figure", "exterior": true },
+  "operations": [{ "type": "move", "mode": "push", "direction": "east", "points": 1, "resolveMovementHooks": true,
+    "target": { "kind": "context", "objectKind": "figure", "selector": "iteration.target" } }] }
 ```
 
 遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean, tokenOwner?: "owner" | "opponent", noAttackBaseSize?: {w, h}, blockedByImpassable?: boolean, denyOpponentVictory?: boolean}]`，声明本任务里哪些标记可以拾取：

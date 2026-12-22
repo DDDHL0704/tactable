@@ -180,15 +180,18 @@ internal sealed partial class EffectExecution
         var countSpaces = push || voluntarySpaces;
         Cell[] path;
         var optional = Arg("optional").ValueKind == JsonValueKind.True;
+        var direction = ArgText("direction");
         var blocked = MovementBlock(figure, mode);
         if (blocked is not null)
         {
             // 按格移动受限时跳过这个棋子，继续结算剩余效果。
-            if (voluntarySpaces || exactSpaces || optional)
+            if (voluntarySpaces || exactSpaces || optional || direction is not null)
                 return;
             throw new OperationError(blocked);
         }
-        if (TargetSpecFor("occupiedTarget") is not null)
+        if (direction is not null)
+            path = StraightPath(figure, direction, Number("points", 1, 1));
+        else if (TargetSpecFor("occupiedTarget") is not null)
         {
             var occupant = Target("occupiedTarget", item => item.Figure is not null
                     && OccupiedTargetDestinations(figure, item, mode).Count > 0,
