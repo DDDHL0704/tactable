@@ -77,6 +77,8 @@ internal sealed partial class BoardActions
             if (board.Effects.FirstGroupsThisRound.TryGetValue(seat, out var first)
                 && available.Any(candidate => candidate.Id == first))
                 throw new OperationError("请先激活本轮指定的部署组");
+            if (available.Any(candidate => candidate.Owner == seat && HasDeferredPriority(board, candidate)))
+                throw new OperationError("请先激活暂缓击败的部署组");
             if (board.Effects.NextActivationGroups.TryGetValue(seat, out var nextGroupId)
                 && available.Any(candidate => candidate.Id == nextGroupId))
                 throw new OperationError("请先激活效果指定的部署组");
@@ -214,11 +216,22 @@ internal sealed partial class BoardActions
         var eligible = firstHeroActivation
             ? ready.Where(group => group.ActivationsUsed == 0 || !heroGroups!.Contains(group.Id)).ToArray()
             : ready;
+        // 暂缓击败只限制本方常规激活。按当前可用组判断，恢复伤害或用完激活标记后自动解除。
+        if (board.Effects.DeferredDefeats.Count > 0)
+        {
+            var urgent = eligible.Where(group => HasDeferredPriority(board, group)).ToArray();
+            eligible = eligible.Where(group => !urgent.Any(other => other.Owner == group.Owner) || urgent.Contains(group)).ToArray();
+        }
         // 只筛所选组的控制方，双方交棒仍按原规则计算。
         var selected = eligible.Where(group => board.Effects.NextActivationGroups.GetValueOrDefault(group.Owner) == group.Id)
             .ToDictionary(group => group.Owner);
         return eligible.Where(group => !selected.TryGetValue(group.Owner, out var forced) || group == forced);
     }
+
+    private static bool HasDeferredPriority(BoardState board, GroupView group) =>
+        board.Effects.DeferredDefeats.Count > 0 && ActivationFigures(board, ActingGroupId(board, group.Id))
+            .Any(figure => board.Effects.DeferredDefeats.ContainsKey(figure.Id)
+                && board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.PriorityWhileDefeatDeferred == true);
 
     private static GroupView? PriorityGroup(BoardState board, IEnumerable<GroupView> ready) =>
         board.Story?.PriorityActivation is { } priority && priority.Round == board.Round

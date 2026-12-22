@@ -13,6 +13,42 @@ namespace Tactable.Server.Tests;
 public sealed class FigureWiringTests
 {
     [Fact]
+    public async Task DeferredPriorityOnlyRestrictsTheOwnersReadyGroupsUntilRecovery()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var unit = demo.Units.Single(item => item.Id == "p1-unit-1");
+        var package = demo with
+        {
+            Effects = [new("hold", 1, new("unit", unit.Id), "passive", [RuleTiming.FigureDefeatCheck],
+                [new("deferDefeatUntilActivation")])]
+        };
+        var guard = new FigureView("guard", "a", "p1", unit.Id, "警卫", 1, 2, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(package.Maps[0], 1, "p2")
+        {
+            Figures = [guard, guard with { Id = "ally", GroupId = "b", X = 2 },
+                guard with { Id = "enemy", Owner = "p2", GroupId = "c", X = 3 }]
+        };
+        foreach (var figure in board.Figures)
+            board.Groups.Add(new GroupView(figure.GroupId, figure.Owner, unit.Id, "警卫组", false, [figure.Id]).WithActivations(1, 0));
+        var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("伤害"));
+        string[] Options() => BoardActions.AvailableActivationGroups(board).Select(group => group.Id).ToArray();
+
+        Assert.False(FigureDamage.ApplyDamage(rules, guard.Id, unit.Health).Defeated);
+        Assert.Equal(["a", "b", "c"], Options());
+        ActionEngine.SetActivationLimits(board, guard, new(PriorityWhileDefeatDeferred: true));
+        Assert.Equal(["a", "c"], Options());
+        Assert.Equal("p2", BoardActions.ActivationTurn(board));
+        var saved = JsonSerializer.Deserialize<BoardState>(JsonSerializer.Serialize(board, Database.Json), Database.Json)!;
+        saved.Groups[0] = saved.Groups[0].WithActivations(1, 1);
+        Assert.Equal(["b", "c"], BoardActions.AvailableActivationGroups(saved).Select(group => group.Id));
+        FigureDamage.RecoverDamage(rules, guard.Id, 1);
+        Assert.Equal(["a", "b", "c"], Options());
+    }
+
+    [Fact]
     public async Task LethalDamageWaitsForTheFiguresActivationEndAndKeepsItsSource()
     {
         await using var app = new TactableApp();
