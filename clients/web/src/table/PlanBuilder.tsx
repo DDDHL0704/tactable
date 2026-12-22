@@ -323,8 +323,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
               <span className={commandCount !== 15 || sum(commands, (d) => d.cost ?? 0) > commandBudget ? "over" : undefined}>
                 指令牌 <b>{commandCount}</b>/15 张 <b>{sum(commands, (d) => d.cost ?? 0)}</b>/{commandBudget} 点
               </span>
-              {unfit.length > 0 && <span className="over">{unfit.map((n) => `「${n}」`).join("")}没有可附的部署组</span>}
-              {offList.length > 0 && <span className="over">{offList.map((n) => `「${n}」`).join("")}不在升级牌的组军名单里</span>}
+              {unfit.length > 0 && <span className="over pb-warn">{unfit.map((n) => `「${n}」`).join("")}没有可附的部署组</span>}
+              {offList.length > 0 && <span className="over pb-warn">{offList.map((n) => `「${n}」`).join("")}不在升级牌的组军名单里</span>}
             </span>
           ) : (
             <span className="pb-sum">

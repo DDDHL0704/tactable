@@ -160,8 +160,8 @@ export const fixtureView: TableView = {
       cards: [{ id: "c3", defId: null, faceUp: false, exhausted: false }, { id: "c4", defId: null, faceUp: false, exhausted: false }, { id: "c5", defId: null, faceUp: false, exhausted: false }] },
   ],
   trackers: [
-    { id: "vp-p1", name: "胜利点", owner: "p1", value: 7 },
-    { id: "vp-p2", name: "胜利点", owner: "p2", value: 4 },
+    { id: "vp-p1", name: "胜利分", owner: "p1", value: 7 },
+    { id: "vp-p2", name: "胜利分", owner: "p2", value: 4 },
   ],
   rolls: [],
   log: [
