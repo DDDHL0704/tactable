@@ -73,6 +73,8 @@ internal sealed partial class EffectExecution
         var stage = CurrentStage();
         foreach (var region in StoryDeploymentCells.ResolveRegions(stage, Board))
             yield return region;
+        foreach (var region in SkirmishRegions.For(rules.Room, Board, Seat))
+            yield return region;
         if (rules.Room.Mode != "skirmish" || Board.Map.TileCells is not { } tiles)
             yield break;
         foreach (var (id, cells) in tiles)

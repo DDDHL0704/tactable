@@ -772,7 +772,7 @@ internal sealed partial class EffectValidation
             // 控制归属本身会查询 control.check，禁止该时点再反查归属。
             "sourceControlsToken" => allowControlQuery && Text(expression.Ref),
             "regionControlled" => allowControlQuery && Text(expression.Ref)
-                && expression.Value is { } owner && String(owner) is "p1" or "p2",
+                && expression.Value is { } owner && String(owner) is "p1" or "p2" or "owner" or "opponent",
             "counter" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "storyVariable" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
             _ => false

@@ -608,6 +608,9 @@ public sealed record ScenarioDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkirmishHazardRule? SkirmishHazard { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryRegion[]? Regions { get; init; }
+
     internal bool HasSkirmishZones() => Zones is { Length: 2 } && Zones.All(z => z.Cells.Length > 0)
         && Zones.Any(z => z.Seat == "p1") && Zones.Any(z => z.Seat == "p2");
 }
