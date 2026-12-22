@@ -33,6 +33,8 @@ export type MapViewProps = {
   focus?: { x: number; y: number }[];
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
   topInset?: number;
+  /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
+  hudSpace?: number;
   /**
    * 地图右下角被骰卡和详情盖住的那块：measure 当场量出左上角离地图左上角的像素（没有就是 null），
    * key 在那块变了时变。要露出来的格子也避开它。
@@ -278,7 +280,7 @@ export function clearShift(
   return [dx, dy, 1];
 }
 
-/** 桌面在地图顶上放的状态条大约占的高度（Table 的 .status-hud）。 */
+/** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
 export function MapView(props: MapViewProps) {
@@ -296,6 +298,9 @@ export function MapView(props: MapViewProps) {
   // 玩家手动拖动或缩放过之后，就不再自动适配，免得窗口一变视角就跳。
   const userMoved = useRef(false);
 
+  const hudSpace = Math.max(HUD_SPACE, (props.hudSpace ?? 0) + 6);
+  const hudSpaceRef = useRef(hudSpace);
+  hudSpaceRef.current = hudSpace;
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
@@ -331,7 +336,7 @@ export function MapView(props: MapViewProps) {
       const mw = map.width * CELL;
       const mh = map.height * CELL + 12;
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
-      const top = HUD_SPACE;
+      const top = hudSpaceRef.current;
       const k = Math.min(width / mw, (height - top) / mh) * 0.92;
       setView({ k, tx: (width - mw * k) / 2, ty: top + (height - top - mh * k) / 2 });
       setFits((n) => n + 1);
@@ -343,6 +348,8 @@ export function MapView(props: MapViewProps) {
     return () => ro.disconnect();
   }, [map.id, map.width, map.height, saveKey]);
 
+  // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
+  useEffect(() => fitRef.current?.(), [hudSpace]);
 
   // 复位视角（顶栏按钮）：忘掉存的视角，回到整张图适配。
   useEffect(() => {

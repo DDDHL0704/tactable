@@ -100,7 +100,8 @@ function glyphFace(color: string, label: string, ink = "rgba(0,0,0,0.72)", w = 1
 let badgeUnit = 0.001;
 function sizeBadge(s: THREE.Sprite) {
   const [w, h] = s.userData.px as [number, number];
-  const k = badgeUnit * ((s.userData.inv as number | undefined) ?? 1);
+  // zoom：棋子头顶的牌按镜头远近缩小的倍数（见 fitHuds），其他小牌没有。
+  const k = badgeUnit * ((s.userData.inv as number | undefined) ?? 1) * ((s.userData.zoom as number | undefined) ?? 1);
   s.scale.set(w * k, h * k, 1);
 }
 
@@ -509,6 +510,10 @@ class Board3D {
   private ro: ResizeObserver;
   /** 玩家动过镜头没有；没动过时窗口大小一变就重新取景，动过就不打扰。 */
   private viewTouched = false;
+  /** 画布高（CSS 像素），fitHuds 换算一格在屏幕上多大用。 */
+  private viewHeight = 1;
+  /** 状态条本身的下沿（像素，见 MapViewProps.hudSpace），默认镜头把整图放在它下面。 */
+  private hudSpace = 0;
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
   private revealing: { cells: { x: number; y: number }[]; topInset: number; dock: () => { left: number; top: number } | null } | null = null;
   private down: {
@@ -594,6 +599,7 @@ class Board3D {
   private frame = (now: number) => {
     this.animatePings(now);
     this.controls.update();
+    this.fitHuds();
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -605,11 +611,36 @@ class Board3D {
     this.camera.updateProjectionMatrix();
     // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
     badgeUnit = 2 / (this.camera.projectionMatrix.elements[5] * height);
+    this.viewHeight = height;
     for (const layer of [this.pieceLayer, this.doorBadgeLayer, this.rotateLayer])
       layer.traverse((o) => {
         if (o.userData.px) sizeBadge(o as THREE.Sprite);
       });
     if (!this.viewTouched) this.recenter();
+  }
+
+  /**
+   * 棋子头顶的生命条和编号按镜头远近缩小：生命条不宽过棋子在屏幕上的宽度，相邻棋子的就不会叠在一起。
+   * 拉近到一格比生命条宽时用原大小；拉得很远时最小缩到四成，数字看不清但条还认得出是谁的。
+   * 每帧算一次：几十枚棋子，只是几次矩阵乘法。
+   */
+  private fitHuds() {
+    const p5 = this.camera.projectionMatrix.elements[5];
+    const at = new THREE.Vector3();
+    for (const g of this.pieces.values()) {
+      const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
+      if (!hud) continue;
+      hud.tag.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse);
+      const depth = Math.max(0.1, -at.z);
+      // 一个世界单位（一格）在这个深度上占多少屏幕像素；乘上棋子占的格数和所在组的缩放。
+      const widthPx = ((this.viewHeight * p5) / (2 * depth)) * ((g.userData.cells as number | undefined) ?? 1) * g.scale.x;
+      const zoom = Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
+      if (hud.tag.userData.zoom === zoom) continue;
+      hud.tag.userData.zoom = zoom;
+      hud.bar.userData.zoom = zoom;
+      if (hud.tag.userData.px) sizeBadge(hud.tag);
+      if (hud.bar.userData.px) sizeBadge(hud.bar);
+    }
   }
 
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
@@ -676,18 +707,32 @@ class Board3D {
   }
 
   /** 镜头从南边斜 50° 看过去，距离按视角算到整张图刚好放下，再留一点边。 */
+  /** 状态条折行变高（窄屏激活时）：没手动动过镜头就重新摆一次，和 2D 一样。 */
+  setHudSpace(px: number) {
+    if (px === this.hudSpace) return;
+    this.hudSpace = px;
+    if (!this.viewTouched) this.recenter();
+  }
+
   resetView() {
     const map = this.map;
     if (!map) return;
     const tilt = 0.87;
-    const vHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    const hHalf = Math.atan(Math.tan(vHalf) * this.camera.aspect);
+    const fullHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    // 顶上让出状态条：纵向只按状态条下面那块算能不能放下（视角的正切按高度同比缩），横向不变。
+    const top = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
+    const vHalf = Math.atan((Math.tan(fullHalf) * (this.viewHeight - top)) / this.viewHeight);
+    const hHalf = Math.atan(Math.tan(fullHalf) * this.camera.aspect);
     // 斜着看时离镜头最近的南边显得最宽，按南边算横向能不能放下。
     const dw = map.width / 2 / Math.tan(hHalf) + (map.height / 2) * Math.sin(tilt);
     const dh = ((map.height / 2) * Math.cos(tilt)) / Math.tan(vHalf) + (map.height / 2) * Math.sin(tilt);
     const d = Math.max(dw, dh) * 1.06;
-    this.controls.target.set(map.width / 2, 0, map.height / 2);
-    this.camera.position.set(map.width / 2, Math.cos(tilt) * d, map.height / 2 + Math.sin(tilt) * d);
+    // 再把镜头和对准点一起沿屏幕向上挪半个状态条高，整图就落在状态条下面那块的正中。
+    // 屏幕向上在世界里是 (0, sin, -cos)；挪的距离按对准点那个深度一个像素多大换算。
+    const shift = ((top / 2) * 2 * d * Math.tan(fullHalf)) / this.viewHeight;
+    const up = new THREE.Vector3(0, Math.sin(tilt), -Math.cos(tilt)).multiplyScalar(shift);
+    this.controls.target.set(map.width / 2, 0, map.height / 2).add(up);
+    this.camera.position.set(map.width / 2, Math.cos(tilt) * d, map.height / 2 + Math.sin(tilt) * d).add(up);
     this.controls.update();
     this.viewTouched = false;
   }
@@ -868,6 +913,7 @@ class Board3D {
       const st = this.stack.get(f.id);
       if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2 + (st?.dx ?? 0), FLOOR, f.y + f.h / 2 + (st?.dy ?? 0));
       g.scale.setScalar(st?.s ?? 1);
+      g.userData.cells = f.w;
       const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
       if (hud) {
         const inv = 1 / (st?.s ?? 1);
@@ -1614,6 +1660,11 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setFallen(latest.current.fallen);
   }, [ready, fallenKey]);
+
+  const hudSpace = props.hudSpace ?? 0;
+  useEffect(() => {
+    if (ready) boardRef.current?.setHudSpace(hudSpace);
+  }, [ready, hudSpace]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
