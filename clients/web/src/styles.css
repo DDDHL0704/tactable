@@ -1417,6 +1417,9 @@ select {
   color: var(--supply);
   background: rgba(14, 16, 20, 0.78);
 }
+.card-flag.copy {
+  color: var(--text);
+}
 .card-tools {
   position: absolute;
   inset: 0;
