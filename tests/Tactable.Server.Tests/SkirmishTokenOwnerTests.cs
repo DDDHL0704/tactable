@@ -151,7 +151,7 @@ public sealed class SkirmishTokenOwnerTests
     public async Task DestroyedTokenReportsOwnerAttackerAndCell()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, [new("battery", 4, 1) { Zone = "p2", Attackable = new(2) }], null, Blast));
+        await game.Join(await Package(game, [new("battery", 4, 1) { Zone = "p2", Attackable = JsonSerializer.SerializeToElement(new { health = 2 }) }], null, Blast));
         var red = await Place(game, "p1", 3, 1, 1);
         var blue = await Place(game, "p2", 3, 5, 1);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
