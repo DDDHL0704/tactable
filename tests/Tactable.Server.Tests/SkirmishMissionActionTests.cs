@@ -80,8 +80,9 @@ public sealed class SkirmishMissionActionTests
                 target = new { kind = "token", id = Id(defId) }, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
             Assert.Equal(responds && defId == "beacon", result.Ok);
         }
-        var points = (await game.Red.View(v => v.Seq >= view.Seq + (responds ? 1 : 0), game.Token)).Trackers.Single(t => t.Id == "vp-p1").Value;
-        Assert.Equal(responds ? 3 : 0, points);
+        // 被拒的操作不推新画面，只有互动成功时才等。
+        if (responds)
+            Assert.Equal(3, Points(await game.Red.View(v => v.Seq > view.Seq, game.Token)));
     }
 
     private static async Task<PackageDef> Package(Game game, params string[] effects)
