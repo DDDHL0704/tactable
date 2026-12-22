@@ -405,7 +405,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 同一张牌在攻击结束前响应后，还可配置另一个卡牌来源效果 `source.commandFollowUp: true`。只支持无费用、无兜底、无排序的 `triggered` 效果。时点为 `attack.after`。宣告时打出的牌也可以选 `attack.dicePool`，此时能读取已花费的强化标记和选定的攻击骰。服务器按本次攻击实际打出的牌实例、座位和使用棋子触发，弃牌后仍生效。跳过时不触发，插入攻击不继承。此效果不会再次询问或弃牌。
 - 服务端核对参战棋子和手牌后向持牌方发私有待选，同一时点同名手牌只询问一次。选 `@skip` 保留手牌。攻方或防方选 `play`，支援选棋子编号，确认后公开该牌，按原攻击上下文执行效果，触发 `card.commandPlay` 后弃置。打出和攻击一起撤销。除另配 `source.commandAction` 的行动用法外，配置此响应的牌不能另用 `card.playCommands` 打出。攻击窗口用 `attack.attackerActive` 判断当前是否为攻击者的激活，插入行动时按暂停的原激活判断。需要激活开始视线的指令牌可读取 `attack.targetSawAttackerAtActivationStart`，即使激活开始时尚未抽到也适用。
 - `card.playCommands` 的一次提交代表一个时点。本方私下抽到的指令牌也可打出，公开时清除保密归属。整批校验通过才逐张公开，当前牌的响应和待选结算后再正面放入本方弃牌堆并触发 `card.discard`。效果已经移走时尊重效果去向。若上一张使后续手牌或使用者失效，跳过且不公开那张牌。整个时点一起撤销。不同提交的时点由玩家按牌面确定。
-- `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。`card.opponentScoreLead` 为该牌公开时对手胜利点减去打牌方胜利点。正数表示打牌方落后。同批逐张取值，计入前面已结算的得分。
+- `card.commandPlay` 在遭遇战把本方指令牌从手牌区正面移到本方公共场上区时触发。提供 `card.id`、`card.playSeat` 和布尔值 `card.firstPlayThisRound`。首次按座位和回合记录，撤销会还原。`card.opponentScoreLead` 为该牌公开时对手胜利分减去打牌方胜利分。正数表示打牌方落后。同批逐张取值，计入前面已结算的得分。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind`、`deploy.baseCost` 和 `deploy.optional`。整组部署时，常规状态阶段和明确标为可选部署的窗口为真。增援和开场盟友部署为假。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - `deploy.cost` 和 `deploy.after` 都提供 `deploy.unitDefId`，取部署组的单位定义编号。用 `compare` 的 `eq` 匹配一个编号，或用 `in` 匹配多个编号。
 - 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
@@ -561,9 +561,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `deferDefeatUntilActivation` | 无参数。用于 `figure.defeatCheck` |
 | `blockDamageRecovery` | 无参数。用于 `damage.recoverCheck` |
-| `reduceDefeatPoints` | `amount` 为正整数。仅限 `nonUniqueGroupDefeated` 响应。该组本次全灭的胜利点价值减少指定数值，最低为 0。若同时有 `halfVictoryPoints`，先减少部署牌分值，再将所得胜利点减半向下取整。原部署费用仍用于同分判定。 |
-| `doubleDefeatPoints` | 无参数。只用于任务来源的 `figure.defeated`。本次击败的部署组全灭时，对方得到的胜利点翻倍，累计击败费用不变。通常配条件 `defeat.lastInGroup`。先算减分，再翻倍，最后算减半。 |
-| `defeat` | `target`。可选布尔值 `halfVictoryPoints` 仅用于指令牌的 `card.commandPlay`，为真时本次击败若使部署组全灭，对方获得的该组胜利点减半并向下取整。击败被替代或仍有组员时不影响后续计分。 |
+| `reduceDefeatPoints` | `amount` 为正整数。仅限 `nonUniqueGroupDefeated` 响应。该组本次全灭的胜利分价值减少指定数值，最低为 0。若同时有 `halfVictoryPoints`，先减少部署牌分值，再将所得胜利分减半向下取整。原部署费用仍用于同分判定。 |
+| `doubleDefeatPoints` | 无参数。只用于任务来源的 `figure.defeated`。本次击败的部署组全灭时，对方得到的胜利分翻倍，累计击败费用不变。通常配条件 `defeat.lastInGroup`。先算减分，再翻倍，最后算减半。 |
+| `defeat` | `target`。可选布尔值 `halfVictoryPoints` 仅用于指令牌的 `card.commandPlay`，为真时本次击败若使部署组全灭，对方获得的该组胜利分减半并向下取整。击败被替代或仍有组员时不影响后续计分。 |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
 | `revealDeploymentGroup` | 战役卡牌在 `attack.declare` 用 `unitDefIds` 指定指挥官方单位名单。指挥官方私下从己方在场、开放、预备组中选一组，公开日志只显示所选单位名。原组保留其位置、可见范围和部署资格。首步无候选时跳过费用和响应。同一效果后续用 `sharedTag` 的 `ref` 或 `otherRef` 填 `revealedGroup` 比较单位特性，`revealedGroup.unitDefId` 可读单位定义编号。 |
@@ -628,7 +628,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围）、`perActivation?`（单位来源效果在本次激活内的执行上限） |
-| `payOpponentScore` | 防守方指令牌在 `attack.beforeSurges` 的首步。打出且未被取消后，由防守方选择正整数胜利点，最多支付现有余额。双方计分等额转移，后续操作用 `storeAs` 指定的键引用实付值。无可支付点数或结果已锁定时不询问。 |
+| `payOpponentScore` | 防守方指令牌在 `attack.beforeSurges` 的首步。打出且未被取消后，由防守方选择正整数胜利分，最多支付现有余额。双方计分等额转移，后续操作用 `storeAs` 指定的键引用实付值。无可支付点数或结果已锁定时不询问。 |
 | `transferScore` | `amount?`（正整数，默认 1），用于 `round.end` 或 `attack.declare`。将目标棋子所属座位的对手计分转给该座位，最多转移对手现有计分。省略目标时使用效果来源棋子。 |
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。也可引用部署组，如 `activation.groupId`，用来做“每组每轮第一次”。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、`attack.beforeSurges`、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
@@ -650,7 +650,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reduceOpponentControl` | 遭遇战中由使用者选所在或相邻的一个标记实例或一块已标注板块，本轮只对所选对象少计对方一枚参与控制的棋子。 |
 | `preventCommandDraw` | 遭遇战本轮双方不能抽取指令牌。包括手动抽牌、效果抽牌和状态阶段自动抽牌。 |
 | `preventOpponentCommands` | 遭遇战本轮对方不能打出指令牌，包括手动打出、阶段、攻防、掷骰和取消响应。 |
-| `revealCommandForScore` | 无参数。仅用于 `round.end`。公开展示此时己方指令牌堆顶的牌名和费用。效果方可花费等量胜利点抽取、弃置并获得等量胜利点或原样放回。分数不足或禁抽时不提供抽取。零费用仍可选。空堆直接跳过。沿用抽牌和弃牌触发。 |
+| `revealCommandForScore` | 无参数。仅用于 `round.end`。公开展示此时己方指令牌堆顶的牌名和费用。效果方可花费等量胜利分抽取、弃置并获得等量胜利分或原样放回。分数不足或禁抽时不提供抽取。零费用仍可选。空堆直接跳过。沿用抽牌和弃牌触发。 |
 | `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。对手能看到增加的手牌背面和数量，看不到牌面。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
 | `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |
@@ -754,7 +754,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?`（`selection` 或方向）。默认按实例编号处理。`order` 填 `north`、`south`、`east` 或 `west` 时，从最靠这一边的目标开始，占多格的看最靠边的一格。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
-| `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利点。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
+| `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利分。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
 | `collectTargets` | `target`（目标筛选，不能用 `playerChoice` 或 `random`）、`storeAs`。把符合筛选的全部对象记进名单，不弹待选。同一效果里多次用同一个 `storeAs` 时合并，重复的只留一个。之后用 `kind: "context"`、`selector: "<storeAs>"` 逐个处理，`<storeAs>.count` 是个数。名单在 `forEachSeat` 换边后保留，适合“双方各自选定后，被选中的棋子各受一次伤害”。 |
 | `discardCarried` | `tokenDefIds`、`target?`（一枚棋子）、`count?`（数值或 `"all"`，默认 1）、`storeAs?`。弃掉该棋子携带的标记，不够时有几个弃几个，实际枚数记入 `storeAs`。没带时记 0 并继续 |
 | `dropCarried` | 参数同 `discardCarried`。标记放回该棋子所在格，可再次拾取。占多格时由棋子所属方选落点 |
@@ -1322,7 +1322,7 @@ type Roll = {
 | | 遭遇战 `skirmish` | 战役 `campaign` |
 |---|---|---|
 | 座位 | p1 红方，p2 蓝方 | p1 指挥官，p2 英雄方 |
-| 计数器 | 双方胜利点（目标 40） | 威胁值、威胁等级（属于 p1） |
+| 计数器 | 双方胜利分（目标 40） | 威胁值、威胁等级（属于 p1） |
 | 卡区 | 每方：牌库、手牌、弃牌堆、场上 | 同左 |
 | 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
 | 回合结束 | 进入状态阶段，先手方确认后复位部署组和卡牌、回合加一并交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
@@ -1361,7 +1361,7 @@ type Roll = {
 
 完成布置后，确认状态阶段或用 `round.end` 结束回合时，先复位双方部署组和卡牌，再各抽 1 张指令牌。每控制一枚公开正面终端，多抽 1 张。同格或相邻有本方棋子且没有对方棋子才算控制，每枚只算一次。忽略失能、禁止参与控制或不计阵营的棋子。按牌顶依次抽，遇到空牌库或不可抽的牌就停。自动抽牌同样触发 `card.draw`，对方只看张数。轮末效果全部完成后，未决胜才交换先手并进入下一轮。
 
-遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 加上本批次开始前该组公开生效的附属升级牌费用。同批次内转附后再全灭的组按收到的附属费用计算。负费用同样计入，先合计再处理减分和减半。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利点均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
+遭遇战完成开场布置后（含首次激活或手动结束首轮时自动完成布置），普通部署组最后一枚棋子被击败时，对方获得该组单位定义的 `cost` 加上本批次开始前该组公开生效的附属升级牌费用。同批次内转附后再全灭的组按收到的附属费用计算。负费用同样计入，先合计再处理减分和减半。按组实例计分，单枚击败不拆分费用。同伴不单独计分，也不阻止全灭判定。击败费用与全灭得分一起累计。使用 `defeat.halfVictoryPoints` 时，达标判胜按减半后的得分计算，同分比较仍累计完整部署费用。移除已全灭的组、调整胜利分均不改变累计费用，撤销击败时一起回退。旧存档只能从仍保留的全灭组补记。任务额外得分可由场景控制规则、任务效果或玩家调整计数器处理。
 
 任务让棋子和标记互动时，写成带 `source.activationActor` 的主动效果。例如每组每轮可和联络点互动一次得 2 分：
 
@@ -1568,7 +1568,7 @@ type Roll = {
 - 双方都看得到数值，变动写进公开日志。玩家可以手动调数值，不能移除。
 - 编号不能用 `vp`、`control`、`threat` 这类预设编号，也不能和剧本同时使用。
 - 填 `controlledTokenDefIds` 后数值由引擎维护，等于这一方现在控制了几个这些标记（正面朝上的才算）。移动、拾取和效果结算后都会重算，手动改的数值也会被盖掉。要写 `perSeat: true`、`value: 0`，不能和 `bonus` 同时填。
-- `bonus` 把计数器算作额外胜利分，须填 `perSeat: true`。判胜和比较分数时加上，不写进已得的胜利点，也不能花掉或转走。桌上的计数器带 `bonus: true`，双方都看得到。
+- `bonus` 把计数器算作额外胜利分，须填 `perSeat: true`。判胜和比较分数时加上，不写进已得的胜利分，也不能花掉或转走。桌上的计数器带 `bonus: true`，双方都看得到。
   - `bonus: {}` 由任务效果用 `resource` 加减。
   - `bonus: { per, points }` 按当前局面算，每符合一个给 `points` 分。`per` 是 `all` 或 `region` 的棋子、标记物筛选，站在各自一方看。局面变了，每次操作结算完就重算。
   - `tiers: [2, 5, 10]` 代替 `points`，表示有 1、2、3 个时各给几分，再多按最后一档。
@@ -1668,9 +1668,9 @@ type Roll = {
        "tokenSide": "front", "controlledBy": "owner" } }] }] }]
 ```
 
-当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利点达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
+当次操作的待选全部完成后，只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利分达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
 
-遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
+遭遇战胜利分用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
 战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
 

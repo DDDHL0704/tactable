@@ -22,7 +22,9 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public bool Changed { get; set; }
     public bool CostPaid { get; set; }
     public bool UseRecorded { get; set; }
+    public List<LiftedToken> LiftedTokens { get; init; } = [];
 }
+internal sealed record LiftedToken(string DefId, string Label, Cell From);
 
 internal static partial class EffectRuntime
 {
@@ -576,6 +578,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 return;
             CompleteStep();
         }
+        // 限次用完会清掉后面的步骤，本来要放回的标记就不放了。
+        LogLiftedAsRemoved();
         if (!state.Changed)
             return;
         RecordUse();

@@ -99,8 +99,8 @@ public sealed class SkirmishSeatEffectTests
         Assert.Equal(2, Points(next, "p2"));
         Assert.Equal([2, 5], next.Tokens.Select(t => t.X).Order());
         Assert.Equal(2, next.Round);
-        Assert.Contains(next.Log, entry => entry.Text == "红方 弃掉信标，获得 6 胜利点");
-        Assert.Contains(next.Log, entry => entry.Text == "蓝方 控制信标，获得 2 胜利点");
+        Assert.Contains(next.Log, entry => entry.Text == "红方 弃掉信标，获得 6 胜利分");
+        Assert.Contains(next.Log, entry => entry.Text == "蓝方 控制信标，获得 2 胜利分");
 
         var undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(0, Points(undone, "p1"));
@@ -156,6 +156,72 @@ public sealed class SkirmishSeatEffectTests
         Assert.Equal(40, Points(next, "p1"));
         Assert.Equal(41, Points(next, "p2"));
         Assert.Equal("p2", next.SkirmishResult!.Winner);
+        Assert.Equal("遭遇战结束，蓝方 获胜，红方 40 : 蓝方 41", Assert.Single(next.Log, entry => entry.Text.Contains("遭遇战结束")).Text);
+    }
+
+    // 移除后放回同样数量的同种标记，日志写成移动。数量变了仍写移除和放置。
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task LogsNameTheScoringSideAndTheDestination(int beacons)
+    {
+        await using var game = new Game();
+        var package = await Package(game,
+            """
+            {"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"token","tokenDefIds":["beacon"]},"operations":[
+              {"type":"removeToken","target":{"kind":"context","objectKind":"token","selector":"iteration.target"}}]}
+            """,
+            """{"type":"placeToken","tokenDefId":"beacon","destination":{"kind":"region","selector":"yard","objectKind":"space"}}""",
+            """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":3}""",
+            """
+            {"type":"forEachTarget","limit":1,"target":{"kind":"all","objectKind":"figure","seat":"p1"},"operations":[
+              {"type":"move","target":{"kind":"context","objectKind":"figure","selector":"iteration.target"},
+                "destination":{"x":1,"y":2},"points":4}]}
+            """);
+        await game.Join(package with
+        {
+            Scenarios = [.. package.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+            {
+                Tokens = [.. s.Tokens.Take(beacons)], Regions = [new("yard", "院子", null, [[4, 1]], null)]
+            })]
+        });
+        await Deploy(game);
+        var next = await EndRound(game);
+        Assert.Equal((4, 1), Assert.Single(next.Tokens.Select(t => (t.X, t.Y))));
+        var log = next.Log.Select(entry => entry.Text).ToArray();
+        var name = next.Tokens[0].Label;
+        Assert.Equal(beacons == 1, log.Any(text => text.EndsWith($"，{name} 从第 2 行第 2 列移到第 2 行第 5 列。", StringComparison.Ordinal)));
+        Assert.Equal(beacons == 1 ? 0 : 2, log.Count(text => text.EndsWith($"移除标记物 {name}", StringComparison.Ordinal)));
+        Assert.Equal(beacons != 1, log.Any(text => text.Contains($"放置了 1 枚 {name}。")));
+        Assert.Contains(log, text => text.Contains("蓝方 胜利分 0 + 3，结算后 3。"));
+        Assert.Contains(log, text => text.EndsWith("移动到第 3 行第 2 列。", StringComparison.Ordinal));
+    }
+
+    // 限次用完后不再放回，标记只是被移除，日志不能漏。
+    [Fact]
+    public async Task RemovedTokenIsLoggedWhenTheLimitStopsItsPlacement()
+    {
+        await using var game = new Game();
+        var package = await Package(game,
+            """
+            {"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"token","tokenDefIds":["beacon"]},"operations":[
+              {"type":"removeToken","target":{"kind":"context","objectKind":"token","selector":"iteration.target"}}]}
+            """,
+            """{"type":"mark","scope":"round","key":"once"}""",
+            """{"type":"mark","scope":"round","key":"once"}""",
+            """{"type":"placeToken","tokenDefId":"beacon","destination":{"kind":"region","selector":"yard","objectKind":"space"}}""");
+        await game.Join(package with
+        {
+            Scenarios = [.. package.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+            {
+                Tokens = [.. s.Tokens.Take(1)], Regions = [new("yard", "院子", null, [[4, 1]], null)]
+            })]
+        });
+        await Deploy(game);
+        var next = await EndRound(game);
+        Assert.Empty(next.Tokens);
+        Assert.Single(next.Log, entry => entry.Text.Contains("移除标记物"));
+        Assert.DoesNotContain(next.Log, entry => entry.Text.Contains("移到"));
     }
 
     [Theory]
