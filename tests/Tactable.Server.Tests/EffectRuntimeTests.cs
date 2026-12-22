@@ -3303,6 +3303,60 @@ public sealed class EffectRuntimeTests
         Assert.Equal((startX, startY, 0), (restored.X, restored.Y, restored.Damage));
     }
 
+    [Theory]
+    [InlineData(2, 2, false, 1)]
+    [InlineData(3, 2, false, 0)]
+    [InlineData(3, 3, false, 1)]
+    [InlineData(3, 4, true, 1)]
+    [InlineData(3, 2, false, 0, true)]
+    [InlineData(3, 3, false, 1, true)]
+    public async Task DestinationEffectUsesOnlyTheFinalFootprint(int endX, int hazardX, bool wide, int damage,
+        bool push = false)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("arrival", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"damage","target":{"kind":"context","selector":"movement.figure"},"amount":1}""") with
+        {
+            Mode = "passive",
+            Conditions = new("all") { All = [
+                new("compare") { Ref = "movement.lastStep", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) },
+                new("hasTargets") { Target = new("context") { Selector = "movement.toSpaces",
+                    ObjectKind = "space", Anchor = $"cell:{hazardX}:1", Range = 0 } }
+            ] }
+        };
+        var advance = Effect("advance", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"move","target":{"kind":"self"},"mode":"push","points":2,"destination":{"x":3,"y":1}}""");
+        var room = await Create(http, token, push ? [effect, advance] : [effect], package =>
+        {
+            var map = package.Maps[0];
+            return package with
+            {
+                Units = package.Units.Select(u => u.Id == Unit ? u with { Figures = 1, Size = new(wide ? 2 : 1, 1) } : u).ToArray(),
+                Maps = [map with { Edges = [], Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() },
+                    .. package.Maps.Skip(1)]
+            };
+        }, mode: "campaign");
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var figureId = group.FigureIds[0];
+        var moved = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (!push)
+        {
+            await red.Apply(new { type = "action.move" }, token);
+            var path = Enumerable.Range(2, endX - 1).Select(x => new { x, y = 1 }).ToArray();
+            moved = await red.Apply(new { type = "figure.move", figureId, x = endX, y = 1, path }, token);
+        }
+        var figure = moved.Figures.Single(item => item.Id == figureId);
+        Assert.Equal((endX, damage), (figure.X, figure.Damage));
+        var undone = await red.Apply(new { type = "undo" }, token);
+        var restored = undone.Figures.Single(item => item.Id == figureId);
+        Assert.Equal((1, 0), (restored.X, restored.Damage));
+    }
+
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {
