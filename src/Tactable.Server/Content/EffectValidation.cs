@@ -826,6 +826,9 @@ internal sealed partial class EffectValidation
             Require(expression.Type == "moreTargets", $"{label}的 than 仅用于 moreTargets");
             ValidateTarget(than, label);
         }
+        Require(expression.Measure is null || expression is { Type: "moreTargets", Measure: "figureCost",
+                Target.ObjectKind: "figure" or "hero", Than.ObjectKind: "figure" or "hero" },
+            $"{label}的 measure 仅用于 moreTargets，可填 figureCost，两边都须筛选棋子");
         foreach (var child in expression.All ?? expression.Any ?? [])
             ValidateCondition(child, label, depth + 1, allowControlQuery);
         if (expression.Not is { } negated)

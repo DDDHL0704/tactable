@@ -180,4 +180,35 @@ public sealed class SkirmishBonusTests
                 Assert.Contains("引用的区域 zone.owner 不存在", text);
         }
     }
+
+    // 附近单体费用总和更高的一方得到开关。多人组按增援费算每枚。
+    [Theory]
+    [InlineData(8, 2, 1, 0)]
+    [InlineData(8, 3, 0, 1)]
+    [InlineData(9, 3, 0, 0)]
+    public async Task SidesCompareTotalFigureCosts(int cost, int reinforceCost, int red, int blue)
+    {
+        const string near = """
+            "objectKind":"figure","includeSelf":true,"nearToken":{"defIds":["beacon"],"range":1}
+            """;
+        await using var game = new Game();
+        var package = await Package(game, new(), [new("beacon", 4, 1)], $$$"""
+            {"id":"operate","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["round.end"],"operations":[{"type":"forEachSeat","operations":[
+                {"type":"if","condition":{"type":"moreTargets","measure":"figureCost",
+                    "target":{"kind":"all","relation":"ally",{{{near}}}},"than":{"kind":"all","relation":"enemy",{{{near}}}}},
+                  "then":[{"type":"resource","resourceId":"switch","delta":1,"target":"owner"}]}]}]}
+            """);
+        await game.Join(package with
+        {
+            Units = package.Units.Select(u => u.Id == "p1-unit-3" ? u with { Cost = cost }
+                : u.Id == "p2-unit-1" ? u with { ReinforceCost = reinforceCost } : u).ToArray()
+        });
+        await Place(game, "p1", 4, 0);
+        var squad = await game.Group("p2", 1);
+        foreach (var (id, x) in squad.FigureIds.Select((id, index) => (id, 3 + index)))
+            await game.Blue.Apply(new { type = "figure.move", figureId = id, x, y = 2 }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        Assert.Equal((red, blue), Values(await game.Red.Apply(new { type = "round.end" }, game.Token), "switch"));
+    }
 }
