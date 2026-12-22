@@ -154,7 +154,8 @@ internal static class FigureConditionHooks
                     origin with { Cell = path[i] }, [path[i]], null, order))
                 return true;
             board.Figures[index] = current with { X = path[i].X, Y = path[i].Y };
-            NotifyMovementPath(rules, current, [path[i]], mode, pathId: $"movement:{RoomState.NewId()}");
+            NotifyMovementPath(rules, current, [path[i]], mode, pathId: $"movement:{RoomState.NewId()}",
+                hasMoreSteps: i + 1 < path.Count);
             current = board.Figures[index];
         }
         order?.CompleteMove(rules, current);
@@ -217,7 +218,8 @@ internal static class FigureConditionHooks
     }
 
     internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, IReadOnlyList<Cell> steps,
-        string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null, string? pathId = null)
+        string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null, string? pathId = null,
+        bool hasMoreSteps = false)
     {
         if (context is null)
             return;
@@ -239,6 +241,8 @@ internal static class FigureConditionHooks
                 && from.Except(to).Any(cell => action.StartingSpaces.Contains(SpaceId(cell))))
                 context.Board.ActionState = action with { LeftStartingSpace = true };
             var values = StepValues(context, figure, previous, next, mode);
+            // 逐步执行的路径每次只传一格。只有实际走到末步才报告终点。
+            values["movement.lastStep"] = JsonSerializer.SerializeToElement(!hasMoreSteps && step + 1 == steps.Count);
             var key = pathId ?? $"movement:{context.Sequence}:{figure.Id}:{step}";
             EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
                 key + ":leave", new(figure.Owner, figure.Id, Values: values));
