@@ -108,14 +108,7 @@ internal static class StoryVisibility
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
-        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door =>
-        {
-            var current = room.Board.DoorObjects.GetValueOrDefault(door.Id);
-            return door with { Attackable = default, Locked = current?.Locked == true ? true : null,
-                OpenSeats = DoorObjects.OpeningSeats(room.Board, door),
-                Health = current?.Health, Damage = current?.Health is not null ? current.Damage : null,
-                Incapacitated = current?.IsIncapacitated == true };
-        }).ToArray())
+        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door => DoorObjects.View(room.Board, door)).ToArray())
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,

@@ -319,7 +319,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.defeatCheck` 与 `damage.recoverCheck` 是只读检查。单位来源填 `mode: "passive"`，时点只填其中一项，操作分别填 `deferDefeatUntilActivation` 或 `blockDamageRecovery`。可用 `source.face` 限定当前面。
 - `deferDefeatUntilActivation` 在来源棋子完成本轮任意一次棋子激活前延后规则击败和退出。伤害照常记到生命上限。棋子自己的 `activation.end` 响应结算后，若伤害仍达到生命上限，则进入常规击败窗口，沿用致命伤害的来源。下轮重新检查。棋子首次负伤照常翻面。
 - `blockDamageRecovery` 在规则效果、剧本扣减伤害和休息时阻止来源棋子恢复伤害，疲劳恢复照常结算。桌面手动修正可直接更正伤害或在场状态。
-- `interact.check` 在投影候选和校验互动发起者时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction` 或单位来源的 `allowHeroInteraction`。`blockInteraction` 省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
+- `interact.check` 在投影候选和校验互动发起者时运行。来源为单位、状态或遭遇战场景，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction` 或单位来源的 `allowHeroInteraction`。`blockInteraction` 省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
+  - 场景来源只能用 `blockInteraction`，省略 `target` 时限制所有棋子。检查开门时提供 `interact.targetKind: "door"`，其余互动不提供。例如部署区外的棋子不能互动开门：`conditions` 写成“`interact.targetKind` 等于 `door`，且 `interact.figure` 不在双方部署区”。
 - `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件和遭遇战终端都调用该只读查询。省略 `target` 时仅排除来源棋子。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子、`move.action` 的行动棋子或 `activation.start` 刚开始激活的棋子。后一种用 `mode: "activated"`，可选择发动或跳过，可用 `source.speed` 读取该棋子的当前速度。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
@@ -588,6 +589,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `openAdjacentUnlockedDoor` | `target`（作为位置基准的在场棋子）。从该棋子底座贴着的关闭门中排除已锁门，并应用效果座位的开门权限。单扇自动打开，多扇由效果座位选择一扇。直接改变门状态，触发剧情开门条件。可写在 `move.onMoved` 中，结合 `move.storeAs` 引用推动过的棋子，并以 `relation: "enemy"` 限定敌方棋子。 |
 | `chooseDoorAction` | `figure?`（默认来源棋子或时点棋子）、`interact?`（默认 `true`）、`damage?`（正整数或数值表达式）。从底座贴着的关闭门中选择一扇及一项操作。互动走完整的免费互动流程，保留剧情条件、检定及响应。直接伤害只选有生命且仍可受伤的门，伤害足够时走正常的门摧毁流程。作为首步时先查候选，再提供效果和收取费用。使用现有 `effect` 待选。 |
 | `closeDoor` | `target` 必须筛选 `objectKind: "door"`。只列出在场且已打开的门，关闭所选门的所有地图边。作为首步时先查候选，再提供效果和收取费用。跨门底座按合法推移路线寻找最近空位，若有并列则由棋子控制方通过现有 `effect` 待选决定。没有合法空位时该批次报错。 |
+| `openDoor` | `target` 必须筛选 `objectKind: "door"`，`optional?`。只列出关着的门，打开所选门的所有地图边。不看上锁和 `openSeats`，没有关着的门时跳过。 |
 | `chooseInteract` | `figure?`（棋子引用，默认来源棋子或时点棋子）。可以在与 `interact` 相同的时点使用。从发起棋子当前可用的门、标记物及棋子互动中选择。单一候选直接执行，多项用现有 `interact.choose` 待选。互动及其响应完成后，继续当前效果序列。同样支持 `asHero` 和 `bonusSuccesses`，费用沿用 `interact`。作为首步时，没有候选就不提供主动效果或支付效果费用。 |
 | `waiveInteractionAction` | 只用于 `interact.before`。免除当前互动的行动费用，无参数。 |
 | `replaceTestAttribute` | `attribute` 指替换后的属性。只用于 `test.beforeRoll` 的单属性检定。先按新属性重建骰池，再加状态及效果提供的骰子。多个替换取第一个。 |
@@ -1112,6 +1114,7 @@ type TableView = {
             x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" | "objective";
             markers?: { id: string; label: string; count: number }[];
             carrierFigureId?: string }[];
+  doors?: StoryDoor[];                     // 遭遇战场景的门组，剧本桌面仍从 story.doors 读
   tokenPools?: { id: string; name: string; faceUp: string[]; faceDown: number }[];  // 地图旁的随机堆，faceUp 是亮着的标记定义编号，暗面只给枚数
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;
@@ -1369,6 +1372,22 @@ type Roll = {
     { "type": "if", "condition": { "type": "compare", "ref": "spawn.accuracy", "operator": "eq", "value": 2 },
       "then": [{ "type": "placeToken", "tokenDefId": "crate",
         "destination": { "kind": "region", "selector": "point-2", "objectKind": "space" } }] } ] } ]
+```
+
+遭遇战场景可填 `doors: [{id, edgeIds, name?, nameZh?, locked?, attackable?, openSeats?}]`，把几条门边算成一扇门。字段和规则沿用第 11 节的剧本门。同一张地图的不同任务可以各写各的，抽到哪个任务就用哪个。`edgeIds` 须是地图上的门边，每条边只能属于一扇门。省略 `locked`、`attackable`、`openSeats` 时取地图门边的初值，各边须一致。没写进 `doors` 的门边仍各算一扇。不能和剧本同时使用。
+
+门组的当前状态从 `TableView.doors` 读，字段和 `story.doors` 相同，双方都看得到。打坏的门不再列出。例如一扇双边门上锁，生命 5、格挡 2，每轮末从后手起双方各打开一扇：
+
+```json
+{ "doors": [{ "id": "gate", "name": "闸门", "edgeIds": ["v:3,0", "v:3,1"], "locked": true,
+    "attackable": { "health": 5, "defense": { "block": 2 } } }] }
+```
+
+```json
+{ "id": "open-doors", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+  "mode": "triggered", "timing": ["round.end"],
+  "operations": [{ "type": "forEachSeat", "order": "reverse", "operations": [
+    { "type": "openDoor", "target": { "kind": "playerChoice", "objectKind": "door" } }] }] }
 ```
 
 没有剧本的场景可写随机标记，抽任务的场景在抽中后生效。洗乱和翻开的结果随房间保存，撤销和重启后不变。
