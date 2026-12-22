@@ -54,6 +54,24 @@ public sealed class SkirmishSeatEffectTests
 
     private static Task<TableView> EndRound(Game game) => game.Blue.Apply(new { type = "round.end" }, game.Token);
 
+    // 标记摆在阻挡格上也能控制。更里面那个隔着一格阻挡格，挨不到。
+    [Fact]
+    public async Task TokenOnBlockedTerrainIsControlledFromTheNextSpace()
+    {
+        await using var game = new Game();
+        var package = await Package(game,
+            $$"""{"type":"forEachSeat","operations":[{"type":"score","points":2,"reason":"控制信标","per":{{OwnBeacons}}}]}""");
+        var map = package.Maps.Single(m => m.Id == package.Scenarios.Single(s => s.Id == "supplies").MapId);
+        map.Terrain[1] = ".##" + map.Terrain[1][3..];
+        await game.Join(package);
+        await Deploy(game);
+        await game.Restart();
+        var view = await EndRound(game);
+        Assert.Equal((2, 2), (Points(view, "p1"), Points(view, "p2")));
+        view = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(0, Points(view, "p1"));
+    }
+
     [Fact]
     public async Task EachSeatChoosesOnItsOwnAcrossRestartAndUndo()
     {
