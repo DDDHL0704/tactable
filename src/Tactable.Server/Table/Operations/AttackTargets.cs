@@ -168,7 +168,7 @@ internal sealed partial class BoardActions
         {
             "figure" when board.Figures.Find(item => item.Id == target.Id) is { } figure && CanBeAttacked(figure)
                 => AttackCells(figure).ToArray(),
-            "token" when board.Tokens.Find(item => item.Id == target.Id) is { } token => [new(token.X, token.Y)],
+            "token" when board.Tokens.Find(item => item.Id == target.Id) is { } token => AttackParts(token).Select(t => new Cell(t.X, t.Y)).ToArray(),
             "door" when DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) is { } door
                 => DoorObjects.Cells(board, door),
             _ => []
@@ -339,22 +339,31 @@ internal sealed partial class BoardActions
 
         if (token is not null)
         {
-            var cell = new Cell(token.X, token.Y);
-            // 阻挡标记本身可以作为终点，但判断旁边的空格是否可见时不能穿过它。
-            var sightGeometry = geometry;
-            if (TableGeometry.TokenTerrain(board, room.Package, token) is "#")
-                geometry = TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id);
-            var assessment = Targeting.Evaluate(geometry, from,
-                [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight,
-                ignoreTargetOccupants: true).Single();
-            var indirect = ranged && !suppressAbilities && assessment is { Reason: "没有视线", Distance: not null }
-                && EffectRuntime.HasPassiveAttackTargets(room)
-                && EffectRuntime.HasPassiveAttackTargetRule(room, board, sightGeometry, attacker, seat, attack.Type,
-                    new(target, label, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId)
-                && HasVisibleEmptyNeighbor(geometry, MeasureTarget.ForFigure(attacker.Id), sight,
-                    MeasureTarget.At(cell), sightGeometry);
-            var positions = assessment.IsLegal || indirect ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
-            return new(target, label, positions, assessment.Reason);
+            var positions = new List<AttackPosition>();
+            string? reason = null;
+            foreach (var part in AttackParts(token))
+            {
+                var cell = new Cell(part.X, part.Y);
+                // 只忽略瞄准格自己的阻挡，不能穿过同一物件的其他格。
+                var map = TokenGeometry(geometry, attacker, part);
+                var assessment = Targeting.Evaluate(map, from,
+                    [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight,
+                    ignoreTargetOccupants: true).Single();
+                var indirect = ranged && !suppressAbilities && assessment is { Reason: "没有视线", Distance: not null }
+                    && EffectRuntime.HasPassiveAttackTargets(room)
+                    && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
+                        new(target, label, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId)
+                    && HasVisibleEmptyNeighbor(map, MeasureTarget.ForFigure(attacker.Id), sight,
+                        MeasureTarget.At(cell), geometry);
+                if (assessment.IsLegal || indirect)
+                {
+                    if (!positions.Any(p => p.Cell == cell))
+                        positions.Add(new(target, cell, assessment.Distance!.Value));
+                }
+                else
+                    reason ??= assessment.Reason;
+            }
+            return new(target, label, positions.ToArray(), positions.Count == 0 ? reason : null);
         }
 
         // 门在边上，沿用手动攻击的边测量，不能用门另一侧的格代替。
@@ -365,6 +374,21 @@ internal sealed partial class BoardActions
             return new(target, label, [], reach == 1 ? "目标不相邻" : "目标超出近战范围");
         return new(target, label, [new(target, null, distance, state!.InstanceId)], null);
     }
+
+    private IEnumerable<TokenView> AttackParts(TokenView target)
+    {
+        yield return target;
+        if (!target.FaceUp)
+            yield break;
+        foreach (var part in board.Tokens)
+            if (part.AttackTargetId == target.Id && part.FaceUp && part.CarrierFigureId is null && part.Health is null
+                && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, part.Id, null)))
+                yield return part;
+    }
+
+    private BoardGeometry TokenGeometry(BoardGeometry geometry, FigureView attacker, TokenView part) =>
+        TableGeometry.TokenTerrain(board, room.Package, part) == "#"
+            ? TableGeometry.For(board, room.Package, attacker, ignoredTokenId: part.Id) : geometry;
 
     private int MeleeReachForTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackTarget target, AttackWeapon? weapon, bool suppressAbilities = false)

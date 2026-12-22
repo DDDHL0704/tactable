@@ -12,9 +12,12 @@ internal sealed partial class BoardActions
     private AttackCandidate PreviewAttackSight(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackCandidate candidate, AttackWeapon? weapon, AttackSight current)
     {
-        var cellCount = candidate.Target.Kind == "figure"
-            ? AttackCells(board.Figures.Single(figure => figure.Id == candidate.Target.Id)).Count()
-            : 1;
+        var cellCount = candidate.Target.Kind switch
+        {
+            "figure" => AttackCells(board.Figures.Single(figure => figure.Id == candidate.Target.Id)).Count(),
+            "token" when board.Tokens.Find(t => t.Id == candidate.Target.Id) is { } token => AttackParts(token).Count(),
+            _ => 1
+        };
         if (candidate.Positions.Length == cellCount)
             return candidate;
 

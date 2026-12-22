@@ -127,7 +127,7 @@ internal static class PackageEndpoints
                 .Where(token => token.Audience is null or "all")
                 .Select(token => token.FaceUp == false
                     ? token with { DefId = null!, Ref = null, Attackable = default }
-                    : token with { Ref = null }).ToArray()
+                    : token with { Ref = null, AttackTargetRef = null }).ToArray()
         }).ToArray()
     };
 

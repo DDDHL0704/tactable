@@ -562,4 +562,99 @@ public sealed class AttackableObjectsTests
         Assert.DoesNotContain(publicView.Tokens, item => item.Id == hidden.Id);
         Assert.DoesNotContain(publicView.Log, item => item.Seq == view.Seq);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AdditionalTargetCellUsesSharedHealthAndOnlyIgnoresItsOwnTerrain(bool blocking)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var tokens = package["scenarios"]![0]!["tokens"]!.AsArray();
+        var main = tokens[0]!;
+        main["x"] = 5;
+        main["y"] = 0;
+        main["faceUp"] = true;
+        main["attackable"] = JsonNode.Parse("""{"health":6,"defense":{"block":1}}""");
+        tokens.Add(JsonNode.Parse("""{"defId":"wing","x":4,"y":0,"attackTargetRef":"crate"}"""));
+        // 爆破从选中的格起算。旁边的物件占两格，也只能受一次伤害。
+        tokens.Add(JsonNode.Parse("""{"defId":"crate","ref":"near","x":3,"y":0,"attackable":{"health":4}}"""));
+        tokens.Add(JsonNode.Parse("""{"defId":"crate","x":3,"y":1,"attackTargetRef":"near"}"""));
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"wave","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+              "mode":"triggered","timing":["attack.declare"],"operations":[{"type":"addBlast","amount":1}]}]
+            """);
+        var wing = package["tokens"]![0]!.DeepClone();
+        wing["id"] = "wing";
+        if (blocking)
+            wing["terrain"] = "#";
+        package["tokens"]!.AsArray().Add(wing);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+        var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
+        foreach (var face in die["faces"]!.AsArray())
+        {
+            face!["damage"] = 3;
+            face["accuracy"] = 8;
+            face["surge"] = 0;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "英雄", token);
+        await commander.Join(roomId, "指挥官", "p1", token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attacker = view.Figures.First(f => f.UnitDefId == "p2-unit-1");
+        var crate = Assert.Single(view.Tokens, t => t.Health == 6);
+        var part = Assert.Single(view.Tokens, t => t.DefId == "wing");
+        Assert.Equal(crate.Id, part.AttackTargetId);
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = 0 }, token);
+        var target = new { kind = "token", id = crate.Id };
+        view = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id, target,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        Assert.Equal(4, Assert.Single(view.Rolls).TargetCell!.Value.X);
+        await hero.Apply(new { type = "undo" }, token);
+        view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var ids = view.Action.Available.Single(a => a.Type == "attack").TargetIds!;
+        Assert.Contains(crate.Id, ids);
+        Assert.DoesNotContain(part.Id, ids);
+        view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        if (!blocking)
+        {
+            var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
+            Assert.Equal("attack.cell", choice.Kind);
+            Assert.Equal(new[] { 5, 4 }, choice.Options!.Select(o => o.Cell!.Value.X));
+            view = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                optionId = choice.Options![1].Id, seq = view.Seq, requestId = "select-part" }, token);
+        }
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(crate.Id, roll.Target!.Id);
+        Assert.Equal(4, roll.TargetCell!.Value.X);
+        Assert.Equal(2, roll.Measure!.Distance);
+        Assert.Equal(2, view.Tokens.Single(t => t.Id == crate.Id).Damage);
+        Assert.Null(view.Tokens.Single(t => t.Id == part.Id).Damage);
+        Assert.Equal(1, Assert.Single(view.Tokens, t => t.Health == 4).Damage);
+        view = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, view.Tokens.Single(t => t.Id == crate.Id).Damage);
+    }
+
+    [Theory]
+    [InlineData("missing", true)]
+    [InlineData("crate", false)]
+    public async Task AdditionalCellRequiresPublicExistingTarget(string reference, bool faceUp)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var tokens = package["scenarios"]![0]!["tokens"]!.AsArray();
+        tokens[0]!["faceUp"] = faceUp;
+        tokens.Add(new JsonObject { ["defId"] = "crate", ["x"] = 4, ["y"] = 0, ["attackTargetRef"] = reference });
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
