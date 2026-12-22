@@ -1444,6 +1444,7 @@ type Roll = {
  { "id": "mist", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
    "mode": "triggered", "timing": ["attack.roll"], "operations": [
      { "type": "modifyRoll", "roll": "current", "field": "accuracy", "delta": { "ref": "fog", "multiplier": -1 } } ] }]
+```
 
 遭遇战场景可填 `doors: [{id, edgeIds, name?, nameZh?, locked?, attackable?, openSeats?}]`，把几条门边算成一扇门。字段和规则沿用第 11 节的剧本门。同一张地图的不同任务可以各写各的，抽到哪个任务就用哪个。`edgeIds` 须是地图上的门边，每条边只能属于一扇门。省略 `locked`、`attackable`、`openSeats` 时取地图门边的初值，各边须一致。没写进 `doors` 的门边仍各算一扇。不能和剧本同时使用。
 
