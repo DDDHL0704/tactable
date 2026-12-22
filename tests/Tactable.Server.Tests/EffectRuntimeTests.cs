@@ -15722,7 +15722,8 @@ public sealed class EffectRuntimeTests
         {
             Assert.Equal(cardId, Assert.Single(Cards(view, "hand")).Id);
             Assert.Empty(Cards(attack, "discard"));
-            Assert.DoesNotContain(Cards(attack, "hand"), c => c.DefId is not null);
+            // 对手看不到牌面，但张数要对。
+            Assert.Null(Assert.Single(Cards(attack, "hand")).DefId);
         }
         else
             Assert.Equal(cardId, Assert.Single(Cards(attack, "discard")).Id);
@@ -15870,6 +15871,7 @@ public sealed class EffectRuntimeTests
         Assert.Contains(other.Log, l => l.Text.Contains("洗混指令牌堆"));
         Assert.DoesNotContain(other.Log, l => l.Text.Contains("演习乙") || l.Text.Contains("演习丙"));
         Assert.All(Zone(other, "hand").Cards, c => Assert.Null(c.DefId));
+        Assert.Equal(Zone(view, "hand").Cards.Length, Zone(other, "hand").Cards.Length);
         if (drew)
             Assert.Equal("p1-card-02", Zone(view, "hand").Cards.Single().DefId);
         else

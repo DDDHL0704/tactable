@@ -269,7 +269,7 @@ internal sealed partial class EffectExecution
         var moved = entry.Card with
         {
             FaceUp = destination.Visibility == "all",
-            SecretOwner = destination.Visibility == "owner" ? destination.Owner : null,
+            SecretOwner = HiddenOwner(destination, entry.Card),
             AttachedToGroupId = null
         };
         if (moved.Supply == true)
@@ -335,7 +335,7 @@ internal sealed partial class EffectExecution
         var moved = moving with
         {
             FaceUp = destination.Visibility == "all",
-            SecretOwner = destination.Visibility == "owner" ? Seat : null
+            SecretOwner = HiddenOwner(destination, moving) is null ? null : Seat
         };
         destination.Cards.Add(moved);
         if (shuffle)
@@ -570,7 +570,7 @@ internal sealed partial class EffectExecution
                 var card = deck.Cards[index];
                 Remember(deck, index, card);
                 deck.Cards.RemoveAt(index);
-                hand.Cards.Add(card with { FaceUp = false, SecretOwner = Seat, Exhausted = false });
+                hand.Cards.Add(card with { FaceUp = false, SecretOwner = null, Exhausted = false });
                 EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{Source.Id}", Seat, selected, deck.Id);
                 var label = matches.Single(option => option.Id == selected).Label;
                 rules.Log(RuleTiming.CardDraw, $"抽取并展示指令牌「{label}」");
@@ -685,6 +685,11 @@ internal sealed partial class EffectExecution
             MoveSelectedCard(hand, discard, selected, shuffle: false);
     }
 
+    // 遭遇战手牌区已隐藏牌面。额外设置保密归属会连对手可见的牌背也隐藏，张数就少了。
+    private string? HiddenOwner(ZoneState destination, CardView card) =>
+        destination.Visibility != "owner" || rules.Room.Mode == "skirmish" && destination.Kind == "hand"
+            && CommandPlay.IsCommand(rules.Room, card) ? null : destination.Owner;
+
     private void RedrawSourceCommand()
     {
         if (CommandPlay.DrawBlocked(Board)
@@ -699,7 +704,7 @@ internal sealed partial class EffectExecution
         // 抽回原实例，保留其余弃牌顺序。和从牌堆抽取一样触发抽牌窗口。
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
-        hand.Cards.Add(entry.Card with { FaceUp = false, SecretOwner = Seat, Exhausted = false });
+        hand.Cards.Add(entry.Card with { FaceUp = false, SecretOwner = null, Exhausted = false });
         EffectRuntime.EnqueueDraw(rules, $"redraw:{state.Trigger.Key}:{Source.Id}", Seat, entry.Card.Id, entry.Zone.Id);
         state.Changed = true;
     }
@@ -988,9 +993,7 @@ internal sealed partial class EffectExecution
         deck.Cards.RemoveRange(0, number);
         for (var i = 0; i < cards.Length; i++)
         {
-            // 遭遇战手牌区已隐藏牌面。额外设置保密归属会连对手可见的牌背也隐藏。
-            var privateHand = rules.Room.Mode == "skirmish" && destination.Kind == "hand"
-                && destination.Visibility == "owner" && destination.Owner == owner && CommandPlay.IsCommand(rules.Room, cards[i]);
+            var privateHand = destination.Owner == owner && destination.Visibility == "owner" && HiddenOwner(destination, cards[i]) is null;
             var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" || privateHand ? null : owner };
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
             {
@@ -1049,7 +1052,7 @@ internal sealed partial class EffectExecution
         destination.Cards.Add(card with
         {
             FaceUp = destination.Visibility == "all",
-            SecretOwner = destination.Visibility == "owner" ? destination.Owner : null,
+            SecretOwner = HiddenOwner(destination, card),
             AttachedToGroupId = null
         });
         if (ArgText("returnUnselected") == "bottom")
