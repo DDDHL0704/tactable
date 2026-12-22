@@ -422,7 +422,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `awayFrom: {ref, range}` 只留下离 `ref` 超过 `range` 格的对象，隔着墙量不出距离的也留下。`ref` 与 `anchor` 的写法相同。和 `range`、`anchor` 一起用，可以找“离目标 2 格内、但离攻击者不在 2 格内”的标记。
 - `terrain` 按当前地形筛选 `objectKind: "space"` 的格子，含标记物带来的地形。例如用 `{"kind":"context","objectKind":"space","selector":"movement.enteredSpaces","terrain":"~"}` 判断本步是否进入困难地形。
 - 标记目标可填 `tokenSide: "front" | "back"`，只选正面或背面朝上的标记。
-- `moreTargets` 填 `target` 和 `than` 两个筛选，前者的对象数严格多于后者时成立，例如比较双方在一个区域里的棋子数。只数数，不弹待选。
+- `moreTargets` 填 `target` 和 `than` 两个筛选，前者的对象数严格多于后者时成立，例如比较双方在一个区域里的棋子数。只数数，不弹待选。加 `measure: "figureCost"` 改为比较两边棋子的单体费用总和，多人组按增援费算每枚。相等时都不成立。
 - `selectedZone` 填 `value: "p1" | "p2"`，在当前这一方开局选的是场景里该编号的部署区时成立。轮换先手不影响结果。只用于遭遇战。
 - `poolToken` 填 `ref`（随机堆编号）和 `value`（标记定义编号），该堆里有这种标记亮着时成立。随机堆见第 9 节。
 - `withoutMark` 填 `markOnce` 的 `key`，去掉当前周期内已被同一效果按 `targetRef` 计过次的对象。用于“每个终端每轮限一次”，用过的终端不再列为选项，也不会让人白花行动。

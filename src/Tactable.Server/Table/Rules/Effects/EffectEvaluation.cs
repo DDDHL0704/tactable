@@ -10,6 +10,14 @@ internal sealed record EffectTarget(string Id, string Label, string Kind, string
 
 internal sealed partial class EffectExecution
 {
+    // 默认数个数，也可以把每枚棋子的单体费用加起来比。
+    private int Measured(TargetSpec spec, string? measure)
+    {
+        var targets = Candidates(spec, limit: false);
+        return measure is null ? targets.Length
+            : targets.Sum(target => EffectRuntime.FigureCost(rules.Room, Board, target.Figure!) ?? 0);
+    }
+
     internal bool Matches(ConditionExpr? expression)
     {
         if (expression is null)
@@ -45,7 +53,7 @@ internal sealed partial class EffectExecution
             "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
             "deploymentZone" => IsInDeploymentZone(expression),
-            "moreTargets" => Candidates(expression.Target!, limit: false).Length > Candidates(expression.Than!, limit: false).Length,
+            "moreTargets" => Measured(expression.Target!, expression.Measure) > Measured(expression.Than!, expression.Measure),
             "selectedZone" => SelectedZone(expression.Value!.Value.GetString()!),
             "poolToken" => PoolShows(expression.Ref!, expression.Value!.Value.GetString()!),
             "sourceControlsToken" => SourceControlsToken(expression.Ref!),

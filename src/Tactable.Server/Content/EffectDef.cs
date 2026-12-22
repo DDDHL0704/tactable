@@ -118,6 +118,8 @@ public sealed record ConditionExpr(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? Than { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Measure { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? Target { get; init; }
     public string? Ref { get; init; }
     public string? Operator { get; init; }
