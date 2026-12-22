@@ -51,8 +51,12 @@ internal sealed partial class EffectExecution
         {
             foreach (var token in Board.Tokens.Where(item => Board.Story is null
                 || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat)))
-                yield return new(token.Id, token.FaceUp ? token.Label : "暗面标记", kind, token.Owner,
-                    MeasureTarget.At(new(token.X, token.Y)), [], TokenDefId: token.FaceUp ? token.DefId : null);
+            {
+                // 双面标记朝下也认得出，要区分两面就用 tokenSide 筛选。
+                var known = token.FaceUp || Board.Story is null && TokenFaces.IsTwoSided(rules.Room, token);
+                yield return new(token.Id, known ? token.Label : TokenFaces.HiddenLabel, kind, token.Owner,
+                    MeasureTarget.At(new(token.X, token.Y)), [], TokenDefId: known ? token.DefId : null);
+            }
             yield break;
         }
 

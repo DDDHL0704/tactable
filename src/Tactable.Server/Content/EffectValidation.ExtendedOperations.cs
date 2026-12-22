@@ -432,7 +432,8 @@ internal sealed partial class EffectValidation
                 ValidateMissionRoute(args);
                 break;
             default:
-                return ValidateSkirmishOperation(type, args, scope, depth);
+                return ValidateSkirmishOperation(type, args, scope, depth)
+                    || ValidateTokenSideOperation(type, args, scope, depth);
         }
         return true;
     }

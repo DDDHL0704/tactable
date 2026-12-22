@@ -18,9 +18,13 @@ internal static class TokenFaces
             return true;
         if (room.Mode == "campaign")
             return seat == "p1";
-        // 背面也计分的标记两面都公开，朝下只表示状态，不是秘密。
-        return SkirmishControl.Rule(room, board) is { BackPoints: not null } rule && rule.TokenDefId == token.DefId;
+        // 双面标记和背面也计分的标记两面都公开，朝下只表示状态，不是秘密。
+        return IsTwoSided(room, token)
+            || SkirmishControl.Rule(room, board) is { BackPoints: not null } rule && rule.TokenDefId == token.DefId;
     }
+
+    internal static bool IsTwoSided(RoomState room, TokenView token) =>
+        room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.TwoSided);
 
     // 暗放和翻回背面时，只有动手的一方知道正面。翻到正面就清掉记录。
     internal static TokenView Turn(TokenView token, bool faceUp, string? seat) => token with

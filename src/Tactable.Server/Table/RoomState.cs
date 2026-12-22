@@ -52,6 +52,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public bool SkirmishZonesSwapped { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, long>? SkirmishDefeatedCosts { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, PooledToken[]>? TokenPools { get; set; }
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }
@@ -198,6 +200,7 @@ internal sealed record RoomState(
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
             SkirmishResult = Board.SkirmishResult,
+            TokenPools = SkirmishTokens.View(this),
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
@@ -231,7 +234,7 @@ internal sealed record RoomState(
             Zones = CreateZones(),
             Trackers = ModePreset.Trackers(request.Mode),
             SkirmishScenarioId = !campaign && scenario.SkirmishMissionDecks is not null ? scenario.Id : null,
-            Tokens = ScenarioTokens(package, scenario)
+            Tokens = ScenarioTokens(package, scenario), TokenPools = SkirmishTokens.Pools(scenario)
         };
 
         DoorObjects.Initialize(board, []);
@@ -268,6 +271,7 @@ internal sealed record RoomState(
             return AttackableOptions.Initialize(instance, AttackableOptions.Read(token.Attackable, definition.Attackable));
         }).ToList();
         LinkAttackTargets(placements, tokens);
+        tokens.AddRange(SkirmishTokens.PlaceRandom(package, scenario));
         return tokens;
     }
 
