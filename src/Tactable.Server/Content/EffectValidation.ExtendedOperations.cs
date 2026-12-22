@@ -433,7 +433,8 @@ internal sealed partial class EffectValidation
                 break;
             default:
                 return ValidateSkirmishOperation(type, args, scope, depth)
-                    || ValidateTokenSideOperation(type, args, scope, depth);
+                    || ValidateTokenSideOperation(type, args, scope, depth)
+                    || ValidateGroupMarkOperation(type, args, scope);
         }
         return true;
     }

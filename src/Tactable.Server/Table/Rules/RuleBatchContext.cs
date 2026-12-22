@@ -48,6 +48,7 @@ internal sealed partial class RuleBatchContext
     internal Dictionary<string, int> TransferredAttachmentCosts => batch.TransferredAttachmentCosts;
     internal Dictionary<string, long> DefeatPointReductions => batch.DefeatPointReductions;
     internal HashSet<string> HalfVictoryPointGroups => batch.HalfVictoryPointGroups;
+    internal HashSet<string> DoubleVictoryPointGroups => batch.DoubleVictoryPointGroups;
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
     internal Dictionary<string, InstanceMarkerView[]> DefeatedMarkers => batch.DefeatedMarkers;
     internal bool HasInterruptedAttack => batch.SuspendedAttacks is { Length: > 0 };
@@ -117,11 +118,19 @@ internal sealed partial class RuleBatchContext
         set => batch.PendingRoundStartGroupActivation = value;
     }
 
-    public RoomState Room { get; }
+    public RoomState Room { get; private set; }
     public BoardState Board { get; }
     public string Seat { get; private set; }
     // 规则参考手册第 9、14 页。任务的裁决方与提交操作的座位可以不同。
     internal string MissionChooser => Room.Mode == "skirmish" ? Board.Initiative : "p1";
+
+    // 抽到任务的同一批次里还会触发新任务的效果，来源要跟着换。
+    internal void SelectScenario(string id)
+    {
+        Board.SkirmishScenarioId = id;
+        Room = Room with { ScenarioId = id };
+    }
+
     public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
     internal HashSet<string> SettlementRewardRemovals { get; } = new(StringComparer.Ordinal);
