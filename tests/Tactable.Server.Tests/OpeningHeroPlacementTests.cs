@@ -46,6 +46,7 @@ public sealed class OpeningHeroPlacementTests
         Assert.All(placeFirst.Options!, option =>
         {
             Assert.DoesNotContain(option.Id, heroZone);
+            Assert.True(option.Cell is { } cell && option.Id == $"{cell.X},{cell.Y}");
             var coordinates = option.Id.Split(',').Select(int.Parse).ToArray();
             Assert.InRange(Math.Abs(coordinates[0] - 5), 0, 1);
             Assert.InRange(Math.Abs(coordinates[1] - 4), 0, 1);
@@ -460,6 +461,7 @@ public sealed class OpeningHeroPlacementTests
         var options = table.Action.Choice!.Options!;
         Assert.Equal(!includeAllies || disableEast, options.Any(option => option.Id == "0,1"));
         Assert.Equal(!disableEast, options.Any(option => option.Id == "9,0"));
+        Assert.All(options, option => Assert.True(option.Cell is { } cell && option.Id == $"{cell.X},{cell.Y}"));
         table = await Pick(hero, table, disableEast ? "0,1" : "9,0", game.Token);
         Assert.Null(table.Action.Choice);
         Assert.Equal(disableEast ? 1 : 2, table.Figures.Count(figure => figure.Owner == "p2" && figure.X >= 8));
