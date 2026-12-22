@@ -513,6 +513,55 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task WindowPriceFeedsCostResponseAndUsedSlotSurvivesRestart()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        package["units"]![0]!["cost"] = 5;
+        var window = package["scenarios"]![0]!["script"]!["events"]![0]!["actions"]![0]!;
+        window["optionalDeployment"] = true;
+        window["windowCosts"] = JsonNode.Parse("""{"deploy":3,"unusedThreat":2}""");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"support-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["deploy.cost"],
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"deploy.optional","operator":"eq","value":true},
+                {"type":"compare","ref":"deploy.baseCost","operator":"eq","value":3}]},
+              "operations":[{"type":"modifyCost","costKind":"deploy","delta":-1,"limit":1,
+                "target":{"kind":"context","selector":"deploy.figure"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = staging.Groups.Last(group => group.Owner == "p1");
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 2 }, token);
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        var offer = Assert.Single(opened.Action.Available, option => option.Type == "status.deploy");
+        Assert.Equal(reserve.Id, Assert.Single(offer.TargetIds!));
+        Assert.Contains("基础费用 3", offer.Label);
+        Assert.Equal(2, Threat(opened));
+        var after = await commander.Apply(new { type = "status.deploy", groupId = reserve.Id }, token);
+        Assert.Equal(0, Threat(after));
+
+        // 两个名额只用掉一个，重启后关窗也不能再领取空窗补偿。
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        var saved = await restored.Connect(room, "指挥员", token);
+        Assert.Contains("基础费用 3", Assert.Single(saved.Action.Available, option => option.Type == "status.deploy").Label);
+        Assert.DoesNotContain("增加", Assert.Single(saved.Action.Available, option => option.Type == "status.deployDone").Label);
+        var closed = await restored.Apply(new { type = "status.deployDone" }, token);
+        Assert.Equal(0, Threat(closed));
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+    }
+
+    [Fact]
     public async Task StoryWindowCanReinforceAndExhaustAffectedGroups()
     {
         await using var app = new TactableApp();
