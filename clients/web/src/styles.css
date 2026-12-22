@@ -843,10 +843,52 @@ select {
   background: var(--accent);
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 }
-/* 部署组身上的标记（#410）：菱形，和地图上的标记角标一个形状。 */
-.group-markers i {
-  width: 11px;
+/*
+ * 部署组身上的标记（#410、#1098）：菱形加名字，菱形和地图上的标记角标一个形状。
+ * 暗放的（secret）虚线框，对方看不到；对方暗放的（back）只画灰色背面，不写字。
+ */
+.group-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 1px;
+}
+.group-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 4px;
+  font: 600 11px/18px var(--font-ui);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.group-mark i {
+  width: 9px;
+  height: 9px;
+  background: currentColor;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.group-mark b {
+  font: 700 11px/18px var(--font-num);
+}
+.group-mark.secret {
+  border-style: dashed;
+}
+.group-mark.back {
+  padding: 0 4px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, #8d929b 70%, transparent);
+  color: #8d929b;
+}
+/* 待选要选部署组时（轮流部署 #1101、任务暗选 #1098）：能选的组卡描一圈强调色，整张卡可点。 */
+.unit-card.pickable {
+  cursor: pointer;
+  box-shadow: var(--plate), inset 3px 0 0 var(--seat), inset 0 0 0 1.5px var(--accent);
+}
+.unit-card.pickable:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
 }
 .unit-cost {
   margin-left: auto;
@@ -2323,6 +2365,27 @@ button.initiative:hover {
   stroke-width: 2.5;
   stroke-linecap: square;
 }
+/* 场景区域（#1089）：米白点线加名字，不铺底色；和部署区的阵营色实线、提示的淡紫虚线分开。 */
+.map-regions {
+  pointer-events: none;
+}
+.region-line {
+  fill: none;
+  stroke: #f3ead8;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 6;
+  opacity: 0.8;
+}
+.region-name {
+  font-size: 11px;
+  font-weight: 600;
+  fill: #f3ead8;
+  stroke: rgba(10, 12, 16, 0.85);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
 .drop-ghost {
   fill: rgba(232, 177, 74, 0.22);
   stroke: var(--accent);
@@ -2636,6 +2699,12 @@ button.initiative:hover {
 .token-art b {
   font-size: 20px;
   color: rgba(0, 0, 0, 0.72);
+}
+/* 标记对移动、数格的影响（#1091），一行小字。 */
+.token-rules {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 /* 选谁和领取排一行，放不下时按钮换到下一行，不挤出详情（审计 TAU-053）。 */
 .token-interact {
@@ -4741,6 +4810,32 @@ button:disabled .deploy-cost {
 .hud-values b {
   color: var(--text);
   font-family: var(--font-num);
+}
+/* 地图旁的随机堆（#1092）：堆名、亮着的标记、暗面剩几枚，排成一行。 */
+.hud-pools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.hud-pool,
+.pool-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.hud-pool {
+  gap: 8px;
+}
+.pool-token {
+  color: var(--text);
+}
+.token-art.mini {
+  width: 20px;
+}
+.token-art.mini b {
+  font-size: 11px;
 }
 .hud-manual,
 .manual-toggle {

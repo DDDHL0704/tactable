@@ -37,10 +37,10 @@ import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, t
 import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
+import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
-import { mapHints } from "./hints";
+import { mapHints, tokenRules } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
@@ -210,7 +210,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
-  const doors = useMemo(() => doorObjects(view.map, live.story?.doors, view.you), [view.map, live.story?.doors, view.you]);
+  // 门组：剧本的在 story.doors，遭遇战场景配的在 doors（#1093），字段一样，画法共用。
+  const doorGroups = live.doors ?? live.story?.doors;
+  const doors = useMemo(() => doorObjects(view.map, doorGroups, view.you), [view.map, doorGroups, view.you]);
   // 多格物件的附加格（#1078）在地图上借主标记的生命画，几格同一个数。
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
@@ -241,11 +243,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     () =>
       storyZones
         ? storyZones.map((r) => ({ seat: r.deployment!.seat, cells: r.cells }))
-        : (pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? []),
+        : // 遭遇战的部署区只在开局和拖棋子时画，画的是能摆的格子：场景配了 deployCells（#1101）就按它，比部署区大。
+          (pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? []).map((z) => ({ seat: z.seat, cells: z.deployCells ?? z.cells })),
     [storyZones, pkg, view.scenarioId],
   );
   // 遭遇战按控制标记计分（#949）：实际抽到的场景（view.scenarioId 跟着抽取换）里配的那类标记，服务器不让手动翻面和拾取。
   const controlTokenDef = view.mode === "skirmish" ? (pkg.scenarios.find((s) => s.id === view.scenarioId)?.skirmishControl?.tokenDefId ?? null) : null;
+  // 遭遇战任务命名的房间、点位（#1089）：跟着实际抽到的场景，一直画在棋盘上。
+  const sceneRegions = useMemo(
+    () => pkg.scenarios.find((s) => s.id === view.scenarioId)?.regions?.map((r) => ({ id: r.id, name: zhName(r), cells: r.cells })),
+    [pkg, view.scenarioId],
+  );
 
   // 遭遇战的胜负由服务器判（#889）：全灭对方的普通棋子，或胜利点到 40 且领先。在桌面上提示一次，点掉就不再挡着；
   // 撤销会把结果一起撤回，横幅跟着收起，之后再判出来照样提示。
@@ -529,6 +537,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
+  // 效果让自己选一扇门（遭遇战 openDoor #1093、closeDoor）：选项编号就是门的编号。能选的门在地图上标亮，点门就选它。
+  const choiceDoorIds = useMemo(
+    () => new Set((myChoice?.options ?? []).filter((o) => doors.some((d) => d.id === o.id)).map((o) => o.id)),
+    [myChoice, doors],
+  );
+  // 效果让自己选部署组（轮流部署 #1101、任务暗选 #1098）：选项编号是组实例编号，点组卡选；组里有棋子在地图上的，点棋子也行（choiceMarks）。
+  const choiceGroupIds = useMemo(
+    () => new Set((myChoice?.options ?? []).filter((o) => view.groups.some((g) => g.id === o.id)).map((o) => o.id)),
+    [myChoice, view.groups],
+  );
   // 能“放到地图”的：自己的、在备战区、没被击败也没退出任务，而且是两次激活之间（开局布置也算）、不在状态阶段、没有待选。
   // 和从组卡拖进地图不用写理由的那种情况一致，能不能放、放哪由服务器判断。
   // 留组（#1065）的棋子由服务器在门槛达到时发待选整组部署，不从备战区手动拖上去。
@@ -578,12 +596,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
         const f = view.figures.find((x) => x.id === o.id && x.x !== null && x.y !== null);
         if (f) return [{ x: f.x!, y: f.y!, key: o.id }];
+        // 选项编号是部署组的：组里在地图上的棋子都画准星，点哪个都是选这组。
+        const g = view.groups.find((x) => x.id === o.id);
+        if (g)
+          return g.figureIds.flatMap((id) => {
+            const m = view.figures.find((x) => x.id === id && x.x !== null && x.y !== null);
+            return m ? [{ x: m.x!, y: m.y!, key: o.id }] : [];
+          });
         // 选项编号就是标记物编号的（剧情选一枚地面标记拿取或移动，story.chooseToken #936）：准星画在那一枚上，点它就选；
         // 同格别的标记不算（choiceOnToken）。被带着的标记不在地上，只留待选区的按钮。
         const t = view.tokens.find((x) => x.id === o.id && !x.carrierFigureId);
         return t ? [{ x: t.x, y: t.y, key: o.id, tokenId: t.id }] : [];
       }),
-    [myChoice, view.figures, view.tokens],
+    [myChoice, view.figures, view.tokens, view.groups],
   );
   // 待选项里的落点（插入行动、剧情放置）：画成可落格，点格子就选它，不在待选区逐个列按钮。
   const choiceCells = useMemo(
@@ -656,15 +681,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     if (weapon && !liveWeapon && attackOption) setWeapon(null);
   }, [weapon, liveWeapon, attackOption]);
+  const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
   const pickTargets = targeting && view.action
     ? (weapons.find((w) => w.cardId === liveWeapon)?.targetIds ?? attackOption?.targetIds ?? [])
-    : interacting && interacting === view.action?.figureId
-      ? (option(view, "interact")?.targetIds ?? [])
-      : [];
+    : (interactTargets?.targetIds ?? []);
+  // 互动目标里有正在行动的棋子自己（#1091 入格前的减费检定）：按钮写服务器给的检定说明，不写自己的名字。
+  const selfCheck = interactTargets && interacting && pickTargets.includes(interacting) ? (interactTargets.targetLabels?.[interacting] ?? null) : null;
   // 合法目标逐个列在提示条里（不再让服务器列出：只有一个目标时服务器会直接出手）。点哪个才对哪个出手，和在地图上点它一样。
   const named = pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
     const f = view.figures.find((x) => x.id === id);
-    if (f) return [{ target: { kind: "figure", id }, label: figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+    if (f) return [{ target: { kind: "figure", id }, label: (id === interacting && selfCheck) || figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
     const t = view.tokens.find((x) => x.id === id);
     if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
     const d = doors.find((x) => x.id === id);
@@ -872,7 +898,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         onTurnView={(cw) => turnView.current?.(cw)}
         mission={hasMission ? mission : null}
       />
-      <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
+      <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -912,6 +938,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
+            regions: sceneRegions?.length ? sceneRegions : undefined,
             hints: hints.length ? hints : undefined,
             routeFigureId: movingId,
             // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。
@@ -938,7 +965,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (picked) resolveChoice(picked);
               else if (f && pickFigures.some((x) => x.id === f.id)) pickFigure(f);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
-              else if (interacting && id && id !== interacting) interactWith(interacting, { kind: "figure", id });
+              // 点自己：服务器把自己列为互动目标时（#1091 减费检定）就对自己互动，不然照旧只是选中。
+              else if (interacting && id && (id !== interacting || pickTargets.includes(id))) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
@@ -1015,12 +1043,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 ? { slots: placement!.edgeIds, span: placement!.edgeCount, glow: [] }
                 : doorMode === "open"
                   ? { slots: [], span: 1, glow: doors.filter((d) => placement!.doorIds.includes(d.id)).flatMap((d) => d.edgeIds) }
-                  : null,
+                  : choiceDoorIds.size
+                    ? { slots: [], span: 1, glow: doors.filter((d) => choiceDoorIds.has(d.id)).flatMap((d) => d.edgeIds) }
+                    : null,
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
             onDoorClick: view.you
               ? (edgeId) => {
                   const door = doors.find((d) => d.edgeIds.includes(edgeId));
                   if (!door) return;
+                  if (choiceDoorIds.has(door.id)) return resolveChoice(door.id);
                   // 开门模式下点能开的门就开它；点别的门先退出模式，再按平常处理。
                   if (doorMode === "open" && placement!.doorIds.includes(door.id)) return submitDoor({ doorId: door.id });
                   setDoorPick(null);
@@ -1212,6 +1243,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               story={Boolean(live.story)}
               scoring={Boolean(controlTokenDef) && selectedToken.defId === controlTokenDef}
               lastFigure={lastFigure.current}
+              seatName={seatName}
               onClose={() => setTokenId(null)}
               run={run}
             />
@@ -1229,7 +1261,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           )
         )}
       </main>
-      <SeatPanel side="near" view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
+      <SeatPanel side="near" view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
         <Log view={view} onChat={actions.chat} />
       </aside>
@@ -1792,6 +1824,7 @@ function StatusHud({
           )}
         </div>
       )}
+      <TokenPools view={view} pkg={pkg} />
       {view.mode === "skirmish" && (
         <div className="scoreboard">
           {(["p1", "p2"] as Seat[]).map((s) => {
@@ -2678,6 +2711,9 @@ function SeatPanel(p: {
   onSelect: (id: string | null) => void;
   run: Run;
   onAgenda?: (ownedCardId: string, action: AgendaAction) => void;
+  /** 自己的待选里能选的部署组（选项编号是组实例编号），点组卡选。 */
+  pickGroups?: Set<string>;
+  onPickGroup?: (groupId: string) => void;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -2746,7 +2782,18 @@ function SeatPanel(p: {
           <ul className="unit-cards">
             {cards.map((g) => (
               <Fragment key={g.id}>
-                <UnitCard group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
+                <UnitCard
+                  group={g}
+                  view={view}
+                  pkg={pkg}
+                  unit={p.units.get(g.unitDefId)}
+                  mine={mine}
+                  selectedId={p.selectedId}
+                  onSelect={p.onSelect}
+                  run={p.run}
+                  peek={unitPeek.bind}
+                  onPick={p.pickGroups?.has(g.id) && p.onPickGroup ? () => p.onPickGroup!(g.id) : undefined}
+                />
                 <AttachedCards view={view} pkg={pkg} group={g} run={p.run} />
               </Fragment>
             ))}
@@ -2820,6 +2867,8 @@ function UnitCard(p: {
   onSelect: (id: string | null) => void;
   run: Run;
   peek: PeekBind;
+  /** 待选要自己选一个部署组、这组是选项之一时给（轮流部署 #1101、任务暗选 #1098）：点整张卡就选它。 */
+  onPick?: () => void;
 }) {
   const { group: g, unit, view } = p;
   const tokens = tokensOf(g);
@@ -2838,7 +2887,18 @@ function UnitCard(p: {
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
   return (
-    <li className={`unit-card ${g.owner}${g.activated && !withdrawn ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}`}>
+    <li
+      className={`unit-card ${g.owner}${g.activated && !withdrawn ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}${p.onPick ? " pickable" : ""}`}
+      // 选组时点卡上任何地方都是选这组，不再落到编号、激活标记这些按钮上。
+      onClickCapture={
+        p.onPick
+          ? (e) => {
+              e.stopPropagation();
+              p.onPick!();
+            }
+          : undefined
+      }
+    >
       {/* 放大预览里的能力说明也按当前面（负伤后是负伤面的） */}
       <UnitArt unit={face} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
@@ -2853,7 +2913,7 @@ function UnitCard(p: {
             ))}
           {/* 遭遇战留组（#1065）：开场没上场，门槛写在旁边附着的升级牌上，达到后服务器发待选整组部署。 */}
           {g.setAside && (
-            <span className="face-tag" title="开场留下的部署组：对方组激活后，本方横置和全灭的组数达到附属牌的门槛，再整组部署">
+            <span className="face-tag" title="开场留在场外的部署组：附属牌的门槛到了，或任务让它进场时，再整组部署">
               留组
             </span>
           )}
@@ -2862,13 +2922,6 @@ function UnitCard(p: {
             <span className="attached-tokens" title={`身上挂着 ${g.attachedTokenCount} 枚任务标记`}>
               <i />
               {g.attachedTokenCount}
-            </span>
-          ) : null}
-          {/* 这一组身上的标记（#410）：菱形写总枚数，悬停看每种的名字和数量，和地图上棋子的标记一样。 */}
-          {g.markers?.length ? (
-            <span className="attached-tokens group-markers" title={markersText(g.markers)}>
-              <i />
-              {markerTotal(g.markers)}
             </span>
           ) : null}
           {unit && unit.cost > 0 && (
@@ -2897,6 +2950,7 @@ function UnitCard(p: {
             )}
           </span>
         </div>
+        <GroupMarks group={g} />
         {face && <UnitStats unit={face} pkg={p.pkg} hp={first && maxHealth(first, face)} />}
         <div className="chips">
           {g.figureIds.map((id) => {
@@ -2959,6 +3013,38 @@ function UnitCard(p: {
   );
 }
 
+/**
+ * 部署组身上的标记，名字直接写出来（遭遇战的“侦察组”这类，#1098；剧本的 #410 也一样）。
+ * 任务暗放的标记（#1098）：放的一方看得到名字，虚线框表示对方看不到；对方只收到空对象，画成背面，几枚画几个。
+ */
+function GroupMarks({ group: g }: { group: Group }) {
+  const secret = g.secretMarkers ?? [];
+  if (!g.markers?.length && !secret.length) return null;
+  return (
+    <div className="group-marks">
+      {g.markers?.map((m) => (
+        <span key={m.id} className="group-mark">
+          <i />
+          {m.label}
+          {m.count > 1 && <b>×{m.count}</b>}
+        </span>
+      ))}
+      {secret.map((m, i) =>
+        m.label ? (
+          <span key={m.id ?? i} className="group-mark secret" title="暗放的标记，对方看不到是哪种">
+            <i />
+            {m.label}
+          </span>
+        ) : (
+          <span key={i} className="group-mark back" title="对方暗放的标记">
+            <i />
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
 // ---------- 选中棋子 ----------
 
 /**
@@ -2995,10 +3081,13 @@ function TokenInspector(p: {
   /** 遭遇战计分用的控制标记（#949）：服务器不让手动翻面和拾取，这两个按钮不给；能翻面的走行动里的互动。 */
   scoring: boolean;
   lastFigure: string | null;
+  seatName: (s: Seat) => string;
   onClose: () => void;
   run: Run;
 }) {
   const { token, view, def } = p;
+  // 地形、入格费、挡数格（#1091），和地图上的提示同一份说法。
+  const rules = tokenRules(token, def, p.seatName);
   // 启用补给的任务（桌上有公共补给牌堆）里，英雄方点通用补给箱：只能由在场的已登记英雄领取，领了就抽一张补给牌。
   const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
   const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
@@ -3044,6 +3133,7 @@ function TokenInspector(p: {
             ×
           </button>
         </header>
+        {rules.length > 0 && <p className="token-rules">{rules.join("；")}</p>}
         {view.you && host.health != null && (
           <ObjectDamage health={host.health} damage={host.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: host.id }, damage })} />
         )}
@@ -3066,7 +3156,8 @@ function TokenInspector(p: {
             )}
           </div>
         )}
-        {view.you && (p.story || crate) && mine.length > 0 && !carrier && (
+        {/* 遭遇战没有剧本，任务标记（含随机暗放、只知道能拾取的暗面标记，#1092）也在这里拾取。 */}
+        {view.you && (p.story || crate || objective) && mine.length > 0 && !carrier && (
           <div className="token-interact">
             <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
               {mine.map((f) => {
@@ -3634,6 +3725,49 @@ function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker
           ×
         </button>
       )}
+    </span>
+  );
+}
+
+/**
+ * 地图旁的随机堆（#1092），放在状态条上，双方抬眼就能看到：堆名，亮着的标记画出来写名字，
+ * 暗面的画一枚背面写还剩几枚。同一堆的背面相同，按场景里这堆的标记定义画。
+ */
+function TokenPools({ view, pkg }: { view: TableView; pkg: ContentPackage }) {
+  const pools = view.tokenPools ?? [];
+  if (!pools.length) return null;
+  const defs = new Map(pkg.tokens.map((d) => [d.id, d]));
+  const scenePools = pkg.scenarios.find((s) => s.id === view.scenarioId)?.tokenPools ?? [];
+  return (
+    <span className="hud-pools">
+      {pools.map((pool) => {
+        const back = defs.get(scenePools.find((x) => x.id === pool.id)?.defIds[0] ?? pool.faceUp[0] ?? "");
+        return (
+          <span key={pool.id} className="hud-pool">
+            {pool.name}
+            {pool.faceUp.map((id, i) => {
+              const d = defs.get(id);
+              const name = d ? zhName(d) : id;
+              return (
+                <span key={i} className="pool-token">
+                  <span className="token-art mini" style={{ ["--tok" as string]: d?.color ?? "#aaa" }}>
+                    {d?.image ? <img src={assetUrl(d.image)} alt="" draggable={false} /> : <b>{name.slice(0, 1)}</b>}
+                  </span>
+                  {name}
+                </span>
+              );
+            })}
+            {pool.faceDown > 0 && (
+              <span className="pool-token" title={`暗面 ${pool.faceDown} 枚`}>
+                <span className="token-art mini" style={{ ["--tok" as string]: back?.backColor ?? TOKEN_BACK }}>
+                  {back?.backImage && <img src={assetUrl(back.backImage)} alt="" draggable={false} />}
+                </span>
+                ×{pool.faceDown}
+              </span>
+            )}
+          </span>
+        );
+      })}
     </span>
   );
 }

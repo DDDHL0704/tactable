@@ -57,6 +57,8 @@ export type MapViewProps = {
   /** 部署区。默认开局还没人上图、或正从备战区拖棋子时才显示；zonesPinned 时一直显示（剧本启用的部署区）。 */
   deployZones: { seat: Seat; cells: [number, number][] }[];
   zonesPinned?: boolean;
+  /** 遭遇战任务命名的房间、点位（#1089）：一直画出范围和名字，和部署区、可落格分开画。 */
+  regions?: MapRegion[];
   /** 有板块贴图时，地形和墙是否画成半透明标注。 */
   overlay: boolean;
   /** 给了就把玩家拖动、缩放过的 2D 视角按它和地图存在本标签页，刷新后恢复（传房间号）。 */
@@ -547,6 +549,7 @@ export function MapView(props: MapViewProps) {
           {artMode ? showMarks && <TerrainMarks map={map} /> : <Terrain map={map} />}
           {!artMode && <Lighting map={map} />}
           {(props.zonesPinned || ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
+          {props.regions && <Regions regions={props.regions} />}
           {props.reach && <Reach cells={props.reach} />}
           {props.hints && <CellHints hints={props.hints} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
@@ -577,6 +580,7 @@ export function MapView(props: MapViewProps) {
               );
             })}
           </g>
+          {props.regions && <Regions regions={props.regions} names />}
           {props.doors && <DoorBadges doors={props.doors} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
@@ -1002,6 +1006,41 @@ function DeployZones({ zones }: { zones: { seat: Seat; cells: [number, number][]
             <path className="dz-line" d={segs.map(([x1, y1, x2, y2]) => `M${c(x1)} ${c(y1)}L${c(x2)} ${c(y2)}`).join("")} />
           </g>
         );
+      })}
+    </g>
+  );
+}
+
+export type MapRegion = { id: string; name: string; cells: [number, number][] };
+
+/** 区域名字写在哪一格：最上一行最左那格，名字压在这格的轮廓上沿。2D、3D 共用。 */
+export function regionLabelAt(cells: [number, number][]) {
+  return cells.reduce((a, c) => (c[1] < a[1] || (c[1] === a[1] && c[0] < a[0]) ? c : a));
+}
+
+/** 区域轮廓往格子里缩得比部署区多，两种框挨着、重叠时也分得开。 */
+const REGION_INSET = ZONE_INSET * 3;
+
+/**
+ * 场景区域（#1089）：米白点线圈出范围，不铺底色，和阵营色实线的部署区、青色的可落格、淡紫虚线的提示分开。
+ * 轮廓画在棋子下面；名字（names）另画一层在棋子上面，压在轮廓上沿。都不接点击，点格子照常落到地图上。
+ */
+function Regions({ regions, names }: { regions: MapRegion[]; names?: boolean }) {
+  const c = (v: number) => v * CELL;
+  return (
+    <g className="map-regions">
+      {regions.map((r) => {
+        if (!r.cells.length) return null;
+        if (names) {
+          const [lx, ly] = regionLabelAt(r.cells);
+          return (
+            <text key={r.id} className="region-name" x={c(lx + REGION_INSET) + 3} y={c(ly + REGION_INSET) + 4}>
+              {r.name}
+            </text>
+          );
+        }
+        const { segs } = zoneShape(r.cells, REGION_INSET);
+        return <path key={r.id} className="region-line" d={segs.map(([x1, y1, x2, y2]) => `M${c(x1)} ${c(y1)}L${c(x2)} ${c(y2)}`).join("")} />;
       })}
     </g>
   );

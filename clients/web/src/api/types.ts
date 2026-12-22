@@ -1,6 +1,6 @@
 // 前后端契约的前端类型，字段和 docs/CONTRACT.md 一一对应。改契约时两边一起改。
 
-import type { CampaignHero, CampaignStory, OwnedCard, PreparationState, Storybook, StoryState } from "../campaign/story";
+import type { CampaignHero, CampaignStory, OwnedCard, PreparationState, Storybook, StoryDoor, StoryState } from "../campaign/story";
 
 export type Seat = "p1" | "p2";
 /** 部署组和棋子的控制方：剧本可以放中立的组（#211），没有玩家能激活它，互动目标照服务器给的。 */
@@ -212,6 +212,12 @@ export type TokenDef = {
   terrain?: "~" | "x" | "#" | null;
   /** 任务标记填 false 时携带者不能主动放下（#481），只按负伤、伤害门槛、剧本这些规则掉落；缺省可以放下。 */
   allowVoluntaryDrop?: boolean;
+  /** 两面都公开的标记（#1092）：朝下只表示状态，照常带 defId 和名字，按 backImage、backColor 画另一面。 */
+  twoSided?: boolean;
+  /** 战役标记的入格费（#1091）：这一方主动花移动点进入时按 points 算；有 attribute 的可先对自己做一次检定减费。 */
+  entryCost?: { seat: Seat; points: number; attribute?: string | null } | null;
+  /** 数格不能穿过这一格（#1091），可以从这里数起或数到这里。 */
+  blocksDistance?: boolean;
 };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
@@ -221,7 +227,8 @@ export type ScenarioDef = {
   nameZh?: string | null;
   mapId: string;
   tokens?: { defId: string; x: number; y: number }[];
-  zones?: { seat: Seat; name: string; cells: [number, number][] }[];
+  /** deployCells（#1101）是开局可摆放的格子，比部署区大时才有；部署区本身仍是 cells，计分、控制都按它。 */
+  zones?: { seat: Seat; name: string; cells: [number, number][]; deployCells?: [number, number][] | null }[];
   notes?: string;
   /** 场景带剧本（剧本正文不随 GET 返回）。保存时服务器按原样保留它的初始标记物，删场景要走 ZIP（CONTRACT 第 6 节）。 */
   hasScript?: boolean;
@@ -235,6 +242,10 @@ export type ScenarioDef = {
     backPoints?: number | null;
     markers?: { count: number; initiativeLabel: string; opponentLabel: string } | null;
   } | null;
+  /** 遭遇战任务给房间、点位起的名字（#1089），只用来在棋盘上标出范围。 */
+  regions?: { id: string; name: string; nameZh?: string | null; cells: [number, number][] }[] | null;
+  /** 地图旁的随机堆（#1092）。同一堆的标记背面相同，前端拿它画暗面那一摞。 */
+  tokenPools?: { id: string; name: string; nameZh?: string | null; defIds: string[] }[] | null;
 };
 export type ContentPackage = {
   id: string;
@@ -304,8 +315,10 @@ export type Group = {
   attachedTokenCount?: number;
   /** 部署组身上的标记（#410），本席看得见才发；没有就省略。 */
   markers?: InstanceMarker[];
-  /** 遭遇战留组（#1065）：开场不上场，对方组激活后满足附属牌的门槛再整组部署；部署完服务器清掉。 */
+  /** 遭遇战留组：开场不上场，之后整组部署——附属牌门槛到了（#1065），或任务效果把它部署到指定区域（#1101）；部署完服务器清掉。 */
   setAside?: boolean;
+  /** 任务暗放在这一组上的标记（#1098），一枚一项。放的一方看得到 label，对方和旁观者收到空对象，只知道有几枚。 */
+  secretMarkers?: { id?: string; label?: string }[];
 };
 /**
  * 正在激活的部署组，双方都能看到；没有时省略或为 null。
@@ -552,6 +565,8 @@ export type TableView = {
   skirmishResult?: { winner: Seat; reason: "elimination" | "points" } | null;
   figures: Figure[];
   tokens: Token[];
+  /** 地图旁的随机堆（#1092）：faceUp 是亮着的标记定义编号，暗面只给枚数。 */
+  tokenPools?: { id: string; name: string; faceUp: string[]; faceDown: number }[] | null;
   zones: Zone[];
   trackers: Tracker[];
   rolls: Roll[];
@@ -564,6 +579,8 @@ export type TableView = {
   campaignVersion?: number;
   /** 按故事书打的任务才有（CONTRACT 第 11 节）：英雄方只收到已揭示的部分，完整剧本和待触发事件只发给指挥官方。 */
   story?: StoryState | null;
+  /** 遭遇战场景配的门组（#1093）：字段和剧本的 story.doors 一样，双方都有；成组的门边在 map.edges 上不带生命。打坏的不再列出。 */
+  doors?: StoryDoor[] | null;
 };
 
 // ---- 战役存档和开局方案（CONTRACT 第 10 节）----

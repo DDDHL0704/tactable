@@ -2,7 +2,7 @@
 // 只拼提示文字，判定（移动范围、数格、视线、合法目标）全按服务器的查询，前端不重算。
 
 import type { ExceptionScope, MapDef, Seat, Token, TokenDef, Tracker, UnitDef } from "../api/types";
-import { tokenName, zhName } from "./labels";
+import { attributeName, tokenName, zhName } from "./labels";
 import type { MapHint } from "./MapView";
 
 const TERRAIN_NAMES: Record<string, string> = { ".": "普通地形", "~": "困难地形", "x": "不可通行", "#": "阻挡地形" };
@@ -41,11 +41,25 @@ export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, To
     const text = e.passThrough.map((p) => `${who(p, n)}可以穿过${p.adjacent ? "（要贴着这条边）" : ""}${when(p, n)}`).join("；");
     out.push({ key: `e${e.id}`, edgeId: e.id, text });
   }
-  // 公开正面、放在地上的标记物（路障之类）让所在格多一层地形限制。
+  // 公开正面、放在地上的标记物（路障之类）让所在格多一层地形限制，有的还收入格费、挡数格。
   for (const t of tokens) {
     const def = t.defId ? tokenDefs.get(t.defId) : undefined;
-    if (!def?.terrain || !t.faceUp || t.carrierFigureId) continue;
-    out.push({ key: `k${t.id}`, cells: [[t.x, t.y]], text: `${tokenName(t, def)}：${TERRAIN_NAMES[def.terrain]}` });
+    const rules = tokenRules(t, def, n.seatName);
+    if (rules.length) out.push({ key: `k${t.id}`, cells: [[t.x, t.y]], text: `${tokenName(t, def)}：${rules.join("；")}` });
   }
+  return out;
+}
+
+/**
+ * 标记物对移动和数格的影响，一条一句：地形、入格费（#1091）、挡数格（#1091）。
+ * 这几条都只在标记公开、正面朝上、没被带着时生效，别的时候返回空。地图提示和标记详情共用。
+ */
+export function tokenRules(t: Token, def: TokenDef | undefined, seatName: (s: Seat) => string) {
+  if (!def || !t.faceUp || t.carrierFigureId) return [];
+  const out: string[] = [];
+  if (def.terrain) out.push(TERRAIN_NAMES[def.terrain]);
+  const cost = def.entryCost;
+  if (cost) out.push(`${seatName(cost.seat)}进入要花 ${cost.points} 点移动${cost.attribute ? `，可先做${attributeName(cost.attribute)}检定减费` : ""}`);
+  if (def.blocksDistance) out.push("数格不能穿过");
   return out;
 }
