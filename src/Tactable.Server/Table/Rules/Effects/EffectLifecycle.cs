@@ -188,6 +188,9 @@ internal static partial class EffectRuntime
         }
         else if (first?.Type == "deploySeatCompanion" ? !InOptionalDeployment(rules) : !CanActivateNormally(rules))
             return false;
+        // 激活中只列行动棋子自己的能力。发动时也这样查，列出别的棋子的只会被拒。
+        else if (effect.FigureId is { } holder && ActionEngine.CurrentFigure(rules.Board) is { } acting && holder != acting.Id)
+            return false;
 
         var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));
         if (first is
