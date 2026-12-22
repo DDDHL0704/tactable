@@ -649,6 +649,8 @@ internal sealed partial class EffectValidation
             Require(target.ObjectKind is "figure" or "hero" or "space"
                 && nearby is { Kind: "adjacent" or "range", ObjectKind: "figure" or "hero", Anchor: null, NearFigure: null },
                 $"{nearbyLabel}需要棋子或格子目标及 adjacent 或 range 棋子筛选，起点为外层候选");
+            Require(target.ObjectKind != "space" || nearby is { LineOfSight: null, LineOfSightTo: null, MinRange: null },
+                $"{nearbyLabel}配格子目标时不能写视线和 minRange");
             ValidateTarget(nearby, nearbyLabel);
         }
         Require(target.BaseSize is null || target.ObjectKind is "figure" or "hero"

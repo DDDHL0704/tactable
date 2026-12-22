@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules.Effects;
