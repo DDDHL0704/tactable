@@ -163,6 +163,12 @@ public sealed record TargetSpec(string Kind)
     public string? ControlledBy { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AwayFromSpec? AwayFrom { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Terrain { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? NearFigure { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -288,6 +294,7 @@ public sealed record TargetSpec(string Kind)
     public int? Limit { get; init; }
 }
 
+public sealed record AwayFromSpec(string? Ref, int? Range);
 public sealed record TokenProximitySpec(string[]? DefIds, int? Range);
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]

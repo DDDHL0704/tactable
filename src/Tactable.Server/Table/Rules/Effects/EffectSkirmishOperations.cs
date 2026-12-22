@@ -48,6 +48,28 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    // 几条规则可能选中同一枚棋子。先合并成一份名单，再逐个结算，避免重复受伤。
+    private void CollectTargets()
+    {
+        var key = ArgText("storeAs")!;
+        var previous = Value(key) is { ValueKind: JsonValueKind.Array } stored
+            ? stored.EnumerateArray().Select(EffectRuntime.Text).OfType<string>() : [];
+        var ids = previous.Concat(Candidates(Read<TargetSpec>("target")!, limit: true, targetable: true).Select(item => item.Id))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        state.Values[key] = JsonSerializer.SerializeToElement(ids);
+        state.Values[key + ".count"] = JsonSerializer.SerializeToElement(ids.Length);
+    }
+
+    // 隔着墙量不出距离也算远离。
+    private bool IsAwayFrom(EffectTarget target, AwayFromSpec away)
+    {
+        if (SpatialAnchor(away.Ref) is not { } center)
+            return false;
+        var geometry = Geometry(center.Figure);
+        return !Points(center).Any(origin => Points(target).Any(destination =>
+            geometry.Distance(origin, destination) <= away.Range));
+    }
+
     // 沿用现有标记控制规则。被携带、无人相邻和双方都相邻的标记没有控制方。
     private bool ControlledBy(EffectTarget target, string side)
     {
