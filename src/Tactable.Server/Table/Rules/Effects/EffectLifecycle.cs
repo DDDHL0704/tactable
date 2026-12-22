@@ -82,7 +82,8 @@ internal static partial class EffectRuntime
     internal static EffectWindow CommandPlayWindow(BoardState board, string seat, string id, string? figureId, bool asAction)
     {
         var first = !board.Effects.LastCommandPlayRound.TryGetValue(seat, out var round) || round != board.Round;
-        var difference = TrackerValue(board, "vp-p2") - TrackerValue(board, "vp-p1");
+        var difference = TrackerValue(board, "vp-p2") + SkirmishBonusPoints.Total(board, "p2")
+            - TrackerValue(board, "vp-p1") - SkirmishBonusPoints.Total(board, "p1");
         return new(seat, figureId, CardId: id, Values: Fields(("card.id", id), ("card.playSeat", seat),
             ("card.asAction", asAction), ("card.firstPlayThisRound", first),
             ("card.opponentScoreLead", seat == "p1" ? difference : -difference)));
