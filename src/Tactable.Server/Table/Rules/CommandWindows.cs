@@ -55,10 +55,27 @@ internal static partial class CommandPlay
             if (!preview.HasRequiredAttackCandidate())
                 return effect.Operations[0].Type == "extraAttack" ? "当前没有可用的攻击或合法目标" : actionError;
         }
-        return cost == 0 || rules.Board.Activation is { FigureId: not null } active && active.Seat == seat
+        if (cost > 0 && !(rules.Board.Activation is { FigureId: not null } active && active.Seat == seat
             && !FigureConditionHooks.PreventsSpecialActions(rules.Room.Package, ActionEngine.CurrentFigure(rules.Board))
-            && active.FigureId == play.FigureId && ActionEngine.UnrestrictedActions(rules.Board, active) >= cost
-            ? null : actionError;
+            && active.FigureId == play.FigureId && ActionEngine.UnrestrictedActions(rules.Board, active) >= cost))
+            return actionError;
+        // 公开后效果一条都用不上，牌会白白弃掉。公开前就拦下，牌留在手里。
+        var usable = effects.Where(e => e.Source.CommandResponse is null).ToArray();
+        var played = EffectRuntime.CommandPlayWindow(rules.Board, seat, play.CardId, play.FigureId, true);
+        return usable.Length == 0 || usable.Any(e => e.Fallback is not null
+            || CanResolve(rules, seat, play.CardId, play.FigureId, definition, e, played))
+            ? null : "现在没有合法目标，或不满足这张牌的使用条件";
+    }
+
+    private static bool CanResolve(RuleBatchContext rules, string seat, string cardId, string? figureId, CardDef definition,
+        EffectDef effect, EffectWindow window)
+    {
+        var source = new ActiveEffect(cardId, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
+            0, effect, definition.Name, seat, figureId, cardId);
+        var state = new EffectContinuation(source, new(RuleTiming.CommandCardPlay, cardId, null, seat), window);
+        var preview = new EffectExecution(rules, state);
+        state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation, null)));
+        return preview.Matches(effect.Conditions) && preview.CanStart();
     }
 
     internal static bool QueueWindow(RuleBatchContext rules, string timing)
@@ -114,20 +131,9 @@ internal static partial class CommandPlay
             if (!def.CommandRequiresMatch)
                 return true;
             var window = EffectRuntime.CommandPlayWindow(rules.Board, seat, card.Id, figureId, false);
-            foreach (var effect in rules.Room.Package.Effects ?? [])
-            {
-                if (effect.Source.Kind != "card" || effect.Source.Ref != def.Id
-                    || effect.Timing is not [RuleTiming.CommandCardPlay] || effect.Conditions is null)
-                    continue;
-                var source = new ActiveEffect(card.Id, seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
-                    0, effect, def.Name, seat, figureId, card.Id);
-                var state = new EffectContinuation(source, new(RuleTiming.CommandCardPlay, card.Id, null, seat), window);
-                var preview = new EffectExecution(rules, state);
-                state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation, null)));
-                if (preview.Matches(effect.Conditions) && preview.CanStart())
-                    return true;
-            }
-            return false;
+            return rules.Room.Package.Effects?.Any(effect => effect.Source.Kind == "card" && effect.Source.Ref == def.Id
+                && effect.Timing is [RuleTiming.CommandCardPlay] && effect.Conditions is not null
+                && CanResolve(rules, seat, card.Id, figureId, def, effect, window)) == true;
         }
     }
 
