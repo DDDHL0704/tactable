@@ -390,10 +390,11 @@ internal sealed partial class BoardActions
         // 入口和部署点用定义 ID 标识，暗面和不同语言的标记也用同一判定。
         if (token.DefId == "entrance" || token.DefId?.StartsWith("deployment-", StringComparison.Ordinal) == true)
             return [];
-        var crate = CampaignSupply.IsCrate(room.Package, token) && (board.Story is not null || KnowsFace(token));
+        var carry = CarryRule(token);
+        var crate = carry is null && CampaignSupply.IsCrate(room.Package, token) && (board.Story is not null || KnowsFace(token));
         var missionInteraction = HasMissionTokenInteraction(token.Id);
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
-            && (KnowsFace(token) || missionInteraction || token.Kind == "objective");
+            && (KnowsFace(token) || missionInteraction || token.Kind == "objective") || carry is not null;
         if (IsCarriedToken(token.Id) && (!objective || crate))
         {
             // 只有明确允许搬运补给箱的同伴能让英雄领取携带中的箱子。
@@ -569,6 +570,12 @@ internal sealed partial class BoardActions
 
         if (kind == InteractionTargetKind.Objective)
         {
+            if (!IsCarriedToken(token.Id) && CarryUnavailable(actor, token) is { } unavailable)
+            {
+                if (strict)
+                    throw new OperationError(unavailable);
+                return [];
+            }
             if (!IsCarriedToken(token.Id))
                 return [(new(PickUp, kind, PickUp), $"拾取{TokenLabel(token)}")];
             if (strict)
@@ -839,6 +846,13 @@ internal sealed partial class BoardActions
 
     private bool IsCarriedToken(string tokenId) => board.Interaction.Carriers.ContainsKey(tokenId);
 
+    // 看不到正面时只有公开允许拾取的暗面标记才套用规则，免得从能不能拾取反推出正面。
+    private SkirmishCarryRule? CarryRule(TokenView token) => KnowsFace(token) || token.Kind == "objective"
+        ? SkirmishCarry.Rule(room, board, token.DefId) : null;
+
+    private string? CarryUnavailable(FigureView actor, TokenView token) => CarryRule(token) is not { } rule ? null
+        : rule.Interact ? SkirmishCarry.Unavailable(board, rule, actor) : "这种标记不能通过互动拾取";
+
     private bool CanCarrySupplyCrates(FigureView actor) =>
         board.Story is not null && actor.Owner == "p2"
         && board.Groups.Find(group => group.Id == actor.GroupId)?.CompanionOfFigureId is not null
@@ -848,9 +862,11 @@ internal sealed partial class BoardActions
     {
         var figure = RequireInteractingFigure(input.Text("figureId"));
         var token = RequireInteractionToken(input.Text("tokenId"));
-        var crate = CampaignSupply.IsCrate(room.Package, token);
+        var crate = CarryRule(token) is null && CampaignSupply.IsCrate(room.Package, token);
         if (SkirmishControl.Rule(room, board) is { } control && control.TokenDefId == token.DefId)
             throw new OperationError("计分标记不能拾取");
+        if (CarryUnavailable(figure, token) is { } unavailable)
+            throw new OperationError(unavailable);
         if (crate ? !CanCarrySupplyCrates(figure)
             : token.Health is not null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
             throw new OperationError("这不是可携带的任务标记");
@@ -963,10 +979,16 @@ internal sealed partial class BoardActions
         if (ids.Length == 0 || OccupiedCells(context.Board, figure) is not { Length: > 0 } cells)
             return;
 
-        // 用受伤时的占格。后续效果或击败可能挪走棋子。
-        context.EnqueueContinuation(DamageDropContinuation,
-            JsonSerializer.SerializeToElement(new DropSelection(figure.Id, ids, cells), Database.Json));
+        QueueDrop(context, figure.Id, ids, cells);
     }
+
+    internal static void QueueCarriedDrop(RuleBatchContext context, FigureView figure, string[] ids) =>
+        QueueDrop(context, figure.Id, ids, OccupiedCells(context.Board, figure));
+
+    // 用当时的占格。后续效果或击败可能挪走棋子。
+    private static void QueueDrop(RuleBatchContext context, string figureId, string[] ids, Cell[] cells) =>
+        context.EnqueueContinuation(DamageDropContinuation,
+            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
 
     internal static void ResolveDamageDrop(RuleBatchContext context, RuleTrigger trigger)
     {

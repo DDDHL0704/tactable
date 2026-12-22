@@ -618,6 +618,9 @@ public sealed record ScenarioDef(
     public SkirmishDeliveryRule? SkirmishDelivery { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishCarryRule[]? Carry { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkirmishHazardRule? SkirmishHazard { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -656,6 +659,9 @@ public sealed record TokenPoolDef(string Id, string Name, string[] DefIds)
 }
 public sealed record SkirmishHazardRule(string TokenDefId, int Damage, int Movement, int DefeatPoints);
 public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int SpeedPenalty = 0);
+// 哪些标记可以拾取，以及带着时的加减。Interact 为 false 时只能由任务效果给。
+public sealed record SkirmishCarryRule(string[] TokenDefIds, int? Limit = null, int Speed = 0, int Health = 0,
+    UnitSize? BaseSize = null, bool Interact = true);
 public sealed record SkirmishControlRule(string TokenDefId, int Points, int? BackPoints = null,
     ControlMarkerSupply? Markers = null);
 public sealed record ControlMarkerSupply(int Count, string InitiativeLabel, string OpponentLabel);

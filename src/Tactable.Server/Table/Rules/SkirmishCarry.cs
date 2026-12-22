@@ -1,0 +1,57 @@
+using Tactable.Server.Content;
+using Tactable.Server.Table.Rules.Effects;
+
+namespace Tactable.Server.Table.Rules;
+
+// 任务里“可以拾取某物”的规则。同一种标记在别的任务里可能不能拾取，所以写在场景上，不写在标记定义上。
+internal static class SkirmishCarry
+{
+    internal static SkirmishCarryRule? Rule(RoomState room, BoardState board, string? tokenDefId) =>
+        tokenDefId is null ? null : Rules(room, board).FirstOrDefault(rule => rule.TokenDefIds.Contains(tokenDefId));
+
+    private static SkirmishCarryRule[] Rules(RoomState room, BoardState board) =>
+        SkirmishControl.Scenario(room, board)?.Carry ?? [];
+
+    internal static IEnumerable<TokenView> Carried(BoardState board, string figureId, string[]? tokenDefIds) =>
+        board.Interaction.Carriers.Count == 0 ? []
+            : board.Tokens.Where(token => board.Interaction.Carriers.GetValueOrDefault(token.Id) == figureId
+                && (tokenDefIds is null || token.DefId is { } defId && tokenDefIds.Contains(defId)));
+
+    // 上限按整条规则数。几种标记写在一条规则里时，合起来不能超过上限。
+    internal static string? Unavailable(BoardState board, SkirmishCarryRule rule, FigureView figure) =>
+        rule.BaseSize is { } size && (figure.W != size.W || figure.H != size.H) ? "这枚棋子的体型不能拾取这种标记"
+            : rule.Limit is { } limit && Carried(board, figure.Id, rule.TokenDefIds).Take(limit).Count() == limit
+                ? $"每枚棋子最多携带 {limit} 个这种标记" : null;
+
+    internal static int Speed(RoomState room, BoardState board, FigureView figure) =>
+        Bonus(room, board, figure.Id, rule => rule.Speed);
+
+    internal static int Health(RoomState room, BoardState board, string figureId) =>
+        Bonus(room, board, figureId, rule => rule.Health);
+
+    // 一条规则只加一次，多带几个不叠加。
+    private static int Bonus(RoomState room, BoardState board, string figureId, Func<SkirmishCarryRule, int> value) =>
+        board.Interaction.Carriers.Count == 0 ? 0
+            : Rules(room, board).Where(rule => value(rule) != 0 && Carried(board, figureId, rule.TokenDefIds).Any()).Sum(value);
+
+    // 拾取、转交、掉落和移除都可能改变生命。统一在每步结算后核对，失去加成后伤害够了就按现有流程击败。
+    internal static void RefreshHealth(RuleBatchContext rules)
+    {
+        var board = rules.Board;
+        if (!Rules(rules.Room, board).Any(rule => rule.Health != 0))
+            return;
+        foreach (var before in board.Figures.Where(figure => EffectRuntime.InPlay(figure)
+            && (figure.EffectHealthDelta != 0 || Health(rules.Room, board, figure.Id) != 0)).ToArray())
+        {
+            EffectRuntime.RefreshHealth(rules.Room, board, before.Id);
+            FigureDamage.RecheckHealthLoss(rules, before);
+        }
+    }
+
+    internal static bool Valid(ScenarioDef scenario, HashSet<string> tokenDefIds) => scenario.Carry is not { } rules
+        || scenario.Script is null && rules.Length > 0
+            && rules.All(rule => rule is { TokenDefIds.Length: > 0, Limit: null or > 0, BaseSize: null or { W: > 0, H: > 0 } }
+                && rule.TokenDefIds.All(tokenDefIds.Contains))
+            && rules.SelectMany(rule => rule.TokenDefIds).ToArray() is var ids && ids.Distinct().Count() == ids.Length
+            && !ids.Contains(scenario.SkirmishControl?.TokenDefId);
+}

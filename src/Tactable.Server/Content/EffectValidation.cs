@@ -639,6 +639,7 @@ internal sealed partial class EffectValidation
             $"{label}的 groupMarker 需要标记编号，且只用于棋子");
         Require(target.WithoutMark is null || Text(target.WithoutMark), $"{label}的 withoutMark 需要 markOnce 的 key");
         ValidateMarkerCount(target, label);
+        ValidateCarrying(target, label);
         Require(target.Terrain is null || target.ObjectKind == "space" && target.Terrain is "." or "~" or "x" or "#",
             $"{label}的 terrain 需要 space 目标，填地图地形字符");
         Require(target.TokenSide is null || target.ObjectKind == "token" && target.TokenSide is "front" or "back",
