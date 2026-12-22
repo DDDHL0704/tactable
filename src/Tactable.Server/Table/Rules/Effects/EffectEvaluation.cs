@@ -432,6 +432,7 @@ internal sealed partial class EffectExecution
                 (spec.ControlledBy is not { } side || ControlledBy(item, side)) &&
                 (spec.AwayFrom is not { } away || IsAwayFrom(item, away)) &&
                 (spec.WithoutMark is not { } markKey || !HasTargetMark(item, markKey)) &&
+                (spec.MarkerCount is not { } markerCount || HasMarkerCount(item, markerCount)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>

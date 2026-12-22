@@ -70,6 +70,22 @@ internal sealed partial class EffectExecution
         && (mark.EffectId is null || mark.EffectId == Definition.Id || mark.EffectId == Source.Id)
         && mark.Period == EffectRuntime.Period(Board, mark.Scope, state.Window.AttackId));
 
+    private bool HasMarkerCount(EffectTarget target, MarkerCountSpec spec) => Compare(
+        JsonSerializer.SerializeToElement(MarkerTotal(target, spec.MarkerId!)), spec.Operator!, spec.Value!.Value);
+
+    private long MarkerTotal(EffectTarget target, string markerId)
+    {
+        var markers = target.Figure?.Markers ?? target.Kind switch
+        {
+            "deploymentGroup" => FindMarkerGroup(target.Id)?.Markers,
+            "token" or "damageable" => FindMarkerToken(target.Id)?.Markers,
+            _ => null
+        };
+        return markerId == "power"
+            ? InstanceMarkers.Power.Sum(marker => (long)InstanceMarkers.Count(markers, marker.Id))
+            : InstanceMarkers.Count(markers, markerId);
+    }
+
     // 隔着墙量不出距离也算远离。
     private bool IsAwayFrom(EffectTarget target, AwayFromSpec away)
     {
