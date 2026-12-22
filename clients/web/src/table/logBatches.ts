@@ -26,11 +26,16 @@ export function logBatches(log: LogEntry[]): LogBatch[] {
     if (l.batchId && last?.[0].batchId === l.batchId) last.push(l);
     else out.push([l]);
   }
-  return out.map((lines, i) => {
+  const seen = new Map<string, number>();
+  return out.map((lines) => {
     const { summary, folded } = summarize(lines);
+    // 同一 seq 可能有好几批（剧本动作和触发它的操作），key 带上是第几个同名批次。
+    // 不用整体下标：视图只带最近 200 条，满了以后旧行从头上掉，下标跟着变，展开的批次会被收起。
+    const base = String(lines[0].batchId ?? lines[0].seq);
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
     return {
-      // 同一 seq 可能有好几批（剧本动作和触发它的操作），key 带上位置。
-      key: `${lines[0].batchId ?? lines[0].seq}-${i}`,
+      key: `${base}-${n}`,
       at: Date.parse(lines[0].at),
       seat: lines.find((l) => l.seat)?.seat ?? null,
       lines,
