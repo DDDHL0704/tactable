@@ -1,4 +1,4 @@
-import type { ActionOption, Activation, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
+import type { ActionOption, Activation, ContentPackage, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
 
 /**
  * 激活标记（契约第 8 节）。部署组默认 1 个标记，两名英雄的战役每位英雄 2 个，三名英雄时全队轮转 1 个额外的。
@@ -103,6 +103,20 @@ export const storyDeployWindow = (view: TableView) => storyDeploySeat(view) !== 
 export function faceOf(unit: UnitDef | undefined, f: Figure | undefined): UnitDef | undefined {
   if (!unit || !f?.flags.wounded) return unit;
   return woundedFace(unit) ?? unit;
+}
+
+/**
+ * 棋子现在用的单位数据：先按 faceOf 取负伤面，再换上附属专属升级牌给的涌动（#1056）。
+ * 遭遇战里本组附的升级牌是这个单位的专属牌、牌上填了 attachment.surges，就整份替换单位涌动，空数组即没有涌动。
+ * 服务器认组上第一张附属升级牌，这里同样只看第一张。武器和临时攻击自带的涌动不受影响，结算以服务器为准。
+ */
+export function figureFace(unit: UnitDef | undefined, f: Figure | undefined, view: TableView, pkg: ContentPackage): UnitDef | undefined {
+  const face = faceOf(unit, f);
+  if (!face || !f || view.mode !== "skirmish") return face;
+  const play = view.zones.find((z) => z.id === `${f.owner}-play` && !z.disabled);
+  const card = play?.cards.find((c) => c.attachedToGroupId === f.groupId && c.faceUp && !c.disabled && pkg.cards.some((d) => d.id === c.defId && d.skirmishUpgrade?.attachment));
+  const upgrade = card && pkg.cards.find((d) => d.id === card.defId)?.skirmishUpgrade;
+  return upgrade?.requiredUnitId === f.unitDefId && upgrade.attachment?.surges ? { ...face, surges: upgrade.attachment.surges } : face;
 }
 
 /** 单位的负伤面：wounded 里填了的字段整项替换健康面，没填的照健康面；没有负伤面就是 null（建战役选英雄时也看它）。 */

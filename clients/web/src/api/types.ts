@@ -112,6 +112,8 @@ export type UnitDef = {
   reinforceCost?: number | null;
   /** 独特单位：按 name 认同一角色，全灭后本任务不能再部署。 */
   unique?: boolean | null;
+  /** 明确为 false 的单位没有部署牌，遭遇战的附属升级牌不能附给它（#1054）。 */
+  hasDeploymentCard?: boolean | null;
   /** 只在哪种房间让玩家自己加（#273）；没填两种都行。剧本布置不受它限制。 */
   mode?: "skirmish" | "campaign" | null;
   notes?: string;
@@ -166,8 +168,19 @@ export type CardDef = {
   commandWindow?: "round.start" | "round.status" | null;
   /** 取消牌（#995）：只能在对方公开指令牌后的询问里用，不能主动打出。 */
   commandCancel?: { maxCost?: number | null; friendlyGroupTag?: string | null; opponentOnly?: boolean | null } | null;
-  /** 遭遇战升级牌（#989）：开场正面放在本方场上区，费用计入 40 点部署费；commandCostBonus 加到指令牌的 15 点预算上。 */
-  skirmishUpgrade?: { faction?: string | null; rank?: string | null; unique?: boolean | null; commandCostBonus?: number | null } | null;
+  /**
+   * 遭遇战升级牌（#989）：开场正面放在本方场上区，费用计入 40 点部署费；commandCostBonus 加到指令牌的 15 点预算上。
+   * requiredUnitId 是专属牌要求部署的单位。填了 attachment（#1054）的要附到本方一个符合条件的部署组，每组至多一张：
+   * tagsAny 命中一项特性、unique/massive 要相等，和 requiredUnitId 同时满足。专属牌的 attachment.surges（#1056）整份替换所附组的单位涌动。
+   */
+  skirmishUpgrade?: {
+    faction?: string | null;
+    rank?: string | null;
+    unique?: boolean | null;
+    commandCostBonus?: number | null;
+    requiredUnitId?: string | null;
+    attachment?: { tagsAny?: string[] | null; unique?: boolean | null; massive?: boolean | null; surges?: SurgeOption[] | null } | null;
+  } | null;
 };
 export type ItemCategory = "armor" | "weapon" | "equipment";
 export type CardPreparation = {
