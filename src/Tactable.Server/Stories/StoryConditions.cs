@@ -247,7 +247,7 @@ internal sealed partial class StoryEngine
                 && SelectsFigure(selector, actor) && match(actor);
         }
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
-        if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
+        if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null, ClaimedRef: null }
             && (condition.State is "wounded" or "inside" or "evacuated" or "heroCardsReleased"
                 || condition is { State: "adjacent", RegionId: not null }))
         {
@@ -333,6 +333,7 @@ internal sealed partial class StoryEngine
             || selector.WasDeployed && !state.DeployedFigures.Contains(figure.Id) && !IsDeployed(figure)
             || selector.Wounded is { } wounded && figure.IsWounded != wounded
             || selector.Mobile is { } mobile && EffectRuntime.IsMobile(board, figure) != mobile
+            || selector.ClaimedRef is { } claimed && state.RemovedTokens.GetValueOrDefault(claimed)?.ClaimantFigureId != figure.Id
             || selector.CarryingRef is { } reference && !board.Tokens.Any(token =>
                 state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
                 && board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id))
