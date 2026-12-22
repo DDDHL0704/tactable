@@ -913,6 +913,7 @@ internal static class ActionEngine
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
         MoveBlocked(room, board, figure)
         ?? (figure.IsIncapacitated ? "失去行动能力时不能用疲劳换移动点"
+        : !CanGainMovementPoints(board, figure) ? "任务限制了移动点来源，不能用疲劳换移动点"
         : Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
         : board.ActionState.StrainMoveUses >= 2 ? "本次激活已用过两次疲劳换移动点"
         : figure.Strain >= limit ? "疲劳已达上限"
@@ -1003,10 +1004,12 @@ internal static class ActionEngine
     internal static bool PushPrevented(BoardState board, FigureView figure) =>
         board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.PreventPush == true;
 
-    internal static bool CanGainMovementPoints(BoardState board, FigureView figure)
+    internal static bool CanGainMovementPoints(BoardState board, FigureView figure, bool moveAction = false)
     {
-        return board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.MovementPointsOnlyDuringActivation != true
-            || InOwnActivation(board, figure.Id);
+        var limits = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id);
+        if (limits?.MovementPointsOnlyFromMove == true)
+            return moveAction && InOwnActivation(board, figure.Id);
+        return limits?.MovementPointsOnlyDuringActivation != true || InOwnActivation(board, figure.Id);
     }
 
     internal static bool InOwnActivation(BoardState board, string figureId) =>

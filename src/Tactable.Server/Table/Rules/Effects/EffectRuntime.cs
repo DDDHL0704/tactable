@@ -67,7 +67,8 @@ internal static partial class EffectRuntime
 
 internal sealed record FigureActivationLimits(int Actions = 2, string[]? AllowedKinds = null,
     Dictionary<string, int>? Limits = null, string[]? AllowedEffects = null,
-    bool PreventPush = false, bool MovementPointsOnlyDuringActivation = false);
+    bool PreventPush = false, bool MovementPointsOnlyDuringActivation = false,
+    bool MovementPointsOnlyFromMove = false);
 
 internal sealed record EffectNotice(string Seat, string Id, string Text);
 
