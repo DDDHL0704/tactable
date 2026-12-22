@@ -171,6 +171,42 @@ public sealed class SkirmishGroupDeploymentTests
         Assert.Null(view.Figures.Single(f => f.Id == group.FigureIds[0]).X);
     }
 
+    [Fact]
+    public async Task UpgradeThatOnlyFitsTheSetAsideGroupWaitsForItsArrival()
+    {
+        await using var game = new Game();
+        var package = await Package(game, s => s with
+        {
+            Regions = [new("lift", "升降台", null, [[5, 4], [6, 4], [7, 4]], null)]
+        }, Aside);
+        var kit = new CardDef("kit", "备用装备", "upgrade", 1, null, null, null)
+        {
+            SkirmishUpgrade = new(null, "regular") { Attachment = new(), RequiredUnitId = "p1-unit-2" }
+        };
+        await game.Join(package with
+        {
+            Cards = [.. package.Cards, kit],
+            Units = package.Units.Select(u => u.Id == "p1-unit-2" ? u with { Cost = 1 } : u).ToArray()
+        });
+        await game.Group("p1", 3);
+        var late = await game.Group("p1", 2);
+        await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        await game.Decks();
+        var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
+        view = await game.Choose(game.Red, await game.Choose(game.Red, view, "p1"), late.Id);
+        view = await Place(game, game.Blue, await Place(game, game.Red, view));
+        Assert.Null(view.Action.Choice);
+        Assert.Null(view.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
+
+        view = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        for (var i = 0; i < 8 && view.Action.Choice?.Options is { } options; i++)
+            view = await game.Choose(game.Red, view, options[0].Id);
+        Assert.Null(view.Action.Choice);
+        Assert.False(view.Groups.Single(g => g.Id == late.Id).SetAside);
+        Assert.Equal(late.Id, view.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
+    }
+
     [Theory]
     [InlineData("alternate-one-zone")]
     [InlineData("deploy-cells-empty")]
