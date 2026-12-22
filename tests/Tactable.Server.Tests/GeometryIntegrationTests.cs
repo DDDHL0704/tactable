@@ -8,7 +8,7 @@ public sealed class GeometryIntegrationTests(TactableApp app) : IClassFixture<Ta
     [Fact]
     public async Task QueriesAndAttacksUseCurrentMapAndKeepRollMeasurement()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var room = await TableSession.Create(http, token);

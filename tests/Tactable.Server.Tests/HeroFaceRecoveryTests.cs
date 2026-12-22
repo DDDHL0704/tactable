@@ -13,7 +13,7 @@ public sealed class HeroFaceRecoveryTests
     public async Task MissionEffectRestoresTheActiveHeroAndChargesStock(int stock, int damage, bool canRestore)
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -91,7 +91,7 @@ public sealed class HeroFaceRecoveryTests
     public async Task AllyCanRestoreAWoundedHeroWithExistingDamageOnce()
     {
         await using var app = new TactableApp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);

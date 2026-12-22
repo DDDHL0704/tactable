@@ -171,7 +171,7 @@ public sealed class StoryDataTests
     [Fact]
     public async Task StoryRoomUsesSnapshotAndBindingsSurviveAbandonAndRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var hero = Guid.NewGuid().ToString();

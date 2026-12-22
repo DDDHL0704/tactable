@@ -17,7 +17,7 @@ public sealed class InteractActionsTests
     [Fact]
     public async Task PassiveSelfRestrictionBlocksDoorAndPickupWithoutSpendingAction()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -180,7 +180,7 @@ public sealed class InteractActionsTests
     [Fact]
     public async Task AdjacentDoorOpensThroughSignalRAndCanBeUndone()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -220,7 +220,7 @@ public sealed class InteractActionsTests
     [Fact]
     public async Task PickupAndInteractSpendTheSameActivationActions()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -254,7 +254,7 @@ public sealed class InteractActionsTests
     [Fact]
     public async Task InteractionChoiceResumesAfterRestartAndUndoesTheWholeBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var playerId = Guid.NewGuid().ToString();

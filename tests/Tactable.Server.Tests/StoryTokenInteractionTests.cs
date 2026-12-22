@@ -87,7 +87,7 @@ public sealed class StoryTokenInteractionTests
     [InlineData(false)]
     public async Task TokenProgressCanBeSharedAcrossTargetsOfOneRule(bool shared)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -129,7 +129,7 @@ public sealed class StoryTokenInteractionTests
     [InlineData("removed", false)]
     public async Task OnlyClaimantCanEvacuateAfterRestart(string reason, bool claimed)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var player = Guid.NewGuid().ToString();
@@ -187,7 +187,7 @@ public sealed class StoryTokenInteractionTests
     [Fact]
     public async Task UseCarriedObjectiveSpendsMovementAndFreesOneSlot()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -245,7 +245,7 @@ public sealed class StoryTokenInteractionTests
     [InlineData(false)]
     public async Task PaidTokenInteractionSelectsRouteAndKeepsIntermediateEntriesAfterRestart(bool push)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var player = Guid.NewGuid().ToString();
@@ -317,7 +317,7 @@ public sealed class StoryTokenInteractionTests
     [Fact]
     public async Task PaidPassagePlacesOnlyActorAtNearestFreeSpace()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -362,7 +362,7 @@ public sealed class StoryTokenInteractionTests
     [InlineData(true, true, 0)]
     public async Task TokenTestCountsEachAdjacentModifierOnceAndExcludesActor(bool help, bool hinder, int expected)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

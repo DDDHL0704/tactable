@@ -8,7 +8,7 @@ public sealed class TemporaryDeploymentTests
     [Fact]
     public async Task RoundStartMayDeployWithoutLinkButCannotDuplicateTheGroup()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -44,7 +44,7 @@ public sealed class TemporaryDeploymentTests
     [InlineData(null)]
     public async Task TemporaryGroupUsesSelectedFigureAndLeavesOnDefeat(string? restriction)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

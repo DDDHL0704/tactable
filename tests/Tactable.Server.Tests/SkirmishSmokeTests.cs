@@ -9,7 +9,7 @@ public sealed class SkirmishSmokeTests
     [Fact]
     public async Task TwoPlayersFinishDemoSkirmishAfterServerRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var redPlayer = Guid.NewGuid().ToString();

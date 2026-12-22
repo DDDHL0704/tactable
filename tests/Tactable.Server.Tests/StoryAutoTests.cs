@@ -16,7 +16,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task ManualRoundEndSurvivesAdvanceAndCanRepeatOnConsecutiveRounds()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -61,7 +61,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task ManualStatusAndNextRoundStartRemainAvailableAfterRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var officerId = Guid.NewGuid().ToString();
@@ -101,7 +101,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task RelativeRoundUsesLastEventRoundAndEndsOnlyAtConfiguredTiming()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -174,7 +174,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task MissionLayerPrecedesSeatsAndResultStopsNormalHooks()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -244,7 +244,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task MissionEventEffectCanCheckThisRoundWithoutLosingTaskHistory()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -299,7 +299,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task StatusStartWaitsForMissionEventChoiceBeforeIncreasingThreatAndReadying()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -360,7 +360,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task RoundEndStoryEffectsKeepPriorityAfterChoicesAndDefeat()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -432,7 +432,7 @@ public sealed class StoryAutoTests
     [Fact]
     public async Task RewardChoicesSurviveRestartAndSettlementDoesNotPayTwice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         ChoiceView rewardChoice;

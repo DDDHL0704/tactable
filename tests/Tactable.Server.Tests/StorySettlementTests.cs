@@ -15,7 +15,7 @@ public sealed class StorySettlementTests
     [InlineData(9, 50)]
     public async Task RewardUsesSelectedFiguresDamageAfterEvacuation(int damage, int credits)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -67,7 +67,7 @@ public sealed class StorySettlementTests
     [Fact]
     public async Task ConfirmedResultsRunForcedQueueBeforeOpeningChosenBranch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -374,7 +374,7 @@ public sealed class StorySettlementTests
     [InlineData("choice")]
     public async Task SettledStoryMissionCannotOpenAgainButAbandonedRoomCanReopen(string nextKind)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

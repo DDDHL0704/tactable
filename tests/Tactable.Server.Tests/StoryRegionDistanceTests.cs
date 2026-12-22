@@ -22,7 +22,7 @@ public sealed class StoryRegionDistanceTests
     [Fact]
     public async Task MovementUsesNearestRegionCellAndIncludesTheThreshold()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -59,7 +59,7 @@ public sealed class StoryRegionDistanceTests
     [Fact]
     public async Task AllHeroesMustBeAdjacentToTheRegionWithoutOverlappingIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

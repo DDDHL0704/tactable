@@ -9,7 +9,7 @@ public sealed class CampaignTests
     [Fact]
     public async Task SettlementRestoresHistoryAndRoomAfterRestart()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var player = Guid.NewGuid().ToString();

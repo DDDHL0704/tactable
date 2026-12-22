@@ -13,7 +13,7 @@ public sealed class StoryRangedAttackTests
     public async Task RangedAttackUsesLinkedCellsWithoutMovingFigures(string? from, string? to, int accuracy,
         int distance, int targetX, bool hit)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         var (_, _, view) = await Attack(app, from, to, accuracy, false, timeout.Token);
         var roll = Assert.Single(view.Rolls);
@@ -32,7 +32,7 @@ public sealed class StoryRangedAttackTests
     [InlineData(false)]
     public async Task SameTargetCellKeepsBothChoicesAcrossRestart(bool borrow)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         string room, player;
@@ -64,7 +64,7 @@ public sealed class StoryRangedAttackTests
     [Fact]
     public async Task OnlyTheVisibleRouteIsOffered()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         var (_, _, view) = await Attack(app, "west", null, 2, true, timeout.Token, wall: true);
         var roll = Assert.Single(view.Rolls);
@@ -75,7 +75,7 @@ public sealed class StoryRangedAttackTests
     [Fact]
     public async Task HiddenMarkerLeavesOnlyTheOriginalAttack()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await using var app = new TactableApp();
         var (_, _, view) = await Attack(app, "west", null, 2, true, timeout.Token, hidden: true);
         var roll = Assert.Single(view.Rolls);

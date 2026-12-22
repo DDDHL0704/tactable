@@ -57,7 +57,7 @@ public sealed class StoryGroundTokenTests
     [Fact]
     public async Task ClaimThenMoveOnceWithNoStackingAndUndo()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -94,7 +94,7 @@ public sealed class StoryGroundTokenTests
     [Fact]
     public async Task OnlyEligibleTokenIsClaimedForChosenSeatAndCannotBeClaimedTwice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

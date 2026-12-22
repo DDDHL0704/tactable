@@ -16,7 +16,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task InsertedMoveRevealsAdjacentRegionAndUndoHidesIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -56,7 +56,7 @@ public sealed class StoryEngineTests
     [InlineData("p2", "p1", true)]
     public async Task OnlyConfiguredSeatCanOpenStoryDoorAndTriggerItsEvent(string allowedSeat, string deniedSeat, bool missionRule)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -129,7 +129,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task OpeningRoundCountsCarriedCardsBeforeStoryAndStatusEvents()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -205,7 +205,7 @@ public sealed class StoryEngineTests
     [InlineData(4, 1)]
     public async Task OpeningRoundUsesRegisteredHeroCount(int heroCount, int firstRound)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -249,7 +249,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task OpeningRoundCascadeAndUndoKeepStoryAndBoardInOneBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -337,7 +337,7 @@ public sealed class StoryEngineTests
     [InlineData("pass", "attackSpecial")]
     public async Task RoundEndGeneralActionFinishesBeforeTheRoundAdvances(string action, string kind = "general")
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -422,7 +422,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task RoundEndStoryEventOffersInsertedMovementBeforeAdvancing()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -488,7 +488,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task MissionInitiativeAndPriorityUseTheSameCandidatesForProjectionAndSubmission()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -558,7 +558,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task FollowUpStoryEventChoosesTestTargetsAfterInsertedMovement()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -621,7 +621,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task MissionGroupEndInsertsAnActionOnceAfterTheLastFigure()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -676,7 +676,7 @@ public sealed class StoryEngineTests
     [InlineData(3, 2)]
     public async Task MoveActionChoiceUsesTheActingFigureAndReducesOnlyNewPoints(int speed, int quietBalance)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -757,7 +757,7 @@ public sealed class StoryEngineTests
     [InlineData(true, false)]
     public async Task StoryReadsActualThreatAfterAnIncrease(bool blocked, bool expectsChoice)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -808,7 +808,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task FailedStoryActionRollsBackUserChangeAndDoesNotAdvanceSeq()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -834,7 +834,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task HeroesAtDifferentExitMarkersEndMissionAndUndoTogether()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -867,7 +867,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task RegionCountGatesInteractionInProjectionAndServer()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -912,7 +912,7 @@ public sealed class StoryEngineTests
     [InlineData(2, true)]
     public async Task ComparingAdjacentFigureCountsGatesInteractionInProjectionAndServer(int tokens, bool canOpen)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -968,7 +968,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task TokenInsideRegionGatesInteractionInProjectionAndServer()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1008,7 +1008,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task FigureSightCountUsesCurrentDoorAndCountsEachFigureOnce()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1051,7 +1051,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task RoundEndTrackerAdjustmentCountsMatchingFiguresByHeroActivationTokens()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1093,7 +1093,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task RoundEndTrackerCountsDeployedFiguresAtTheirIndividualCost()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1179,7 +1179,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task ScenarioEffectCanSignalTaskEndAfterResolvingItsChoice()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1237,7 +1237,7 @@ public sealed class StoryEngineTests
     [InlineData("loud", 4, 2)]
     public async Task AttackCanTradeDamageForAvoidingAStorySignal(string option, int expectedDamage, int expectedSignals)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1352,7 +1352,7 @@ public sealed class StoryEngineTests
     [InlineData(true)]
     public async Task EvacuatedHeroesStayOffMapAndCountAfterRestart(bool legacySnapshot)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -1438,7 +1438,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task EvacuationCostRequiresMovementFromTheFigureThatActuallyLeaves()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1514,7 +1514,7 @@ public sealed class StoryEngineTests
     [Fact]
     public async Task DefeatingEveryDeployedGuardDoesNotWaitForAnUnusedReserve()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

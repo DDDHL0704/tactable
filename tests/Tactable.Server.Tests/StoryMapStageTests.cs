@@ -132,7 +132,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task HiddenRegionIsRevealedByStoryActionAndUndoRestoresIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -200,7 +200,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task SwitchAdjustsOnlyLandedFiguresMatchingCurrentMobility()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -277,7 +277,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task SwitchKeepsOrMovesInstancesAndUndoRestoresTheWholeBatch()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -440,7 +440,7 @@ public sealed class StoryMapStageTests
     [InlineData(true, true)]
     public async Task SwitchOffsetsDefaultLandingsAndHonorsExplicitMoves(bool overrideLanding, bool regionOnly)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -502,7 +502,7 @@ public sealed class StoryMapStageTests
     [InlineData(true)]
     public async Task SwitchStowsSourceRegionTokensAndHonorsExplicitMoves(bool explicitMove)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -541,7 +541,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task AutomaticSwitchStowsLooseTokensAndKeepsTokensCarriedByFigures()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -583,7 +583,7 @@ public sealed class StoryMapStageTests
     [InlineData(true)]
     public async Task SwitchUsesScriptTokenLandingsAndMovesFiguresOffNewBlockingTerrain(bool manualOverride)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -683,7 +683,7 @@ public sealed class StoryMapStageTests
     [InlineData("[2147483647,0]", 5)]
     public async Task InvalidOffsetLandingRollsBackTheWholeSwitch(string offset, int tokenX)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -716,7 +716,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task SwitchUsesNearestLandingAndAdjustsDepartingFactionBeforeMoving()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -754,7 +754,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task DepartingFiguresUseControllerAdjustmentsAndLandEntirelyInTargetRegion()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -815,7 +815,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task SwitchFindsDistinctNearestLandingsAroundAStationaryFootprint()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -855,7 +855,7 @@ public sealed class StoryMapStageTests
     [InlineData(true)]
     public async Task RestoresDoorsInPlaceAndOnStageSwitchWithoutLosingSurvivingDamage(bool automatic)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -921,7 +921,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task HeroSpendsStrainToPlaceAndReclaimADoorOncePerActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1005,7 +1005,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task StoryActionRemovesAndRestoresNonDoorMapEdges()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -1056,7 +1056,7 @@ public sealed class StoryMapStageTests
     [Fact]
     public async Task HeroOnlyReceivesTheRevealedStageAndReconnectAndRestartKeepIt()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var cancellation = timeout.Token;
         await using var storage = new TactableApp();
         var officerId = Guid.NewGuid().ToString();

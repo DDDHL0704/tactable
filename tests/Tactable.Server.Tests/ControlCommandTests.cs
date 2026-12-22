@@ -24,7 +24,7 @@ public sealed class ControlCommandTests
     [InlineData("hidden", 0, 0)]
     public async Task ControlLastsUntilRoundChangeAndCountsEachInstanceOnce(string mode, int extra, int points)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

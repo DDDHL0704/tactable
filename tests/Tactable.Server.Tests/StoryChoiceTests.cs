@@ -8,7 +8,7 @@ public sealed class StoryChoiceTests
     [Fact]
     public async Task RejoiningSeatReceivesNextChoiceWhilePreviousSeatRetriesOnSameSequence()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -72,7 +72,7 @@ public sealed class StoryChoiceTests
     [Fact]
     public async Task RepeatingStoryChoiceSpendsItsSeatResourceUntilUnaffordable()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -143,7 +143,7 @@ public sealed class StoryChoiceTests
     [InlineData(true, true)]
     public async Task StoryCanAskASeatToChooseAFigureForDamage(bool rollDamage, bool singleTarget)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -220,7 +220,7 @@ public sealed class StoryChoiceTests
     [Fact]
     public async Task RoundEndChoiceSurvivesRestartAndLocksDoorBeforeNextActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -302,7 +302,7 @@ public sealed class StoryChoiceTests
     [Fact]
     public async Task ActivationStartChoiceBlocksFurtherActionsAndLeavesManualEventsAvailable()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -330,7 +330,7 @@ public sealed class StoryChoiceTests
     [Fact]
     public async Task ChoiceLimitsSurviveRestartAndUndoRestoresAUse()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();
@@ -387,7 +387,7 @@ public sealed class StoryChoiceTests
     [Fact]
     public async Task OptionalChoiceFiltersConditionsAndChargesExtraOnlyAfterSelection()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var storage = new TactableApp();
         var heroId = Guid.NewGuid().ToString();

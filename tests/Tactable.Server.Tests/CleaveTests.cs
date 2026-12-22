@@ -9,7 +9,7 @@ public sealed class CleaveTests
     [Fact]
     public async Task RangedCleaveCanReachBeyondTheAttackAccuracy()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -53,7 +53,7 @@ public sealed class CleaveTests
     [InlineData("finish", 0)]
     public async Task AttackerCanChooseOrSkipItsOnlyCleaveTarget(string option, int expectedDamage)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

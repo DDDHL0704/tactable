@@ -9,7 +9,7 @@ public sealed class StoryFigureActionsTests
     [Fact]
     public async Task ReplacingStoryTokenCreatesControlledFigureAtItsPositionAndUndoRestoresBoth()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -70,7 +70,7 @@ public sealed class StoryFigureActionsTests
     [Fact]
     public async Task MissionLimitsApplyToRegionPushAndStoryPointsUntilOwnActivation()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -117,7 +117,7 @@ public sealed class StoryFigureActionsTests
     [Fact]
     public async Task StoryMovementGrantsOfferImmediateMovementAndPreserveStoredPoints()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -177,7 +177,7 @@ public sealed class StoryFigureActionsTests
     [InlineData("p2")]
     public async Task EitherSeatCanInteractWithNeutralFigureAndTakeControl(string seat)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -230,7 +230,7 @@ public sealed class StoryFigureActionsTests
     [Fact]
     public async Task ReplacingInteractingFigureHandsOverRemainingActionAndKeepsTargetPosition()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();

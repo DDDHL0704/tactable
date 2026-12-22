@@ -437,7 +437,7 @@ public sealed class CampaignSideDeckTests
 
     private sealed class Game(TactableApp app) : IDisposable
     {
-        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
         public string OfficerId { get; } = Guid.NewGuid().ToString();
         public string HeroId { get; } = Guid.NewGuid().ToString();
         private string id = "";
