@@ -1011,11 +1011,27 @@ function DeployZones({ zones }: { zones: { seat: Seat; cells: [number, number][]
   );
 }
 
-export type MapRegion = { id: string; name: string; cells: [number, number][] };
+/** labelAt：名字写在哪一格，桌面按棋子和标记的位置挑好；没给就用 regionLabelAt 的默认格。 */
+export type MapRegion = { id: string; name: string; cells: [number, number][]; labelAt?: [number, number] };
 
-/** 区域名字写在哪一格：最上一行最左那格，名字压在这格的轮廓上沿。2D、3D 共用。 */
-export function regionLabelAt(cells: [number, number][]) {
-  return cells.reduce((a, c) => (c[1] < a[1] || (c[1] === a[1] && c[0] < a[0]) ? c : a));
+/**
+ * 区域名字写在哪一格，名字压在这格的轮廓上沿，往右写。2D、3D 共用。
+ * 默认最上一行最左那格。给了 taken（放着标记、站着棋子的格）和 figures（站着棋子的格），键为“x,y”，
+ * 就从上到下、从左到右挑一处名字盖到的几格都空着的，免得字压住棋子的血条和头像。
+ * 3D 默认从南边斜看，下一行棋子的血条浮起来正好落在这行上沿，所以先找下一行同几列也没棋子的；
+ * 找不到再只看这一行；还找不到就写在默认格。
+ */
+export function regionLabelAt(cells: [number, number][], name?: string, taken?: Set<string>, figures?: Set<string>) {
+  const first = cells.reduce((a, c) => (c[1] < a[1] || (c[1] === a[1] && c[0] < a[0]) ? c : a));
+  if (!name || !taken?.size) return first;
+  // 名字大约占几格宽：2D 字号 11px，汉字一字一个字号宽，字母数字算一半多点；前面还空了几像素。3D 的字按屏幕大小画，照这个估。
+  const width = [...name].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11 : 6.5), 0) + 6;
+  const span = Math.max(1, Math.ceil(width / CELL));
+  const row = (x: number, y: number) => Array.from({ length: span }, (_, i) => `${x + i},${y}`);
+  const sorted = [...cells].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const free = ([x, y]: [number, number]) => row(x, y).every((k) => !taken.has(k));
+  const clear = ([x, y]: [number, number]) => free([x, y]) && row(x, y + 1).every((k) => !figures?.has(k));
+  return sorted.find(clear) ?? sorted.find(free) ?? first;
 }
 
 /** 区域轮廓往格子里缩得比部署区多，两种框挨着、重叠时也分得开。 */
@@ -1032,7 +1048,7 @@ function Regions({ regions, names }: { regions: MapRegion[]; names?: boolean }) 
       {regions.map((r) => {
         if (!r.cells.length) return null;
         if (names) {
-          const [lx, ly] = regionLabelAt(r.cells);
+          const [lx, ly] = r.labelAt ?? regionLabelAt(r.cells);
           return (
             <text key={r.id} className="region-name" x={c(lx + REGION_INSET) + 3} y={c(ly + REGION_INSET) + 4}>
               {r.name}
