@@ -155,8 +155,8 @@ public sealed class SkirmishTokenOwnerTests
         var red = await Place(game, "p1", 3, 1, 1);
         var blue = await Place(game, "p2", 3, 5, 1);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
-        await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
-        var token = (await game.Red.View(_ => true, game.Token)).Tokens.Single();
+        var started = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        var token = started.Tokens.Single();
         await game.Red.Apply(new { type = "attack.declare", attackerFigureId = red.FigureIds[0],
             target = new { kind = "token", id = token.Id } }, game.Token);
         await game.Restart();
