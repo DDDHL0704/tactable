@@ -752,6 +752,88 @@ public sealed class SpatialEffectTests
         Assert.Equal((2, 2, 2, 1, 3), (cart.X, cart.Y, cart.W, cart.H, cart.Damage));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task TokenStepsOfferOptionalPlacementOnlyAfterMoving(bool move, bool place)
+    {
+        var room = await Create("""
+            {
+              "id":"relay","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+              "mode":"activated","timing":["effect.activate"],"limits":{"perActivation":1},
+              "conditions":{"type":"sourceControlsToken","ref":"switch"},
+              "operations":[{"type":"pushToken","spaces":1,"ignoreTerrain":true,"allowOccupied":true,
+                "target":{"kind":"context","objectKind":"token","selector":"mission.token.cart"},
+                "onMoved":[{"type":"forEachTarget","limit":12,
+                  "target":{"kind":"adjacent","anchor":"mission.token.cart","objectKind":"figure","seat":"p1"},
+                  "operations":[{"type":"place","optional":true,
+                    "destination":{"kind":"region","selector":"bay","objectKind":"space"}}]},
+                  {"type":"pushToken","spaces":1,"ignoreTerrain":true,
+                    "target":{"kind":"context","objectKind":"token","selector":"mission.token.cart"}}]}]
+            }
+            """, regions: [new("bay", "装卸区", null, [[6, 1]], null)]);
+        var board = room.Board;
+        board.Map = board.Map with
+        {
+            Terrain = [".._....", "...x...", "...#..."],
+            Edges = [new("v:2,1", "wall", false), new("h:2,2", "door", false)]
+        };
+        board.Tokens.AddRange([new("panel", null, "开关", null, 0, 1, true, null),
+            new("marker", null, "推车", null, 2, 1, true, null)]);
+        board.Story!.Tokens.Add("panel", new("switch", null));
+        board.Story.Tokens.Add("marker", new("cart", null));
+        var actor = Figure("leader", 0, 0);
+        board.Figures.AddRange([actor, Figure("passenger", 4, 1), Figure("guard", 1, 1, "p2", "p2-unit-1")]);
+        board.Groups.Add(new(actor.GroupId, actor.Owner, actor.UnitDefId, actor.Label, false, [actor.Id]));
+        board.Activation = new(actor.GroupId, actor.Owner, actor.Id, 2, []) { Id = "step" };
+        bool Offered() => EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).Any(o => o.Enabled);
+        Assert.False(Offered());
+        board.Figures[2] = Figure("ally", 1, 1);
+        board.Figures[0] = actor with { X = 5 };
+        Assert.False(Offered());
+        board.Figures[0] = actor;
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
+        Assert.False(Offered());
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = true };
+        var action = Assert.Single(EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)));
+        Assert.True(action.Enabled);
+        var batch = new RuleBatch("relay");
+        var rules = Batch(room, batch);
+        EffectRuntime.Activate(rules, action.Id);
+        rules.Drain();
+        var first = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("marker", first.View("p1").MovingTokenId);
+        Assert.Null(first.View("p2").MovingTokenId);
+        Assert.DoesNotContain(first.Options, o => o.Id is "cell:1:1" or "cell:2:0" or "cell:2:2");
+        Assert.Contains(first.Options, o => o.Cell == new Cell(3, 2));
+        Assert.Contains(first.Options, o => o.Cell == new Cell(3, 1));
+        rules.Resolve(move ? "cell:3:1" : "@skip");
+        rules.Drain();
+        if (move)
+        {
+            batch = RoundTrip(batch);
+            rules = Batch(room, batch);
+            var placement = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Null(placement.MovingTokenId);
+            Assert.Equal(2, placement.Options.Length);
+            Assert.Contains(placement.Options, o => o.Cell == new Cell(6, 1));
+            rules.Resolve(place ? "cell:6:1" : "@skip");
+            rules.Drain();
+            var next = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Equal("marker", next.MovingTokenId);
+            Assert.Equal(place, next.Options.Any(o => o.Cell == new Cell(4, 1)));
+            rules.Resolve("@skip");
+            rules.Drain();
+        }
+        Assert.Null(batch.Choice);
+        Assert.Equal(move ? 3 : 2, board.Tokens[1].X);
+        Assert.Equal(place ? 6 : 4, board.Figures[1].X);
+        Assert.Equal(!move, Offered());
+    }
+
     [Fact]
     public async Task ClosingGroupedDoorOffersOnlyOpenDoorsAndLetsTheDisplacedFiguresControllerChoose()
     {
