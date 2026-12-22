@@ -169,7 +169,7 @@
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位可带 `cardId?: string`，填写同一内容包中已有的卡牌定义编号，用于显示完整卡面。缺省、`null` 或全空白时，GET 响应省略该字段。
-- 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位的 `side` 是战役里的座位分工，可省略或填空值，表示两边都可用。遭遇战不看 `side`，两边都能选任意阵营，一支军队能否混编由组军检查按 `faction` 判断。
 - 单位可填 `ignoreMissionAffiliation: true`，让该单位跳过剧本按控制座位或阵营筛棋子的规则。标记控制也跳过该单位，可以用单位定义或小组编号直接指定。战斗、卡牌效果和操控权限仍用棋子的正常归属。
 - 单位可填 `faction?: string` 记录部署牌阵营，和控制座位 `side` 各自独立。`tags?: string[]` 记录单位特性编号。效果匹配标签时合并 `tags` 和原有的 `notes` 标签，按原值匹配。
 - 单位可填非空 `printedName` 作为牌面名称，供同名部署组筛选。未填时使用 `name`，不根据显示名或组号推断。
@@ -182,7 +182,7 @@
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
-- 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
+- 卡牌可带 `side`（`p1` 或 `p2`），供前端在战役里按座位筛选。遭遇战的指令牌和升级牌不按 `side` 筛。
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
 - 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
@@ -864,7 +864,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
 - 移动时，同伴可以停在其他棋子所在格，其他棋子也能停在同伴所在格。同伴不产生敌方占格的额外移动费用。同格的普通棋子照常影响落点和费用。可达格预览与实际移动使用相同判定。指定空格的放置仍检查全部棋子。
-- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。`placement: "heroSpace"` 由主人所属座位选一个可见在场英雄的占格，允许与英雄同格，选项带 `cell`。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
+- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。`placement: "heroSpace"` 由主人所属座位选一个可见在场英雄的占格，允许与英雄同格，选项带 `cell`。没有合法格时略过。同一主人可绑定不同单位定义的同伴。战役每个同伴定义全场最多一枚，遭遇战每方每个定义最多一枚。同伴定义的 `side` 只在战役里要与主人座位一致。已有同一主人绑定的在场独立同伴时沿用原棋子。重新部署时，选定合法落点后移除本方该定义的原实例，按新实例放入地图。同一格可重新选作落点。
 - 单位效果的 `source.companion` 引用首个在场的绑定同伴，或来源方允许与该单位定义共享激活的同伴。用 `source.companion.<unitDefId>` 按同伴定义定位。在场没有匹配同伴时引用为空。设置 `sharedActivationWith` 的同伴无独立激活标记。
 - `deploySeatCompanion` 由效果所属座位选择启用的部署点和最近的合法格。可选部署指允许部署的状态阶段，或标有 `optionalDeployment: true` 的剧本窗口。剧本窗口指定部署区时沿用该区和 `allowInactiveRegion`，`strictRegion` 要求整个底座都在区内。没有候选时略过效果并保留费用。重新部署在确认落点后用同定义的新棋子替换原棋子。该组在 `View.groups` 中带 `seatCompanion: true`。
 - 公开牌和附属牌可用 `source.companion.<unitDefId>` 引用本方在场的同定义座位同伴。用 `source.companionGroup.<unitDefId>` 引用其组，可交给 `readyGroup.groupRef`。使用 `insertCompanionActivation`，用 `hostScope: "friendly"` 和 `unitDefId` 调度。座位同伴有一枚独立激活标记，结束激活时用掉，重置后可再次插入。常规激活和威胁部署候选排除该组。
@@ -1769,7 +1769,7 @@ type CampaignTask = {
 }
 ```
 
-`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误，或单位的 `side` 非空且与当前座位不同时，整次载入失败。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
+`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误时整次载入失败。战役房间里单位的 `side` 非空且与当前座位不同，也整次载入失败。遭遇战不看 `side`。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
 
 ### 撤销和重启
 

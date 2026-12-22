@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
 
@@ -77,13 +80,8 @@ public sealed class PlanTests
 
         var planId = Guid.NewGuid().ToString();
         var ownGroup = new { unitDefId = "p1-unit-1", count = 1, label = "补给队" };
-        var foreignGroup = new { unitDefId = "p2-unit-1", count = 1, label = "护卫队" };
         var neutralGroup = new { unitDefId = "neutral", count = 2 };
         var card = new { cardDefId = "p1-card-01", count = 3 };
-        await Save(http, planId, Payload([ownGroup, foreignGroup], [card]));
-        var wrongSide = await red.Do(new { type = "plan.apply", planId }, token);
-        Assert.False(wrongSide.Ok);
-        Assert.Contains("不属于当前座位", wrongSide.Error);
 
         var newCard = demo.Cards[0] with { Id = "later-card" };
         var edited = demo with { Cards = [.. demo.Cards, newCard] };
@@ -162,6 +160,43 @@ public sealed class PlanTests
         Assert.Single(applied.Groups, group => group.UnitDefId == allowed.Id);
         Assert.Single(applied.Groups, group => group.UnitDefId == unit.Id);
         Assert.DoesNotContain(applied.Groups, group => group.UnitDefId == restricted.Id);
+    }
+
+    [Theory]
+    [InlineData("skirmish", null)]
+    [InlineData("campaign", "单位 重装兵 不属于当前座位")]
+    public async Task UnitSideOnlyLimitsCampaignRosters(string mode, string? error)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var player = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", player.PlayerId);
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        // 遭遇战里带队的单位还能放出另一边的同伴。
+        var unit = demo.Units.Single(u => u.Id == "p2-unit-3") with { NameZh = "重装兵" };
+        var effect = new EffectDef("escort", 1, new("unit", unit.Id), "triggered", [RuleTiming.SkirmishSetupComplete],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"deployCompanion","unitDefId":"p2-unit-4","owner":{"kind":"self"}}""",
+                Database.Json)!]);
+        using var saved = await http.PutAsJsonAsync("/api/packages/demo", demo with
+        {
+            Units = [.. demo.Units.Select(u => u.Id == unit.Id ? unit : u)], Effects = [effect]
+        }, token);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(token));
+        await player.Join(await TableSession.Create(http, token, mode: mode), "巡线队", "p1", token);
+
+        var planId = Guid.NewGuid().ToString();
+        await Save(http, planId, Payload([new { unitDefId = unit.Id, count = 1 }], []));
+        var result = await player.Do(new { type = "plan.apply", planId }, token);
+        Assert.Equal(error, result.Error);
+        if (error is not null)
+            return;
+        var figure = Assert.Single((await player.View(v => v.Groups.Count == 1, token)).Figures);
+        Assert.Equal("p1", figure.Owner);
+        await player.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 1 }, token);
+        var ready = await player.Apply(new { type = "skirmish.setupComplete" }, token);
+        Assert.Contains(ready.Groups, g => g is { UnitDefId: "p2-unit-4", Owner: "p1", IsCompanion: true });
     }
 
     private static object Payload(object[] groups, object[] cards) =>
