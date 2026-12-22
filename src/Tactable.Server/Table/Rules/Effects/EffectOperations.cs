@@ -39,6 +39,8 @@ internal sealed partial class EffectExecution
         ["pickUpToken"] = effect => effect.PickUpToken(),
         ["changeToken"] = effect => effect.ChangeToken(),
         ["swapTokens"] = effect => effect.SwapTokens(),
+        ["tokenToUnit"] = effect => effect.TokenToUnit(),
+        ["removeMissionUnit"] = effect => effect.RemoveMissionUnit(),
         ["placeHiddenTokens"] = effect => effect.PlaceHiddenTokens(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
