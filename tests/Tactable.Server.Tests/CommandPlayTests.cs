@@ -39,6 +39,51 @@ public sealed class CommandPlayTests
         Assert.Equal(seat, summary.Seat);
     }
 
+    // 要选相邻敌人的牌，旁边没有敌人时不能打，牌留在手里，也不公开。
+    [Theory]
+    [InlineData("condition", false)]
+    [InlineData("condition", true)]
+    [InlineData("attack", false)]
+    [InlineData("attack", true)]
+    public async Task CommandWithoutAUsableEffectStaysInHand(string kind, bool adjacent)
+    {
+        await using var game = new SkirmishOpeningTests.Game();
+        var demo = await game.Demo();
+        var effect = JsonSerializer.Deserialize<EffectDef>(kind == "condition" ? """
+            {"id":"strike","schemaVersion":1,"source":{"kind":"card","ref":"strike"},"mode":"triggered","timing":["card.commandPlay"],
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"card.id","operator":"eq","value":{"ref":"source.card"}},
+                {"type":"hasTargets","target":{"kind":"adjacent","objectKind":"figure","relation":"enemy"}}]},
+              "operations":[{"type":"damage","amount":1,"target":{"kind":"adjacent","objectKind":"figure","relation":"enemy"}}]}
+            """ : """
+            {"id":"strike","schemaVersion":1,"source":{"kind":"card","ref":"strike"},"mode":"triggered","timing":["card.commandPlay"],
+              "conditions":{"type":"compare","ref":"card.id","operator":"eq","value":{"ref":"source.card"}},
+              "operations":[{"type":"extraAttack","attacker":{"kind":"self","objectKind":"figure"},
+                "target":{"kind":"adjacent","objectKind":"figure","relation":"enemy"},"requireCandidate":true}]}
+            """, Database.Json)!;
+        await game.Join(demo with
+        {
+            Cards = [.. demo.Cards, new("strike", "突击", "command", 0, null, null, null) { CommandUser = new() { AnyFigure = true } }],
+            Effects = [effect]
+        });
+        var red = await game.Group("p1", 3);
+        var blue = await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "figure.move", figureId = red.FigureIds[0], x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = blue.FigureIds[0], x = adjacent ? 2 : 9, y = adjacent ? 1 : 8 }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "strike", zoneId = "p1-hand" }, game.Token);
+        var view = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        var cardId = view.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == "strike").Id;
+        var result = await game.Red.Do(new { type = "card.playCommands",
+            plays = new[] { new { cardId, figureId = red.FigureIds[0] } }, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
+        Assert.Equal(adjacent, result.Ok);
+        if (adjacent)
+            return;
+        Assert.Equal("现在没有合法目标，或不满足这张牌的使用条件", result.Error);
+        var blueView = await game.Restart();
+        Assert.DoesNotContain(blueView.Zones.SelectMany(z => z.Cards), c => c.DefId == "strike");
+    }
+
     [Theory]
     [InlineData(0, "skip", 1)]
     [InlineData(0, "cancel", 0)]
