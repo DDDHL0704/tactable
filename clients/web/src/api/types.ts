@@ -460,6 +460,10 @@ export type Roll = {
   automatic?: boolean;
   /** 大型目标本次瞄准的格子，距离和视线按它算。 */
   targetCell?: { x: number; y: number } | null;
+  /** 出手时的目标名（暗面标记只写“暗面标记”）。目标移走、读档后照样在；旧记录没有。英雄只有英雄名，不带单位名。 */
+  targetLabel?: string | null;
+  /** 目标占多格时为 true，单格和门省略。旧记录没有，看 targetLabel 有没有来区分。 */
+  targetMultiCell?: boolean;
   /** 自动攻击结束后给出的十六进制随机种子，可复核。 */
   seed?: string | null;
   /** 战役英雄用武器牌攻击时，这次用的房间牌实例编号（插入攻击也有）；不用武器牌的攻击省略。 */
