@@ -99,7 +99,11 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
             return;
-        var amount = Number("amount");
+        SufferStrain(figure, Number("amount"));
+    }
+
+    private void SufferStrain(FigureView figure, int amount)
+    {
         if (rules.Room.Mode == "skirmish" && amount > 0)
         {
             amount = ReplaceEnemyStrain(figure, amount);
@@ -258,6 +262,67 @@ internal sealed partial class EffectExecution
         state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
     }
 
+    private IEnumerable<ChoiceOptionView> AvailableConditions(FigureView figure, string category) =>
+        rules.Room.Package.Conditions
+            .Where(c => c.Category == category && !figure.Conditions.Contains(c.Id)
+                && !FigureDamage.ConditionBlocked(rules.Room, Board, figure, c.Id))
+            .Select(c => new ChoiceOptionView(c.Id, FigureConditionHooks.ConditionName(rules.Room.Package, c.Id)));
+
+    internal (FigureView Figure, string Previous, ChoiceOptionView[] Options)? ConditionReplacement()
+    {
+        var category = ArgText("category")!;
+        if (EffectRuntime.Text(Value("condition.instance")) is not { } instance
+            || EffectRuntime.Text(Value("condition.id")) is not { } id
+            || !rules.Room.Package.Conditions.Any(c => c.Id == id && c.Category == category)
+            || Board.Figures.Find(f => f.Id == state.Window.FigureId && EffectRuntime.InPlay(f)) is not { IsIncapacitated: false } figure
+            || !StoryVisibility.CanSeeFigure(Board, figure.Id, Seat) || !CanReceiveCardEffect(figure)
+            || !FigureDamage.Conditions(Board, figure).Any(c => c.Id == id && c.InstanceId == instance)
+            || FigureConditionHooks.Retained(Board, rules.Room.Package, figure, id))
+            return null;
+        var options = AvailableConditions(figure, category).ToArray();
+        return options.Length == 0 ? null : (figure, id, options);
+    }
+
+    private void ReplaceAppliedCondition()
+    {
+        if (ConditionReplacement() is not { } change)
+            return;
+        var (figure, previous, options) = change;
+        var label = FigureConditionHooks.ConditionName(rules.Room.Package, previous);
+        if (Pick("replaceCondition", options, $"为{GroupDisplay.Figure(Board, figure)}选择替换{label}的状态") is not { } id)
+            return;
+
+        FigureDamage.RemoveCondition(rules, figure.Id, previous);
+        var changed = FigureDamage.AddCondition(rules, figure.Id, id);
+        // 替换由牌本身执行，不再作为原棋子的又一次施加。
+        FigureConditionHooks.NotifyConditionChanges(rules, changed, figure.Conditions, changed.Conditions);
+        LogFigureResult(changed, $"弃置{label}，获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
+        state.Changed = true;
+    }
+
+    private void GainConditions()
+    {
+        var count = Number("count");
+        if (count == 0 || ResolveChoiceSeat() is not { } chooser
+            || FigureTarget() is not { IsIncapacitated: false } figure
+            || !StoryVisibility.CanSeeFigure(Board, figure.Id, chooser))
+            return;
+
+        var options = AvailableConditions(figure, ArgText("category")!).ToList();
+        var grants = new List<EffectOp>();
+        var total = Math.Min(options.Count, count);
+        for (var i = 0; i < total; i++)
+        {
+            var id = Pick($"gainCondition:{i}", options.ToArray(),
+                $"为{GroupDisplay.Figure(Board, figure)}选择第 {i + 1}/{total} 个状态", choosingSeat: chooser);
+            if (id is null)
+                return;
+            options.RemoveAll(option => option.Id == id);
+            grants.Add(new("applyCondition") { Arguments = EffectRuntime.Fields(("conditionId", id)) });
+        }
+        Insert(grants, figure.Id);
+    }
+
     private void ApplyCondition()
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
@@ -279,7 +344,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         if (ReferenceEquals(changed, figure))
             return;
-        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true);
+        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true, Source.FigureId);
         LogFigureResult(figure, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {
@@ -318,8 +383,41 @@ internal sealed partial class EffectExecution
                 $"选择要弃置的状态（{GroupDisplay.Figure(Board, figure)}）",
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
         }
-        if (id is null)
+        if (id is not null)
+            DiscardCondition(figure, id);
+    }
+
+    private void DiscardConditionOrPower()
+    {
+        IEnumerable<ChoiceOptionView> Options(FigureView figure)
+        {
+            foreach (var condition in FigureDamage.Conditions(Board, figure))
+                if (!FigureConditionHooks.Retained(Board, rules.Room.Package, figure, condition.Id))
+                    yield return new("condition:" + condition.Id, FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id));
+            foreach (var marker in InstanceMarkers.Power)
+                if (InstanceMarkers.Count(figure.Markers, marker.Id) > 0)
+                    yield return new(marker.Id, marker.Label);
+        }
+
+        var target = Target(legal: item => item.Figure is { } f && CanReceiveCardEffect(f) && Options(f).Any(),
+            prompt: $"使用{EffectLabel}，选择要弃置状态或强化标记的棋子", optional: Read<bool>("optional"));
+        if (target?.Figure is not { } figure)
             return;
+        var selected = Pick("discardItem", Options(figure).ToArray(),
+            $"选择要弃置的状态或强化标记（{GroupDisplay.Figure(Board, figure)}）");
+        if (selected is null)
+            return;
+        if (selected.StartsWith("condition:", StringComparison.Ordinal))
+            DiscardCondition(figure, selected["condition:".Length..]);
+        else if (FindMarkerFigure(figure.Id) is { } holder)
+        {
+            RemoveMarker(holder, selected, InstanceMarkers.Label(holder.Markers, selected), 1, "effect.result");
+            state.Changed = true;
+        }
+    }
+
+    private void DiscardCondition(FigureView figure, string id)
+    {
         var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
         if (!ReferenceEquals(changed, figure))
         {

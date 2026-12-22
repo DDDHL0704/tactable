@@ -285,7 +285,8 @@ internal sealed partial class EffectValidation
                 && (effect.Source.GroupAttachment is null or "attached") && !manual
                 && (effect.Source.GroupAttachment == "attached"
                     || effect.Mode == "activated" && (OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate)
-                        || OnlyAt(effect.Timing ?? [], RuleTiming.AttackDicePool) && effect.Cost?.Type != "surge")
+                        || (OnlyAt(effect.Timing ?? [], RuleTiming.AttackDicePool)
+                            || OnlyAt(effect.Timing ?? [], RuleTiming.ActivationStart)) && effect.Cost?.Type != "surge")
                     || effect.Mode == "passive" && OnlyAt(effect.Timing ?? [], RuleTiming.ConditionApplyCheck)
                     || effect.Mode == "triggered" && OnlyAt(effect.Timing ?? [], RuleTiming.MoveAction)),
                 $"{label}的 source.grantTo 只用于场上牌授予能力，或附属牌按目标棋子提供效果");
@@ -572,7 +573,9 @@ internal sealed partial class EffectValidation
             CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null, SecretAgenda: effect.Source.SecretAgenda,
             MissionSource: missionSource, UnitActivation: effect.Source.Kind == "unit" && effect.Mode == "activated"
                 && effectTimings is [RuleTiming.EffectActivate], DiscardCommand: effect.Source.CommandDiscardFor is not null
-                    || effect.Source.CommandRedrawOnDefeat is not null);
+                    || effect.Source.CommandRedrawOnDefeat is not null,
+            GrantAtStart: effect.Source is { GrantTo: not null, GroupAttachment: null } && effect.Mode == "activated"
+                && effectTimings is [RuleTiming.ActivationStart] && effect.Choices is null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 
@@ -608,7 +611,7 @@ internal sealed partial class EffectValidation
             && (target.Kind != "adjacent" || target.MinRange <= 1),
             $"{label}的 minRange 需要在场棋子目标及不超过范围上限的非负距离");
         Require(target.AttackTargetRadius is null || target is
-            { AttackTargetRadius: > 0, Kind: "playerChoice", ObjectKind: "damageable", Selector: null,
+            { AttackTargetRadius: > 0, Kind: "playerChoice", ObjectKind: "damageable" or "figure", Selector: null,
               Anchor: null, Range: null, LineOfSight: null, LineOfSightTo: null },
             $"{label}的 attackTargetRadius 需要正整数和独立的 playerChoice 受伤目标筛选");
         Require(target.TokensOnly is null || target.ObjectKind == "damageable",

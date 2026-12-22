@@ -16,6 +16,81 @@ public sealed class SkirmishOpeningTests
         };
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task PrintedPoolLimitsAreaChoicesAndOpponentSelectsConditionsAfterDamage(int count)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var operations = JsonSerializer.Deserialize<EffectOp[]>("""
+            [
+              {"type":"chooseTargets","prompt":"选择目标","storeAs":"nearby","maxCount":"printedAttackDice",
+               "target":{"kind":"playerChoice","objectKind":"figure","attackTargetRadius":2,"relation":"enemy"}},
+              {"type":"forEachTarget","target":{"kind":"context","selector":"nearby","objectKind":"figure"},
+               "order":"selection","limit":16,"operations":[{"type":"damage","amount":1,"resolveDamageHooks":true}]},
+              {"type":"gainConditions","target":{"kind":"attacker"},"count":{"ref":"nearby.count"},
+               "category":"harmful","chooseSeat":"opponent"}
+            ]
+            """, Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Size = new(1, 1), Figures = 1, Health = u.Id == "p2-unit-2" ? 1 : 20,
+                Attack = new("melee", ["strike", "strike"]), Defense = ["guard"], Surges = []
+            }).ToArray(),
+            Conditions = [.. demo.Conditions, new("slow", "迟缓", "#552233") { Category = "harmful" },
+                new("weak", "虚弱", "#885533") { Category = "harmful" },
+                new("tired", "疲惫", "#445566") { Category = "harmful" }],
+            Effects = [new("area", 1, new("unit", "p1-unit-1"), "triggered", [RuleTiming.AttackAfter], operations)]
+        });
+        var actor = await game.Group("p1", 1);
+        var primary = await game.Group("p2", 1);
+        var first = await game.Group("p2", 2);
+        var second = await game.Group("p2", 3);
+        var distant = await game.Group("p2", 3);
+        foreach (var (group, x, y) in new[] { (actor, 1, 1), (primary, 2, 1), (first, 2, 2), (second, 3, 1), (distant, 6, 1) })
+            await (group == actor ? game.Red : game.Blue).Apply(
+                new { type = "figure.move", figureId = group.FigureIds[0], x, y }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var view = await game.Red.Apply(new { type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "figure", id = primary.FigureIds[0] } }, game.Token);
+        var choices = view.Action.Choice!.Options!;
+        Assert.Equal(4, choices.Length);
+        Assert.Contains(choices, o => o.Id == primary.FigureIds[0]);
+        Assert.Contains(choices, o => o.Id == first.FigureIds[0] && o.Cell is { X: 2, Y: 2 });
+        Assert.Contains(choices, o => o.Id == second.FigureIds[0]);
+        if (count > 0)
+        {
+            view = await game.Choose(game.Red, view, first.FigureIds[0]);
+            Assert.DoesNotContain(view.Action.Choice!.Options!, o => o.Id == first.FigureIds[0]);
+            Assert.DoesNotContain(view.Figures, f => f.Defeated);
+        }
+        view = await game.Choose(game.Red, view, count == 2 ? second.FigureIds[0] : "@skip");
+        if (count > 0)
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            Assert.True(view.Figures.Single(f => f.GroupId == first.Id).Defeated);
+            Assert.Equal(count - 1, view.Figures.Single(f => f.GroupId == second.Id).Damage);
+            view = await game.Restart();
+            Assert.Equal(3, view.Action.Choice!.Options!.Length);
+            view = await game.Choose(game.Blue, view, "slow");
+            if (count == 2)
+            {
+                Assert.DoesNotContain(view.Action.Choice!.Options!, o => o.Id == "slow");
+                view = await game.Choose(game.Blue, view, "weak");
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(count, view.Figures.Single(f => f.GroupId == actor.Id).Conditions.Length);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Empty(undo.Rolls);
+        Assert.All(undo.Figures, f => { Assert.Empty(f.Conditions); Assert.False(f.Defeated); Assert.Equal(0, f.Damage); });
+    }
+
+    [Theory]
     [InlineData("old")]
     [InlineData("new")]
     [InlineData("skip")]

@@ -217,7 +217,8 @@ internal static class FigureDamage
         var figure = RequireFigure(context.Board, figureId);
         if (!context.Room.Package.Conditions.Any(condition => condition.Id == conditionId))
             throw new OperationError("找不到状态");
-        if (figure.IsIncapacitated || ConditionBlocked(context.Room, context.Board, figure, conditionId))
+        if (figure.IsIncapacitated || figure.Conditions.Contains(conditionId)
+            || ConditionBlocked(context.Room, context.Board, figure, conditionId))
             return figure;
         return SetConditions(context.Board, figure,
             ConditionEngine.Add(Conditions(context.Board, figure), new(conditionId, RoomState.NewId())));

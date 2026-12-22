@@ -10,7 +10,7 @@ internal sealed partial class EffectValidation
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
         string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false, bool UnitActivation = false,
-        bool DiscardCommand = false);
+        bool DiscardCommand = false, bool GrantAtStart = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -30,7 +30,7 @@ internal sealed partial class EffectValidation
                 Require(operation.Type switch
                 {
                     "choose" => args["source"].ValueKind == JsonValueKind.Array,
-                    "repeatChoice" => true,
+                    "repeatChoice" or "gainConditions" => true,
                     "chooseTargets" => String(args["chooseSeat"]) == "opponent"
                         && args["target"].ValueKind == JsonValueKind.Object
                         && args["target"].TryGetProperty("objectKind", out var kind) && String(kind) == "figure",
@@ -211,6 +211,20 @@ internal sealed partial class EffectValidation
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
                     break;
+                case "replaceAppliedCondition":
+                    Require(OnlyAt(scope.Timing, RuleTiming.ConditionApplied),
+                        $"{position}的状态替换只用于 condition.applied");
+                    args.String("category");
+                    break;
+                case "gainConditions":
+                    args.Target("target", scope.Target);
+                    args.String("category");
+                    args.Value("count", 1);
+                    break;
+                case "discardConditionOrPower":
+                    args.Target("target", scope.Target);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    break;
                 case "removeCondition":
                     args.Target("target", scope.Target);
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id), optional: true);
@@ -327,6 +341,14 @@ internal sealed partial class EffectValidation
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 或 attack.powerMarker 时选择");
                         }
                     }
+                    if (operation.Type == "rerollDie" && args.Has("opponentRerolls"))
+                    {
+                        args.Check("opponentRerolls", value => value.ValueKind == JsonValueKind.True);
+                        Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll) && String(args["pool"]) == "attack"
+                            && args.Has("choose") && String(args["choose"]) == "required" && !args.Has("chooseSeat")
+                            && args.Has("count") && Integer(args["count"], 1) && args["count"].GetInt32() == 1,
+                            $"{position}的对手重掷要求效果方选定一颗攻击骰");
+                    }
                     if (operation.Type == "rerollDie" && args.Has("attackIcons"))
                     {
                         args.Check("attackIcons", value => Integer(value, 0));
@@ -386,9 +408,14 @@ internal sealed partial class EffectValidation
                     if (args.Has("duration"))
                     {
                         var suppressionDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
-                        Require(suppressionDuration is { Type: "attachment", Amount: null }
-                            && scope.GroupAttachment == "attached" && OnlyAt(scope.Timing, RuleTiming.GroupAttached)
-                            && !args.Has("target"), $"{args.Label}按附属牌停用需要 group.attached 时点及 attached 牌来源");
+                        if (suppressionDuration.Type == "activation")
+                            Require(scope.GrantAtStart && depth == 0 && index == 0 && suppressionDuration.Amount is null
+                                && !args.Has("target") && scope.Target is null,
+                                $"{args.Label}按激活停用须在 activation.start 用 grantTo 授予，作为首步且不另选目标");
+                        else
+                            Require(suppressionDuration is { Type: "attachment", Amount: null }
+                                && scope.GroupAttachment == "attached" && OnlyAt(scope.Timing, RuleTiming.GroupAttached)
+                                && !args.Has("target"), $"{args.Label}按附属牌停用需要 group.attached 时点及 attached 牌来源");
                     }
                     else
                         args.Target("target", scope.Target);
@@ -991,6 +1018,10 @@ internal sealed partial class EffectValidation
                 case "drawCommands":
                     args.Check("count", value => Integer(value, 1));
                     args.String("discardOnePrompt", optional: true);
+                    break;
+                case "revealCommandForScore":
+                    Require(OnlyAt(scope.Timing, RuleTiming.RoundEnd),
+                        $"{position}的指令牌堆顶计分只用于 round.end");
                     break;
                 case "inspectBothCommandTops":
                 case "claimTerminals":

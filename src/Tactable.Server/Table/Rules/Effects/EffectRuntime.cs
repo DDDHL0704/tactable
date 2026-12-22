@@ -124,6 +124,7 @@ internal sealed record EffectDeploymentRestriction(string GroupId, bool NoReinfo
     string Scope, string Period);
 internal sealed record SuppressedAbility(string? FigureId, string EffectId, int Round)
 {
+    public string? ActivationId { get; init; }
     public string? GroupId { get; init; }
     public string? AttachmentCardId { get; init; }
 }

@@ -44,6 +44,8 @@ internal sealed class RuleHooks
         Stories.OpeningAllies.Register(this);
         Stories.OpeningHeroPlacement.Register(this);
         SkirmishOpening.Register(this);
+        RegisterContinuation(EffectExecution.CommandDrawContinuation, EffectRuntime.ResumeAfterHooks);
+        RegisterContinuation(SkirmishCommandCards.AfterDraw, SkirmishCommandCards.FinishDraw);
         SkirmishAttachments.Register(this);
         SkirmishHazards.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
@@ -102,7 +104,7 @@ internal sealed class RuleHooks
             registered = registered.Where(item => !BoardActions.IsInteractionTestHook(item.EffectId));
         return registered.Concat(EffectRuntime.Discover(context, trigger)
                 .Concat(attackWindow || testWindow || diceWindow || RuleTiming.IsInteractionResponse(trigger.Timing)
-                    || RuleTiming.IsResourceResponse(trigger.Timing)
+                    || RuleTiming.IsResourceResponse(trigger.Timing) || trigger.Timing == RuleTiming.ConditionApplied
                     ? EffectRuntime.Discover(context, trigger, offerActivated: true)
                     .Where(effect => effect.Definition.Mode == "activated"
                         && effect.Definition.Cost?.Type != "surge"
