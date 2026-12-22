@@ -112,9 +112,11 @@ public sealed class StoryTokenFacesTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic, bool? guardPasses)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -133,6 +135,16 @@ public sealed class StoryTokenFacesTests
                 [{"defId":"crate","ref":"crate","x":5,"y":0,"faceUp":false,"attackable":{"health":8}},
                  {"defId":"crate","ref":"near","x":5,"y":1,"faceUp":false,"attackable":{"health":8}}]
                 """);
+            if (guardPasses is not null)
+            {
+                var heroUnit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+                heroUnit["attributes"] = JsonNode.Parse("""{"insight":["aim"]}""");
+                var checkDie = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "aim")!;
+                foreach (var face in checkDie["faces"]!.AsArray())
+                    face!["surge"] = guardPasses == true ? 1 : 0;
+                foreach (var item in scenario["tokens"]!.AsArray())
+                    item!["attackable"]!["defense"] = JsonNode.Parse("""{"adjacentHeroTest":"insight"}""");
+            }
             scenario["script"]!["setup"]!["actions"] = JsonNode.Parse("""
                 [{"type":"token.assign","refs":["crate","near"],"defIds":["beacon","crate"],
                   "shuffle":true,"revealOnAttackOrDamage":true}]
@@ -146,7 +158,7 @@ public sealed class StoryTokenFacesTests
             var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
             foreach (var face in die["faces"]!.AsArray())
             {
-                face!["damage"] = 2;
+                face!["damage"] = guardPasses is null ? 2 : 4;
                 face["accuracy"] = 8;
                 face["surge"] = 0;
             }
@@ -170,6 +182,13 @@ public sealed class StoryTokenFacesTests
             var attacker = created.Figures.First(f => f.UnitDefId == "p2-unit-1");
             attackerId = attacker.Id;
             await hero.Apply(new { type = "figure.move", figureId = attackerId, x = 2, y = 0 }, token);
+            if (guardPasses is not null)
+            {
+                var helpers = created.Figures.Where(f => f.UnitDefId == "p2-unit-3").ToArray();
+                await hero.Apply(new { type = "figure.move", figureId = helpers[0].Id, x = 6, y = 0, reason = "就位" }, token);
+                await hero.Apply(new { type = "figure.move", figureId = helpers[1].Id, x = 6, y = 1, reason = "就位" }, token);
+                await hero.Apply(new { type = "group.setActivationTokens", groupId = helpers[0].GroupId, tokens = 2 }, token);
+            }
             if (automatic)
                 await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         }
@@ -191,11 +210,23 @@ public sealed class StoryTokenFacesTests
             var direct = Assert.Single(seat.Tokens, item => item.Id == targetId);
             Assert.True(direct.FaceUp);
             Assert.NotNull(direct.DefId);
-            Assert.Equal(direct.Label, Assert.Single(seat.Rolls).TargetLabel);
-            Assert.Equal(automatic ? 2 : 1, seat.Log.Count(entry => entry.Text.Contains("揭示标记物")));
+            var attack = Assert.Single(seat.Rolls, r => r.Test is null);
+            Assert.Equal(direct.Label, attack.TargetLabel);
+            if (guardPasses is { } passed)
+            {
+                Assert.Equal(4, attack.Tally!.NetDamage);
+                Assert.Equal(passed ? 1 : 4, attack.DamageSuffered);
+                Assert.Equal(attack.DamageSuffered, direct.Damage);
+                var checks = seat.Rolls.Where(r => r.Test is not null).ToArray();
+                Assert.Equal(4, checks.Length);
+                Assert.All(checks, r => Assert.Equal(passed, r.Test!.Passed));
+            }
+            else
+                Assert.Single(seat.Rolls);
+            Assert.Equal(automatic && guardPasses != true ? 2 : 1, seat.Log.Count(entry => entry.Text.Contains("揭示标记物")));
             var near = Assert.Single(seat.Tokens, item => item.Id != targetId);
-            Assert.Equal(automatic, near.FaceUp);
-            if (automatic)
+            Assert.Equal(automatic && guardPasses != true, near.FaceUp);
+            if (automatic && guardPasses != true)
             {
                 Assert.Equal(1, near.Damage);
                 Assert.Equal(new[] { "beacon", "crate" }, seat.Tokens.Select(item => item.DefId).Order().ToArray());

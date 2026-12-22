@@ -61,7 +61,13 @@ internal static partial class TableGeometry
                 && (rule.TokenDefIds is null || HasMatchingEdgeTokens(board, edge.Id, rule.TokenDefIds))).ToArray();
             if (rules.Length == 0)
                 continue;
-            passages[edge.Id] = rules.Any(rule => !rule.Adjacent) ? null : EdgeCells(edge.Id);
+            // 只合并显式同组门段的相邻格。每段本身能否通行仍单独检查。
+            passages[edge.Id] = rules.Any(rule => !rule.Adjacent) ? null
+                : rules.Any(rule => rule.AdjacentGroup is not null)
+                    ? board.Map.Edges.Where(other => other.Id == edge.Id || other.PassThrough?.Any(candidate =>
+                        candidate.AdjacentGroup is { } group && rules.Any(rule => rule.AdjacentGroup == group)) == true)
+                        .SelectMany(other => EdgeCells(other.Id)).Distinct().ToArray()
+                    : EdgeCells(edge.Id);
         }
 
         return passages.Count == 0 ? null : (id, footprint) =>

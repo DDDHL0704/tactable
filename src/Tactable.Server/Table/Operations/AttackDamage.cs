@@ -38,7 +38,7 @@ internal sealed partial class BoardActions
             {
                 "zero" => 0,
                 "strain" => ApplyAttackStrain(rules, target, outcome.Damage, audience),
-                _ => ApplyAttackDamage(rules, target, outcome.Damage, "攻击", audience, damagedFigures)
+                _ => ApplyAttackDamage(rules, target, outcome.Damage, "攻击", audience, damagedFigures, state.Id)
             };
             if (state.DamageReplacement is { } replacement)
             {
@@ -332,11 +332,11 @@ internal sealed partial class BoardActions
     }
 
     private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
-        string source, string? audience, HashSet<string> damagedFigures)
+        string source, string? audience, HashSet<string> damagedFigures, string? primaryAttackId = null)
     {
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
         if (target.Kind != "figure")
-            return ApplyObjectAttackDamage(rules, target, damage, source, audience, CurrentAttack.AttackerId);
+            return ApplyObjectAttackDamage(rules, target, damage, source, audience, CurrentAttack.AttackerId, primaryAttackId);
 
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
