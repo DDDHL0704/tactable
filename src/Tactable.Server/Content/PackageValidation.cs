@@ -391,6 +391,8 @@ internal static partial class PackageValidation
                     && placed.All(t => PackageEndpoints.IsPublicToken(t) && t.FaceUp != false
                         && AttackableOptions.Read(t.Attackable, definition.Attackable) is { RetainOnDefeat: false }),
                     $"场景 {scenario.Id} 的遭遇战危险标记需要可摧毁的公开标记和正数伤害、移动及分值");
+                Require(hazard.DeployRegionId is null || scenario.Regions?.Any(r => r.Id == hazard.DeployRegionId) == true,
+                    $"场景 {scenario.Id} 的遭遇战增援区域「{hazard.DeployRegionId}」不存在");
             }
 
             if (scenario.SkirmishDelivery is { } delivery)
