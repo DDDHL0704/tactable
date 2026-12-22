@@ -851,7 +851,7 @@ internal sealed partial class BoardActions
         ? SkirmishCarry.Rule(room, board, token.DefId) : null;
 
     private string? CarryUnavailable(FigureView actor, TokenView token) => CarryRule(token) is not { } rule ? null
-        : rule.Interact ? SkirmishCarry.Unavailable(board, rule, actor) : "这种标记不能通过互动拾取";
+        : rule.Interact ? SkirmishCarry.Unavailable(board, rule, actor, token) : "这种标记不能通过互动拾取";
 
     private bool CanCarrySupplyCrates(FigureView actor) =>
         board.Story is not null && actor.Owner == "p2"

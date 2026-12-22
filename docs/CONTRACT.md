@@ -234,7 +234,7 @@ type EffectDef = {
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "special.after" | "deploy.cost" |
     "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
-    "figure.beforeLeaveSpace" | "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.strainSuffered" | "figure.markerDiscarded")[];
+    "figure.beforeLeaveSpace" | "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.strainSuffered" | "figure.markerDiscarded" | "token.destroyed")[];
   operations: EffectOp[];
   recordDefeatAtMissionEnd?: boolean;
   conditions?: ConditionExpr;
@@ -257,7 +257,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context" | "all"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; faction?: string; range?: number; useAttachmentRange?: boolean; minRange?: number; tokensOnly?: boolean; attackTargetRadius?: number; selector?: string; anchor?: string;
-  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; carrying?: { tokenDefIds: string[]; minCount?: number }; nearToken?: { defIds: string[]; range: number; none?: boolean };
+  tokenDefIds?: string[]; controlledBy?: "owner" | "opponent"; awayFrom?: { ref: string; range: number }; terrain?: "." | "~" | "x" | "#"; withoutMark?: string; markerCount?: { markerId: string; operator: string; value: number | number[] }; carrying?: { tokenDefIds: string[]; minCount?: number }; carriedBy?: string; nearToken?: { defIds: string[]; range: number; none?: boolean };
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; attackedByThisActivation?: string; attackableBy?: string[]; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
@@ -426,6 +426,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `withoutMark` 填 `markOnce` 的 `key`，去掉当前周期内已被同一效果按 `targetRef` 计过次的对象。用于“每个终端每轮限一次”，用过的终端不再列为选项，也不会让人白花行动。
 - `markerCount: {markerId, operator, value}` 按对象身上某类标记的数量筛选，用于棋子、标记物和部署组目标，比较方式与同名条件相同，没有该标记时按 0 算。`markerId: "power"` 合计四类强化。例如只给还没有补给的箱子计分。
 - `carrying: {tokenDefIds, minCount?}` 只留携带着这些标记的棋子，几种合起来至少 `minCount` 个，默认 1。用于棋子目标。例如 `{"kind":"all","objectKind":"figure","relation":"ally","includeSelf":true,"carrying":{"tokenDefIds":["supply-box"]}}`。
+- `carriedBy` 只留被携带的标记，用于标记物目标。填 `owner` 或 `opponent` 按携带者属于哪方筛选，也可填棋子引用，例如 `source.figure`。
+- 标记物目标的 `relation: "ally"` 和 `"enemy"` 按标记的归属方筛选，没有归属的标记两边都不算。归属来自场景标记的 `zone`、`placeToken` 或 `changeToken` 的 `owner`。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座占格。已有标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。
@@ -471,6 +473,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。 `defeat.groupId` 是被击败棋子所在组的实例编号，开放组也提供。`setDeploymentGroupRestrictions.groupRef` 可直接引用它。若该部署组由剧本引用，`defeat.groupRef` 是该实例的剧本组编号，可用 `compare` 筛选。同单位定义的其他部署组各有自己的编号。击败响应结束后，若全组仍然被击败，其余附属牌留在持有方场上区并解除附属。
 - `figure.defeated` 可用 `defeat.carried.<标记定义编号>` 读取被击败时带着几个这种标记。没带时没有这个值，比较条件不成立。响应时标记已经掉在地上。
+- `token.destroyed` 在遭遇战标记物被攻击或效果摧毁、已经离场后触发，移除不算。窗口提供 `destroyed.tokenDefId`、`destroyed.owner`（归属方，没有时为空）、`destroyed.seat`（动手的一方）、`destroyed.figure`（动手的棋子，可能为空）、`destroyed.space`（原来所在格，可作 `anchor`）和 `destroyed.damage`（最后一击实际承受的伤害，不超过剩余生命，直接摧毁为 0）。门被打坏不触发。
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
 - `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
@@ -598,7 +601,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceTestAttribute` | `attribute` 指替换后的属性。只用于 `test.beforeRoll` 的单属性检定。先按新属性重建骰池，再加状态及效果提供的骰子。多个替换取第一个。 |
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）、`onPlaced?`（成功放置后执行的操作数组）、`requireCandidate?` 和 `fitAroundDestination?`（布尔值）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点。`requireCandidate` 筛掉没有合法落点的棋子，且本操作为效果首步时，没有落点就不提供发动或支付费用。`fitAroundDestination` 允许所选空格位于完整底座内任意位置。可横放或竖放，若有多种合法落法，再选底座占格。可以在 `onPlaced` 中用 `extraAttack` 的 `optional` 提供攻击。若费用填 `countsAsAttack: true`，跳过攻击也占用本次激活的攻击行动额度。`optional: true` 允许跳过选格。即使只剩一个合法格也询问，跳过不执行 `onPlaced`。 |
 | `pushOutsideRegion` | `target`（在场棋子）、`regionId`（当前地图区域编号）。底座与区域相交时，按合法推移路线找最近的可占格，完整底座必须在区域外。只有一格时自动落位，并列时由棋子控制方选。没有合法落点时该批次报错 |
-| `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，默认可与棋子同格。设 `allowOccupied: false` 可排除在场棋子的完整底座占格，已有标记物仍可同格。填写 `source?`（筛选 `objectKind: "token"` 的 `TargetSpec`）时，逐枚选择在场标记物作为来源，再选它对应的放置格。`destination` 直接填写相邻、范围或视线要求，省略 `anchor`。每个来源最多选一次，没有可用落点的来源不会出现。候选不足时按实际可用数量放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命、防御和地形。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。可用 `terrain?`（`~`、`x` 或 `#`）覆盖本批标记物实例的地形。卡牌效果可填 `linkToCard: true` 将单枚新标记关联到来源牌实例。此时省略 `source`，`count` 为 1。之后该牌可用 `source.placedToken` 读取这枚标记并以它的当前格为中心。标记离场、被携带或对效果座位不可见时引用为空。再次关联时以最新标记为准。 |
+| `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，默认可与棋子同格。设 `allowOccupied: false` 可排除在场棋子的完整底座占格，已有标记物仍可同格。填写 `source?`（筛选 `objectKind: "token"` 的 `TargetSpec`）时，逐枚选择在场标记物作为来源，再选它对应的放置格。`destination` 直接填写相邻、范围或视线要求，省略 `anchor`。每个来源最多选一次，没有可用落点的来源不会出现。候选不足时按实际可用数量放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命、防御和地形。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。可用 `terrain?`（`~`、`x` 或 `#`）覆盖本批标记物实例的地形。卡牌效果可填 `linkToCard: true` 将单枚新标记关联到来源牌实例。此时省略 `source`，`count` 为 1。之后该牌可用 `source.placedToken` 读取这枚标记并以它的当前格为中心。标记离场、被携带或对效果座位不可见时引用为空。再次关联时以最新标记为准。 遭遇战可填 `owner: "owner" | "opponent"` 写明归属，`storeAs` 记下放置的标记，供后面的步骤用 `kind: "context"` 引用。 |
 | `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为非负整数或数值表达式，例如引用检定的 `storeAs`。结果为 0 时直接继续后续效果。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。可填布尔值 `excludeSameDef`，默认关闭。开启后，推动有定义的正面标记时，其他可见、正面、未被携带且定义相同的标记只阻挡终点，途中可经过。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。`ignoreTerrain: true` 忽略地形格和地形边，墙、关闭的门和地图外格仍阻挡。选格待选向选择方提供 `movingTokenId` 和选项 `cell`。只有实际改变坐标后才执行 `onMoved` 操作数组。逐格处理时用 `spaces: 1`，把下一步放入本步的 `onMoved`，跳过即停止。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
@@ -743,6 +746,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `discardCarried` | `tokenDefIds`、`target?`（一枚棋子）、`count?`（数值或 `"all"`，默认 1）、`storeAs?`。弃掉该棋子携带的标记，不够时有几个弃几个，实际枚数记入 `storeAs`。没带时记 0 并继续 |
 | `dropCarried` | 参数同 `discardCarried`。标记放回该棋子所在格，可再次拾取。占多格时由棋子所属方选落点 |
 | `pickUpToken` | 只用于任务来源。`token`（标记引用，例如 `iteration.target`）、`target`（一枚棋子）、`optional?`。不花行动，直接让棋子拾取。仍按场景 `carry` 的上限和体型筛选棋子，没有合适的棋子或标记已被携带时跳过 |
+| `changeToken` | 只用于任务来源。`target`（一枚标记）、`tokenDefId?`（换成哪种标记）、`owner?`（`owner`、`opponent` 或 `none`），至少填一个。位置和携带关系不变，换种类时按新定义重置生命 |
 | `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
 | `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |
@@ -1352,13 +1356,30 @@ type Roll = {
 
 遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末待选结束后、判胜前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 
-遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean}]`，声明本任务里哪些标记可以拾取：
+遭遇战的场景标记可填 `zone: "p1" | "p2"`，表示它属于选了该部署区的一方，例如“与己方部署区同色”的标记。选区后写进 `TokenView.owner`，轮换先手不影响。场景要有双方部署区，不能和剧本同时使用。省略时没有归属。
+
+```json
+{ "tokens": [{ "defId": "battery", "x": 2, "y": 3, "zone": "p1" }, { "defId": "battery", "x": 9, "y": 6, "zone": "p2" }] }
+```
+
+例如电池被摧毁时，归属方的对手得 6 分：
+
+```json
+{ "id": "battery-down", "schemaVersion": 1, "source": { "kind": "scenario", "ref": "supplies" },
+  "mode": "triggered", "timing": ["token.destroyed"],
+  "conditions": { "type": "compare", "ref": "destroyed.tokenDefId", "operator": "eq", "value": "battery" },
+  "operations": [{ "type": "forEachSeat", "operations": [
+    { "type": "if", "condition": { "type": "compare", "ref": "destroyed.owner", "operator": "neq", "value": { "ref": "source.seat" } },
+      "then": [{ "type": "score", "points": 6 }] }] }] }
+```
+
+遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean, tokenOwner?: "owner" | "opponent"}]`，声明本任务里哪些标记可以拾取：
 
 - 列出的标记不必是 `kind: "objective"`，补给箱也可以。同一种标记在别的场景里不受影响。暗放的标记要能拾取，定义仍须写 `kind: "objective"`。
 - `limit` 是每枚棋子最多带几个，按整条规则合计，省略不限。到上限后不再列为互动目标，直接提交也会被拒绝。
 - `speed`、`health` 是携带时的加减，可为负数。带几个都只加一次，不同规则可以相加。失去生命加成后伤害已够的棋子按现有流程击败。
-- `baseSize` 只允许这种体型的棋子拾取。`interact: false` 表示不能互动拾取，只能由任务效果用 `pickUpToken` 给。
-- 能互动拾取的标记在桌面视图里带 `kind: "objective"`，和任务标记一样显示。拾取仍走 `interact` 或 `token.pickup`，花 1 个互动行动。被击败时标记掉在所在格。携带时的攻击和防御加减用现有攻击时点写。
+- `baseSize` 只允许这种体型的棋子拾取。`interact: false` 表示不能互动拾取，只能由任务效果用 `pickUpToken` 给。 `tokenOwner` 限定只能拾取属于本方或对方的标记，没有归属的标记不能拾取。
+- 能互动拾取的标记在桌面视图里带 `kind: "objective"`，和任务标记一样显示。拾取仍走 `interact` 或 `token.pickup`，花 1 个互动行动。被击败时标记掉在所在格。携带时的攻击和防御加减用现有攻击时点写。 遭遇战里正被携带的标记不能被攻击。
 - 同一种标记只能属于一条规则，也不能是计分标记。不能和剧本同时使用。
 
 ```json

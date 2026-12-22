@@ -20,6 +20,10 @@ internal sealed partial class EffectValidation
             && target.Carrying is { MinCount: null or > 0 } carrying && ValidStrings(carrying.TokenDefIds),
             $"{label}的 carrying 需要棋子目标、不重复的 tokenDefIds 和正整数 minCount");
 
+    private static void ValidateCarriedBy(TargetSpec target, string label) =>
+        Require(target.CarriedBy is null || target.ObjectKind == "token" && Text(target.CarriedBy),
+            $"{label}的 carriedBy 需要 token 目标，填 owner、opponent 或棋子引用");
+
     // 遭遇战任务用的操作。它们替双方结算，只允许任务来源使用。
     private bool ValidateSkirmishOperation(string type, Arguments args, OperationScope scope, int depth)
     {
@@ -60,6 +64,13 @@ internal sealed partial class EffectValidation
                 args.String("token");
                 args.Target("target");
                 args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                break;
+            case "changeToken":
+                Require(scope.MissionSource, $"{args.Label}只能用于任务来源");
+                args.Target("target", scope.Target);
+                args.Check("tokenDefId", value => String(value) is { } id && tokenIds.Contains(id), optional: true);
+                args.Check("owner", value => String(value) is "owner" or "opponent" or "none", optional: true);
+                Require(args.Has("tokenDefId") || args.Has("owner"), $"{args.Label}至少要填 tokenDefId 或 owner");
                 break;
             default:
                 return false;

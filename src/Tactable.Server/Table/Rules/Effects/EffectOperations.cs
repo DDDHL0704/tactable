@@ -37,6 +37,7 @@ internal sealed partial class EffectExecution
         ["discardCarried"] = effect => effect.ReleaseCarried(drop: false),
         ["dropCarried"] = effect => effect.ReleaseCarried(drop: true),
         ["pickUpToken"] = effect => effect.PickUpToken(),
+        ["changeToken"] = effect => effect.ChangeToken(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["revealStoryEvent"] = effect => effect.RevealStoryEvent(),

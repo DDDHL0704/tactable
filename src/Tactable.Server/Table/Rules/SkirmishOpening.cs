@@ -37,6 +37,8 @@ internal static class SkirmishOpening
             var zone = Scenario(rules.Room).Zones.Single(z => z.Seat == option);
             // 部署区按首轮选择固定，轮末交接先手不能把区域也换回去。
             rules.Board.SkirmishZonesSwapped = seat != option;
+            if (rules.Board.SkirmishZonesSwapped)
+                SkirmishTokens.SwapOwners(rules.Board);
             rules.Log(Zone, $"{rules.Room.Seats[seat].Label} 选择部署区 {zone.Name}");
             BeginPlacement(rules, seat == first ? option : Other(option));
         });
