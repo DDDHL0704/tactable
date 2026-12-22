@@ -1132,6 +1132,7 @@ type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack" | "test"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
   automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
+  targetLabel?: string; targetMultiCell?: boolean;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[]; dodge?: number };
@@ -1156,6 +1157,8 @@ type Roll = {
 效果提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
+
+自动攻击和手动攻击在掷骰时把目标显示名记入 `rolls[].targetLabel`，按原有可见范围返回整条记录。暗面标记只写“暗面标记”。棋子或物件占多个不同格时，`targetMultiCell` 为 true，即使当时只有一格可以瞄准。门占边，省略该字段。目标移除或读档后仍保留这些信息和瞄准格 `targetCell`。旧记录可缺这两个字段，前端沿用原有显示逻辑。
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
 
