@@ -669,6 +669,8 @@ export type ActionOption = {
   rotationOptions?: [number, number][] | null;
   /** 战役英雄攻击项按武器分的合法目标（#274），cardId 是房间里的武器牌实例；targetIds 是各武器的汇总。 */
   weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
+  /** 剧本部署窗口另定的基础费用（#1114），只在部署、增援两项上：对这一项的所有候选组都适用，0 是免费；没另定就不带，按各组卡上的费用。 */
+  baseCost?: number;
 };
 /**
  * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
