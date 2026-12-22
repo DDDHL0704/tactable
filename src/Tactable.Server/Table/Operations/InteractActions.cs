@@ -390,7 +390,7 @@ internal sealed partial class BoardActions
         var crate = CampaignSupply.IsCrate(room.Package, token) && (board.Story is not null || KnowsFace(token));
         var missionInteraction = HasMissionTokenInteraction(token.Id);
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
-            && (KnowsFace(token) || missionInteraction);
+            && (KnowsFace(token) || missionInteraction || token.Kind == "objective");
         if (IsCarriedToken(token.Id) && (!objective || crate))
         {
             // 只有明确允许搬运补给箱的同伴能让英雄领取携带中的箱子。

@@ -141,6 +141,7 @@ internal static class SkirmishOpening
         board.Map = map with { Edges = [.. map.Edges] };
         board.Tokens.Clear();
         board.Tokens.AddRange(RoomState.ScenarioTokens(package, selected));
+        board.TokenPools = SkirmishTokens.Pools(selected);
         board.Interaction.Carriers.Clear();
         board.Interaction.RetainedSuccesses.Clear();
         board.Interaction.UsedChecks.Clear();

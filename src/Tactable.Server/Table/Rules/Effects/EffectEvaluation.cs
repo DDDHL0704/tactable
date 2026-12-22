@@ -45,6 +45,9 @@ internal sealed partial class EffectExecution
             "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
             "deploymentZone" => IsInDeploymentZone(expression),
+            "moreTargets" => Candidates(expression.Target!, limit: false).Length > Candidates(expression.Than!, limit: false).Length,
+            "selectedZone" => SelectedZone(expression.Value!.Value.GetString()!),
+            "poolToken" => PoolShows(expression.Ref!, expression.Value!.Value.GetString()!),
             "sourceControlsToken" => SourceControlsToken(expression.Ref!),
             "regionControlled" => ControlRegions()
                     .FirstOrDefault(region => region.Id == expression.Ref) is { } region
@@ -430,6 +433,7 @@ internal sealed partial class EffectExecution
                 (spec.AwayFrom is not { } away || IsAwayFrom(item, away)) &&
                 (spec.WithoutMark is not { } markKey || !HasTargetMark(item, markKey)) &&
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
+                (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken
                     && distanceToToken <= spec.NearToken.Range)) &&
