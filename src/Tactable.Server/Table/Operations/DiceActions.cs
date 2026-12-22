@@ -15,6 +15,7 @@ internal sealed partial class BoardActions
         FigureView? attacker = null;
         AttackTarget? target = null;
         string? instanceId = null;
+        string? targetLabel = null;
         string? audience = null;
         var legacy = false;
         Cell? targetCell = null;
@@ -37,7 +38,6 @@ internal sealed partial class BoardActions
             var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
             var ranged = attackDef.Type == "ranged";
             var from = MeasureTarget.ForFigure(attacker.Id);
-            string targetLabel;
             if (target.Kind == "figure")
             {
                 var figure = Find(board.Figures, target.Id, figure => figure.Id, "目标棋子");
@@ -95,7 +95,8 @@ internal sealed partial class BoardActions
             label, attacker?.Id, target?.Kind == "figure" ? target.Id : null, measure, dice,
             new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
-            Target = legacy ? null : target, TargetCell = targetCell, TargetInstanceId = instanceId, TargetAudience = audience
+            Target = legacy ? null : target, TargetCell = targetCell, TargetInstanceId = instanceId, TargetAudience = audience,
+            TargetLabel = targetLabel, TargetMultiCell = target is not null && TargetOccupiesMultipleCells(target)
         });
         if (attack)
             RecordAttackRoll(roll);

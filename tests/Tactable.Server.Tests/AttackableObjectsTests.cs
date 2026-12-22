@@ -566,7 +566,10 @@ public sealed class AttackableObjectsTests
         view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         view = await commander.Apply(new { type = "attack.roll", attackerFigureId = view.Figures.Last().Id,
             target, label = "秘密物件", attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
-        Assert.Contains("暗面标记", Assert.Single(view.Rolls).Label);
+        var hiddenRoll = Assert.Single(view.Rolls);
+        Assert.Contains("暗面标记", hiddenRoll.Label);
+        Assert.Equal("暗面标记", hiddenRoll.TargetLabel);
+        Assert.False(hiddenRoll.TargetMultiCell);
         var publicView = await hero.View(update => update.Seq == view.Seq, token);
         Assert.Empty(publicView.Rolls);
         Assert.DoesNotContain(publicView.Tokens, item => item.Id == hidden.Id);
@@ -574,9 +577,11 @@ public sealed class AttackableObjectsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AdditionalTargetCellUsesSharedHealthAndOnlyIgnoresItsOwnTerrain(bool blocking)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task AdditionalTargetCellUsesSharedHealthAndRecordsTheAimedCell(bool blocking, bool destroyed)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -585,10 +590,11 @@ public sealed class AttackableObjectsTests
         var package = await StoryDataTests.StoryPackage(http);
         var tokens = package["scenarios"]![0]!["tokens"]!.AsArray();
         var main = tokens[0]!;
+        var health = destroyed ? 2 : 6;
         main["x"] = 5;
         main["y"] = 0;
         main["faceUp"] = true;
-        main["attackable"] = JsonNode.Parse("""{"health":6,"defense":{"block":1}}""");
+        main["attackable"] = new JsonObject { ["health"] = health, ["defense"] = new JsonObject { ["block"] = 1 } };
         tokens.Add(JsonNode.Parse("""{"defId":"wing","x":4,"y":0,"attackTargetRef":"crate"}"""));
         // 爆破从选中的格起算。旁边的物件占两格，也只能受一次伤害。
         tokens.Add(JsonNode.Parse("""{"defId":"crate","ref":"near","x":3,"y":0,"attackable":{"health":4}}"""));
@@ -620,14 +626,17 @@ public sealed class AttackableObjectsTests
         await commander.Join(roomId, "指挥官", "p1", token);
         var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         var attacker = view.Figures.First(f => f.UnitDefId == "p2-unit-1");
-        var crate = Assert.Single(view.Tokens, t => t.Health == 6);
+        var crate = Assert.Single(view.Tokens, t => t.Health == health);
         var part = Assert.Single(view.Tokens, t => t.DefId == "wing");
         Assert.Equal(crate.Id, part.AttackTargetId);
         await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = 0 }, token);
         var target = new { kind = "token", id = crate.Id };
         view = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id, target,
             attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
-        Assert.Equal(4, Assert.Single(view.Rolls).TargetCell!.Value.X);
+        var manual = Assert.Single(view.Rolls);
+        Assert.Equal(4, manual.TargetCell!.Value.X);
+        Assert.Equal(crate.Label, manual.TargetLabel);
+        Assert.True(manual.TargetMultiCell);
         await hero.Apply(new { type = "undo" }, token);
         view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var ids = view.Action.Available.Single(a => a.Type == "attack").TargetIds!;
@@ -646,6 +655,22 @@ public sealed class AttackableObjectsTests
         Assert.Equal(crate.Id, roll.Target!.Id);
         Assert.Equal(4, roll.TargetCell!.Value.X);
         Assert.Equal(2, roll.Measure!.Distance);
+        Assert.Equal(crate.Label, roll.TargetLabel);
+        Assert.True(roll.TargetMultiCell);
+        if (destroyed)
+        {
+            Assert.DoesNotContain(view.Tokens, t => t.Id == crate.Id);
+            await using var restarted = new TactableApp(app.DataPath);
+            await using var restored = new TableSession(restarted, commander.PlayerId);
+            var resumed = await restored.Connect(roomId, "指挥官", token);
+            Assert.DoesNotContain(resumed.Tokens, t => t.Id == crate.Id);
+            var saved = Assert.Single(resumed.Rolls);
+            Assert.Equal(roll.Id, saved.Id);
+            Assert.Equal(crate.Label, saved.TargetLabel);
+            Assert.True(saved.TargetMultiCell);
+            Assert.Equal(roll.TargetCell, saved.TargetCell);
+            return;
+        }
         Assert.Equal(2, view.Tokens.Single(t => t.Id == crate.Id).Damage);
         Assert.Null(view.Tokens.Single(t => t.Id == part.Id).Damage);
         Assert.Equal(1, Assert.Single(view.Tokens, t => t.Health == 4).Damage);

@@ -22,6 +22,10 @@ public sealed record RollView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Cell? TargetCell { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetLabel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TargetMultiCell { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Seed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionTestView? Test { get; init; }
