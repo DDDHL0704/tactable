@@ -674,7 +674,15 @@ public sealed record SkirmishDeliveryRule(string TokenDefId, int Points, int Spe
 // 哪些标记可以拾取，以及带着时的加减。Interact 为 false 时只能由任务效果给。
 public sealed record SkirmishCarryRule(string[] TokenDefIds, int? Limit = null, int Speed = 0, int Health = 0,
     UnitSize? BaseSize = null, bool Interact = true, string? TokenOwner = null, UnitSize? NoAttackBaseSize = null,
-    bool BlockedByImpassable = false, bool DenyOpponentVictory = false);
+    bool BlockedByImpassable = false, bool DenyOpponentVictory = false)
+{
+    // 填 true 时速度和生命按带着几个累加。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Stack { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int MovementLoss { get; init; }
+}
 public sealed record SkirmishControlRule(string TokenDefId, int Points, int? BackPoints = null,
     ControlMarkerSupply? Markers = null);
 public sealed record ControlMarkerSupply(int Count, string InitiativeLabel, string OpponentLabel);

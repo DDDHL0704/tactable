@@ -32,15 +32,16 @@ internal static partial class EffectRuntime
         });
     }
 
-    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor, string? targetKind = null) =>
-        InteractionChecks(room, board, actor, "blockInteraction", targetKind).Any() ? "该棋子当前不能互动" : null;
+    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor, string? targetKind = null,
+        string? targetId = null) =>
+        InteractionChecks(room, board, actor, "blockInteraction", targetKind, targetId).Any() ? "该棋子当前不能互动" : null;
 
     internal static bool CanUseHeroInteraction(RoomState room, BoardState board, FigureView actor, string attribute) =>
         InteractionChecks(room, board, actor, "allowHeroInteraction").Any(operation =>
             operation.Arguments!["attributes"].EnumerateArray().Any(value => value.GetString() == attribute));
 
     private static IEnumerable<EffectOp> InteractionChecks(RoomState room, BoardState board, FigureView actor,
-        string operationType, string? targetKind = null)
+        string operationType, string? targetKind = null, string? targetId = null)
     {
         if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractCheck)
                 && effect.Operations[0].Type == operationType) != true)
@@ -48,7 +49,7 @@ internal static partial class EffectRuntime
 
         var window = new EffectWindow(actor.Owner, actor.Id, Values: Fields(
             ("interact.figure", actor.Id), ("interact.figureCost", FigureCost(room, board, actor)),
-            ("interact.targetKind", targetKind)));
+            ("interact.targetKind", targetKind), ("interact.target", targetId)));
         var trigger = new RuleTrigger(RuleTiming.InteractCheck, actor.Id,
             JsonSerializer.SerializeToElement(window, Database.Json), actor.Owner);
         var rules = new RuleBatchContext(room, board, actor.Owner, null, ProjectedHooks,

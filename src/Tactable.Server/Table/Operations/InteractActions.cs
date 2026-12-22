@@ -906,6 +906,7 @@ internal sealed partial class BoardActions
         var text = context.Story?.Interact(token.Id, figure.Id, seat, pickup: true)
             ?? $"{figure.Label} 拾取 {TokenLabel(token)}";
         context.Log(PickUp, text, audience);
+        SkirmishCarry.LoseMovement(context, figure, token);
     }
 
     private string DropToken()
