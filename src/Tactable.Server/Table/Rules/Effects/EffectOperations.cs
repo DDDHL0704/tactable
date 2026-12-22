@@ -143,6 +143,7 @@ internal sealed partial class EffectExecution
         ["reduceOpponentControl"] = effect => effect.ReduceOpponentControl(),
         ["preventCommandDraw"] = effect => effect.PreventCommands(draw: true),
         ["preventOpponentCommands"] = effect => effect.PreventCommands(draw: false),
+        ["revealCommandForScore"] = effect => effect.RevealCommandForScore(),
         ["drawCommands"] = effect => effect.DrawCommands(),
         ["returnRandomCommand"] = effect => effect.ReturnRandomCommand(),
         ["redrawSourceCommand"] = effect => effect.RedrawSourceCommand(),
