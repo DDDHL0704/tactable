@@ -36,6 +36,7 @@ import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
+import { SkirmishEnd } from "./SkirmishEnd";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
@@ -1151,6 +1152,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           pickingGroup={pickGroup?.id ?? null}
           onStartGroup={startGroup}
           onSwitchNext={switchNext}
+          onShowResult={() => setWinSeen(null)}
           prompt={hudPrompt && (
             <>
               {hudPrompt}
@@ -1189,12 +1191,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onClose={() => setSettling(false)}
           />
         )}
-        {winner && winner !== winSeen && (
-          <div className={`victory ${winner}`} onClick={() => setWinSeen(winner)}>
-            {view.seats[winner].label} 获胜
-            <small>{skirmishResult?.reason === "elimination" ? "对方棋子全部被击败" : `胜利分达到 ${VICTORY} 且领先`}</small>
-          </div>
-        )}
+        {winner && winner !== winSeen && <SkirmishEnd view={view} units={units} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
         {ask && (
           <ReasonAsk
             label={ask.label}
@@ -1655,6 +1652,7 @@ function StatusHud({
   onStartGroup,
   onSwitchNext,
   prompt,
+  onShowResult,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -1673,6 +1671,8 @@ function StatusHud({
   onDoor: (mode: "place" | "open") => void;
   /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
   onTakeSeat?: (s: Seat) => void;
+  /** 遭遇战结局收起后，点状态条上的“某方获胜”再打开。 */
+  onShowResult?: () => void;
   askReason: (label: string, op: Op) => void;
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
@@ -1703,6 +1703,32 @@ function StatusHud({
   // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
   const trackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
+  // 胜利分涨了，分数后面的“/40”换成发亮的“+N”，两秒多后换回来，看得出刚才谁得了几分。第一次渲染只记下当前值，刷新页面不冒。
+  const vp1 = vp("p1")?.value ?? 0;
+  const vp2 = vp("p2")?.value ?? 0;
+  const lastVp = useRef<Record<Seat, number> | null>(null);
+  const [gain, setGain] = useState<Partial<Record<Seat, { n: number; key: number }>>>({});
+  useEffect(() => {
+    const prev = lastVp.current;
+    lastVp.current = { p1: vp1, p2: vp2 };
+    if (!prev) return;
+    // 涨了记下涨多少；降了（撤销、手调减分）就把这一方还亮着的“+N”撤掉，免得写成“7+1”。
+    const now = { p1: vp1, p2: vp2 };
+    if (now.p1 === prev.p1 && now.p2 === prev.p2) return;
+    setGain((g) => {
+      const next = { ...g };
+      for (const s of ["p1", "p2"] as Seat[]) {
+        if (now[s] > prev[s]) next[s] = { n: now[s] - prev[s], key: Date.now() };
+        else if (now[s] < prev[s]) delete next[s];
+      }
+      return next;
+    });
+  }, [vp1, vp2]);
+  useEffect(() => {
+    if (!gain.p1 && !gain.p2) return;
+    const t = setTimeout(() => setGain({}), 2400);
+    return () => clearTimeout(t);
+  }, [gain]);
   // 额外胜利分（#1107）：和胜利分写在一起，双方一眼看到合计；可能有几项，按方加总。
   const bonusOf = (s: Seat | null) => view.trackers.filter((t) => t.bonus && t.owner !== null && t.owner === s);
   // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
@@ -1806,7 +1832,11 @@ function StatusHud({
           </button>
         </span>
       )}
-      {skirmishWinner && <span className={`hud-turn ${skirmishWinner}`}>{name(skirmishWinner)}获胜</span>}
+      {skirmishWinner && (
+        <button className={`hud-turn hud-result ${skirmishWinner}`} onClick={onShowResult}>
+          {name(skirmishWinner)}获胜
+        </button>
+      )}
       {view.activation ? (
         <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} onSwitchNext={onSwitchNext} />
       ) : (
@@ -1894,10 +1924,12 @@ function StatusHud({
             const bonus = bonusOf(s);
             const extra = bonus.reduce((n, b) => n + b.value, 0);
             const pct = (n: number) => Math.min(100, (n / VICTORY) * 100);
+            // 离 40 分不到 10 分（额外分也算）时整块亮起来，提醒双方这一方快赢了；分出胜负后不再亮。
+            const near = !ended && value + extra >= VICTORY - 10;
             return (
               <div
                 key={s}
-                className={`vp ${s}`}
+                className={near ? `vp ${s} near` : `vp ${s}`}
                 title={
                   bonus.length
                     ? `${name(s)}已得 ${value} 分，${bonus.map((b) => b.name).join("、")}另算 ${extra} 分，合计到 ${VICTORY} 分获胜；额外分随局面变，没了就不算`
@@ -1909,7 +1941,16 @@ function StatusHud({
                     −
                   </button>
                 )}
-                <span className="vp-value">{value}</span>
+                <span className="vp-value">
+                  {value}
+                  {gain[s] ? (
+                    <small key={gain[s].key} className="vp-gain">
+                      +{gain[s].n}
+                    </small>
+                  ) : (
+                    <small>/{VICTORY}</small>
+                  )}
+                </span>
                 {mine && (
                   <button className="step" title="胜利分加 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
                     +
@@ -2269,13 +2310,24 @@ function ChoicePanel({
       const def = cardOf(o.cardId);
       return def ? [{ o, def }] : [];
     });
-    const plain = faces.length ? shown.filter((o) => !faces.some((f) => f.o === o)) : shown;
+    // “是否打出某牌”按谁来打分成几项时，这几项指着同一张牌：牌面只画一张，只供看，选项照旧是按钮。
+    const sameCard = (f: { o: { cardId?: string | null } }) => faces.filter((g) => g.o.cardId === f.o.cardId).length > 1;
+    const picks = faces.filter((f) => !sameCard(f));
+    const shared = faces.filter((f, i) => sameCard(f) && faces.findIndex((g) => g.o.cardId === f.o.cardId) === i).map((f) => f.def);
+    const plain = picks.length ? shown.filter((o) => !picks.some((f) => f.o === o)) : shown;
     return (
-      <div className={faces.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
+      <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
         {faces.length > 0 && (
           <div className="choice-cards" onMouseLeave={() => setPeek(null)}>
-            {faces.map(({ o, def }) => (
+            {shared.map((def) => (
+              <span key={def.id} className="choice-card" onMouseEnter={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}>
+                <span className={`mini-card ${view.you ?? ""}`}>
+                  <CardFace def={def} />
+                </span>
+              </span>
+            ))}
+            {picks.map(({ o, def }) => (
               <button
                 key={o.id}
                 className={armed === o.id ? "choice-card armed" : "choice-card"}

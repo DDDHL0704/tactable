@@ -273,7 +273,11 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
   useEffect(() => {
     if (movedOn && latest) setDoneRoll(latest.id);
   }, [movedOn, latest]);
-  const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id) && !open;
+  // 换了回合（这次掷骰之后日志里有“进入第 N 回合”）或者分出了胜负，上一轮的战果也收起：新回合开头和结局画面不再被旧骰卡挡住。
+  // 日志的 seq 和掷骰的 seq 是同一个操作序号；这里认的是服务器写的回合切换那句话，措辞改了这条就退回到原来的收法。
+  const roundTurned = Boolean(latest && view.log.some((l) => l.seq > latest.seq && !l.undone && /进入第 \d+ 回合/.test(l.text)));
+  const over = view.action?.phase === "ended";
+  const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id || roundTurned || over) && !open;
   // 地图窄时自己收起的那张骰卡：记下是哪张，来了新的掷骰就换成新卡照常展开。
   const [folded, setFolded] = useState<string | null>(null);
   const card = Boolean(shown && !stale);

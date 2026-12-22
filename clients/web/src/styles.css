@@ -634,9 +634,41 @@ select {
   color: var(--seat);
 }
 .vp-value {
+  position: relative;
   font: 700 24px/1 var(--font-num);
   min-width: 26px;
   text-align: center;
+}
+/* 目标分写在分数后面，小一号、压暗，一眼看出还差多少。 */
+.vp-value small {
+  margin-left: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+/* 刚得的分：顶替“/40”的位置，发亮、先放大再落回原大小，两秒多后换回“/40”。 */
+.vp-value small.vp-gain {
+  display: inline-block;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--seat);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--seat) 70%, transparent);
+  animation: vp-gain 0.5s ease-out;
+}
+@keyframes vp-gain {
+  0% { opacity: 0.35; transform: scale(1.8); }
+  100% { opacity: 1; transform: scale(1); }
+}
+/* 快到 40 分：分数和进度条发光，进度条加粗。 */
+.vp.near .vp-value {
+  text-shadow: 0 0 12px var(--seat);
+}
+.vp.near .vp-value small {
+  color: var(--text-2);
+}
+.vp.near .vp-bar {
+  height: 4px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--seat) 60%, transparent);
 }
 .vp .step {
   width: 20px;
@@ -1811,28 +1843,112 @@ button.initiative:hover {
 
 /* ---- 胜利提示 ---- */
 
-.victory {
+/* ---- 遭遇战结局：盖在棋盘上，胜方颜色做顶边和标题，双方比分左右对着放 ---- */
+.skirmish-end {
   position: absolute;
-  top: 84px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
-  padding: 10px 26px;
-  border-radius: var(--radius-l);
-  font-size: 18px;
-  font-weight: 700;
-  color: #fff;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--seat) 85%, #fff), var(--seat));
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(255, 255, 255, 0.12);
-  cursor: pointer;
-  text-align: center;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
 }
-.victory small {
+.end-card {
+  width: min(480px, 100%);
+  padding: 22px 26px 18px;
+  display: grid;
+  gap: 18px;
+  border-radius: var(--radius-l);
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  box-shadow: inset 0 4px 0 var(--seat), var(--float-shadow);
+  animation: choice-in 0.25s ease-out;
+}
+.end-card h2 {
+  margin: 0;
+  font: 400 36px/1.1 var(--font-display);
+  letter-spacing: 0.04em;
+  color: var(--seat);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--seat) 45%, transparent);
+}
+.end-why {
+  margin: -12px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.end-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+.end-side {
+  display: grid;
+  gap: 6px;
+  color: var(--seat);
+}
+.end-side.p2 {
+  text-align: right;
+}
+.end-name {
+  font-weight: 600;
+}
+.end-name small {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.end-side b {
+  font: 700 44px/1 var(--font-num);
+}
+.end-side b small {
+  margin-left: 4px;
+  font-size: 16px;
+  color: var(--muted);
+}
+.end-side.lost b {
+  opacity: 0.55;
+}
+.end-bar {
   display: block;
-  margin-top: 2px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.end-bar i {
+  display: block;
+  height: 100%;
+  background: var(--seat);
+}
+/* 右边一方的进度条从右往左长，和左边对称。 */
+.end-side.p2 .end-bar {
+  transform: scaleX(-1);
+}
+.end-beat {
   font-size: 13px;
-  font-weight: 500;
-  opacity: 0.85;
+  color: var(--muted);
+}
+.end-colon {
+  font: 700 28px/1 var(--font-num);
+  color: var(--muted);
+}
+.end-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* 状态条上的“某方获胜”是个按钮，点了重新打开结局；样子还是状态文字。 */
+.hud-result {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.hud-result:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 /* ---- 日志 ---- */
@@ -4495,6 +4611,15 @@ a.button.primary {
 .hud-btns {
   display: contents;
 }
+/* 能激活的组多了（五六组）一行放不下：按钮在状态条里换行，不伸出右边被裁掉。 */
+.hud-turn:has(> .hud-btns) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  max-width: 100%;
+  white-space: normal;
+}
 .dice-fold {
   display: none;
 }
@@ -5144,6 +5269,10 @@ button:disabled .deploy-cost {
 .choice-panel.cards .choice-prompt {
   flex-basis: 100%;
 }
+/* 只有一张供看的牌（按谁来打分开选）时不占整行，牌后面直接跟按钮。 */
+.choice-panel:not(.cards) .choice-cards {
+  flex: none;
+}
 .choice-cards {
   flex: 1 1 240px;
   min-width: 0;
@@ -5478,6 +5607,22 @@ button:disabled .deploy-cost {
   }
 }
 
+/* 地图不到 900 宽（1024 宽的窗口就是）骰卡能盖住小半个地图：右上角给个“收起”，收成一个按钮，下一次掷骰照常展开。 */
+@container (max-width: 900px) {
+  .dice-panel {
+    position: relative;
+  }
+  .dice-fold {
+    display: block;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 1;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+}
+
 /* ---- 地图窄（600px 以下：手机，或桌面窗口小、地图只剩一半宽；Table 里 NARROW_BOARD 同一档） ----
  * 电脑为主，手机先保证能看、能选、能走、能打、能结束回合，按钮不被裁掉（界面检查第 7 条，方向问题 1）。
  * 状态条：第一行是谁在行动、剩几个行动和移动点，能点的动作整组换到下一行，可以折行。
@@ -5528,14 +5673,5 @@ button:disabled .deploy-cost {
   .dice-panel {
     position: relative;
     width: 100%;
-  }
-  .dice-fold {
-    display: block;
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 1;
-    padding: 2px 10px;
-    font-size: 12px;
   }
 }
