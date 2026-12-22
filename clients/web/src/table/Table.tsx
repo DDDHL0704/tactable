@@ -43,7 +43,7 @@ import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats"
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
-import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
+import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
@@ -211,6 +211,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
   const doors = useMemo(() => doorObjects(view.map, live.story?.doors, view.you), [view.map, live.story?.doors, view.you]);
+  // 多格物件的附加格（#1078）在地图上借主标记的生命画，几格同一个数。
+  const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
@@ -630,10 +632,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const t = fightRoll.target;
     const token = t?.kind === "token" ? view.tokens.find((x) => x.id === t.id) : undefined;
     const door = t?.kind === "door" ? doors.find((x) => x.id === t.id) : undefined;
+    // 多格物件（#1078）按实际命中的那一格（targetCell），单格的就是标记本身。
     const target = fightRoll.targetFigureId
       ? on(fightRoll.targetFigureId)
       : token
-        ? [{ x: token.x, y: token.y }]
+        ? [fightRoll.targetCell ?? { x: token.x, y: token.y }]
         : door
           ? [{ x: Math.floor(door.cx), y: Math.floor(door.cy) }]
           : [];
@@ -676,8 +679,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const targetMarks = pickTargets.flatMap((id) => {
     const f = view.figures.find((x) => x.id === id);
     if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}`, hot: id === hotTarget }));
+    // 多格物件（#1078）：主标记和附加格各画一个准星，点哪格都是打这个物件，瞄哪格等服务器问。
     const t = view.tokens.find((x) => x.id === id);
-    return t ? [{ x: t.x, y: t.y, key: id, hot: id === hotTarget }] : [];
+    return t ? objectParts(view.tokens, t).map((p) => ({ x: p.x, y: p.y, key: p.id, hot: id === hotTarget })) : [];
   });
   // 挑先动的棋子：开始激活时是这一组在图上的棋子（这一组不能再开始就作废），换下一枚时是还没动的棋子。
   useEffect(() => setFigurePick(null), [activationId, actingFigureId]);
@@ -875,7 +879,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             map: view.map,
             movementLinks: view.movementLinks,
             figures: view.figures,
-            tokens: view.tokens,
+            tokens: mapTokens,
             movingTokenId: view.action?.choice?.movingTokenId ?? null,
             units,
             tokenDefs,
@@ -991,7 +995,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (picked) return resolveChoice(picked);
               if (targeting) {
                 // 攻击时点标记物：能攻击的就打它，不能的（含打满后留在原地的，#404）当取消。同格的棋子另点，是另一个目标。
-                if (t?.health != null && !t.incapacitated) attack(targeting, { kind: "token", id });
+                // 点多格物件的附加格（#1078）是打它的主标记。
+                const host = t && objectHost(view.tokens, t);
+                if (host?.health != null && !host.incapacitated) attack(targeting, { kind: "token", id: host.id });
                 else setTargeting(null);
                 return;
               }
@@ -3012,10 +3018,14 @@ function TokenInspector(p: {
   const back = isTokenBack(token);
   const look = tokenLook(token, def);
   const name = def && (token.faceUp || back) ? zhName(def) : token.label;
-  const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
+  // 多格物件的附加格（#1078）：生命、伤害和摧毁都是整个物件的，读写主标记；互动、移动、翻面照旧用这一枚。
+  // 按摧毁移除也落在主标记上，剧本据此清掉其余几格。
+  const host = objectHost(view.tokens, token);
+  const remove = (reason?: string) =>
+    void p.run({ type: "token.remove", tokenId: reason === "destroyed" ? host.id : token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
   // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
   // 设定了打满后留在原地的（#404）不用摧毁，不标亮。
-  const broken = token.health != null && (token.damage ?? 0) >= token.health && !token.incapacitated;
+  const broken = host.health != null && (host.damage ?? 0) >= host.health && !host.incapacitated;
   // 剧本房间按原因移除收在“移除”里：“拿取”是记一笔拿走、把标记移出地图，不是带在身上，和上面的互动挨着容易点错（审计 TAU-073）。
   const [removing, setRemoving] = useState(false);
   return (
@@ -3028,14 +3038,14 @@ function TokenInspector(p: {
           <strong title={def && (token.faceUp || back) ? origName(def) : undefined}>
             {back ? `${name}（背面）` : name}
             {/* 打满伤害后留在原地（#404），和棋子详情一样写在名字后面。 */}
-            {token.incapacitated && <span className="face-tag">失去行动能力</span>}
+            {host.incapacitated && <span className="face-tag">失去行动能力</span>}
           </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
           </button>
         </header>
-        {view.you && token.health != null && (
-          <ObjectDamage health={token.health} damage={token.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: token.id }, damage })} />
+        {view.you && host.health != null && (
+          <ObjectDamage health={host.health} damage={host.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: host.id }, damage })} />
         )}
         {/* 身上的标记（#421）：和棋子一样只写名字和数量，增减由效果做。 */}
         {token.markers?.length ? (

@@ -378,6 +378,8 @@ export type Token = {
   damage?: number;
   /** 打满伤害后留在原地的物件（#404）：不能再被攻击，也不用摧毁，互动照常。 */
   incapacitated?: boolean;
+  /** 多格物件的附加格（#1078）：指向主标记，攻击、生命和伤害都按主标记；主标记不在、看不见或没生命时省略。互动和移动仍用自己的编号。 */
+  attackTargetId?: string | null;
   /** 身上的标记（#421），没有就省略；和棋子的一样只显示，增减由效果做。 */
   markers?: InstanceMarker[];
 };

@@ -1,6 +1,6 @@
 // 可攻击的标记物和门（CONTRACT 第 12 节）：桌面上怎么认门、怎么给攻击目标起名字。
 
-import type { AttackTarget, MapDef, MapEdge, Roll, Seat, TableView, TokenDef, UnitDef } from "../api/types";
+import type { AttackTarget, MapDef, MapEdge, Roll, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
 import type { StoryDoor } from "../campaign/story";
 import { figureName, tokenName } from "./labels";
 import { edgeSegment } from "./MapView";
@@ -79,6 +79,18 @@ export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefi
     });
   }
   return out;
+}
+
+/** 多格物件（#1078）：附加格指向的主标记，攻击和读生命都用它；不是附加格就是自己。 */
+export const objectHost = (tokens: Token[], t: Token) => (t.attackTargetId && tokens.find((x) => x.id === t.attackTargetId)) || t;
+
+/** 主标记连同指向它的附加格：选目标时几格一起画准星。 */
+export const objectParts = (tokens: Token[], host: Token) => tokens.filter((x) => x.id === host.id || (x.attackTargetId === host.id && !x.carrierFigureId));
+
+/** 附加格画生命时借主标记的生命、伤害和失能，几格显示同一个数，一起更新。 */
+export function withObjectHealth(tokens: Token[], t: Token): Token {
+  const host = objectHost(tokens, t);
+  return host === t ? t : { ...t, health: host.health, damage: host.damage, incapacitated: host.incapacitated };
 }
 
 /** 开着的门、失能的门不能攻击；拆掉的已经不在列表里。 */
