@@ -381,9 +381,11 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
-    private bool UsableCommand(CardView card, string seat) =>
+    private CardDef? UsableCommandDefinition(CardView card, string seat) =>
         !card.Disabled && card.AttachedToGroupId is null && (card.SecretOwner is null || card.SecretOwner == seat)
-        && rules.Room.Package.Cards.Any(def => def.Id == card.DefId && def.Deck == "command");
+            ? rules.Room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId && def.Deck == "command") : null;
+
+    private bool UsableCommand(CardView card, string seat) => UsableCommandDefinition(card, seat) is not null;
 
     private void InspectBothCommandTops()
     {
@@ -594,6 +596,56 @@ internal sealed partial class EffectExecution
             || Board.Zones.Find(zone => zone.Id == $"{Seat}-hand" && !zone.Disabled) is not { } hand)
             return null;
         return (deck, hand);
+    }
+
+    private (ZoneState Deck, string Name, int Cost)? CommandTop()
+    {
+        if (rules.Room.Mode != "skirmish" || FindDeck(SourceDeckId) is not { } deck || deck.Owner != Seat
+            || deck.Cards.FirstOrDefault() is not { } card
+            || UsableCommandDefinition(card, Seat) is not { Cost: int cost } def || cost < 0)
+            return null;
+        return (deck, ContentName.Display(def.Name, def.NameZh), cost);
+    }
+
+    private void RevealCommandForScore()
+    {
+        // 前一步可能已经从牌堆顶弃牌。直到实际展示才读取顶牌，恢复待选时不重复公开。
+        if (CommandTop() is not { } top)
+            return;
+        var scoreIndex = Board.Trackers.FindIndex(t => t.Id == $"vp-{Seat}");
+        if (scoreIndex < 0)
+            return;
+        var score = Board.Trackers[scoreIndex].Value;
+        var cost = top.Cost;
+        var label = $"指令牌「{top.Name}」（费用 {cost}）";
+        var discard = Board.Zones.Find(z => z.Id == $"{Seat}-discard" && z.Owner == Seat
+            && z.Visibility == "all" && !z.Disabled);
+        var hand = CommandDrawZones()?.Hand;
+        List<ChoiceOptionView> options = [];
+        if (hand is not null && score >= cost)
+            options.Add(new("draw", $"花费 {cost} 点胜利点抽取"));
+        if (discard is not null && (long)score + cost <= int.MaxValue)
+            options.Add(new("discard", $"弃置并获得 {cost} 点胜利点"));
+        options.Add(new("return", "放回牌堆顶"));
+
+        const string key = "commandTop";
+        if (!state.Selections.ContainsKey(key))
+            rules.Log("effect.result", $"{rules.Room.Seats[Seat].Label}展示{label}。");
+        if (Pick(key, options.ToArray(), $"选择如何处理{label}") is not { } action)
+            return;
+        state.Changed = true;
+        if (action == "return")
+        {
+            state.Details.Add($"将{label}放回牌堆顶。");
+            return;
+        }
+        var draw = action == "draw";
+        var updated = ModePreset.SetTracker(rules.Room, Board, scoreIndex, (long)score + (draw ? -cost : cost));
+        if (draw)
+            DrawCards(top.Deck, hand!, 1, Seat, null);
+        else
+            DiscardTop(top.Deck, discard!, 1);
+        state.Details.Add($"{(draw ? "抽取" : "弃置")}{label}，胜利点 {score} → {updated.Value}。");
     }
 
     private void DrawCommands()

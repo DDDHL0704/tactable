@@ -1,0 +1,101 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class CommandTopScoreTests
+{
+    [Theory]
+    [InlineData("draw")]
+    [InlineData("discard")]
+    [InlineData("return")]
+    [InlineData("prevent")]
+    [InlineData("empty")]
+    [InlineData("last")]
+    [InlineData("free")]
+    [InlineData("skip")]
+    [InlineData("poor")]
+    [InlineData("blocked")]
+    public async Task RevealUsesCurrentTopAfterStrainAndSettlesOnce(string mode)
+    {
+        await using var game = new SkirmishOpeningTests.Game();
+        var demo = await game.Demo();
+        var cost = mode == "free" ? 0 : 2;
+        var score = mode is "poor" or "free" ? 0 : 2;
+        var operations = JsonSerializer.Deserialize<EffectOp[]>("""
+            [
+              {"type":"choose","source":{"kind":"ally","objectKind":"figure"},"choiceId":"payer","prompt":"选择棋子","required":false},
+              {"type":"if","condition":{"type":"hasTargets","target":{"kind":"context","selector":"choice.payer","objectKind":"figure"}},
+               "then":[{"type":"strain","target":{"kind":"context","selector":"choice.payer"},"amount":1},
+                       {"type":"revealCommandForScore"}]}
+            ]
+            """, Database.Json)!;
+        if (mode == "blocked")
+            operations = [new("preventCommandDraw"), .. operations];
+        await game.Join(demo with
+        {
+            Cards = [.. demo.Cards.Select(c => c.Id switch
+            {
+                "p1-card-02" => c with { Name = "补给", Cost = cost },
+                "p1-card-03" => c with { Name = "整备", Cost = 1 },
+                _ => c
+            }), new("kit", "联络", "upgrade", 1, null, null, null) { SkirmishUpgrade = new(null, "regular") }],
+            Effects = [new("offer", 1, new("card", "kit"), "triggered", [RuleTiming.RoundEnd], operations)
+            {
+                Conditions = new("compare") { Ref = "source.hasCommandTop", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) }
+            }]
+        });
+        var id = (await game.Group("p1", 3)).FigureIds[0];
+        await game.Red.Apply(new { type = "figure.move", figureId = id, x = 1, y = 1 }, game.Token);
+        await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
+        int count = mode switch { "empty" => 1, "last" => 2, _ => 3 };
+        for (var i = 1; i <= count; i++)
+            await game.Red.Apply(new { type = "card.add", defId = $"p1-card-{i:00}", zoneId = "p1-deck" }, game.Token);
+        if (score > 0)
+            await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = score }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        var prevent = mode is "prevent" or "last";
+        var reveal = mode is not ("skip" or "empty" or "last");
+        if (mode != "empty")
+            view = await game.Choose(game.Red, view, mode == "skip" ? "@skip" : id);
+        if (mode is not ("skip" or "empty"))
+            view = await game.Choose(game.Red, view, prevent ? "1" : "@skip");
+        var action = mode switch { "free" => "draw", "poor" or "prevent" or "blocked" => "discard", _ => mode };
+        var label = prevent ? "整备" : "补给";
+        if (reveal)
+        {
+            Assert.Contains(label, view.Action.Choice!.Prompt);
+            Assert.Equal(mode is not ("poor" or "blocked"), view.Action.Choice.Options!.Any(o => o.Id == "draw"));
+            if (mode == "draw")
+            {
+                var other = await game.Restart();
+                Assert.Null(other.Action.Choice!.Options);
+                Assert.Contains(other.Log, l => l.Text.Contains($"展示指令牌「{label}」"));
+                view = await game.Pending(game.Red, other);
+            }
+            view = await game.Choose(game.Red, view, action);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(reveal ? 1 : 0, view.Log.Count(l => l.Text.Contains("展示指令牌「")));
+        static ZoneView Zone(TableView table, string kind) => table.Zones.Single(z => z.Id == $"p1-{kind}");
+        static int Points(TableView table) => table.Trackers.Single(t => t.Id == "vp-p1").Value;
+        var delta = action == "discard" ? (prevent ? 1 : cost) : action == "draw" ? -cost : 0;
+        Assert.Equal(score + delta, Points(view));
+        Assert.Equal(action == "draw" ? 2 : 1, Zone(view, "hand").Count);
+        Assert.Equal((prevent ? 1 : 0) + (action == "discard" ? 1 : 0), Zone(view, "discard").Count);
+        Assert.Equal(count - Zone(view, "hand").Count - Zone(view, "discard").Count, Zone(view, "deck").Count);
+        Assert.Equal(!prevent && reveal ? 1 : 0, view.Figures.Single(f => f.Id == id).Damage);
+        if (action is "draw" or "discard")
+            Assert.Equal(prevent ? "p1-card-03" : "p1-card-02", Zone(view, action == "draw" ? "hand" : "discard").Cards[^1].DefId);
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(score, Points(undo));
+        Assert.Equal(count, Zone(undo, "deck").Count);
+        Assert.Equal(0, Zone(undo, "discard").Count);
+        Assert.Equal(0, Zone(undo, "hand").Count);
+        Assert.Equal(0, undo.Figures.Single(f => f.Id == id).Damage);
+    }
+}

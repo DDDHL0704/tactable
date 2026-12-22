@@ -420,6 +420,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `board.round` 读取当前轮号，`source.unitDefId` 读取来源棋子的单位定义编号。遭遇战的卡牌来源可用 `source.discardCopies` 统计己方公开弃牌区中相同定义的其他正面牌。`source.discardCommandTag.<特性>` 统计该区其他正面指令牌中使用者条件 `tags` 或 `tagsAny` 列出该特性的牌数。每次 `removeAllConditions` 后可用 `removedConditions.count` 读取这一步实际移除的状态数，没有移除时为零。
 - `source.speed` 读取来源棋子经修正的当前速度，`source.attackType` 读取当前单位面的攻击类型。没有来源棋子时引用缺失。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
+- `source.hasCommandTop` 在遭遇战中检查己方指令牌堆顶是否有可处理的指令牌。只返回布尔值，禁止抽牌时仍能展示或弃置。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。遭遇战中 `source.canDrawCommand` 为布尔值，按 `drawCommands` 的禁抽、牌区和顶牌条件判断能否抽一张指令牌。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
 - 场景、任务和故事书来源在单独的 `effect.activate` 时点可用 `source.activationActor: true`。当前激活且未失能的棋子成为 `source.figure`，由其所属座位发动，棋子费用和使用次数按该实例结算。效果保留任务规则的优先级。
@@ -605,6 +606,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reduceOpponentControl` | 遭遇战中由使用者选所在或相邻的一个标记实例或一块已标注板块，本轮只对所选对象少计对方一枚参与控制的棋子。 |
 | `preventCommandDraw` | 遭遇战本轮双方不能抽取指令牌。包括手动抽牌、效果抽牌和状态阶段自动抽牌。 |
 | `preventOpponentCommands` | 遭遇战本轮对方不能打出指令牌，包括手动打出、阶段、攻防、掷骰和取消响应。 |
+| `revealCommandForScore` | 无参数。仅用于 `round.end`。公开展示此时己方指令牌堆顶的牌名和费用。效果方可花费等量胜利点抽取、弃置并获得等量胜利点或原样放回。分数不足或禁抽时不提供抽取。零费用仍可选。空堆直接跳过。沿用抽牌和弃牌触发。 |
 | `drawCommands` | 遭遇战中从本方牌堆顶私下抽 `count` 张指令牌，张数为正整数。对手能看到增加的手牌背面和数量，看不到牌面。遇到空堆或不可抽牌即止。若填写 `discardOnePrompt`，持牌方只能从本次抽到的牌中选一张公开弃置。仅抽到一张时自动弃置，没有抽到时跳过。 |
 | `returnRandomCommand` | 遭遇战中随机从对手手中取一张可用指令牌，暗置回对手牌堆顶。空手时跳过。 |
 | `inspectBothCommandTops` | 无参数。遭遇战中，发动方私下查看双方各自最上面的一张指令牌，可跳过或将其中一张公开弃至原持有方的弃牌区。空堆和不可用的顶牌不提供选项，不向下找牌。未弃的牌不移动。 |

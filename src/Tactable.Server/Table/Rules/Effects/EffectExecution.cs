@@ -985,6 +985,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(Seat);
         if (key == "source.deck")
             return JsonSerializer.SerializeToElement(SourceDeckId);
+        if (key == "source.hasCommandTop")
+            return JsonSerializer.SerializeToElement(CommandTop() is not null);
         if (key == "source.canDrawCommand")
             return JsonSerializer.SerializeToElement(CommandDrawZones() is { } zones
                 && zones.Deck.Cards.FirstOrDefault() is { } top && UsableCommand(top, Seat));
