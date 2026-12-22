@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Tactable.Server.Content;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -43,6 +44,9 @@ internal sealed partial class BoardActions
             throw new OperationError("供应附属牌由小组效果更换或归还");
         foreach (var card in drawn)
             ValidateDestination(card, from, to);
+        if (rules is not null && seat == to.Owner && drawn.SequenceEqual(from.Cards.Take(count))
+            && EffectExecution.QueueCommandSearch(rules, from, to, count))
+            return $"从 {from.Name} 开始抽牌";
         foreach (var card in drawn)
             from.Cards.Remove(card);
         to.Cards.AddRange(drawn.Select(card => card with { FaceUp = to.Visibility == "all", Exhausted = false }));

@@ -99,7 +99,11 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
             return;
-        var amount = Number("amount");
+        SufferStrain(figure, Number("amount"));
+    }
+
+    private void SufferStrain(FigureView figure, int amount)
+    {
         if (rules.Room.Mode == "skirmish" && amount > 0)
         {
             amount = ReplaceEnemyStrain(figure, amount);

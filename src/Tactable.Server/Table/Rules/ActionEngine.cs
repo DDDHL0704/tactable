@@ -788,9 +788,15 @@ internal static class ActionEngine
             }
             // 复位、抽牌、轮末效果、交接先手。轮末效果新横置的牌不能再复位一次。
             ModePreset.ReadySkirmish(rules.Board);
-            if (rules.Board.SkirmishSetupCompleted)
-                SkirmishCommandCards.Draw(rules, opening: false);
+            if (rules.Board.SkirmishSetupCompleted && SkirmishCommandCards.Draw(rules, opening: false))
+                return $"第 {rules.Board.Round} 回合抽取指令牌";
         }
+        QueueRoundEnd(rules);
+        return $"确认结束第 {rules.Board.Round} 回合";
+    }
+
+    internal static void QueueRoundEnd(RuleBatchContext rules)
+    {
         rules.RoundEndPending = true;
         rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
         if (rules.Board.SkirmishSetupCompleted)
@@ -798,7 +804,6 @@ internal static class ActionEngine
             CommandPlay.QueueWindow(rules, RuleTiming.RoundEnd);
             SkirmishHazards.Queue(rules);
         }
-        return $"确认结束第 {rules.Board.Round} 回合";
     }
 
     private static string FinishSkirmishStatus(RuleBatchContext rules)

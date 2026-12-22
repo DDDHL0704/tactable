@@ -6,14 +6,25 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class SkirmishCommandCards
 {
-    internal static void Draw(RuleBatchContext rules, bool opening)
+    internal const string AfterDraw = "skirmish.afterDraw";
+
+    internal static void FinishDraw(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        if (trigger.Data!.Value.GetBoolean())
+            SkirmishSetup.AfterDraw(rules);
+        else
+            ActionEngine.QueueRoundEnd(rules);
+    }
+
+    internal static bool Draw(RuleBatchContext rules, bool opening)
     {
         var board = rules.Board;
         if (CommandPlay.DrawBlocked(board))
         {
             rules.Log(RuleTiming.RoundStatus, "本轮双方不能抽取指令牌");
-            return;
+            return false;
         }
+        var pending = false;
         var commands = rules.Room.Package.Cards.Where(card => card.Deck == "command")
             .Select(card => card.Id).ToHashSet();
         var terminals = opening ? [] : ControlledTerminals(rules.Room, board);
@@ -41,6 +52,11 @@ internal static class SkirmishCommandCards
             var drawn = deck.Cards.Take(count).TakeWhile(CanDraw).ToArray();
             if (drawn.Length == 0)
                 continue;
+            if (EffectExecution.QueueCommandSearch(rules, deck, hand, drawn.Length))
+            {
+                pending = true;
+                continue;
+            }
             deck.Cards.RemoveRange(0, drawn.Length);
             for (var i = 0; i < drawn.Length; i++)
             {
@@ -51,6 +67,10 @@ internal static class SkirmishCommandCards
             }
             rules.Log(RuleTiming.CardDraw, $"{rules.Room.Seats[seat].Label} 抽取 {drawn.Length} 张指令牌");
         }
+        // 抽到的牌也可能参加接下来的开场或轮末窗口，必须等双方抽完再收集。
+        if (pending)
+            rules.EnqueueContinuation(AfterDraw, System.Text.Json.JsonSerializer.SerializeToElement(opening));
+        return pending;
     }
 
     private static int DealOpeningCommands(RuleBatchContext rules, string seat, ZoneState deck, ZoneState hand, int count)
