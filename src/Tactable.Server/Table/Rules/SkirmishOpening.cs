@@ -147,6 +147,9 @@ internal static class SkirmishOpening
         var package = rules.Room.Package;
         var selected = package.Scenarios.Single(s => s.Id == id);
         var board = rules.Board;
+        var previous = SkirmishTrackers.For(scenario).Select(tracker => tracker.Id).ToHashSet();
+        board.Trackers.RemoveAll(tracker => previous.Contains(tracker.Id));
+        board.Trackers.AddRange(SkirmishTrackers.For(selected));
         rules.SelectScenario(id);
         var map = package.Maps.Single(item => item.Id == selected.MapId);
         board.Map = map with { Edges = [.. map.Edges] };
