@@ -37,7 +37,7 @@
 - 地图可加 `tileCells?: Record<string, [number, number][]>`。每个键是地图上一个板块实例的显示名，重名板块须各自编号。每块至少有一个有效格，同一格不能重复归属。选项同时标明该板块第一个格子的位置。
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
-- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
 - 门边可写 `openSeats`，值是由 `"p1"` 和 `"p2"` 组成的数组。只允许列出的座位用互动打开，空数组允许零个座位。写了 `openSeats` 时以它判定开门权限。省略时两方都有开门资格，仍受 `locked` 限制。关着的门无论谁能开，几何阻挡都相同。
@@ -1386,17 +1386,22 @@ type Roll = {
       "then": [{ "type": "score", "points": 6 }] }] }] }
 ```
 
-遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean, tokenOwner?: "owner" | "opponent"}]`，声明本任务里哪些标记可以拾取：
+遭遇战场景可填 `carry: [{tokenDefIds: string[], limit?: number, speed?: number, health?: number, baseSize?: {w, h}, interact?: boolean, tokenOwner?: "owner" | "opponent", noAttackBaseSize?: {w, h}, blockedByImpassable?: boolean, denyOpponentVictory?: boolean}]`，声明本任务里哪些标记可以拾取：
 
 - 列出的标记不必是 `kind: "objective"`，补给箱也可以。同一种标记在别的场景里不受影响。暗放的标记要能拾取，定义仍须写 `kind: "objective"`。
 - `limit` 是每枚棋子最多带几个，按整条规则合计，省略不限。到上限后不再列为互动目标，直接提交也会被拒绝。
 - `speed`、`health` 是携带时的加减，可为负数。带几个都只加一次，不同规则可以相加。失去生命加成后伤害已够的棋子按现有流程击败。
 - `baseSize` 只允许这种体型的棋子拾取。`interact: false` 表示不能互动拾取，只能由任务效果用 `pickUpToken` 给。 `tokenOwner` 限定只能拾取属于本方或对方的标记，没有归属的标记不能拾取。 带生命的标记写进规则后也能拾取，已受的伤害保留。
 - 能互动拾取的标记在桌面视图里带 `kind: "objective"`，和任务标记一样显示。拾取仍走 `interact` 或 `token.pickup`，花 1 个互动行动。被击败时标记掉在所在格。携带时的攻击和防御加减用现有攻击时点写。 遭遇战里正被携带的标记不能被攻击。
+- `noAttackBaseSize` 让这种体型的棋子带着标记时不能攻击，攻击候选和直接提交都会给出原因。放下后立刻恢复。
+- `blockedByImpassable: true` 时，只隔一条不可通行的边或一个不可通行的角，不算和这种标记相邻，不能拾取。其他相邻判断不变。
+- `denyOpponentVictory: true` 时，只要有棋子带着这种标记，它的对方就不能获胜，满 40 分也继续打。标记掉落或被弃掉后，按当时的分数判胜。携带方自己满 40 分照常获胜，分数比对方低也算。
 - 同一种标记只能属于一条规则，也不能是计分标记。不能和剧本同时使用。
 
 ```json
-{ "carry": [{ "tokenDefIds": ["supply-box"], "limit": 1, "speed": -1 }] }
+{ "carry": [{ "tokenDefIds": ["supply-box"], "limit": 1, "speed": -1 },
+            { "tokenDefIds": ["beacon"], "blockedByImpassable": true, "denyOpponentVictory": true },
+            { "tokenDefIds": ["heavy-crate"], "noAttackBaseSize": { "w": 1, "h": 1 } }] }
 ```
 
 遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。处于阻挡地形时，该标记可作为互动和判断控制的量距端点，不能借此穿过阻挡格。以下两种选项互斥。
@@ -1493,17 +1498,28 @@ type Roll = {
    "operations": [{ "type": "doubleDefeatPoints" }] }]
 ```
 
-没有剧本的场景可用 `trackers: { id, name, nameZh?, perSeat, value }[]` 声明公开计数器，抽任务的场景在抽中后生效。
+没有剧本的场景可用 `trackers: { id, name, nameZh?, perSeat, value, controlledTokenDefIds?, bonus? }[]` 声明公开计数器，抽任务的场景在抽中后生效。
 
 - `value` 是初始值，非负整数。`perSeat: true` 双方各有一份，桌上的编号是 `<id>-p1`、`<id>-p2`；填 `false` 时双方共用一份。
 - 效果里一律写 `id`，每方一份的自动取当前结算方的那份。可用于 `resource`、`cost.type`、`cost.resource`、`counter` 条件和数值引用。`resource.target: "opponent"` 改对方的那份。
 - 双方都看得到数值，变动写进公开日志。玩家可以手动调数值，不能移除。
 - 编号不能用 `vp`、`control`、`threat` 这类预设编号，也不能和剧本同时使用。
+- 填 `controlledTokenDefIds` 后数值由引擎维护，等于这一方现在控制了几个这些标记（正面朝上的才算）。移动、拾取和效果结算后都会重算，手动改的数值也会被盖掉。要写 `perSeat: true`、`value: 0`，不能和 `bonus` 同时填。
 - `bonus` 把计数器算作额外胜利分，须填 `perSeat: true`。判胜和比较分数时加上，不写进已得的胜利点，也不能花掉或转走。桌上的计数器带 `bonus: true`，双方都看得到。
   - `bonus: {}` 由任务效果用 `resource` 加减。
   - `bonus: { per, points }` 按当前局面算，每符合一个给 `points` 分。`per` 是 `all` 或 `region` 的棋子、标记物筛选，站在各自一方看。局面变了，每次操作结算完就重算。
   - `tiers: [2, 5, 10]` 代替 `points`，表示有 1、2、3 个时各给几分，再多按最后一档。
   - `condition` 可再加一个条件，不满足时为 0。
+
+地图边的 `passThrough.trackerId` 可以直接写这种编号，这样控制某个标记的一方可以穿过一段墙，移动、视线、数格和相邻都放行，对方照样被挡：
+
+```json
+{ "trackers": [{ "id": "bridge", "name": "控制台", "perSeat": true, "value": 0, "controlledTokenDefIds": ["console"] }] }
+```
+
+```json
+{ "id": "v:6,3", "kind": "wall", "open": false, "passThrough": [{ "trackerId": "bridge", "minValue": 1 }] }
+```
 
 例如双方各有 1 枚人情，激活期间可交给对方换 2 移动点；浓雾有几枚，攻击精度就减几：
 
