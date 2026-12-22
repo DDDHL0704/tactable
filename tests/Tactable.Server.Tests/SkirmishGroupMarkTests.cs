@@ -179,9 +179,9 @@ public sealed class SkirmishGroupMarkTests
         await using var game = new Game();
         await game.Join(await Package(game, Effect("hide", RuleTiming.SkirmishSetupComplete, """
                 [{"type":"forEachSeat","limit":1,"operations":[
-                  {"type":"placeSecretMarker","markerId":"trap","label":"陷阱","target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}},
-                  {"type":"placeSecretMarker","markerId":"cache","label":"储备","optional":true,"target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}},
-                  {"type":"placeSecretMarker","markerId":"cache","label":"储备","optional":true,"target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"}}]}]
+                  {"type":"placeSecretMarkers","target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"army","relation":"ally"},
+                   "markers":[{"markerId":"trap","label":"陷阱"},{"markerId":"cache","label":"储备","optional":true},
+                     {"markerId":"cache","label":"储备","optional":true}]}]}]
                 """),
             Effect("reveal", RuleTiming.FigureDefeated, """
                 [{"type":"revealSecretMarkers","target":{"kind":"context","objectKind":"deploymentGroup","selector":"defeat.groupId"}},
@@ -194,15 +194,22 @@ public sealed class SkirmishGroupMarkTests
         await game.Group("p2", 3);
         foreach (var index in new[] { 0, 1 })
             await game.Red.Apply(new { type = "figure.move", figureId = groups[index].FigureIds[0], x = 0, y = 3 + index }, game.Token);
-        var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
-        view = await game.Choose(game.Red, view, groups[0].Id);
-        // 放过标记的组不再列出。
-        Assert.DoesNotContain(view.Action.Choice!.Options!, option => option.Id == groups[0].Id);
-        view = await game.Choose(game.Red, view, groups[1].Id);
-        view = await game.Choose(game.Red, view, "@skip");
         SecretMarkerView[]? Secret(TableView table, int index) => table.Groups.Single(g => g.Id == groups[index].Id).SecretMarkers;
-        Assert.Equal([("trap", "陷阱")], Secret(view, 0)!.Select(m => (m.Id!, m.Label!)));
-        Assert.Equal([("cache", "储备")], Secret(view, 1)!.Select(m => (m.Id!, m.Label!)));
+        var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        Assert.Contains("陷阱", view.Action.Choice!.Prompt);
+        // 先选靠后的组，好看出记录有没有跟着选的先后走。
+        view = await game.Choose(game.Red, view, groups[1].Id);
+        // 选过的组不再列出。没全部选完时，对手看不到先选了哪一组，重启后也一样。
+        Assert.DoesNotContain(view.Action.Choice!.Options!, option => option.Id == groups[1].Id);
+        Assert.Contains("储备", view.Action.Choice.Prompt);
+        var waiting = await game.Restart();
+        Assert.All(waiting.Groups, group => Assert.Null(group.SecretMarkers));
+        Assert.DoesNotContain("陷阱", JsonSerializer.Serialize(waiting, Database.Json));
+        view = await game.Choose(game.Red, view, groups[0].Id);
+        view = await game.Choose(game.Red, view, "@skip");
+        Assert.Contains($"在 {groups[0].Label}、{groups[1].Label} 上各暗放 1 枚标记", view.Log.Last(l => l.Text.Contains("暗放")).Text);
+        Assert.Equal([("cache", "储备")], Secret(view, 0)!.Select(m => (m.Id!, m.Label!)));
+        Assert.Equal([("trap", "陷阱")], Secret(view, 1)!.Select(m => (m.Id!, m.Label!)));
         Assert.Null(Secret(view, 2));
 
         var blue = await game.Restart();
@@ -213,22 +220,22 @@ public sealed class SkirmishGroupMarkTests
         Assert.DoesNotContain("储备", json);
         Assert.DoesNotContain("\"trap\"", json);
         // 全灭时揭示，变成普通的组标记。
-        var fallen = await Defeat(game, groups[1].FigureIds[0]);
-        Assert.Null(Secret(fallen, 1));
-        Assert.Equal([groups[1].Id], Marked(fallen, "cache"));
+        var fallen = await Defeat(game, groups[0].FigureIds[0]);
+        Assert.Null(Secret(fallen, 0));
+        Assert.Equal([groups[0].Id], Marked(fallen, "cache"));
         Assert.Equal(4, Points(fallen, "p2"));
-        view = await Defeat(game, groups[0].FigureIds[0]);
+        view = await Defeat(game, groups[1].FigureIds[0]);
         Assert.Equal(4 + 4 + 10, Points(view, "p2"));
         view = await game.Red.Apply(new { type = "undo" }, game.Token);
-        Assert.Equal(("trap", 4), (Secret(view, 0)!.Single().Id, Points(view, "p2")));
+        Assert.Equal(("trap", 4), (Secret(view, 1)!.Single().Id, Points(view, "p2")));
         blue = await game.Blue.View(v => v.Seq >= view.Seq, game.Token);
-        Assert.Null(Secret(blue, 0)!.Single().Id);
+        Assert.Null(Secret(blue, 1)!.Single().Id);
     }
 
     [Theory]
     [InlineData("round.end", """{"type":"doubleDefeatPoints"}""")]
-    [InlineData("round.end", """{"type":"placeSecretMarker","markerId":"trap","label":"陷阱","target":{"kind":"playerChoice","objectKind":"figure"}}""")]
-    [InlineData("round.end", """{"type":"placeSecretMarker","markerId":"trap","target":{"kind":"playerChoice","objectKind":"deploymentGroup"}}""")]
+    [InlineData("round.end", """{"type":"placeSecretMarkers","markers":[{"markerId":"trap","label":"陷阱"}],"target":{"kind":"playerChoice","objectKind":"figure"}}""")]
+    [InlineData("round.end", """{"type":"placeSecretMarkers","markers":[{"markerId":"trap"}],"target":{"kind":"playerChoice","objectKind":"deploymentGroup"}}""")]
     [InlineData("round.end", """{"type":"score","points":1,"per":{"kind":"all","objectKind":"token","groupMarker":"scout"}}""")]
     public async Task RejectsInvalidDefinitions(string timing, string operation)
     {

@@ -11,7 +11,7 @@ internal sealed partial class EffectValidation
     // 部署组上的暗放标记、击败分翻倍和延后部署，只给任务来源用。
     private bool ValidateGroupMarkOperation(string type, Arguments args, OperationScope scope)
     {
-        if (type is not ("doubleDefeatPoints" or "placeSecretMarker" or "revealSecretMarkers" or "setAsideGroup" or "deployAsideGroup"))
+        if (type is not ("doubleDefeatPoints" or "placeSecretMarkers" or "revealSecretMarkers" or "setAsideGroup" or "deployAsideGroup"))
             return false;
         Require(scope.MissionSource, $"{args.Label}只能用于任务来源");
         if (type == "doubleDefeatPoints")
@@ -33,9 +33,8 @@ internal sealed partial class EffectValidation
             args.Check("regionId", value => String(value) is { } id && missionRegions.Contains(id));
             return true;
         }
-        args.Check("markerId", value => MarkerId(String(value)));
-        args.String("label");
-        args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+        args.Check("markers", value => ArrayOf(value, item => ReadObject<SecretMarkerSpec>(item, args.Label + "的 markers") is var marker
+            && MarkerId(marker.MarkerId) && Text(marker.Label), 8));
         return true;
     }
 }
