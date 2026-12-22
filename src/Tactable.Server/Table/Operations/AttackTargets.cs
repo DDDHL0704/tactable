@@ -334,8 +334,7 @@ internal sealed partial class BoardActions
         var objectAttackRules = token?.AttackRules ?? state?.AttackRules;
         if (!CanAttackObject(objectAttackRules, attacker))
             return new(target, label, [], ObjectAttackerBlocked);
-        if (objectAttackRules?.IgnoreFigureBlockers == true)
-            sight = sight with { IgnoreFigures = true };
+        sight = ObjectSight(objectAttackRules, sight);
 
         if (token is not null)
         {

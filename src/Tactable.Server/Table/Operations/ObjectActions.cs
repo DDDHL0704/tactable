@@ -46,6 +46,21 @@ internal sealed partial class BoardActions
     private string? ObjectRuleSeat(FigureView figure) =>
         board.Story is null ? figure.Owner : MissionAffiliation.Seat(room.Package, figure);
 
+    private AttackSight ObjectSight(ObjectAttackRules? rules, AttackSight sight = default)
+    {
+        if (rules?.IgnoreFigureBlockers == true)
+            return sight with { IgnoreFigures = true };
+        if (rules?.IgnoreFigureBlockerSeat is not { } ignoredSeat || sight.IgnoreFigures)
+            return sight;
+
+        // 叠加攻击方已有的挡线例外。剧情中不参与阵营判定的棋子仍会遮挡。
+        var ignored = new HashSet<string>(sight.IgnoredFigureIds ?? [], StringComparer.Ordinal);
+        foreach (var figure in board.Figures)
+            if (ObjectRuleSeat(figure) == ignoredSeat)
+                ignored.Add(figure.Id);
+        return sight with { IgnoredFigureIds = [.. ignored] };
+    }
+
     private void OfferObjectDefense(RuleBatchContext rules)
     {
         var attack = CurrentAttack;

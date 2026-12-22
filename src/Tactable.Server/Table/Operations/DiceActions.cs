@@ -54,7 +54,7 @@ internal sealed partial class BoardActions
                 if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
                     throw new OperationError(ObjectIncapacitated);
                 var attackRules = token?.AttackRules ?? state?.AttackRules;
-                var sight = new AttackSight(IgnoreFigures: attackRules?.IgnoreFigureBlockers == true);
+                var sight = ObjectSight(attackRules);
                 if (!CanAttackObject(attackRules, attacker))
                     throw new OperationError(ObjectAttackerBlocked);
                 instanceId = state?.InstanceId;

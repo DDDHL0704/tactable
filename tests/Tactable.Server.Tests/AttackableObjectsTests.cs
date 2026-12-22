@@ -89,8 +89,13 @@ public sealed class AttackableObjectsTests
     [InlineData("token", true, false)]
     [InlineData("door", false, false)]
     [InlineData("door", true, false)]
+    [InlineData("token", false, false, "p1")]
+    [InlineData("token", false, false, "p2")]
+    [InlineData("token", false, false, "p1", true)]
+    [InlineData("door", false, false, "p1")]
+    [InlineData("door", false, false, "p2")]
     public async Task AttackableObjectCanIgnoreFigureSightDuringPreviewAndAttack(
-        string targetKind, bool ignoreFigureBlockers, bool onTarget)
+        string targetKind, bool ignoreFigureBlockers, bool onTarget, string? ignoredSeat = null, bool neutral = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -98,6 +103,9 @@ public sealed class AttackableObjectsTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var scenario = package["scenarios"]![0]!;
+        if (neutral)
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!["ignoreMissionAffiliation"] = true;
+        var visible = ignoreFigureBlockers || onTarget || ignoredSeat == "p1" && !neutral;
         var objectTarget = targetKind == "token"
             ? """{"kind":"token","ref":"crate"}"""
             : """{"kind":"door","doorId":"north"}""";
@@ -110,6 +118,7 @@ public sealed class AttackableObjectsTests
             targetSetup["y"] = 0;
             targetSetup["attackable"] = JsonNode.Parse("""{"health":4}""");
             targetSetup["attackable"]!["ignoreFigureBlockers"] = ignoreFigureBlockers;
+            targetSetup["attackable"]!["ignoreFigureBlockerSeat"] = ignoredSeat;
         }
         else
         {
@@ -117,6 +126,7 @@ public sealed class AttackableObjectsTests
                 [{"id":"north","edgeIds":["v:6,4"],"attackable":{"health":4}}]
                 """);
             scenario["script"]!["doors"]![0]!["attackable"]!["ignoreFigureBlockers"] = ignoreFigureBlockers;
+            scenario["script"]!["doors"]![0]!["attackable"]!["ignoreFigureBlockerSeat"] = ignoredSeat;
         }
         scenario["script"]!["events"] = JsonNode.Parse($$$"""
             [{"id":"reinforce","name":"加固物件","when":{"type":"manual"},"mode":"manual",
@@ -160,8 +170,8 @@ public sealed class AttackableObjectsTests
             target = new { kind = targetKind, id = targetId }, attackDice = new[] { "strike" },
             defenseDice = Array.Empty<string>() }, token);
         var manual = Assert.Single(view.Rolls);
-        Assert.Equal(ignoreFigureBlockers || onTarget, manual.Measure!.Los);
-        if (ignoreFigureBlockers || onTarget)
+        Assert.Equal(visible, manual.Measure!.Los);
+        if (visible)
         {
             Assert.Equal(3, manual.Measure.Distance);
             Assert.True(manual.Tally!.Hit);
@@ -172,7 +182,7 @@ public sealed class AttackableObjectsTests
         await hero.Apply(new { type = "undo" }, token);
         view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var targetIds = view.Action.Available.Single(item => item.Type == "attack").TargetIds!;
-        if (ignoreFigureBlockers || onTarget)
+        if (visible)
         {
             Assert.Contains(targetId, targetIds);
             view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id,
@@ -654,6 +664,18 @@ public sealed class AttackableObjectsTests
         var tokens = package["scenarios"]![0]!["tokens"]!.AsArray();
         tokens[0]!["faceUp"] = faceUp;
         tokens.Add(new JsonObject { ["defId"] = "crate", ["x"] = 4, ["y"] = 0, ["attackTargetRef"] = reference });
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RejectUnknownObjectSightSeat()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["tokens"]![0]!["attackable"] =
+            JsonNode.Parse("""{"health":4,"ignoreFigureBlockerSeat":"p3"}""");
         using var response = await StoryDataTests.Import(http, package);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
     }
