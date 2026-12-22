@@ -115,12 +115,15 @@ public sealed record ActivationView(string GroupId, string Seat, string? FigureI
 }
 public sealed record PendingDefeatView(string FigureId);
 public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
+public sealed record InteractionRegionView(string Id, string Label, Cell[] Cells);
 public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
     string[]? TargetIds = null, int[][]? CellOptions = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? TargetLabels { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteractionRegionView[]? TargetRegions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[][]? RotationOptions { get; init; }
 
@@ -152,6 +155,9 @@ public sealed record PlacementChoiceView(string FigureId, string FigureLabel, in
 public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteractionRegionView? Region { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Cell? Cell { get; init; }
 
