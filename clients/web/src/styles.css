@@ -4349,7 +4349,15 @@ a.button.primary {
   display: grid;
   gap: 2px;
 }
-.pb-decks button {
+/* 遭遇战单位按阵营分页（#1126）：横排，样子和左边的牌堆列一样。 */
+.pb-factions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: -4px;
+}
+.pb-decks button,
+.pb-factions button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4361,20 +4369,24 @@ a.button.primary {
   font-size: 13px;
   text-align: left;
 }
-.pb-decks button span {
+.pb-decks button span,
+.pb-factions button span {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.pb-decks button:hover {
+.pb-decks button:hover,
+.pb-factions button:hover {
   color: var(--text);
   background: var(--panel-2);
 }
-.pb-decks button.on {
+.pb-decks button.on,
+.pb-factions button.on {
   color: var(--text);
   background: var(--seat-soft);
 }
-.pb-decks b {
+.pb-decks b,
+.pb-factions b {
   min-width: 18px;
   padding: 0 5px;
   border-radius: var(--radius);
@@ -5127,6 +5139,51 @@ button:disabled .deploy-cost {
 .choice-options button.armed {
   border-color: var(--accent);
   background: var(--panel-2);
+}
+/* 要打的指令牌（#1125）：标题独占一行，下面小牌和“都不打”并排。牌多了横着滚，不往下撑，地图不被盖住。 */
+.choice-panel.cards .choice-prompt {
+  flex-basis: 100%;
+}
+.choice-cards {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+}
+.choice-card {
+  flex: none;
+  width: 76px;
+  padding: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  font: 600 13px/1.3 var(--font-ui);
+  color: var(--text-2);
+}
+.choice-card .mini-card {
+  width: 64px;
+}
+.choice-card:hover:not(:disabled) .mini-card,
+.choice-card:focus-visible .mini-card,
+.choice-card.armed .mini-card {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.choice-card:hover:not(:disabled),
+.choice-card.armed {
+  color: var(--text);
+}
+.choice-card-label {
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-align: center;
 }
 .choice-panel.wait {
   padding: 6px 16px 6px 24px;
