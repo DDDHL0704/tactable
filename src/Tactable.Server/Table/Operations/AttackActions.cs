@@ -642,6 +642,7 @@ internal sealed partial class BoardActions
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {
             Automatic = true, Target = target, TargetCell = currentPosition.Cell, TargetAudience = audience,
+            TargetLabel = assessed.Label, TargetMultiCell = TargetOccupiesMultipleCells(target),
             WeaponCardId = state.Weapon?.CardId,
             TargetInstanceId = target.Kind == "door" ? board.DoorObjects[target.Id].InstanceId : null
         };

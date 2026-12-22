@@ -374,6 +374,15 @@ internal sealed partial class BoardActions
         return new(target, label, [new(target, null, distance, state!.InstanceId)], null);
     }
 
+    // 占格看出手时的完整目标。即使只能瞄准一格，其他公开占格也要计入。
+    private bool TargetOccupiesMultipleCells(AttackTarget target) => target.Kind switch
+    {
+        "figure" => board.Figures.Single(f => f.Id == target.Id) is { W: > 1 } or { H: > 1 },
+        "token" when board.Tokens.Find(t => t.Id == target.Id) is { } main =>
+            AttackParts(main).Any(part => part.X != main.X || part.Y != main.Y),
+        _ => false
+    };
+
     private IEnumerable<TokenView> AttackParts(TokenView target)
     {
         yield return target;
