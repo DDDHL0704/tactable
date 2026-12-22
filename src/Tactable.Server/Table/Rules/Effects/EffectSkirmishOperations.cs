@@ -86,6 +86,10 @@ internal sealed partial class EffectExecution
             : InstanceMarkers.Count(markers, markerId);
     }
 
+    private static bool IsWithin(BoardGeometry geometry, EffectTarget space, EffectTarget figure, TargetSpec nearby) =>
+        Points(figure).Select(cell => geometry.Distance(space.Point, cell)).Min() is { } distance
+            && (nearby.Kind == "adjacent" ? distance == 1 : distance <= nearby.Range);
+
     // 隔着墙量不出距离也算远离。
     private bool IsAwayFrom(EffectTarget target, AwayFromSpec away)
     {

@@ -646,9 +646,9 @@ internal sealed partial class EffectValidation
         if (target.NearFigure is { } nearby)
         {
             var nearbyLabel = $"{label}的 nearFigure";
-            Require(target.ObjectKind is "figure" or "hero"
+            Require(target.ObjectKind is "figure" or "hero" or "space"
                 && nearby is { Kind: "adjacent" or "range", ObjectKind: "figure" or "hero", Anchor: null, NearFigure: null },
-                $"{nearbyLabel}需要棋子目标及 adjacent 或 range 棋子筛选，起点为外层候选");
+                $"{nearbyLabel}需要棋子或格子目标及 adjacent 或 range 棋子筛选，起点为外层候选");
             ValidateTarget(nearby, nearbyLabel);
         }
         Require(target.BaseSize is null || target.ObjectKind is "figure" or "hero"
