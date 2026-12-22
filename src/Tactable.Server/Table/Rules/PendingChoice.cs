@@ -18,7 +18,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 
     public ChoiceView View(string? seat) => seat == Seat
         ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement, MovingTokenId = MovingTokenId }
-        : new(Options.Length);
+        // 选项对应手牌时，项数会让对方猜出有几张能打。
+        : new(Options.Any(option => option.CardId is not null) ? 0 : Options.Length);
 }
 
 internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);

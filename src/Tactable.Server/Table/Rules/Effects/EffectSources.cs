@@ -43,6 +43,11 @@ internal static partial class EffectRuntime
     internal static string InstanceId(string packageId, string effectId, string instance) =>
         IdPrefix + JsonSerializer.Serialize(new[] { packageId, effectId, instance });
 
+    internal static bool IsCommandResponse(PackageDef package, string instanceId) =>
+        instanceId.StartsWith(IdPrefix, StringComparison.Ordinal)
+        && JsonSerializer.Deserialize<string[]>(instanceId[IdPrefix.Length..]) is [_, var effectId, ..]
+        && package.Effects?.Any(e => e.Id == effectId && e.Source.CommandResponse is not null) == true;
+
     internal static bool OffersOnDeclaration(EffectDef effect, string timing) =>
         timing == RuleTiming.AttackDeclare && effect.Source.Kind == "card" && effect.Mode == "activated"
         && effect.Fallback != "manual" && effect.Cost?.Type != "surge";

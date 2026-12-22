@@ -21,7 +21,7 @@ internal static partial class CommandPlay
         hooks.RegisterChoice(TileChoice, (rules, option, data) =>
             Finish(rules, data!.Value.Deserialize<Batch>(Database.Json)!, option));
         hooks.RegisterChoice(PhaseChoice, ResolvePhase);
-        hooks.RegisterContinuation(PhaseChoice, (rules, trigger) => AskPhase(rules, trigger.Data!.Value));
+        hooks.RegisterContinuation(PhaseChoice, (rules, trigger) => AskPhase(rules, trigger.Data!.Value.Deserialize<PhaseCard>(Database.Json)!));
         hooks.RegisterContinuation(EndAfterStatus, (rules, _) => ActionEngine.EndRound(rules));
         hooks.RegisterContinuation(Next, (rules, trigger) => Reveal(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
         hooks.RegisterContinuation(Discard, (rules, trigger) => Finish(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
@@ -134,6 +134,16 @@ internal static partial class CommandPlay
         rules.Room.Mode == "skirmish" && !Blocked(rules.Board, seat) && hand.Id == $"{seat}-hand" && hand.Owner == seat
         && !Zone(rules, seat, "play").Disabled && !Zone(rules, seat, "discard").Disabled
         && HandCard(rules, hand, card.Id) is not null && EligibleForCard(rules, seat, figureId, card, definition);
+
+    internal static CommandOffer ResponseOffer(RuleBatchContext rules, ActiveEffect source)
+    {
+        var physical = HandCard(rules, Zone(rules, source.Seat, "hand"), source.CardId!)!;
+        var card = WithCopies(rules, [physical]).First(c => c.DefId == source.Definition.Source.Ref);
+        ChoiceOptionView[] users = source.CommandUsers is { } ids
+            ? [.. ids.Select(id => new ChoiceOptionView(id, GroupDisplay.Figure(rules.Board, rules.Board.Figures.Single(f => f.Id == id))))]
+            : [new("play", "打出")];
+        return new(card, source.Label, users, source.CommandUsers is not null);
+    }
 
     internal static void Respond(RuleBatchContext rules, EffectContinuation response) =>
         SelectPhysical(rules, response.Source.Seat, response.Source.CardId!, response.Source.FigureId,
