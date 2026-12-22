@@ -368,7 +368,8 @@ internal static partial class PackageValidation
             Require(SkirmishRegions.Valid(scenario, package.Maps.Single(map => map.Id == scenario.MapId)),
                 $"场景 {scenario.Id} 的 regions 需要唯一编号、名字和有效格子，编号不能用 zone. 开头或板块编号，也不能和剧本同时使用");
             Require(SkirmishTrackers.Valid(scenario),
-                $"场景 {scenario.Id} 的 trackers 需要唯一编号、名字和非负初始值，编号不能和胜利点等预设计数器重复，也不能和剧本同时使用");
+                $"场景 {scenario.Id} 的 trackers 需要唯一编号、名字和非负初始值，编号不能和胜利点等预设计数器重复，也不能和剧本同时使用。bonus 要求 perSeat，per 用 all 或 region 选棋子或标记物，points 和 tiers 二选一");
+            EffectValidation.ValidateBonus(package, scenario);
             Require(scenario.Tokens!.All(token => token.Zone is null
                     || token.Zone is "p1" or "p2" && scenario.HasSkirmishZones() && scenario.Script is null && token.Audience is null or "all"),
                 $"场景 {scenario.Id} 的标记 zone 须填 p1 或 p2，场景要有双方部署区，且不能和剧本同时使用");
