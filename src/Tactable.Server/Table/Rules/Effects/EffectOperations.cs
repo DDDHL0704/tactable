@@ -650,7 +650,7 @@ internal sealed partial class EffectExecution
             return;
         }
         var updated = ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + delta);
-        var detail = $"{tracker.Name} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
+        var detail = $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
         // 遭遇战的计数器双方都看得到，变动也公开记录。
         if (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish")
             state.Details.Add(detail);
@@ -674,7 +674,7 @@ internal sealed partial class EffectExecution
     {
         var high = ScorePaymentLimit();
         if (high < 1)
-            throw new OperationError("没有可支付的胜利点");
+            throw new OperationError("没有可支付的胜利分");
 
         // 正常对局不到 40 分。手动设成大数时，先缩小范围，避免按计分值创建海量选项。
         var low = 1;
@@ -691,8 +691,8 @@ internal sealed partial class EffectExecution
                 low = mid + 1;
         }
         var options = Enumerable.Range(low, high - low + 1)
-            .Select(n => new ChoiceOptionView(n.ToString(), $"支付 {n} 点胜利点")).ToArray();
-        if (Pick("payment", options, "选择支付给对方的胜利点", always: true) is not { } selected)
+            .Select(n => new ChoiceOptionView(n.ToString(), $"支付 {n} 胜利分")).ToArray();
+        if (Pick("payment", options, "选择支付给对方的胜利分", always: true) is not { } selected)
             return;
 
         var amount = int.Parse(selected, CultureInfo.InvariantCulture);
@@ -701,7 +701,7 @@ internal sealed partial class EffectExecution
         ModePreset.SetTracker(rules.Room, Board, from, (long)Board.Trackers[from].Value - amount);
         ModePreset.SetTracker(rules.Room, Board, to, (long)Board.Trackers[to].Value + amount);
         state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(amount);
-        state.Details.Add($"{rules.Room.Seats[Seat].Label}向对方支付 {amount} 点胜利点。");
+        state.Details.Add($"{rules.Room.Seats[Seat].Label} 向对方支付 {amount} 胜利分。");
         state.Changed = true;
     }
 
@@ -725,7 +725,7 @@ internal sealed partial class EffectExecution
         var fromUpdated = ModePreset.SetTracker(rules.Room, Board, fromIndex, (long)from.Value - transferred);
         var to = Board.Trackers[toIndex];
         var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
-        rules.Log("effect.result", $"{GroupDisplay.Figure(Board, figure)} 转移 {transferred} 点计分，{from.Value} → {fromUpdated.Value}，{to.Value} → {toUpdated.Value}。",
+        rules.Log("effect.result", $"{GroupDisplay.Figure(Board, figure)} 转移 {transferred} 胜利分，{SkirmishTrackers.Label(rules.Room, from)} {from.Value} → {fromUpdated.Value}，{SkirmishTrackers.Label(rules.Room, to)} {to.Value} → {toUpdated.Value}。",
             Stories.StoryVisibility.Intersect(Audience, figure.Owner));
         state.Changed = true;
     }

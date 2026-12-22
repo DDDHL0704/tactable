@@ -623,9 +623,9 @@ internal sealed partial class EffectExecution
         var hand = CommandDrawZones()?.Hand;
         List<ChoiceOptionView> options = [];
         if (hand is not null && score >= cost)
-            options.Add(new("draw", $"花费 {cost} 点胜利点抽取"));
+            options.Add(new("draw", $"花费 {cost} 胜利分抽取"));
         if (discard is not null && (long)score + cost <= int.MaxValue)
-            options.Add(new("discard", $"弃置并获得 {cost} 点胜利点"));
+            options.Add(new("discard", $"弃置并获得 {cost} 胜利分"));
         options.Add(new("return", "放回牌堆顶"));
 
         const string key = "commandTop";
@@ -645,7 +645,7 @@ internal sealed partial class EffectExecution
             DrawCards(top.Deck, hand!, 1, Seat, null);
         else
             DiscardTop(top.Deck, discard!, 1);
-        state.Details.Add($"{(draw ? "抽取" : "弃置")}{label}，胜利点 {score} → {updated.Value}。");
+        state.Details.Add($"{(draw ? "抽取" : "弃置")}{label}，{rules.Room.Seats[Seat].Label} 胜利分 {score} → {updated.Value}。");
     }
 
     private void DrawCommands()

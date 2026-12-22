@@ -79,7 +79,7 @@ public sealed class SkirmishBonusTests
         var won = await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta = 1 }, game.Token);
         Assert.Equal("p1", won.SkirmishResult?.Winner);
         Assert.Equal((34, 0), Values(won, "vp"));
-        Assert.Contains(won.Log, entry => entry.Text.Contains("40 比 0", StringComparison.Ordinal));
+        Assert.Contains(won.Log, entry => entry.Text.Contains("红方 40 : 蓝方 0", StringComparison.Ordinal));
         Assert.Null((await game.Red.Apply(new { type = "undo" }, game.Token)).SkirmishResult);
     }
 

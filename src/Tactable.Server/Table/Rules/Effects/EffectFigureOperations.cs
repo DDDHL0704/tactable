@@ -139,7 +139,8 @@ internal sealed partial class EffectExecution
             story.RemoveStoryToken(token, reason, Seat);
         else
             new BoardActions(rules.Room, Board, Seat, default).RemoveBoardToken(token);
-        rules.Log("token.remove", $"{action}标记物 {target.Label}", audience);
+        if (reason != "removed" || !LiftForPlacement(token))
+            rules.Log("token.remove", $"{action}标记物 {target.Label}", audience);
         if (reason == "destroyed")
             EffectRuntime.TokenDestroyed(rules, token, Seat, Source.FigureId, 0);
         state.Changed = true;
