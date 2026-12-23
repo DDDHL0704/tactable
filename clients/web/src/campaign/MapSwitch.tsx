@@ -1,5 +1,6 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
 // 不动的对象默认原地保留，带 offset 时整体平移（滚动地图），限定了来源区域的只平移区域里的（#459）；reset 的换图默认回备战区、收起。
+// 区域带转向的（#1144）先把区域里的对象转 90 度再平移，转过的底座宽高对调。
 // 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法和顺序预先摆出来（#619、#676），
 // 棋子还要按目标地图的地形判断能不能落（#699），有机动的不看地形（#722）。离场棋子可以限定只落在目标地图的某个区域里（#701）。
 // 剧本给标记物定了落点的，默认就放在那一格（#713）。
@@ -27,11 +28,13 @@ type Adjust = { damage: number; strain: number };
  * adjustBy 说 adjust 按单位阵营还是按棋子的控制座位查（#701）。landIn：离场棋子在目标地图上只能落在这些格子（"x,y"），没限定是 null。
  * nearest：默认落点放不下时就近找格子（#619）。
  * tokenLandings：剧本给标记物定的落点（#713），键是标记实例 ID。
+ * rotation：区域转向（#1144），90 顺时针、-90 逆时针，只作用于平移的那些对象；没有是 null。
  */
 export type MapSwitch = {
   stageId: string;
   reset: boolean;
   offset: Cell;
+  rotation: 90 | -90 | null;
   map: MapDef;
   inRegion: CellTest | null;
   stowIn: CellTest | null;
@@ -69,6 +72,7 @@ export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPack
     stageId: first.stageId,
     reset: Boolean(first.reset),
     offset: first.offset ?? [0, 0],
+    rotation: first.offsetRotation === 90 || first.offsetRotation === -90 ? first.offsetRotation : null,
     map,
     inRegion: regionTest(first.offsetRegionId),
     stowIn: regionTest(first.stowTokensInRegionId),
@@ -96,14 +100,17 @@ type Piece = {
   label: string;
   seat: Owner | null;
   color: string | null;
+  /** 落到新地图上的宽高：随区域转向的（turned）已经对调过。 */
   w: number;
   h: number;
   from: Cell;
+  /** 整个底座随区域转了 90 度（#1144）：换图前的宽高是 h、w。 */
+  turned: boolean;
   stow: boolean;
   departing: boolean;
   adjust: Adjust | null;
 };
-type Footprint = { id: string; from: Cell; w: number; h: number; stow?: boolean };
+type Footprint = { id: string; from: Cell; w: number; h: number; turned?: boolean; stow?: boolean };
 
 /** 落点合法：完整占格都在新地图里，且不是地图外的空格。null（收起、回备战区）总是合法。 */
 const fits = (map: MapDef, p: { w: number; h: number }, at: Cell | null) => {
@@ -157,11 +164,26 @@ function figureLanding(target: MapSwitch, trackers: Tracker[]): LandTest {
   };
 }
 
-/** 平移后的格子：限定了来源区域时，棋子完整占格、标记物所在格都在区域里才平移，其余留在原坐标（#459）；没限定就全部平移。 */
-function shiftedCell(target: MapSwitch, p: Footprint): Cell {
+/** 换图前的完整底座（宽、高）都在平移区域里：没限定区域时总算在里面。 */
+function shifts(target: MapSwitch, from: Cell, w: number, h: number) {
   const { inRegion } = target;
-  for (let dx = 0; dx < p.w; dx++) for (let dy = 0; dy < p.h; dy++) if (inRegion && !inRegion(p.from[0] + dx, p.from[1] + dy)) return p.from;
-  return [p.from[0] + target.offset[0], p.from[1] + target.offset[1]];
+  for (let dx = 0; dx < w; dx++) for (let dy = 0; dy < h; dy++) if (inRegion && !inRegion(from[0] + dx, from[1] + dy)) return false;
+  return true;
+}
+
+/**
+ * 平移后的格子：限定了来源区域时，棋子完整占格、标记物所在格都在区域里才平移，其余留在原坐标（#459）；没限定就全部平移。
+ * 区域带转向时（#1144）照契约先转再移：顺时针每格 (x, y) 到 (dx - y, dy + x)，逆时针到 (dx + y, dy - x)，取转后底座的左上格。
+ */
+function shiftedCell(target: MapSwitch, p: Footprint): Cell {
+  const w = p.turned ? p.h : p.w;
+  const h = p.turned ? p.w : p.h;
+  if (!shifts(target, p.from, w, h)) return p.from;
+  const [dx, dy] = target.offset;
+  const [x, y] = p.from;
+  if (target.rotation === 90) return [dx - (y + h - 1), dy + x];
+  if (target.rotation === -90) return [dx + y, dy - (x + w - 1)];
+  return [x + dx, y + dy];
 }
 
 /** 底座占的格子，写成 "x,y"。 */
@@ -308,6 +330,8 @@ export function MapSwitchPlan(props: {
           for (let dx = 0; dx < f.w; dx++) for (let dy = 0; dy < f.h; dy++) if (target.departing?.(f.x! + dx, f.y! + dy)) touches = true;
           const key = target.adjustBy === "owner" ? f.owner : units.get(f.unitDefId)?.faction;
           const adjust = touches && key ? (target.adjust?.[key] ?? null) : null;
+          // 随区域转向的底座落地后宽高对调（#1144），落点、占格、预览都按对调后的算。
+          const turned = target.rotation !== null && f.w !== f.h && shifts(target, [f.x!, f.y!], f.w, f.h);
           return {
             key: `f:${f.id}`,
             id: f.id,
@@ -318,9 +342,10 @@ export function MapSwitchPlan(props: {
             mobile: Boolean(f.mobile),
             seat: f.owner,
             color: null,
-            w: f.w,
-            h: f.h,
+            w: turned ? f.h : f.w,
+            h: turned ? f.w : f.h,
             from: [f.x!, f.y!] as Cell,
+            turned,
             stow: false,
             departing: touches,
             adjust: adjust && (adjust.damage > 0 || adjust.strain > 0) ? adjust : null,
@@ -330,7 +355,7 @@ export function MapSwitchPlan(props: {
         const def = t.defId ? tokenDefs.get(t.defId) : undefined;
         const name = t.label.trim() || (def ? zhName(def) : "标记物");
         const stow = Boolean(target.stowIn?.(t.x, t.y)) && !t.carrierFigureId;
-        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, unitDefId: null, mobile: false, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, stow, departing: false, adjust: null };
+        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, unitDefId: null, mobile: false, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, turned: false, stow, departing: false, adjust: null };
       }),
     ],
     [view.figures, view.tokens, units, tokenDefs, target],

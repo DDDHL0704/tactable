@@ -594,10 +594,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   }, [benchPick, benchOn]);
   const choiceMarks = useMemo(
     () =>
-      (myChoice?.options ?? []).flatMap((o) => {
+      (myChoice?.options ?? []).flatMap((o): { x: number; y: number; key: string; tokenId?: string; cell?: boolean }[] => {
         // 落点选项（编号 cell:x:y）由 choiceCells 画成可落格。#1052 起这类选项也带 cell，这里再画准星就重了一层，
         // 落点上站着棋子时还和 occupiedChoice 的框同键。
         if (optionCell(myChoice?.kind, o)) return [];
+        // 选项是一块区域（#1147）：整块逐格框出来，点任一格都回这个选项。
+        if (o.region) return o.region.cells.map((c) => ({ x: c.x, y: c.y, key: o.id, cell: true }));
         // 服务器给了零基坐标就用它（目标改向 #251；#1060 起攻击、顺劈、效果选格都带）。下面按编号和标签找格子的只作兜底。
         // 剧情检定选目标标记还带标记实例（#666）：准星画在那一枚上，点哪枚选哪项。
         // 剧情选标记（story.chooseToken）#1106 起也带 cell，编号就是标记编号：照旧记下这一枚，同格几枚时点哪枚选哪项。
@@ -713,20 +715,26 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     if (weapon && !liveWeapon && attackOption) setWeapon(null);
   }, [weapon, liveWeapon, attackOption]);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
+  // 能互动的区域（#1147）：整块标在地图上，点其中任一格都是对这块区域互动；没有区域时是空的，照旧只有门、标记物、棋子。
+  const interactRegions = interactTargets?.targetRegions ?? [];
+  const regionAt = (x: number, y: number) => interactRegions.find((r) => r.cells.some((c) => c.x === x && c.y === y))?.id;
   const pickTargets = targeting && view.action
     ? (weapons.find((w) => w.cardId === liveWeapon)?.targetIds ?? attackOption?.targetIds ?? [])
     : (interactTargets?.targetIds ?? []);
   // 互动目标里有正在行动的棋子自己（#1091 入格前的减费检定）：按钮写服务器给的检定说明，不写自己的名字。
   const selfCheck = interactTargets && interacting && pickTargets.includes(interacting) ? (interactTargets.targetLabels?.[interacting] ?? null) : null;
   // 合法目标逐个列在提示条里（不再让服务器列出：只有一个目标时服务器会直接出手）。点哪个才对哪个出手，和在地图上点它一样。
-  const named = pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
-    const f = view.figures.find((x) => x.id === id);
-    if (f) return [{ target: { kind: "figure", id }, label: (id === interacting && selfCheck) || figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
-    const t = view.tokens.find((x) => x.id === id);
-    if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
-    const d = doors.find((x) => x.id === id);
-    return d ? [{ target: { kind: "door", id }, label: d.name ?? "门", at: { x: Math.floor(d.cx), y: Math.floor(d.cy) } }] : [];
-  });
+  const named = [
+    ...pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
+      const f = view.figures.find((x) => x.id === id);
+      if (f) return [{ target: { kind: "figure", id }, label: (id === interacting && selfCheck) || figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+      const t = view.tokens.find((x) => x.id === id);
+      if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
+      const d = doors.find((x) => x.id === id);
+      return d ? [{ target: { kind: "door", id }, label: d.name ?? "门", at: { x: Math.floor(d.cx), y: Math.floor(d.cy) } }] : [];
+    }),
+    ...interactRegions.map((r) => ({ target: { kind: "region" as const, id: r.id }, label: r.label, at: r.cells[0] ?? null })),
+  ];
   // 重名的目标（三个“终端”）光看名字分不清：只给重名的补上行列，写法和日志一样（审计 TAU-068）。
   const targetList = named.map((n) =>
     n.at && named.some((m) => m !== n && m.label === n.label) ? { ...n, label: `${n.label}（第 ${n.at.y + 1} 行第 ${n.at.x + 1} 列）` } : n,
@@ -739,7 +747,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     // 多格物件（#1078）：主标记和附加格各画一个准星，点哪格都是打这个物件，瞄哪格等服务器问。
     const t = view.tokens.find((x) => x.id === id);
     return t ? objectParts(view.tokens, t).map((p) => ({ x: p.x, y: p.y, key: p.id, hot: id === hotTarget })) : [];
-  });
+  }).concat(
+    // 区域用可落格的框色逐格框出来，看着是一整块地方，和棋子、标记物的红准星分开。
+    interactRegions.flatMap((r) => r.cells.map((c) => ({ x: c.x, y: c.y, key: `${r.id}:${c.x},${c.y}`, hot: r.id === hotTarget, cell: true }))),
+  );
   // 挑先动的棋子：开始激活时是这一组在图上的棋子（这一组不能再开始就作废），换下一枚时是还没动的棋子。
   useEffect(() => setFigurePick(null), [activationId, actingFigureId]);
   const pickGroup = figurePick?.kind === "start" ? view.groups.find((g) => g.id === figurePick.groupId && startable(view, g)) : undefined;
@@ -878,11 +889,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     </>
   ) : interacting ? (
     <>
-      <b>点要互动的门、标记物或棋子</b>
+      <b>{interactRegions.length ? "点要互动的区域、门、标记物或棋子" : "点要互动的门、标记物或棋子"}</b>
       {targetList.length > 0 && (
-        <span className="hud-prompt-group">
+        <span className="hud-prompt-group" onMouseLeave={() => setHotTarget(null)}>
           {targetList.map((t) => (
-            <button key={t.target.id} onClick={() => interactWith(interacting, t.target)}>
+            <button
+              key={t.target.id}
+              onMouseEnter={() => setHotTarget(t.target.id)}
+              onFocus={() => setHotTarget(t.target.id)}
+              onBlur={() => setHotTarget(null)}
+              onClick={() => interactWith(interacting, t.target)}
+            >
               {t.label}
             </button>
           ))}
@@ -999,6 +1016,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (f && pickFigures.some((x) => x.id === f.id)) pickFigure(f);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
               // 点自己：服务器把自己列为互动目标时（#1091 减费检定）就对自己互动，不然照旧只是选中。
+              // 点到站在可互动区域里的棋子（含自己），它本身又不是互动目标：当作点那一格，对区域互动（#1147）。
+              else if (interacting && cell && !(id && pickTargets.includes(id)) && regionAt(cell.x, cell.y))
+                interactWith(interacting, { kind: "region", id: regionAt(cell.x, cell.y)! });
               else if (interacting && id && (id !== interacting || pickTargets.includes(id))) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
@@ -1019,6 +1039,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
+              else if (interacting && regionAt(x, y)) interactWith(interacting, { kind: "region", id: regionAt(x, y)! });
               else if (targeting || interacting || doorMode || pickFigures.length) {
                 setTargeting(null);
                 setInteracting(null);
@@ -1062,6 +1083,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 else setTargeting(null);
                 return;
               }
+              // 区域里的标记物本身不是互动目标时，点它就是点那一格（#1147）。
+              if (interacting && t && !pickTargets.includes(t.id) && regionAt(t.x, t.y)) return interactWith(interacting, { kind: "region", id: regionAt(t.x, t.y)! });
               if (interacting && t) return interactWith(interacting, { kind: "token", id });
               setSelectedId(null);
               setDoorId(null);
@@ -3094,12 +3117,18 @@ function UnitCard(p: {
                 {t.text}
               </span>
             ))}
-          {/* 遭遇战留组（#1065）：开场没上场，门槛写在旁边附着的升级牌上，达到后服务器发待选整组部署。 */}
-          {g.setAside && (
-            <span className="face-tag" title="开场留在场外的部署组：附属牌的门槛到了，或任务让它进场时，再整组部署">
-              留组
-            </span>
-          )}
+          {/* 遭遇战留组（#1065）：开场没上场，门槛写在旁边附着的升级牌上，达到后服务器发待选整组部署。
+              战役暂离（#1146）：剧本组在击败前被放在一旁，等剧情事件把它重新部署。 */}
+          {g.setAside &&
+            (view.mode === "campaign" ? (
+              <span className="face-tag" title="击败前被放在一旁，等剧情重新部署">
+                暂离
+              </span>
+            ) : (
+              <span className="face-tag" title="开场留在场外的部署组：附属牌的门槛到了，或任务让它进场时，再整组部署">
+                留组
+              </span>
+            ))}
           {/* 剧本挂在这组身上的任务标记（#228），只数本席看得见的。 */}
           {g.attachedTokenCount ? (
             <span className="attached-tokens" title={`身上挂着 ${g.attachedTokenCount} 枚任务标记`}>
@@ -3144,7 +3173,8 @@ function UnitCard(p: {
             const cls = [
               "chip",
               f.defeated && "defeated",
-              f.x === null && !f.defeated && (f.awaitingReinforcement ? "awaiting" : "reserve"),
+              // 等增援、留组和暂离的都不能自己拖上场，和备战区里能拖的分开：淡下去。
+              f.x === null && !f.defeated && (f.awaitingReinforcement || g.setAside ? "awaiting" : "reserve"),
               f.flags.wounded && "wounded",
               f.flags.withdrawn && "withdrawn",
               f.flags.incapacitated && "incapacitated",
@@ -3166,7 +3196,7 @@ function UnitCard(p: {
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
                   f.flags.incapacitated && "失去行动能力",
-                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : g.setAside ? "留组，等延迟部署" : "在备战区，拖到地图上部署"),
+                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : g.setAside ? (view.mode === "campaign" ? "暂离，等剧情重新部署" : "留组，等延迟部署") : "在备战区，拖到地图上部署"),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

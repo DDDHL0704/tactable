@@ -3077,6 +3077,10 @@ button.initiative:hover {
 .face-blank {
   opacity: 0.6;
 }
+/* 检定只数【涌动】，骰面上的精度和伤害压暗，免得把“2⚡”看成两个成功。 */
+.roll-pool.test .die-symbols > :not(.s-surge) {
+  opacity: 0.22;
+}
 .face-label-text {
   font: 700 11px/1.1 var(--font-num);
   text-align: center;

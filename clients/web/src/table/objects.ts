@@ -1,7 +1,7 @@
 // 可攻击的标记物和门（CONTRACT 第 12 节）：桌面上怎么认门、怎么给攻击目标起名字。
 
 import type { AttackTarget, MapDef, MapEdge, Roll, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
-import type { StoryDoor } from "../campaign/story";
+import { stageRegions, type StoryDoor } from "../campaign/story";
 import { figureName, tokenName } from "./labels";
 import { edgeSegment } from "./MapView";
 
@@ -109,6 +109,11 @@ export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>
   if (target.kind === "token") {
     const t = view.tokens.find((x) => x.id === target.id);
     return t ? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) : r.targetLabel || "标记物";
+  }
+  // 区域互动（#1147）：区域名只在指挥官方的剧本里有，英雄方看服务器给的 targetLabel，都没有就叫“区域”。
+  if (target.kind === "region") {
+    const region = view.story ? stageRegions(view.story).find((x) => x.id === target.id) : undefined;
+    return region?.nameZh?.trim() || region?.name?.trim() || r.targetLabel || "区域";
   }
   // 门的名字只在门组上有（剧本的，或遭遇战场景配的 #1093）；拆掉后门边不在地图里了，门组还在，名字照样找得到。
   const door = (view.doors ?? view.story?.doors)?.find((d) => d.id === target.id);
