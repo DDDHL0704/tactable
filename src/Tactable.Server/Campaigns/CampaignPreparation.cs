@@ -43,16 +43,27 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
     public string[] CommanderSources { get; init; } = [];
     public bool DrawAgendaAtCommanderStart { get; init; }
     public long FirstShopDiscount { get; init; }
+    public ShopSearch? PendingSearch { get; init; }
+    public ShopDiscount? ItemDiscount { get; init; }
     public HashSet<string> SkippedEffects { get; init; } = [];
     [JsonIgnore]
     public string? CurrentSeat => Selection?.Seat ?? Start?.Seat ?? (!Finished.Contains("p2") ? "p2" : !Finished.Contains("p1") ? "p1" : null);
     public bool InProgress => CurrentSeat is not null;
 
+    public bool RequiresChoice(string seat) =>
+        Start?.Seat == seat || Selection?.Seat == seat || seat == "p2" && PendingSearch is not null;
+
     public string StatusFor(string seat) =>
         Finished.Contains(seat) ? "finished" : CurrentSeat == seat ? "inProgress" : "waiting";
 }
 
-internal sealed record ShopOffer(string Tier, string[] CardDefIds);
+internal sealed record ShopDiscount(string CardDefId, int Amount);
+internal sealed record ShopOffer(string Tier, string[] CardDefIds)
+{
+    // 检索开放的额外档位只卖指定的牌，不扩大其他整备牌的可选档位。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SearchOnly { get; init; }
+}
 internal sealed record PreparationTrade(OwnedCard Card, string Resource, string? PayingHero, int Delta, bool Bought,
     bool RemovedFromShop = false);
 internal sealed record PreparationLog(DateTimeOffset At, string Seat, string Text, string? Audience = null)
@@ -90,6 +101,8 @@ internal sealed record PreparationView(bool SetupComplete)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long FirstShopDiscount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShopDiscount? ItemDiscount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationLog[]? Log { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -124,7 +137,7 @@ internal sealed record PreparationView(bool SetupComplete)
         };
         if (PreparationRules.VisibleRound(campaign) is not { InProgress: true } round)
             return view;
-        var choiceRequired = view.ChoiceRequired || round.Start?.Seat == seat || round.Selection?.Seat == seat;
+        var choiceRequired = view.ChoiceRequired || round.RequiresChoice(seat);
         var offers = round.ShopOffers.Select(offer => offer with
         {
             CardDefIds = offer.CardDefIds.Where(id => !PreparationRules.UnavailableInShop(campaign, id)).ToArray()
@@ -137,6 +150,8 @@ internal sealed record PreparationView(bool SetupComplete)
                 ["p2"] = round.StatusFor("p2")
             },
             ShopOffers = offers,
+            ItemDiscount = seat == "p2" && round.CurrentSeat == seat && round.ItemDiscount is { } item
+                && !PreparationRules.UnavailableInShop(campaign, item.CardDefId) ? item : null,
             ShopModificationTargets = seat == "p2" ? CampaignLoadout.ShopModificationTargets(campaign, offers) : null,
             ChoiceRequired = choiceRequired,
             FirstShopDiscount = seat == "p2" && round.CurrentSeat == seat &&
@@ -203,7 +218,7 @@ internal static class PreparationRules
 
         var initialized = campaign with { Sides = sides, Preparation = prepared, OwnedCards = [.. campaign.OwnedCards, .. starting] };
         return config.StartingUpgrade is { } upgrade
-            ? StartRound(initialized, upgrade.ShopTiers, drawAgenda: false)
+            ? StartRound(initialized, upgrade, drawAgenda: false)
             : initialized;
     }
 
@@ -264,8 +279,9 @@ internal static class PreparationRules
     public static PreparationRound? VisibleRound(Campaign campaign) =>
         campaign.Story is { Forced.Length: > 0 } ? null : campaign.Preparation?.Round;
 
-    public static Campaign StartRound(Campaign campaign, string[] tiers, bool drawAgenda = true)
+    public static Campaign StartRound(Campaign campaign, PreparationAfter upgrade, bool drawAgenda = true)
     {
+        var tiers = upgrade.ShopTiers;
         var prep = campaign.Preparation!;
         var config = campaign.Story!.Book.Preparation!;
         var shop = new List<ShopOffer>(tiers.Length);
@@ -293,6 +309,7 @@ internal static class PreparationRules
                 Round = new(shop.ToArray(), agenda)
                 {
                     Start = start.Payments.Length > 0 ? new PreparationStart("p2", start.Payments) : null,
+                    PendingSearch = upgrade.ShopSearch,
                     CommanderSources = start.Commander,
                     DrawAgendaAtCommanderStart = hasStartEffects
                 }
@@ -381,10 +398,15 @@ internal static class PreparationRules
         if (offer.MissingPrerequisites is { } missing)
             throw Conflict($"须先持有职业牌「{string.Join("」「", missing.Select(id => CardName(story, id)))}」");
         var definition = story.Package.Cards.Single(card => card.Id == offer.CardDefId);
-        var discount = offer.Resource == "credits" && seat == "p2"
-            && !round.Trades.Any(trade => trade.Bought && trade.Resource == "credits")
-                ? (int)Math.Min(definition.Cost!.Value, round.FirstShopDiscount) : 0;
-        var charge = -(definition.Cost!.Value - discount);
+        long discount = 0;
+        if (offer.Resource == "credits" && seat == "p2")
+        {
+            if (!round.Trades.Any(trade => trade.Bought && trade.Resource == "credits"))
+                discount = round.FirstShopDiscount;
+            if (round.ItemDiscount is { } item && item.CardDefId == definition.Id)
+                discount += item.Amount;
+        }
+        var charge = -(int)Math.Max(0, definition.Cost!.Value - discount);
         var sides = AddBalance(campaign, campaign.Sides, seat, offer.Resource, offer.PayingHero, charge, checkFunds: true);
         var card = NewCard(story, definition.Id, seat, request.HeroId, "purchase");
         var trade = new PreparationTrade(card, offer.Resource, offer.PayingHero, charge, true);
@@ -634,7 +656,7 @@ internal static class PreparationRules
             return CampaignRewards.ClaimFinalRewards(campaign);
         return story.DeferredPreparation is { } deferred
             && campaign.Preparation?.Round is not { InProgress: true }
-            ? StartRound(campaign, deferred.ShopTiers) : campaign;
+            ? StartRound(campaign, deferred) : campaign;
     }
 
     private static bool CanOwn(CampaignStory story, CardDef card, string seat, string? heroId) =>

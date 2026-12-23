@@ -1,4 +1,5 @@
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
@@ -39,6 +40,13 @@ internal static class PreparationEffects
 
         if (round.Start is { } start)
             return StartChoice(campaign, start);
+        if (round.PendingSearch is { } search)
+        {
+            var options = SearchCandidates(campaign, round, search)
+                .Select(id => new ChoiceOptionView($"card:{id}", Name(campaign, id)));
+            return View(campaign, $"从 {search.Tier} 档选一张物品加入商店，该物品减价 {search.Discount} 信用点",
+                options.Append(new("skip", "跳过")));
+        }
         if (round.Selection is { } selection)
             return TargetChoice(campaign, round, selection);
         if (round.SkippedEffects.Contains(seat))
@@ -54,8 +62,7 @@ internal static class PreparationEffects
     public static void RequireNoChoice(Campaign campaign, string seat)
     {
         if (seat == "p1" && HasEarnedVillainChoice(campaign)
-            || PreparationRules.VisibleRound(campaign) is { } round
-                && (round.Start?.Seat == seat || round.Selection?.Seat == seat))
+            || PreparationRules.VisibleRound(campaign)?.RequiresChoice(seat) == true)
             throw PreparationRules.Conflict("请先处理当前整备待选");
     }
 
@@ -90,6 +97,21 @@ internal static class PreparationEffects
 
         if (round.Start is { } start)
             return ChooseStart(campaign, round, start, request.OptionId!);
+        if (round.PendingSearch is { } search)
+        {
+            round = round with { PendingSearch = null };
+            if (request.OptionId == "skip")
+                return WithRound(campaign, round);
+
+            var id = request.OptionId!["card:".Length..];
+            var offers = round.ShopOffers;
+            var tier = search.Tier;
+            var updated = offers.Any(o => o.Tier == tier)
+                ? offers.Select(o => o.Tier == tier ? o with { CardDefIds = [.. o.CardDefIds, id] } : o).ToArray()
+                : [.. offers, new ShopOffer(tier, [id]) { SearchOnly = true }];
+            PreparationRules.Note(campaign, seat, $"加入待售物品「{Name(campaign, id)}」，该物品减价 {search.Discount} 信用点");
+            return WithRound(campaign, round with { ShopOffers = updated, ItemDiscount = new(id, search.Discount) });
+        }
         if (round.Selection is { } selection)
             return ChooseTarget(campaign, round, selection, request.OptionId!);
         if (request.OptionId == "skip")
@@ -269,6 +291,12 @@ internal static class PreparationEffects
         return WithRound(campaign, round with { Selection = null });
     }
 
+    private static IEnumerable<string> SearchCandidates(Campaign campaign, PreparationRound round, ShopSearch search) =>
+        campaign.Story!.Book.Preparation!.Decks.Where(deck => deck.Kind == "shop" && deck.Tier == search.Tier)
+            .SelectMany(deck => deck.CardIds)
+            .Where(id => !round.ShopOffers.Any(offer => offer.CardDefIds.Contains(id))
+                && !PreparationRules.UnavailableInShop(campaign, id));
+
     private static IEnumerable<ChoiceOptionView> Targets(Campaign campaign, PreparationRound round,
         PreparationEffect effect, string? deckId)
     {
@@ -284,7 +312,7 @@ internal static class PreparationEffects
         if (round.Trades.Any(trade => trade.Bought && trade.Resource == "credits"))
             yield break;
         foreach (var deck in campaign.Story!.Book.Preparation!.Decks.Where(deck => deck.Kind == "shop"
-            && round.ShopOffers.Any(offer => offer.Tier == deck.Tier) && (deckId is null || deck.Id == deckId)))
+            && round.ShopOffers.Any(offer => !offer.SearchOnly && offer.Tier == deck.Tier) && (deckId is null || deck.Id == deckId)))
         {
             var cards = deck.CardIds.Where(id => !round.ShopOffers.Any(offer => offer.CardDefIds.Contains(id))
                 && !PreparationRules.UnavailableInShop(campaign, id));

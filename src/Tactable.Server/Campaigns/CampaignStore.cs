@@ -536,7 +536,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             after = campaign.Sides;
             round = currentStory.DeferredPreparation;
             if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)
+            {
                 round = currentStory.Step?.PreparationAfter;
+                // 强制任务可能延后整备。先按触发节点的结局决定是否保留检索。
+                if (round?.ShopSearch is { } search && !search.ResultIds.Contains(room.Board.Story.ResultId))
+                    round = round with { ShopSearch = null };
+            }
             var spent = resolution.CompletedAgendaCardIds.ToHashSet();
             if (currentStory.AgendaCardForMission(room.MissionId!) is { } used)
                 spent.Add(used);
@@ -625,7 +630,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             campaign = campaign with { Preparation = currentPreparation with { AgendaPool = [.. pool] } };
         if (round is not null && story is { Forced.Length: 0, Finished: false }
             && campaign.Preparation?.Round is not { InProgress: true })
-            campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
+            campaign = PreparationRules.StartRound(campaign, round);
         if (settlement is null)
             campaign = RemovePlayedForcedMissions(campaign);
         room = CampaignSettlementRules.AppendLogs(room, logs);

@@ -2405,6 +2405,8 @@ type OwnedCard = {
 - 故事书存档使用存档 ID 作为入席邀请。受邀者用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/join`，无须正文。入席检查和绑定在同一次写入完成，返回调用者所在座位的存档详情。已绑定的玩家重试时取回本席详情，版本保持原值。两席已绑定时其他人收到 403。缺少有效的玩家 UUID 返回 400，无此存档返回 404，未启用故事书的存档返回 409。
 - 起始团队信用点为 `startingBalances.credits` 加上开场登记英雄人数乘以 `creditsPerHero`。省略 `creditsPerHero` 时按零计算。设置 `startingUpgrade.shopTiers` 时，设置请求会开一轮首关前整备，按配置抽取商店，双方可购买职业牌。首关前保留完整议程牌库。两方都完成整备后才可开首关。省略 `startingUpgrade` 时设置完成后可直接开首关。
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。结算排入剧情强制任务时，先按第 11 节的队列与威胁等级完成全部强制任务，再开启原定整备。排队期间不显示整备轮次和商店。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
+- 节点的 `preparationAfter.shopSearch` 可写 `{tier, discount, resultIds}`。指定已有商店档位、正整数信用点和不重复的非空结果编号列表。结果须在本节点 `byResult` 中有后续节点。命中结果后，英雄方在这次整备通过 `campaign.preparation` 选择 `card:<牌编号>` 或 `skip`。候选排除本轮已发、已持有及已停售的牌。若有强制任务，选择随整备延后。开局整备不支持该字段。
+- 选中的物品加入公开的 `preparation.shopOffers`。单独开放的档位标记 `searchOnly: true`，不会扩大其他整备牌可用的档位。英雄方看到 `preparation.itemDiscount: {cardDefId, amount}`，仅该牌本轮减价，与首笔物品折扣可叠加，最低零价。购买后该字段消失，撤销购买后恢复。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
 - 配置议程牌库的故事书可用 `Reward.kind: "agendaDraw"` 补发下一次议程抽牌。座位填 `p1`，`amount` 填正整数，`unit` 可省略或填 `fixed`。可用 `when` 限制生效条件。任务确认结算时累加到存档，下一次开启整备抽议程时一次用完，期间若有强制任务先处理队列。已经发出候选的整备继续用原候选。结算预览沿用 `calculations` 显示奖励，议程候选继续沿用本席待选。
 - 指挥官方持有牌可加 `preparation.earnedVillainChoices: {unitDefIds: string[], prompt: string, faction?: string}[]`。每项给出可取得的战役单位定义。填 `faction` 时名单中的单位均须属该阵营。开局发牌或整备购牌后，由指挥官方按数组顺序选择，每项永久取得一个尚未取得的单位。候选为空时跳过。撤销购牌会撤回该牌带来的取得记录。
