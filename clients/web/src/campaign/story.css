@@ -8,7 +8,8 @@
 .story-skin,
 .journey,
 .bk-card,
-.book-setup {
+.book-setup,
+.cp-invite {
   --side-p1: #d4412f;
   --side-p2: #e8912f;
   --st-cond: "DIN Condensed", "Bahnschrift SemiCondensed", "Avenir Next Condensed", "DIN Alternate", var(--font-ui);
@@ -396,13 +397,15 @@
 
 /* ---------- 剧情通讯：地图右上角 ---------- */
 
+/* 从状态条（连同下面展开的待选区）下沿往下放：剧情触发时常常带着要选的事（拆哪扇门），弹窗不能把待选盖住。
+   --hud-bottom 由桌面量出来写在 .board 上；状态条很高时也留够 160px 让剧情能读。 */
 .story-comm {
   position: absolute;
-  top: 16px;
+  top: calc(var(--hud-bottom, 0px) + 12px);
   right: 16px;
   z-index: 6;
   width: min(420px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
+  max-height: max(160px, calc(100% - var(--hud-bottom, 0px) - 28px));
   overflow: auto;
   padding: 16px 20px;
   display: grid;
@@ -919,6 +922,25 @@
   color: var(--danger);
 }
 
+/* 手机宽：弹层的一列不按内容撑宽（底下三个按钮一行放不下，会把整张卡推出屏幕右边），
+   奖励两方上下排，按钮放不下就折行。 */
+@media (max-width: 600px) {
+  .story-veil {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .mission-end {
+    padding: 26px 18px 20px;
+  }
+  .me-rewards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .me-foot {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 /* 结局页里的奖励待选：和状态条下的待选区同一个样子（左边黄黑斜纹、上下信号黄细线），轮到自己时一眼看到。 */
 .me-choice {
   width: 100%;
@@ -1338,13 +1360,121 @@
   box-shadow: inset 0 0 0 1px #e8edf2;
 }
 
-/* 战役结束的一句放在星图下面，不和最后一站的标签挤在一起。 */
-.jr-end {
-  margin-top: 14px;
-  text-align: right;
-  font: 600 13px/1 var(--font-ui);
+/* ---------- 战役结局：星图上面，和任务结算同一个版式 ---------- */
+
+.jr-finale {
+  --winner: var(--text);
+  margin: 0 0 16px;
+  padding: 30px 28px 26px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--winner) 22%, transparent), transparent 70%),
+    var(--panel-2);
+  box-shadow: var(--plate), inset 0 2px 0 var(--winner);
+}
+.jr-finale.win-p1 {
+  --winner: var(--side-p1);
+}
+.jr-finale.win-p2 {
+  --winner: var(--side-p2);
+}
+
+.jf-mark {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  animation: me-drop 0.62s 0.2s cubic-bezier(0.25, 0.9, 0.3, 1.12) both;
+}
+
+.jf-kicker {
+  font: 500 13px/1 var(--font-ui);
   letter-spacing: 0.3em;
   color: var(--text-2);
+}
+
+.jf-verdict {
+  margin: 0;
+  font: 400 54px/1.1 var(--font-display);
+  letter-spacing: 0.04em;
+  color: var(--winner);
+}
+
+/* 双方各赢了几关：和遭遇战结局的比分一个摆法，输的一方压暗。 */
+.jf-tally {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 4px;
+}
+.jf-side {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 96px;
+}
+.jf-side span {
+  font: 600 13px/1 var(--font-ui);
+  letter-spacing: 0.2em;
+  color: var(--side);
+}
+.jf-side b {
+  font: 400 44px/1 var(--font-display);
+  color: var(--text);
+}
+.jf-side.lost b {
+  color: var(--muted);
+}
+.jf-colon {
+  font: 400 34px/1 var(--font-display);
+  color: var(--muted);
+}
+
+/* 一路每关的胜负：按打的顺序，胜方阵营色的小方块，放弃的空心。 */
+.jf-run {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.jf-run li {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--line-2);
+}
+.jf-run li.side-p1,
+.jf-run li.side-p2 {
+  background: var(--side);
+}
+.jf-run li.abandoned {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.jf-epilogue {
+  max-width: 640px;
+  margin-top: 8px;
+  text-align: left;
+  font: 400 15px/1.8 var(--font-ui);
+  color: var(--text-2);
+}
+.jf-epilogue p + p {
+  margin-top: 0.6em;
+}
+
+@media (max-width: 600px) {
+  .jr-finale {
+    padding: 24px 16px 20px;
+  }
+  .jf-verdict {
+    font-size: 40px;
+  }
 }
 
 /* ---------- 选故事书 ---------- */
@@ -1825,6 +1955,7 @@
   .story-comm,
   .brief-holo::after,
   .me-mark img,
+  .jf-mark,
   .me-verdict,
   .comm-signal b,
   .jr-stop.next .jr-dot::after {
@@ -2292,12 +2423,5 @@
 }
 .jr-now.wait {
   font: 500 14px var(--font-ui);
-  color: var(--text-2);
-}
-.jr-end .jr-epilogue {
-  margin-top: 10px;
-  text-align: left;
-  font: 400 15px/1.8 var(--font-ui);
-  letter-spacing: normal;
   color: var(--text-2);
 }
