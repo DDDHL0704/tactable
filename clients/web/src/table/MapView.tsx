@@ -613,7 +613,7 @@ export function MapView(props: MapViewProps) {
                 const half = place ? (CELL / 2 - 4) * place.s : CELL / 2 - 2;
                 const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
                 const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
-                return <rect key={m.key} className={`choice-mark${m.cell ? " cell" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
+                return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
               })}
             </g>
           )}
