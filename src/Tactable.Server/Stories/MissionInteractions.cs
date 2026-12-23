@@ -73,6 +73,13 @@ internal static class MissionInteractions
     public static bool IsOnBoard(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X is not null && figure.Y is not null;
 
+    public static IEnumerable<string> RegionIds(RoomState room, BoardState board) =>
+        Rules(room, board).Where(rule => rule.Target.Kind == "region").Select(rule => rule.Target.Ref!).Distinct();
+
+    public static StoryRegion? Region(RoomState room, BoardState board, string id) =>
+        StoryDeploymentCells.ResolveRegions(StoryDeploymentCells.CurrentStage(room, board), board)
+            .SingleOrDefault(region => region.Id == id);
+
     public static bool ActorOccupiesRegion(RoomState room, BoardState board, FigureView actor, string regionId)
     {
         var region = StoryDeploymentCells.CurrentStage(room, board)?.Regions?.SingleOrDefault(item => item.Id == regionId);

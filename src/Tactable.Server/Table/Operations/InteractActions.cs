@@ -34,6 +34,7 @@ internal sealed partial class BoardActions
     private const string PickUp = "token.pickup";
     private const string FlipControlToken = "control.flip";
     private const string InteractWithToken = "token.interact";
+    private const string InteractWithRegion = "region.interact";
     private const string InteractWithFigure = "figure.interact";
     private const string BeforeInteractionContinuation = "interact.pipeline.beforeAction";
     private const string SupplyClaimContinuation = "interact.pipeline.claimSupply";
@@ -45,7 +46,11 @@ internal sealed partial class BoardActions
         string? Operation = null, bool? PayStrainBonus = null, EffectContinuation? Continuation = null,
         bool CheckedActionResponse = false, bool WaiveAction = false, bool AsHero = false, int BonusSuccesses = 0);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label,
-        int PaidSuccesses = 0);
+        int PaidSuccesses = 0)
+    {
+        [JsonIgnore]
+        public InteractionRegionView? Region { get; init; }
+    }
     private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
         string RollId, string Seed, int Cost, int PriorRetained, ActivationView? Action = null, int RerollsUsed = 0);
     private sealed record InteractionTestTrigger(string? Seat, string FigureId, string AttackId,
@@ -202,8 +207,7 @@ internal sealed partial class BoardActions
         }
 
         InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
-            candidates.Select((candidate, index) => new ChoiceOptionView(
-                index.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate.Label)).ToArray(),
+            candidates.Select(InteractionOptionView).ToArray(),
             InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
     }
 
@@ -237,16 +241,28 @@ internal sealed partial class BoardActions
         }
 
         InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
-            candidates.Select((candidate, index) => new ChoiceOptionView(
-                index.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate.Label)).ToArray(),
+            candidates.Select(InteractionOptionView).ToArray(),
             InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
         return "请求选择互动";
     }
 
-    internal string[] InteractionTargetIds(FigureView figure) =>
-        InteractionOptions(figure, InteractionTargets(), strict: false)
-            .Where(candidate => CanSelectInteraction(figure, candidate))
-            .Select(candidate => candidate.Target.Id).Distinct().ToArray();
+    private static ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index) =>
+        new(index.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate.Label)
+        {
+            Region = candidate.Region
+        };
+
+    internal string[] InteractionTargetIds(FigureView figure) => InteractionTargetIds(figure, out _);
+
+    internal string[] InteractionTargetIds(FigureView figure, out InteractionRegionView[]? regions)
+    {
+        var candidates = InteractionOptions(figure, InteractionTargets(), strict: false)
+            .Where(candidate => CanSelectInteraction(figure, candidate)).ToArray();
+        var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
+            .DistinctBy(region => region.Id).ToArray();
+        regions = areas.Length > 0 ? areas : null;
+        return candidates.Select(candidate => candidate.Target.Id).Distinct().ToArray();
+    }
 
     internal bool HasFreeInteraction(FigureView figure) =>
         EffectRuntime.InteractionBlocked(room, board, figure) is null
@@ -329,8 +345,14 @@ internal sealed partial class BoardActions
             .Concat(board.Map.Edges.Where(edge => edge.Kind == "door" && !groups.Any(door => door.EdgeIds.Contains(edge.Id)))
                 .Select(edge => new StoryDoor(edge.Id, [edge.Id])));
 
+    // 只用当前地图上已公开的格。换图后同一编号沿用互动进度，位置重新取。
+    private Cell[] RegionCells(StoryRegion region) => region.Cells
+        .Where(cell => PackageValidation.IsPlayableCell(board.Map, cell[0], cell[1]))
+        .Select(cell => new Cell(cell[0], cell[1])).ToArray();
+
     private AttackTarget[] InteractionTargets() =>
         [
+            .. MissionInteractions.RegionIds(room, board).Select(id => new AttackTarget("region", id)),
             .. InteractionDoors(DoorObjects.Groups(room, board)).Select(door => new AttackTarget("door", door.Id)),
             .. board.Tokens.Where(token => board.Story is not { } story || StoryVisibility.CanSeeToken(story, token.Id, seat))
                 .Select(token => new AttackTarget("token", token.Id)),
@@ -344,6 +366,17 @@ internal sealed partial class BoardActions
     private IEnumerable<InteractionCandidate> InteractionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target, bool strict,
         bool asHero = false)
     {
+        if (target.Kind == "region")
+        {
+            var region = MissionInteractions.Region(room, board, target.Id);
+            if (region is null || RegionCells(region) is not { Length: > 0 } cells)
+                return [];
+            var view = new InteractionRegionView(region.Id, region.NameZh ?? region.Name, cells);
+            var options = MissionOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Region, cells),
+                region.Id, InteractWithRegion, $"互动：{view.Label}", strict, asHero: asHero);
+            return options?.Select(option => option with { Region = view }) ?? [];
+        }
+
         if (target.Kind == "door")
         {
             var door = DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id)
@@ -536,8 +569,9 @@ internal sealed partial class BoardActions
             }
             foreach (var attribute in attributes.Where(CanUseAttribute))
             {
+                var display = target.Kind == "region" ? AttributeNames.Display(attribute) : attribute;
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
-                    $"{actionLabel}（{attribute}检定）"));
+                    $"{actionLabel}（{display}检定）"));
             }
         }
         if (strict && choices.Count == 0)
@@ -802,6 +836,13 @@ internal sealed partial class BoardActions
         }
         else if (candidate.Rule.ResultActionId == PickUp)
             ApplyTokenPickup(figure, RequireInteractionToken(selected.Target.Id));
+        else if (candidate.Rule.ResultActionId == InteractWithRegion)
+        {
+            var region = MissionInteractions.Region(room, board, selected.Target.Id)
+                ?? throw new OperationError("互动区域已不可用");
+            cells = RegionCells(region);
+            context.Log("interact", $"{figure.Label} 与 {region.NameZh ?? region.Name} 互动");
+        }
         else if (candidate.Rule.ResultActionId == InteractWithFigure)
         {
             var other = board.Figures.Find(item => item.Id == selected.Target.Id)!;

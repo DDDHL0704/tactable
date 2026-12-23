@@ -4,7 +4,7 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules;
 
-internal enum InteractionTargetKind { Door, Terminal, Crate, Objective, Figure }
+internal enum InteractionTargetKind { Door, Terminal, Crate, Objective, Figure, Region }
 
 internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, IReadOnlyList<Cell> Cells,
     bool Locked = false, MeasureTarget? TokenEndpoint = null);
@@ -56,7 +56,7 @@ internal static class InteractionEngine
             var limit = target.Kind switch
             {
                 InteractionTargetKind.Door => objectRange - 1,
-                InteractionTargetKind.Figure => 1,
+                InteractionTargetKind.Figure or InteractionTargetKind.Region => 1,
                 _ => objectRange
             };
             var inRange = distance <= limit;
