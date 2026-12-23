@@ -1612,18 +1612,21 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(2, "pay", 4, 2)]
-    [InlineData(2, "@skip", 2, 1)]
-    [InlineData(3, null, 3, 1)]
+    [InlineData(2, "pay", 4, 2, 0)]
+    [InlineData(2, "@skip", 2, 1, 0)]
+    [InlineData(3, null, 3, 1, 0)]
+    [InlineData(2, "pay", 4, 1, -1)]
+    [InlineData(2, "@skip", 2, 0, -1)]
+    [InlineData(3, null, 3, 0, -2)]
     public async Task EffectTestOffersTheTesterAnAffordableStrainBonusBeforeRolling(int strain,
-        string? selection, int expectedStrain, int successes)
+        string? selection, int expectedStrain, int successes, int modifier)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
-        var effect = Effect("training", "unit", Unit, RuleTiming.ActivationStart, """
+        var effect = Effect("training", "unit", Unit, RuleTiming.ActivationStart, $$$"""
             {"type":"test","attribute":"strength","target":{"kind":"enemy"},"difficulty":2,
-             "strainBonus":{"cost":2,"successes":1}}
+             "successModifier":{{{modifier}}},"strainBonus":{"cost":2,"successes":1}}
             """);
         var room = TestRoom(package with
         {
@@ -1660,7 +1663,8 @@ public sealed class EffectRuntimeTests
         Assert.True(roll.Applied);
         Assert.Equal(source.Owner, roll.TargetAudience);
         Assert.Equal(successes, roll.Test!.Total);
-        Assert.Equal(successes - 1, roll.Test.SuccessModifier);
+        Assert.Equal(1, roll.Test.Rolled);
+        Assert.Equal(modifier + (selection == "pay" ? 1 : 0), roll.Test.SuccessModifier);
         Assert.Equal(successes == 2, roll.Test.Passed);
     }
 
