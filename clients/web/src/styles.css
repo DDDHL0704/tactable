@@ -3196,6 +3196,15 @@ button.initiative:hover {
 .verdict.miss {
   color: #ff6f6f;
 }
+/* 打成负伤、退出或击败：结论后面一枚红底小字。 */
+.verdict-fall {
+  align-self: center;
+  padding: 1px 7px;
+  border-radius: var(--radius);
+  background: rgba(255, 111, 111, 0.18);
+  color: #ff9a9a;
+  font-size: 14px;
+}
 .surge-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -3492,6 +3501,8 @@ a.button.primary {
   margin: 0 auto;
   padding: 18px 20px 48px;
   display: grid;
+  /* 列宽不跟着星图的内容撑开：星图自己横向滚动，整页不再比 980 宽、在 1024 屏上横向溢出。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-content: start;
   min-height: 100%;
@@ -3546,6 +3557,21 @@ a.button.primary {
 }
 .cp-join .cp-live {
   animation: cp-wait 1.6s ease-in-out infinite;
+}
+/* 入席邀请：书名、两方和一句简介，按钮上写以哪方加入（链接带着书和座位时才有）。 */
+.cp-invite {
+  display: grid;
+  gap: 10px;
+  max-width: 640px;
+}
+.cp-invite h2 {
+  margin: 0;
+  font: 600 26px/1.2 var(--font-ui);
+  letter-spacing: 0.16em;
+}
+.cp-invite > p:last-child {
+  display: block;
+  line-height: 1.7;
 }
 @keyframes cp-wait {
   50% {
@@ -5604,6 +5630,14 @@ button:disabled .deploy-cost {
   }
   .topbar > .brand > button {
     flex: none;
+  }
+  /* 战役房间右边按钮多（3D、复位、图层、撤销、结算任务），简报、目标会压到 3D 上：手机上不给 3D 切换，地方让给它们。 */
+  .topbar > .view-switch {
+    display: none;
+  }
+  /* 有简报、目标时房间名挤到只剩半个字，干脆不写：手机上看任务靠简报。 */
+  .topbar > .brand:has(.brief-open) > strong {
+    display: none;
   }
 }
 

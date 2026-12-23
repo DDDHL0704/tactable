@@ -273,9 +273,11 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
   useEffect(() => {
     if (movedOn && latest) setDoneRoll(latest.id);
   }, [movedOn, latest]);
-  // 换了回合（这次掷骰之后日志里有“进入第 N 回合”）或者分出了胜负，上一轮的战果也收起：新回合开头和结局画面不再被旧骰卡挡住。
+  // 换了回合或进了状态阶段（这次掷骰之后日志里有“进入第 N 回合”“进入状态阶段”），或者分出了胜负，上一轮的战果也收起：
+  // 新回合开头、状态阶段摆增援、结局画面都不再被旧骰卡挡住。
   // 日志的 seq 和掷骰的 seq 是同一个操作序号；这里认的是服务器写的回合切换那句话，措辞改了这条就退回到原来的收法。
-  const roundTurned = Boolean(latest && view.log.some((l) => l.seq > latest.seq && !l.undone && /进入第 \d+ 回合/.test(l.text)));
+  // 用 >=：最后一次攻击用完行动时，服务器在同一个操作里结束激活、进状态阶段，两边序号相同。
+  const roundTurned = Boolean(latest && view.log.some((l) => l.seq >= latest.seq && !l.undone && /进入第 \d+ 回合|进入状态阶段/.test(l.text)));
   const over = view.action?.phase === "ended";
   const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id || roundTurned || over) && !open;
   // 地图窄时自己收起的那张骰卡：记下是哪张，来了新的掷骰就换成新卡照常展开。
@@ -456,6 +458,22 @@ function verdictText(r: Roll) {
   return t.damage > 0 ? "命中，但伤害被格挡完了" : "命中，没有伤害";
 }
 
+/**
+ * 这一击把目标打成了什么样：服务器在同一个操作里写“某某 负伤”“某某 退出”“击败 某某，移出地图”。
+ * 骰卡结论后面跟上这两个字，不用再去日志里找；措辞对不上就不写，结论照旧。
+ */
+function fallOf(r: Roll, view: TableView) {
+  const name = (r.targetFigureId && view.figures.find((f) => f.id === r.targetFigureId)?.label) || r.targetLabel;
+  if (!name) return null;
+  for (const l of view.log) {
+    if (l.seq !== r.seq || l.undone) continue;
+    if (l.text === `${name} 负伤`) return "负伤";
+    if (l.text === `${name} 退出`) return "退出";
+    if (l.text.startsWith(`击败 ${name}，`)) return "击败";
+  }
+  return null;
+}
+
 function RollCard(p: {
   roll: Roll;
   anim: RollAnim | null;
@@ -477,6 +495,7 @@ function RollCard(p: {
   // 负伤的英雄用负伤面的涌动效果；遭遇战附了专属升级牌的用牌上换的涌动（#1056）。
   const unit = attacker ? figureFace(units.get(attacker.unitDefId), attacker, p.view, p.pkg) : undefined;
   const t = r.tally;
+  const fall = r.kind === "attack" ? fallOf(r, p.view) : null;
   const pools = r.kind === "attack" ? (["attack", "defense"] as const) : r.kind === "test" ? (["test"] as const) : (["free"] as const);
   const [adding, setAdding] = useState<"attack" | "defense" | "free" | "test" | null>(null);
   // 骰子都落定的时刻：汇总和结论这时再淡入。
@@ -592,6 +611,7 @@ function RollCard(p: {
           {!settling(r) && (
             <div className={t.hit === false ? "verdict miss" : "verdict"}>
               {verdictText(r)}
+              {fall && <b className="verdict-fall">{fall}</b>}
               {t.hit === null && <small>距离未知，自己确认够不够得到</small>}
             </div>
           )}
