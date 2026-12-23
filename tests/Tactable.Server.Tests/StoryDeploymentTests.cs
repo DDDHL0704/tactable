@@ -464,9 +464,11 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
-    [InlineData(false, 2, 1)]
-    [InlineData(true, 1, 2)]
-    public async Task InitialRotationOnlyAffectsTheConfiguredGroup(bool rotate, int width, int height)
+    [InlineData(false, false, 2, 1)]
+    [InlineData(false, true, 1, 2)]
+    [InlineData(true, false, 2, 1)]
+    [InlineData(true, true, 1, 2)]
+    public async Task InitialRotationOnlyAffectsTheConfiguredGroup(bool reserve, bool rotate, int width, int height)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -477,9 +479,12 @@ public sealed class StoryDeploymentTests
         unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
         unit["figures"] = 1;
         var group = package["scenarios"]![0]!["script"]!["setup"]!["groups"]![0]!;
-        group["reserve"] = false;
+        group["reserve"] = reserve;
         group["cells"] = JsonNode.Parse("[[1,1]]");
         group["rotateOnSetup"] = rotate;
+        if (reserve)
+            package["scenarios"]![0]!["script"]!["events"]![0]!["actions"] =
+                JsonNode.Parse("""[{"type":"deploy","groupRef":"guard"}]""");
 
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -488,6 +493,14 @@ public sealed class StoryDeploymentTests
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         await hero.Connect(room, "运输队", token);
         var view = await officer.Join(room, "守卫", "p1", token);
+        if (reserve)
+        {
+            Assert.DoesNotContain(view.Figures, f => f.UnitDefId == "p1-unit-1" && f.X is not null);
+            view = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+            var seen = await hero.View(v => v.Seq == view.Seq, token);
+            var figure = Assert.Single(seen.Figures, f => f.UnitDefId == "p1-unit-1");
+            Assert.Equal((width, height), (figure.W, figure.H));
+        }
         var placed = Assert.Single(view.Figures, f => f.UnitDefId == "p1-unit-1");
         Assert.Equal(1, placed.X);
         Assert.Equal(1, placed.Y);
