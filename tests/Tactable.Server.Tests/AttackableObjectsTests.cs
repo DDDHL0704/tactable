@@ -503,6 +503,49 @@ public sealed class AttackableObjectsTests
         Assert.Equal(0, crate is null ? Assert.Single(view.Story!.Doors).Damage : view.Tokens.Single(item => item.Id == crate.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttackingObjectOnBlockingCellNeedsExplicitSightEndpoint(bool enabled)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var marker = scenario["tokens"]![0]!;
+        marker["faceUp"] = true;
+        marker["attackable"] = JsonNode.Parse("""{"health":6}""");
+        package["maps"]![0]!["terrain"]![2] = ".....#......";
+        scenario["script"]![enabled ? "objectSightEndpointRefs" : "mobileDistanceEndpointRefs"] = new JsonArray("crate");
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attacker = view.Figures.First(f => f.UnitDefId == "p2-unit-1");
+        var crate = Assert.Single(view.Tokens, t => t.Health == 6);
+        var target = new { kind = "token", id = crate.Id };
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 3, y = 2 }, token);
+        view = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id, target,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        Assert.Equal(new AttackMeasure(enabled ? 2 : null, enabled, true), Assert.Single(view.Rolls).Measure);
+        await hero.Apply(new { type = "undo" }, token);
+        view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.Equal(enabled, view.Action.Available.Any(a => a.Type == "attack" && a.TargetIds?.Contains(crate.Id) == true));
+        if (enabled)
+        {
+            view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+            Assert.Equal(crate.Id, Assert.Single(view.Rolls).Target!.Id);
+            Assert.Equal('#', view.Map.Terrain[2][5]);
+        }
+    }
+
     [Fact]
     public async Task TokenOnlyDamageSkipsFiguresInTheSameMission()
     {

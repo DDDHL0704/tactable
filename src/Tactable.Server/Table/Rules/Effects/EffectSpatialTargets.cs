@@ -55,7 +55,7 @@ internal sealed partial class EffectExecution
                 // 双面标记朝下也认得出，要区分两面就用 tokenSide 筛选。
                 var known = token.FaceUp || Board.Story is null && TokenFaces.IsTwoSided(rules.Room, token);
                 yield return new(token.Id, known ? token.Label : TokenFaces.HiddenLabel, kind, token.Owner,
-                    MeasureTarget.At(new(token.X, token.Y)), [], TokenDefId: known ? token.DefId : null);
+                    TableGeometry.ObjectSightEndpoint(rules.Room, Board, token), [], TokenDefId: known ? token.DefId : null);
             }
             yield break;
         }

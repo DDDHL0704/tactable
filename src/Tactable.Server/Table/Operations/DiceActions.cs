@@ -66,7 +66,7 @@ internal sealed partial class BoardActions
                     {
                         var map = TokenGeometry(geometry, attacker, part);
                         var cell = new Cell(part.X, part.Y);
-                        var to = MeasureTarget.At(cell);
+                        var to = TableGeometry.ObjectSightEndpoint(room, board, part);
                         return (cell, result: new AttackMeasure(map.Distance(from, to),
                             sight.CanSee(map, from, to, ignoreTargetOccupants: true), ranged));
                     }).ToArray();
