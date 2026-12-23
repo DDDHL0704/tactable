@@ -183,7 +183,7 @@ internal static class StoryValidation
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
                         && (!group.SetAsideOnDefeat || group.Seat == "p1" && unit.Figures == 1 && unit.Mode != "skirmish")
                         && (!group.ActivateAtRoundEnd || group.Seat == "p1")
-                        && (!group.RotateOnSetup || !group.Reserve && unit.Size.W != unit.Size.H)
+                        && (!group.RotateOnSetup || unit.Size.W != unit.Size.H)
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
                             : ValidPlacement(initial with { Map = initialMap }, group.RegionId, group.Cells)
                                 && (group.RegionId is null || initial.Regions?.Any(region => region.Id == group.RegionId && region.Hidden) != true))),
