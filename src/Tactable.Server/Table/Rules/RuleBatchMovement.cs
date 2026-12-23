@@ -50,6 +50,18 @@ internal sealed partial class RuleBatchContext
         return true;
     }
 
+    internal bool CanStopHere(FigureView figure)
+    {
+        if (batch.Movement is not { NextStep: > 0 } movement || movement.FigureId != figure.Id
+            || movement.MapId != Board.Map.Id)
+            return true;
+
+        // 途中判定集合可能直接结束任务。与中断退回共用同一停留规则。
+        var step = movement.Footprints[movement.NextStep - 1];
+        return MovementFootprint.Of(figure) != step
+            || ActionEngine.Movement(Room, Board, figure, allowMassivePush: false).CanEnd(step.Cells());
+    }
+
     private void RestoreLegalStop(PendingMovement movement, MovementFootprint interrupted)
     {
         var index = Board.Figures.FindIndex(item => item.Id == movement.FigureId);

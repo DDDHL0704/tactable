@@ -289,7 +289,8 @@ internal sealed partial class StoryEngine
             "withdrawn" => figure.IsWithdrawn,
             "evacuated" => state.EvacuatedFigures.Contains(figure.Id),
             "heroCardsReleased" => state.ReleasedHeroGroups.Contains(figure.GroupId),
-            "inside" => AtPosition(figure),
+            "inside" => AtPosition(figure)
+                && (condition.Selector is not { Heroes: true, Match: "all" } || batch?.CanStopHere(figure) != false),
             "entered" => EnteredPosition(figure, AtPosition),
             "adjacent" when condition.RegionId is not null => geometry is not null && IsDeployed(figure)
                 && DistanceToRegion(geometry, figure, cells) == 1,
