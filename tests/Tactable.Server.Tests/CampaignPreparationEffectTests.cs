@@ -98,6 +98,70 @@ public sealed class CampaignPreparationEffectTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, 10)]
+    [InlineData(true, true, 10)]
+    [InlineData(true, false, 10)]
+    [InlineData(true, false, 50)]
+    public async Task ResultShopSearchDiscountFollowsOnlyTheSelectedItem(bool eligible, bool skip, int discount)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var book = package["storybooks"]![0]!;
+            var opening = book["flow"]!["steps"]![0]!;
+            opening.AsObject().Remove("next");
+            var results = package["scenarios"]![0]!["script"]!["results"]!.AsArray();
+            var other = results[0]!.DeepClone();
+            other["id"] = "other";
+            results.Add(other);
+            opening["byResult"] = JsonNode.Parse("""{"done":{"next":"last"},"other":{"next":"last"}}""");
+            opening["preparationAfter"]!["shopSearch"] = new JsonObject
+            {
+                ["tier"] = "2", ["discount"] = discount, ["resultIds"] = new JsonArray(eligible ? "done" : "other")
+            };
+            book["preparation"]!["decks"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"second-shop","kind":"shop","tier":"2","currency":"credits","cardIds":["shop-reserve","shop-spare"]}
+                """));
+            AddCards(package, """
+                [{"id":"shop-spare","name":"备用绳","deck":"商店","cost":10,"side":"p2"}]
+                """);
+        });
+        await SettleOpening(app, game);
+        var hero = await game.Read(game.HeroHttp);
+        if (!eligible)
+        {
+            Assert.Null(hero["story"]!["choice"]);
+            Assert.Single(hero["preparation"]!["shopOffers"]!.AsArray());
+            return;
+        }
+        Assert.True((bool)hero["preparation"]!["choiceRequired"]!);
+        Assert.Null((await game.Read(game.OfficerHttp))["story"]!["choice"]);
+        Assert.Equal(["card:shop-reserve", "card:shop-spare", "skip"], OptionIds(Choice(hero)));
+        hero = await Choose(game, game.HeroHttp, Choice(hero), skip ? "skip" : "card:shop-reserve");
+        Assert.Null(hero["preparation"]!["choiceRequired"]);
+        Assert.Null(hero["preparation"]!["firstShopDiscount"]);
+        if (skip)
+        {
+            Assert.Single(hero["preparation"]!["shopOffers"]!.AsArray());
+            Assert.Null(hero["preparation"]!["itemDiscount"]);
+            return;
+        }
+        var items = hero["preparation"]!["shopOffers"]![1]!["cardDefIds"]!.AsArray();
+        Assert.Equal("shop-reserve", (string?)Assert.Single(items));
+        hero = await game.Change(game.HeroHttp, "buy", new { cardDefId = "shop-item", heroId = "scout" });
+        Assert.Equal(35, Balance(hero, "p2", "credits"));
+        Assert.Equal("shop-reserve", (string?)hero["preparation"]!["itemDiscount"]!["cardDefId"]);
+        var buy = new { cardDefId = "shop-reserve", heroId = "guide" };
+        hero = await game.Change(game.HeroHttp, "buy", buy);
+        Assert.Equal(35 - Math.Max(0, 30 - discount), Balance(hero, "p2", "credits"));
+        Assert.Null(hero["preparation"]!["itemDiscount"]);
+        hero = await game.Change(game.HeroHttp, "undo");
+        Assert.Equal(35, Balance(hero, "p2", "credits"));
+        Assert.Equal(discount, (int)hero["preparation"]!["itemDiscount"]!["amount"]!);
+    }
+
     [Fact]
     public async Task AddsAStoreCandidateAndRestoresFirstPurchaseDiscountOnUndo()
     {

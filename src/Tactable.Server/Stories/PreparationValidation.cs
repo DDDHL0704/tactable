@@ -67,13 +67,18 @@ internal static class PreparationValidation
         if (config.TimePeriod is not null && available.SideDeck is { } filtered)
             ValidateSideDeck(filtered, $"{label}.sideDeck 按年代筛选后", cards, missions, heroes);
         if (config.StartingUpgrade is { } upgrade)
-            Require(upgrade.ShopTiers is { } startingTiers && ValidShopTiers(startingTiers),
+            Require(upgrade.ShopSearch is null && upgrade.ShopTiers is { } startingTiers && ValidShopTiers(startingTiers),
                 $"{label}.startingUpgrade.shopTiers 无效");
         foreach (var step in book.Flow!.Steps.Where(step => step.PreparationAfter is not null))
         {
             var shopTiers = step.PreparationAfter!.ShopTiers;
             Require(shopTiers is not null && ValidShopTiers(shopTiers),
                 $"故事书 {book.Id} 的节点 {step.Id} 的 preparationAfter.shopTiers 无效");
+            if (step.PreparationAfter.ShopSearch is { } search)
+                Require(tiers.Contains(search.Tier) && search.Discount > 0 && search.ResultIds is { Length: > 0 }
+                    && search.ResultIds.Distinct().Count() == search.ResultIds.Length
+                    && search.ResultIds.All(id => id is not null && step.ByResult?.GetValueOrDefault(id)?.Next is not null),
+                    $"故事书 {book.Id} 的节点 {step.Id} 的 preparationAfter.shopSearch 须指定商店档位、正数折扣和有后续节点的结果");
         }
 
         bool ValidShopTiers(string[] values) => values.All(tiers.Contains) && values.Distinct().Count() == values.Length;
