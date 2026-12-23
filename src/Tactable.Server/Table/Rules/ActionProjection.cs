@@ -124,9 +124,10 @@ internal static class ActionProjection
         var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
         var interactBlocked = actorReason is null ? EffectRuntime.InteractionBlocked(room, board, figure!) : null;
         var interactReason = ActionReason("interact") ?? interactBlocked;
+        InteractionRegionView[]? targetRegions = null;
         var interactions = actorReason is null && interactBlocked is null
             && (interactReason is null || MissionInteractions.HasMovementCosts(room, board) || actions.HasFreeInteraction(figure!))
-            ? actions.InteractionTargetIds(figure!) : [];
+            ? actions.InteractionTargetIds(figure!, out targetRegions) : [];
         var visible = figure is not null && StoryVisibility.CanSeeFigure(board, figure.Id, seat);
         var rest = visible && FigureDamage.IsHero(room, board, figure!)
             ? new[] { Option("rest", "休息", ActionReason("rest") ??
@@ -144,7 +145,7 @@ internal static class ActionProjection
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
                 attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks) with { Weapons = weapons },
             Option("interact", "互动", interactions.Length == 0 ? interactReason ?? "没有合法目标" : null, interactions)
-                with { TargetLabels = figure is not null && interactions.Contains(figure.Id)
+                with { TargetRegions = targetRegions, TargetLabels = figure is not null && interactions.Contains(figure.Id)
                     && actions.EntryCheckLabel(figure) is { } label ? new() { [figure.Id] = label } : null },
             .. rest,
             .. discardable.Length > 0

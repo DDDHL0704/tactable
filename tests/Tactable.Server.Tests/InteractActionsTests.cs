@@ -510,6 +510,67 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public async Task MissionInteractionRequiresAnExistingRegion()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"inspect","target":{"kind":"region","ref":"missing"}}]
+            """);
+        using var rejected = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains("inspect", await rejected.Content.ReadAsStringAsync());
+        script["interactions"]![0]!["target"]!["ref"] = "depot";
+        using var accepted = await StoryDataTests.Import(http, package);
+        accepted.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public void RegionInteractionUsesVisibleCellsAndKeepsProgressAcrossStagesAndActors()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("region", "work"), null, null, new(["skill"], 2)));
+        var scene = room.Package.Scenarios[0];
+        var area = new StoryRegion("work", "工区", null, [[3, 1], [0, 1]], null) { Hidden = true };
+        var next = new StoryMapStage("next", room.Package.Maps[0] with { Id = "next" },
+            [area with { Cells = [[3, 1]], Hidden = false }], null);
+        var script = scene.Script! with { Regions = [area], MapStages = [next] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        var actor = room.Board.Figures[0];
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        var target = new { kind = "region", id = area.Id };
+        var request = new { figureId = actor.Id, target };
+        Assert.DoesNotContain(area.Id, actions.InteractionTargetIds(actor));
+        Assert.Throws<OperationError>(() => Apply(room, "interact", request));
+        room.Board.Story!.RevealedRegions.Add(area.Id);
+        Assert.Contains(area.Id, actions.InteractionTargetIds(actor, out var regions));
+        var visible = Assert.Single(regions!);
+        Assert.Equal(area.Id, visible.Id);
+        Assert.Equal(new Cell[] { new(3, 1), new(0, 1) }, visible.Cells);
+        var batch = new RuleBatch("选择目标");
+        Apply(room, "interact", new { figureId = actor.Id }, batch);
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Contains("工区", Assert.Single(choice.Options, option => option.Region?.Id == area.Id).Label);
+        Assert.Null(choice.View("p1").Options);
+
+        Apply(room, "interact", request);
+        Assert.Equal(1, Assert.Single(room.Board.Rolls).Test!.Retained);
+        room = Restore(room);
+        room.Board.Story!.MapStageId = next.Id;
+        Assert.Throws<OperationError>(() => Apply(room, "interact", request));
+        BoardActions.AddGroup(room.Board, room.Package.Units[0], "p2", "维修员");
+        var other = room.Board.Figures[^1] with { X = 3, Y = 1 };
+        room.Board.Figures[^1] = other;
+        Apply(room, "interact", new { figureId = other.Id, target });
+        Assert.Equal(2, room.Board.Rolls.Count);
+        Assert.Equal(1, room.Board.Rolls.Last().Test!.PriorRetained);
+        Assert.True(room.Board.Rolls.Last().Test!.Passed);
+        Assert.Empty(room.Board.Interaction.RetainedSuccesses);
+    }
+
+    [Fact]
     public void MissionDoorRetainsSuccessesForNextAttempt()
     {
         const string doorId = "v:1,0";
