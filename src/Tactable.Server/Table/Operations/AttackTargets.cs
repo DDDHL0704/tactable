@@ -152,7 +152,8 @@ internal sealed partial class BoardActions
 
         string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
             targetActions.AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
-                previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true),
+                previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true,
+                    FigureSightRegionId: modifiers?.FigureSightRegionId),
                 suppressAbilities: modifiers?.SuppressAbilities == true)
                 .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true
                     && (required is null || candidate.Target == required))
@@ -315,8 +316,14 @@ internal sealed partial class BoardActions
                 return new(target, GroupDisplay.Figure(board, figure), [], "任务未允许攻击中立棋子");
 
             var cells = AttackCells(figure).ToArray();
+            // 只对指定区域内的占格免查视线。距离和阵营仍按原目标判定。
+            var visibleRegion = ranged && sight.FigureSightRegionId is { } regionId
+                ? StoryDeploymentCells.ResolveRegions(StoryDeploymentCells.CurrentStage(room, board), board)
+                    .FirstOrDefault(region => region.Id == regionId)
+                : null;
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
-                MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner));
+                MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner,
+                InSight: visibleRegion?.Cells.Any(pair => pair[0] == cell.X && pair[1] == cell.Y) == true));
             if (!IsHostileAttackTarget(attacker, figure))
                 return new(target, GroupDisplay.Figure(board, figure), [],
                     figure.Id == attacker.Id ? "不能攻击自己" : "目标不是敌方棋子");

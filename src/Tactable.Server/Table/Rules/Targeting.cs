@@ -2,7 +2,7 @@ using Tactable.Geometry;
 
 namespace Tactable.Server.Table.Rules;
 
-internal sealed record TargetCandidate(string Id, MeasureTarget Location, string? Owner = null);
+internal sealed record TargetCandidate(string Id, MeasureTarget Location, string? Owner = null, bool InSight = false);
 
 internal sealed record TargetAssessment(string Id, int? Distance, string? Reason)
 {
@@ -10,7 +10,7 @@ internal sealed record TargetAssessment(string Id, int? Distance, string? Reason
 }
 
 internal readonly record struct AttackSight(Cell? Origin = null, bool IgnoreFigures = false,
-    string[]? IgnoredFigureIds = null)
+    string[]? IgnoredFigureIds = null, string? FigureSightRegionId = null)
 {
     internal bool CanSee(BoardGeometry geometry, MeasureTarget from, MeasureTarget to, bool ignoreTargetOccupants = false)
     {
@@ -44,7 +44,8 @@ internal static class Targeting
             // 普通近战只需相邻。参考规则第 21 页，延伸近战还要求视线，无需精度。
             var needsSight = ranged || meleeReach > 1;
             var distance = geometry.Distance(from, candidate.Location);
-            var hasSight = needsSight && sight.CanSee(geometry, from, candidate.Location, ignoreTargetOccupants);
+            var hasSight = needsSight && (candidate.InSight
+                || sight.CanSee(geometry, from, candidate.Location, ignoreTargetOccupants));
             if (distance is null && !hasSight
                 && geometry.Distance(candidate.Location, candidate.Location) is null)
                 return new(candidate.Id, null, "目标不在场");

@@ -57,6 +57,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
     public bool ForcedMiss { get; init; }
+    public int? FixedAccuracy { get; init; }
     public int MinimumAccuracy { get; init; }
     public int Rerolls { get; init; }
     public SurgeDef[] Surges { get; init; } = [];
@@ -245,7 +246,9 @@ internal sealed partial class BoardActions
         var unarmed = profile?.Unarmed == true;
         board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id)
         {
-            Sight = new(IgnoreFigures: initialModifiers?.IgnoreFigureBlockers == true),
+            Sight = new(IgnoreFigures: initialModifiers?.IgnoreFigureBlockers == true,
+                FigureSightRegionId: initialModifiers?.FigureSightRegionId),
+            FixedAccuracy = initialModifiers?.FixedAccuracy,
             AttackOverride = profile,
             EffectAttack = effectAttack,
             SourceEffectId = attackSourceEffectId,
@@ -646,6 +649,7 @@ internal sealed partial class BoardActions
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {
+            RequiredAccuracy = attack.Type == "ranged" ? state.FixedAccuracy : null,
             Automatic = true, Target = target, TargetCell = currentPosition.Cell, TargetAudience = audience,
             TargetLabel = assessed.Label, TargetMultiCell = TargetOccupiesMultipleCells(target),
             WeaponCardId = state.Weapon?.CardId,
@@ -655,8 +659,9 @@ internal sealed partial class BoardActions
         {
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
             SurgeUseBonus = surgeUseBonus,
-            Surges = FigureDamage.IsHero(room, board, attacker)
-                ? [.. surges, HeroStrainRecovery] : surges,
+            // 攻击者停用自身能力时，仅保留这次攻击明确授予的涌动。
+            Surges = state.SuppressAttackerAbilities ? state.AddedSurges ?? []
+                : FigureDamage.IsHero(room, board, attacker) ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
         };
         RecordAttackRoll(roll, rules);
