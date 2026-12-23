@@ -36,6 +36,7 @@ internal sealed partial class StoryEngine
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
         "result" => state.ResultId == condition.ResultId,
         "storybook" => state.StorybookId == condition.StorybookId,
+        "offsetClear" => OffsetClear(condition.EventId!),
         "mapStage" => state.MapStageId == condition.StageId,
         "manual" => manual,
         _ => false

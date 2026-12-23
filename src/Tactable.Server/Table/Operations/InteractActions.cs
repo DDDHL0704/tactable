@@ -1228,6 +1228,7 @@ internal sealed partial class BoardActions
             new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
             Target = candidate.Target,
+            TargetLabel = candidate.Region?.Label,
             TargetAudience = seat,
             // 选骰期间种子留在批次内部，避免提前公开后续骰面。
             Seed = null,

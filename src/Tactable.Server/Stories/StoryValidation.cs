@@ -687,6 +687,9 @@ internal static class StoryValidation
             "event" => Has(events, condition.EventId) && condition.Timing is null or "ever" or "thisRound" or "now",
             "result" => Has(results, condition.ResultId),
             "storybook" => Has(books, condition.StorybookId),
+            "offsetClear" => condition.EventId is not null && script.Events.Any(item => item.Id == condition.EventId
+                && item.Actions is [{ Type: "map.switch", OffsetRegionId: not null, NearestLanding: false,
+                    DepartingRegionId: null }, ..]),
             "mapStage" => condition.StageId is not null && stages.ContainsKey(condition.StageId),
             "region" => condition.State == "revealed" && condition.RegionId is { } regionId
                 && stages.Values.Any(stage => stage.Regions?.Any(region => region.Id == regionId && region.Hidden) == true),
