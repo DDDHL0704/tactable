@@ -12,11 +12,25 @@ internal sealed record CampaignResolution(
     public Dictionary<string, string>? CollectedSupplies { get; init; }
     public string[] CompletedAgendaCardIds { get; init; } = [];
 
+    internal static StoryStep? ActiveStep(CampaignStory flow) =>
+        flow.Forced.Length == 0 && !flow.ActiveAgendaSide ? flow.Step : null;
+
+    internal static IEnumerable<(Reward Reward, string Source)> ScriptRewards(Campaign campaign, MissionScript script,
+        StoryResultDef result, StoryRoute? route, Func<Reward[]?, IEnumerable<Reward>> eligible)
+    {
+        var flow = campaign.Story!;
+        var opening = campaign.Tasks.Any(task => task.Status == "settled") ? null : flow.Book.Opening?.Rewards;
+        return eligible(opening).Select(reward => (reward, "战役开场"))
+            .Concat(eligible(script.Rewards).Select(reward => (reward, "任务")))
+            .Concat(eligible(result.Rewards).Select(reward => (reward, "任务结果")))
+            .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")));
+    }
+
     public static CampaignResolution Build(Campaign campaign, BoardState board, StoryResultDef result,
         Func<Reward[]?, IEnumerable<Reward>> eligible, bool rewardChoices, int savedAgendaEffectCount)
     {
         var flow = campaign.Story!;
-        var step = flow.Forced.Length == 0 && !flow.ActiveAgendaSide ? flow.Step : null;
+        var step = ActiveStep(flow);
         var route = step?.ByResult?.GetValueOrDefault(result.Id);
         // 强制任务只出队，主线的去向在触发它的任务结算时已经确定。
         var next = step is null ? flow.StepId : route is null ? step.Next : route.Next;
@@ -30,11 +44,7 @@ internal sealed record CampaignResolution(
         var script = flow.Package.Scenarios.Single(scenario => scenario.Id == mission.ScenarioId).Script!;
         var agendas = mission.Kind == "side" ? OtherSideRewards(campaign, mission.Id).ToArray() : [];
 
-        var opening = campaign.Tasks.Any(task => task.Status == "settled") ? null : flow.Book.Opening?.Rewards;
-        var rewards = eligible(opening).Select(reward => (reward, "战役开场"))
-            .Concat(eligible(script.Rewards).Select(reward => (reward, "任务")))
-            .Concat(eligible(result.Rewards).Select(reward => (reward, "任务结果")))
-            .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")))
+        var rewards = ScriptRewards(campaign, script, result, route, eligible)
             .Concat((board.Story?.EffectRewards ?? []).Select(reward => (reward, "效果")))
             .Concat(agendas.Select(item => (item.Reward, "其他支线议程")));
         Dictionary<string, string>? collected = null;

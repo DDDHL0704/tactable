@@ -764,12 +764,26 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public CampaignResolution Resolve(string resultId) => Resolve(script.Results.Single(result => result.Id == resultId));
 
-    private CampaignResolution Resolve(StoryResultDef result)
-    {
-        var active = ActiveCampaign();
-        return CampaignResolution.Build(active, board, result, rewards =>
-            (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null)),
+    private IEnumerable<Reward> EligibleRewards(Reward[]? rewards) =>
+        (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null));
+
+    private CampaignResolution Resolve(StoryResultDef result) =>
+        CampaignResolution.Build(ActiveCampaign(), board, result, EligibleRewards,
             state.UsesRewardChoices, batch?.SavedAgendaEffectCount ?? room.Board.AgendaEffects.Count);
+
+    internal long PendingScriptInfluence()
+    {
+        // 任务结束钩子早于奖励预览。只算本关已满足条件的剧本奖励，效果奖励由调用方另计。
+        if (state.ResultId is not { } id)
+            return 0;
+        var campaign = ActiveCampaign();
+        var flow = campaign.Story!;
+        var result = script.Results.Single(item => item.Id == id);
+        var route = CampaignResolution.ActiveStep(flow)?.ByResult?.GetValueOrDefault(id);
+        return CampaignResolution.ScriptRewards(campaign, script, result, route, EligibleRewards)
+            .Select(item => item.Reward)
+            .Where(reward => reward is { Seat: "p1", Kind: "value", Resource: "influence" })
+            .Sum(reward => (long)(reward.Amount ?? 0) * CampaignRewards.Scale(reward, flow.Heroes.Length, board).Multiplier);
     }
 
     public Campaign ActiveCampaign() => activeCampaign?.Value ?? throw new OperationError("找不到任务存档");

@@ -734,7 +734,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var pending = Board.Story?.EffectRewards
             .Where(reward => reward.Seat == "p1" && reward.Resource == "influence")
             .Sum(reward => reward.Amount ?? 0) ?? 0;
-        var gained = current - start + unsynced + pending;
+        var gained = current - start + unsynced + pending + rules.Story!.PendingScriptInfluence();
         return gained is >= int.MinValue and <= int.MaxValue ? (int)gained : throw new OperationError("任务期影响力累计值超出整数范围");
     }
 

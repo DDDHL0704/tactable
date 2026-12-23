@@ -1293,6 +1293,49 @@ public sealed class CampaignAgendaTests
             .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
     }
 
+    [Theory]
+    [InlineData(1, "fixed", 3)]
+    [InlineData(2, "fixed", 3)]
+    [InlineData(3, "fixed", 4)]
+    [InlineData(1, "perHero", 3)]
+    public async Task MissionInfluenceCountsTaskAndResultGrantsBeforeCheckingThreshold(int bonus, string unit, int expected)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var script = package["scenarios"]![0]!["script"]!;
+            script["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"value","resource":"influence","name":"基础","amount":1},
+                 {"seat":"p1","kind":"value","resource":"influence","name":"其他路线","amount":2,
+                  "when":{"type":"not","condition":{"type":"storybook","storybookId":"depot"}}}]
+                """);
+            script["results"]![0]!["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"value","resource":"influence","name":"追加","amount":1}]
+                """);
+            var reward = script["results"]![0]!["rewards"]![0]!;
+            reward["amount"] = bonus;
+            reward["unit"] = unit;
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"balance-bonus","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.end"],
+                 "conditions":{"type":"compare","ref":"mission.influence","operator":"lt","value":3},
+                 "operations":[{"type":"grantCampaignResource","resource":"influence","amount":1}]}
+                """));
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(expected, (preview.ResourceGrants ?? [])
+            .Where(grant => grant.Seat == "p1" && grant.Resource == "influence")
+            .Sum(grant => grant.Amount));
+    }
+
     [Fact]
     public async Task MissionInfluenceReferenceIncludesPendingEffectRewards()
     {
