@@ -1412,6 +1412,8 @@ internal sealed partial class EffectValidation
             {
                 "accuracy" or "pierce" or "surge" or "blast" => Integer(field.Value, 0),
                 "damage" => Integer(field.Value, int.MinValue),
+                "fixedAccuracy" => Integer(field.Value, 1),
+                "figureSightRegionId" => Text(String(field.Value)),
                 "removeAttackDie" or "clearDefenseDice" or "suppressAbilities" or "suppressAttackerAbilities" or "ignoreFigureBlockers" =>
                     field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 "attackDice" => ArrayOf(field.Value, die => String(die) is { } id && Text(id)
