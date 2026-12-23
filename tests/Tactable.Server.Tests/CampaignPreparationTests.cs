@@ -55,6 +55,7 @@ public sealed class CampaignPreparationTests
     [Theory]
     [InlineData("cardIds")]
     [InlineData("shopTiers")]
+    [InlineData("shopSearch")]
     [InlineData("cost")]
     [InlineData("unitDefId")]
     [InlineData("startingCardIds")]
@@ -74,6 +75,11 @@ public sealed class CampaignPreparationTests
             case "cost":
                 package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "hero-advance")!.AsObject().Remove("cost");
                 field = "cardIds";
+                break;
+            case "shopSearch":
+                book["flow"]!["steps"]![0]!["preparationAfter"]!["shopSearch"] = JsonNode.Parse("""
+                    {"tier":"1","discount":5,"resultIds":["unknown"]}
+                    """);
                 break;
             case "shopTiers":
                 book["flow"]!["steps"]![0]!["preparationAfter"]!["shopTiers"]![0] = "missing";

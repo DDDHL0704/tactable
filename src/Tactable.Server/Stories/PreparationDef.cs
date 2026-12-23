@@ -79,4 +79,10 @@ public sealed record PreparationBalances([property: JsonRequired] int HeroXp, [p
     public int? CreditsPerHero { get; init; }
 }
 public sealed record PreparationAward([property: JsonRequired] int HeroCount, string[] EachHeroCardIds);
-public sealed record PreparationAfter(string[] ShopTiers);
+public sealed record PreparationAfter(string[] ShopTiers)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ShopSearch? ShopSearch { get; init; }
+}
+
+public sealed record ShopSearch(string Tier, int Discount, string[] ResultIds);
