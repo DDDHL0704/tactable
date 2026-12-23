@@ -23,7 +23,7 @@ internal sealed partial class EffectExecution
                 .Script?.RosterExclusions?.GetValueOrDefault(Seat)?.Contains(unit.Id) == true)
             return (null, null, []);
         var previous = Board.Groups.Find(group => group.IsCompanion && group.UnitDefId == unit.Id);
-        if (previous is not null && (previous.Owner != Seat || !previous.SeatCompanion))
+        if (previous is not null && (previous.Owner != Seat || !previous.SeatCompanion || previous.SharedActivationWith is not null))
             return (null, null, []);
 
         // 重新部署确认前保留原棋子。计算新落点时把它视为已离场。
@@ -45,6 +45,43 @@ internal sealed partial class EffectExecution
                 area, [point], prototype, deploy: true, excluded: excluded)))
             .Where(item => item.Cells.Length > 0).ToArray();
         return (unit, previous, points);
+    }
+
+    private void PlaceSharedCompanion()
+    {
+        if (rules.Room.Mode != "campaign" || Board.Story is not { ResultId: null } story)
+            return;
+        var unit = rules.Room.Package.Units.Single(item => item.Id == ArgText("unitDefId"));
+        if (unit.Side is not null && unit.Side != Seat || unit.Mode is not null && unit.Mode != rules.Room.Mode
+            || rules.Room.Package.Scenarios.Single(item => item.Id == rules.Room.ScenarioId)
+                .Script?.RosterExclusions?.GetValueOrDefault(Seat)?.Contains(unit.Id) == true)
+            return;
+
+        var previous = Board.Groups.Find(group => group.IsCompanion && group.UnitDefId == unit.Id);
+        if (previous is not null && (previous.Owner != Seat || previous.SharedActivationWith is null
+            || Board.Figures.Any(figure => figure.GroupId == previous.Id && EffectRuntime.InPlay(figure))))
+            return;
+
+        // 直接放在点上，允许同格。部署区的后续格是编队站位，不能当作另一处部署点。
+        var points = StoryDeploymentCells.ResolveRegions(StoryDeploymentCells.CurrentStage(rules.Room, Board), Board)
+            .Where(region => region.Deployment?.Seat == Seat && story.ActiveRegions.Contains(region.Id))
+            .SelectMany(region => region.Cells.Take(1)).Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        points.UnionWith(StoryDeploymentCells.FromTokens(Board, rules.Room.Package, Seat));
+        var cells = StoryPlacement.Candidates(rules.Room, Board, new(Seat) { AllowOccupied = true }, points, [], null);
+        var label = ContentName.Display(unit.Name, unit.NameZh);
+        if (PickCell("sharedCompanionPoint", cells, $"选择 {label} 的部署点") is not { } cell)
+            return;
+
+        RemoveCompanion(previous);
+        var group = BoardActions.AddGroup(Board, unit, Seat, label, activationTokens: 0) with
+        {
+            SeatCompanion = true, Activated = true, SharedActivationWith = Read<string[]>("sharedActivationWith")
+        };
+        Board.Groups[^1] = group;
+        BoardActions.WriteStatusPlacement(Board, Board.Figures[^1], cell);
+        GroupAttachments.Deployed(rules, group);
+        rules.Log("companion.place", $"放置 {label} 到{CellLabel.For(cell.X, cell.Y)}。", Audience);
+        state.Changed = true;
     }
 
     private void DeploySeatCompanion()

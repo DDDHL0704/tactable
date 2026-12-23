@@ -125,6 +125,7 @@ internal sealed partial class EffectExecution
         ["createDeploymentGroup"] = effect => effect.CreateDeploymentGroup(),
         ["deployWithSurge"] = effect => effect.DeployWithSurge(),
         ["deployCompanion"] = effect => effect.DeployCompanion(),
+        ["placeSharedCompanion"] = effect => effect.PlaceSharedCompanion(),
         ["deploySeatCompanion"] = effect => effect.DeploySeatCompanion(),
         ["returnGroup"] = effect => effect.ReturnGroup(),
         ["exchangeGroupReadiness"] = effect => effect.ExchangeGroupReadiness(),
