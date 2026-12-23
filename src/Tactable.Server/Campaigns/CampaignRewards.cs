@@ -26,6 +26,9 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
     public long AgendaDraws { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? OptionalAgendaDraws { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? EarnedVillainUnitDefIds { get; init; }
 
     internal RewardPreview ForSeat(string? seat) => this with
@@ -34,6 +37,7 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
         Notes = seat == "p1" && OwnerNotes is not null ? [.. Notes, .. OwnerNotes] : Notes,
         OwnerNotes = null,
         AgendaDraws = 0,
+        OptionalAgendaDraws = null,
         EarnedVillainUnitDefIds = seat == "p1" ? EarnedVillainUnitDefIds : null,
         Calculations = Calculations?.Where(calculation => calculation.Audience is null || calculation.Audience == seat)
             .Select(calculation => calculation with { Audience = null }).ToArray()
@@ -105,6 +109,7 @@ internal static class CampaignRewards
         var prepared = campaign.Preparation is not null;
         var earnedVillains = new HashSet<string>();
         var agendaDraws = 0L;
+        List<int> optionalAgendaDraws = [];
         var fixedBalances = campaign.Sides;
         foreach (var (reward, source) in rewards)
         {
@@ -143,6 +148,7 @@ internal static class CampaignRewards
                 "eachHero" => $"每名英雄各 {amount}",
                 "perTrackerStep" => $"{tracker?.Name} {tracker?.Value ?? 0}，每 {reward.Step} 点一份，"
                     + $"每份 {reward.Amount} × {multiplier} = {amount}",
+                _ when reward.OptionalAgendaDraw == true => $"下次整备可多抽 {amount} 张",
                 _ => $"固定 {amount}"
             };
             var recipient = reward.Seat == "p1" ? "指挥官方" : "英雄方";
@@ -151,7 +157,10 @@ internal static class CampaignRewards
                     privateCard ? reward.Seat : tracker?.Owner));
             if (reward.Kind == "agendaDraw")
             {
-                agendaDraws += amount;
+                if (reward.OptionalAgendaDraw == true)
+                    optionalAgendaDraws.Add(amount);
+                else
+                    agendaDraws += amount;
                 continue;
             }
             if (prepared && (reward.CardDefId is not null || reward.Resource is not null))
@@ -221,7 +230,8 @@ internal static class CampaignRewards
             OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray(),
             Calculations = calculations.Count == 0 ? null : calculations.ToArray(),
             EarnedVillainUnitDefIds = earnedVillains.Count == 0 ? null : [.. earnedVillains],
-            AgendaDraws = agendaDraws
+            AgendaDraws = agendaDraws,
+            OptionalAgendaDraws = optionalAgendaDraws.Count == 0 ? null : [.. optionalAgendaDraws]
         };
     }
 

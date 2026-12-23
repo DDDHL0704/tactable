@@ -450,10 +450,12 @@ public sealed class CampaignPreparationTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task ForcedQueueFinishesBeforeTheOriginalPreparation(bool legacyRound, bool agendaReward)
+    [InlineData(false, false, null)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    [InlineData(false, true, "draw")]
+    [InlineData(false, true, "skip")]
+    public async Task ForcedQueueFinishesBeforeTheOriginalPreparation(bool legacyRound, bool agendaReward, string? drawChoice)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -494,6 +496,8 @@ public sealed class CampaignPreparationTests
                     "when":{"type":"tracker","id":"threat","op":"eq","value":100}}
                 ]
                 """);
+            if (drawChoice is not null)
+                steps[0]!["byResult"]!["done"]!["rewards"]![0]!["optionalAgendaDraw"] = true;
             book["missions"]![1]!["kind"] = "story";
             book["missions"]!.AsArray().Add(new JsonObject { ["id"] = "finale", ["scenarioId"] = "supplies", ["kind"] = "finale" });
             steps.Add(new JsonObject
@@ -573,7 +577,24 @@ public sealed class CampaignPreparationTests
             finishHero.EnsureSuccessStatusCode();
         }
         var agenda = (await Load(officerHttp))["story"]!["choice"]!;
-        Assert.Equal(agendaReward ? 2 : 1, AgendaOptions(agenda).Count());
+        if (drawChoice is not null)
+        {
+            Assert.Equal("campaign.preparation", (string?)agenda["kind"]);
+            Assert.Equal(["draw", "skip"], agenda["options"]!.AsArray().Select(o => (string)o!["id"]!));
+            Assert.True((bool)(await Load(officerHttp))["preparation"]!["choiceRequired"]!);
+            Assert.Null((await Load(heroHttp))["story"]!["choice"]?["options"]);
+            await using var resumed = new TactableApp(app.DataPath);
+            using var client = resumed.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+            var saved = await Load(client);
+            Assert.True(JsonNode.DeepEquals(agenda, saved["story"]!["choice"]));
+            using var answer = await officerHttp.PostAsJsonAsync($"{path}/story/choice",
+                new { version = (int)saved["version"]!, choiceId = (string)agenda["id"]!, optionId = drawChoice }, token);
+            answer.EnsureSuccessStatusCode();
+            agenda = (await Load(officerHttp))["story"]!["choice"]!;
+        }
+        Assert.Equal("campaign.agenda", (string?)agenda["kind"]);
+        Assert.Equal(agendaReward && drawChoice != "skip" ? 2 : 1, AgendaOptions(agenda).Count());
         if (!agendaReward)
             Assert.Equal("agenda:secret-agenda", Assert.Single(AgendaOptions(agenda)));
         using (var finishOfficer = await officerHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token))

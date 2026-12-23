@@ -29,6 +29,7 @@ internal sealed record CampaignPreparation(
     public int? LastThreatLevel { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long PendingAgendaDraws { get; init; }
+    public int[] PendingOptionalAgendaDraws { get; init; } = [];
     public Dictionary<string, string> CollectedSupplies { get; init; } = [];
     public HashSet<string> ResolvedAgendaCards { get; init; } = [];
     public List<PreparationLog> Log { get; init; } = [];
@@ -42,6 +43,7 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
     public PreparationSelection? Selection { get; init; }
     public string[] CommanderSources { get; init; } = [];
     public bool DrawAgendaAtCommanderStart { get; init; }
+    public bool ChoosingAgendaDraw { get; init; }
     public long FirstShopDiscount { get; init; }
     public ShopSearch? PendingSearch { get; init; }
     public ShopDiscount? ItemDiscount { get; init; }
@@ -51,7 +53,8 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
     public bool InProgress => CurrentSeat is not null;
 
     public bool RequiresChoice(string seat) =>
-        Start?.Seat == seat || Selection?.Seat == seat || seat == "p2" && PendingSearch is not null;
+        Start?.Seat == seat || Selection?.Seat == seat || seat == "p2" && PendingSearch is not null
+        || seat == "p1" && ChoosingAgendaDraw;
 
     public string StatusFor(string seat) =>
         Finished.Contains(seat) ? "finished" : CurrentSeat == seat ? "inProgress" : "waiting";
@@ -301,7 +304,8 @@ internal static class PreparationRules
         // 有抽牌前效果时先处理选择，再发议程候选。普通整备仍在结算时发牌。
         var agenda = Array.Empty<string>();
         var start = drawAgenda ? PreparationEffects.InitialSources(campaign) : (Payments: [], Commander: []);
-        var hasStartEffects = start.Payments.Length > 0 || start.Commander.Length > 0;
+        var hasStartEffects = start.Payments.Length > 0 || start.Commander.Length > 0
+            || drawAgenda && prep.PendingOptionalAgendaDraws.Length > 0;
         var initialized = campaign with
         {
             Preparation = prep with
@@ -322,13 +326,19 @@ internal static class PreparationRules
     {
         var prep = campaign.Preparation!;
         var config = campaign.Story!.Book.Preparation!;
+        // 先完成抽牌前效果，再逐笔询问。玩家决定前不取出或展示牌库中的候选。
+        if (prep.PendingOptionalAgendaDraws.Length > 0)
+            return campaign with { Preparation = prep with
+            {
+                Round = prep.Round! with { ChoosingAgendaDraw = true, DrawAgendaAtCommanderStart = false }
+            } };
         var count = (int)Math.Min(prep.AgendaPool.Count, (config.Agenda?.Draw ?? 0) + prep.PendingAgendaDraws);
         var drawn = prep.AgendaPool.Take(count).ToArray();
         prep.AgendaPool.RemoveRange(0, drawn.Length);
         return campaign with { Preparation = prep with
         {
             PendingAgendaDraws = 0,
-            Round = prep.Round! with { AgendaOffers = drawn, DrawAgendaAtCommanderStart = false }
+            Round = prep.Round! with { AgendaOffers = drawn, DrawAgendaAtCommanderStart = false, ChoosingAgendaDraw = false }
         } };
     }
 
