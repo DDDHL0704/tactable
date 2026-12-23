@@ -1116,7 +1116,7 @@ internal sealed partial class EffectExecution
         var previous = Board.Groups.Find(group =>
             group.IsCompanion && group.UnitDefId == unit.Id
             && (rules.Room.Mode == "campaign" || group.Owner == owner.Owner));
-        if (previous is { SeatCompanion: true })
+        if (previous is { SeatCompanion: true } && (previous.SharedActivationWith is null || sharedWith is null))
             return;
         var previousFigure = previous is null ? null : Board.Figures.Find(figure => figure.GroupId == previous.Id);
         if (previousFigure is not null && EffectRuntime.InPlay(previousFigure)

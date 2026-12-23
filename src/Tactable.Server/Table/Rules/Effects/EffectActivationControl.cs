@@ -265,7 +265,7 @@ internal sealed partial class EffectExecution
             ? Board.Groups.Where(group => group.UnitDefId == unitDefId)
             : Board.Groups.Where(group => group.FigureIds.Contains(companionId));
         var candidates = groups.Where(group => group.Owner == Seat
-                && (group.SeatCompanion ? !group.Activated
+                && (group.SeatCompanion ? group.SharedActivationWith is null && !group.Activated
                     : group.CompanionOfFigureId is { } ownerId && (source is null || ownerId == source.Id)
                     && Board.Figures.Any(figure => figure.Id == ownerId && figure.Owner == Seat
                         && EffectRuntime.InPlay(figure)))
