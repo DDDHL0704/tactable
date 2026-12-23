@@ -1153,6 +1153,57 @@ public sealed class StoryMapStageTests
         Assert.DoesNotContain(undone.Map.Edges, current => current.Id == "v:2,2");
     }
 
+    [Fact]
+    public async Task OffsetClearChecksRotatedFootprintsWithoutMovingStraddlingFigures()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var json = await StagedPackage(http);
+        SetOffsetRegion(json, "loading-area")["offsetRotation"] = 90;
+        SetOffset(json, "[6,0]");
+        var script = json["scenarios"]![0]!["script"]!;
+        script["regions"]!.AsArray().Last()!["cells"] = JsonNode.Parse("[[1,3],[2,3],[3,2]]");
+        var condition = new StoryCondition("offsetClear") { EventId = "reveal" };
+        script["events"]![0]!["when"] = JsonSerializer.SerializeToNode(condition, Database.Json);
+        using var imported = await StoryDataTests.Import(http, json);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+
+        var package = json.Deserialize<PackageDef>(Database.Json)!;
+        var scenario = package.Scenarios[0];
+        var map = package.Maps.Single(item => item.Id == scenario.MapId);
+        var board = new BoardState(map, 1, "p1")
+        {
+            Story = new("depot", "crate-run", 1),
+            Figures =
+            [
+                new("cart", "cart", "p1", "p1-unit-1", "货车", 1, 3, 2, 1, 0, 0, [], [], false),
+                new("guard", "guard", "p2", "p2-unit-1", "守卫", 3, 2, 2, 1, 0, 0, [], [], false)
+            ]
+        };
+        var room = new RoomState("room", "code", "补给点", "campaign", package, scenario.Id,
+            DateTimeOffset.UtcNow, [], board);
+        // 旋转后第二格为 (3,2)，与跨界而留在原处的守卫重叠。
+        Assert.False(StoryEngine.MatchesBoard(room, board, condition));
+        Assert.Equal(StoryMapStage.Initial, board.Story.MapStageId);
+        Assert.Equal(1, board.Figures[0].X);
+        board.Figures[1] = board.Figures[1] with { X = 4 };
+        Assert.True(StoryEngine.MatchesBoard(room, board, condition));
+        board.Story.MapStageId = "east-storage";
+        Assert.False(StoryEngine.MatchesBoard(room, board, condition));
+    }
+
+    [Fact]
+    public async Task OffsetClearRequiresARegionShift()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var json = await StagedPackage(http);
+        json["scenarios"]![0]!["script"]!["events"]![0]!["when"] =
+            JsonNode.Parse("""{"type":"offsetClear","eventId":"reveal"}""");
+        using var imported = await StoryDataTests.Import(http, json);
+        Assert.Equal(HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
     private static void SetOffset(JsonObject package, string offset) =>
         package["scenarios"]![0]!["script"]!["events"]![2]!["actions"]![0]!["offset"] = JsonNode.Parse(offset);
 
