@@ -3197,8 +3197,12 @@ button.initiative:hover {
   font-weight: 400;
   color: var(--muted);
 }
+/* 结论不用阵营色：检定通过绿色，没过和未命中灰色，红蓝两方的骰卡上都一眼分得开；命中仍是伤害的橙色。 */
+.verdict.pass {
+  color: var(--ok);
+}
 .verdict.miss {
-  color: #ff6f6f;
+  color: var(--text-2);
 }
 /* 打成负伤、退出或击败：结论后面一枚红底小字。 */
 .verdict-fall {
@@ -3340,7 +3344,8 @@ button.initiative:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 3px 6px;
+  /* 左边和上面骰卡的内容对齐（骰卡左边留了 12px 给阵营色条）。 */
+  padding: 3px 6px 3px 12px;
   font-size: 12px;
   color: var(--muted);
   background: transparent;
@@ -3355,6 +3360,12 @@ button.initiative:hover {
   margin-left: auto;
   font: 700 12px var(--font-num);
   color: #ffb08a;
+}
+.roll-history b.pass {
+  color: var(--ok);
+}
+.roll-history b.miss {
+  color: var(--text-2);
 }
 .tray {
   display: grid;
@@ -5167,6 +5178,13 @@ button:disabled .deploy-cost {
   background: var(--panel-2);
   box-shadow: var(--float-shadow), inset 3px 0 0 var(--seat);
   backdrop-filter: none;
+}
+/* 骰卡左边的阵营色条和内容之间留白：标题、骰子、汇总、结论都从同一条竖线起，骰池底色往左多伸出自己的内边距。 */
+.roll-card {
+  padding-left: 12px;
+}
+.roll-card .roll-pool {
+  margin-left: -6px;
 }
 .hp-control b {
   font: 700 28px/1 var(--font-num);
