@@ -321,14 +321,22 @@ internal sealed partial class EffectValidation
                 args.Check("unitDefId", value => String(value) is { } unitId
                     && units.Any(unit => unit.Id == unitId && unit.Figures == 1));
                 break;
+            case "placeSharedCompanion":
             case "deployCompanion":
+                var atPoint = type == "placeSharedCompanion";
+                if (atPoint)
+                    Require(OnlyAt(scope.Timing, RuleTiming.MissionEvent), $"{args.Label}只能用于 mission.event");
+                else
+                {
+                    args.Target("owner", scope.Target);
+                    args.Check("placement", value => String(value) is "adjacent" or "heroSpace", optional: true);
+                }
                 args.Check("unitDefId", value => String(value) is { } unitId
-                    && units.Any(unit => unit.Id == unitId && unit.Figures == 1));
-                args.Target("owner", scope.Target);
-                args.Check("placement", value => String(value) is "adjacent" or "heroSpace", optional: true);
+                    && units.Any(unit => unit.Id == unitId && unit.Figures == 1
+                        && (!atPoint || unit.Size is { W: 1, H: 1 })));
                 args.Check("sharedActivationWith", value => value.ValueKind == JsonValueKind.Array
                     && value.GetArrayLength() > 0 && value.EnumerateArray().All(item =>
-                        String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
+                        String(item) is { } id && units.Any(unit => unit.Id == id)), optional: !atPoint);
                 break;
             case "claimInitiative":
                 args.Check("first", value => String(value) == "user", optional: true);

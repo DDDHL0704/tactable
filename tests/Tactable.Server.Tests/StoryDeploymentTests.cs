@@ -7,6 +7,88 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDeploymentTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MissionAfterDeploymentFindsSharedCompanionOrOffersOnlyActivePoints(bool inPlay)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"west","name":"西","cells":[[0,0],[1,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"east","name":"东","cells":[[10,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"closed","name":"南","cells":[[5,8]],"deployment":{"seat":"p1","active":false}}]
+            """);
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[0,0]]}],
+             "actions":[{"type":"deploy.openWindow","regionId":"west","optionalDeployment":true}]}
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"assist","name":"协助","when":{"type":"timing","timing":"deploy.windowClosed"},
+              "story":{"text":"检查同伴"}}]
+            """);
+        foreach (var unit in package["units"]!.AsArray().Where(item => (string?)item!["id"] is "p1-unit-1" or "p1-unit-2"))
+            unit!["figures"] = 1;
+        package["conditions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"guarded","name":"警戒","category":"helpful","color":"green"}
+            """));
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"assist-unit","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"assist"},
+              "operations":[{"type":"if",
+                "condition":{"type":"hasTargets","target":{"kind":"context","selector":"source.companion.p1-unit-2","objectKind":"figure"}},
+                "then":[{"type":"applyCondition","conditionId":"guarded","target":{"kind":"context","selector":"source.companion.p1-unit-2"}}],
+                "else":[{"type":"placeSharedCompanion","unitDefId":"p1-unit-2","sharedActivationWith":["p1-unit-1"]}]}]}]
+            """);
+        if (inPlay)
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"shared","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                 "mode":"script","timing":["mission.start"],
+                 "operations":[{"type":"deployCompanion","unitDefId":"p1-unit-2",
+                   "owner":{"kind":"context","selector":"mission.group.guard"},"sharedActivationWith":["p1-unit-1"]}]}
+                """));
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var opened = await officer.Join(room, "指挥员", "p1", token);
+        var before = opened.Figures.SingleOrDefault(f => f.UnitDefId == "p1-unit-2");
+        Assert.Equal(inPlay, before is not null);
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        if (!inPlay)
+        {
+            var choice = closed.Action.Choice!;
+            Assert.Equal(new[] { "cell:0:0", "cell:10:0" }, choice.Options!.Select(item => item.Id));
+            Assert.All(choice.Options!, item => Assert.NotNull(item.Cell));
+            closed = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "cell:10:0",
+                seq = closed.Seq, requestId = Guid.NewGuid().ToString() }, token);
+        }
+        Assert.Null(closed.Action.Choice);
+        var placed = Assert.Single(closed.Figures, f => f.UnitDefId == "p1-unit-2");
+        if (inPlay)
+            Assert.Equal(before!.Id, placed.Id);
+        Assert.Equal(inPlay, placed.Conditions.Contains("guarded"));
+        Assert.Equal(inPlay ? 0 : 10, placed.X);
+        var group = Assert.Single(closed.Groups, g => g.Id == placed.GroupId);
+        Assert.Equal(0, group.ActivationTokens);
+        Assert.Equal(new[] { "p1-unit-1" }, group.SharedActivationWith);
+
+        var heroGroup = closed.Groups.First(g => g.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var guard = Assert.Single(closed.Groups, g => g.UnitDefId == "p1-unit-1");
+        var selecting = await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
+        Assert.Equal(placed.Id, Assert.Single(selecting.Activation!.CompanionFigureIds!));
+        Assert.Contains(placed.Id, Assert.Single(selecting.Action.Available, a => a.Type == "activation.figure").TargetIds!);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task MissionTestCanRetryAndCountsOnlyOtherHeroesWhoSeeTheMarker(bool blockingEndpoint)

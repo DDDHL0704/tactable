@@ -903,7 +903,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 ? group.CompanionOfFigureId == owner.Id
                 : group.Owner == owner.Owner && group.SharedActivationWith.Contains(owner.UnitDefId)));
             // 明确指定定义时，公开牌与附属牌都能引用己方的同伴。
-            var seatCompanions = groups.Where(group => unitDefId is not null && group.SeatCompanion && group.Owner == Seat);
+            var seatCompanions = groups.Where(group => unitDefId is not null && group.Owner == Seat
+                && (group.SeatCompanion || state.Trigger.Timing == RuleTiming.MissionEvent && group.SharedActivationWith is not null));
             var companion = bound.Concat(seatCompanions).SelectMany(group => group.FigureIds)
                 .Select(id => Board.Figures.Find(figure => figure.Id == id && EffectRuntime.InPlay(figure)))
                 .FirstOrDefault(figure => figure is not null);
