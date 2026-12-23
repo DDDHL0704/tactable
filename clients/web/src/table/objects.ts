@@ -110,10 +110,12 @@ export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>
     const t = view.tokens.find((x) => x.id === target.id);
     return t ? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) : r.targetLabel || "标记物";
   }
-  // 区域互动（#1147）：区域名只在指挥官方的剧本里有，英雄方看服务器给的 targetLabel，都没有就叫“区域”。
+  // 区域互动：先用记录自带的 targetLabel（#1152，检定当时公开的区域名，两方一样）；
+  // 旧记录没有，再按指挥官方剧本里的区域名（#1147），英雄方看不到剧本，都没有就叫“区域”。
   if (target.kind === "region") {
+    if (r.targetLabel) return r.targetLabel;
     const region = view.story ? stageRegions(view.story).find((x) => x.id === target.id) : undefined;
-    return region?.nameZh?.trim() || region?.name?.trim() || r.targetLabel || "区域";
+    return region?.nameZh?.trim() || region?.name?.trim() || "区域";
   }
   // 门的名字只在门组上有（剧本的，或遭遇战场景配的 #1093）；拆掉后门边不在地图里了，门组还在，名字照样找得到。
   const door = (view.doors ?? view.story?.doors)?.find((d) => d.id === target.id);
