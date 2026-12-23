@@ -1995,6 +1995,8 @@ type StoryResultDef = {
 
 剧本可在 `mobileDistanceEndpointRefs` 列出已有的标记物引用。列出的标记落在阻挡地形时，剧本的标记物控制、棋子与标记物的相邻判定和正式互动允许从该格计距或计距到该格。墙、关门和其他阻挡格照常影响计距。移动和视线按原地形计算。
 
+剧本可另填 `objectSightEndpointRefs`，列出非空的标记物引用列表。标记物在阻挡格上时，攻击该标记物的候选和手动掷骰可量到该格。效果选取标记物或用它作锚点时可从该格或到该格计距、检查视线。剧情条件 `figure.lineOfSight` 也可从该标记物检查视线。只对被引用的标记物实例生效。其他阻挡格、墙和关闭的门照常遮挡。该格仍阻挡移动和经过它的视线，移除标记物不会清除底图地形。互动和控制的计距仍由 `mobileDistanceEndpointRefs` 决定。
+
 `present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
 
 `checked` 在标记物互动检定最终结算后匹配，含完成重掷及成功数修正后的结果。用 `refs` 指定目标，可用 `passed: true | false` 选结果，用 `seat` 和 `selector` 筛选实际检定者。省略 `passed` 时通过和失败都匹配。用 `token.remove` 配 `byActor: true` 可移除该标记并记为检定者所为。失败仍不会触发成功互动的 `interacted` 和 `interact.after`。

@@ -3,10 +3,12 @@ namespace Tactable.Geometry;
 public sealed partial class BoardGeometry
 {
     private int[][]? FindSightLines(
-        IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId,
+        IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, MeasureTarget from, MeasureTarget to,
         bool ignoreTargetCellOccupants, bool ignoreFigures = false, bool ignoreSourceCellOccupants = false,
         IReadOnlySet<string>? ignoredFigureIds = null)
     {
+        var sourceId = from.FigureId;
+        var targetId = to.FigureId;
         if (sourceId is not null && sourceId == targetId)
         {
             return null;
@@ -15,11 +17,11 @@ public sealed partial class BoardGeometry
         // 巨型棋子只在作为视线端点时忽略沿途棋子，墙、门和地形仍会遮挡。
         ignoreFigures |= sourceId is not null && _figures.GetValueOrDefault(sourceId)?.Massive == true
             || targetId is not null && _figures.GetValueOrDefault(targetId)?.Massive == true;
-        foreach (var source in sources.Where(cell => !BlocksStep(cell, moving: false) || MobileEndpoint(cell, sourceId)))
+        foreach (var source in sources.Where(cell => !BlocksStep(cell, moving: false) || SightEndpoint(cell, from)))
         {
             var starts = Corners(source);
             foreach (var target in targets.Where(cell => cell != source
-                && (!BlocksStep(cell, moving: false) || MobileEndpoint(cell, targetId))))
+                && (!BlocksStep(cell, moving: false) || SightEndpoint(cell, to))))
             {
                 var ends = Corners(target);
                 foreach (var start in starts)
@@ -44,7 +46,7 @@ public sealed partial class BoardGeometry
                             continue;
                         }
 
-                        if (SightIsClear(new(start, first, second), source, target, sourceId, targetId,
+                        if (SightIsClear(new(start, first, second), source, target, from, to,
                                 ignoreTargetCellOccupants, ignoreFigures, ignoreSourceCellOccupants, ignoredFigureIds))
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
@@ -57,13 +59,16 @@ public sealed partial class BoardGeometry
         return null;
     }
 
-    private bool SightIsClear(SightTriangle sight, Cell source, Cell target, string? sourceId, string? targetId,
+    private bool SightEndpoint(Cell cell, MeasureTarget point) =>
+        point.AllowObjectSight && cell == point.Cell && TerrainAt(cell) == '#' || MobileEndpoint(cell, point.FigureId);
+
+    private bool SightIsClear(SightTriangle sight, Cell source, Cell target, MeasureTarget from, MeasureTarget to,
         bool ignoreTargetCellOccupants, bool ignoreFigures, bool ignoreSourceCellOccupants,
         IReadOnlySet<string>? ignoredFigureIds)
     {
-        // 阻挡地形只对作为这条视线端点的机动棋子开放。
-        bool AllowEndpoint(Cell cell) => cell == source && MobileEndpoint(cell, sourceId)
-            || cell == target && MobileEndpoint(cell, targetId);
+        // 端点例外只作用于本次查询，另一条射线穿过同一格时仍要被挡住。
+        bool AllowEndpoint(Cell cell) => cell == source && SightEndpoint(cell, from)
+            || cell == target && SightEndpoint(cell, to);
         // 只遮挡视线的格子可以是端点。射线内部和共角判定使用同一份遮挡信息。
         bool BlocksSight(Cell cell) => BlocksStep(cell, moving: false, AllowEndpoint)
             || cell != source && cell != target && _sightBlockers?.Contains(cell) == true;
@@ -96,7 +101,7 @@ public sealed partial class BoardGeometry
                 var cell = new Cell(x, y);
                 var figureBlocks = !ignoreFigures && !(ignoreTargetCellOccupants && cell == target)
                     && !(ignoreSourceCellOccupants && cell == source) &&
-                    _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId
+                    _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != from.FigureId && figure.Id != to.FigureId
                         && ignoredFigureIds?.Contains(figure.Id) != true);
                 if ((BlocksSight(cell) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
