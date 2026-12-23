@@ -642,4 +642,7 @@ public sealed record Reward(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? MayDefer { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OptionalAgendaDraw { get; init; }
 }

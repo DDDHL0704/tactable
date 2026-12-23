@@ -453,6 +453,7 @@ internal static class StoryValidation
                 && !string.IsNullOrWhiteSpace(reward.Name)
                 && reward.Kind is "value" or "item" or "note" or "agendaDraw" or "earnedVillain"
                 && (reward.Kind is "note" or "earnedVillain" || reward.Amount is not null)
+                && (reward.OptionalAgendaDraw is null || reward.Kind == "agendaDraw")
                 && (reward.Kind != "agendaDraw" || reward.Seat == "p1" && reward.Amount > 0
                     && reward.Unit is null or "fixed" && reward.CardDefId is null)
                 && (reward.Kind != "earnedVillain" || reward.Seat == "p1"
