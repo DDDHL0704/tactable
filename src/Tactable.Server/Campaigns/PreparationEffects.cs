@@ -38,6 +38,9 @@ internal static class PreparationEffects
         if (PreparationRules.VisibleRound(campaign) is not { } round || round.CurrentSeat != seat)
             return null;
 
+        if (round.ChoosingAgendaDraw)
+            return View(campaign, $"是否额外抽取 {campaign.Preparation!.PendingOptionalAgendaDraws[0]} 张议程牌？",
+                [new("draw", "额外抽取"), new("skip", "跳过")]);
         if (round.Start is { } start)
             return StartChoice(campaign, start);
         if (round.PendingSearch is { } search)
@@ -95,6 +98,16 @@ internal static class PreparationEffects
         if (round is null)
             throw PreparationRules.Conflict("整备待选已过期，请刷新战役");
 
+        if (round.ChoosingAgendaDraw)
+        {
+            var prep = campaign.Preparation!;
+            var extra = request.OptionId == "draw" ? prep.PendingOptionalAgendaDraws[0] : 0;
+            return PreparationRules.DrawAgenda(campaign with { Preparation = prep with
+            {
+                PendingAgendaDraws = prep.PendingAgendaDraws + extra,
+                PendingOptionalAgendaDraws = prep.PendingOptionalAgendaDraws[1..]
+            } });
+        }
         if (round.Start is { } start)
             return ChooseStart(campaign, round, start, request.OptionId!);
         if (round.PendingSearch is { } search)
