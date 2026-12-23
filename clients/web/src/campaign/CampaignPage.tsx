@@ -3,7 +3,7 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
-import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
+import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey, Sides } from "./StoryCampaign";
 import { skin, useSeatPalette } from "./StoryParts";
@@ -540,7 +540,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           busy={busy}
           agenda={agendaChoice}
           effect={effectChoice}
-          discounted={you === "p2" ? discountedBuy(prep.log, lastEnded, cards) : null}
+          discounted={you === "p2" ? discountedBuys(prep.log, lastEnded, cards) : []}
           sellBlock={sellBlock}
           onEffect={choose}
           onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
