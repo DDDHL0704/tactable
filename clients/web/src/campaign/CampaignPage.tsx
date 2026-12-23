@@ -5,9 +5,9 @@ import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
-import { Journey } from "./StoryCampaign";
-import { useSeatPalette } from "./StoryParts";
-import { bookName, earnedLines, sideName, type MissionLoadout } from "./story";
+import { Journey, Sides } from "./StoryCampaign";
+import { skin, useSeatPalette } from "./StoryParts";
+import { bookName, earnedLines, sideName, storyZh, type MissionLoadout, type Storybook } from "./story";
 import { onCampaignVersion } from "./versionPing";
 import { choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -251,7 +251,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     }
   };
 
-  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice?.text} />;
+  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice?.text} hint={invite ? inviteHint() : null} />;
   if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
@@ -604,7 +604,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             // 整备书不论谁建档都要这样；只看对方座位空不空，不再按建档的一方区分（TAU-007）。
             !campaign.story.seats[foe] && (prep || deck?.needsChoice)
               ? {
-                  href: `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join`,
+                  href: `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join?${new URLSearchParams({ pkg: campaign.packageId, book: campaign.story.storybookId, seat: foe })}`,
                   then: foe === "p1" ? "做开局设置" : deck?.needsChoice && !deck.built ? "先挑支线" : "整备",
                 }
               : undefined
@@ -760,12 +760,39 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   );
 }
 
+type InviteHint = { pkg: string; book: string; seat: Seat };
+
+/** 入席邀请链接上的 ?pkg=&book=&seat=；缺一个就当没带。 */
+function inviteHint(): InviteHint | null {
+  const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
+  const pkg = q.get("pkg");
+  const book = q.get("book");
+  const seat = q.get("seat");
+  return pkg && book && (seat === "p1" || seat === "p2") ? { pkg, book, seat } : null;
+}
+
 /**
  * 还没入座的人打开战役链接：后端只给入座的两个人看存档，第二个人要在对方开的任务房间里入座才算加入。
  * 所以这里等房间出现（外面几秒读一次），出现了就给进房间的按钮；入座以后这页自己就能打开。
  * 打开的是入席邀请（onJoin）时不用等房间：点“加入战役”就入席，接着挑支线或做开局设置。
  */
-function JoinWait({ rooms, onJoin, busy, error }: { rooms: RoomSummary[]; onJoin?: () => void; busy?: boolean; error?: string }) {
+function JoinWait(props: { rooms: RoomSummary[]; onJoin?: () => void; busy?: boolean; error?: string; hint: InviteHint | null }) {
+  const { rooms, onJoin, busy, error, hint } = props;
+  // 邀请链接带着内容包和故事书：读一次内容包（服务器给 ETag，入席后战役页再读是 304），画出书名、两方和以哪方加入。
+  // 旧链接没带、或内容包读不到，就退回只有一个“加入战役”按钮。
+  const [book, setBook] = useState<Storybook | null>(null);
+  useEffect(() => {
+    if (!hint) return;
+    let live = true;
+    api.package(hint.pkg).then(
+      (p) => live && setBook(p.storybooks?.find((b) => b.id === hint.book) ?? null),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [hint?.pkg, hint?.book]);
+  const seat = book && hint ? hint.seat : null;
   return (
     <div className="campaign-page">
       <header className="cp-bar">
@@ -776,8 +803,15 @@ function JoinWait({ rooms, onJoin, busy, error }: { rooms: RoomSummary[]; onJoin
       <section className="cp-join">
         {onJoin && rooms.length === 0 ? (
           <>
+            {book && (
+              <div className="cp-invite" style={skin(book, seat).style}>
+                <h2>{bookName(book)}</h2>
+                <Sides book={book} />
+                {book.intro && <p>{storyZh(book.intro)}</p>}
+              </div>
+            )}
             <button className="primary" disabled={busy} onClick={onJoin}>
-              加入战役
+              {book && seat ? `以${sideName(book, seat)}加入` : "加入战役"}
             </button>
             {error && <p className="error">{error}</p>}
           </>

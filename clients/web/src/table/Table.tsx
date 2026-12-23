@@ -956,6 +956,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             topInset: hudBottom,
             hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
+            refitKey: `${view.round}:${view.phase ?? ""}`,
             resetView,
             turnView,
             // 已选格子带序号：手选整组部署时是本地点过的，效果待选时是服务器记下的。

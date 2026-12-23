@@ -40,6 +40,8 @@ export type MapViewProps = {
    * key 在那块变了时变。要露出来的格子也避开它。
    */
   dock?: { key: string; measure: () => { left: number; top: number } | null };
+  /** 这个值变了（换回合、进状态阶段）就重新整图适配：之前为露出交战格子挪开的地图回到中间。玩家拖过地图就不动。 */
+  refitKey?: string;
   /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
   resetView?: MutableRefObject<(() => void) | null>;
   /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
@@ -350,6 +352,8 @@ export function MapView(props: MapViewProps) {
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
   useEffect(() => fitRef.current?.(), [hudSpace]);
+  // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
+  useEffect(() => fitRef.current?.(), [props.refitKey]);
 
   // 复位视角（顶栏按钮）：忘掉存的视角，回到整张图适配。
   useEffect(() => {

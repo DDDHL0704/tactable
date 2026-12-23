@@ -12,7 +12,7 @@ import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
 
-function Sides({ book }: { book: Storybook }) {
+export function Sides({ book }: { book: Storybook }) {
   return (
     <p className="story-sides">
       {(["p1", "p2"] as Seat[]).map((s, i) => (
@@ -517,7 +517,7 @@ export function Journey(props: {
           </p>
         )}
       </header>
-      {now}
+      {finished || progress.nextKind === "epilogue" ? <Finale book={book} progress={progress} title={title} /> : now}
       {props.current}
       <div className="jr-map" ref={mapRef}>
         <div className="jr-field" style={fieldWidth ? { width: fieldWidth } : undefined}>
@@ -624,12 +624,46 @@ export function Journey(props: {
           })}
         </ul>
       )}
-      {(finished || progress.nextKind === "epilogue") && (
-        <section className="jr-end">
-          <p>{progress.campaignWinner ? `战役结束，${sideName(book, progress.campaignWinner)}胜利` : "战役完成"}</p>
-          {progress.epilogue && <Paras className="jr-epilogue" text={storyZh(progress.epilogue)} />}
-        </section>
-      )}
     </section>
   );
 }
+
+/**
+ * 战役结局：放在星图上面，和任务结算一个版式——胜方徽记、胜负大字、双方各赢了几关、一路每关的胜负、尾声。
+ * 每关一个小方块按打的顺序排，胜方的阵营色；放弃的画空心。名字放在提示里，完整路线在下面的星图上。
+ */
+function Finale({ book, progress, title }: { book: Storybook; progress: CampaignStory; title: (id: string) => string }) {
+  const w = progress.campaignWinner ?? null;
+  const won = (s: Seat) => progress.played.filter((p) => p.status === "settled" && p.winner === s).length;
+  return (
+    <section className={`jr-finale win-${w ?? "none"}`}>
+      {w && <Emblem book={book} seat={w} className="jf-mark" />}
+      <p className="jf-kicker">战役结束</p>
+      <h3 className="jf-verdict">{w ? `${sideName(book, w)}胜利` : "战役完成"}</h3>
+      <div className="jf-tally">
+        {(["p1", "p2"] as const).map((s, i) => [
+          i === 1 && (
+            <span key="colon" className="jf-colon">
+              :
+            </span>
+          ),
+          <div key={s} className={`jf-side side-${s}${w && s !== w ? " lost" : ""}`}>
+            <span>{sideName(book, s)}</span>
+            <b>{won(s)}</b>
+          </div>,
+        ])}
+      </div>
+      <ol className="jf-run">
+        {progress.played.map((p, i) => (
+          <li
+            key={i}
+            className={p.status === "abandoned" ? "abandoned" : p.winner ? `side-${p.winner}` : undefined}
+            title={`${title(p.missionId)}：${p.status === "abandoned" ? "放弃" : p.winner ? `${sideName(book, p.winner)}胜` : "结束"}`}
+          />
+        ))}
+      </ol>
+      {progress.epilogue && <Paras className="jf-epilogue" text={storyZh(progress.epilogue)} />}
+    </section>
+  );
+}
+
