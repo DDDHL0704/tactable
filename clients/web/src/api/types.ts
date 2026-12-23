@@ -210,7 +210,7 @@ export type TokenDef = {
   attackable?: Attackable | null;
   /** 公开正面的标记让所在格多一层地形限制（第 6 节）。 */
   terrain?: "~" | "x" | "#" | null;
-  /** 任务标记填 false 时携带者不能主动放下（#481），只按负伤、伤害门槛、剧本这些规则掉落；缺省可以放下。 */
+  /** 任务标记和终端（#1144）填 false 时携带者不能主动放下（#481），只按负伤、伤害门槛、剧本这些规则掉落；缺省可以放下。 */
   allowVoluntaryDrop?: boolean;
   /** 两面都公开的标记（#1092）：朝下只表示状态，照常带 defId 和名字，按 backImage、backColor 画另一面。 */
   twoSided?: boolean;
@@ -437,7 +437,8 @@ export type Zone = {
 /** bonus（#1107）：这一方的额外胜利分。判胜时和胜利分加在一起算，但不是已得的分，局面变了可能就没了；双方都看得到。 */
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number; bonus?: boolean };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
-export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
+/** region：战役区域互动（#1147），id 是区域编号。 */
+export type AttackTarget = { kind: "figure" | "token" | "door" | "region"; id: string };
 /** resultRemoved（#1006）：对手在重掷后移除了这颗的结果。骰面和重掷记录照旧保留，不再计入任何图标；缺省为假。 */
 export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1; resultRemoved?: boolean };
 /**
@@ -671,7 +672,11 @@ export type ActionOption = {
   weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
   /** 剧本部署窗口另定的基础费用（#1114），只在部署、增援两项上：对这一项的所有候选组都适用，0 是免费；没另定就不带，按各组卡上的费用。 */
   baseCost?: number;
+  /** 互动项里能选的区域（#1147）：点区域任一格都提交 target {kind: "region", id}。没有区域时不带。 */
+  targetRegions?: TargetRegion[] | null;
 };
+/** 互动能选的一块区域（#1147），格子是当前地图阶段公开的。 */
+export type TargetRegion = { id: string; label: string; cells: { x: number; y: number }[] };
 /**
  * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
  * 选项带 `cell`（零基）时地图准星画在那格（目标改向，#251）；逐枚放置另给 `placement`，已选格按选取顺序排。
@@ -684,7 +689,8 @@ export type ChoiceView = {
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
   /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null; cardId?: string | null }[];
+  /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
   /** 这个待选对应的攻击骰卡（#330），只发给选择方、且该方看得到这张卡时才有；嵌套攻击后可能指向更早的卡。 */
   rollId?: string;

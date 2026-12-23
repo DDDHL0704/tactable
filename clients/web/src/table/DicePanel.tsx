@@ -394,7 +394,11 @@ function weaponName(r: Roll, view: TableView, pkg: ContentPackage) {
 
 function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {
   const a = view.figures.find((f) => f.id === r.attackerFigureId);
-  if (r.kind === "test") return `${figureName(a, units)} ${attributeName(r.label)}检定`;
+  if (r.kind === "test") {
+    // 检定对着门、标记物或区域时把对象带上，玩家一眼知道是在开哪扇门、哪台终端；对自己的检定不重复写名字。
+    const on = r.target && !(r.target.kind === "figure" && r.target.id === r.attackerFigureId) ? targetName(r, view, units, tokenDefs) : null;
+    return `${figureName(a, units)} ${attributeName(r.label)}检定${on ? ` · ${on}` : ""}`;
+  }
   if (r.kind !== "attack") return r.label ?? "自由掷骰";
   return `${figureName(a, units)} → ${targetName(r, view, units, tokenDefs)}`;
 }

@@ -204,6 +204,7 @@ export type MissionScript = {
      * stowTokensInRegionId：这个区域里没人拿着的标记物换图时收起。departingRegionId + factionAdjustments（#619）：
      * 占格碰到离场区域的棋子按阵营先受伤害和疲劳；ownerAdjustments（#701）改按棋子控制座位，两种只配一种。
      * departingLandingRegionId（#701）：离场棋子的完整底座要落在目标阶段的这个区域里。nearestLanding（#619）：默认落点放不下时就近找格子。
+     * offsetRotation（#1144）：和 offsetRegionId、offset 一起用，区域里的对象先转 90 度（正是顺时针）再平移。
      */
     actions?: {
       type: string;
@@ -211,6 +212,7 @@ export type MissionScript = {
       reset?: boolean | null;
       offset?: [number, number] | null;
       offsetRegionId?: string | null;
+      offsetRotation?: 90 | -90 | null;
       stowTokensInRegionId?: string | null;
       departingRegionId?: string | null;
       factionAdjustments?: Record<string, { damage: number; strain: number }> | null;
