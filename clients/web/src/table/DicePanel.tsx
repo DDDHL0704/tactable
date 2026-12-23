@@ -334,8 +334,8 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
                 <button disabled={Boolean(choiceRoll)} onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
-                  {r.tally && !settling(r) && <b>{r.tally.hit === false ? "未命中" : `${suffered(r) ?? r.tally.netDamage} 伤害`}</b>}
-                  {r.test && !settling(r) && <b>{r.test.passed ? "通过" : "没过"}</b>}
+                  {r.tally && !settling(r) && <b className={r.tally.hit === false ? "miss" : undefined}>{r.tally.hit === false ? "未命中" : `${suffered(r) ?? r.tally.netDamage} 伤害`}</b>}
+                  {r.test && !settling(r) && <b className={r.test.passed ? "pass" : "miss"}>{r.test.passed ? "通过" : "没过"}</b>}
                 </button>
               </li>
             ))}
@@ -771,7 +771,7 @@ function TestResult({ test: t, settling }: { test: RollTest; settling: boolean }
         </span>
       </div>
       {!settling && (
-        <div className={t.passed ? "verdict" : "verdict miss"}>{t.passed ? "检定通过" : t.retained > 0 ? `没过，${t.retained} 个成功留到下次` : "没过"}</div>
+        <div className={t.passed ? "verdict pass" : "verdict miss"}>{t.passed ? "检定通过" : t.retained > 0 ? `没过，${t.retained} 个成功留到下次` : "没过"}</div>
       )}
     </>
   );
