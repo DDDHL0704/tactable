@@ -1269,6 +1269,7 @@ internal sealed partial class EffectValidation
                     else
                         args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
+                    args.Check("successModifier", value => Integer(value, int.MinValue), optional: true);
                     args.Check("strainBonus", value =>
                     {
                         if (value.ValueKind != JsonValueKind.Object || scope.Timing.Contains(RuleTiming.DeployCost)

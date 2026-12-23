@@ -109,6 +109,7 @@ internal sealed partial class EffectExecution
         var automatic = pool is null ? unit.FixedAttributeSuccesses
             ?? throw new OperationError("棋子缺少效果所需的检定属性") : (int?)null;
         var difficulty = Number("difficulty", 1);
+        var modifier = Number("successModifier", int.MinValue, fallback: 0);
         var strainBonus = Arg("strainBonus");
         var fixedCost = strainBonus.ValueKind == JsonValueKind.Object
             && strainBonus.TryGetProperty("cost", out var fixedCostValue) ? fixedCostValue.GetInt32() : (int?)null;
@@ -126,7 +127,8 @@ internal sealed partial class EffectExecution
                 throw new OperationError("费用窗口需要掷骰");
             if (fixedCost is not null || maxCost is not null)
                 throw new OperationError("费用窗口不能选择支付检定疲劳");
-            ApplyTestResult(figure.Id, automaticSuccesses, automaticSuccesses >= difficulty);
+            var total = Math.Max(0, checked(automaticSuccesses + modifier));
+            ApplyTestResult(figure.Id, total, total >= difficulty);
             return;
         }
 
@@ -163,7 +165,8 @@ internal sealed partial class EffectExecution
             }
         }
 
-        var (rollId, seedText) = RecordTest(rules, figure, Seat, Seat, Definition.Id, attribute, pool, automatic, difficulty, paidSuccesses);
+        var (rollId, seedText) = RecordTest(rules, figure, Seat, Seat, Definition.Id, attribute, pool, automatic, difficulty,
+            checked(modifier + paidSuccesses));
 
         // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
         // 只带入本次任务的任职英雄、随行盟友和当前在场友军，排除留在备战区的其他单位。
@@ -182,7 +185,7 @@ internal sealed partial class EffectExecution
 
     private static (string Id, string? Seed) RecordTest(RuleBatchContext rules, FigureView figure,
         string seat, string? audience, string ruleId, string attribute, string[]? pool, int? automatic,
-        int difficulty, int paidSuccesses)
+        int difficulty, int modifier)
     {
         RollDie[] dice = [];
         byte[]? seed = null;
@@ -198,7 +201,7 @@ internal sealed partial class EffectExecution
 
         var rollId = RoomState.NewId();
         var rolled = RolledSuccesses(rules, dice);
-        var successes = checked((automatic ?? rolled) + paidSuccesses);
+        var successes = Math.Max(0, checked((automatic ?? rolled) + modifier));
         rules.Board.RecordRoll(new(rollId, rules.Sequence, seat, "test", attribute, figure.Id, null, null,
             dice, new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
@@ -206,7 +209,7 @@ internal sealed partial class EffectExecution
             Test = new(ruleId, difficulty, rolled, successes, 0, successes >= difficulty)
             {
                 AutomaticSuccesses = automatic,
-                SuccessModifier = paidSuccesses > 0 ? paidSuccesses : null
+                SuccessModifier = modifier != 0 ? modifier : null
             }
         }, rules);
 
