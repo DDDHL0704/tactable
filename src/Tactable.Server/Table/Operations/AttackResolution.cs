@@ -225,7 +225,7 @@ internal sealed partial class BoardActions
     {
         ApplyAttackResultModifiers(rules);
         var roll = RefreshResultConditions(rules, CurrentAttackRoll);
-        if (CurrentAttack.SuppressAttackerAbilities
+        if (CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AddedSurges is not { Length: > 0 }
             || FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId)))
         {
             var available = SurgeAbilities(roll.Target!.Kind == "figure");
@@ -339,6 +339,8 @@ internal sealed partial class BoardActions
         HashSet<string> unavailableDeployments)
     {
         var sources = new Dictionary<string, ActiveEffect>();
+        if (CurrentAttack.SuppressAttackerAbilities)
+            return sources;
         var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
         foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve,
                      RuleTiming.AttackSurgeAfter })
@@ -503,7 +505,8 @@ internal sealed partial class BoardActions
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade,
                 EffectivePierce(modifiers), modifiers.Dodge, blast),
-            abilities, purchases, measure.Distance!.Value, measure.Ranged,
+            abilities, purchases, measure.Ranged && CurrentAttack.FixedAccuracy is { } fixedAccuracy
+                ? fixedAccuracy : measure.Distance!.Value, measure.Ranged,
             closedSurges: fundedSurges, additionalCleave: CurrentAttack.Cleave,
             suppressCleave: CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal),
             forcedMiss: CurrentAttack.ForcedMiss, minimumAccuracy: CurrentAttack.MinimumAccuracy);
@@ -568,7 +571,8 @@ internal sealed partial class BoardActions
         {
             AttackDetails = [.. details],
             MissReason = outcome.MissReason == AttackMissReason.ForcedMiss ? "effect" : null,
-            RequiredAccuracy = state.MinimumAccuracy > 0
+            RequiredAccuracy = state.FixedAccuracy.HasValue && roll.Measure is { Ranged: true }
+                || state.MinimumAccuracy > 0
                 && (roll.Measure is not { Ranged: true } measure || state.MinimumAccuracy > measure.Distance)
                     ? outcome.RequiredAccuracy : null,
             Modifiers = modifiers with { SurgeSpent = surges.Spent },

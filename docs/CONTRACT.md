@@ -848,9 +848,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce`、`surge` 是可选的非负整数，`damage` 是可选整数。`attackDice` 和 `defenseDice` 分别把非空列表中的骰加到本次攻击的骰池。`surges` 将非空列表中的涌动能力附加到本次攻击，保留武器或单位面的能力。精度和伤害修正参与本次攻击结果，`surge` 计入本次可用的涌动，穿透修正参与伤害结算。`blast` 是可选的非负整数，直接给本次攻击附加爆炸，与涌动购买的爆炸值相加，沿用攻击伤害门槛和关键词取消规则。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
 - `attackModifiers.removeAttackDie` 是可选布尔值，默认 `false`。设为 `true` 时，先处理本次攻击的骰池效果，再由攻击者用现有 `effect` 待选选一颗攻击骰移除。攻击骰池已空时直接继续。移除后即使没有任何骰，也按剩余修正结算。
 - `attackModifiers.clearDefenseDice` 是可选布尔值，默认 `false`。设为 `true` 时，本次插入攻击的防御骰池为空。单位和物件的防御骰、`attackModifiers.defenseDice` 及响应增加的防御骰均不入池。掷骰前查询防御骰数返回 0。固定格挡和其他攻防响应继续结算。两侧骰池都为空时，按剩余修正结算。
+- `extraAttack` 和 `insertAction` 的 `attackModifiers` 可指定 `fixedAccuracy`（正整数），本次远程攻击以该值代替距离作为精度要求，其他精度下限仍生效。`figureSightRegionId` 可填当前剧本区域编号，远程攻击对该区域内的棋子占格视为有视线。区域不存在或占格在区域外时照常检查视线。友敌、隐藏和目标限制不变，门和标记物不享受该视线例外。
 - `attackModifiers.ignoreFigureBlockers` 是可选布尔值，默认 `false`。`extraAttack` 和 `insertAction` 设为 `true` 时，本次攻击的候选预检、选目标和确认视线均忽略棋子遮挡。墙、关门和地形照常遮挡，后续攻击重新判断视线。
 - 指定使用者、无固定阶段的指令牌在 `card.commandPlay` 可配置正数行动费用和 `cost.countsAsAttack: true`。公开前检查使用者本次激活的攻击额度和首步追加攻击的合法目标。成功支付后只占一次攻击额度，取消不占用。
-- `attackModifiers.suppressAttackerAbilities` 为可选布尔值，默认关闭。打开时，该次攻击的目标预检和攻防响应跳过攻击棋子自身的单位和卡牌能力，且不给它购买涌动能力。防守方能力、其他棋子的支援和状态仍可结算。
+- `attackModifiers.suppressAttackerAbilities` 为可选布尔值，默认关闭。打开时，该次攻击的目标预检和攻防响应跳过攻击棋子自身的单位和卡牌能力，且不再提供自身的涌动能力。此时仅可购买本次攻击由 `attackModifiers.surges` 明确授予的涌动，禁止使用涌动的状态仍生效。防守方能力、其他棋子的支援和状态仍可结算。
 - `attackModifiers.suppressAbilities` 是可选布尔值，默认 `false`。设为 `true` 时，本次 `extraAttack` 或插入攻击不发现攻击和防御窗口的内容效果响应。候选预查同样忽略这些响应提供的射程和视线扩展；没有合法目标时跳过该攻击。它只作用于这次攻击，攻击目标和攻击骰仍按普通流程校验和结算。
 - `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
 - `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
@@ -1238,7 +1239,7 @@ type Roll = {
 
 自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。因效果失手的攻击在 `missReason` 返回 `"effect"`，骰卡可显示「未命中：效果使攻击失手」。
 
-效果提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。
+效果固定或提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 
