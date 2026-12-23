@@ -638,7 +638,7 @@ internal sealed partial class EffectExecution
         if (kind == "damageable")
             foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
                 (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat))))
-                yield return new(token.Id, token.Label, "damageable", token.Owner, MeasureTarget.At(new(token.X, token.Y)), []);
+                yield return new(token.Id, token.Label, "damageable", token.Owner, TableGeometry.ObjectSightEndpoint(rules.Room, Board, token), []);
     }
 
     private IEnumerable<EffectTarget> DeploymentGroupTargets(string stateFilter)

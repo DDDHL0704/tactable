@@ -367,15 +367,16 @@ internal sealed partial class BoardActions
                 var cell = new Cell(part.X, part.Y);
                 // 只忽略瞄准格自己的阻挡，不能穿过同一物件的其他格。
                 var map = TokenGeometry(geometry, attacker, part);
+                var endpoint = TableGeometry.ObjectSightEndpoint(room, board, part);
                 var assessment = Targeting.Evaluate(map, from,
-                    [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight,
+                    [new(target.Id, endpoint)], ranged || ignoreRange, reach, sight,
                     ignoreTargetOccupants: true).Single();
                 var indirect = ranged && !suppressAbilities && assessment is { Reason: "没有视线", Distance: not null }
                     && EffectRuntime.HasPassiveAttackTargets(room)
                     && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                         new(target, label, [], null), weapon, "attackTargetAdjacentToVisibleSpace", attackSourceEffectId)
                     && HasVisibleEmptyNeighbor(map, MeasureTarget.ForFigure(attacker.Id), sight,
-                        MeasureTarget.At(cell), geometry);
+                        endpoint, geometry);
                 if (assessment.IsLegal || indirect)
                 {
                     if (!positions.Any(p => p.Cell == cell))

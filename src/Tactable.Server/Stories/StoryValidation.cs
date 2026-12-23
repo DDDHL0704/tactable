@@ -273,6 +273,8 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的跨区远程攻击方向重复、缺少精度或区域和标记引用无效");
             Require(script.MobileDistanceEndpointRefs is null || ValidTokenRefs(script.MobileDistanceEndpointRefs),
                 $"场景 {scenario.Id} 的计距端点引用了无效标记物");
+            Require(script.ObjectSightEndpointRefs is null || ValidTokenRefs(script.ObjectSightEndpointRefs),
+                $"场景 {scenario.Id} 的视线端点引用了无效标记物");
             ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);
             foreach (var item in script.Events)
@@ -349,6 +351,7 @@ internal static class StoryValidation
                     { Kind: "door", DefId: null, Ref: { } doorRef } => stages.Values.Any(stage => HasDoor(stage, doorRef)
                         && (item.ActorRegionId is null || stage.Regions?.Any(region =>
                             region.Id == item.ActorRegionId && region.Cells.Length > 0) == true)),
+                    { Kind: "region", DefId: null, Figure: null, Ref: { } regionId } => regions.Contains(regionId),
                     { Kind: "token", DefId: null } target => Has(tokenRefs, target.Ref),
                     { Kind: "token", Ref: null, DefId: { } defId } => tokenDefs.Contains(defId),
                     { Kind: "figure", DefId: null, Ref: { } reference, Figure: null } => ValidGroup(reference, null),

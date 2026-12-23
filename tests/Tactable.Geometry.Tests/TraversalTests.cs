@@ -69,6 +69,22 @@ public class TraversalTests
     }
 
     [Fact]
+    public void SightExceptionAppliesOnlyToTheNamedEndpoint()
+    {
+        var board = Parse("A#B");
+        var endpoint = MeasureTarget.ForMobileObject(new(1, 0), allowSight: true);
+        Assert.True(board.HasSight(A, endpoint));
+        Assert.True(board.Measure(endpoint, A).Los);
+        Assert.False(board.HasSight(A, MeasureTarget.ForMobileObject(new(1, 0))));
+        Assert.False(board.HasSight(A, At(1, 0)));
+        Assert.False(board.HasSight(A, B));
+        Assert.Null(board.Distance(A, B));
+        Assert.Single(board.Reach("A", 3));
+        Assert.False(Parse("A#B", [new("v:1,0", "door", false)]).HasSight(A, endpoint));
+        Assert.False(Parse("A##B").HasSight(endpoint, B));
+    }
+
+    [Fact]
     public void DifficultGroundCostsOneMoreToEnterAndNothingExtraToLeave()
     {
         var board = Parse("A~.");

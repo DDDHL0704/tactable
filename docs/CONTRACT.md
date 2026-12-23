@@ -941,7 +941,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.move` | `tokenId, x, y` | |
 | `token.flip` | `tokenId` | |
 | `token.remove` | `tokenId` | |
-| `interact` | `figureId, target?: {kind: "door" \| "token" \| "figure", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
+| `interact` | `figureId, target?: {kind: "door" \| "token" \| "figure" \| "region", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带且定义允许主动放下的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
@@ -1244,7 +1244,7 @@ type Roll = {
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
 
-`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门和标记物。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。`rotationOptions` 列出当前可一步转向的左上格。转向后用棋子的 `w,h` 画底座。英雄可以显式提交 `action.strainMove`。
+`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门、标记物、棋子和剧本区域。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。`rotationOptions` 列出当前可一步转向的左上格。转向后用棋子的 `w,h` 画底座。英雄可以显式提交 `action.strainMove`。
 
 效果的“发动 / 跳过”待选标题和 `effect.activate` 按钮标签依次取 `hint.textZh`、`hint.text`、效果名和来源名称。
 
@@ -1851,6 +1851,8 @@ type StoryRoute = {
 - 同一目标有多种互动时可用 `label` 区分选项。标记物互动可填 `requireAdjacent: true`，要求发起棋子正好与标记相邻，同格不算。不能与 `requireSameSpace` 同时开启。
 - 标记物互动可设 `requireSameSpace: true`，要求发起棋子实际占据标记物所在格。棋子筛选可填 `small: true` 只匹配 1×1 底座，填 `false` 匹配其他底座。候选和提交都检查当前占格。
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动用完后，只要当前棋子还有付得起的互动，`action.available` 仍启用互动并列出对应目标。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
+- 区域互动用 `target: {kind: "region", ref: 区域编号}`，区域须在至少一个地图阶段存在。棋子在当前阶段已公开的区域格内，或距其中任一格 1 格时可以互动。物件互动距离加成不适用。检定进度按区域编号和互动规则保留，换人或换图后可在同编号区域接着检定。检定未通过不触发 `interact.after`。成功后 `interact.targetKind` 为 `region`，`interact.target` 为区域编号，`interact.origin` 为当前区域各格。
+- 互动行动的 `targetRegions` 只列可选区域，每项有 `id`、`label` 和 `cells`（每格为 `{x,y}`）。选择时提交 `target: {kind: "region", id: 区域编号}`。多项待选中的区域选项用 `region` 给出同样的信息。没有区域时省略相应字段。
 - 门互动可填 `actorRegionId`。棋子占当前地图阶段该区域内任一格，或占与门共边的格，即满足距离要求。区域须与门出现在至少一个相同阶段。设置 `keepDoorClosed: true` 后，可对关闭的门发起互动，成功后门继续关闭，锁定状态照旧。
 - `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, incapacitated?, carries?, carriesNoneOf?, markerCount?, reservationIds?}`，须同时满足已填条件。`incapacitated: false` 可排除失能棋子。`reservationIds` 是非空的预留批次 ID 列表。棋子所在部署组属于其中任一批即满足，按部署组实例匹配。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。`carriesNoneOf` 也用任务标记 `ref` 的列表。棋子未携带其中任何一枚时满足。`markerCount: {markerId, min?, max?}` 比较该棋子上指定标记的数量。标记不存在时按 0 处理。上下限都包含边界，至少填一个，且下限不能大于上限。多条规则可放行不同棋子。需要共用累计检定时，用非空的 `actors` 数组代替 `actor`。数组每项与 `actor` 写法相同，满足任一项即可。检定进度和通过后停用状态由这些棋子共用。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
 - `when` 可加当前桌面的剧本条件，例如区域内某阵营的棋子不超过两枚。标记物可用 `type: "token"` 和 `state: "inside"` 检查指定区域内未被携带的标记物，按 `refs` 或 `defId` 筛选，最少数量用 `minCount`。服务器在投影互动候选和提交时都检查。轮次时点、进入区域等瞬时条件用于剧本事件。
@@ -1992,6 +1994,8 @@ type StoryResultDef = {
 `compareFigureCounts` 的 `left` 和 `right` 都采用与 `tracker.adjust.figureCount` 相同的 `{where, weightBy?}`。用 `weightBy: "heroActivationTokens"` 按英雄组的激活标记总数加权。`op` 可用 `eq`、`gt`、`gte`、`lt` 或 `lte`。互动候选和实际提交都检查当时的棋子数量。
 
 剧本可在 `mobileDistanceEndpointRefs` 列出已有的标记物引用。列出的标记落在阻挡地形时，剧本的标记物控制、棋子与标记物的相邻判定和正式互动允许从该格计距或计距到该格。墙、关门和其他阻挡格照常影响计距。移动和视线按原地形计算。
+
+剧本可另填 `objectSightEndpointRefs`，列出非空的标记物引用列表。标记物在阻挡格上时，攻击该标记物的候选和手动掷骰可量到该格。效果选取标记物或用它作锚点时可从该格或到该格计距、检查视线。剧情条件 `figure.lineOfSight` 也可从该标记物检查视线。只对被引用的标记物实例生效。其他阻挡格、墙和关闭的门照常遮挡。该格仍阻挡移动和经过它的视线，移除标记物不会清除底图地形。互动和控制的计距仍由 `mobileDistanceEndpointRefs` 决定。
 
 `present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
 
