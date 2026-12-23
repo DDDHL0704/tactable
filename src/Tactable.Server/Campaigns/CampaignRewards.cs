@@ -84,6 +84,18 @@ internal static class CampaignRewards
     private const string AcceptOption = "accept";
     private const string HeroOptionPrefix = "hero:";
 
+    internal static (int Multiplier, TrackerView? Tracker) Scale(Reward reward, int heroCount, BoardState board)
+    {
+        var tracker = reward.Unit == "perTrackerStep" ? board.Trackers.Find(item => item.Id == reward.TrackerId) : null;
+        var multiplier = reward.Unit switch
+        {
+            "perHero" => heroCount,
+            "perTrackerStep" => Math.Max(0, tracker is null ? 0 : EffectRuntime.TrackerValue(board, tracker.Id)) / reward.Step!.Value,
+            _ => 1
+        };
+        return (multiplier, tracker);
+    }
+
     public static RewardPreview Apply(Campaign campaign, IEnumerable<(Reward Reward, string Source)> rewards, BoardState board, bool mayDefer)
     {
         var heroes = campaign.Story!.Heroes;
@@ -132,13 +144,7 @@ internal static class CampaignRewards
                 continue;
             }
 
-            var tracker = reward.Unit == "perTrackerStep" ? board.Trackers.Find(item => item.Id == reward.TrackerId) : null;
-            var multiplier = reward.Unit switch
-            {
-                "perHero" => heroes.Length,
-                "perTrackerStep" => Math.Max(0, tracker is null ? 0 : EffectRuntime.TrackerValue(board, tracker.Id)) / reward.Step!.Value,
-                _ => 1
-            };
+            var (multiplier, tracker) = Scale(reward, heroes.Length, board);
             var amount = checked((reward.Amount ?? 0) * multiplier);
             if (amount == 0)
                 continue;

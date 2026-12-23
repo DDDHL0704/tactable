@@ -470,7 +470,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或涌动购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。
 - `figure.strain.<棋子引用>` 读取在场可见棋子的当前疲劳。例如 `{"ref":"figure.strain.choice.neighbor"}` 读取 `choose` 保存的 `neighbor`，可作为另一枚棋子的效果数值。没有选到棋子时，可用 `hasTargets` 配合 `kind: "context"` 跳过依赖该引用的操作。
 - 战役效果可通过 `mission.kind` 读取当前故事书中登记的任务种类，取值为 `intro`、`story`、`side`、`forced` 或 `finale`。共用场景按本次任务判断。
-- `hand.p1.commandCount` 和 `hand.p2.commandCount` 只提供双方手上可用指令牌的数量。`threat-level` 可由双方读取。`mission.influence` 读取本任务累计获得的影响力，按当前战役存档余额减去任务开始余额，再加上当前桌面尚未确认的影响力奖励和本批次尚未同步的持续议程收益计算。
+- `hand.p1.commandCount` 和 `hand.p2.commandCount` 只提供双方手上可用指令牌的数量。`threat-level` 可由双方读取。`mission.influence` 读取本任务累计获得的影响力，按当前战役存档余额减去任务开始余额，再加上当前桌面尚未确认的影响力奖励和本批次尚未同步的持续议程收益计算。任务结果确定后，尚未确认的奖励包含本关满足条件的开场、任务、任务结果和路线奖励。上关延后领取的奖励不重复计入。
 - `source.inOwnActivation` 表示效果来源棋子是否正在自己的激活中。插入行动沿用最外层激活者，轮末没有激活者时为假。
 - 遭遇战可用 `source.figureCost` 读取效果来源棋子的单体费用，攻击窗口可用 `attack.target.figureCost` 读取目标棋子的单体费用。单人组取部署费，多人组取增援费，同伴为 0。棋子须在场且对效果座位可见。非棋子目标或缺少费用时对应引用无值，数值比较不成立。在目标费用上限等数值表达式里引用前，先用条件确认费用存在。
 - 遭遇战攻击窗口可用布尔值 `attack.target.isHighestCostEnemy` 判断目标是否为全图在场敌方中单体费用最高的棋子。并列最高也满足。单人组按部署费用，多人组按增援费用，搭档按 0 计。已击败、已撤退或未放到地图上的棋子不参与比较。目标不是在场敌方棋子或有在场敌方棋子缺少单体费用时返回 `false`。
