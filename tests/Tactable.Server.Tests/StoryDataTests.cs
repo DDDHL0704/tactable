@@ -136,6 +136,7 @@ public sealed class StoryDataTests
     [InlineData("group")]
     [InlineData("token")]
     [InlineData("cycle")]
+    [InlineData("sightEndpoint")]
     public async Task InvalidStoryReferencesAreRejected(string field)
     {
         await using var app = new TactableApp();
@@ -159,6 +160,9 @@ public sealed class StoryDataTests
                 break;
             case "token":
                 script["events"]![0]!["actions"] = JsonNode.Parse("""[{"type":"token.place","ref":"crate"}]""");
+                break;
+            case "sightEndpoint":
+                script["objectSightEndpointRefs"] = new JsonArray("missing");
                 break;
             case "cycle":
                 script["events"]![0]!["actions"] = JsonNode.Parse("""[{"type":"event.run","eventId":"check"}]""");

@@ -22,21 +22,24 @@ public record MeasureResult(int? Distance, bool Adjacent, bool Los, int[][]? Los
 
 public readonly record struct MeasureTarget
 {
-    private MeasureTarget(string? figureId, Cell cell, bool designatedCell = false, bool mobileObject = false)
+    private MeasureTarget(string? figureId, Cell cell, bool designatedCell = false, bool mobileObject = false, bool allowSight = false)
     {
         FigureId = figureId;
         Cell = cell;
         HasDesignatedCell = designatedCell;
         IsMobileObject = mobileObject;
+        AllowObjectSight = allowSight;
     }
 
     public string? FigureId { get; }
     public Cell Cell { get; }
     internal bool HasDesignatedCell { get; }
     internal bool IsMobileObject { get; }
+    internal bool AllowObjectSight { get; }
 
     public static MeasureTarget ForFigure(string figureId) => new(figureId, default);
     public static MeasureTarget ForFigureCell(string figureId, Cell cell) => new(figureId, cell, designatedCell: true);
     public static MeasureTarget At(Cell cell) => new(null, cell);
-    public static MeasureTarget ForMobileObject(Cell cell) => new(null, cell, mobileObject: true);
+    public static MeasureTarget ForMobileObject(Cell cell, bool allowSight = false) =>
+        new(null, cell, mobileObject: true, allowSight: allowSight);
 }

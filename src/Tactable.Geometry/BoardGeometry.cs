@@ -135,7 +135,7 @@ public sealed partial class BoardGeometry
         var sources = Resolve(from);
         var targets = Resolve(to);
         var distance = CountSpaces(sources, targets, from, to);
-        var lines = FindSightLines(sources, targets, from.FigureId, to.FigureId, ignoreTargetCellOccupants);
+        var lines = FindSightLines(sources, targets, from, to, ignoreTargetCellOccupants);
         return new(distance, distance == 1, lines is not null, lines);
     }
 
@@ -143,7 +143,7 @@ public sealed partial class BoardGeometry
         bool ignoreTargetCellOccupants = false, IReadOnlySet<string>? ignoredFigureIds = null)
     {
         IReadOnlyList<Cell> sources = sightOrigin is { } origin ? [origin] : Resolve(from);
-        return FindSightLines(sources, Resolve(to), from.FigureId, to.FigureId, ignoreTargetCellOccupants,
+        return FindSightLines(sources, Resolve(to), from, to, ignoreTargetCellOccupants,
             ignoreFigures, sightOrigin.HasValue, ignoredFigureIds) is not null;
     }
 

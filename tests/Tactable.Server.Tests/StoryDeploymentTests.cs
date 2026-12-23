@@ -6,8 +6,10 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryDeploymentTests
 {
-    [Fact]
-    public async Task MissionTestCanRetryAndCountsOnlyOtherHeroesWhoSeeTheMarker()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissionTestCanRetryAndCountsOnlyOtherHeroesWhoSeeTheMarker(bool blockingEndpoint)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -18,6 +20,11 @@ public sealed class StoryDeploymentTests
         var map = package["maps"]![0]!;
         map["terrain"] = new JsonArray(Enumerable.Repeat("............", 10)
             .Select(row => (JsonNode?)JsonValue.Create(row)).ToArray());
+        if (blockingEndpoint)
+        {
+            map["terrain"]![2] = ".....#......";
+            package["scenarios"]![0]!["script"]!["objectSightEndpointRefs"] = new JsonArray("crate");
+        }
         map["edges"] = new JsonArray(Enumerable.Range(0, 10)
             .Select(y => (JsonNode?)new JsonObject { ["id"] = $"v:6,{y}", ["kind"] = "wall" }).ToArray());
         var heroUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;

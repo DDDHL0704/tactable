@@ -266,7 +266,6 @@ internal sealed partial class StoryEngine
         {
             "inside" or "entered" => PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0),
             "adjacent" when condition.RegionId is not null => PositionCells(condition.RegionId, null, 0),
-            "lineOfSight" => PositionCells(null, condition.Refs, 0),
             _ => []
         };
         if (condition.State is "inside" or "entered" && cells.Count == 0)
@@ -274,7 +273,10 @@ internal sealed partial class StoryEngine
         var adjacentTargets = condition.State == "adjacent" && condition.Refs is { } refs
             ? GroundTokens(refs).Select(token => TableGeometry.TokenEndpoint(room, board, token)).Distinct().ToArray()
             : [];
-        var geometry = adjacentTargets.Length > 0 || (condition.State is "adjacent" or "lineOfSight" && cells.Count > 0)
+        var sightTargets = condition.State == "lineOfSight" && condition.Refs is { } sightRefs
+            ? GroundTokens(sightRefs).Select(token => TableGeometry.ObjectSightEndpoint(room, board, token)).Distinct().ToArray()
+            : [];
+        var geometry = adjacentTargets.Length > 0 || sightTargets.Length > 0 || condition.State == "adjacent" && cells.Count > 0
             ? TableGeometry.For(board, room.Package) : null;
         bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
         return figure => condition.State switch
@@ -293,7 +295,7 @@ internal sealed partial class StoryEngine
             "adjacent" => geometry is not null && IsDeployed(figure)
                 && adjacentTargets.Any(target => geometry.IsAdjacent(target, MeasureTarget.ForFigure(figure.Id))),
             "lineOfSight" => geometry is not null && IsDeployed(figure)
-                && cells.Any(cell => geometry.Measure(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id)).Los),
+                && sightTargets.Any(target => geometry.HasSight(target, MeasureTarget.ForFigure(figure.Id))),
             "interacted" => interacted == figure.Id
                 && (condition.Seat is null || condition.Seat == interactionSeat),
             _ => false

@@ -94,6 +94,15 @@ internal static partial class TableGeometry
         return mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell);
     }
 
+    internal static MeasureTarget ObjectSightEndpoint(RoomState room, BoardState board, TokenView token)
+    {
+        var cell = new Cell(token.X, token.Y);
+        var enabled = MissionInteractions.TokenRef(board, token.Id) is { } reference
+            && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
+                .Script?.ObjectSightEndpointRefs?.Contains(reference) == true;
+        return enabled ? MeasureTarget.ForMobileObject(cell, allowSight: true) : MeasureTarget.At(cell);
+    }
+
     public static MeasureTarget Target(BoardState board, JsonElement value, string? seat)
     {
         var input = new OperationInput(value);
