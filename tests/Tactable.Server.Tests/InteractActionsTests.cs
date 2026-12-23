@@ -533,7 +533,7 @@ public sealed class InteractActionsTests
         var room = WithMissionRules(NewRoom(surge: 1),
             new("inspect", new("region", "work"), null, null, new(["skill"], 2)));
         var scene = room.Package.Scenarios[0];
-        var area = new StoryRegion("work", "工区", null, [[3, 1], [0, 1]], null) { Hidden = true };
+        var area = new StoryRegion("work", "Workshop", "工区", [[3, 1], [0, 1]], null) { Hidden = true };
         var next = new StoryMapStage("next", room.Package.Maps[0] with { Id = "next" },
             [area with { Cells = [[3, 1]], Hidden = false }], null);
         var script = scene.Script! with { Regions = [area], MapStages = [next] };
@@ -544,6 +544,7 @@ public sealed class InteractActionsTests
         var request = new { figureId = actor.Id, target };
         Assert.DoesNotContain(area.Id, actions.InteractionTargetIds(actor));
         Assert.Throws<OperationError>(() => Apply(room, "interact", request));
+        Assert.Empty(room.Board.Rolls);
         room.Board.Story!.RevealedRegions.Add(area.Id);
         Assert.Contains(area.Id, actions.InteractionTargetIds(actor, out var regions));
         var visible = Assert.Single(regions!);
@@ -556,9 +557,15 @@ public sealed class InteractActionsTests
         Assert.Null(choice.View("p1").Options);
 
         Apply(room, "interact", request);
-        Assert.Equal(1, Assert.Single(room.Board.Rolls).Test!.Retained);
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(1, roll.Test!.Retained);
+        Assert.Equal("工区", roll.TargetLabel);
+        Assert.True(StoryVisibility.CanSeeRoll(room.Board, roll, "p2"));
+        Assert.True(StoryVisibility.CanSeeRoll(room.Board, roll, "p1"));
+        Assert.False(StoryVisibility.CanSeeRoll(room.Board, roll, null));
         room = Restore(room);
         room.Board.Story!.MapStageId = next.Id;
+        Assert.Equal("工区", Assert.Single(room.Board.Rolls).TargetLabel);
         Assert.Throws<OperationError>(() => Apply(room, "interact", request));
         BoardActions.AddGroup(room.Board, room.Package.Units[0], "p2", "维修员");
         var other = room.Board.Figures[^1] with { X = 3, Y = 1 };

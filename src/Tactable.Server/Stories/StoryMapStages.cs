@@ -14,6 +14,44 @@ internal sealed partial class StoryEngine
         story.Tokens.GetValueOrDefault(tokenId)?.Ref is { } reference
             ? action.TokenLandings?.GetValueOrDefault(reference) : null;
 
+    // 预览只检查棋子重叠，不执行换图、剧情和标记物迁移。跨界底座整体留在原地。
+    private bool OffsetClear(string eventId)
+    {
+        var action = script.Events.Single(item => item.Id == eventId).Actions![0];
+        var region = CurrentStage.Regions?.SingleOrDefault(item => item.Id == action.OffsetRegionId);
+        if (region is null || state.MapStageId == action.StageId)
+            return false;
+        var cells = region.Cells.Select(cell => (cell[0], cell[1])).ToHashSet();
+        var occupied = new HashSet<(long, long)>();
+        foreach (var figure in board.Figures)
+        {
+            if (figure.X is not { } x || figure.Y is not { } y)
+                continue;
+            var footprint = Footprint(figure, x, y).ToArray();
+            var shift = footprint.All(cells.Contains);
+            foreach (var (column, row) in footprint)
+            {
+                var point = shift ? OffsetPoint(action, column, row) : (column, row);
+                if (!occupied.Add(point))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static (long X, long Y) OffsetPoint(StoryAction action, int x, int y, int width = 1, int height = 1)
+    {
+        var dx = (long)action.Offset[0].GetInt32();
+        var dy = (long)action.Offset[1].GetInt32();
+        // 顺时针时底座左下格变成新左上格，逆时针时取右上格。
+        return action.OffsetRotation switch
+        {
+            90 => (dx - y - height + 1, dy + x),
+            -90 => (dx + y, dy - x - width + 1),
+            _ => (dx + x, dy + y)
+        };
+    }
+
     private StoryLog SwitchMap(StoryAction action, JsonElement mapMoves)
     {
         var id = action.StageId!;
@@ -42,9 +80,6 @@ internal sealed partial class StoryEngine
                 throw new OperationError("桌面已更新，请重新指定落点");
         }
 
-        var offset = action.Offset;
-        var (dx, dy) = !reset && offset.ValueKind == JsonValueKind.Array
-            ? (offset[0].GetInt32(), offset[1].GetInt32()) : (0, 0);
         var offsetCells = SourceCells(action.OffsetRegionId, "当前地图找不到平移区域");
         var stowTokenCells = SourceCells(action.StowTokensInRegionId, "当前地图找不到标记物收起区域");
         var departingCells = SourceCells(action.DepartingRegionId, "当前地图找不到离场区域");
@@ -65,17 +100,8 @@ internal sealed partial class StoryEngine
         }
 
         (long X, long Y) ShiftedLanding(int x, int y, bool applyOffset, int width = 1, int height = 1)
-        {
-            if (!applyOffset)
-                return (x, y);
-            // 按完整底座旋转。顺时针时左下格变成新左上格，逆时针时取右上格。
-            return action.OffsetRotation switch
-            {
-                90 => ((long)dx - y - height + 1, (long)dy + x),
-                -90 => ((long)dx + y, (long)dy - x - width + 1),
-                _ => ((long)dx + x, (long)dy + y)
-            };
-        }
+            => applyOffset && !reset && action.Offset.ValueKind == JsonValueKind.Array
+                ? OffsetPoint(action, x, y, width, height) : (x, y);
 
         (int X, int Y)? DefaultLanding((long X, long Y) point) =>
             !reset && point.X >= 0 && point.X < targetMap.Width && point.Y >= 0 && point.Y < targetMap.Height
