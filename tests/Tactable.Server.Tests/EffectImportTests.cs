@@ -121,6 +121,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"test","attribute":"strength","difficulty":2,"storeAs":false}""" },
         { """{"type":"test","attribute":"strength","difficulty":2,"strainBonus":{"cost":2,"successes":1}}""",
             """{"type":"test","attribute":"strength","difficulty":2,"strainBonus":{"cost":0,"successes":1}}""" },
+        { """{"type":"test","attribute":"strength","difficulty":1,"successModifier":-1}""",
+            """{"type":"test","attribute":"strength","difficulty":1,"successModifier":"-1"}""" },
         { """{"type":"test","attribute":"strength","difficulty":2,"strainBonus":{"maxCost":2,"successesPerCost":1}}""",
             """{"type":"test","attribute":"strength","difficulty":2,"strainBonus":{"maxCost":2,"successesPerCost":0}}""" },
         { """{"type":"test","attribute":"strength","difficulty":2,"strainBonus":{"cost":2,"successes":1}}""",
