@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
+import { shopPrice } from "./shopPrice";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
 
@@ -64,10 +65,11 @@ export function boughtItemsThisRound(log: PreparationState["log"], since: string
 }
 
 /**
- * 本轮第一笔物品购买用了减免（#333）时，返回这笔买的牌、实付和原价；没用减免返回 null。
- * 和上面同样按 since 切出本轮、按持有实例对掉撤销；只看第一笔，减免只给第一笔。
+ * 本轮买物品时减过价的几笔：买的牌、实付和原价。减价有首笔减免（#333，只给第一笔）和只给某张牌的减价（#1158，
+ * 那张不一定是第一笔买），所以每笔都看，实付低于原价就算。
+ * 和上面同样按 since 切出本轮、按持有实例对掉撤销。
  */
-export function discountedBuy(log: PreparationState["log"], since: string | null, cards: CardIndex) {
+export function discountedBuys(log: PreparationState["log"], since: string | null, cards: CardIndex) {
   const from = since ? Date.parse(since) : -Infinity;
   const open = new Map<string, { cardDefId: string; paid: number }>();
   for (const e of log ?? []) {
@@ -76,9 +78,10 @@ export function discountedBuy(log: PreparationState["log"], since: string | null
     if (t.kind === "buy") open.set(t.ownedCardId, { cardDefId: t.cardDefId, paid: -t.delta });
     else if (t.kind === "undo") open.delete(t.ownedCardId);
   }
-  const first = open.values().next().value;
-  const cost = first ? (cards.get(first.cardDefId)?.cost ?? 0) : 0;
-  return first && first.paid < cost ? { ...first, cost } : null;
+  return [...open.values()].flatMap((b) => {
+    const cost = cards.get(b.cardDefId)?.cost ?? 0;
+    return b.paid < cost ? [{ ...b, cost }] : [];
+  });
 }
 
 /**
@@ -196,8 +199,8 @@ export function PrepRound(props: {
   agenda: { id: string; options: { id: string; label: string }[] } | null;
   /** 本席的整备牌待选（story.choice，kind 为 campaign.preparation），只在轮到本席时有。 */
   effect: { id: string; prompt: string; options: { id: string; label: string }[]; order: { cardDefId: string; label: string }[] } | null;
-  /** 英雄方本轮第一笔物品用了减免：买的哪张、实付多少、原价多少。 */
-  discounted: { cardDefId: string; paid: number; cost: number } | null;
+  /** 英雄方本轮买物品时减过价的几笔：买的哪张、实付多少、原价多少；指挥官方给空数组。 */
+  discounted: { cardDefId: string; paid: number; cost: number }[];
   /** 英雄方能卖但这会儿不让卖的原因（本轮已开始买物品、要先处理整备牌）。 */
   sellBlock: string | null;
   onEffect: (optionId: string) => void;
@@ -308,7 +311,9 @@ export function PrepRound(props: {
     const wallet = you === "p2" ? balance(side, "credits") : 0;
     const buyable = you === "p2" && acting;
     // 首件减免：每张牌都可能是第一笔，所以都按减后的价摆，原价划掉。
+    // 只给某张牌的减价（#1158）在那张上再叠一层；检索单开的档位（searchOnly）只有那一张，照常列。
     const off = buyable ? (prep.firstShopDiscount ?? 0) : 0;
+    const item = buyable ? prep.itemDiscount : null;
     rows.push({
       key: "credits:",
       title: "商店",
@@ -320,7 +325,7 @@ export function PrepRound(props: {
           // 有几档时每档第一张上面写档位。
           const group = shop.length > 1 ? `${t.tier} 档` : undefined;
           const full = costOf(id);
-          const cost = Math.max(0, full - off);
+          const cost = shopPrice(id, full, off, item);
           const was = cost < full ? full : undefined;
           if (!buyable) return { id, cost: full, group };
           if (cost > wallet) return { id, cost, was, group, reason: `差 ${cost - wallet} ${RESOURCE_NAME.credits}` };
@@ -335,11 +340,11 @@ export function PrepRound(props: {
             <p className="prep-deal">首件物品减 {off}</p>
           ) : (
             you === "p2" &&
-            discounted && (
-              <p className="prep-deal">
-                「{cardName(cards, discounted.cardDefId)}」减 {discounted.cost - discounted.paid}，实付 {discounted.paid}
+            discounted.map((d, i) => (
+              <p key={i} className="prep-deal">
+                「{cardName(cards, d.cardDefId)}」减 {d.cost - d.paid}，实付 {d.paid}
               </p>
-            )
+            ))
           )}
           {buyable && heroes.length > 1 && (
             <p className={receiver ? "prep-to" : "prep-to ask"}>

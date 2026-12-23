@@ -136,12 +136,15 @@ export type PreparationState = {
   agendaSetsToChoose?: number | null;
   /** 整备按英雄方、指挥官方的顺序：正在整备的是 inProgress，排在后面的是 waiting。 */
   status?: Record<Seat, "waiting" | "inProgress" | "finished"> | null;
-  shopOffers?: { tier: string; cardDefIds: string[] }[] | null;
+  /** searchOnly：任务结果检索单开的档位（#1158），只有检索出来的那一张，不算整档开放；省略即 false。 */
+  shopOffers?: { tier: string; cardDefIds: string[]; searchOnly?: boolean }[] | null;
   availableCardIds?: string[] | null;
   /** 本席有必须先处理的整备牌待选（story.choice，kind 为 campaign.preparation）：处理完之前买卖、撤销、完成整备都会被拒。 */
   choiceRequired?: boolean | null;
   /** 英雄方本轮第一笔物品购买能减多少信用点（整备牌往商店加牌时给的）；买过物品就不再给，撤销那笔又回来。 */
   firstShopDiscount?: number | null;
+  /** 只给商店里某一张物品的减价（#1158），只给轮到自己的英雄方；和首笔减免叠加，最低 0。买下那张就不再给，撤销又回来。 */
+  itemDiscount?: { cardDefId: string; amount: number } | null;
   /** 整备流水，不分轮。买、卖、撤销带 transaction：delta 是记入余额的增量（买为负、卖为正，撤销取反）。 */
   log?: { at: string; seat: Seat; text: string; transaction?: PrepTransaction | null }[] | null;
   /** 书上配了支线牌堆才有。 */
