@@ -19,7 +19,9 @@ internal sealed record InteractionState
     // 沿用旧快照的字段名，保留已通过的互动记录。
     [JsonPropertyName("passedChecks")]
     public Dictionary<string, HashSet<string>> UsedChecks { get; init; } = [];
-    public Dictionary<string, string> ActivationCheckUses { get; init; } = [];
+    // 同样沿用旧字段名。除检定外，也记没有检定但限每次激活一次的互动。
+    [JsonPropertyName("activationCheckUses")]
+    public Dictionary<string, string> ActivationUses { get; init; } = [];
 }
 
 internal sealed partial class BoardActions
@@ -495,7 +497,13 @@ internal sealed partial class BoardActions
             var rule = new InteractionRule(ruleId, position.Kind, action, target.Id,
                 MissionInteractionId: definition.Id, MovementPointCost: definition.MovementPointCost,
                 ActorInTargetRegion: definition.ActorRegionId is { } regionId
-                    && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId));
+                    && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId),
+                OncePerActivation: definition.OncePerActivation || definition.Check?.OncePerActivation == true);
+            var activationId = board.Activation is { Id: { } id, FigureId: var figureId }
+                && figureId == actor.Id ? id : null;
+            if (rule.OncePerActivation && activationId is not null
+                && board.Interaction.ActivationUses.GetValueOrDefault(ActivationUseKey(actor.Id, ruleId)) == activationId)
+                continue;
             if (definition.Check is not { } check)
             {
                 if (normallyAllowed || asHero)
@@ -503,11 +511,6 @@ internal sealed partial class BoardActions
                 continue;
             }
             if ((check.OncePassed || check.OncePerTarget) && board.Interaction.UsedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
-                continue;
-            var activationId = board.Activation is { Id: { } id, FigureId: var figureId }
-                && figureId == actor.Id ? id : null;
-            if (check.OncePerActivation && activationId is not null
-                && board.Interaction.ActivationCheckUses.GetValueOrDefault(ActivationCheckKey(actor.Id, ruleId)) == activationId)
                 continue;
             var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
             var face = FigureRules.CurrentFace(unit, actor.IsWounded);
@@ -536,7 +539,6 @@ internal sealed partial class BoardActions
                 StrainBonus = check.StrainBonus,
                 SharedProgress = check.SharedProgress,
                 OncePerTarget = check.OncePerTarget,
-                OncePerActivation = check.OncePerActivation,
                 StrainReroll = check.StrainReroll,
                 StrainRerollLimit = check.StrainRerollLimit,
                 DamagePerSuccess = check.DamagePerSuccess
@@ -766,15 +768,13 @@ internal sealed partial class BoardActions
         var rule = candidate.Rule;
         var audience = selected.Target.Kind == "token" ? TokenInteractionAudience(selected.Target.Id) : null;
 
+        if (rule.OncePerActivation && board.Activation is { Id: { } activationId, FigureId: var figureId }
+            && figureId == figure.Id)
+            board.Interaction.ActivationUses[ActivationUseKey(figure.Id, rule.ProgressId ?? rule.Id)] = activationId;
+
         int? testSuccesses = null;
         if (rule.Check is { } check)
         {
-            if (check.OncePerActivation && board.Activation is { Id: { } activationId, FigureId: var figureId }
-                && figureId == figure.Id)
-            {
-                var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
-                board.Interaction.ActivationCheckUses[ActivationCheckKey(figure.Id, progressId)] = activationId;
-            }
             if (check.Reveal is "before" or "beforePublic")
             {
                 context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: check.Reveal == "beforePublic");
@@ -885,7 +885,7 @@ internal sealed partial class BoardActions
                 ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience),
                 ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses), ("interact.ruleId", ruleId)));
 
-    private static string ActivationCheckKey(string figureId, string ruleId) =>
+    private static string ActivationUseKey(string figureId, string ruleId) =>
         $"{figureId.Length}:{figureId}{ruleId}";
 
     private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);

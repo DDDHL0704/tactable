@@ -693,7 +693,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `grantRoundAction` | `effectId`（同一秘密议程中设置 `source.roundGrant: true` 的效果编号）。在 `round.start` 公开议程后执行。特殊行动保留到本轮结束，议程可继续弃置或洗回。 |
 | `grantActivationAction` | `effectId`（同一秘密议程中设置 `source.activationGrant: true` 的效果编号）。由 `secretAgenda: true` 的主动效果在 `effect.activate` 公开议程后执行。可用 `hasTargets` 按 `activation.figure` 的特性筛选可打出议程的时机。行动由这枚棋子支付，原议程可在授予时离场，也可在行动结算后用 `finishAgenda` 处理。 |
 | `drawCampaignAgenda` | 无参数。指挥官方在启用整备的战役任务中免费取得议程牌堆的顶牌。秘密牌进己方手牌，持续议程进公开场上区，任务型议程按类型登记。强制任务在当前任务结算后进入队列。牌堆空时跳过。撤销后恢复牌堆顶和原持有状态。 |
-| `validateRoster` | `faction`（来源单位阵营编号）、`maxGroups`（非负整数）。可填 `allowedFaction`（允许的异阵营编号）和 `tags`（非空且不重复的允许标签）。至少填一项。用于 `skirmish.setupComplete` 的无费用单位触发效果。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。异阵营组须符合已填写的阵营和标签，标签至少命中一个，组数合计不得超过上限。可填 `forbiddenPlayDecks`（本包中存在、非空且不重复的牌堆名列表），禁止本方在场上区公开摆出这些牌。校验失败可改好阵容后重试 |
+| `validateRoster` | `faction`（来源单位阵营编号）、`maxGroups`（非负整数）。可填 `allowedFaction`（允许的异阵营编号）和 `tags`（非空且不重复的允许标签）。至少填一项。用于 `skirmish.setupComplete` 的无费用单位触发效果。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。同伴和没有阵营的单位不算外援。`skirmish.prepare` 开场检查时就按同一规则核对，不合格不能开始部署。异阵营组须符合已填写的阵营和标签，标签至少命中一个，组数合计不得超过上限。可填 `forbiddenPlayDecks`（本包中存在、非空且不重复的牌堆名列表），禁止本方在场上区公开摆出这些牌。校验失败可改好阵容后重试 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
 | `removeCampaignReward` | `seat`（`p1` 或 `p2`）、`cardDefId`（奖励牌定义编号）。用于 `campaign.settle`。确认结算时移除指定座位持有的该奖励的全部实例，没有持有时直接继续。房间牌区、持有记录与结算一起写入。 |
 | `chooseCampaignCreditPayment` | 用于启用整备的战役的 `mission.start`，效果须对英雄方可见。填写 `amount`（正整数或数值表达式）、`prompt` 和 `onDeclined`（操作列表），可选 `onPaid`。英雄方确认后从战役扣团队信用点，再执行 `onPaid`。选择跳过或余额不足时执行 `onDeclined`。扣款与房间进度一起保存。 |
@@ -1022,7 +1022,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 场景可填 `attackOverrides: [{unitDefId, seat?, tracker?: {id, value}, attack, surges?}]`。按单位编号、可选阵营和公开计数器的当前值匹配，同一棋子命中多条时用最后一条。合法目标和宣告使用临时攻击定义，并在本次攻击内保存该定义。 `surges` 省略时沿用单位当前面的能力，空数组可清空单位面自带能力。
 
-攻击覆盖可填 `unarmed: true`。场景用 `tracker` 表示英雄何时没有可用武器。徒手覆盖只匹配战役英雄，`attack` 使用近战、相邻范围和两颗固定攻击骰，内容包填写对应的骰子编号。可攻击目标限相邻敌对棋子，`action.available` 中的攻击标签为“徒手攻击”，客户端仍提交 `attack.declare`。省略 `surges` 时从空的能力列表开始。剧本可在 `attack.beforeDeclare` 检查 `attack.unarmed`，用 `test` 和 `addSurge` 在检定通过时给本次攻击增加涌动能力。
+攻击覆盖可填 `unarmed: true`，只在战役英雄手上没有可用武器时生效。装备牌翻至暗面或停用后按徒手攻击，拿回后自动换回武器。需要再按剧情限定时可加 `tracker`。`attack` 使用近战、相邻范围和两颗固定攻击骰，内容包填写对应的骰子编号。可攻击目标限相邻敌对棋子，`action.available` 中的攻击标签为“徒手攻击”，客户端仍提交 `attack.declare`。省略 `surges` 时从空的能力列表开始。剧本可在 `attack.beforeDeclare` 检查 `attack.unarmed`，用 `test` 和 `addSurge` 在检定通过时给本次攻击增加涌动能力。
 
 场景可填 `attackRedirects: [{unitDefId, strain}]`，让该单位的同阵营英雄可替它成为攻击目标。服务器要求英雄在场、与原目标相邻，且该英雄的占格对本次攻击合法。防守方在 `attack.redirect` 中选择一个替代占格或保留原目标。替代者立即承受指定疲劳，再以它为目标继续宣告。装备与防御都按实际目标计算。疲劳、占格选择和这次攻击一起撤销。
 
@@ -1886,6 +1886,7 @@ type StoryRoute = {
 - `oncePerTarget: true` 每条规则对同一目标实例只允许一次检定。无论通过或失败，都在检定和重掷全部结算后停用，失败不保留成功数。不同棋子共用该目标的尝试次数。另一个同定义的目标仍可检定。尝试次数随桌面恢复和整批撤销。
 - 棋子目标的 `check.damagePerSuccess` 可设为正整数。通过检定后，用本次最终成功数乘以该值，给目标造成伤害。重掷和成功数修正全部完成后只结算一次，失败不累计进度。伤害接入原有击败响应和整批撤销。
 - `oncePerActivation: true` 在同一棋子的同一次激活中最多允许开始一次检定，无论检定成功与否。下一次激活可再次检定。
+- 没有检定的互动把 `oncePerActivation: true` 直接写在互动规则上（与 `check` 平级）。同一棋子在同一次激活里只能用一次这条规则，用 `target.defId` 匹配多枚标记时合计一次。有检定的规则写在哪一层效果相同。
 - 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。双方的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
 - `script.setup` 写 `{groups, openGroupCount?, sharedOpenSlotLimits?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?, rotateOnSetup?}`。普通组和预备组的长方形底座都可用 `rotateOnSetup: true`。首次建组时交换宽高，再次部署沿用当前朝向，坐标仍指旋转后的左上格。只影响该组，不改变单位定义或消耗移动点。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 剧情事件可用 `choice: {seat, options, optional?, extraThreatCost?, repeatResourceId?}` 暂停在选项待选。`options` 引用同一剧本的手动事件。选项可配正整数 `resourceCost`，扣除 `repeatResourceId` 指定且归属 `seat` 的计数器。设置 `repeatResourceId` 后，服务器按剩余资源重新提供可付费的选项，直到余额不足或玩家跳过；同一选项可在这轮待选中重复选择。未设置时选项仍按普通剧情事件的重复限制处理。

@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -28,6 +30,33 @@ internal static class SkirmishRoster
             || (package.Effects ?? []).Any(effect => effect.Source.Kind == "unit"
                 && units.Any(unit => unit.Id == effect.Source.Ref && unit.Faction == home)
                 && effect.Operations.Any(op => op.Type == "validateRoster" && op.Arguments?["faction"].GetString() == home)));
+    }
+
+    // 同伴和没有阵营的单位不是外援，不占名额。
+    internal static string? MixedUnitProblem(RuleBatchContext rules, string seat, EffectOp rule)
+    {
+        T? Arg<T>(string name) => rule.Arguments!.TryGetValue(name, out var value) ? value.Deserialize<T>(Database.Json) : default;
+        var package = rules.Room.Package;
+        var faction = Arg<string>("faction");
+        var foreign = rules.Board.Groups.Where(group => group.Owner == seat && !group.IsCompanion)
+            .Select(group => package.Units.Single(unit => unit.Id == group.UnitDefId))
+            .Where(unit => unit.Faction is not null && unit.Faction != faction).ToArray();
+        if (Arg<string>("allowedFaction") is { } allowed && foreign.Any(unit => unit.Faction != allowed))
+            return "异阵营小组必须属于允许的阵营";
+        if (Arg<string[]>("tags") is { } tags && foreign.Any(unit => !(unit.Tags ?? []).Intersect(tags).Any()))
+            return "异阵营小组必须带有允许的标签";
+        var limit = Arg<int>("maxGroups");
+        if (foreign.Length > limit)
+            return $"异阵营小组不能超过 {limit} 组";
+
+        // 不生成棋子的升级牌在所属方场上区，和部署组分别校验。
+        if (Arg<string[]>("forbiddenPlayDecks") is not { } decks)
+            return null;
+        var forbidden = package.Cards.Where(card => decks.Contains(card.Deck)).Select(card => card.Id).ToHashSet();
+        return rules.Board.Zones.Any(zone => zone.Owner == seat && zone.Kind == "play" && !zone.Disabled
+            && zone.Cards.Any(card => card.FaceUp && card.SecretOwner is null && !card.Disabled
+                && card.DefId is { } id && forbidden.Contains(id)))
+            ? "本方场上有阵容规则不允许的卡牌" : null;
     }
 
     internal static int Validate(RuleBatchContext rules, string seat)
@@ -80,20 +109,22 @@ internal static class SkirmishRoster
                 throw new OperationError($"{label} 的同名部署牌超过份数上限");
         }
 
-        // 带混编规则的单位仍由开场效果核对可加入的阵营、标签和数量。
         var factions = deployments.Select(d => d.Faction).OfType<string>().Distinct().ToArray();
+        // 单位自带的混编规则，只算本方已建组且阵营相符的。
+        var mixes = (package.Effects ?? []).Where(effect => effect.Source.Kind == "unit" && effect.Conditions is null
+                && effect.Mode == "triggered" && effect.Timing.Contains(RuleTiming.SkirmishSetupComplete))
+            .SelectMany(effect => effect.Operations.Where(op => op.Type == "validateRoster" && units.Any(unit =>
+                unit.Id == effect.Source.Ref && unit.Faction == op.Arguments?["faction"].GetString()))).ToArray();
         // 升级牌也算部署牌。按单张授权核对完整阵容，不能借外援继续引入第三个阵营。
         if (factions.Length > 1 && !upgrades.Any(u => u.Allies is { } allies
                 && factions.All(f => f == u.Faction || f == allies.Faction)
                 && deployments.Count(d => d.Faction == allies.Faction) <= allies.Limit)
-            && !(package.Effects ?? []).Any(effect =>
-            effect.Source.Kind == "unit" && effect.Conditions is null && effect.Mode == "triggered"
-            && effect.Timing.Contains(RuleTiming.SkirmishSetupComplete)
-            && effect.Operations.Any(op => op.Type == "validateRoster"
-                && op.Arguments?["faction"].GetString() is { } home
-                && units.Any(unit => unit.Id == effect.Source.Ref && unit.Faction == home)
-                && deployments.Skip(units.Length).All(card => card.Faction is null || card.Faction == home))))
+            && !mixes.Any(op => deployments.Skip(units.Length)
+                .All(card => card.Faction is null || card.Faction == op.Arguments!["faction"].GetString())))
             throw new OperationError($"{label} 的部署牌需要同一阵营");
+        // 组数、标签也在这里核对。等摆完再报的话，对手放不下最后一枚棋子，这一局就卡住了。
+        if (mixes.Select(op => MixedUnitProblem(rules, seat, op)).OfType<string>().FirstOrDefault() is { } problem)
+            throw new OperationError($"{label} 的{problem}");
 
         // 对手只能得知牌堆未通过，不能据报错试探重复牌或费用。
         OperationError DeckError(string reason) => new(seat == rules.Seat ? $"{label} {reason}" : $"{label} 的指令牌堆未通过检查");
