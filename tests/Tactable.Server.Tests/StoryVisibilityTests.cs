@@ -237,4 +237,56 @@ public sealed class StoryVisibilityTests
             Assert.Contains(officerView.Log, entry => entry.Seq == result.Seq && entry.Text.Contains($"{verb}标记物"));
         }
     }
+
+    // 指挥官方主持剧本，看得到写给英雄方的事件。only:p2 连指挥官方也瞒住。
+    [Theory]
+    [InlineData("p2", true)]
+    [InlineData("only:p2", false)]
+    public async Task PrivateHeroEventIsHiddenFromTheOfficerOnlyWhenMarked(string audience, bool officerSees)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"token.assign","refs":["crate"],"defIds":["beacon"]}]""");
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"seen-beacon","name":"箱底是信号灯","when":{"type":"all","conditions":[
+                  {"type":"token","refs":["crate"],"state":"interacted","seat":"p2"},
+                  {"type":"token","refs":["crate"],"state":"present","defId":"beacon"}]},
+                "choice":{"seat":"p2","options":["keep"],"optional":true}},
+              {"id":"keep","name":"收下信号灯","mode":"manual","when":{"type":"manual"},"hint":{"text":"收下"},
+                "actions":[{"type":"token.remove","ref":"crate","reason":"claimed"}]}
+            ]
+            """);
+        script["events"]![0]!["audience"] = audience;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var joined = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var crate = joined.Tokens.Single(item => !item.FaceUp);
+        var figureId = joined.Figures.First(figure => figure.Owner == "p2").Id;
+
+        var pending = await hero.Apply(new { type = "token.interact", tokenId = crate.Id, figureId }, token);
+        Assert.Contains(pending.Story!.Events, item => item.Id == "seen-beacon");
+        Assert.Contains(pending.Log, entry => entry.Text.Contains("箱底是信号灯"));
+        var choice = pending.Action.Choice!;
+        var watched = await officer.View(view => view.Seq == pending.Seq, token);
+        Assert.Equal(officerSees, watched.Story!.Events.Any(item => item.Id == "seen-beacon"));
+        Assert.Equal(officerSees, watched.Log.Any(entry => entry.Text.Contains("箱底是信号灯")));
+        Assert.True(watched.Action.Choice?.Options is null or []);
+
+        var kept = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = choice.Options!.First(option => option.Id != "$skip").Id, pending.Seq, requestId = Guid.NewGuid() }, token);
+        Assert.Contains(kept.Story!.Events, item => item.Id == "keep");
+        var after = await officer.View(view => view.Seq == kept.Seq, token);
+        Assert.Contains(after.Story!.Events, item => item.Id == "keep");
+        Assert.DoesNotContain(after.Tokens, item => item.Id == crate.Id);
+    }
 }

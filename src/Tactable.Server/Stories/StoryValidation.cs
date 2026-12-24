@@ -108,6 +108,8 @@ internal static class StoryValidation
 
     internal static bool IsSeat(string? value) => value is "p1" or "p2";
     private static bool IsAudience(string? value) => value is null or "all" or "p1" or "p2";
+    // 指挥官方主持剧本，默认看得到写给 p2 的事件。要连指挥官方也瞒住，写 only:p2。
+    private static bool IsEventAudience(string? value) => IsAudience(value) || value is "only:p1" or "only:p2";
     private static bool ValidText(StoryText? value) => !string.IsNullOrWhiteSpace(value?.Text);
     private static bool ValidSide(StorySide side) => !string.IsNullOrWhiteSpace(side.Name)
         && (side.Color is null || side.Color.Length == 7 && side.Color[0] == '#' && side.Color.Skip(1).All(Uri.IsHexDigit));
@@ -285,7 +287,7 @@ internal static class StoryValidation
             ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);
             foreach (var item in script.Events)
             {
-                Require(ValidCondition(item.When) && IsAudience(item.Audience)
+                Require(ValidCondition(item.When) && IsEventAudience(item.Audience)
                     && item.Repeat is null or "once" or "perRound" or "eachMatch"
                     && item.Mode is null or "auto" or "manual" && (item.Mode != "manual" || ValidText(item.Hint)),
                     $"场景 {scenario.Id} 的事件 {item.Id} 无效或引用不存在");

@@ -739,7 +739,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                     var key = frame.Timing == StoryBatch.SignalTiming
                         ? $"mission-event:{item.Id}:{signalEventStart}" : $"mission-event:{item.Id}";
                     EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, key,
-                        new(Seat: item.Audience is "p1" or "p2" ? item.Audience : interactionSeat ?? batch.Seat,
+                        new(Seat: StoryVisibility.SeatOf(item.Audience) ?? interactionSeat ?? batch.Seat,
                             Values: EffectRuntime.Fields(("mission.id", state.MissionId),
                                 ("mission.eventId", item.Id), ("mission.eventAudience", item.Audience),
                                 ("mission.interactingFigure", interactingFigureId))),
