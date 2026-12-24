@@ -2989,11 +2989,25 @@ function SeatPanel(p: {
   // 任务规定这一方不能自己加的单位（#215）：留在列表里但按不动，悬停写原因；服务器只发自己座位的。
   const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
   const unitPeek = useUnitPeek(pkg);
+  // 轮到选组（选部署的英雄、选先动的组）时，能选的那几张卡要在看得见的地方：放不下时横滚到第一张能选的。
+  const cardsRef = useRef<HTMLUListElement>(null);
+  const pickKey = cards.filter((g) => p.pickGroups?.has(g.id)).map((g) => g.id).join(",");
+  useEffect(() => {
+    const box = cardsRef.current;
+    const first = pickKey ? box?.querySelector<HTMLElement>(".unit-card.pickable") : null;
+    if (!box || !first) return;
+    const last = [...box.querySelectorAll<HTMLElement>(".unit-card.pickable")].pop()!;
+    const b = box.getBoundingClientRect();
+    const l = first.getBoundingClientRect().left;
+    const r = last.getBoundingClientRect().right;
+    if (l >= b.left && r <= b.right) return;
+    box.scrollLeft += l - b.left - 8;
+  }, [pickKey]);
   return (
     <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
       <div
-        className="seat-strip"
+        className={view.mode === "campaign" ? "seat-strip campaign" : "seat-strip"}
         onWheel={(e) => {
           // 竖着滚的滚轮也让这一条横着走；本来就在横滚（触控板）时不管。指在部署组或牌区、那段放不下时滚那段，否则滚整条。
           if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -3034,7 +3048,7 @@ function SeatPanel(p: {
           {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
         {cards.length > 0 && (
-          <ul className="unit-cards">
+          <ul className="unit-cards" ref={cardsRef}>
             {cards.map((g) => (
               <Fragment key={g.id}>
                 <UnitCard
@@ -3264,6 +3278,11 @@ function UnitCard(p: {
               </button>
             );
           })}
+          {g.figureIds.length === 1 && first && unit && !first.defeated && !first.evacuated && (() => {
+            const max = maxHealth(first, unit);
+            const left = Math.max(0, max - first.damage);
+            return max > 0 ? <span className={left * 3 <= max ? "hp-left low" : "hp-left"}>{left}/{max}</span> : null;
+          })()}
         </div>
       </div>
       {p.mine && !paused && (
