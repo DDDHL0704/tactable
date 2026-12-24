@@ -42,8 +42,9 @@ function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
  * 单位的基本数值，每项前面写上名字（生命 5、速度 4、攻击骰 蓝 蓝）：只有图标和数字时新手看不懂。
  * health=false 时不显示生命和耐力：详情里另有可增减的计数。
  * speed 是在场棋子的当前速度（服务器已算好加成），没有就用牌面值。
+ * unarmed：正在徒手攻击（服务器把攻击叫“徒手攻击”），掷的不是牌面这几颗，就不写攻击骰。
  */
-export function UnitStats({ unit, pkg, health = true, hp, speed }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number }) {
+export function UnitStats({ unit, pkg, health = true, hp, speed, unarmed }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number; unarmed?: boolean }) {
   const changed = speed != null && speed !== unit.speed;
   return (
     <div className="unit-stats">
@@ -63,10 +64,12 @@ export function UnitStats({ unit, pkg, health = true, hp, speed }: { unit: UnitD
         <small>速度</small>
         {speed ?? unit.speed}
       </span>
-      <span>
-        <small>{unit.attack.type === "melee" ? "近战攻击骰" : "远程攻击骰"}</small>
-        <DiceRow pkg={pkg} ids={unit.attack.dice} />
-      </span>
+      {!unarmed && (
+        <span>
+          <small>{unit.attack.type === "melee" ? "近战攻击骰" : "远程攻击骰"}</small>
+          <DiceRow pkg={pkg} ids={unit.attack.dice} />
+        </span>
+      )}
       <span>
         <small>防御骰</small>
         <DiceRow pkg={pkg} ids={unit.defense} />

@@ -36,6 +36,7 @@ export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, To
     const only = o.movementOnly ? "，只影响移动" : "";
     out.push({ key: `t${i}`, cells: o.cells, text: `${who(o, n)}在这里按${TERRAIN_NAMES[o.terrain] ?? o.terrain}算${only}${when(o, n)}` });
   });
+  if (map.lookoutCells?.length) out.push({ key: "lookout", cells: map.lookoutCells, text: "瞭望格：从这里看出去、从外面看进来，视线和距离都不受墙和棋子阻挡" });
   for (const e of map.edges) {
     if (!e.passThrough?.length) continue;
     const text = e.passThrough.map((p) => `${who(p, n)}可以穿过${p.adjacent ? "（要贴着这条边）" : ""}${when(p, n)}`).join("；");
