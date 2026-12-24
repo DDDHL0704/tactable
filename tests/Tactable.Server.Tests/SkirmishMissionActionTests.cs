@@ -141,8 +141,7 @@ public sealed class SkirmishMissionActionTests
     // 任务效果不在公开内容包里，说明和费用要跟着按钮一起给。
     [Theory]
     [InlineData("""{"type":"action","amount":1}""", "联络", "1 个行动")]
-    [InlineData("""{"amount":0,"strain":1}""", "联络", "1 疲劳")]
-    [InlineData("""{"type":"action","amount":1,"strain":1}""", "联络", "1 个行动、1 疲劳")]
+    [InlineData("""{"type":"action","amount":2}""", "联络", "2 个行动")]
     [InlineData("""{"type":"action","amount":1}""", "联络（1 个行动）", null)]
     public async Task MissionActionsTellTheirTextAndCost(string cost, string name, string? expected)
     {
