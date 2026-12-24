@@ -9,6 +9,7 @@ import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, regionLabelAt, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import type { DoorObject } from "./objects";
+import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /*
  * 3D 桌面：板块图平铺成桌面，单位和标记物用内容包里的 glTF 模型立在上面，没有模型的贴图代替。
@@ -90,6 +91,24 @@ function glyphFace(color: string, label: string, ink = "rgba(0,0,0,0.72)", w = 1
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText(label.slice(0, 1), c.width / 2, c.height / 2 + 4);
+  return canvasTexture(c);
+}
+
+/** 没配图的标记的顶面：底色加通用图标，和平面视图共用一份路径（tokenIcons）。 */
+function iconFace(color: string, d: string) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  g.fillStyle = color;
+  g.fillRect(0, 0, 128, 128);
+  // 顶面是六边形，图标占中间六成，3D 里斜着看也认得出。
+  g.translate(64 - 40, 64 - 40);
+  g.scale(80 / 24, 80 / 24);
+  g.strokeStyle = iconInk(color);
+  g.lineWidth = 2.2;
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  g.stroke(new Path2D(d));
   return canvasTexture(c);
 }
 
@@ -1047,7 +1066,8 @@ class Board3D {
     const hit = hitBox(g, 0.36, 0.36, 0.2);
     const disc = () => {
       const image = t.faceUp ? def?.image : t.backImage;
-      const face = image ? texture(assetUrl(image)) : glyphFace(color, look.known ? label : "?");
+      const icon = look.known && t.faceUp ? tokenIconKind(def) : null;
+      const face = image ? texture(assetUrl(image)) : icon ? iconFace(color, TOKEN_ICONS[icon]) : glyphFace(color, look.known ? label : "?");
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.6 });
       const top = new THREE.MeshStandardMaterial({ map: face, roughness: 0.6 });
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.07, 6), [side, top, side]);

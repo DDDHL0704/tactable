@@ -5,6 +5,7 @@ import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import type { DoorObject } from "./objects";
+import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
 export const CELL = 48;
@@ -1149,6 +1150,7 @@ export function stackLayout(figures: Figure[]) {
 
 /**
  * 和棋子同格的标记物缩小挪到格角、压在棋子上面画（top），棋子和标记物都看得见、点得到——攻击时它们是两个目标。
+ * 被棋子带着的标记挂在棋子底边正中（held 记携带者阵营，2D 画一圈阵营色），和掉在同格地上的（格角）分得开。
  * 没有棋子、几个标记物叠在同一格时像棋子一样散开。返回相对格子中心的偏移和缩放（格子单位）。2D、3D 共用。
  */
 export function tokenLayout(tokens: Token[], figures: Figure[]) {
@@ -1158,7 +1160,11 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
     for (let i = 0; i < f.w; i++) for (let j = 0; j < f.h; j++) taken.add(`${f.x + i},${f.y + j}`);
   }
   const cells = new Map<string, Token[]>();
-  for (const t of tokens) cells.set(`${t.x},${t.y}`, [...(cells.get(`${t.x},${t.y}`) ?? []), t]);
+  const held = new Map<string, Token[]>();
+  for (const t of tokens) {
+    if (t.carrierFigureId) held.set(t.carrierFigureId, [...(held.get(t.carrierFigureId) ?? []), t]);
+    else cells.set(`${t.x},${t.y}`, [...(cells.get(`${t.x},${t.y}`) ?? []), t]);
+  }
   // 先占右下角：右上是棋子编号、左上是状态点，头顶是生命条。
   const corners = [
     [0.33, 0.3],
@@ -1166,7 +1172,11 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
     [-0.33, -0.3],
     [0.33, -0.3],
   ];
-  const out = new Map<string, { dx: number; dy: number; s: number; top: boolean }>();
+  const out = new Map<string, { dx: number; dy: number; s: number; top: boolean; held?: string }>();
+  for (const [figureId, list] of held) {
+    const owner = figures.find((f) => f.id === figureId)?.owner ?? "neutral";
+    list.forEach((t, i) => out.set(t.id, { dx: (i - (list.length - 1) / 2) * 0.34, dy: 0.36, s: 0.5, top: true, held: owner }));
+  }
   for (const [key, list] of cells) {
     if (taken.has(key)) list.forEach((t, i) => out.set(t.id, { dx: corners[i % 4][0], dy: corners[i % 4][1], s: 0.5, top: true }));
     else if (list.length > 1) {
@@ -1313,7 +1323,7 @@ function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: nu
   );
 }
 
-function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; place?: { dx: number; dy: number; s: number } }) {
+function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean; moving: boolean; place?: { dx: number; dy: number; s: number; held?: string } }) {
   const { token, def, faded, place } = p;
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;
@@ -1325,22 +1335,27 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
     }).join(" ");
   const hex = hexOf(r);
   const look = tokenLook(token, def);
+  // 翻开、没配图的标记按用途画通用图标（见 tokenIcons），认不出的照旧写首字。
+  const icon = look.known && !look.image && token.faceUp ? tokenIconKind(def) : null;
   // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
   const label = tokenName({ ...token, faceUp: true }, def);
   const hp = token.health != null ? Math.max(0, token.health - (token.damage ?? 0)) : null;
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g
-      className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}${token.incapacitated ? " incapacitated" : ""}${p.moving ? " moving" : ""}`}
+      className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}${token.incapacitated ? " incapacitated" : ""}${p.moving ? " moving" : ""}${place?.held ? ` held ${place.held}` : ""}`}
       data-token={token.id}
       style={{ ["--tok" as string]: look.color }}
       transform={transform}
     >
       <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
+      {place?.held && <polygon className="token-held" points={hexOf(r + 7)} />}
       <polygon className="token-base" points={hex} />
       {p.moving && <polygon className="token-ring" points={hexOf(r + 5)} />}
       {look.image ? (
         <image href={assetUrl(look.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
+      ) : icon ? (
+        <path className="token-icon" d={TOKEN_ICONS[icon]} transform={`translate(${cx - 8.5} ${cy - 8.5}) scale(${17 / 24})`} stroke={iconInk(look.color)} />
       ) : (
         <text x={cx} y={cy + 4.5}>
           {look.known ? label.slice(0, 1) : "?"}
