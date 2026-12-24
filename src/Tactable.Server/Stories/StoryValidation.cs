@@ -572,7 +572,7 @@ internal static class StoryValidation
         }
 
         private bool ValidDynamicPlacement(StoryPlacementDef placement, IEnumerable<StoryMapStage> allowedStages,
-            bool deploy = false, bool placeToken = false, int? deploymentSize = null)
+            bool deploy = false, bool placeToken = false, int? deploymentSize = null, bool placeFigures = false)
         {
             if (!IsSeat(placement.Seat)
                 || placement.StrictRegion && placement.RegionId is null
@@ -580,7 +580,7 @@ internal static class StoryValidation
                 || (placement.Origin is not null) != (placement.Within.HasValue || placement.Nearest)
                 || placement.Within < 0
                 || (placement.Origin?.Kind == "deploymentRegions") != (placement.Origin?.RegionIds is not null)
-                || placement.Origin is { Cells: not null, Kind: not "figureCells" }
+                || placement.Origin is { Cells: not null, Kind: not ("figureCells" or "splitCells") }
                 || placement.Origin is { NearestToOpenedDoor: true, Kind: not "deploymentRegions" }
                 || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
@@ -594,6 +594,8 @@ internal static class StoryValidation
                     { Kind: "cell", Ref: null, Cell: [var x, var y] } => IsPlayableCell(stage.Map, x, y),
                     { Kind: "figureCells", Ref: null, Cell: null, Cells: { } cells } =>
                         placement.Nearest && cells.Length == deploymentSize && ValidCells(stage.Map, cells),
+                    { Kind: "splitCells", Ref: null, Cell: null, Cells: { Length: > 1 } cells } =>
+                        placeFigures && placement.Nearest && ValidCells(stage.Map, cells),
                     { Kind: "activeDeployment", Ref: null, Cell: null } =>
                         deploy && placement.Nearest || placeToken && placement.Within.HasValue && !placement.Nearest,
                     { Kind: "deploymentRegions", Ref: null, Cell: null, RegionIds: { Length: > 0 } regionIds } =>
@@ -824,7 +826,8 @@ internal static class StoryValidation
                 && ValidDynamicPlacement(heroPlacement, allowedStages),
             "figure.place" => action.Placement is { AllowOccupied: false } figurePlacement
                 && (action.Selector is null || ValidSelector(action.Selector) && action.Selector.Match is null)
-                && ValidDynamicPlacement(figurePlacement, allowedStages),
+                && (!action.OffMapOnly || action.Selector is { OnMap: false })
+                && ValidDynamicPlacement(figurePlacement, allowedStages, placeFigures: true),
             "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable, dice)
                 && (action.Locked is null || action.Target!.Kind == "door")
                 && (action.HealthDelta.ValueKind == JsonValueKind.Undefined

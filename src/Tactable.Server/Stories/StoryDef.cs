@@ -352,6 +352,8 @@ public sealed record StoryGroupStats
     public bool AllowNeutralDamage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ProtectedByHealthyHero { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrainImmune { get; init; }
 }
 public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
 public sealed record StoryEventDef(
