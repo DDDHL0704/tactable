@@ -50,6 +50,10 @@ public sealed record RewardCalculation(string Text,
 public sealed record CardGrant(string Id, string CardDefId, int Count, string Seat, string? HeroId,
     bool? ChooseHero, string Visibility)
 {
+    // 还没选定时列出候选牌，CardDefId 先放第一张。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Options { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MayDefer { get; init; }
 
@@ -83,6 +87,7 @@ internal static class CampaignRewards
     private const string DeferOption = "defer";
     private const string AcceptOption = "accept";
     private const string HeroOptionPrefix = "hero:";
+    private const string CardOptionPrefix = "card:";
 
     internal static (int Multiplier, TrackerView? Tracker) Scale(Reward reward, int heroCount, BoardState board)
     {
@@ -169,6 +174,17 @@ internal static class CampaignRewards
                     agendaDraws += amount;
                 continue;
             }
+            if (prepared && reward.ChooseCardDefIds is { } choices)
+            {
+                var left = choices.Where(id => !campaign.OwnedCards.Any(owned => owned.Seat == reward.Seat && owned.CardDefId == id)
+                    && !cardGrants.Any(grant => grant.Seat == reward.Seat && grant.CardDefId == id)).ToArray();
+                if (left.Length > 0)
+                    cardGrants.Add(new(RoomState.NewId(), left[0], amount, reward.Seat, null, null, "all")
+                    {
+                        Options = left.Length > 1 ? left : null
+                    });
+                continue;
+            }
             if (prepared && (reward.CardDefId is not null || reward.Resource is not null))
             {
                 var heroIds = reward.Unit == "eachHero" && reward.Seat == "p2"
@@ -243,9 +259,21 @@ internal static class CampaignRewards
 
     public static void RegisterChoices(RuleHooks hooks) => hooks.RegisterChoice(RewardChoice, ResolveChoice);
 
-    public static void ContinueChoices(RuleBatchContext context, CampaignResolution resolution)
+    // 手动指定结果时，奖励归哪名英雄在结算页选（recipients 为假）。选哪张牌一律在这里问。
+    public static void ContinueChoices(RuleBatchContext context, CampaignResolution resolution, bool recipients)
     {
         var preview = resolution.RewardPreview;
+        if (preview.CardGrants?.FirstOrDefault(grant => !grant.Deferred && grant.Options is not null) is { } pick)
+        {
+            var choices = pick.Options!.Select(id => context.Room.Package.Cards.Single(item => item.Id == id))
+                .Select(item => new ChoiceOptionView(CardOptionPrefix + item.Id, ContentName.Display(item.Name, item.NameZh)));
+            context.Ask(pick.Seat, RewardChoice, "选择一张奖励牌", [.. choices], RewardChoice,
+                JsonSerializer.SerializeToElement(pick.Id, Database.Json));
+            return;
+        }
+
+        if (!recipients)
+            return;
         var card = preview.CardGrants?.FirstOrDefault(grant => !grant.Deferred && (grant.ChooseHero == true || grant.MayDefer));
         if (card is not null)
         {
@@ -289,13 +317,15 @@ internal static class CampaignRewards
         var grantId = data!.Value.GetString();
         var defer = option == DeferOption;
         var chosen = option.StartsWith(HeroOptionPrefix, StringComparison.Ordinal) ? option[HeroOptionPrefix.Length..] : null;
+        var card = option.StartsWith(CardOptionPrefix, StringComparison.Ordinal) ? option[CardOptionPrefix.Length..] : null;
 
         if (preview.CardGrants?.Any(grant => grant.Id == grantId) == true)
             preview = preview with
             {
                 CardGrants = preview.CardGrants.Select(grant => grant.Id != grantId ? grant : defer
                     ? grant with { Deferred = true }
-                    : grant with { HeroId = chosen ?? grant.HeroId, ChooseHero = null, MayDefer = false }).ToArray()
+                    : grant with { HeroId = chosen ?? grant.HeroId, CardDefId = card ?? grant.CardDefId, Options = null,
+                        ChooseHero = null, MayDefer = false }).ToArray()
             };
         else
         {

@@ -115,6 +115,10 @@ internal static class PreparationValidation
 
         foreach (var reward in book.ConfiguredRewards(package))
         {
+            // 候选牌要公开展示给双方，保密的议程牌不能放进来。
+            Require((reward.ChooseCardDefIds ?? []).All(id => cards.TryGetValue(id, out var option)
+                && (string.IsNullOrEmpty(option.Side) || option.Side == reward.Seat) && option.Preparation?.AgendaKind is null),
+                $"故事书 {book.Id} 的候选奖励牌 {reward.Name} 无效");
             Require(reward.CardDefId is null || (reward.Kind == "item" && reward.Amount >= 0
                 && cards.TryGetValue(reward.CardDefId, out var card)
                 && (string.IsNullOrEmpty(card.Side) || card.Side == reward.Seat)
