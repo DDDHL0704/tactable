@@ -3647,6 +3647,44 @@ public sealed class EffectRuntimeTests
             .Markers?.Single(marker => marker.Id == "inspected").Count ?? 0;
     }
 
+    [Theory]
+    [InlineData("wall", true)]
+    [InlineData("blocking", false)]
+    public async Task AcrossWallTargetFindsOnlyTheCellBehindAWall(string edge, bool found)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var behindWall = new TargetSpec("playerChoice") { ObjectKind = "space", AcrossWall = true, Anchor = "source.figure" };
+        var effect = Effect("breach", "scenario", "supplies", RuleTiming.EffectActivate,
+            """{"type":"resource","resourceId":"threat","target":"p1","delta":1}""") with
+        {
+            Mode = "activated",
+            Source = new("scenario", "supplies") { ActivationActor = true },
+            Conditions = new("hasTargets") { Target = behindWall },
+            Cost = new("action", 1)
+        };
+        var package = demo with
+        {
+            Effects = [effect],
+            Maps = [demo.Maps[0] with { Width = 3, Height = 1, Terrain = ["..."], Edges = [new("v:1,0", edge, false)] }],
+            Scenarios = demo.Scenarios.Select(scenario => scenario with { Tokens = [], Zones = [] }).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var invalid = effect with { Conditions = new("hasTargets") { Target = behindWall with { ObjectKind = "figure" } } };
+        Assert.Contains("acrossWall",
+            Assert.Throws<InvalidDataException>(() => PackageValidation.Validate(package with { Effects = [invalid] })).Message);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var board = room.Board;
+        var actor = NoticeFigure("actor", "actor-group", "p2", Enemy, 0, 0);
+        board.Figures.Add(actor);
+        board.Groups.Add(new(actor.GroupId, actor.Owner, actor.UnitDefId, actor.Label, false, [actor.Id]));
+        board.Activation = new(actor.GroupId, actor.Owner, actor.Id, 2, []) { Id = "breach-activation" };
+        Assert.Equal(found, EffectRuntime.Options(room, "p2",
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)).Any(option => option.Enabled));
+    }
+
     [Fact]
     public async Task EmptySpaceTargetChecksTheFullBaseBeforeAnActionCanBePaid()
     {

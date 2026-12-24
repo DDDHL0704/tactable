@@ -177,8 +177,10 @@ public sealed class TerrainRuleTests
         Assert.Equal(visible, started.Action.Available.Any(item => item.Type == "attack" && item.TargetIds!.Contains(target)));
     }
 
-    [Fact]
-    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry(bool movementOnly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -190,6 +192,8 @@ public sealed class TerrainRuleTests
         tokens.Add(JsonNode.Parse("""{"id":"green-marker","name":"绿标记"}"""));
         var edge = package["maps"]![0]!["edges"]!.AsArray().Single(item => (string?)item!["id"] == "v:6,4")!;
         edge["passThrough"] = JsonNode.Parse("""[{"tokenDefIds":["blue-marker","green-marker"]}]""");
+        if (movementOnly)
+            edge["passThrough"]![0]!["movementOnly"] = true;
         package["scenarios"]![0]!["tokens"] = JsonNode.Parse("""
             [
               {"defId":"blue-marker","x":5,"y":4},
@@ -225,9 +229,9 @@ public sealed class TerrainRuleTests
             Assert.Equal(pass, reach.Cells.Any(cell => cell is { X: 6, Y: 4, Cost: 1, CanEnd: true }));
             var measure = await hero.Invoke<MeasureResult>("QueryMeasure",
                 [new { x = 5, y = 4 }, new { x = 6, y = 4 }], token);
-            Assert.Equal(pass, measure.Distance == 1);
-            Assert.Equal(pass, measure.Adjacent);
-            Assert.Equal(pass, measure.Los);
+            Assert.Equal(pass && !movementOnly, measure.Distance == 1);
+            Assert.Equal(pass && !movementOnly, measure.Adjacent);
+            Assert.Equal(pass && !movementOnly, measure.Los);
         }
     }
 
@@ -849,13 +853,13 @@ public sealed class TerrainRuleTests
              new("v:2,2", "door", false) { PassThrough = [passage with { AdjacentGroup = "other" }] }], null);
         var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "步兵", 1, 0, 1, 1, 0, 0, [], [], false);
         var board = new BoardState(map, 1, "p2") { Figures = [mover] };
-        var test = TableGeometry.TraversalOverride(board, mover)!;
+        var test = TableGeometry.TraversalOverride(board, mover, moving: true)!;
         Assert.True(test("v:2,0", [new(1, 0)]));
         Assert.Equal(cross, test("v:2,1", [new(1, 0)]));
         Assert.Equal(cross, test("v:2,0", [new(2, 1)]));
         Assert.False(test("v:2,2", [new(1, 1)]));
         Assert.False(test("v:2,1", [new(0, 1)]));
-        Assert.Null(TableGeometry.TraversalOverride(board, mover with { Owner = "p1" }));
+        Assert.Null(TableGeometry.TraversalOverride(board, mover with { Owner = "p1" }, moving: true));
         var geometry = TableGeometry.For(board, package, mover);
         var from = MeasureTarget.ForFigure(mover.Id);
         var to = MeasureTarget.At(new(2, 1));
