@@ -154,6 +154,7 @@ public sealed class StoryPlacementTests
             Assert.Equal(new ChoiceView(2), waiting.Action.Choice! with { Source = null });
             paused = await guard.View(item => item.Seq == waiting.Seq, token);
             Assert.Equal("story.placeCell", paused.Action.Choice!.Kind);
+            Assert.Matches("^选择.+的放置格，放在.+$", paused.Action.Choice.Prompt);
             Assert.Equal(new[] { "5,4", "6,4" }, paused.Action.Choice.Options!.Select(option => option.Id));
             Assert.Equal("choiceSeat", (await hero.Do(Resolve(paused, "6,4"), token)).Code);
             Assert.Equal("choiceOption", (await guard.Do(Resolve(paused, "0,0"), token)).Code);
@@ -658,6 +659,12 @@ public sealed class StoryPlacementTests
         var moved = await guard.Apply(Resolve(paused, "5,3"), token);
         Assert.Null(moved.Action.Choice);
         Assert.Equal(marker with { X = 5, Y = 3 }, Assert.Single(moved.Tokens, item => item.DefId == "beacon"));
+
+        await guard.Apply(new { type = "undo" }, token);
+        var again = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var stayed = await guard.Apply(Resolve(await guard.View(item => item.Seq == again.Seq, token), "5,4"), token);
+        Assert.Null(stayed.Action.Choice);
+        Assert.Equal(marker, Assert.Single(stayed.Tokens, item => item.DefId == "beacon"));
     }
 
     private static object Resolve(TableView view, string option) => new

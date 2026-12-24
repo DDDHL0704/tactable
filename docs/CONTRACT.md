@@ -1210,7 +1210,7 @@ type ActionOption = {
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
-  baseCost?: number;
+  baseCost?: number; description?: string; cost?: string;
 };
 type ChoiceView = {
   movingTokenId?: string;
@@ -1265,6 +1265,8 @@ type Roll = {
 `figure.move` 和插入移动允许巨型棋子停入非巨型棋子的占格。先结算 `figure.beforeDisplacement` 响应，再按可通行路线的最少步数找空位，先推友方再推其他棋子。一个落点直接使用。并列时，该棋子控制方通过 `choice.kind = "figure.massivePush"` 选 `choice.options[].cell`。中立棋子由移动方选。选完后按推离顺序检查 `figure.beforeLeaveSpace`，推离和无法平推时的改放均按实际离开的格子计算。响应后重新核对重叠名单和落点，移除已离场的棋子，保留仍合法的选择，不重复询问已处理的棋子。最后统一搬动，撤销一次恢复响应、原位置和移动点。没有可用落点且未运行响应时拒绝移动。响应已结算但无可用落点时，巨型棋子留在原位并结束本次激活的移动。停入重叠占格后，该棋子在当前激活、回合开始或回合结束时段内不能再移动。其他棋子的移动点不变。
 
 大型棋子优先保持朝向，沿正交路线推到最近空位。没有可达的推移落点时，改为按原底座到新底座的最小格距找合法放置位置，允许换朝向。此时待选的 `cell` 是左上格，选项文字列出全部占格。同一左上格可能有不同朝向，按选项编号提交。
+
+`effect.activate` 可带 `cost` 和 `description`。`cost` 是费用文字，例如 `"1 个行动、1 疲劳"`，只写行动、移动点和疲劳，按钮名里已经写了的不给。`description` 是任务效果的说明，例如 `"和相邻的信标联络，得 2 分。"`。牌和单位的说明仍从内容包里查，这里不给。
 
 开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 
@@ -2149,7 +2151,7 @@ type StoryResultDef = {
 
 `token.move` 的 `placement` 可填非负整数 `pushSpaces`。只提供从该标记物当前格沿合法移动路线能抵达的落点。困难地形和路过棋子各按一格算。落点仍检查占位，可用 `allowOccupied: true` 允许与棋子共格。当前格满足落点条件时也可选。此配置与 `ignoreTerrain: true` 互斥。
 
-一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
+一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。放标记时 `prompt` 写明放什么、放在哪个区域，例如“选择信标的放置格，放在仓库”。用 `pushSpaces` 推标记时，当前那格的选项写“停在这里”，不带 `cell`，前端按普通按钮显示。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 `origin: {kind: "activeDeployment"}` 从该座位当前启用的部署区和有效部署标记取起点。剧本 `token.place` 可用此起点和 `within`。每个格取到所有起点的最短距离，按 `within` 和可选的 `minDistance` 筛选，直接让该座位选落点。此用法只接受范围放置，省略 `nearest`。
 
@@ -2194,7 +2196,7 @@ type StoryResultDef = {
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
-`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
+`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
 - 剧本可配 `doorPlacement: {afterEventId, reserveTrackerId, edgeCount, strainCost, health, block}`。事件首次触发后，英雄可选择放置或打开一扇门。门由连续的同方向地图边组成，两侧都须为可用格，不能覆盖现有地图边或切开在场大底座。放置时扣一扇备用门，门上锁，`health` 可取固定正整数或按计数器计算，`block` 给固定格挡。摧毁门不返还备用门。换图时收走已放置的门。剧本恢复原门时，收回与原门重叠的已放置门并返还备用门。
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。
