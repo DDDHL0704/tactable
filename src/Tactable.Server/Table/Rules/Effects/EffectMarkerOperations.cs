@@ -387,6 +387,7 @@ internal sealed partial class EffectExecution
         if (amount > 32)
             throw new OperationError("一次最多选择 32 枚强化标记");
         var updated = holder.Markers ?? [];
+        var chosen = new List<string>();
         var options = InstanceMarkers.Power.Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
         for (var index = 0; index < amount; index++)
         {
@@ -394,14 +395,15 @@ internal sealed partial class EffectExecution
                 choosingSeat: holder.Owner ?? Seat);
             if (id is null)
                 return;
-            updated = InstanceMarkers.Change(updated, id, InstanceMarkers.Label(updated, id), 1);
+            chosen.Add(InstanceMarkers.Label(updated, id));
+            updated = InstanceMarkers.Change(updated, id, chosen[^1], 1);
         }
         if (holder.IsFigure)
             updated = LimitPower(holder, updated);
         if (rules.IsPaused)
             return;
         StoreMarkers(holder, updated);
-        LogPowerGain(holder, $"获得 {amount} 枚强化标记", PowerSummary(updated));
+        LogPowerGain(holder, $"获得 {amount} 枚自选强化标记，选了{string.Join("、", chosen)}", PowerSummary(updated));
         state.Changed = true;
     }
 
