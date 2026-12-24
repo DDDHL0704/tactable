@@ -80,7 +80,7 @@ internal sealed partial class EffectExecution
             || MovementBlock(figure, mode) is not null)
             return false;
         if (mode == "exactSpaces")
-            return ExactSpaceSteps(figure).Count > 0;
+            return SpaceSteps(figure).Steps.Count > 0;
         if (TargetSpecFor("occupiedTarget") is not null)
             return OccupiedTargetCandidates().Any(occupant => OccupiedTargetDestinations(figure, occupant, mode).Count > 0);
         var reachable = MovementDestinations(figure, mode);
@@ -132,34 +132,42 @@ internal sealed partial class EffectExecution
             .ToDictionary(item => item.Key, item => item.Value);
     }
 
-    private IReadOnlyList<Dictionary<Cell, Cell[]>> ExactSpaceSteps(FigureView figure)
+    private (IReadOnlyList<Dictionary<Cell, Cell[]>> Steps, HashSet<Cell> Landings) SpaceSteps(FigureView figure)
     {
-        var destinations = TargetCandidates(TargetSpecFor("destination"))
-            .Select(target => target.Point.Cell).ToHashSet();
-        return ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false)
-            .ExactSpaceSteps(Number("points"), destinations);
+        var movement = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false,
+            mobileTransit: Read<bool>("mobileTransit"));
+        var landings = TargetCandidates(TargetSpecFor("destination"))
+            .Select(target => target.Point.Cell).Where(movement.CanEnd).ToHashSet();
+        return (movement.SpaceSteps(MovementPoints(figure), landings, allowShort: ArgText("mode") != "exactSpaces"), landings);
     }
 
-    private Cell[]? PickExactSpacePath(FigureView figure, bool optional)
+    // exactSpaces 必须走满。choosePath 可以提前停下，经过哪些格由玩家定，不用最短路线代选。
+    private Cell[]? PickSpacePath(FigureView figure, bool optional)
     {
-        var steps = ExactSpaceSteps(figure);
+        const string stop = "finish";
+        var exact = ArgText("mode") == "exactSpaces";
+        var (steps, landings) = SpaceSteps(figure);
         if (steps.Count == 0)
             return null;
-        var path = new Cell[steps.Count];
+        var path = new List<Cell>();
         var from = new Cell(figure.X!.Value, figure.Y!.Value);
-        for (var i = 0; i < path.Length; i++)
+        while (path.Count < steps.Count && steps[path.Count].TryGetValue(from, out var next))
         {
-            var options = steps[i][from].OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-                .ToDictionary(cell => $"cell:{cell.X}:{cell.Y}");
-            var selected = Pick($"destination:{i}", options.Select(item =>
-                    new ChoiceOptionView(item.Key, CellLabel.For(item.Value.X, item.Value.Y)) { Cell = item.Value }).ToArray(),
-                $"选择 {GroupDisplay.Figure(Board, figure)} 第 {i + 1} 步的格子（共 {path.Length} 步）",
-                always: true, optional: optional && i == 0);
+            var options = next.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+                .Select(cell => new ChoiceOptionView($"cell:{cell.X}:{cell.Y}", CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToList();
+            if (!exact && path.Count > 0 && landings.Contains(from))
+                options.Add(new(stop, "停在这里"));
+            var selected = Pick($"destination:{path.Count}", [.. options],
+                $"选择 {GroupDisplay.Figure(Board, figure)} 第 {path.Count + 1} 步的格子（{(exact ? "共" : "最多")} {steps.Count} 步）",
+                always: true, optional: optional && path.Count == 0);
             if (selected is null)
                 return null;
-            from = path[i] = options[selected];
+            if (selected == stop)
+                break;
+            from = options.First(option => option.Id == selected).Cell ?? from;
+            path.Add(from);
         }
-        return path;
+        return [.. path];
     }
 
     private void Move()
@@ -219,11 +227,12 @@ internal sealed partial class EffectExecution
                 var value = Value(reference);
                 raw = value.ValueKind != JsonValueKind.Undefined ? value : raw;
             }
-            if (exactSpaces)
+            var choosePath = Read<bool>("choosePath");
+            if (exactSpaces || choosePath)
             {
-                if (PickExactSpacePath(figure, optional) is not { } exactPath)
+                if (PickSpacePath(figure, optional || choosePath) is not { } pickedPath)
                     return;
-                path = exactPath;
+                path = pickedPath;
             }
             else if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
             {

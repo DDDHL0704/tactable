@@ -247,13 +247,19 @@ public sealed class MovementEngineTests
         var end = new Cell(2, 0);
         var engine = Engine([".~.."], [start], figures: [new("守卫", "p2", [occupied])]);
 
-        var route = engine.ExactSpaceSteps(2, [end]);
+        var route = engine.SpaceSteps(2, [end]);
         Assert.Equal(2, route.Count);
         Assert.Equal(occupied, Assert.Single(route[0][start]));
         Assert.Equal(end, Assert.Single(route[1][occupied]));
-        Assert.Empty(engine.ExactSpaceSteps(1, [occupied]));
-        Assert.Empty(engine.ExactSpaceSteps(1, [end]));
-        Assert.Equal(start, Assert.Single(engine.ExactSpaceSteps(2, [start])[1][occupied]));
+        Assert.False(engine.CanEnd(occupied));
+        Assert.Empty(engine.SpaceSteps(1, [end]));
+        Assert.Equal(start, Assert.Single(engine.SpaceSteps(2, [start])[1][occupied]));
+
+        // 可以提前停时，每步都保留还能停下的走法。最后一步不再走进占着的格。
+        var flexible = engine.SpaceSteps(3, [start, end, new(3, 0)], allowShort: true);
+        Assert.Equal([start, end], flexible[1][occupied].OrderBy(cell => cell.X));
+        Assert.Equal(new Cell(3, 0), Assert.Single(flexible[2][end]));
+        Assert.Empty(engine.SpaceSteps(1, [end], allowShort: true));
     }
 
     [Fact]
