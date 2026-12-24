@@ -55,6 +55,8 @@ public sealed class CampaignPreparationTests
     [Theory]
     [InlineData("cardIds")]
     [InlineData("shopTiers")]
+    [InlineData("drawPerTier")]
+    [InlineData("startingDrawPerTier")]
     [InlineData("shopSearch")]
     [InlineData("cost")]
     [InlineData("unitDefId")]
@@ -83,6 +85,13 @@ public sealed class CampaignPreparationTests
                 break;
             case "shopTiers":
                 book["flow"]!["steps"]![0]!["preparationAfter"]!["shopTiers"]![0] = "missing";
+                break;
+            case "drawPerTier":
+                book["flow"]!["steps"]![0]!["preparationAfter"]!["drawPerTier"] = 0;
+                break;
+            case "startingDrawPerTier":
+                book["preparation"]!["startingUpgrade"] = JsonNode.Parse("""{"shopTiers":["1"],"drawPerTier":0}""");
+                field = "startingUpgrade.drawPerTier";
                 break;
             case "unitDefId":
                 hero["unitDefId"] = "missing";
@@ -400,8 +409,11 @@ public sealed class CampaignPreparationTests
         }
     }
 
-    [Fact]
-    public async Task OpeningUpgradeStartsWithPerHeroCreditsAndKeepsAgendaForAfterFirstMission()
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(2, 2)]
+    [InlineData(10, 2)]
+    public async Task OpeningUpgradeStartsWithPerHeroCreditsAndKeepsAgendaForAfterFirstMission(int? drawPerTier, int offered)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -414,6 +426,10 @@ public sealed class CampaignPreparationTests
         var book = package["storybooks"]![0]!;
         book["preparation"]!["startingBalances"]!["creditsPerHero"] = 30;
         book["preparation"]!["startingUpgrade"] = JsonNode.Parse("""{"shopTiers":["1"]}""");
+        if (drawPerTier is not null)
+            book["preparation"]!["startingUpgrade"]!["drawPerTier"] = drawPerTier;
+        // 牌库只有两张，平时每档抽一张。
+        book["preparation"]!["decks"]![2]!["cardIds"] = new JsonArray("shop-item", "shop-reserve");
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
 
@@ -440,7 +456,8 @@ public sealed class CampaignPreparationTests
         Assert.Equal(135, Balance(setup, "p2", "credits"));
         Assert.True((bool)setup["preparation"]!["setupComplete"]!);
         Assert.Equal("p2", (string?)setup["story"]!["waitingFor"]);
-        Assert.Single(heroView["preparation"]!["shopOffers"]!.AsArray());
+        var offers = Assert.Single(heroView["preparation"]!["shopOffers"]!.AsArray())!["cardDefIds"]!.AsArray();
+        Assert.Equal(offered, offers.Select(card => (string?)card).Distinct().Count());
         Assert.Null(heroView["story"]!["choice"]);
         using var blocked = await http.PostAsJsonAsync("/api/rooms", new
         {

@@ -81,6 +81,10 @@ public sealed record PreparationBalances([property: JsonRequired] int HeroXp, [p
 public sealed record PreparationAward([property: JsonRequired] int HeroCount, string[] EachHeroCardIds);
 public sealed record PreparationAfter(string[] ShopTiers)
 {
+    // 只改这一轮每个档位抽几张，省略时用 shop.drawPerTier。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DrawPerTier { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ShopSearch? ShopSearch { get; init; }
 }
