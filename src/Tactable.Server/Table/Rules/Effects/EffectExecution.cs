@@ -154,7 +154,10 @@ internal static partial class EffectRuntime
                 values.TryAdd("attack.targetKind", JsonSerializer.SerializeToElement(targetKind));
             if (targetKind == "figure" && targetId is not null
                 && rules.Board.Figures.Find(item => item.Id == targetId) is { } defenderFigure)
+            {
                 values.TryAdd("attack.target.owner", JsonSerializer.SerializeToElement(defenderFigure.Owner));
+                values.TryAdd("attack.target.unitDefId", JsonSerializer.SerializeToElement(defenderFigure.UnitDefId));
+            }
             if (trigger.Timing is RuleTiming.AttackAfter or RuleTiming.AttackSurgeAfter && targetKind == "figure"
                 && Text(values.GetValueOrDefault("attack.target")) is { } defender)
                 values.TryAdd("attack.defeated", JsonSerializer.SerializeToElement(

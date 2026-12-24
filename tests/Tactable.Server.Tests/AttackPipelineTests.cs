@@ -1578,6 +1578,47 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("p2-unit-1", false)]
+    [InlineData("p2-unit-2", true)]
+    public async Task SurgeCanExcludeOneTargetUnit(string excluded, bool offered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 3, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            var guard = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guard["health"] = 10;
+            guard["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!["faces"]![0]!["surge"] = 1;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"tag-target","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                  "conditions":{"type":"not","not":{"type":"compare","ref":"attack.target.unitDefId","operator":"eq","value":"p2-unit-1"}},
+                  "operations":[{"type":"changeMarker","markerId":"tagged","label":"已标记","delta":1,
+                                 "target":{"kind":"context","selector":"attack.target","objectKind":"figure"}}]}]
+                """);
+            package["effects"]![0]!["conditions"]!["not"]!["value"] = excluded;
+        });
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        await enemy.Join(room, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal(offered, view.Action.Choice?.Kind == "surge");
+        if (offered)
+            view = await player.Apply(Choose(view, "0"), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(offered, view.Figures.Single(figure => figure.Id == target.Id).Markers?.Any(marker => marker.Id == "tagged") == true);
+    }
+
+    [Theory]
     [InlineData(3, true)]
     [InlineData(0, false)]
     public async Task PurchasedSurgeUsesRolledIconsAfterAttackEvenOnMiss(int accuracy, bool hit)
