@@ -165,6 +165,59 @@ public sealed class CampaignSideDeckTests
     }
 
     [Fact]
+    public async Task ThreatDeckIsRevealedSeparatelyAndLendsItsRewardWhileActive()
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        var package = await SideDeckPackage(game.Officer);
+        AddThreatDeck(package);
+        await game.Create(package);
+
+        var setup = await game.Setup();
+        Assert.Equal(3, (int)Threat(setup)["remaining"]!);
+        Assert.DoesNotContain("threat-", setup.ToJsonString());
+
+        var firstRoom = await game.Open(game.Officer, "first");
+        await using (var hero = new TableSession(app, game.HeroId))
+        {
+            var joined = await hero.Join(firstRoom, "英雄", "p2", game.Token);
+            game.Version = joined.CampaignVersion!.Value;
+            await game.Settle(firstRoom);
+        }
+
+        // 首关后两堆各翻两张，都能选。两张奖励牌归指挥官方。
+        var afterFirst = await game.Read(game.Hero);
+        Assert.Equal(8, (int)Deck(afterFirst)["remaining"]!);
+        Assert.Equal(1, (int)Threat(afterFirst)["remaining"]!);
+        var active = Ids(Threat(afterFirst)["revealed"]!, "missionId");
+        Assert.Equal(2, active.Length);
+        Assert.Equal(active.Concat(Ids(Deck(afterFirst)["revealed"]!, "missionId")).Order(), Ids(afterFirst["story"]!["next"]!).Order());
+        Assert.Equal(active.Select(id => $"burden-{id}").Order(), Burdens(afterFirst));
+
+        // 指定的那一场结算后再翻一张。
+        var adjusted = await game.Post(game.Officer, "adjust", new { reason = "补记已发放的卡牌", addCards = new[] { new { cardDefId = "side-agenda" } } });
+        var agendaId = (string)adjusted["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "side-agenda")!["id"]!;
+        await game.Post(game.Officer, "resolve-agenda", new { ownedCardId = agendaId });
+        await game.Settle(await game.Open(game.Hero, "agenda-side"));
+        var afterAgenda = await game.Read(game.Hero);
+        Assert.Equal(0, (int)Threat(afterAgenda)["remaining"]!);
+        Assert.Equal(new[] { "burden-threat-0", "burden-threat-1", "burden-threat-2" }, Burdens(afterAgenda));
+
+        // 打完威胁任务收回它的奖励牌，支线牌堆不补翻。
+        await game.Settle(await game.Open(game.Hero, active[0]));
+        var done = await game.Read(game.Hero);
+        Assert.Equal(8, (int)Deck(done)["remaining"]!);
+        Assert.DoesNotContain(active[0], Ids(Threat(done)["revealed"]!, "missionId"));
+        Assert.DoesNotContain(active[0], Ids(done["story"]!["next"]!));
+        Assert.Equal(2, Burdens(done).Length);
+        Assert.DoesNotContain($"burden-{active[0]}", Burdens(done));
+
+        static string[] Burdens(JsonNode campaign) => campaign["ownedCards"]!.AsArray()
+            .Where(card => (string?)card!["seat"] == "p1").Select(card => (string)card!["cardDefId"]!)
+            .Where(id => id.StartsWith("burden-")).Order().ToArray();
+    }
+
+    [Fact]
     public async Task CompletingAnAgendaRemovesItsRevealedSideCardWithoutDrawing()
     {
         await using var app = new TactableApp();
@@ -335,14 +388,21 @@ public sealed class CampaignSideDeckTests
     [InlineData("duplicate")]
     [InlineData("count")]
     [InlineData("allies")]
+    [InlineData("threatReward")]
+    [InlineData("threatMission")]
+    [InlineData("threatAfter")]
     public async Task RejectsInvalidSideDeckConfigurations(string field)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = await SideDeckPackage(http);
+        AddThreatDeck(package);
         var deck = package["storybooks"]![0]!["preparation"]!["sideDeck"]!;
         switch (field)
         {
+            case "threatReward": deck["threat"]!["cards"]![0]!["rewardCardDefId"] = "missing"; break;
+            case "threatMission": deck["threat"]!["cards"]![0]!["missionId"] = "green-0"; break;
+            case "threatAfter": deck["threat"]!["drawAfterMissions"]!["missing"] = 1; break;
             case "card": deck["chosen"]![0]!["cardDefId"] = "missing"; break;
             case "mission": deck["chosen"]![0]!["missionId"] = "first"; break;
             case "hero": deck["personal"]![0]!["heroUnitDefId"] = "missing"; break;
@@ -430,7 +490,28 @@ public sealed class CampaignSideDeckTests
         }
     }
 
+    private static void AddThreatDeck(JsonObject package)
+    {
+        var book = package["storybooks"]![0]!;
+        var cards = new JsonArray();
+        for (var i = 0; i < 3; i++)
+        {
+            var id = $"threat-{i}";
+            book["missions"]!.AsArray().Add(new JsonObject { ["id"] = id, ["scenarioId"] = "supplies", ["kind"] = "side" });
+            book["flow"]!["steps"]!.AsArray().Single(step => (string?)step!["id"] == "sides")!["missionIds"]!.AsArray().Add(id);
+            package["cards"]!.AsArray().Add(new JsonObject { ["id"] = $"card-{id}", ["name"] = id, ["nameZh"] = $"断供危机 {i}", ["deck"] = "支线" });
+            package["cards"]!.AsArray().Add(new JsonObject { ["id"] = $"burden-{id}", ["name"] = id, ["nameZh"] = $"补给不足 {i}", ["deck"] = "奖励" });
+            cards.Add(new JsonObject { ["cardDefId"] = $"card-{id}", ["missionId"] = id, ["rewardCardDefId"] = $"burden-{id}" });
+        }
+        book["preparation"]!["sideDeck"]!["threat"] = new JsonObject
+        {
+            ["cards"] = cards, ["drawAfterFirst"] = 2, ["drawAfterMissions"] = new JsonObject { ["agenda-side"] = 1 }
+        };
+    }
+
     private static JsonNode Deck(JsonNode campaign) => campaign["preparation"]!["sideDeck"]!;
+
+    private static JsonNode Threat(JsonNode campaign) => Deck(campaign)["threat"]!;
 
     private static string[] Ids(JsonNode array, string? field = null) =>
         array.AsArray().Select(item => (string)(field is null ? item : item![field])!).ToArray();

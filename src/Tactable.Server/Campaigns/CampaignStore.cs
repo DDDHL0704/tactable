@@ -612,11 +612,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             };
         }
 
-        if (settlement is not null && campaign.Preparation is { } prep)
-            campaign = campaign with
-            {
-                Preparation = CampaignSideDeck.AfterSettlement(campaign, prep, task, story!.SeatOf(settlement.Player)!, agendaSide)
-            };
+        if (settlement is not null)
+            campaign = CampaignSideDeck.AfterSettlement(campaign, task, story?.SeatOf(settlement.Player), agendaSide);
 
         campaign = campaign with
         {
