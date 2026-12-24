@@ -46,6 +46,7 @@ import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats"
 import { mapHints, tokenRules } from "./hints";
 import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
+import { useEdgeFade } from "../ui/EdgeFade";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
@@ -2380,13 +2381,14 @@ function ChoicePanel({
     };
     const shown = choice.options.filter((o) => !optionCell(choice.kind, o));
     const faces = shown.flatMap((o) => {
-      const def = cardOf(o.cardId);
-      return def ? [{ o, def }] : [];
+      // 选附属牌（比如变形者换形态牌）的选项编号直接是牌定义编号，没有牌的实例，也画牌面，不然只看得到名字。
+      const def = cardOf(o.cardId) ?? (o.cardId ? undefined : cards.find((d) => d.id === o.id));
+      return def ? [{ o, def, key: o.cardId ?? def.id }] : [];
     });
     // “是否打出某牌”按谁来打分成几项时，这几项指着同一张牌：牌面只画一张，只供看，选项照旧是按钮。
-    const sameCard = (f: { o: { cardId?: string | null } }) => faces.filter((g) => g.o.cardId === f.o.cardId).length > 1;
+    const sameCard = (f: { key: string }) => faces.filter((g) => g.key === f.key).length > 1;
     const picks = faces.filter((f) => !sameCard(f));
-    const shared = faces.filter((f, i) => sameCard(f) && faces.findIndex((g) => g.o.cardId === f.o.cardId) === i).map((f) => f.def);
+    const shared = faces.filter((f, i) => sameCard(f) && faces.findIndex((g) => g.key === f.key) === i).map((f) => f.def);
     const plain = picks.length ? shown.filter((o) => !picks.some((f) => f.o === o)) : shown;
     return (
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
@@ -3032,7 +3034,7 @@ function SeatPanel(p: {
   const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
   const unitPeek = useUnitPeek(pkg);
   // 轮到选组（选部署的英雄、选先动的组）时，能选的那几张卡要在看得见的地方：放不下时横滚到第一张能选的。
-  const cardsRef = useRef<HTMLUListElement>(null);
+  const cardsRef = useRef<HTMLUListElement | null>(null);
   const pickKey = cards.filter((g) => p.pickGroups?.has(g.id)).map((g) => g.id).join(",");
   useEffect(() => {
     const box = cardsRef.current;
@@ -3045,6 +3047,15 @@ function SeatPanel(p: {
     if (l >= b.left && r <= b.right) return;
     box.scrollLeft += l - b.left - 8;
   }, [pickKey]);
+  // 部署卡放不下时横滚：被截断的那一边淡出，看得出后面还有卡。
+  const [fadeRef, cardsMore] = useEdgeFade<HTMLUListElement>();
+  const setCardsBox = useCallback(
+    (el: HTMLUListElement | null) => {
+      cardsRef.current = el;
+      fadeRef(el);
+    },
+    [fadeRef],
+  );
   return (
     <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
@@ -3090,7 +3101,7 @@ function SeatPanel(p: {
           {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
         {cards.length > 0 && (
-          <ul className="unit-cards" ref={cardsRef}>
+          <ul className="unit-cards edge-fade" ref={setCardsBox} data-more={cardsMore || undefined}>
             {cards.map((g) => (
               <Fragment key={g.id}>
                 <UnitCard

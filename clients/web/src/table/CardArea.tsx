@@ -389,12 +389,14 @@ export function AttachedCards({ view, pkg, group, run }: { view: TableView; pkg:
 }
 
 export function CardFace({ def }: { def: CardDef | undefined }) {
+  // 没图时露出来的牌面文字：先用中文，没有才用原文。
+  const text = def?.textZh?.trim() || def?.text;
   return (
     <>
       {def?.image && <img src={assetUrl(def.image)} alt="" loading="lazy" />}
       <span className="mini-cost">{def?.cost ?? "·"}</span>
       <strong title={origName(def)}>{def ? zhName(def) : "?"}</strong>
-      {def?.text && <small>{def.text}</small>}
+      {text && <small>{text}</small>}
     </>
   );
 }
