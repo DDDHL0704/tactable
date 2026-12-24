@@ -75,6 +75,9 @@ public sealed record MissionScript(
     public StoryDamageRecoveryLimit? HeroDamageRecoveryLimit { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PassActivationSeat { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryRestCost? RestCost { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

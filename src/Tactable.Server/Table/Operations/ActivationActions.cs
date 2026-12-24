@@ -255,6 +255,10 @@ internal sealed partial class BoardActions
 
     internal static bool CanPassActivation(RoomState room, BoardState board, string seat)
     {
+        // 剧本允许某方让回时不比组数。对方须有组可激活，否则无人接手。
+        if (board.Story is not null && board.Activation is null && ActivationTurn(board) == seat
+            && room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script?.PassActivationSeat == seat)
+            return AvailableActivationGroups(board).Any(group => group.Owner != seat);
         if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted || board.Activation is not null
             || ActivationTurn(board) != seat || board.Effects.WaitingForReadyLead.Any(owner => owner != seat))
             return false;
@@ -266,7 +270,7 @@ internal sealed partial class BoardActions
     private string PassActivation()
     {
         if (!CanPassActivation(room, board, seat))
-            throw new OperationError("轮到本方且待激活部署组少于对方时才能让过");
+            throw new OperationError("现在不能让过");
         var next = seat == "p1" ? "p2" : "p1";
         board.NextActivationSeat = next;
         return $"{room.Seats[seat].Label} 让过，轮到{room.Seats[next].Label}激活";
