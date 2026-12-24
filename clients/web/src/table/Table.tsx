@@ -2351,6 +2351,8 @@ function ChoicePanel({
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
     const cells = choice.options.filter((o) => optionCell(choice.kind, o)).length;
+    // 插入行动：亮格是移动，和“攻击”并排让玩家二选一，写清楚点格子就是移动。
+    const moves = choice.options.some((o) => optionCell(choice.kind, o) && o.label.startsWith("移动到"));
     // 选骰子的待选，选项都写成“第 N 颗，某某骰……”；检定付疲劳重掷（#349）写成“重掷第 N 颗骰”。
     const dieOption = (label: string) => /^(重掷)?第 \d+ 颗[，骰]/.test(label);
     // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
@@ -2441,7 +2443,7 @@ function ChoicePanel({
         )}
         {peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} />}
         <div className="choice-options" onMouseLeave={() => hover(null)}>
-          {cells > 0 && <span className="choice-map">在地图上点落点</span>}
+          {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
           {plain.map((o) => {
             const die = rolled(o) ?? faceOf(o);
             const color = dieColor(o);
@@ -3777,6 +3779,8 @@ function Inspector(p: {
   // 自己的棋子：可以从这里开始激活它这一组，也能改这一组的激活标记数（1～3，规则或卡牌给了额外激活时用）。
   const group = view.groups.find((g) => g.id === figure.groupId);
   const own = view.you === figure.owner && hasActivations(view) && group;
+  // 剧情没收了武器时服务器把攻击叫“徒手攻击”。
+  const unarmed = view.activation?.figureId === figure.id && option(view, "attack")?.label === "徒手攻击";
   const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
   // 能不能开始：有 action 时以服务器为准（见 startable），旧服务器按轮次推算。
   const canStart = Boolean(ready && group && startable(view, group));
@@ -3927,7 +3931,7 @@ function Inspector(p: {
             )}
           </div>
         )}
-        {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} />}
+        {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} unarmed={unarmed} />}
         {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
         {unit && <UnitAbilities unit={unit} />}
         {manual && own && !withdrawn && (
