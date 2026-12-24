@@ -53,16 +53,22 @@ public sealed class CampaignRewardCardChoiceTests
         var view = await hero.View(item => item.Seq == ended.Seq, token);
         var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
         Assert.Equal(["card:spare-lamp", "card:spare-rope"], choice.Options!.Select(option => option.Id));
-        Assert.False((await hero.Do(new { type = "campaign.settle", sides = view.Story!.Result!.RewardPreview!.Sides }, token)).Ok);
+        var early = await hero.Do(new
+        {
+            type = "campaign.settle", requestId = "early", campaignVersion = view.CampaignVersion, sides = view.Story!.Result!.RewardPreview!.Sides
+        }, token);
+        Assert.False(early.Ok);
 
-        var picked = await hero.Apply(new { type = "choice.resolve", seq = view.Seq, choiceId = choice.Id, optionId = "card:spare-rope" }, token);
+        var picked = await hero.Apply(new { type = "choice.resolve", requestId = "pick", seq = view.Seq, choiceId = choice.Id, optionId = "card:spare-rope" }, token);
         Assert.Null(picked.Action.Choice);
         var preview = picked.Story!.Result!.RewardPreview!;
         var grant = Assert.Single(preview.CardGrants!);
         Assert.Equal("spare-rope", grant.CardDefId);
         Assert.Null(grant.Options);
-        await hero.Apply(new { type = "campaign.settle", campaignVersion = picked.CampaignVersion, sides = preview.Sides }, token);
+        await hero.Apply(new { type = "campaign.settle", requestId = "settle", campaignVersion = picked.CampaignVersion, sides = preview.Sides }, token);
 
+        http.DefaultRequestHeaders.Remove("X-Player-Id");
+        http.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
         var after = (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{id}", token))!;
         var owned = after["ownedCards"]!.AsArray().Select(card => (string)card!["cardDefId"]!).ToArray();
         Assert.Contains("spare-rope", owned);
