@@ -281,21 +281,35 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
     </ul>
   );
 
+  const nameBox = (
+    <input key={plan.id || "new"} className="pb-name" aria-label="方案名" value={plan.name} maxLength={30} onChange={(e) => setPlan({ ...plan, name: e.target.value })} />
+  );
+  // 已选的部署组排成一条，跟着底栏：名单分了阵营，不排出来就看不到别的阵营里选了谁。点一下减一组。
+  const army = units.filter((u) => groupCount(u.id) > 0);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className={decks.length > 1 ? `deck-builder plan-builder wide ${seat}` : `deck-builder plan-builder ${seat}`} onClick={(e) => e.stopPropagation()}>
         <header className="pb-head">
-          {plans.map((p) => (
-            <button key={p.id} className={p.id === plan.id ? "pb-tab on" : "pb-tab"} onClick={() => setPlan(p)}>
-              {p.name}
+          {/* 正在改的这份，标签本身就是改名框，下面不再另放一个写着同样名字的框。 */}
+          {plans.map((p) =>
+            p.id === plan.id ? (
+              nameBox
+            ) : (
+              <button key={p.id} className="pb-tab" onClick={() => setPlan(p)}>
+                {p.name}
+              </button>
+            ),
+          )}
+          {saved ? (
+            <button className="pb-tab ghost" onClick={() => setPlan(blank(pkg.id))}>
+              + 新方案
             </button>
-          ))}
-          <button className={saved ? "pb-tab ghost" : "pb-tab ghost on"} onClick={() => setPlan(blank(pkg.id))}>
-            + 新方案
-          </button>
+          ) : (
+            nameBox
+          )}
         </header>
         <div className="db-body">
-          <input className="pb-name" value={plan.name} maxLength={30} onChange={(e) => setPlan({ ...plan, name: e.target.value })} />
           {factionOpen !== null && (
             <nav className="pb-factions">
               {factions.map((f) => {
@@ -361,6 +375,31 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
             decks.map((d) => <section key={d}>{cardGrid(d)}</section>)
           )}
         </div>
+        {army.length > 0 && (
+          <ul className="pb-army">
+            {army.map((u) => {
+              const n = groupCount(u.id);
+              const peekOf = unitPeek.bind(u, seat);
+              return (
+                <li key={u.id}>
+                  <button
+                    aria-label={`减一组 ${zhName(u)}`}
+                    {...peekOf}
+                    onClick={() => {
+                      addGroup(u.id, -1);
+                      // 减到没有时这个按钮就撤掉了，等不到鼠标移出，放大图要自己收。
+                      if (n === 1) peekOf.onMouseLeave?.();
+                    }}
+                  >
+                    <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" /> : zhName(u).slice(0, 1)}</span>
+                    <span className="unit-cost">{u.cost}</span>
+                    {n > 1 && <b>×{n}</b>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         <footer>
           {skirmish ? (
             <span className="pb-sum">

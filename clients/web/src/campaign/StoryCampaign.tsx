@@ -6,6 +6,7 @@ import type { CardDef, ContentPackage, Seat, UnitDef } from "../api/types";
 import { woundedFace } from "../table/activation";
 import { CardPeek } from "../table/CardArea";
 import { origName, zhName } from "../table/labels";
+import { MapCover } from "../table/MapThumb";
 import { usePinned, ZoomArt } from "../table/Peek";
 import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
@@ -26,8 +27,20 @@ export function Sides({ book }: { book: Storybook }) {
   );
 }
 
-/** 选故事书：每本一张卡（有背景图就铺上），下面是两方和一句简介。onFree 给“不按故事书”的自由战役留个口。 */
-export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]; busy?: boolean; onPick: (bookId: string) => void; onFree?: () => void }) {
+/** 一关用的地图（换图的任务是第一张）。 */
+export const missionMap = (book: Storybook, pkg: ContentPackage | null | undefined, missionId: string | undefined) => {
+  const scenario = pkg?.scenarios.find((s) => s.id === book.missions.find((m) => m.id === missionId)?.scenarioId);
+  return pkg?.maps.find((m) => m.id === scenario?.mapId);
+};
+
+/** 一本书的封面：第一关地图里板块最满的一块。书自己配了背景图也不用它，各本的背景常是同一张，看不出是哪本。 */
+function BookCover({ book, pkg }: { book: Storybook; pkg?: ContentPackage | null }) {
+  const map = missionMap(book, pkg, (book.missions.find((m) => m.kind === "intro") ?? book.missions[0])?.id);
+  return map ? <MapCover className="bk-cover" map={map} w={8} h={5} /> : null;
+}
+
+/** 选故事书：每本一张卡，封面是第一关的地图，下面一句简介。两方是谁进去再选，不在每张卡上重复。onFree 给“不按故事书”的自由战役留个口。 */
+export function BookPicker({ books, pkg, busy, onPick, onFree }: { books: Storybook[]; pkg?: ContentPackage | null; busy?: boolean; onPick: (bookId: string) => void; onFree?: () => void }) {
   return (
     <div className="book-picker">
       <ul className="bk-shelf">
@@ -35,8 +48,8 @@ export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]
           return (
             <li key={b.id}>
               <button className="bk-card" style={skin(b, null).style} disabled={busy} onClick={() => onPick(b.id)}>
+                <BookCover book={b} pkg={pkg} />
                 <span className="bk-title">{bookName(b)}</span>
-                <Sides book={b} />
               </button>
               {b.intro && <p className="bk-intro">{storyZh(b.intro)}</p>}
             </li>
@@ -433,6 +446,8 @@ export function Journey(props: {
   const firstNext = stops.find((st) => !st.done);
   // 当前这一站：下一站（或进行中的任务），战役打完了就是最后打的那站。
   const here = firstNext ?? stops[stops.length - 1];
+  // 星图的底：正在打或刚打完那一关的地图。还没开打的不用，免得提前看到地形。
+  const backdrop = missionMap(book, pkg, progress.active ?? progress.played[progress.played.length - 1]?.missionId);
   const hereX = here && fieldWidth ? (here.x / 100) * fieldWidth : null;
   useLayoutEffect(() => {
     const el = mapRef.current;
@@ -475,7 +490,6 @@ export function Journey(props: {
             ? `强制任务：${title(progress.next[0])}${forced.length > 1 ? `，之后还有 ${forced.length - 1} 个` : ""}`
             : // 普通的下一关不另写一行：星图上这一站已经亮着、写着任务名（审计第 23 条）。
               null;
-  const now = nowText && <p className={progress.choice?.id ? "jr-now mine" : progress.waitingFor ? "jr-now wait" : "jr-now"}>{nowText}</p>;
 
   const missionKind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
   const candidates = activeRoomId ? [] : [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side"));
@@ -497,69 +511,20 @@ export function Journey(props: {
         开始任务
       </button>
     ) : null;
-  // 按钮都放在星图下面固定的地方（审计第 20 条），星图只管看：只有一个候选时就是一个按钮；
+  // 按钮都放在星图上面固定的地方，星图只管看（审计第 20 条）：只有一个候选时就是一个按钮；
   // 几个候选时逐个列出名字和按钮。分岔点（候选太多）在星图上只写个数，名字一直列出来，没按钮的一方也看得到。
   const single = candidates.length === 1 ? choiceAct(candidates[0], missionKind(candidates[0])) : null;
   const listed = candidates.length > 1 && (stops.some((st) => st.fork) || candidates.some((id) => choiceAct(id, missionKind(id)))) ? candidates : null;
   const tools = waiting || skipId || canWiden || canRegister;
-  return (
-    <section className="journey" style={skin(book, progress.you).style}>
-      <header className="jr-head">
-        {props.title ?? <h2>{bookName(book)}</h2>}
-        <Sides book={book} />
-        {book.intro && <p className="jr-intro">{storyZh(book.intro)}</p>}
-        {!progress.seats[foe] && (
-          <p className="jr-hint">
-            {invite
-              ? `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后${invite.then}。`
-              : `${sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。`}
-            <CopyLink href={invite?.href} />
-          </p>
-        )}
-      </header>
-      {finished || progress.nextKind === "epilogue" ? <Finale book={book} progress={progress} title={title} /> : now}
-      {props.current}
-      <div className="jr-map" ref={mapRef}>
-        <div className="jr-field" style={fieldWidth ? { width: fieldWidth } : undefined}>
-          <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-            {lines.map(([a, b, open], i) => (
-              <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={open ? "open" : undefined} vectorEffect="non-scaling-stroke" />
-            ))}
-          </svg>
-          <ol className="jr-route">
-            {stops.map((st, i) => {
-              const cls = ["jr-stop", st.kind, st.done ? "done" : "next", st.abandoned ? "abandoned" : "", st.winner ? `win-${st.winner}` : "", st.beside ? "beside" : ""]
-                .filter(Boolean)
-                .join(" ");
-              return (
-                <li key={i} className={cls} style={{ left: `${st.x}%`, top: `${st.y}%` }}>
-                  <span className="jr-dot">{st.done && st.winner && !st.abandoned && <Emblem book={book} seat={st.winner} className="jr-emblem" />}</span>
-                  <div className="jr-label">
-                    {st.no && <span className="jr-no">{st.no}</span>}
-                    {st.fork ? (
-                      <>
-                        <span className="jr-name">{st.fork} 个可选任务</span>
-                        {!mayStart && !picking && waitText && <span className="jr-result">{waitText}</span>}
-                      </>
-                    ) : (
-                      <span className="jr-name" title={origName(scenario(st.id))}>
-                        {title(st.id)}
-                      </span>
-                    )}
-                    {st.fork ? null : st.done ? (
-                      <span className="jr-result">{st.abandoned ? "放弃" : st.winner ? `${sideName(book, st.winner)}胜` : "结束"}</span>
-                    ) : (
-                      !activeRoomId && !picking && !mayStart && st === firstNext && waitText && <span className="jr-result">{waitText}</span>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      </div>
-      {(activeRoomId || single || tools) && (
-        <div className="jr-bar">
+  // 现在要做的事一条说清：左边是哪一关（或在等谁、要选什么），右边是按钮。放在最上面，打开页面第一眼就是它。
+  const acts = activeRoomId || single || tools;
+  const lead = nowText || (activeRoomId && progress.active ? title(progress.active) : single ? title(candidates[0]) : null);
+  const mine = Boolean(activeRoomId || single || progress.choice?.id);
+  const now = (lead || acts) && (
+    <div className={mine ? "jr-now mine" : progress.waitingFor ? "jr-now wait" : "jr-now"}>
+      {lead && <p>{lead}</p>}
+      {acts && (
+        <div className="jr-acts">
           {activeRoomId ? (
             <>
               <a className="story-go" href={`#/room/${encodeURIComponent(activeRoomId)}`}>
@@ -576,7 +541,7 @@ export function Journey(props: {
           )}
           {tools && (
             <>
-              {waiting && <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser!)}选择`}</span>}
+              {waiting && (chooser === progress.you || !nowText) && <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser!)}选择`}</span>}
               {canWiden && progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}
               {canWiden && (
                 <button className="story-quiet" disabled={busy} onClick={() => onChoices!([])}>
@@ -607,23 +572,87 @@ export function Journey(props: {
           )}
         </div>
       )}
+    </div>
+  );
+  // 能选的时候名单跟着上面那句“选什么”；整备期间只是预告，留在星图下面，不把整备台往下挤。
+  const list = listed && (
+    <ul className="jr-choices">
+      {listed.map((id) => {
+        const k = missionKind(id);
+        const act = choiceAct(id, k);
+        return (
+          <li key={id} className={`jr-choice ${k}${picking?.has(id) ? " picked" : ""}`}>
+            <span className="jr-name" title={origName(scenario(id))}>
+              {title(id)}
+            </span>
+            {act && <span className="jr-act">{act}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  return (
+    <section className="journey" style={skin(book, progress.you).style}>
+      <header className="jr-head">
+        {props.title ?? <h2>{bookName(book)}</h2>}
+        {/* 简介是开场白，打过一关就不再占地方。双方名字在下面各自的资料块上。 */}
+        {book.intro && progress.played.length === 0 && <p className="jr-intro">{storyZh(book.intro)}</p>}
+        {!progress.seats[foe] && (
+          <p className="jr-hint">
+            {invite
+              ? `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后${invite.then}。`
+              : `${sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。`}
+            <CopyLink href={invite?.href} />
+          </p>
+        )}
+      </header>
+      {finished || progress.nextKind === "epilogue" ? <Finale book={book} progress={progress} title={title} /> : now}
+      {!hold && list}
+      {props.current}
+      <div className={backdrop ? "jr-view mapped" : "jr-view"}>
+        {backdrop && <MapCover className="jr-backdrop" map={backdrop} w={15} h={5} />}
+        <div className="jr-map" ref={mapRef}>
+          <div className="jr-field" style={fieldWidth ? { width: fieldWidth } : undefined}>
+            <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+              {lines.map(([a, b, open], i) => (
+                <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={open ? "open" : undefined} vectorEffect="non-scaling-stroke" />
+              ))}
+            </svg>
+            <ol className="jr-route">
+              {stops.map((st, i) => {
+                const cls = ["jr-stop", st.kind, st.done ? "done" : "next", st.abandoned ? "abandoned" : "", st.winner ? `win-${st.winner}` : "", st.beside ? "beside" : ""]
+                  .filter(Boolean)
+                  .join(" ");
+                return (
+                  <li key={i} className={cls} style={{ left: `${st.x}%`, top: `${st.y}%` }}>
+                    <span className="jr-dot">{st.done && st.winner && !st.abandoned && <Emblem book={book} seat={st.winner} className="jr-emblem" />}</span>
+                    <div className="jr-label">
+                      {st.no && <span className="jr-no">{st.no}</span>}
+                      {st.fork ? (
+                        <>
+                          <span className="jr-name">{st.fork} 个可选任务</span>
+                          {!mayStart && !picking && waitText && <span className="jr-result">{waitText}</span>}
+                        </>
+                      ) : (
+                        <span className="jr-name" title={origName(scenario(st.id))}>
+                          {title(st.id)}
+                        </span>
+                      )}
+                      {st.fork ? null : st.done ? (
+                        <span className="jr-result">{st.abandoned ? "放弃" : st.winner ? `${sideName(book, st.winner)}胜` : "结束"}</span>
+                      ) : (
+                        !activeRoomId && !picking && !mayStart && st === firstNext && waitText && <span className="jr-result">{waitText}</span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </div>
+      </div>
       {deck}
-      {listed && (
-        <ul className="jr-choices">
-          {listed.map((id) => {
-            const k = missionKind(id);
-            const act = choiceAct(id, k);
-            return (
-              <li key={id} className={`jr-choice ${k}${picking?.has(id) ? " picked" : ""}`}>
-                <span className="jr-name" title={origName(scenario(id))}>
-                  {title(id)}
-                </span>
-                {act && <span className="jr-act">{act}</span>}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {hold && list}
     </section>
   );
 }
