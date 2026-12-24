@@ -361,7 +361,7 @@ internal sealed partial class EffectExecution
             spec = spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
-            || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest;
+            || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest || spec.AcrossWall == true;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
@@ -394,11 +394,14 @@ internal sealed partial class EffectExecution
                 : BoardTargets(spec.ObjectKind, includeWithdrawn)
         };
         var occupiedCells = spec.EmptySpaceOnly == true ? OccupiedFigureCells() : null;
+        var acrossWall = spec.AcrossWall == true
+            ? TableGeometry.CellsAcrossWall(Board, Points(anchor!).Select(point => point.Cell)) : null;
         var terrain = spec.Terrain is null ? null : TableGeometry.Terrain(Board, rules.Room.Package, actor: null);
         var result = pool.Where(item =>
                 MatchesMapCells(spec, item.Figure) &&
                 (!targetable || CanTarget(item)) &&
                 (occupiedCells is null || !occupiedCells.Contains(item.Point.Cell)) &&
+                (acrossWall is null || acrossWall.Contains(item.Point.Cell)) &&
                 item.Id != excludedId && item.Id != excludedCandidateId &&
                 (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&

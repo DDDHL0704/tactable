@@ -668,6 +668,8 @@ internal sealed partial class EffectValidation
             && target.BaseSize is { W: > 0, H: > 0 }, $"{label}的 baseSize 需要 figure 或 hero 目标及正整数宽高");
         Require(target.EmptySpaceOnly is null || target.ObjectKind == "space",
             $"{label}的 emptySpaceOnly 需要 space 目标");
+        Require(target.AcrossWall is null || target.ObjectKind == "space" && target.AcrossWall == true,
+            $"{label}的 acrossWall 只能填 true，且需要 space 目标");
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
         Require(target.Kind != "range" || target.Range.HasValue, $"{label}缺少 range");
         Require(target.Kind != "tag" || target.Tags is not null || target.TagsAny is not null,

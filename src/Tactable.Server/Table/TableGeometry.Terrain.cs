@@ -52,12 +52,13 @@ internal static partial class TableGeometry
         token.FaceUp && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null))
             ? token.Terrain ?? package.Tokens.FirstOrDefault(def => def.Id == token.DefId)?.Terrain : null;
 
-    public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor)
+    public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor,
+        bool moving)
     {
         var passages = new Dictionary<string, Cell[]?>(StringComparer.Ordinal);
         foreach (var edge in board.Map.Edges)
         {
-            var rules = (edge.PassThrough ?? []).Where(rule => Matches(board, actor, rule)
+            var rules = (edge.PassThrough ?? []).Where(rule => (moving || !rule.MovementOnly) && Matches(board, actor, rule)
                 && (rule.TokenDefIds is null || HasMatchingEdgeTokens(board, edge.Id, rule.TokenDefIds))).ToArray();
             if (rules.Length == 0)
                 continue;
@@ -89,6 +90,14 @@ internal static partial class TableGeometry
         return tokenDefIds.Any(defId => cells.All(cell => board.Tokens.Any(token =>
             token.DefId == defId && token.X == cell.X && token.Y == cell.Y && token.FaceUp
             && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))));
+    }
+
+    // 与指定格共边、但被墙隔开的格。
+    internal static HashSet<Cell> CellsAcrossWall(BoardState board, IEnumerable<Cell> cells)
+    {
+        var from = cells.ToHashSet();
+        return board.Map.Edges.Where(edge => edge.Kind == "wall").Select(edge => EdgeCells(edge.Id))
+            .Where(pair => pair.Any(from.Contains)).SelectMany(pair => pair).Where(cell => !from.Contains(cell)).ToHashSet();
     }
 
     private static Cell[] EdgeCells(string id)
