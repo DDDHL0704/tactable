@@ -468,7 +468,7 @@ internal sealed partial class EffectExecution
                     && (minimumFigureCost is null || figureCost >= minimumFigureCost)) &&
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
-                (spec.Kind != "adjacent" || Distance(item) == 1) &&
+                (spec.Kind != "adjacent" || Distance(item) == 1 && !AcrossLookoutWall(item)) &&
                 (spec.TokensOnly != true || item.Figure is null) &&
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
                     && (spec.Range is null || distance <= spec.Range)
@@ -502,6 +502,10 @@ internal sealed partial class EffectExecution
              select geometry!.Distance(origin, destination)).Min()
             // 门在边上，只有与门共边的格才算相邻。和爆破一样，数到共边的格后再数一步到门。
             + (spec.ObjectKind == "damageable" && target.Kind == "door" ? 1 : 0);
+
+        // 瞭望格隔着墙也能数到 1 格，但不算相邻。
+        bool AcrossLookoutWall(EffectTarget target) => Board.Map.LookoutCells is not null && target.Kind != "door"
+            && !Points(anchor!).Any(from => Points(target).Any(to => geometry!.IsAdjacent(from, to)));
     }
 
     private IEnumerable<EffectTarget> AttackAreaTargets(int radius)
