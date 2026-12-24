@@ -87,7 +87,7 @@ internal static class StoryPlacement
         var ignoreLandingTerrain = placement.IgnoreTerrain || massiveDeployment;
         var terrain = ignoreLandingTerrain ? map.Terrain
             : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
-        var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
+        var ignoreEdge = TableGeometry.TraversalOverride(board, figure, moving: true);
         var geometry = TableGeometry.For(board, room.Package, figure, ignoredTokenId: movingToken?.Id,
             ignoreTerrain: placement.IgnoreTerrain);
         // 忽略地形的标记物仍不能越过墙、关闭的门或地图外格。

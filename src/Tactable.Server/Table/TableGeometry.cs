@@ -24,7 +24,7 @@ internal static partial class TableGeometry
 
         // 以前保存的内容包可能带有旧版契约的占位值。
         var diagonal = settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute";
-        var ignoresEdge = TraversalOverride(board, actor);
+        var ignoresEdge = TraversalOverride(board, actor, moving: false);
         var footprint = actor is { X: not null, Y: not null } && ignoresEdge is not null
             ? Cells(actor, map.Width, map.Height) : [];
         // 忽略地形时仍沿地图上的格子计距，墙和关闭的门照常阻挡。
