@@ -652,6 +652,10 @@ public sealed record Reward(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HeroUnitDefId { get; init; }
 
+    // 几张牌里由所属座位选一张，代替 cardDefId。已经拥有的不再列出。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ChooseCardDefIds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ChooseHero { get; init; }
 

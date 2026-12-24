@@ -240,7 +240,8 @@ internal static class CampaignLoadout
         var definitions = story.Package.Cards.ToDictionary(card => card.Id);
         var shop = config.Decks.Where(deck => deck.Kind == "shop").SelectMany(deck => deck.CardIds).ToHashSet();
         var awards = (config.StartingAwards ?? []).SelectMany(award => award.EachHeroCardIds).ToHashSet();
-        var rewards = story.Book.ConfiguredRewards(story.Package).Select(reward => reward.CardDefId).ToHashSet();
+        var rewards = story.Book.ConfiguredRewards(story.Package)
+            .SelectMany(reward => reward.ChooseCardDefIds ?? [reward.CardDefId!]).ToHashSet();
         return campaign.OwnedCards.Where(owned => owned.Seat == "p2" && owned.HeroId is not null)
             .Select(owned => (Owned: owned, Def: definitions[owned.CardDefId]))
             .Where(item => item.Def.Preparation is not ({ DeploymentOnly: true } or { AgendaKind: not null })
