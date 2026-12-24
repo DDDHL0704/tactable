@@ -551,8 +551,9 @@ export function CardRow(p: {
           </button>
         )}
         {/* 补给牌只能自己用：不给收回手牌，弃掉或移出游戏都行。英雄的个人牌留在英雄区，也不给收回手牌（审计 TAU-051）。 */}
+        {/* 供应附属牌由小组效果换和还，挪走服务器不收，只留横置。 */}
         {moves[p.kind]
-          .filter((m) => (!c.supply || m.to === "discard") && !(p.hero && m.to === "hand"))
+          .filter((m) => !c.supplyAttachment && (!c.supply || m.to === "discard") && !(p.hero && m.to === "hand"))
           .map((m) => (
             <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
               {m.label}

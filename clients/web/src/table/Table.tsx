@@ -36,7 +36,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
+import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -230,7 +230,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     [view.map, view.tokens, tokenDefs, units, view.trackers, storyBook, view.seats],
   );
   const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
-  const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
+  const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated && !noOwnActivation(g)).map((g) => g.id)), [view.groups]);
   // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
@@ -3202,6 +3202,9 @@ function UnitCard(p: {
   const { group: g, unit, view } = p;
   const tokens = tokensOf(g);
   const used = usedOf(g);
+  // 同伴没有自己的激活：不画激活标记、不因“已激活”变暗，随哪个组行动写在名字旁边。
+  const companion = noOwnActivation(g);
+  const leads = g.sharedActivationWith?.flatMap((id) => p.pkg.units.find((u) => u.id === id) ?? []) ?? [];
   // 有待选时服务器只收选择和撤销：激活标记、拖上场、删组先不让点，选完恢复。
   const paused = Boolean(view.action?.choice);
   // 替换激活（#199）：原组和替代组都亮；逐枚行动的标记画在替代组的棋子上。
@@ -3217,7 +3220,7 @@ function UnitCard(p: {
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
   return (
     <li
-      className={`unit-card ${g.owner}${g.activated && !withdrawn ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}${p.onPick ? " pickable" : ""}`}
+      className={`unit-card ${g.owner}${g.activated && !withdrawn && !companion ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}${p.onPick ? " pickable" : ""}`}
       // 选组时点卡上任何地方都是选这组，不再落到编号、激活标记这些按钮上。
       onClickCapture={
         p.onPick
@@ -3257,6 +3260,11 @@ function UnitCard(p: {
                 留组
               </span>
             ))}
+          {leads.length > 0 && (
+            <span className="face-tag owner" title={`和${leads.map(zhName).join("、")}一起激活，在那一组激活时换它行动`}>
+              随组
+            </span>
+          )}
           {/* 剧本挂在这组身上的任务标记（#228），只数本席看得见的。 */}
           {g.attachedTokenCount ? (
             <span className="attached-tokens" title={`身上挂着 ${g.attachedTokenCount} 枚任务标记`}>
@@ -3270,7 +3278,7 @@ function UnitCard(p: {
             </span>
           )}
           {/* 激活标记：实心是还没用的，空心是用过的。自己的点实心用掉一个、点空心恢复一个。 */}
-          <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
+          {!companion && <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
             {Array.from({ length: tokens }, (_, i) => {
               const spent = i >= tokens - used;
               return (
@@ -3288,7 +3296,7 @@ function UnitCard(p: {
                 {used}/{tokens}
               </small>
             )}
-          </span>
+          </span>}
         </div>
         <GroupMarks group={g} />
         {face && <UnitStats unit={face} pkg={p.pkg} hp={first && maxHealth(first, face)} />}
@@ -3930,7 +3938,7 @@ function Inspector(p: {
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} />}
         {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
         {unit && <UnitAbilities unit={unit} />}
-        {manual && own && !withdrawn && (
+        {manual && own && !withdrawn && !noOwnActivation(own) && (
           <div className="act-tokens" title="这一组每回合能激活几次">
             <small>激活标记</small>
             <button className="step" title="少一个激活标记" disabled={tokens <= 1} onClick={() => setTokens(tokens - 1)}>

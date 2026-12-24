@@ -23,8 +23,11 @@ export function groupOnMap(view: TableView, g: Group): boolean {
   });
 }
 
+/** 没有自己的激活：座位同伴和随别的组一起激活的同伴。服务器照样给它们发标记数，但不拿来排激活。 */
+export const noOwnActivation = (g: Group) => Boolean(g.seatCompanion || g.sharedActivationWith?.length);
+
 /** 还能开始激活：在地图上、还有没用的标记。 */
-export const canActivate = (view: TableView, g: Group) => usedOf(g) < tokensOf(g) && groupOnMap(view, g);
+export const canActivate = (view: TableView, g: Group) => !noOwnActivation(g) && usedOf(g) < tokensOf(g) && groupOnMap(view, g);
 
 /** 服务器有没有发轮到谁（#104）；旧服务器不发，开始激活不按轮次拦。 */
 export const turnKnown = (view: TableView) => view.activationTurn !== undefined;
