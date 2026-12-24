@@ -195,6 +195,9 @@ internal static partial class PackageValidation
                     && card is { CommandUser.DuringActivation: true, CommandWindow: null }
                         or { CommandUser.Unique: true, CommandWindow: "round.start" },
                     $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」附到本组时须由激活棋子打出，或由独特棋子在轮初打出");
+            if (card.CommandAffiliation is { } affiliation)
+                Require(card.Deck == "command" && card.CommandWindow is not null && package.Units.Any(u => u.Faction == affiliation),
+                    $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」的军队阵营需要阶段窗口和已有单位使用的阵营编号");
             if (card.CommandChooseTile)
                 Require(card is { Deck: "command", CommandWindow: "round.start", CommandCancelNext: false }
                     && package.Effects?.Any(e => e?.Source is { CommandThisRound: true } source && source.Ref == card.Id) == true,

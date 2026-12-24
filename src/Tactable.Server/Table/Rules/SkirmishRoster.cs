@@ -14,6 +14,22 @@ internal static class SkirmishRoster
             && matches(upgrade));
     }
 
+    // 规则参考手册第 4 页，一支军队只有一个阵营。混编时外援不改变阵营，以授权混编的升级牌或单位写明的本方为准。
+    // 已被击败的部署组也算，免得只剩外援时阵营跟着变。
+    internal static string? Affiliation(RuleBatchContext rules, string seat)
+    {
+        var package = rules.Room.Package;
+        var units = rules.Board.Groups.Where(g => g.Owner == seat && !g.IsCompanion)
+            .Select(g => package.Units.Single(unit => unit.Id == g.UnitDefId)).ToArray();
+        var factions = units.Select(unit => unit.Faction).OfType<string>().Distinct().ToArray();
+        if (factions.Length == 1)
+            return factions[0];
+        return factions.FirstOrDefault(home => HasUpgrade(rules, seat, u => u.Allies is not null && u.Faction == home)
+            || (package.Effects ?? []).Any(effect => effect.Source.Kind == "unit"
+                && units.Any(unit => unit.Id == effect.Source.Ref && unit.Faction == home)
+                && effect.Operations.Any(op => op.Type == "validateRoster" && op.Arguments?["faction"].GetString() == home)));
+    }
+
     internal static int Validate(RuleBatchContext rules, string seat)
     {
         var package = rules.Room.Package;

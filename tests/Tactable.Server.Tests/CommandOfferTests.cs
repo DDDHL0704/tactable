@@ -150,6 +150,75 @@ public sealed class CommandOfferTests
             [JsonSerializer.Deserialize<EffectOp>($$"""{"type":"modifyRoll","roll":"current","field":"accuracy","delta":{{accuracy}}}""",
                 Database.Json)!]);
 
+    // 只有本方军队属于指定阵营才询问。混编时看授权混编的升级牌，外援不算。
+    [Theory]
+    [InlineData("p1-unit-1", null, false, true)]
+    [InlineData("p1-unit-3", null, false, false)]
+    [InlineData("p1-unit-2", null, false, false)]
+    [InlineData("p1-unit-1", "p1-unit-2", false, true)]
+    [InlineData("p1-unit-1", "p1-unit-3", false, false)]
+    [InlineData("p1-unit-1", "p1-unit-3", true, true)]
+    [InlineData("p1-unit-3", "p1-unit-3", true, false)]
+    public async Task AffiliationCardsAreOnlyOfferedToMatchingArmies(string first, string? second, bool alliance, bool offered)
+    {
+        await using var game = await Game.Start(card => card.Id switch
+        {
+            "p1-card-01" => card with { CommandWindow = RuleTiming.RoundStart, CommandAffiliation = "station" },
+            "p1-card-02" => card with
+            {
+                Deck = "upgrade", Cost = 0, SkirmishUpgrade = new("station", "regular") { Allies = new("patrol", 2) }
+            },
+            _ => card
+        }, [], unit => unit.Id switch
+        {
+            "p1-unit-1" => unit with { Faction = "station" },
+            "p1-unit-3" => unit with { Faction = "patrol" },
+            _ => unit
+        });
+        await game.Place("p1", first, 1, 3);
+        if (second is not null)
+            await game.Place("p1", second, 5, 3);
+        if (alliance)
+            await game.Red.Apply(new { type = "card.add", defId = "p1-card-02", zoneId = "p1-play" }, game.Token);
+        var card = await game.Hold("p1", "p1-card-01");
+
+        var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        if (!offered)
+        {
+            Assert.Null(view.Action.Choice);
+            Assert.Equal(card, Assert.Single(Game.Cards(view, "p1-hand")).Id);
+            return;
+        }
+        Assert.Equal(card, view.Action.Choice!.Options![0].CardId);
+        var hidden = await game.Blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, game.Token);
+        Assert.Equal(new ChoiceView(0), hidden.Action.Choice);
+        view = await game.Choose("p1", view, "play");
+        Assert.Equal(card, Assert.Single(Game.Cards(view, "p1-discard")).Id);
+        view = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(card, Assert.Single(Game.Cards(view, "p1-hand")).Id);
+        Assert.Empty(Game.Cards(view, "p1-discard"));
+    }
+
+    [Theory]
+    [InlineData(null, "station")]
+    [InlineData(RuleTiming.RoundStart, "unknown")]
+    public async Task AffiliationNeedsAWindowAndAKnownFaction(string? window, string affiliation)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var package = demo with
+        {
+            Id = "affiliation-test",
+            Units = [.. demo.Units.Select(u => u.Id == "p1-unit-1" ? u with { Faction = "station" } : u)],
+            Cards = [.. demo.Cards.Select(c => c.Id == "p1-card-01"
+                ? c with { CommandWindow = window, CommandAffiliation = affiliation } : c)]
+        };
+        using var rejected = await http.PutAsJsonAsync("/api/packages/affiliation-test", package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Contains("军队阵营", await rejected.Content.ReadAsStringAsync());
+    }
+
     private sealed class Game : IAsyncDisposable
     {
         private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(60));
@@ -158,12 +227,14 @@ public sealed class CommandOfferTests
         internal TableSession Red { get; private set; } = null!;
         internal TableSession Blue { get; private set; } = null!;
 
-        internal static async Task<Game> Start(Func<CardDef, CardDef> change, EffectDef[] effects)
+        internal static async Task<Game> Start(Func<CardDef, CardDef> change, EffectDef[] effects,
+            Func<UnitDef, UnitDef>? units = null)
         {
             var game = new Game();
             using var http = game.app.CreateClient();
             var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", game.Token))!;
-            var package = demo with { Id = "offer-test", Cards = [.. demo.Cards.Select(change)], Effects = effects };
+            var package = demo with { Id = "offer-test", Cards = [.. demo.Cards.Select(change)], Effects = effects,
+                Units = [.. demo.Units.Select(units ?? (unit => unit))] };
             using var imported = await http.PutAsJsonAsync("/api/packages/offer-test", package, game.Token);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(game.Token));
             var room = await TableSession.Create(http, game.Token, packageId: package.Id);
