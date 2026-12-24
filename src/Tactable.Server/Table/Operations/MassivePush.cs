@@ -160,7 +160,8 @@ internal sealed partial class BoardActions
             {
                 var owner = displaced.Owner is "p1" or "p2" ? displaced.Owner : mover.Owner;
                 context.Ask(owner, MassivePushChoice, $"为 {displaced.Label} 选择最近的空位",
-                    candidates.Select(candidate => candidate.Option()).ToArray(), MassivePushChoice, JsonSerializer.SerializeToElement(move, JsonSerializerOptions.Web));
+                    candidates.Select(candidate => candidate.Option()).ToArray(), MassivePushChoice, JsonSerializer.SerializeToElement(move, JsonSerializerOptions.Web),
+                    figureId: displaced.Id);
                 return;
             }
 

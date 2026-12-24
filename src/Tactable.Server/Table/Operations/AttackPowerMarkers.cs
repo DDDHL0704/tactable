@@ -93,7 +93,7 @@ internal sealed partial class BoardActions
         options.Add(new(Pass, "不花费"));
         rules.Ask(defending ? figure.Owner : seat, AttackPowerChoice, $"{GroupDisplay.Figure(board, figure)} {role}，可花费 1 枚强化标记",
             options.ToArray(), AttackPowerChoice, JsonSerializer.SerializeToElement(
-                new PowerMarkerChoiceData(defending, payments.ToArray()), Database.Json));
+                new PowerMarkerChoiceData(defending, payments.ToArray()), Database.Json), figureId: figure.Id);
     }
 
     private bool CanLendPowerMarker(FigureView source, FigureView participant) =>
