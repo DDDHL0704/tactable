@@ -563,15 +563,14 @@ internal sealed partial class BoardActions
                 {
                     var combined = string.Join(" + ", attributes);
                     choices.Add((rule with { Check = Test(combined, required) with { CombinedAttributes = attributes } },
-                        $"{actionLabel}（{combined}检定）"));
+                        $"{actionLabel}（{AttributeNames.Display(combined)}检定）"));
                 }
                 continue;
             }
             foreach (var attribute in attributes.Where(CanUseAttribute))
             {
-                var display = target.Kind == "region" ? AttributeNames.Display(attribute) : attribute;
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
-                    $"{actionLabel}（{display}检定）"));
+                    $"{actionLabel}（{AttributeNames.Display(attribute)}检定）"));
             }
         }
         if (strict && choices.Count == 0)
@@ -650,7 +649,7 @@ internal sealed partial class BoardActions
                 continue;
             var check = new AttributeCheck(attribute, difficulty);
             var rule = new InteractionRule(effect.Id, kind, InteractWithToken, token.Id, check);
-            options.Add((rule, effect.TextZh ?? effect.Text ?? $"检定：{check.Attribute}（{TokenLabel(token)}）"));
+            options.Add((rule, effect.TextZh ?? effect.Text ?? $"检定：{AttributeNames.Display(attribute)}（{TokenLabel(token)}）"));
         }
         if (strict && options.Count == 0)
             throw new OperationError("当前棋子无法进行此属性检定");
