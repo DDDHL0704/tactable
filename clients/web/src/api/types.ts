@@ -319,6 +319,10 @@ export type Group = {
   setAside?: boolean;
   /** 任务暗放在这一组上的标记（#1098），一枚一项。放的一方看得到 label，对方和旁观者收到空对象，只知道有几枚。 */
   secretMarkers?: { id?: string; label?: string }[];
+  /** 座位同伴：由效果放上场，没有自己的激活，不进开始激活的候选。 */
+  seatCompanion?: boolean;
+  /** 随这些单位定义的组一起激活（见 Activation.companionFigureIds），自己也没有激活标记可用。 */
+  sharedActivationWith?: string[];
 };
 /**
  * 正在激活的部署组，双方都能看到；没有时省略或为 null。
@@ -416,6 +420,8 @@ export type CardInstance = {
   markers?: InstanceMarker[];
   /** 附在哪个部署组上（#288），只发给看得见那一组的座位；解除附属后省略。 */
   attachedToGroupId?: string;
+  /** 小组效果拿来的供应附属牌：换和还都由那个效果做，服务器不收挪走、移除。 */
+  supplyAttachment?: boolean;
   /** 借来打出的指令牌（#1034）在场上时记着原属方，结算完回那一方的弃牌堆。 */
   commandReturnSeat?: Seat;
   /** 复制别的指令牌打出、还在场上的牌（#1048）：defId 是被复制的那张（按它结算），这里是实体牌原来的定义。弃置后省略。 */
