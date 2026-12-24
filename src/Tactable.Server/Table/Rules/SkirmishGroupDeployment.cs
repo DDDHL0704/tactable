@@ -78,7 +78,10 @@ internal static class SkirmishGroupDeployment
 
     internal static void AfterGroup(RuleBatchContext rules, GroupView group)
     {
-        // 任务可以让刚摆好的组移动。全部结算完再换对方。
+        // 先结算本组和随组同伴的部署后效果。任务可以让刚摆好的组移动。全部结算完再换对方。
+        foreach (var deployed in rules.Board.Groups.Where(g => g.Id == group.Id
+            || g.CompanionOfFigureId is { } lead && group.FigureIds.Contains(lead)).ToArray())
+            GroupAttachments.Deployed(rules, deployed);
         var figures = rules.Board.Figures.Where(f => f.GroupId == group.Id).Select(f => f.Id).ToArray();
         EffectRuntime.Enqueue(rules, RuleTiming.SkirmishGroupDeployed, $"deploy:{group.Id}", new EffectWindow(Seat: group.Owner,
             Values: EffectRuntime.Fields(("deploy.groupId", group.Id), ("deploy.figures", figures), ("deploy.seat", group.Owner))));
