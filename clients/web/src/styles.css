@@ -4817,6 +4817,11 @@ a.button.primary {
   padding: 3px 10px;
   font-size: 12px;
 }
+/* 行动用完后的“结束激活”“换下一个”：状态条里最显眼的一个，比旁边的动作按钮大一号。 */
+.hud-end.hud-next {
+  padding: 6px 18px;
+  font: 700 14px var(--font-ui);
+}
 /* 满伤确认：状态条里单独一行，用被击败一方的颜色。 */
 /* 状态阶段指挥官方的部署和增援：两组候选，按钮带威胁费用；选中后给摆放方式。 */
 .hud-deploy {

@@ -2730,14 +2730,20 @@ function ActivationStatus({
   const placement = mine && !view.action?.choice ? view.story?.doorPlacement : null;
   const strain = placement?.strainCost ? `（${placement.strainCost} 疲劳）` : "";
   const ending = buttons.find((b) => b.type === "endActivation");
-  const actions = buttons.filter((b) => b.type !== "endActivation");
+  // 行动用完后灰着的移动、攻击、休息都只是因为没行动了，不再摆，留下还能用的（疲劳换移动点、免费能力）和“结束激活”。
+  const actions = buttons.filter((b) => b.type !== "endActivation" && (b.enabled || actionsLeft > 0));
   return (
     <span className={`hud-active ${act.seat}`}>
       {mine ? "" : "对方："}
       {current ? figureName(current, units, false) : groupBase}
       {paren([current ? groupNumber(current) : groupNo, standInName, current && total > 1 && `第 ${done + 1}/${total} 个`])}
       {current?.flags.incapacitated && <span className="face-tag">失去行动能力</span>}
-      <span className="act-left">剩 {actionsLeft} 行动</span>
+      {/* 行动用完但还没结束（#1166：还能付疲劳换移动点或还有免费能力时服务器不自动结束）：对方这边写明在等什么。 */}
+      {!mine && current && actionsLeft === 0 && view.action ? (
+        <span className="act-left">行动已用完，还没结束激活</span>
+      ) : (
+        <span className="act-left">剩 {actionsLeft} 行动</span>
+      )}
       {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
       {(view.action?.movementPoints ?? 0) > 0 && (
         <span className="act-left">
@@ -2810,7 +2816,7 @@ function ActivationStatus({
           <SwitchButton
             key={`${view.seq}:${nexts[0].id}`}
             view={view}
-            className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
+            className={actionsLeft > 0 ? "hud-end" : "primary hud-end hud-next"}
             title={`${current ? figureName(current, units) : ""}到此为止，${nexts.length > 1 ? "再挑下一枚" : `换 ${figureName(nexts[0], units)}`}`}
             onSwitch={onSwitchNext}
           >
@@ -2818,7 +2824,8 @@ function ActivationStatus({
           </SwitchButton>
         )}
         {showButtons && ending && (
-          <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
+          // 行动用完后它就是下一步（#1166 起英雄常要自己点），换成主按钮并放大；组里还有下一枚时“换下一个”是主按钮。
+          <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end hud-next"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
             {ending.label}
           </button>
         )}
@@ -3646,6 +3653,16 @@ function Inspector(p: {
   // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
   const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
   const acting = view.activation?.figureId === figure.id && view.you === figure.owner;
+  // 自己另一组还在激活时点开这一组（#1166 起英雄行动用完也常要自己点结束）：这一组不能开始，给个去处，先结束正在行动的那一枚。
+  // 同一组、随组激活的同伴不算，那些走上面的“换它行动”。
+  const act = view.activation;
+  const busy =
+    own && act && act.seat === figure.owner && act.figureId && group.id !== act.groupId && group.id !== act.actingGroupId &&
+    !act.companionFigureIds?.includes(figure.id) && canActivate(view, group)
+      ? view.figures.find((f) => f.id === act.figureId)
+      : undefined;
+  const busyUnit = busy && pkg.units.find((u) => u.id === busy.unitDefId);
+  const endOption = option(view, "endActivation");
   const tokens = group ? tokensOf(group) : 1;
   const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
@@ -3847,6 +3864,15 @@ function Inspector(p: {
               <button disabled>开始激活</button>
               {startReason}
             </span>
+          )}
+          {busy && (
+            <button
+              disabled={endOption ? !endOption.enabled : false}
+              title={endOption && !endOption.enabled ? (endOption.reason ?? "") : "正在行动的棋子到此为止；这一组等下次轮到本方时再激活"}
+              onClick={() => void p.run({ type: "activation.end" })}
+            >
+              先结束{busyUnit ? `${zhName(busyUnit)} ${figureNo(busy, busyUnit)} ` : "正在行动的棋子"}的激活
+            </button>
           )}
           {canSwitch && (
             <SwitchButton
