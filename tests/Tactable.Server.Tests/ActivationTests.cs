@@ -303,7 +303,11 @@ public sealed class ActivationTests
             var rest = new { type = "figure.rest", figureId = group.FigureIds[0] };
             var first = await hero.Apply(rest, token);
             Assert.Equal(1, first.Action.ActionsLeft);
-            paused = await hero.Apply(rest, token);
+            // 英雄还能付疲劳换移动点，要自己结束激活。
+            var spent = await hero.Apply(rest, token);
+            Assert.Equal(0, spent.Action.ActionsLeft);
+            Assert.NotNull(spent.Activation);
+            paused = await hero.Apply(new { type = "activation.end" }, token);
             Assert.Null(paused.Activation);
             Assert.Equal("activation", paused.Action.Phase);
             Assert.Equal("结束激活？", paused.Action.Choice!.Prompt);
@@ -330,7 +334,7 @@ public sealed class ActivationTests
         Assert.Contains(status.Log, entry => entry.Text == "进入状态钩子");
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal(group.Id, undone.Activation?.GroupId);
-        Assert.Equal(1, undone.Action.ActionsLeft);
+        Assert.Equal(0, undone.Action.ActionsLeft);
         var undoneBatch = undone.Log.Where(entry => entry.Seq == paused.Seq).ToArray();
         Assert.Single(undoneBatch.Select(entry => entry.BatchId).Distinct());
         Assert.All(undoneBatch, entry => Assert.True(entry.Undone));
@@ -339,7 +343,7 @@ public sealed class ActivationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task RemainingMovementSurvivesRestartAndSpendingLastPointEndsActivation(bool moveFirst)
+    public async Task RemainingMovementAndStrainChoiceSurviveRestart(bool moveFirst)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -374,13 +378,21 @@ public sealed class ActivationTests
         Assert.Equal(0, view.Action.ActionsLeft);
         Assert.Equal(3, view.Action.MovementPoints);
         Assert.Equal(1, view.Action.StrainMoveUses);
-        var status = await restored.Apply(new
+        // 移动点用完后还能再付一次疲劳。换满两次、走完最后一步才自动结束。
+        var stopped = await restored.Apply(new
         {
             type = "figure.move", figureId, x = 7, y = 1,
             path = new[] { new { x = 5, y = 1 }, new { x = 6, y = 1 }, new { x = 7, y = 1 } }
         }, token);
+        Assert.Equal(activationId, stopped.Action.ActivationId);
+        Assert.Equal(0, stopped.Action.MovementPoints);
+        Assert.True(stopped.Action.Available.Single(option => option.Type == "action.strainMove").Enabled);
+        await restored.Apply(new { type = "action.strainMove" }, token);
+        var status = await restored.Apply(new { type = "figure.move", figureId, x = 8, y = 1 }, token);
         Assert.Equal("status", status.Action.Phase);
         Assert.Null(status.Action.ActivationId);
+        await restored.Apply(new { type = "undo" }, token);
+        await restored.Apply(new { type = "undo" }, token);
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal(activationId, undone.Action.ActivationId);
         Assert.Equal(3, undone.Action.MovementPoints);
