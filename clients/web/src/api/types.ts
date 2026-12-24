@@ -671,7 +671,7 @@ export type ActionOption = {
   enabled: boolean;
   reason?: string | null;
   targetIds?: string[] | null;
-  /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”。 */
+  /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
   cellOptions?: [number, number][] | null;
   /** 花费移动点项里大型棋子能一步转向的落点（#252），坐标是转向后的左上格。 */
@@ -680,6 +680,9 @@ export type ActionOption = {
   weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
   /** 剧本部署窗口另定的基础费用（#1114），只在部署、增援两项上：对这一项的所有候选组都适用，0 是免费；没另定就不带，按各组卡上的费用。 */
   baseCost?: number;
+  /** effect.activate 的费用文字（“1 个行动、1 疲劳”）和任务效果的说明（#1203）。 */
+  cost?: string | null;
+  description?: string | null;
   /** 互动项里能选的区域（#1147）：点区域任一格都提交 target {kind: "region", id}。没有区域时不带。 */
   targetRegions?: TargetRegion[] | null;
 };

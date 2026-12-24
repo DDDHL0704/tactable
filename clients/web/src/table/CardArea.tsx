@@ -183,69 +183,77 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   };
 
   // 牌堆、弃牌堆固定在牌区最左边，手牌多了只在手牌那一格里横着滚，抽牌按钮不跟着往右挪（审计第 16 条）。
-  return (
-    <div ref={zoneRef} className="card-zone">
-      <div className="piles">
-        {supply && (
-          <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取补给箱时从这里抽`}>
-            <i className="card-back supply" />
-            <b>{supply.count}</b>
-          </span>
-        )}
-        {deck && (
-          <button
-            className="pile"
-            title={mine ? `牌库还剩 ${deck.count} 张，点一下抽一张` : `牌库还剩 ${deck.count} 张`}
-            disabled={!act || deck.count === 0 || !hand}
-            onClick={() => hand && void run({ type: "card.draw", fromZoneId: deck.id, toZoneId: hand.id, count: 1 })}
-          >
-            <i className={`card-back ${seat}`} />
-            <b>{deck.count}</b>
-          </button>
-        )}
-        {mine && deck && (
-          <button className="icon" title="洗牌库" disabled={!act || deck.count < 2} onClick={() => void run({ type: "card.shuffle", zoneId: deck.id })}>
-            <IconShuffle size={15} />
-          </button>
-        )}
-        {discard && (
-          <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
-            <i className="card-face" />
-            <b>{discard.count}</b>
-          </button>
-        )}
-      </div>
-      {showDiscard && row("discard", discard)}
-      {mine ? (
-        <>
-          {act && queue.length > 0 && <CommandQueue queue={queue} cards={playable} defs={defs} view={view} units={units} onPlay={() => commands?.play(queue)} onClear={() => setQueue([])} />}
-          {row("hand", hand)}
-          {/* 借来的牌紧跟手牌，用对手的颜色画，和自己的手牌分开。 */}
-          {borrowed.length > 0 && (
-            <CardRow kind="hand" borrowed cards={borrowed} defs={defs} seat={other} mine={act} onMove={move} onExhaust={exhaust} onRemove={remove} commands={commands} />
-          )}
-        </>
-      ) : (
-        <>
-          {row("hand", hand && { ...hand, cards: shownHand })}
-          {hiddenHand > 0 && (
-            <div className="card-backs" title={`对方手牌 ${hiddenHand} 张没公开`}>
-              {Array.from({ length: Math.min(hiddenHand, 7) }, (_, i) => (
-                <i key={i} className={`card-back ${seat}`} />
-              ))}
-              <b>{hiddenHand}</b>
-            </div>
-          )}
-        </>
+  // 战役里一条要摆四名英雄，牌堆挪到部署卡下面那行空处，右边整块留给牌，不然自己的牌只露得出一条边。
+  const under = view.mode === "campaign";
+  const piles = (
+    <div className="piles">
+      {supply && (
+        <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取补给箱时从这里抽`}>
+          <i className="card-back supply" />
+          <b>{supply.count}</b>
+        </span>
       )}
-      {row("play", play)}
-      {heroZones.map((z) => (
-        <div key={z.id} className={z.disabled ? "card-hero disabled" : "card-hero"} title={z.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
-          <h5>{z.name}</h5>
-          {row("play", z, true)}
-        </div>
-      ))}
+      {deck && (
+        <button
+          className="pile"
+          title={mine ? `牌库还剩 ${deck.count} 张，点一下抽一张` : `牌库还剩 ${deck.count} 张`}
+          disabled={!act || deck.count === 0 || !hand}
+          onClick={() => hand && void run({ type: "card.draw", fromZoneId: deck.id, toZoneId: hand.id, count: 1 })}
+        >
+          <i className={`card-back ${seat}`} />
+          <b>{deck.count}</b>
+        </button>
+      )}
+      {mine && deck && (
+        <button className="icon" title="洗牌库" disabled={!act || deck.count < 2} onClick={() => void run({ type: "card.shuffle", zoneId: deck.id })}>
+          <IconShuffle size={15} />
+        </button>
+      )}
+      {discard && (
+        <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
+          <i className="card-face" />
+          <b>{discard.count}</b>
+        </button>
+      )}
     </div>
+  );
+  return (
+    <>
+      {under && piles}
+      <div ref={zoneRef} className="card-zone">
+        {!under && piles}
+        {showDiscard && row("discard", discard)}
+        {mine ? (
+          <>
+            {act && queue.length > 0 && <CommandQueue queue={queue} cards={playable} defs={defs} view={view} units={units} onPlay={() => commands?.play(queue)} onClear={() => setQueue([])} />}
+            {row("hand", hand)}
+            {/* 借来的牌紧跟手牌，用对手的颜色画，和自己的手牌分开。 */}
+            {borrowed.length > 0 && (
+              <CardRow kind="hand" borrowed cards={borrowed} defs={defs} seat={other} mine={act} onMove={move} onExhaust={exhaust} onRemove={remove} commands={commands} />
+            )}
+          </>
+        ) : (
+          <>
+            {row("hand", hand && { ...hand, cards: shownHand })}
+            {hiddenHand > 0 && (
+              <div className="card-backs" title={`对方手牌 ${hiddenHand} 张没公开`}>
+                {Array.from({ length: Math.min(hiddenHand, 7) }, (_, i) => (
+                  <i key={i} className={`card-back ${seat}`} />
+                ))}
+                <b>{hiddenHand}</b>
+              </div>
+            )}
+          </>
+        )}
+        {row("play", play)}
+        {heroZones.map((z) => (
+          <div key={z.id} className={z.disabled ? "card-hero disabled" : "card-hero"} title={z.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
+            <h5>{z.name}</h5>
+            {row("play", z, true)}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
