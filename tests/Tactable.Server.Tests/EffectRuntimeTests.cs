@@ -1661,7 +1661,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal(expectedStrain, room.Board.Figures.Single(figure => figure.Id == tester.Id).Strain);
         var roll = Assert.Single(room.Board.Rolls);
         Assert.True(roll.Applied);
-        Assert.Equal(source.Owner, roll.TargetAudience);
+        Assert.Null(roll.TargetAudience);
         Assert.Equal(successes, roll.Test!.Total);
         Assert.Equal(1, roll.Test.Rolled);
         Assert.Equal(modifier + (selection == "pay" ? 1 : 0), roll.Test.SuccessModifier);
@@ -1831,6 +1831,36 @@ public sealed class EffectRuntimeTests
         Assert.Empty(undone.Rolls);
         Assert.Null(undone.Activation);
         Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+    }
+
+    [Fact]
+    public async Task OpposingEffectTestShowsItsDiceToTheTesterAndOffersTheirReroll()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var training = Effect("training", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"test","attribute":"strength","target":{"kind":"enemy"},"difficulty":1}""") with { Visibility = "owner" };
+        var reroll = Effect("try-again", "card", "p2-card-01", RuleTiming.TestRoll,
+            """{"type":"rerollDie","pool":"test","count":1,"choose":"optional"}""") with { Mode = "activated" };
+        var room = TestRoom(package with
+        {
+            Effects = [training, reroll],
+            Dice = [.. package.Dice, new("training", "检定骰", "#555555", "attack", [new(0, 0, 0, 0, 0, 0, null)])],
+            Units = package.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Attributes = new() { ["strength"] = ["training"] }, FixedAttributeSuccesses = null } : unit).ToArray()
+        });
+        var source = NoticeFigure("trainer", "trainers", "p1", Unit, 1, 1);
+        room.Board.Figures.AddRange([source, NoticeFigure("tester", "testers", "p2", Enemy, 2, 1)]);
+        room.Board.Zones.Add(new("p2-play", "p2", "play", "场上", "all", [new("kit", "p2-card-01", true, false)]));
+        var batch = new RuleBatch("training");
+        var rules = new RuleBatchContext(room, room.Board, source.Owner, null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, source.Id, new(source.Owner, source.Id));
+
+        rules.Drain();
+
+        Assert.Equal("p2", Assert.IsType<PendingChoice>(batch.Choice).Seat);
+        Assert.True(StoryVisibility.CanSeeRoll(room.Board, Assert.Single(room.Board.Rolls), "p2"));
     }
 
     [Theory]
