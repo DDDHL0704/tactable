@@ -294,7 +294,7 @@ internal static class PreparationRules
             var deck = config.Decks.Single(deck => deck.Kind == "shop" && deck.Tier == tier);
             var available = deck.CardIds.Where(id => !UnavailableInShop(campaign, id)).ToArray();
             ReplayRandom.Shuffle(available);
-            var normalDraw = Math.Min(config.Shop!.DrawPerTier, available.Length);
+            var normalDraw = Math.Min(upgrade.DrawPerTier ?? config.Shop!.DrawPerTier, available.Length);
             // 额外张数是本轮总量。前一个档位的余牌用完后再从下一个档位抽。
             var extraDraw = (int)Math.Min(extraDraws, available.Length - normalDraw);
             shop.Add(new(tier, available[..(normalDraw + extraDraw)]));
