@@ -138,6 +138,25 @@ public sealed class SkirmishMissionActionTests
         Assert.Equal(2, Points(second));
     }
 
+    // 任务效果不在公开内容包里，说明和费用要跟着按钮一起给。
+    [Theory]
+    [InlineData("""{"type":"action","amount":1}""", "联络", "1 个行动")]
+    [InlineData("""{"type":"action","amount":2}""", "联络", "2 个行动")]
+    [InlineData("""{"type":"action","amount":1}""", "联络（1 个行动）", null)]
+    public async Task MissionActionsTellTheirTextAndCost(string cost, string name, string? expected)
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, Contact.Replace("""{"type":"action","amount":1}""", cost)
+            .Replace("\"nameZh\":\"联络\"", $"\"nameZh\":\"{name}\",\"textZh\":\"和相邻的信标联络，得 2 分。\"")));
+        var group = await Place(game, "p1", 1, (0, 0));
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await Activate(game, group);
+        var option = Assert.Single(view.Action.Available, item => item.Type == "effect.activate");
+        Assert.Equal(name, option.Label);
+        Assert.Equal("和相邻的信标联络，得 2 分。", option.Description);
+        Assert.Equal(expected, option.Cost);
+    }
+
     [Fact]
     public async Task UndoRestoresTheGroupLimit()
     {

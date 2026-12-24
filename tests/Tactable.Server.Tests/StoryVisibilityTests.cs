@@ -274,7 +274,8 @@ public sealed class StoryVisibilityTests
         var figureId = joined.Figures.First(figure => figure.Owner == "p2").Id;
 
         var pending = await hero.Apply(new { type = "token.interact", tokenId = crate.Id, figureId }, token);
-        Assert.Contains(pending.Story!.Events, item => item.Id == "seen-beacon");
+        // 只有英雄方看得到的事件要标出来，前端单独显示。
+        Assert.Equal(officerSees ? null : "p2", Assert.Single(pending.Story!.Events, item => item.Id == "seen-beacon").OnlySeat);
         Assert.Contains(pending.Log, entry => entry.Text.Contains("箱底是信号灯"));
         var choice = pending.Action.Choice!;
         var watched = await officer.View(view => view.Seq == pending.Seq, token);
