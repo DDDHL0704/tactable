@@ -1579,6 +1579,48 @@ public sealed class CampaignLoadoutTests
         Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync(game.Token));
     }
 
+    [Fact]
+    public async Task UnarmedAttackAppliesOnlyWhileTheHeroHasNoUsableWeapon()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            package["scenarios"]![0]!["attackOverrides"] = JsonNode.Parse("""
+                [{"unitDefId":"p2-unit-3","unarmed":true,"attack":{"type":"melee","dice":["strike","strike"]}}]
+                """);
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var weapon = table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards.Single(card => card.DefId == "hero-start");
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.Owner == "p1" && figure.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+        var armed = Assert.Single(table.Action.Available, option => option.Type == "attack");
+        Assert.Equal("攻击", armed.Label);
+        Assert.Equal(weapon.Id, Assert.Single(armed.Weapons!).CardId);
+
+        table = await hero.Apply(new
+        {
+            type = "card.move", cardId = weapon.Id, toZoneId = "p2-hero-scout", faceUp = false, reason = "收走武器"
+        }, game.Token);
+        Assert.Equal("徒手攻击", Assert.Single(table.Action.Available, option => option.Type == "attack").Label);
+        table = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = scout.Id, target = new { kind = "figure", id = guard.Id }
+        }, game.Token);
+        Assert.Equal(new[] { "strike", "strike" }, Assert.Single(table.Rolls).Dice
+            .Where(die => die.DieId == "strike").Select(die => die.DieId));
+    }
+
     private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false,
         string? insertedAttackType = null)
     {
