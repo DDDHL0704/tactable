@@ -2566,6 +2566,11 @@ type StorySideDeck = {
   randomCount: number;
   drawAfterFirst: number;
   drawAfterSide: number;
+  threat?: {
+    cards: { cardDefId: string; missionId: string; rewardCardDefId: string }[];
+    drawAfterFirst: number;
+    drawAfterMissions?: Record<string, number>;
+  };
 };
 ```
 
@@ -2575,6 +2580,7 @@ type StorySideDeck = {
 - 开局设置完成后，`p2` 调用 `POST /api/campaigns/{id}/preparation/side-deck`，提交 `{version, chosenCardDefIds}`。服务器校验选了恰好 `chooseCount` 张不同的绿牌，不能重复同一个 `allyKey`。成功时一笔写入并返回按座位投影的存档。更新过的版本返回 409 和最新存档。已建堆时也返回 409。开局设置已完成且牌堆未建好时，开第一关返回 409「等英雄方挑支线」。
 - `preparation.sideDeck` 返回 `{built, revealed: {cardDefId, missionId}[], remaining, needsChoice, chooseOptions?}`。双方看到相同的翻开区和剩余张数。未翻牌的内容和顺序保存在服务器。需要手选且未建好时，`chooseOptions` 只给 `p2`，元素是 `{cardDefId, missionId, allyKey?}`。
 - 首次结算 `flow.start` 的任务时翻 `drawAfterFirst` 张。之后每结算一场已翻开牌对应的支线，无论胜负都移出该牌并翻 `drawAfterSide` 张。牌堆不足时翻完剩牌。更新和结算同一笔写入，放弃任务、奖励预填和重复结算都不会抽牌。双方的整备日志记「翻开支线」和牌名，优先使用中文名。
+- `threat` 是和支线分开洗、分开翻的威胁任务牌堆，例如 `{"cards": [{"cardDefId": "card-shortage", "missionId": "shortage", "rewardCardDefId": "low-supplies"}], "drawAfterFirst": 2, "drawAfterMissions": {"convoy": 1}}`。首次结算 `flow.start` 后翻 `drawAfterFirst` 张，`drawAfterMissions` 里的任务结算后再翻对应张数，不足时翻完。翻开时把 `rewardCardDefId` 那张牌发给指挥官方，这场威胁任务结算后收回，任务自己的结算已经收走的不重复收。打完威胁任务，两堆都不补牌。翻开的威胁任务和支线一起进 `story.next`，由 `p2` 选。`preparation.sideDeck.threat` 返回 `{revealed: {cardDefId, missionId, rewardCardDefId}[], remaining}`。导入检查卡牌、任务和奖励牌存在且不重复，任务为 `kind: "side"`。替换支线的整备效果只能换支线牌堆里的牌。
 - 在支线选关节点，先取已翻开牌与本节点 `missionIds` 的交集，再加已登记的议程支线，并去掉已结算的任务。由 `p2` 开房或跳过。议程支线同时列入 `story.next` 和 `story.agendaSideMissionIds`，按该节点推进流程。结算议程支线不补抽支线牌。启用牌堆的存档调用 `PUT /api/campaigns/{id}/story/side-choices` 会返回 409「支线候选由支线牌堆决定，无需登记」。
 
 依据《规则参考手册》第 17 页。基础书的 `chooseCount`、`randomCount`、`drawAfterFirst`、`drawAfterSide` 依次为 4、4、2、1。
