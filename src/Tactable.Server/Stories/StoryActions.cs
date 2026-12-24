@@ -80,7 +80,7 @@ internal sealed partial class StoryEngine
         "figure.test" => TestFigure(action, timing, item),
         "figure.testTargets" => StartFigureTestTargets(action, timing),
         "figure.evacuate" => EvacuateFigures(action),
-        "figure.replace" => ReplaceFigure(action),
+        "figure.replace" => ReplaceFigure(action, timing),
         "group.setOwner" => SetGroupOwner(action),
         "heroCards.hold" => HoldHeroCards(action.Decks, action.CardDefIds),
         "heroCards.release" => ReleaseHeroCards(),
