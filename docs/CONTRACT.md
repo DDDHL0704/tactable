@@ -1937,7 +1937,7 @@ type StoryEventDef = StoryName & {
   when: StoryCondition;
   repeat?: "once" | "perRound" | "eachMatch";
   mode?: "auto" | "manual";
-  audience?: "all" | Seat;
+  audience?: "all" | Seat | "only:p1" | "only:p2";
   story?: StoryText;
   hint?: StoryText;
   earlyReveal?: StoryText;
@@ -2191,7 +2191,7 @@ type StoryResultDef = {
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
-`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
+`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
 - 剧本可配 `doorPlacement: {afterEventId, reserveTrackerId, edgeCount, strainCost, health, block}`。事件首次触发后，英雄可选择放置或打开一扇门。门由连续的同方向地图边组成，两侧都须为可用格，不能覆盖现有地图边或切开在场大底座。放置时扣一扇备用门，门上锁，`health` 可取固定正整数或按计数器计算，`block` 给固定格挡。摧毁门不返还备用门。换图时收走已放置的门。剧本恢复原门时，收回与原门重叠的已放置门并返还备用门。
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。
