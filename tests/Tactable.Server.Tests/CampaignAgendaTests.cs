@@ -917,8 +917,10 @@ public sealed class CampaignAgendaTests
         Assert.Contains(Cards(pending, "p1-hand"), card => card.OwnedCardId == ownedId && !card.FaceUp);
         Assert.DoesNotContain(Cards(opponent, "p1-hand"), card => card.OwnedCardId == ownedId);
         Assert.Equal("secret-agenda", pending.Action.Choice!.Source?.Id);
-        opponent = await hero.View(view => view.Seq == pending.Seq, game.Token);
-        Assert.Null(opponent.Action.Choice!.Source);
+        if (opponent.Seq != pending.Seq)
+            opponent = await hero.View(view => view.Seq == pending.Seq, game.Token);
+        Assert.NotNull(opponent.Action.Choice);
+        Assert.Null(opponent.Action.Choice.Source);
         pending = await ResolveOpeningChoice(pending, "play");
         opponent = await hero.View(view => view.Seq == pending.Seq, game.Token);
         Assert.Equal(pending.Action.Choice!.Source, opponent.Action.Choice!.Source);
