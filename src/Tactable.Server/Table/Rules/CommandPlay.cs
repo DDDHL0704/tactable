@@ -217,7 +217,8 @@ internal static partial class CommandPlay
                     new ChoiceOptionView(pair.Key, $"{pair.Key}（{CellLabel.For(pair.Value[0][0], pair.Value[0][1])}）")
                         { Cell = new(pair.Value[0][0], pair.Value[0][1]) }).ToArray();
                 rules.Ask(batch.Seat, "effect", "选择本轮生效的地图板块", options, TileChoice,
-                    JsonSerializer.SerializeToElement(batch, Database.Json), resumeSeat: rules.Seat);
+                    JsonSerializer.SerializeToElement(batch, Database.Json), resumeSeat: rules.Seat,
+                    source: new(ChoiceSource.Card(rules.Room.Package, defId)));
                 return;
             }
             if (tile is not null)

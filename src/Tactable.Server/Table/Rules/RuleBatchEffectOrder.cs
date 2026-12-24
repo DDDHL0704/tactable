@@ -50,7 +50,8 @@ internal sealed partial class RuleBatchContext
             var label = source.PromptLabel;
             if (Board.Figures.Find(item => item.Id == source.FigureId) is { } figure)
                 label = $"{GroupDisplay.Figure(Board, figure)} · {label}";
-            options.Add(new(options.Count.ToString(CultureInfo.InvariantCulture), label));
+            options.Add(new(options.Count.ToString(CultureInfo.InvariantCulture), label)
+                { Source = ChoiceSource.Of(this, source) });
             positions.Add(i);
         }
         if (options.Count < 2 || chooser is null)

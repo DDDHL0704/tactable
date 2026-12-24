@@ -44,7 +44,8 @@ internal static class SkirmishAttachments
         var groups = slot.Candidates.Select(g => new ChoiceOptionView(g.Id, GroupDisplay.Group(rules.Board, g)));
         rules.Ask(seat, "effect", $"将「{label}」转附到哪个部署组？",
             [.. groups, new("@skip", "不转附")], Choice,
-            JsonSerializer.SerializeToElement(new Pending(seat, cardId, null, Transfer: true), Database.Json));
+            JsonSerializer.SerializeToElement(new Pending(seat, cardId, null, Transfer: true), Database.Json),
+            source: new(ChoiceSource.Card(rules.Room.Package, slot.Definition.Id)));
     }
 
     private static Slot[] Slots(RuleBatchContext rules, string seat, bool beforeDeployment)
@@ -151,7 +152,8 @@ internal static class SkirmishAttachments
                 var prompt = delayed ? $"为「{label}」选择留在场外的部署组" : $"将「{label}」附到哪个部署组？";
                 rules.Ask(seat, "effect", prompt,
                     options.Select(g => new ChoiceOptionView(g.Id, GroupDisplay.Group(rules.Board, g))).ToArray(),
-                    Choice, JsonSerializer.SerializeToElement(new Pending(seat, slot.Card.Id, nextZone, FirstZone: firstZone), Database.Json));
+                    Choice, JsonSerializer.SerializeToElement(new Pending(seat, slot.Card.Id, nextZone, FirstZone: firstZone), Database.Json),
+                    source: new(ChoiceSource.Card(rules.Room.Package, slot.Definition.Id)));
                 return false;
             }
             Attach(rules, slot.Card.Id, options[0]);

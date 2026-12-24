@@ -308,7 +308,8 @@ internal sealed partial class BoardActions
             };
             rules.Ask(choosingSeat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
                 JsonSerializer.SerializeToElement(choice, Database.Json),
-                resumeSeat: forced || chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id);
+                resumeSeat: forced || chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id,
+                source: choice.Output.Source);
             return true;
         }
 
@@ -344,7 +345,7 @@ internal sealed partial class BoardActions
                 {
                     rules.Ask(roller, "effect", "请选择这颗攻击骰的重掷方式", options, EffectRerollChoice,
                         JsonSerializer.SerializeToElement(choice with { Selected = [selected] }, Database.Json),
-                        resumeSeat: rules.Seat, rollId: roll.Id);
+                        resumeSeat: rules.Seat, rollId: roll.Id, source: choice.Output.Source);
                     return;
                 }
             }

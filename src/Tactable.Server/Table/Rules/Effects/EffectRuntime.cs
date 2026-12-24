@@ -145,6 +145,9 @@ internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<s
     string? AttackId = null, string? Seat = null)
 {
     public AttackFlag? RerollFlag { get; init; }
+    // 选骰提示要写明是哪项效果在重掷。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceSource? Source { get; init; }
 }
 
 internal sealed record EffectRoomState

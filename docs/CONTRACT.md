@@ -1210,10 +1210,13 @@ type ActionOption = {
 type ChoiceView = {
   movingTokenId?: string;
   optionCount: number; id?: string; kind?: string; prompt?: string;
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; cardId?: string }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; cardId?: string;
+              source?: ChoiceSource }[];
+  source?: ChoiceSource;
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
                 selectedCells: { x: number; y: number }[] };
 };
+type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string };
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack" | "test"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
@@ -1267,6 +1270,10 @@ type Roll = {
 地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`，选项是手牌时对方收到 0。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。 仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
+
+`choice.source` 写明这次待选从哪来，例如 `{"kind": "card", "id": "card-field-kit", "label": "野战工具包"}`。`kind` 是 `card`（卡）、`unit`（单位）、`condition`（状态）或 `mission`（任务），`id` 是对应的内容编号，任务用剧本编号，`label` 可以直接显示。同一种单位有几枚时，`label` 带编号。各选项来自不同的牌或单位时，写在每项的 `options[].source`，例如先结算哪个效果、打哪张手牌、花涌动买哪项效果和插入行动里的能力。“跳过”一类选项，还有单位和武器自带的涌动没有来源。规则本身的询问（选武器、选攻击格、重掷次数等）和升级前存下的待选也没有来源，两个字段都可能省略。
+
+等待方只在来源公开时收到 `choice.source`，提示和选项照旧不发。手牌、秘密议程等未公开的来源省略该字段。
 
 `seats[*].playerId` 在房间列表和桌面里是不可用于入房的公开占位标识，空位为 null。当前座位由 `you` 表示。浏览器本地的 UUID 只用于自己调用 `JoinRoom`。
 

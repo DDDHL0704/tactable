@@ -38,7 +38,8 @@ internal sealed partial class RuleBatchContext
         if (data is null && offer.Users.Length > 1)
         {
             Ask(state.Source.Seat, "effect", offer.UserPrompt, offer.UserChoices, CommandOffers,
-                JsonSerializer.SerializeToElement(offer.Id), rollId: state.Window.AttackId);
+                JsonSerializer.SerializeToElement(offer.Id), rollId: state.Window.AttackId,
+                source: offer.PrivateSource(state.Source.Seat));
             return;
         }
         batch.Queue.RemoveAt(index);
