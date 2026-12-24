@@ -737,6 +737,15 @@ public sealed record ScenarioToken(string DefId, int X, int Y)
     // 属于选了哪个部署区的一方，填该区的 seat。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Zone { get; init; }
+
+    // 这枚标记在本场代表什么。不填时用标记定义的名字。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+
+    internal static string Label(TokenDef definition, string? name, string? nameZh) => name is null && nameZh is null
+        ? ContentName.Display(definition.Name, definition.NameZh) : ContentName.Display(name ?? definition.Name, nameZh);
 }
 public sealed record ScenarioZone(string Seat, string Name, int[][] Cells)
 {

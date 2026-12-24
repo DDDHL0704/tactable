@@ -288,7 +288,7 @@ internal sealed partial class StoryEngine
         if (action.Type != "token.place")
             return "选择放置格";
         var definition = room.Package.Tokens.Single(token => token.Id == action.DefId);
-        var label = action.FaceUp == false ? "暗面标记" : ContentName.Display(definition.Name, definition.NameZh);
+        var label = action.FaceUp == false ? "暗面标记" : ScenarioToken.Label(definition, action.Name, action.NameZh);
         var region = Regions.FirstOrDefault(item => item.Id == action.Placement!.RegionId);
         return region is null ? $"选择{label}的放置格" : $"选择{label}的放置格，放在{region.NameZh ?? region.Name}";
     }
@@ -318,7 +318,8 @@ internal sealed partial class StoryEngine
     private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected)
     {
         if (action.Type == "token.place")
-            return PlaceToken(action.Ref, action.DefId!, cell.X, cell.Y, action.FaceUp ?? true, action.Audience, action.Attackable);
+            return PlaceToken(action.Ref, action.DefId!, cell.X, cell.Y, action.FaceUp ?? true, action.Audience,
+                action.Attackable, action.Name, action.NameZh);
 
         if (action.Type == "token.move")
             return MoveStoryToken(ObjectToken(action.Ref!)!, action.Ref!, cell);
