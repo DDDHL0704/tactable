@@ -16,6 +16,14 @@ internal static class StoryVisibility
     // 暗牌只对该座位公开。剧本主持人权限不跨过暗牌的可见范围。
     internal static string Only(string seat) => $"only:{seat}";
 
+    // 事件写了只给一方看时，选择和效果也归这一方。
+    internal static string? SeatOf(string? audience) => audience switch
+    {
+        "p1" or "only:p1" => "p1",
+        "p2" or "only:p2" => "p2",
+        _ => null
+    };
+
     public static string? Intersect(string? first, string? second)
     {
         if (first is null or "all")
