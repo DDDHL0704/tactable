@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Storage;
 
 namespace Tactable.Server.Tests;
 
@@ -135,6 +137,47 @@ public sealed class CampaignTests
             using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/campaigns/{campaignId}");
             request.Headers.IfMatch.ParseAdd($"\"{version}\"");
             return await http.SendAsync(request);
+        }
+    }
+
+    [Fact]
+    public async Task ListReadsTheIndexAndRefillsItForOlderSaves()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var id = await CreateCampaign(http);
+        var original = await Listed();
+        Assert.Equal("货运站行动", (string?)original["name"]);
+
+        // 存档正文暂时换成读不了的内容。列表照常返回，说明没有整份读存档。
+        Sql("CREATE TABLE saved AS SELECT id, document FROM campaigns; UPDATE campaigns SET document = '读不了'");
+        Assert.True(JsonNode.DeepEquals(original, await Listed()));
+        Sql("UPDATE campaigns SET document = (SELECT document FROM saved WHERE saved.id = campaigns.id)");
+
+        // 升级前的存档没有这几项，第一次读列表时补上。
+        Sql("DELETE FROM campaign_index");
+        Assert.True(JsonNode.DeepEquals(original, await Listed()));
+        Assert.Equal(1L, Sql("SELECT COUNT(*) FROM campaign_index"));
+
+        // 退回旧版服务器改过存档，再换回来时按存档重算。
+        Sql("""
+            UPDATE campaigns SET updated_at = '2099-01-01 00:00:00+00:00', document = json_set(document,
+                '$.name', '旧版改过的名字', '$.updatedAt', '2099-01-01T00:00:00+00:00')
+            """);
+        Assert.Equal("旧版改过的名字", (string?)(await Listed())["name"]);
+
+        using var deleted = await http.DeleteAsync($"/api/campaigns/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(0L, Sql("SELECT COUNT(*) FROM campaign_index"));
+
+        async Task<JsonObject> Listed() => Assert.Single((await http.GetFromJsonAsync<JsonArray>("/api/campaigns"))!)!.AsObject();
+
+        object? Sql(string text)
+        {
+            using var connection = app.Services.GetRequiredService<Database>().Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = text;
+            return command.ExecuteScalar();
         }
     }
 

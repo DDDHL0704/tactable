@@ -46,25 +46,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
     public List<CampaignSummary> List(Guid? player)
     {
         using var connection = database.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT document FROM campaigns ORDER BY updated_at DESC, id";
-        using var reader = command.ExecuteReader();
-        var result = new List<CampaignSummary>();
-        while (reader.Read())
-        {
-            var campaign = JsonSerializer.Deserialize<Campaign>(reader.GetString(0), Database.Json)!;
-            var seat = campaign.Story?.SeatOf(player);
-            if (campaign.Story is not null && seat is null)
-                continue;
-            var currentSeat = seat is not null && campaign.ActiveRoomId is null
-                ? CampaignRewards.FinalReward(campaign)?.Seat ?? PreparationRules.VisibleRound(campaign)?.CurrentSeat : null;
-            result.Add(new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt)
-            {
-                PreparationTurn = currentSeat is null ? null : currentSeat == seat ? "you" : "opponent"
-            });
-        }
-
-        return result;
+        return ReadIndex(connection).Where(item => item.Players is null || item.SeatOf(player) is not null)
+            .Select(item => item.Summary(player)).ToList();
     }
 
     public Campaign? Get(string id, Guid? player)
@@ -117,10 +100,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             };
         }
         using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "INSERT INTO campaigns (id, updated_at, document) VALUES ($id, $updatedAt, $document)";
         BindCampaign(command, campaign);
         command.ExecuteNonQuery();
+        SaveIndex(connection, campaign, transaction);
+        transaction.Commit();
         return campaign;
     }
 
@@ -331,7 +318,17 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         });
     }
 
-    public CampaignStory? StoryForRoom(RoomState room) => room.MissionId is null ? null : CampaignForRoom(room)?.Story;
+    // 故事书房间绑定的存档。自由战役和已删的存档返回 null。
+    public CampaignIndex? StoryForRoom(RoomState room) =>
+        room.MissionId is not null && IndexForRoom(room) is { Players: not null } index ? index : null;
+
+    private CampaignIndex? IndexForRoom(RoomState room)
+    {
+        if (room.CampaignId is not { } id)
+            return null;
+        using var connection = database.Open();
+        return ReadIndex(connection, id).SingleOrDefault();
+    }
 
     public Campaign? CampaignForRoom(RoomState room)
     {
@@ -341,32 +338,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return Read(connection, id);
     }
 
-    public bool IsActiveStorySeat(string campaign, string room, string seat, Guid player)
-    {
-        // 即使还没进房，也按存档绑定的座位判断。轮询只读当前待选房间对应的绑定。
-        using var connection = database.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT json_extract(document, '$.story.players.' || $seat)
-              FROM campaigns
-             WHERE id = $campaign AND json_extract(document, '$.activeRoomId') = $room
-            """;
-        command.Parameters.AddWithValue("$campaign", campaign);
-        command.Parameters.AddWithValue("$room", room);
-        command.Parameters.AddWithValue("$seat", seat);
-        return command.ExecuteScalar() is string value && Guid.TryParse(value, out var bound) && bound == player;
-    }
+    // 即使还没进房，也按存档绑定的座位判断。
+    public bool IsActiveStorySeat(RoomState room, string seat, Guid player) =>
+        StoryForRoom(room) is { } story && story.ActiveRoomId == room.RoomId && story.SeatOf(player) == seat;
 
-    public int? CurrentVersion(RoomState room)
-    {
-        if (room.CampaignId is not { } id)
-            return null;
-        using var connection = database.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT COALESCE(json_extract(document, '$.version'), 0) FROM campaigns WHERE id = $id";
-        command.Parameters.AddWithValue("$id", id);
-        return command.ExecuteScalar() is long version ? (int)version : room.CampaignVersion;
-    }
+    public int? CurrentVersion(RoomState room) => IndexForRoom(room)?.Version ?? room.CampaignVersion;
 
     public static int BindSeat(SqliteTransaction transaction, RoomState room, string seat, Guid player)
     {
@@ -692,7 +668,59 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         command.CommandText = "UPDATE campaigns SET updated_at = $updatedAt, document = $document WHERE id = $id";
         BindCampaign(command, campaign);
         command.ExecuteNonQuery();
+        SaveIndex(transaction.Connection!, campaign, transaction);
         return campaign;
+    }
+
+    private static List<CampaignIndex> ReadIndex(SqliteConnection connection, string? id = null)
+    {
+        var rows = new List<(string Id, CampaignIndex? Index)>();
+        using (var command = connection.CreateCommand())
+        {
+            // document 是最后一列，只取前两列时不会读到它的内容。
+            command.CommandText = $"""
+                SELECT campaigns.id, campaign_index.document
+                FROM campaigns LEFT JOIN campaign_index
+                    ON campaign_index.id = campaigns.id AND campaign_index.updated_at = campaigns.updated_at
+                {(id is null ? "" : "WHERE campaigns.id = $id")}
+                ORDER BY campaigns.updated_at DESC, campaigns.id
+                """;
+            if (id is not null)
+                command.Parameters.AddWithValue("$id", id);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                rows.Add((reader.GetString(0), reader.IsDBNull(1) ? null
+                    : JsonSerializer.Deserialize<CampaignIndex>(reader.GetString(1), Database.Json)));
+        }
+
+        // 旧存档第一次读到时补上，之后不再读整份。
+        var result = new List<CampaignIndex>();
+        foreach (var (campaignId, index) in rows)
+        {
+            if (index is not null)
+                result.Add(index);
+            else if (Read(connection, campaignId) is { } campaign)
+                result.Add(SaveIndex(connection, campaign));
+        }
+        return result;
+    }
+
+    private static CampaignIndex SaveIndex(SqliteConnection connection, Campaign campaign, SqliteTransaction? transaction = null)
+    {
+        var index = CampaignIndex.From(campaign);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        // 补写时存档可能刚被改过或删掉。更新时间照读到的那份写，对不上的下次再重算。
+        command.CommandText = """
+            INSERT INTO campaign_index (id, updated_at, document)
+            SELECT id, $updatedAt, $document FROM campaigns WHERE id = $id
+            ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, document = excluded.document
+            """;
+        command.Parameters.AddWithValue("$id", campaign.Id);
+        command.Parameters.AddWithValue("$updatedAt", campaign.UpdatedAt);
+        command.Parameters.AddWithValue("$document", JsonSerializer.Serialize(index, Database.Json));
+        command.ExecuteNonQuery();
+        return index;
     }
 
     private static void BindCampaign(SqliteCommand command, Campaign campaign)
