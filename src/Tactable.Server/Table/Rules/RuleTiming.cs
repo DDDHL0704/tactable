@@ -43,6 +43,7 @@ internal static class RuleTiming
     public const string FigureDefeatCheck = "figure.defeatCheck";
     public const string DamageRecoverCheck = "damage.recoverCheck";
     public const string FigureBeforeDefeat = "figure.beforeDefeat";
+    public const string FigureBeforeWound = "figure.beforeWound";
     public const string InteractCheck = "interact.check";
     public const string ControlCheck = "control.check";
     public const string InteractBefore = "interact.before";
@@ -85,7 +86,7 @@ internal static class RuleTiming
         SkirmishBeforeZones, SkirmishBeforeDeployment, SkirmishGroupDeployed, SkirmishSetupComplete, RoundStart, ActivationTurn, ActivationBeforeStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         VisibilityCheck, AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeModifiers, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
-        DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, DiceReroll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,
+        DefenseResolve, FigureDefeatCheck, DamageRecoverCheck, FigureBeforeDefeat, FigureBeforeWound, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, DiceRoll, DiceReroll, MoveAction, RestAfter, MissionStart, MissionOpenDeployment, MissionEvent, EffectActivate,
         EffectAfter, SpecialAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard, CommandCardPlay,
         FigureBeforeLeaveSpace, FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureStrainSuffered, FigureDamageSuffered, FigureMarkerDiscarded,
         TokenDestroyed];
@@ -93,6 +94,8 @@ internal static class RuleTiming
     public static bool IsInteractionResponse(string timing) => timing is InteractBefore or BeforeSupplyDraw or SupplyDraw;
 
     public static bool IsResourceResponse(string timing) => timing is RoundBeforeStatus or ResourceBeforeIncrease;
+
+    public static bool IsDefeatReplacement(string timing) => timing is FigureBeforeDefeat or FigureBeforeWound;
 
     public static bool IsAttackWindow(string? timing) =>
         timing?.StartsWith("attack.", StringComparison.Ordinal) == true || timing == DefenseResolve;
