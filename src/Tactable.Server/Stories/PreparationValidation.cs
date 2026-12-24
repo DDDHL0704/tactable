@@ -162,6 +162,13 @@ internal static class PreparationValidation
             $"{label}.chosen 的卡牌或任务无效或重复");
         Require(deck.Random!.All(card => card is not null && ValidCard(card.CardDefId, card.MissionId)),
             $"{label}.random 的卡牌或任务无效或重复");
+        if (deck.Threat is { } threat)
+            Require(threat.Cards is not null && threat.Cards.All(card => card is not null && ValidCard(card.CardDefId, card.MissionId)
+                    && card.RewardCardDefId is not null && cards.ContainsKey(card.RewardCardDefId))
+                && threat.Cards.Select(card => card.RewardCardDefId).Distinct().Count() == threat.Cards.Length
+                && threat.DrawAfterFirst >= 0
+                && (threat.DrawAfterMissions ?? []).All(item => missions.ContainsKey(item.Key) && item.Value > 0),
+                $"{label}.threat 的卡牌、任务、奖励牌或翻牌数量无效或重复");
         var allyKeys = chosen.Where(card => card.AllyKey is not null).Select(card => card.AllyKey);
         Require(chosen.Count(card => card.AllyKey is null) + allyKeys.Distinct().Count() >= deck.ChooseCount,
             $"{label}.chosen 无法选出规定数量且盟友不重复的卡");

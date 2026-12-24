@@ -4,8 +4,17 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Campaigns;
 
+internal sealed record CampaignThreatDeck(StoryThreatCard[] Undrawn, StoryThreatCard[] Revealed);
+
 internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[] Revealed)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CampaignThreatDeck? Threat { get; init; }
+
+    [JsonIgnore]
+    public IEnumerable<string> RevealedMissionIds => Revealed.Select(card => card.MissionId)
+        .Concat((Threat?.Revealed ?? []).Select(card => card.MissionId));
+
     public static CampaignSideDeck Build(StorySideDeck config, CampaignHero[] heroes, StoryChosenSideCard[] chosen)
     {
         var random = config.Random.ToArray();
@@ -15,7 +24,11 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
             .Concat(chosen.Select(card => new StorySideCard(card.CardDefId, card.MissionId)))
             .Concat(random.Take(config.RandomCount)).ToArray();
         ReplayRandom.Shuffle(cards);
-        return new(cards, []);
+        if (config.Threat is not { } rules)
+            return new(cards, []);
+        var threat = rules.Cards.ToArray();
+        ReplayRandom.Shuffle(threat);
+        return new(cards, []) { Threat = new(threat, []) };
     }
 
     public static Campaign Choose(Campaign campaign, string seat, ChooseSideDeck request)
@@ -40,39 +53,69 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
         return campaign with { Preparation = prep with { SideDeck = Build(config, campaign.Story.Heroes, chosen) } };
     }
 
-    public static CampaignPreparation AfterSettlement(Campaign campaign, CampaignPreparation prep, CampaignTask task, string seat, bool agendaSide)
+    public static Campaign AfterSettlement(Campaign campaign, CampaignTask task, string? seat, bool agendaSide)
     {
-        if (prep.SideDeck is not { } deck)
-            return prep;
+        if (campaign.Preparation is not { SideDeck: { } deck } prep)
+            return campaign;
         var story = campaign.Story!;
         var config = story.Book.Preparation!.SideDeck!;
-        var completedSide = deck.Revealed.Any(card => card.MissionId == task.MissionId);
         var start = story.Book.Flow!.Start;
         var first = task.StepId == start && !campaign.Tasks.Any(played => played.Status == "settled" && played.StepId == start);
-        if (!first && !completedSide)
-            return prep;
-
-        var drawCount = first ? config.DrawAfterFirst
-            : agendaSide ? 0 : config.DrawAfterSide;
-        var drawn = deck.Undrawn.Take(drawCount).ToArray();
-        foreach (var card in drawn)
+        string Name(string cardDefId)
         {
-            var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
-            prep.Log.Add(new(task.EndedAt, seat, $"翻开支线「{ContentName.Display(definition.Name, definition.NameZh)}」"));
+            var definition = story.Package.Cards.Single(card => card.Id == cardDefId);
+            return ContentName.Display(definition.Name, definition.NameZh);
         }
 
-        return prep with
+        if (first || deck.Revealed.Any(card => card.MissionId == task.MissionId))
         {
-            SideDeck = new(deck.Undrawn.Skip(drawn.Length).ToArray(),
-                [.. deck.Revealed.Where(card => card.MissionId != task.MissionId), .. drawn])
-        };
+            var drawn = deck.Undrawn.Take(first ? config.DrawAfterFirst : agendaSide ? 0 : config.DrawAfterSide).ToArray();
+            foreach (var card in drawn)
+                prep.Log.Add(new(task.EndedAt, seat!, $"翻开支线「{Name(card.CardDefId)}」"));
+            deck = deck with
+            {
+                Undrawn = deck.Undrawn[drawn.Length..],
+                Revealed = [.. deck.Revealed.Where(card => card.MissionId != task.MissionId), .. drawn]
+            };
+        }
+
+        var owned = campaign.OwnedCards.ToList();
+        if (deck.Threat is { } threat && config.Threat is { } rules)
+        {
+            // 威胁任务打完就离场，它带来的奖励牌一起收走。任务自己的结算可能已经收过。
+            foreach (var card in threat.Revealed.Where(card => card.MissionId == task.MissionId))
+                if (owned.Find(item => item.Seat == "p1" && item.CardDefId == card.RewardCardDefId) is { } reward)
+                {
+                    owned.Remove(reward);
+                    prep.Log.Add(new(task.EndedAt, seat!, $"威胁任务「{Name(card.CardDefId)}」结束，收回「{Name(card.RewardCardDefId)}」"));
+                }
+            // 威胁任务打完不补牌，只在首关和指定的几场之后翻。
+            var drawn = threat.Undrawn.Take((first ? rules.DrawAfterFirst : 0)
+                + (rules.DrawAfterMissions ?? []).GetValueOrDefault(task.MissionId ?? "")).ToArray();
+            foreach (var card in drawn)
+            {
+                owned.Add(PreparationRules.NewCard(story, card.RewardCardDefId, "p1", null, "reward"));
+                prep.Log.Add(new(task.EndedAt, seat!, $"翻开威胁任务「{Name(card.CardDefId)}」，指挥官方领取「{Name(card.RewardCardDefId)}」"));
+            }
+            deck = deck with
+            {
+                Threat = new(threat.Undrawn[drawn.Length..],
+                    [.. threat.Revealed.Where(card => card.MissionId != task.MissionId), .. drawn])
+            };
+        }
+        return campaign with { OwnedCards = [.. owned], Preparation = prep with { SideDeck = deck } };
     }
 }
+
+internal sealed record ThreatDeckView(StoryThreatCard[] Revealed, int Remaining);
 
 internal sealed record SideDeckView(bool Built, StorySideCard[] Revealed, int Remaining, bool NeedsChoice)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryChosenSideCard[]? ChooseOptions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ThreatDeckView? Threat { get; init; }
 
     public static SideDeckView? Create(CampaignPreparation? prep, StorySideDeck? config, string seat)
     {
@@ -82,7 +125,8 @@ internal sealed record SideDeckView(bool Built, StorySideCard[] Revealed, int Re
         var needsChoice = deck is null && config.Chosen.Length > config.ChooseCount;
         return new(deck is not null, deck?.Revealed ?? [], deck?.Undrawn.Length ?? 0, needsChoice)
         {
-            ChooseOptions = needsChoice && seat == "p2" ? config.Chosen : null
+            ChooseOptions = needsChoice && seat == "p2" ? config.Chosen : null,
+            Threat = config.Threat is null ? null : new(deck?.Threat?.Revealed ?? [], deck?.Threat?.Undrawn.Length ?? 0)
         };
     }
 }

@@ -281,8 +281,11 @@ internal static class PreparationEffects
             var sideDeck = campaign.Preparation!.SideDeck!;
             var replacement = sideDeck.Undrawn[0];
             campaign = campaign with { Preparation = campaign.Preparation with
-                { SideDeck = new(sideDeck.Undrawn[1..], sideDeck.Revealed.Select(card =>
-                    card.CardDefId == cardDefId ? replacement : card).ToArray()) } };
+                { SideDeck = sideDeck with
+                {
+                    Undrawn = sideDeck.Undrawn[1..],
+                    Revealed = sideDeck.Revealed.Select(card => card.CardDefId == cardDefId ? replacement : card).ToArray()
+                } } };
             PreparationRules.Note(campaign, "p1",
                 $"支付 {source.Effect.Cost} 影响力，替换一张支线并翻开「{Name(campaign, replacement.CardDefId)}」");
         }
