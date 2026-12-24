@@ -328,7 +328,10 @@ export function MapView(props: MapViewProps) {
     moveView({ ...v, tx: v.tx - x * 600 * dt, ty: v.ty - y * 600 * dt });
   });
 
-  // 换地图或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。存过视角的（刷新前拖动、缩放过）照存的来。
+  const bounds = useMemo(() => mapBounds(map), [map]);
+  const boundsRef = useRef(bounds);
+  boundsRef.current = bounds;
+  // 换地图、露出新板块或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。存过视角的（刷新前拖动、缩放过）照存的来。
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -339,14 +342,16 @@ export function MapView(props: MapViewProps) {
       if (userMoved.current) return;
       const { width, height } = box.getBoundingClientRect();
       if (width === 0 || height === 0) return;
-      const mw = map.width * CELL;
-      const mh = map.height * CELL + 12;
+      const b = boundsRef.current;
+      const mw = b.w * CELL;
+      const mh = b.h * CELL + 12;
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
       // 待选区开着时也让开它（开局选部署英雄时部署区常在图顶上）；待选区太高、让开后地图不到一半高时不让，免得图缩得太小。
       const below = topInsetRef.current + 6;
       const top = below > hudSpaceRef.current && height - below >= height * 0.5 ? below : hudSpaceRef.current;
-      const k = Math.min(width / mw, (height - top) / mh) * 0.92;
-      setView({ k, tx: (width - mw * k) / 2, ty: top + (height - top - mh * k) / 2 });
+      // 只露出几格的小图不放得太大，免得一格占半个屏幕。
+      const k = Math.min(1.5, Math.min(width / mw, (height - top) / mh) * 0.92);
+      setView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
     };
     fitRef.current = fit;
@@ -354,7 +359,7 @@ export function MapView(props: MapViewProps) {
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [map.id, map.width, map.height, saveKey]);
+  }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
   useEffect(() => fitRef.current?.(), [hudSpace]);
@@ -362,7 +367,8 @@ export function MapView(props: MapViewProps) {
   // 下次换阶段适配时再按当时的状态条摆。
   const topInset = props.topInset ?? 0;
   useEffect(() => {
-    if (!userMoved.current && topInset + 6 > viewRef.current.ty + 1) fitRef.current?.();
+    const { k, ty } = viewRef.current;
+    if (!userMoved.current && topInset + 6 > ty + boundsRef.current.y * CELL * k + 1) fitRef.current?.();
   }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
   useEffect(() => fitRef.current?.(), [props.refitKey]);
@@ -675,6 +681,20 @@ export function MapView(props: MapViewProps) {
 // ---------- 地形 ----------
 
 export const isVoid = (map: MapDef, x: number, y: number) => (map.terrain[y]?.[x] ?? "_") === "_";
+
+/** 有板块的格子占的范围。换图后只露出一部分的地图，四周有整行整列的空格，取景按这块算，不按整张图的宽高。 */
+export function mapBounds(map: MapDef) {
+  let [x0, y0, x1, y1] = [map.width, map.height, -1, -1];
+  for (let y = 0; y < map.height; y++)
+    for (let x = 0; x < map.width; x++) {
+      if (isVoid(map, x, y)) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+  return x1 < 0 ? { x: 0, y: 0, w: map.width, h: map.height } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
 
 /** 板块的厚度：每个非空格子下方垫一块深色，露出来的就是地图边缘的侧面，看起来像摆在桌上的实体板块。 */
 export function TileBase({ map }: { map: MapDef }) {

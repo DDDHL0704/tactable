@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitD
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, regionLabelAt, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import type { DoorObject } from "./objects";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
@@ -673,6 +673,8 @@ class Board3D {
   setMap(map: MapDef, key: string) {
     if (key === this.mapKey) return;
     const first = this.map?.id !== map.id;
+    // 剧情露出新板块时地图编号不变、取景范围变大，没动过镜头就重新摆一次。
+    const grown = !first && JSON.stringify(mapBounds(this.map!)) !== JSON.stringify(mapBounds(map));
     this.mapKey = key;
     this.map = map;
     clearGroup(this.doorLayer);
@@ -700,7 +702,7 @@ class Board3D {
       sc.far = span * 3;
       sc.updateProjectionMatrix();
       this.resetView();
-    }
+    } else if (grown && !this.viewTouched) this.recenter();
   }
 
   /** 顶栏的转动按钮：绕地图中心转 45°。开着阻尼，转角分几帧慢慢转完，连点会接着累加。 */
@@ -737,21 +739,25 @@ class Board3D {
     const map = this.map;
     if (!map) return;
     const tilt = 0.87;
+    // 和 2D 一样按有板块的格子取景。
+    const b = mapBounds(map);
     const fullHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
     // 顶上让出状态条：纵向只按状态条下面那块算能不能放下（视角的正切按高度同比缩），横向不变。
     const top = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
     const vHalf = Math.atan((Math.tan(fullHalf) * (this.viewHeight - top)) / this.viewHeight);
     const hHalf = Math.atan(Math.tan(fullHalf) * this.camera.aspect);
     // 斜着看时离镜头最近的南边显得最宽，按南边算横向能不能放下。
-    const dw = map.width / 2 / Math.tan(hHalf) + (map.height / 2) * Math.sin(tilt);
-    const dh = ((map.height / 2) * Math.cos(tilt)) / Math.tan(vHalf) + (map.height / 2) * Math.sin(tilt);
+    const dw = b.w / 2 / Math.tan(hHalf) + (b.h / 2) * Math.sin(tilt);
+    const dh = ((b.h / 2) * Math.cos(tilt)) / Math.tan(vHalf) + (b.h / 2) * Math.sin(tilt);
     const d = Math.max(dw, dh) * 1.06;
     // 再把镜头和对准点一起沿屏幕向上挪半个状态条高，整图就落在状态条下面那块的正中。
     // 屏幕向上在世界里是 (0, sin, -cos)；挪的距离按对准点那个深度一个像素多大换算。
     const shift = ((top / 2) * 2 * d * Math.tan(fullHalf)) / this.viewHeight;
     const up = new THREE.Vector3(0, Math.sin(tilt), -Math.cos(tilt)).multiplyScalar(shift);
-    this.controls.target.set(map.width / 2, 0, map.height / 2).add(up);
-    this.camera.position.set(map.width / 2, Math.cos(tilt) * d, map.height / 2 + Math.sin(tilt) * d).add(up);
+    const cx = b.x + b.w / 2;
+    const cz = b.y + b.h / 2;
+    this.controls.target.set(cx, 0, cz).add(up);
+    this.camera.position.set(cx, Math.cos(tilt) * d, cz + Math.sin(tilt) * d).add(up);
     this.controls.update();
     this.viewTouched = false;
   }
