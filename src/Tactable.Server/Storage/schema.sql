@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS campaigns (
     document TEXT NOT NULL
 );
 
+-- 大厅列表、认座位和查版本号要用的几项，保存存档时一起写。可以重复执行。
+-- 缺行或 updated_at 和存档对不上时，服务器读到就按存档重算。以后改了 document 里的项，清空这张表即可。
+CREATE TABLE IF NOT EXISTS campaign_index (
+    id TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,
+    updated_at TEXT NOT NULL,
+    document TEXT NOT NULL
+);
+
 -- 玩家保存的开局方案。可以重复执行。
 CREATE TABLE IF NOT EXISTS plans (
     id TEXT PRIMARY KEY,
