@@ -2,10 +2,10 @@ using Tactable.Server.Content;
 
 namespace Tactable.Server.Campaigns;
 
-// 最近用到的几场战役的内容包快照。每份解析要几百毫秒，占几十 MB，所以只留几份。
+// 最近两场战役的内容包快照。一份 12 MB 的快照解析要几百毫秒，留在内存里约占 45 MB。
 internal static class CampaignPackages
 {
-    private const int Limit = 4;
+    private const int Limit = 2;
     private static readonly List<(string CampaignId, PackageDef Package)> recent = [];
 
     public static PackageDef? Find(string campaignId)
