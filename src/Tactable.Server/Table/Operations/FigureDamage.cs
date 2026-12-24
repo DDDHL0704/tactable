@@ -328,20 +328,19 @@ internal static class FigureDamage
             return after;
         }
         deferred.Remove(after.Id);
-        // 第一次负伤只翻面。击败和退出才在移除前开放替代窗口。
-        if (after.IsWounded || !IsHero(context.Room, context.Board, after))
+        // 英雄第一次被击败只翻到负伤面，用单独的时点，免得只针对退场的替代效果提前生效。
+        var timing = after.IsWounded || !IsHero(context.Room, context.Board, after)
+            ? RuleTiming.FigureBeforeDefeat : RuleTiming.FigureBeforeWound;
+        var visibility = StoryVisibility.Intersect(audience, Audience(context.Board, after.Id));
+        // 记录造成最后一点伤害的来源，待选和重连后仍用这枚棋子。
+        var window = new EffectWindow(visibility ?? after.Owner, FigureId: after.Id,
+            Values: EffectRuntime.Fields(("defeat.audience", visibility), ("defeat.source", sourceFigureId),
+                ("defeat.halfVictoryPoints", halfVictoryPoints), ("defeat.fromDamage", suffered)));
+        if (context.Enqueue(timing, $"defeat:{after.Id}:{RoomState.NewId()}",
+            JsonSerializer.SerializeToElement(window, Database.Json), DefeatContinuation))
         {
-            var visibility = StoryVisibility.Intersect(audience, Audience(context.Board, after.Id));
-            // 记录造成最后一点伤害的来源，待选和重连后仍用这枚棋子。
-            var window = new EffectWindow(visibility ?? after.Owner, FigureId: after.Id,
-                Values: EffectRuntime.Fields(("defeat.audience", visibility), ("defeat.source", sourceFigureId),
-                    ("defeat.halfVictoryPoints", halfVictoryPoints), ("defeat.fromDamage", suffered)));
-            if (context.Enqueue(RuleTiming.FigureBeforeDefeat, $"defeat:{after.Id}:{RoomState.NewId()}",
-                JsonSerializer.SerializeToElement(window, Database.Json), DefeatContinuation))
-            {
-                context.PendingDefeats.Add(after.Id);
-                return after;
-            }
+            context.PendingDefeats.Add(after.Id);
+            return after;
         }
         return Defeat(context, after, audience, sourceFigureId, halfVictoryPoints);
     }
