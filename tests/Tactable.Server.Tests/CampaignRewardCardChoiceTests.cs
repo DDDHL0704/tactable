@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Table;
-using Xunit;
 
 namespace Tactable.Server.Tests;
 
@@ -16,7 +15,8 @@ public sealed class CampaignRewardCardChoiceTests
     [InlineData("manual")]
     public async Task OwningSeatPicksOneCardItDoesNotOwn(string mode)
     {
-        var token = TestContext.Current.CancellationToken;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         await using var officer = new TableSession(app);
