@@ -224,6 +224,8 @@ public sealed class SpatialEffectTests
         Assert.Single(board.Rolls);
         var first = Assert.IsType<PendingChoice>(batch.Choice);
         Assert.Equal("演习步兵（第 2 行第 1 列） · 确认未通过", first.Prompt);
+        Assert.Equal("a", first.View(first.Seat).FigureId);
+        Assert.Null(first.View(null).FigureId);
         board = RoundTrip(board);
         batch = RoundTrip(batch);
         room = room with { Board = board };
@@ -235,6 +237,7 @@ public sealed class SpatialEffectTests
         rules.Drain();
         var second = Assert.IsType<PendingChoice>(batch.Choice);
         Assert.Equal("演习步兵（第 2 行第 4 列） · 确认未通过", second.Prompt);
+        Assert.Equal("b", second.View(second.Seat).FigureId);
         Assert.Equal([0, 1, 0, 0], board.Figures.Select(figure => figure.Damage));
         Assert.Equal(2, board.Rolls.Count);
 

@@ -90,7 +90,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         options.Add(new(Pass, "跳过"));
         rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)} 可以插入行动", options.ToArray(),
-            HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source);
+            HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source, figureId: figure.Id);
     }
 
     internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data)

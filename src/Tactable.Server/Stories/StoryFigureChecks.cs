@@ -122,7 +122,8 @@ internal sealed partial class StoryEngine
             var data = new FigureTestTargetChoice([.. placementFrames], SaveChoiceSignals(timing),
                 figure.Id, figureIds[(index + 1)..]);
             batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.Figure(board, figure)} 选择检定目标", options,
-                FigureTestTargetChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
+                FigureTestTargetChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room),
+                figureId: figure.Id);
             return true;
         }
 

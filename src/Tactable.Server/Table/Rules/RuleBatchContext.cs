@@ -290,7 +290,7 @@ internal sealed partial class RuleBatchContext
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
-        string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null)
+        string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -304,6 +304,7 @@ internal sealed partial class RuleBatchContext
             {
             Placement = placement,
             MovingTokenId = movingTokenId,
+            FigureId = figureId,
             ResumeSeat = resumeSeat ?? (HasInterruptedAttack ? Seat : null),
             RollId = rollId ?? Board.Attack?.Id,
             Source = source

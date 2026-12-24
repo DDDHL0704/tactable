@@ -365,7 +365,7 @@ internal sealed partial class EffectExecution
         var options = reachable.Select(item => new ChoiceOptionView(item.Key,
             $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") { Cell = item.Value.Cell }).ToArray();
         var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
-            optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat);
+            optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
             MoveAlongPath(figure, [.. reachable[destination].Path], push: false, trackRegions: true);
     }
@@ -449,7 +449,7 @@ internal sealed partial class EffectExecution
             Cell = item.Value.Cell
         }).ToArray();
         var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
-            choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat);
+            choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
             MoveAlongPath(figure, [.. moves[id].Path], push: true, trackRegions: false);
     }

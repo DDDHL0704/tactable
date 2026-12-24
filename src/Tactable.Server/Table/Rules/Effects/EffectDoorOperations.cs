@@ -68,7 +68,7 @@ internal sealed partial class EffectExecution
                 Cell = item.Value.Cell
             }).ToArray();
             var selected = Pick($"door.push:{figure.Id}", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近空位",
-                choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat);
+                choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
             if (selected is null)
                 return;
             var move = moves[selected];
