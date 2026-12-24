@@ -47,6 +47,7 @@ import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView"
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
+import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
 const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
@@ -3409,7 +3410,15 @@ function TokenInspector(p: {
   return (
     <section className="inspector token-inspector">
       <span className={look.dim ? "token-art back" : "token-art"} style={{ ["--tok" as string]: look.color }}>
-        {look.image ? <img src={assetUrl(look.image)} alt="" draggable={false} /> : <b>{look.known ? name.slice(0, 1) : "?"}</b>}
+        {look.image ? (
+          <img src={assetUrl(look.image)} alt="" draggable={false} />
+        ) : look.known && token.faceUp && tokenIconKind(def) ? (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path className="token-icon" d={TOKEN_ICONS[tokenIconKind(def)!]} stroke={iconInk(look.color)} />
+          </svg>
+        ) : (
+          <b>{look.known ? name.slice(0, 1) : "?"}</b>
+        )}
       </span>
       <div className="inspector-body">
         <header>

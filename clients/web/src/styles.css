@@ -2559,6 +2559,25 @@ button.initiative:hover {
   stroke-width: 3;
   pointer-events: none;
 }
+/* 被棋子带着的标记（tokenLayout 的 held）：挂在棋子底边，外面一圈携带者的阵营色，和掉在地上的分开。 */
+.token-held {
+  fill: var(--seat);
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 2;
+  pointer-events: none;
+}
+/* 没配图的标记的通用图标（tokenIcons）：描边线条，颜色按底色深浅在代码里给。 */
+.token-icon {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.token-art svg {
+  width: 62%;
+  height: 62%;
+}
 .token text {
   fill: rgba(0, 0, 0, 0.78);
   font: 700 13px var(--font-num);
