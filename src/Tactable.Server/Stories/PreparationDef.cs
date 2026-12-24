@@ -32,7 +32,9 @@ public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda
             {
                 Personal = SideDeck.Personal.Where(card => Available(card.CardDefId)).ToArray(),
                 Chosen = SideDeck.Chosen.Where(card => Available(card.CardDefId)).ToArray(),
-                Random = SideDeck.Random.Where(card => Available(card.CardDefId)).ToArray()
+                Random = SideDeck.Random.Where(card => Available(card.CardDefId)).ToArray(),
+                Threat = SideDeck.Threat is null ? null : SideDeck.Threat with
+                    { Cards = SideDeck.Threat.Cards.Where(card => Available(card.CardDefId)).ToArray() }
             }
         };
     }
@@ -40,7 +42,18 @@ public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda
 
 public sealed record StorySideDeck(StoryPersonalSideCard[] Personal, StoryChosenSideCard[] Chosen, StorySideCard[] Random,
     [property: JsonRequired] int ChooseCount, [property: JsonRequired] int RandomCount,
-    [property: JsonRequired] int DrawAfterFirst, [property: JsonRequired] int DrawAfterSide);
+    [property: JsonRequired] int DrawAfterFirst, [property: JsonRequired] int DrawAfterSide)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryThreatDeck? Threat { get; init; }
+}
+
+// 和支线分开洗、分开翻的威胁任务。DrawAfterMissions 的键是任务编号，结算那一场后再翻几张。
+public sealed record StoryThreatDeck(StoryThreatCard[] Cards, [property: JsonRequired] int DrawAfterFirst,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, int>? DrawAfterMissions);
+
+// RewardCardDefId 是任务生效期间归指挥官方的奖励牌。
+public sealed record StoryThreatCard(string CardDefId, string MissionId, string RewardCardDefId);
 
 public sealed record StorySideCard(string CardDefId, string MissionId);
 public sealed record StoryPersonalSideCard(string CardDefId, string MissionId, string HeroUnitDefId);

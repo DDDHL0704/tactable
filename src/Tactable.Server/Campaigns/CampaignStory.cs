@@ -71,7 +71,7 @@ internal sealed record CampaignStory(
             return (choice.MissionIds!.Where(id => !CampaignTask.IsSettled(tasks, id)).ToArray(), choice.ChooseBy);
 
         var settled = tasks.Where(task => task.Status == "settled").Select(task => task.MissionId).ToHashSet();
-        var revealed = UsesDeckAtSideChoice ? (deck?.Revealed ?? []).Select(card => card.MissionId).ToHashSet() : null;
+        var revealed = UsesDeckAtSideChoice ? (deck?.RevealedMissionIds ?? []).ToHashSet() : null;
         var ordinary = choice.MissionIds!.Where(id => revealed?.Contains(id) ?? (SideChoices is null || SideChoices.Contains(id)));
         var agenda = AgendaSides.Select(task => task.MissionId);
         return (ordinary.Union(agenda).Where(id => !settled.Contains(id)).ToArray(), UsesDeckAtSideChoice ? "p2" : choice.ChooseBy);
