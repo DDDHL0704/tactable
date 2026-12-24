@@ -17,6 +17,7 @@ internal static class SkirmishOpening
     private const string DelayedZone = "skirmish.delayedZone";
     private const string Figure = "skirmish.figure";
     private const string Place = "skirmish.place";
+    private const string Placed = "skirmish.placed";
     private sealed record Placement(string ZoneSeat, string FigureId, int Width, int Height);
     private static string Other(string seat) => seat == "p1" ? "p2" : "p1";
 
@@ -47,6 +48,13 @@ internal static class SkirmishOpening
             // 任务可以在摆第一枚棋子之前插入选择，全部结算完再部署。
             rules.Enqueue(RuleTiming.SkirmishBeforeDeployment, RuleTiming.SkirmishBeforeDeployment);
             rules.EnqueueContinuation(Deploy, JsonSerializer.SerializeToElement(seat == first ? option : Other(option)));
+        });
+        hooks.RegisterContinuation(Placed, (rules, trigger) =>
+        {
+            if (trigger.Data?.GetString() is { } zone)
+                DeploySecond(rules, zone);
+            else
+                SkirmishSetup.Complete(rules);
         });
         hooks.RegisterContinuation(Delayed, (rules, trigger) =>
         {
@@ -246,10 +254,10 @@ internal static class SkirmishOpening
                 GroupAttachments.Deployed(rules, group);
                 return;
             }
-            if (seat == rules.Board.Initiative)
-                DeploySecond(rules, Other(zone));
-            else
-                SkirmishSetup.Complete(rules);
+            // 一方整军摆完才算部署。该方各组的部署后效果结算完，再轮到对方或结束开场。
+            foreach (var group in rules.Board.Groups.Where(g => g.Owner == seat && !g.SetAside).ToArray())
+                GroupAttachments.Deployed(rules, group);
+            rules.EnqueueContinuation(Placed, JsonSerializer.SerializeToElement(seat == rules.Board.Initiative ? Other(zone) : null));
             return;
         }
         var candidates = SkirmishPlacement.Options(rules, figures, Cells(rules.Room, zone));

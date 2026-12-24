@@ -883,6 +883,46 @@ public sealed class SkirmishOpeningTests
     }
 
     [Fact]
+    public async Task DeployedGroupsChooseSupplyAttachmentsBeforeTheOpponentDeploys()
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        static CardDef Form(string id) => new(id, id == "scout-form" ? "侦察形态" : "突击形态", "形态", null, null, null, "p1");
+        var shapes = new[] { "p1", "p2" }.Select(seat => JsonSerializer.Deserialize<EffectDef>($$"""
+            {"id":"{{seat}}-shape","schemaVersion":1,"source":{"kind":"unit","ref":"{{seat}}-unit-3"},"mode":"triggered",
+             "timing":["deploy.after","round.start"],"operations":[{"type":"chooseGroupAttachment","cardDefIds":["scout-form","raid-form"]}]}
+            """, Database.Json)!);
+        await game.Join(demo with { Units = demo.Units.Select(u => u.Id == "p1-unit-3" ? u with { Cost = 1 } : u).ToArray(),
+            Cards = [.. demo.Cards, Form("scout-form"), Form("raid-form")], Effects = [.. demo.Effects ?? [], .. shapes] });
+        var red = await game.Group("p1", 3);
+        var blue = await game.Group("p2", 3);
+        await game.Decks();
+        var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
+        view = await game.Choose(game.Red, await game.Choose(game.Red, view, "p1"), "0,3");
+
+        // 先手摆完就选，对方看不到选项，也还不能摆棋子。中途重启不影响。
+        Assert.Equal(new[] { "scout-form", "raid-form", "@skip" }, view.Action.Choice!.Options!.Select(o => o.Id));
+        Assert.Null(view.Figures.Single(f => f.Id == blue.FigureIds[0]).X);
+        Assert.Null((await game.Restart()).Action.Choice!.Options);
+        view = await game.Pending(game.Blue, await game.Choose(game.Red, await game.Pending(game.Red, view), "raid-form"));
+        Assert.Equal(blue.FigureIds[0], view.Action.Choice!.Placement!.FigureId);
+        view = await game.Choose(game.Blue, view, "11,3");
+        // 遭遇战双方各有一份供应，对方选过的牌仍可选。
+        Assert.Equal(new[] { "scout-form", "raid-form", "@skip" }, view.Action.Choice!.Options!.Select(o => o.Id));
+        Assert.All(view.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(0, hand.Count));
+        view = await game.Choose(game.Blue, view, "raid-form");
+        Assert.Null(view.Action.Choice);
+        Assert.All(view.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(3, hand.Count));
+        foreach (var group in new[] { red, blue })
+            Assert.Equal(("raid-form", group.Id), view.Zones.Single(z => z.Id == $"{group.Owner}-play").Cards
+                .Select(c => (c.DefId, c.AttachedToGroupId)).Single());
+
+        view = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.All(view.Figures, f => Assert.Null(f.X));
+        Assert.All(view.Zones.Where(z => z.Kind == "play"), zone => Assert.Empty(zone.Cards));
+    }
+
+    [Fact]
     public async Task FirstSeatAttachesBeforeOtherDeploymentAndChoiceSurvivesRestart()
     {
         await using var game = new Game();

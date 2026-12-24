@@ -80,11 +80,13 @@ public sealed class SkirmishGroupDeploymentTests
         Assert.Contains(view.Action.Available, action => action.Type == "skirmish.prepare");
     }
 
-    [Fact]
-    public async Task DeployedGroupCanMoveBeforeTheOpponentDeploys()
+    [Theory]
+    [InlineData(RuleTiming.SkirmishGroupDeployed)]
+    [InlineData(RuleTiming.DeployAfter)]
+    public async Task DeployedGroupCanMoveBeforeTheOpponentDeploys(string timing)
     {
         await using var game = new Game();
-        await game.Join(await Package(game, s => s with { AlternateDeployment = true }, Effect("advance", RuleTiming.SkirmishGroupDeployed, """
+        await game.Join(await Package(game, s => s with { AlternateDeployment = true }, Effect("advance", timing, """
             [{"type":"forEachTarget","limit":8,"target":{"kind":"context","objectKind":"figure","selector":"deploy.figures"},"operations":[
               {"type":"move","target":{"kind":"context","objectKind":"figure","selector":"iteration.target"},"points":3,"mode":"voluntarySpaces","allowStay":true,
                "destination":{"kind":"playerChoice","objectKind":"space"}}]}]
