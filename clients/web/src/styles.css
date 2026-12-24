@@ -493,6 +493,12 @@ select {
     "near right";
   height: 100%;
 }
+/* 1280、1366 这类窄一点的窗口：日志栏让出 40 像素给地图和座位条，日志一行照样放得下二十来个字。 */
+@media (max-width: 1399px) {
+  .table {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
 @media (max-width: 979px) {
   .table {
     display: flex;
@@ -939,6 +945,9 @@ select {
 }
 .unit-cost {
   margin-left: auto;
+  /* 名字长时费用不折成两行（“5”“点”上下叠着），宁可让名字多省略几个字。 */
+  flex: none;
+  white-space: nowrap;
   font: 700 12px/18px var(--font-num);
   min-width: 18px;
   padding: 0 4px;
