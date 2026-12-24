@@ -165,7 +165,7 @@ internal static partial class EffectRuntime
             && rules.Board.Figures.Find(item => item.Id == attackerId) is { } attackingFigure
             && rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == attackingFigure.UnitDefId)?.Faction is { } faction)
             values.TryAdd("attack.attacker.faction", JsonSerializer.SerializeToElement(faction));
-        if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
+        if (figure is not null && (RuleTiming.IsDefeatReplacement(trigger.Timing) || trigger.Timing == RuleTiming.FigureDefeated))
             values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));
         if (trigger.Timing == RuleTiming.FigureDefeated && data?.Deserialize<FigureDefeatEvent>(Database.Json) is { } defeat)
         {
@@ -269,7 +269,7 @@ internal static partial class EffectRuntime
         var audience = EventAudience(state.Window);
         if (audience is "p1" or "p2" && audience != source.Seat
             || !StoryVisibility.Allows(audience, source.Seat)
-            || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat
+            || RuleTiming.IsDefeatReplacement(hook.Trigger.Timing)
                 && (effect.Mode == "replacement" || effect.Source.CommandResponse is not null)
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return null;
@@ -285,7 +285,7 @@ internal static partial class EffectRuntime
             Arguments = Fields(("choiceId", choice.Id), ("source", choice.OptionIds), ("required", true), ("prompt", choice.Prompt))
         }, null)));
         state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation,
-            hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat ? Text(state.Window.Values!.GetValueOrDefault("defeat.figure")) : null)));
+            RuleTiming.IsDefeatReplacement(hook.Trigger.Timing) ? Text(state.Window.Values!.GetValueOrDefault("defeat.figure")) : null)));
         if (effect.Mode == "activated" && responseWindow && effect.Cost?.Type != "surge"
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
