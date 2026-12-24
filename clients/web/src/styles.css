@@ -811,6 +811,15 @@ select {
   overflow-y: hidden;
   scrollbar-width: thin;
 }
+.seat-strip > .unit-cards[data-more="right"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+.seat-strip > .unit-cards[data-more="left"] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
+}
+.seat-strip > .unit-cards[data-more="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+}
 .seat-strip > .card-zone {
   max-width: 50%;
   overflow-x: auto;
@@ -2328,6 +2337,22 @@ button.initiative:hover {
 .reach.pass {
   fill: rgba(var(--reach), 0.07);
   stroke-dasharray: 3 3;
+}
+.reach.pick {
+  fill: rgba(var(--reach), 0.3);
+  stroke: rgb(var(--reach));
+  stroke-width: 3;
+  animation: reach-pick 1.6s ease-in-out infinite;
+}
+@keyframes reach-pick {
+  50% {
+    fill: rgba(var(--reach), 0.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reach.pick {
+    animation: none;
+  }
 }
 .reach-cost {
   fill: #cfeee9;

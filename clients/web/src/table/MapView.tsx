@@ -1089,8 +1089,8 @@ function Reach({ cells }: { cells: ReachCell[] }) {
     <g pointerEvents="none">
       {cells.map((c) => (
         <g key={`${c.x},${c.y}`}>
-          <rect className={c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
-          {/* 服务器给的可落格没有逐格花费（cost 记作 -1），只标格子。 */}
+          {/* 服务器待选给的落点（cost 记作 -1）要点一下才能继续，画得比移动范围醒目：在偏蓝的地块上浅色框几乎看不见。 */}
+          <rect className={c.cost < 0 ? "reach pick" : c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
           {c.cost >= 0 && (
             <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
               {c.cost}

@@ -2375,13 +2375,14 @@ function ChoicePanel({
     };
     const shown = choice.options.filter((o) => !optionCell(choice.kind, o));
     const faces = shown.flatMap((o) => {
-      const def = cardOf(o.cardId);
-      return def ? [{ o, def }] : [];
+      // 选附属牌（比如变形者换形态牌）的选项编号直接是牌定义编号，没有牌的实例，也画牌面，不然只看得到名字。
+      const def = cardOf(o.cardId) ?? (o.cardId ? undefined : cards.find((d) => d.id === o.id));
+      return def ? [{ o, def, key: o.cardId ?? def.id }] : [];
     });
     // “是否打出某牌”按谁来打分成几项时，这几项指着同一张牌：牌面只画一张，只供看，选项照旧是按钮。
-    const sameCard = (f: { o: { cardId?: string | null } }) => faces.filter((g) => g.o.cardId === f.o.cardId).length > 1;
+    const sameCard = (f: { key: string }) => faces.filter((g) => g.key === f.key).length > 1;
     const picks = faces.filter((f) => !sameCard(f));
-    const shared = faces.filter((f, i) => sameCard(f) && faces.findIndex((g) => g.o.cardId === f.o.cardId) === i).map((f) => f.def);
+    const shared = faces.filter((f, i) => sameCard(f) && faces.findIndex((g) => g.key === f.key) === i).map((f) => f.def);
     const plain = picks.length ? shown.filter((o) => !picks.some((f) => f.o === o)) : shown;
     return (
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
@@ -3039,6 +3040,34 @@ function SeatPanel(p: {
     if (l >= b.left && r <= b.right) return;
     box.scrollLeft += l - b.left - 8;
   }, [pickKey]);
+  // 部署卡放不下时横滚：被截断的那一边淡出，看得出后面还有卡（macOS 的滚动条不滚就不显示，截半张卡很容易漏看）。
+  const [cardsMore, setCardsMore] = useState("");
+  const hasCards = cards.length > 0;
+  useEffect(() => {
+    const box = cardsRef.current;
+    if (!box) return;
+    const update = () => {
+      const left = box.scrollLeft > 2;
+      const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 2;
+      setCardsMore(left && right ? "both" : left ? "left" : right ? "right" : "");
+    };
+    const ro = new ResizeObserver(update);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(box);
+      for (const c of box.children) ro.observe(c);
+      update();
+    };
+    const mo = new MutationObserver(watch);
+    mo.observe(box, { childList: true });
+    box.addEventListener("scroll", update, { passive: true });
+    watch();
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      box.removeEventListener("scroll", update);
+    };
+  }, [hasCards]);
   return (
     <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
@@ -3084,7 +3113,7 @@ function SeatPanel(p: {
           {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
         {cards.length > 0 && (
-          <ul className="unit-cards" ref={cardsRef}>
+          <ul className="unit-cards" ref={cardsRef} data-more={cardsMore || undefined}>
             {cards.map((g) => (
               <Fragment key={g.id}>
                 <UnitCard
