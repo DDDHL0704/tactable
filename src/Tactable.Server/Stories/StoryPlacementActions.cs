@@ -123,7 +123,11 @@ internal sealed partial class StoryEngine
                 .Select(id => board.Figures.Find(figure => figure.Id == id))
                 .OfType<FigureView>().Where(figure => !figure.Defeated && !figure.IsWithdrawn
                     && !state.EvacuatedFigures.Contains(figure.Id))).ToArray(),
-            "figure.place" => board.Figures.Where(figure => IsDeployed(figure)
+            // 只放回入过场又被换图收起的棋子，还没部署的组不算。
+            "figure.place" => board.Figures.Where(figure => (action.OffMapOnly
+                    ? !IsDeployed(figure) && state.DeployedFigures.Contains(figure.Id) && !figure.Defeated
+                        && !figure.IsWithdrawn && !state.EvacuatedFigures.Contains(figure.Id)
+                    : IsDeployed(figure))
                 && (action.Selector is { } selector ? SelectsFigure(selector, figure)
                     : figure.Id == interactingFigureId)).ToArray(),
             "hero.place" => board.Figures.Where(figure => !figure.Defeated && !figure.IsWithdrawn
@@ -200,7 +204,7 @@ internal sealed partial class StoryEngine
         for (;;)
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
-            if (placement.Origin?.Cells is { } cells && figure is not null)
+            if (placement.Origin is { Kind: "figureCells", Cells: { } cells } && figure is not null)
             {
                 // 规则参考手册第 10 页。按原组内序号找起点，跳过已离场的棋子不会改变后续起点。
                 var group = board.Groups.Single(item => item.Id == figure.GroupId);
@@ -209,8 +213,10 @@ internal sealed partial class StoryEngine
                     return new(action.Type, "部署棋子没有对应的起点", placement.Seat);
                 origins = [new(cells[index][0], cells[index][1])];
             }
-            var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
-                deploy: deploy);
+            var candidates = placement.Origin?.Kind == "splitCells"
+                ? SplitCandidates(placement, area, figures, selected)
+                : StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
+                    deploy: deploy);
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
@@ -225,6 +231,27 @@ internal sealed partial class StoryEngine
             if (log is not null)
                 return log;
             WritePlacement(stepBoard, figure!, candidates[0]);
+        }
+    }
+
+    // 各起点分到的棋子数最多差一枚。没满的起点各取离它最近的合法格，由放置方挑。
+    private Cell[] SplitCandidates(StoryPlacementDef placement, HashSet<Cell>? area, FigureView[] figures, Cell[] selected)
+    {
+        var points = placement.Origin!.Cells!.Select(cell => new Cell(cell[0], cell[1])).ToArray();
+        var (even, extra) = Math.DivRem(figures.Length, points.Length);
+        var counts = new int[points.Length];
+        var stepBoard = board with { Figures = [.. board.Figures] };
+        for (var i = 0;; i++)
+        {
+            var near = Enumerable.Range(0, points.Length)
+                .Where(p => counts[p] < even || counts[p] == even && counts.Count(count => count > even) < extra)
+                .Select(p => (Point: p, Cells: StoryPlacement.Candidates(room, stepBoard, placement, area, [points[p]],
+                    figures[i], measureFootprint: true))).ToArray();
+            if (i == selected.Length)
+                return near.SelectMany(item => item.Cells).Distinct().ToArray();
+            // 已选的格重新归到起点，才知道哪个起点满了。
+            counts[near.First(item => item.Cells.Contains(selected[i])).Point]++;
+            WritePlacement(stepBoard, figures[i], selected[i]);
         }
     }
 
