@@ -146,8 +146,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         {
             if (state.Resolution is null)
                 state.Resolution = Resolve(state.ResultId!);
-            if (state.UsesRewardChoices)
-                CampaignRewards.ContinueChoices(batch!, state.Resolution);
+            if (batch is not null)
+                CampaignRewards.ContinueChoices(batch, state.Resolution, state.UsesRewardChoices);
             return false;
         }
 

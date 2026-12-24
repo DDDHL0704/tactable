@@ -474,6 +474,12 @@ internal static class StoryValidation
                     && reward.Text is null && reward.TextZh is null)
                 && (reward.UnitDefId is null || reward.Kind == "earnedVillain")
                 && (reward.CardDefId is null || cards.Contains(reward.CardDefId))
+                && (reward.ChooseCardDefIds is null || reward.Kind == "item" && reward.CardDefId is null
+                    && reward.Amount is null or 1 && reward.Unit is null or "fixed"
+                    && reward.HeroId is null && reward.HeroUnitDefId is null && reward.ChooseHero is null
+                    && reward.MayDefer is null && reward.ChooseCardDefIds.Length > 1
+                    && reward.ChooseCardDefIds.Distinct().Count() == reward.ChooseCardDefIds.Length
+                    && reward.ChooseCardDefIds.All(id => id is not null && cards.Contains(id)))
                 && (reward.Resource is null || reward.Kind == "value" && (reward.Resource, reward.Seat) is
                     ("xp", _) or ("credits", "p2") or ("influence", "p1"))
                 && (reward.HeroUnitDefId is null || units.ContainsKey(reward.HeroUnitDefId)
