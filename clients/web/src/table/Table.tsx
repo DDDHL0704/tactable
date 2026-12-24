@@ -164,8 +164,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const detailsShut = lastRollSeq > openedSeq;
   const openDetails = () => setOpenedSeq(lastRollSeq);
   // 地图窄时骰卡和详情合成地图底部一块，一次只展开一个（界面检查第 7 条）：详情开着时骰卡缩成一个按钮，
-  // 点它收起详情；待选指着骰卡（重掷、涌动）时骰卡优先，详情先不摆。
-  const narrow = dock.narrow;
+  // 点它收起详情；待选指着骰卡（重掷、涌动）时骰卡优先，详情先不摆。地图矮（1280×720 这类窗口）时同样处理，
+  // 不然整块骰卡压在上面，详情只剩一百来像素要自己滚。
+  const narrow = dock.narrow || dock.short;
   const shutDetails = () => setOpenedSeq(lastRollSeq - 1);
   const rollChoice = Boolean(view.action?.choice?.rollId);
   const detailsHidden = detailsShut || (narrow && rollChoice);
@@ -1601,6 +1602,8 @@ function dockRect(el: HTMLElement | null) {
 
 /** 地图窄到这个宽度（手机，或桌面窗口小、地图只剩一半宽）就按窄屏摆，和样式表里 @container (max-width: 600px) 一致。 */
 const NARROW_BOARD = 600;
+/** 地图矮到这个高度（1280×720 下上下两条座位条占掉大半）时，骰卡和详情也一次只展开一个。 */
+const SHORT_BOARD = 480;
 
 /**
  * 盯着停靠区：key 在那块变了时变（骰卡掷骰动画、展开历史会自己变高变矮，所以看子元素的尺寸和增删，不靠桌面重画），
@@ -1609,6 +1612,7 @@ const NARROW_BOARD = 600;
 function useDock() {
   const [key, setKey] = useState("");
   const [narrow, setNarrow] = useState(false);
+  const [short, setShort] = useState(false);
   const elRef = useRef<HTMLDivElement | null>(null);
   const stop = useRef<(() => void) | null>(null);
   const measure = useCallback(() => dockRect(elRef.current), []);
@@ -1621,6 +1625,7 @@ function useDock() {
       const r = dockRect(el);
       setKey(r ? `${r.left},${r.top}` : "");
       setNarrow(el.parentElement!.clientWidth <= NARROW_BOARD);
+      setShort(el.parentElement!.clientHeight <= SHORT_BOARD);
     };
     const ro = new ResizeObserver(update);
     const watch = () => {
@@ -1637,7 +1642,7 @@ function useDock() {
       mo.disconnect();
     };
   }, []);
-  return { ref, key, measure, narrow };
+  return { ref, key, measure, narrow, short };
 }
 
 /**
@@ -2534,7 +2539,8 @@ function EffectButtons({ view, run }: { view: TableView; run: Run }) {
           key={o.id}
           className="hud-end"
           disabled={!o.enabled}
-          title={o.enabled ? undefined : (o.reason ?? "")}
+          // 按钮名常是整段能力原文，样式里截成一行；悬停看全文，禁用时再接上原因。
+          title={o.enabled ? o.label : `${o.label}\n${o.reason ?? ""}`}
           onClick={() => void run({ type: "effect.activate", effectId: o.id, requestId: crypto.randomUUID(), seq: view.seq })}
         >
           {o.label}
@@ -3208,7 +3214,8 @@ function UnitCard(p: {
       <UnitArt unit={face} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
-          <strong title={origName(unit)}>{groupName(g, unit)}</strong>
+          {/* 名字折行时优先在“·”后面断（零宽空格），不把名字最后一个字单独甩到第二行。 */}
+          <strong title={origName(unit)}>{groupName(g, unit).replace(/·/g, "·\u200b")}</strong>
           {/* 一组一枚（英雄）时状态写在名字旁边；多枚的组看各枚的编号。 */}
           {g.figureIds.length === 1 &&
             stateTags(first, true).map((t) => (

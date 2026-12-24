@@ -764,6 +764,10 @@
   justify-items: center;
   gap: 12px;
   text-align: center;
+  /* 结局文字长时（1280×720、甚至 1440×900）整张卡比窗口高，“确认结算”掉到屏幕外：卡片不超过窗口，里面滚，底部按钮钉住。 */
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .me-mark {
@@ -912,8 +916,15 @@
 .me-foot {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  margin-top: 14px;
+  /* 钉在卡片底边：铺满卡片宽度、盖住内边距，上沿渐隐，滚动的正文从按钮后面过去。 */
+  position: sticky;
+  bottom: -30px;
+  justify-self: stretch;
+  margin: 14px -44px -30px;
+  padding: 18px 44px 30px;
+  background: linear-gradient(to bottom, transparent, var(--sk-panel) 18px);
 }
 
 .me-failure {
@@ -938,6 +949,9 @@
   .me-foot {
     flex-wrap: wrap;
     justify-content: center;
+    bottom: -20px;
+    margin: 14px -18px -20px;
+    padding: 18px 18px 20px;
   }
 }
 

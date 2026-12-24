@@ -846,9 +846,18 @@ select {
   width: 32px;
   height: 44px;
 }
-/* 名字放不下一行就折成两行，不省略成“迪亚拉…”。 */
+/* 名字独占第一行（费用、负伤、激活标记换到下一行），1280 下也不会把带连字符的短名从连字符处折断；
+ * 还放不下才折成两行，不省略成“迪亚拉…”。 */
+.seat-strip.campaign .unit-title {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .seat-strip.campaign .unit-title strong {
+  flex: 1 0 100%;
   white-space: normal;
+  /* 中文名按词不拆，只在“·”后、括号前这些地方折；实在没地方折才任意断。 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   line-height: 1.2;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -5664,6 +5673,14 @@ button:disabled .deploy-cost {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+}
+/* 能力按钮的名字常是整段原文：截成一行，悬停看全文（title），状态条不再被撑成三行。 */
+.hud-effects > button {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 
