@@ -812,7 +812,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
   // 点开正在走的棋子的详情时，详情停在地图右下，常把棋子和它身边的可落格盖住（棋子在图右半边时）：
   // 让地图挪开。挪一下就能把全部可落格露出来最好（focusWide），不然只露棋子和周围两格，免得走得远的棋子一选就把地图缩小。
-  const mover = walkCells && selectedId === movingId && !detailsHidden ? view.figures.find((f) => f.id === movingId && f.x !== null) : undefined;
+  // 刚激活、还没点“移动行动”时也让：小窗口上详情一出来就压住行动的那枚。
+  const actingId = view.you !== null && view.activation?.seat === view.you ? (view.action?.figureId ?? null) : null;
+  const mover = actingId && selectedId === actingId && !detailsHidden ? view.figures.find((f) => f.id === actingId && f.x !== null) : undefined;
   const moverFocus = mover
     ? [
         { x: Math.max(0, mover.x! - 2), y: Math.max(0, mover.y! - 2) },
@@ -1846,7 +1848,8 @@ function StatusHud({
       <span className="hud-round">
         第 <b>{view.round}</b> 回合
       </span>
-      {phased && !status && !deployWindow && <span className="hud-phase">激活阶段</span>}
+      {/* 有棋子在行动时名字就在旁边，阶段不再写：1440 宽时省下的位置正好让状态条留在一行。 */}
+      {phased && !status && !deployWindow && !view.action?.figureId && <span className="hud-phase">激活阶段</span>}
       {deployWindow &&
         !ended &&
         (deployDone ? (

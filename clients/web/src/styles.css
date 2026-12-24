@@ -201,9 +201,9 @@ select {
 
 /* ---- 大厅 ---- */
 
-/* 从上往下：继续最近的战役，其他战役，房间，最下面收着内容包。新对局在右上角点开。 */
+/* 从上往下：继续最近的战役，其他战役，房间，新对局，最下面收着内容包。 */
 .lobby {
-  max-width: 1120px;
+  max-width: 1400px;
   margin: 0 auto;
   padding: 44px 32px 64px;
   display: grid;
@@ -224,81 +224,114 @@ select {
   margin-left: auto;
   width: 220px;
 }
-/* 新对局：左边建战役（进书架），右边开遭遇战。 */
+/* 新对局：左边选书开战役，右边开遭遇战，两边一样高。 */
 .lobby-new {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
-  align-items: start;
-  padding: 16px;
-  background: var(--panel-2);
-  box-shadow: var(--plate);
+  gap: 14px;
 }
+
+.lobby .lobby-new > h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font: 400 24px/1.2 var(--font-display);
+  color: var(--text);
+}
+
 .lobby-new .new-campaign {
   margin: 0;
   display: grid;
+  grid-template-rows: auto;
   gap: 12px;
-  align-content: start;
 }
+
+/* 有几个内容包时上面多一行下拉，书架占剩下的高度。 */
+.lobby-new .new-campaign:has(> select) {
+  grid-template-rows: auto 1fr;
+}
+
 .lobby-new .new-campaign > select {
   justify-self: start;
 }
+
 .lobby-new .new-campaign > .primary {
-  justify-self: start;
+  place-self: start;
   padding: 10px 28px;
   font-size: 16px;
 }
-/* 大厅里的书架小一号：三本一排，简介只留两行，七八本也不用往下翻。 */
+
+/* 大厅里的书架只摆封面和书名，四本一排；简介悬停看，点进去也有。 */
+.lobby-new .book-picker {
+  width: 100%;
+  display: grid;
+}
+
 .lobby-new .bk-shelf {
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-auto-rows: minmax(clamp(140px, 19vh, 210px), auto);
   gap: 14px;
 }
+
+.lobby-new .bk-shelf li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lobby-new .bk-card {
+  aspect-ratio: auto;
+  padding: 14px 16px;
+}
+
 .lobby-new .bk-title {
-  font-size: 20px;
+  font-size: 22px;
 }
+
 .lobby-new .bk-intro {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  display: none;
 }
-.lobby-new .bk-free {
-  margin-top: 16px;
-}
-/* 继续：最近的战役，一块横向大面板。 */
+
+/* 继续：最近的战役，整条铺着打到的那一关的地图，字和按钮压在底边。 */
 .lobby-continue {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 24px;
+  min-height: clamp(180px, 30vh, 330px);
   padding: 28px 32px;
+  overflow: hidden;
   background: var(--panel-2);
   box-shadow: var(--plate), inset 6px 0 0 var(--accent);
 }
-/* 打到的那一关的地图铺在右边，往左淡掉，名字和按钮照旧看得清。 */
+
+/* 左边和底边淡掉，名字和按钮照旧看得清。 */
 .lc-cover {
   position: absolute;
-  inset: 0 0 0 auto;
-  width: 70%;
+  inset: 0 0 0 6px;
+  width: calc(100% - 6px);
   height: 100%;
-  opacity: 0.55;
-  mask-image: linear-gradient(to right, transparent, #000 60%);
+  opacity: 0.8;
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.12), #000 70%), linear-gradient(to top, rgba(0, 0, 0, 0.35), #000 60%);
+  mask-composite: intersect;
   pointer-events: none;
 }
+
 .lc-text,
 .lc-go {
   position: relative;
 }
+
 .lc-text {
   min-width: 0;
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
+
 .lobby .lobby-continue h2 {
   margin: 0;
-  font: 400 40px/1.1 var(--font-display);
+  font: 400 clamp(40px, 6vh, 58px)/1.1 var(--font-display);
   color: var(--text);
 }
+
 /* 战役名点进战役页：任务进行中时“继续”直接进房间，这里是回存档的路。 */
 .lobby .lobby-continue h2 a {
   color: inherit;
@@ -318,11 +351,26 @@ select {
 .lc-live {
   color: var(--accent);
 }
-.lc-go {
+.lobby-continue .lc-go {
   margin-left: auto;
   padding: 12px 36px;
-  font-size: 17px;
+  font-size: 18px;
 }
+/* 列表还没回来：过半秒才显出来，读得快时不闪。 */
+.lobby-continue.lc-loading {
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  box-shadow: none;
+  animation: lc-wait 0.3s 0.5s both;
+}
+
+@keyframes lc-wait {
+  from {
+    opacity: 0;
+  }
+}
+
 /* 其他战役：中等卡片。 */
 .lobby-campaigns {
   list-style: none;
@@ -427,6 +475,9 @@ select {
 }
 .create {
   display: grid;
+  /* 预览占控件剩下的高度，和左边书架对齐。 */
+  grid-template-rows: minmax(150px, 1fr);
+  grid-auto-rows: auto;
   gap: 10px;
   padding: 14px;
   border-radius: var(--radius-l);
@@ -436,7 +487,7 @@ select {
   margin: 0;
 }
 .create-preview {
-  aspect-ratio: 4 / 3;
+  position: relative;
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--board-bg);
@@ -446,6 +497,11 @@ select {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* 地图按自己的比例缩在框里，不把框撑高。 */
+.create-preview .map-thumb {
+  position: absolute;
+  inset: 0;
 }
 @media (max-width: 920px) {
   .lobby-new {
@@ -464,6 +520,19 @@ select {
   .lobby-head {
     flex-wrap: wrap;
     gap: 10px 12px;
+  }
+  /* 手机上封面两本一排，不用翻很长。 */
+  .lobby-new .bk-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(110px, auto);
+    gap: 10px;
+  }
+  .lobby-new .bk-card {
+    padding: 10px 12px;
+    white-space: normal;
+  }
+  .lobby-new .bk-title {
+    font-size: 18px;
   }
   .lobby-head .nickname {
     margin-left: 0;
@@ -900,6 +969,13 @@ select {
 .seat-strip.campaign > .card-zone {
   grid-area: 1 / 3 / 3;
   max-width: none;
+}
+/* 自己这边几位英雄各有牌时，牌区至少占两成（1440 宽三张）：带盟友共五组时原来只剩一张的位置。部署卡相应收窄，名字折成两行。 */
+.seat-area.near .seat-strip.campaign:has(.card-hero ~ .card-hero) {
+  grid-template-columns: 104px minmax(0, max-content) minmax(20%, 1fr);
+}
+.seat-area.near .seat-strip.campaign:has(.card-hero ~ .card-hero) .unit-card {
+  min-width: 126px;
 }
 /* 对方那条不为牌堆多占一行，高度让给地图：牌堆缩小一号，放在名字下面。 */
 .seat-area.far .seat-strip.campaign > .seat-head {
@@ -3687,11 +3763,12 @@ a.button.primary {
   margin-top: 8px;
 }
 .campaign-page {
-  max-width: 980px;
+  /* 一行八张牌铺满页宽，牌跟着页宽变大、行也变高：所以页宽按窗口高度放，矮屏幕上不把几位英雄挤出一屏。 */
+  max-width: clamp(980px, 114vh, 1300px);
   margin: 0 auto;
   padding: 18px 20px 48px;
   display: grid;
-  /* 列宽不跟着星图的内容撑开：星图自己横向滚动，整页不再比 980 宽、在 1024 屏上横向溢出。 */
+  /* 列宽不跟着星图的内容撑开：星图自己横向滚动，整页不在窄屏上横向溢出。 */
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-content: start;
@@ -3884,9 +3961,16 @@ a.button.primary {
   margin: 0;
   font-size: 14px;
 }
+/* 几位英雄加商店比一屏高：“完成整备”钉在窗口底边，不用滚到底才看见。 */
 .prep-panel footer {
   display: flex;
   justify-content: flex-end;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -14px -12px;
+  padding: 10px 14px 12px;
+  background: linear-gradient(to bottom, transparent, var(--panel) 10px);
 }
 .prep-wait {
   display: flex;
@@ -4564,10 +4648,16 @@ a.button.primary {
   width: 100%;
   resize: vertical;
 }
+/* 弹窗比窗口高时里面滚，按钮钉在底边，不用滚到底才找得到。 */
 .settle-modal footer {
   display: flex;
   align-items: center;
   gap: 8px;
+  position: sticky;
+  bottom: -16px;
+  margin: 0 -16px -16px;
+  padding: 12px 16px 16px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 12px);
 }
 .settled-banner {
   position: absolute;
@@ -4693,7 +4783,7 @@ a.button.primary {
   grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
 .plan-builder.wide {
-  width: min(1080px, calc(100vw - 40px));
+  width: min(1480px, calc(100vw - 80px));
 }
 /* 牌堆多时左列牌堆、右列卡；牌堆列跟着滚动停在顶上。 */
 .pb-cards {
