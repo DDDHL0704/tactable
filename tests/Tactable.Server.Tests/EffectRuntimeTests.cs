@@ -1048,6 +1048,54 @@ public sealed class EffectRuntimeTests
         Assert.Null(batch.Choice);
     }
 
+    [Theory]
+    [InlineData(""" "kind":"adjacent" """, false, 2)]
+    [InlineData(""" "kind":"adjacent","tokensOnly":true """, false, 0)]
+    [InlineData(""" "kind":"range","range":2 """, true, 2)]
+    public async Task DamageableTargetsIncludeClosedDoorsWithHealth(string filter, bool reachesFar, int enemyDamage)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        package = package with
+        {
+            Effects = [Effect("shockwave", "unit", Unit, RuleTiming.ActivationStart,
+                $$"""{"type":"forEachTarget","limit":8,"target":{"objectKind":"damageable","excludeRef":"source.figure",{{filter}}},"operations":[{"type":"damage","amount":2}]}""")],
+            Maps = [package.Maps[0] with
+            {
+                Edges =
+                [
+                    new("h:5,5", "door", false), // 与棋子共边
+                    new("h:5,3", "door", false), // 隔一格，不算相邻
+                    new("v:5,5", "door", true),
+                    new("v:6,4", "door", false) // 没有生命值
+                ]
+            }]
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var figure = NoticeFigure("source", "sources", "p1", Unit, 5, 4);
+        var enemy = NoticeFigure("enemy", "enemies", "p2", "p2-unit-1", 4, 4);
+        room.Board.Figures.AddRange([figure, enemy]);
+        room.Board.Groups.Add(new(figure.GroupId, "p1", Unit, "爆破组", false, [figure.Id]));
+        room.Board.Groups.Add(new(enemy.GroupId, "p2", enemy.UnitDefId, "敌方", false, [enemy.Id]));
+        room.Board.DoorObjects.Add("h:5,5", new("h:5,5", 2, 0, false));
+        room.Board.DoorObjects.Add("h:5,3", new("h:5,3", 5, 0, false));
+        room.Board.DoorObjects.Add("v:5,5", new("v:5,5", 5, 0, false));
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        var batch = new RuleBatch("door-damage");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "door-damage", new("p1", figure.Id));
+        rules.Drain();
+
+        Assert.DoesNotContain(room.Board.Map.Edges, edge => edge.Id == "h:5,5"); // 生命耗尽，门被移走
+        Assert.Equal(reachesFar ? 2 : 0, room.Board.DoorObjects["h:5,3"].Damage);
+        Assert.Equal(0, room.Board.DoorObjects["v:5,5"].Damage);
+        Assert.False(room.Board.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(enemyDamage, room.Board.Figures.Single(item => item.Id == enemy.Id).Damage);
+    }
+
     [Fact]
     public async Task InteractionChoiceIsUnavailableWhenNoTargetRemains()
     {
