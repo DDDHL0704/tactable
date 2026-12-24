@@ -841,7 +841,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。轮转标记随最后一枚额外标记一起转交，轮末由实际持有人交出。放置标记时只记账。
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。
 - 遭遇战指令牌的 `extraAction` 可设 `perHostileDefeat: true`。要求 `commandUser.duringActivation: true`，在 `card.commandPlay` 只执行这一步，目标为 `self`，不填 `actionKind`。按当前激活内实际被击败的敌方棋子数增加通用行动。打出前的击败一并补计，后续只加新增的次数。插入行动期间的击败归外层激活。替代击败和手动确认不计。
-- `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。由互动引发的事件可用 `context` 的 `selector: "mission.interactingFigure"` 选中当次互动的棋子。经过剧情待选仍指向原互动者。事件直接结束任务时进入任务结算时点。
+- `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。`mission.id` 在剧本房的所有时点都能读，激活、攻击、击败等窗口也按当前任务取值。`mission.eventId` 只在 `mission.event` 有值。由互动引发的事件可用 `context` 的 `selector: "mission.interactingFigure"` 选中当次互动的棋子。经过剧情待选仍指向原互动者。事件直接结束任务时进入任务结算时点。
 - 规则时点触发的剧情事件，其任务作用域效果按入队顺序运行，排在同一时点尚未执行的钩子前。剧情或效果待选恢复后沿用该顺序。
 - `extraMovement` 给正在激活的棋子增加移动点。给其他棋子时，默认存到该棋子的下次激活。填写 `immediateOutsideActivation: true` 时，激活外由控制方在当前批次选择合法终点或跳过。按地形、占格和状态计算合法路线，沿途触发移动及区域钩子，落点要能容纳完整底座。巨型棋子沿用插入移动的推离流程，推离结算完才继续原效果。花费这些点数不触发行动结束。未用完的点数立即丢弃。棋子无法移动或没有合法终点时，效果直接继续。
 - `move.mobileTransit: true` 仅用于 `mode: "voluntarySpaces"`、`destination.kind: "playerChoice"` 的选格移动。只在本条路线内按机动计算通行，墙、关闭的门及地图边界仍阻挡。终点底座的每一格都不能是阻挡或不可通行地形，即使棋子原有机动也一样。离格响应后继续校验剩余路线，移动结束后恢复原通行规则。

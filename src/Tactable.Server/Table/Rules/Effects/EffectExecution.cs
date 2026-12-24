@@ -809,6 +809,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(blast);
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
+        // 剧情事件自带任务编号。激活、攻击、击败等时点没带，按当前登记的任务取，否则只限某一关的效果永远不成立。
+        if (key == "mission.id" && Board.Story is { } mission)
+            return JsonSerializer.SerializeToElement(mission.MissionId);
         if (key == "source.isDrawnSupply" && state.Trigger.Timing == RuleTiming.SupplyDraw
             && Source.CardId is { } supplyId)
             return JsonSerializer.SerializeToElement(supplyId == state.Window.CardId);
