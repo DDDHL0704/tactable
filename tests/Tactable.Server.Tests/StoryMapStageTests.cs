@@ -275,6 +275,53 @@ public sealed class StoryMapStageTests
     }
 
     [Fact]
+    public async Task ResetSwitchReturnsFiguresSplitEvenlyBetweenPoints()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 3;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,0],[2,0],[3,0]]}]}
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"transfer","name":"转移到货仓","when":{"type":"round","timing":"statusStart"},"actions":[
+                {"type":"map.switch","stageId":"east-storage","reset":true},
+                {"type":"figure.place","offMapOnly":true,"selector":{"seat":"p1"},"placement":{"seat":"p1","nearest":true,
+                  "origin":{"kind":"splitCells","cells":[[1,6],[7,6]]}}}]}]
+            """);
+        var invalid = package.DeepClone().AsObject();
+        invalid["scenarios"]![0]!["script"]!["events"]![0]!["actions"]![1]!.AsObject().Remove("selector");
+        using (var refused = await StoryDataTests.Import(http, invalid))
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var transport = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, transport.PlayerId, token);
+        await transport.Connect(room, "运输队", token);
+        var ready = await officer.Join(room, "守卫", "p1", token);
+        var guards = ready.Groups.Single(group => group.UnitDefId == "p1-unit-1").FigureIds;
+        var spare = (await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-2" }, token))
+            .Groups.Last().FigureIds[0];
+        var table = await officer.Apply(new { type = "round.end" }, token);
+        // 前两枚都挑左边，左边满两枚后第三枚只能去右边。
+        while (table.Action.Choice is { } choice)
+            table = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                optionId = choice.Options!.OrderBy(option => option.Cell!.Value.X).First().Id, table.Seq, requestId = Guid.NewGuid() }, token);
+
+        Assert.Equal("east-storage", table.Story!.MapStageId);
+        Assert.Equal([true, true, false], guards.Select(id => Position(table, id).X <= 3).ToArray());
+        Assert.True(Position(table, guards[2]).X >= 6);
+        Assert.Equal((null, null), Position(table, spare));
+        Assert.All(table.Figures.Where(figure => figure.Owner == "p2"), figure => Assert.Null(figure.X));
+    }
+
+    [Fact]
     public async Task SwitchKeepsOrMovesInstancesAndUndoRestoresTheWholeBatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
