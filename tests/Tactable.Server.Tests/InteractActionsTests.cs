@@ -2705,6 +2705,105 @@ public sealed class InteractActionsTests
         Assert.Empty(actions.InteractionTargetIds(figure));
     }
 
+    [Fact]
+    public void SingleInteractionsTellThePlayerWhatTheyDoAndCost()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("use", new("token", "controls"), null, null, null)
+            { MovementPointCost = 0 });
+        var actor = room.Board.Figures[0];
+        var tokenId = Assert.Single(room.Board.Tokens).Id;
+        room.Board.ActionState = room.Board.ActionState with { MovementPoints = 2 };
+
+        Assert.Equal("互动：终端（不花行动）", Labels(room)![tokenId]);
+        Assert.StartsWith("打开", Labels(room)!["v:1,0"]);
+
+        SetRules(new StoryInteraction("leave", new("token", "controls"), null, null, null) { Label = "撤离", MovementPointCost = 1 });
+        Assert.Equal("撤离（1 移动点）", Labels(room)![tokenId]);
+        SetRules(new StoryInteraction("leave", new("token", "controls"), null, null, null) { Label = "撤离（1 移动点）", MovementPointCost = 1 });
+        Assert.Equal("撤离（1 移动点）", Labels(room)![tokenId]);
+        // 付不起的不列，也就没有名字。
+        SetRules(new StoryInteraction("leave", new("token", "controls"), null, null, null) { Label = "撤离", MovementPointCost = 3 });
+        Assert.DoesNotContain(tokenId, Labels(room)!.Keys);
+
+        // 有得选时照旧弹待选。
+        SetRules(new StoryInteraction("leave", new("token", "controls"), null, null, null) { Label = "撤离" },
+            new StoryInteraction("break", new("token", "controls"), null, null, null) { Label = "破坏" });
+        Assert.DoesNotContain(tokenId, Labels(room)!.Keys);
+        Assert.Contains(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
+
+        // 英雄方看不到正面，名字会说出它是什么。
+        SetRules(new StoryInteraction("leave", new("token", "controls"), null, null, null) { Label = "拆除陷阱" });
+        room.Board.Tokens[0] = room.Board.Tokens[0] with { FaceUp = false };
+        Assert.Contains(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
+        Assert.DoesNotContain(tokenId, Labels(room)!.Keys);
+
+        void SetRules(params StoryInteraction[] rules)
+        {
+            var scene = room.Package.Scenarios[0];
+            room = room with { Package = room.Package with
+                { Scenarios = [scene with { Script = scene.Script! with { Interactions = rules } }] } };
+        }
+    }
+
+    private static Dictionary<string, string>? Labels(RoomState room)
+    {
+        new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(room.Board.Figures[0], out _, out var labels);
+        return labels;
+    }
+
+    [Fact]
+    public void CampaignTokensNothingWaitsForAreNotOffered()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("other", new("token", "elsewhere"), null, null, null));
+        room = room with { Package = room.Package with { Effects = [] } };
+        var actor = room.Board.Figures[0];
+        var token = Assert.Single(room.Board.Tokens);
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = token.Id } };
+
+        Assert.DoesNotContain(token.Id, Targets());
+        Assert.Contains("可以互动", Assert.Throws<OperationError>(() => Apply(room, "interact", request)).Message);
+
+        // 剧情等着英雄方互动，就列。只等另一方的不列。
+        SetEvent("p2");
+        Assert.Contains(token.Id, Targets());
+        SetEvent("p1");
+        Assert.DoesNotContain(token.Id, Targets());
+
+        // 任务效果按目标编号触发的也列，点了别的标记的不列。
+        SetEffect("""{"type":"compare","ref":"interact.targetRef","operator":"in","value":["controls"]}""");
+        Assert.Contains(token.Id, Targets());
+        SetEffect("""{"type":"compare","ref":"interact.targetRef","operator":"in","value":["elsewhere"]}""");
+        Assert.DoesNotContain(token.Id, Targets());
+        SetEffect("""{"type":"all","all":[{"type":"compare","ref":"interact.ruleId","operator":"eq","value":"other"}]}""");
+        Assert.DoesNotContain(token.Id, Targets());
+
+        // 任务里有能互动的标记时，看不到正面的照列，不漏出哪一枚是空的。
+        room.Board.Tokens[0] = token with { FaceUp = false };
+        Assert.Contains(token.Id, Targets());
+
+        // 玩家自己放的标记没有定义，不过滤。
+        room.Board.Tokens[0] = token with { DefId = null };
+        Assert.Contains(token.Id, Targets());
+
+        string[] Targets() => new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor);
+
+        void SetEvent(string seat)
+        {
+            var scene = room.Package.Scenarios[0];
+            var item = new StoryEventDef("used", "used", "用过", new("token")
+                { State = "interacted", Refs = ["controls"], Seat = seat }, null, null, null, new("used", "用过"), null, []);
+            room = room with { Package = room.Package with
+                { Scenarios = [scene with { Script = scene.Script! with { Events = [item] } }] } };
+        }
+
+        void SetEffect(string condition)
+        {
+            var effect = new EffectDef("answer", 1, new("scenario", room.ScenarioId!), "triggered", [RuleTiming.InteractAfter], [])
+                { Conditions = JsonSerializer.Deserialize<ConditionExpr>(condition, Database.Json) };
+            room = room with { Package = room.Package with { Effects = [effect] } };
+        }
+    }
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(7, true)]

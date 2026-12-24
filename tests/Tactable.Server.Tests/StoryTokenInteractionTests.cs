@@ -285,7 +285,7 @@ public sealed class StoryTokenInteractionTests
             var options = await hero.Apply(new { type = "interact", figureId = actor.Id,
                 target = new { kind = "token", id = cart.Id } }, token);
             Assert.Equal(budget, options.Action.MovementPoints);
-            var choice = options.Action.Choice!.Options!.Single(item => item.Label == (push ? "推车" : "转运"));
+            var choice = options.Action.Choice!.Options!.Single(item => item.Label == (push ? "推车（1 移动点）" : "转运（2 移动点）"));
             var selected = await hero.Apply(Choose(options, choice.Id), token);
             Assert.Equal(budget - (push ? 1 : 2), selected.Action.MovementPoints);
             Assert.Equal(ready.Action.ActionsLeft, selected.Action.ActionsLeft);

@@ -256,15 +256,30 @@ internal sealed partial class BoardActions
 
     internal string[] InteractionTargetIds(FigureView figure) => InteractionTargetIds(figure, out _);
 
-    internal string[] InteractionTargetIds(FigureView figure, out InteractionRegionView[]? regions)
+    internal string[] InteractionTargetIds(FigureView figure, out InteractionRegionView[]? regions) =>
+        InteractionTargetIds(figure, out regions, out _);
+
+    internal string[] InteractionTargetIds(FigureView figure, out InteractionRegionView[]? regions,
+        out Dictionary<string, string>? labels)
     {
         var candidates = InteractionOptions(figure, InteractionTargets(), strict: false)
             .Where(candidate => CanSelectInteraction(figure, candidate)).ToArray();
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
             .DistinctBy(region => region.Id).ToArray();
         regions = areas.Length > 0 ? areas : null;
-        return candidates.Select(candidate => candidate.Target.Id).Distinct().ToArray();
+        var targets = candidates.GroupBy(candidate => candidate.Target.Id).ToArray();
+        // 只有一种互动时提交就直接结算，先把要做什么、花多少告诉玩家。多种互动会弹待选，不在这里写。
+        // 看不到正面的标记也不写，剧本给它起的名字会说出它是什么。
+        labels = targets.Where(target => (target.Count() == 1 || target.Key == figure.Id)
+                && !(target.First().Target.Kind == "token" && !SeesFace(target.Key)))
+            .ToDictionary(target => target.Key, target => target.First().Label);
+        if (labels.Count == 0)
+            labels = null;
+        return targets.Select(target => target.Key).ToArray();
     }
+
+    private bool SeesFace(string tokenId) => board.Tokens.Find(token => token.Id == tokenId) is { } token
+        && (board.Story is { } story ? StoryVisibility.CanSeeTokenFace(story, token, seat) : KnowsFace(token));
 
     internal bool HasFreeInteraction(FigureView figure) =>
         EffectRuntime.InteractionBlocked(room, board, figure) is null
@@ -492,6 +507,9 @@ internal sealed partial class BoardActions
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
             var actionLabel = definition.Label ?? (definition.KeepDoorClosed ? closedDoorLabel! : label);
+            // 费用不是一个行动时写进名字。有些内容自己已经写了，不重复写。
+            if (definition.MovementPointCost is { } cost && !actionLabel.Contains("移动点", StringComparison.Ordinal))
+                actionLabel += cost == 0 ? "（不花行动）" : $"（{cost} 移动点）";
             if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
                 continue;
             var rule = new InteractionRule(ruleId, position.Kind, action, target.Id,
@@ -634,6 +652,14 @@ internal sealed partial class BoardActions
         if (definitions.Length == 0 && token.DefId is not null && SkirmishControl.Scenario(room, board) is not null
             && (SkirmishCommandCards.IsTerminal(room, board, token) || !EffectRuntime.MissionRespondsToInteraction(room, board)))
             return [];
+        // 战役也一样：剧本没写怎么用的标记不列。
+        if (definitions.Length == 0 && token.DefId is not null && board.Story is not null
+            && !MissionInteractions.Responds(room, board, token, known, seat!))
+        {
+            if (strict)
+                throw new OperationError("任务没有写这枚标记可以互动");
+            return [];
+        }
         if (definitions.Length == 0)
             return [(new(InteractWithToken, kind, InteractWithToken), $"互动：{TokenLabel(token)}")];
 
