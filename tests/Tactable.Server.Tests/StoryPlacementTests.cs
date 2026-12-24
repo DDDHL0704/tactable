@@ -124,6 +124,47 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task MissionTokensUseTheirOwnNamesWithoutExposingHiddenFaces()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"call","name":"放信标","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[{"type":"token.flip","ref":"secret"},
+               {"type":"token.place","ref":"call","defId":"beacon","name":"Relay","nameZh":"中继器",
+                "placement":{"seat":"p1","regionId":"depot"}}]}
+            """, configure: package => package["scenarios"]![0]!["tokens"] = JsonNode.Parse("""
+                [{"defId":"beacon","ref":"camera","x":1,"y":4,"name":"Camera","nameZh":"监视器"},
+                 {"defId":"beacon","ref":"secret","x":2,"y":4,"faceUp":false,"name":"Trap","nameZh":"陷阱"},
+                 {"defId":"beacon","ref":"plain","x":3,"y":4}]
+                """));
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var heroView = await hero.Connect(room, "运输队", token);
+        var guardView = await guard.Join(room, "守卫", "p1", token);
+        string Label(TableView view, int x) => view.Tokens.Single(item => item.X == x && item.Y == 4).Label;
+        foreach (var view in new[] { heroView, guardView })
+        {
+            Assert.Equal("监视器", Label(view, 1));
+            Assert.DoesNotContain(view.Log, entry => entry.Text.Contains("陷阱"));
+        }
+        Assert.Equal("暗面标记", Label(heroView, 2));
+        var plain = Label(heroView, 3);
+        Assert.NotEqual("监视器", plain);
+
+        var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        Assert.Equal("陷阱", Label(opened, 2));
+        var asked = await guard.View(item => item.Seq == opened.Seq, token);
+        Assert.StartsWith("选择中继器的放置格", asked.Action.Choice!.Prompt);
+        var placed = await guard.Apply(Resolve(asked, "8,4"), token);
+        Assert.Equal("中继器", Label(placed, 8));
+        Assert.Contains(placed.Log, entry => entry.Text.Contains("放置中继器到"));
+    }
+
+    [Fact]
     public async Task PlacementResumesAfterRestartAndUndoesWithTriggeringDoor()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
