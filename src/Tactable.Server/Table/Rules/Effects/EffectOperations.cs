@@ -1107,14 +1107,8 @@ internal sealed partial class EffectExecution
             return;
         if (target is null && Arg("attackTarget").ValueKind != JsonValueKind.Undefined)
             return;
-        var attackTarget = target switch
-        {
-            { Figure: not null } => new AttackTarget("figure", target.Id),
-            { Kind: "damageable" } => new AttackTarget("token", target.Id),
-            _ => null
-        };
-        if (target is not null && attackTarget is null)
-            throw new OperationError("插入攻击的目标须为棋子或可攻击标记");
+        var attackTarget = target is null ? null : AsAttackTarget(target)
+            ?? throw new OperationError("插入攻击的目标须为棋子或可攻击物件");
         var points = Arg("points").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("points", 1);
         var attack = Read<AttackDef>("attack");
         if (ArgText("attackFrom") == "defeat.figure")

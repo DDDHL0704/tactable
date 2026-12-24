@@ -410,8 +410,7 @@ internal sealed partial class EffectExecution
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||
                     spec.ObjectKind == "token" && item.Kind == "damageable" ||
-                    spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero" ||
-                    spec.ObjectKind == "damageable" && spec.AttackTargetRadius.HasValue && item.Kind == "door") &&
+                    spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero" or "door") &&
                 (relation switch
                 {
                     "self" => item.Id == (Source.FigureId ?? state.Window.FigureId),
@@ -467,7 +466,7 @@ internal sealed partial class EffectExecution
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
-                (spec.TokensOnly != true || item.Kind == "damageable") &&
+                (spec.TokensOnly != true || item.Figure is null) &&
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
                     && (spec.Range is null || distance <= spec.Range)
                     && (spec.MinRange is null || distance >= spec.MinRange)) &&
@@ -497,7 +496,9 @@ internal sealed partial class EffectExecution
         int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??
             (from origin in Points(anchor!)
              from destination in Points(target)
-             select geometry!.Distance(origin, destination)).Min();
+             select geometry!.Distance(origin, destination)).Min()
+            // 门在边上，只有与门共边的格才算相邻。和爆破一样，数到共边的格后再数一步到门。
+            + (spec.ObjectKind == "damageable" && target.Kind == "door" ? 1 : 0);
     }
 
     private IEnumerable<EffectTarget> AttackAreaTargets(int radius)
@@ -509,7 +510,7 @@ internal sealed partial class EffectExecution
         // 复用指定占格、阻挡标记和门边的距离算法，再按可见性与可选取性收窄。
         var area = new BoardActions(rules.Room, Board, Seat, default)
             .BlastTargets(new(kind, id), cell, radius, includeCenter: true).ToHashSet();
-        return BoardTargets("damageable").Concat(SpatialObjects("door"))
+        return BoardTargets("damageable")
             .Where(item => CanTarget(item) && AsAttackTarget(item) is { } target && area.Contains(target));
     }
 
@@ -635,10 +636,13 @@ internal sealed partial class EffectExecution
                 figure.IsWithdrawn ? default : MeasureTarget.ForFigure(figure.Id),
                 EffectRuntime.FigureTags(rules.Room, Board, figure), figure, UnitDefId: figure.UnitDefId);
         }
-        if (kind == "damageable")
-            foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
-                (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat))))
-                yield return new(token.Id, token.Label, "damageable", token.Owner, TableGeometry.ObjectSightEndpoint(rules.Room, Board, token), []);
+        if (kind != "damageable")
+            yield break;
+        foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
+            (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat))))
+            yield return new(token.Id, token.Label, "damageable", token.Owner, TableGeometry.ObjectSightEndpoint(rules.Room, Board, token), []);
+        foreach (var door in DamageableDoors())
+            yield return door;
     }
 
     private IEnumerable<EffectTarget> DeploymentGroupTargets(string stateFilter)
