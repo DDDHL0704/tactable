@@ -933,7 +933,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
 | `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
-| `activation.pass` | 无 | 遭遇战常规让过，交给对方，不消耗激活标记 |
+| `activation.pass` | 无 | 遭遇战常规让过，或剧本允许的让过。交给对方，不消耗激活标记 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
@@ -1923,6 +1923,7 @@ type MissionScript = {
   doors?: StoryDoor[];
   rosterExclusions?: Partial<Record<Seat, string[]>>;
   restDamageRecoveryThroughRound?: number;
+  passActivationSeat?: Seat;
   heroDamageRecoveryLimit?: { throughRound: number; cardDefIds: string[] };
   restCost?: { trackerId: string; amount: number };
   setup?: StorySetup;
@@ -1973,6 +1974,8 @@ type StoryResultDef = {
 `restDamageRecoveryThroughRound` 填非负整数。英雄休息可治伤到该轮为止，含当轮。填 0 时所有轮次只恢复疲劳。省略时每轮都可治伤。该设置只影响休息行动。`rest.after` 在每次成功休息后触发。给事件设 `repeat: "eachMatch"` 可处理同一轮内多次休息。
 
 `heroDamageRecoveryLimit` 用于“某轮之后英雄只能靠指定的牌治伤”。第 `throughRound` 轮（含）之前照常。之后英雄的伤害只能由 `cardDefIds` 列出的牌的 `recover` 效果恢复，休息、涌动、单位能力和其他牌都不再治伤，疲劳照常恢复。非英雄单位不受影响。
+
+`passActivationSeat` 填座位。轮到该方激活部署组时可提交 `activation.pass` 让回对方，不比较双方待激活的组数，也不消耗激活标记。对方没有可激活的组时不提供。
 
 `restCost` 可指定英雄每次休息的计数器费用。`trackerId` 引用开局计数器或战役预设计数器，`amount` 为正整数。费用按计数器基础余额扣除。余额不足时休息按钮禁用，提交操作也会拒绝。扣款、恢复和 `rest.after` 效果随同一批次撤销。
 

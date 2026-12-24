@@ -4,6 +4,47 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryActivationControlTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StoryLetsOneSeatPassTheTurnBackWhileTheOtherCanStillActivate(bool allowed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1]]}]
+            """);
+        if (allowed)
+            script["passActivationSeat"] = "p2";
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var table = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal(allowed, table.Action.Available.Any(option => option.Type == "activation.pass"));
+        var pass = await hero.Do(new { type = "activation.pass" }, token);
+        Assert.Equal(allowed, pass.Ok);
+        if (!allowed)
+            return;
+
+        // 对方只有一组，激活完就没有人可以接手，不能再让。
+        Assert.False((await officer.Do(new { type = "activation.pass" }, token)).Ok);
+        var guard = Assert.Single(table.Groups, group => group.Owner == "p1");
+        await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
+        table = await officer.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("p2", table.Action.ActiveSeat);
+        Assert.DoesNotContain(table.Action.Available, option => option.Type == "activation.pass");
+        Assert.False((await hero.Do(new { type = "activation.pass" }, token)).Ok);
+    }
+
     [Fact]
     public async Task StoryFigureAdjustmentDefeatsFigureAndUndoRestoresTheBatch()
     {
