@@ -257,15 +257,16 @@ internal sealed partial class BoardActions
             [.. options.Select(option =>
             {
                 var ability = option.Ability;
-                var previewRoll = CurrentAttack.ContentSurges!.TryGetValue(ability.Id, out var effectId)
-                    ? contentSurges.TryGetValue(effectId, out var source) ? PreviewContentSurge(roll, source.Definition) : null
-                    : roll;
+                var source = CurrentAttack.ContentSurges!.TryGetValue(ability.Id, out var effectId)
+                    ? contentSurges.GetValueOrDefault(effectId) : null;
+                var previewRoll = effectId is null ? roll : source is null ? null : PreviewContentSurge(roll, source.Definition);
                 var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
                     [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
                 var index = ChoiceIndex(ability.Id);
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{SurgeLabel(definitions[index], index)}")
                 {
-                    Preview = next?.SummaryZh
+                    Preview = next?.SummaryZh,
+                    Source = source is null ? null : ChoiceSource.Of(rules, source)
                 };
             }), new(Pass, "结束花费")], SurgeChoice);
     }

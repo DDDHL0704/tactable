@@ -331,7 +331,9 @@ public sealed class StoryAutoTests
         Assert.Equal("选择信号格", choice.Prompt);
         var waiting = await guard.View(view => view.Seq == paused.Seq, token);
         Assert.Equal("p2", waiting.Action.WaitingFor);
-        Assert.Equal(new ChoiceView(choice.OptionCount), waiting.Action.Choice);
+        // 任务是公开的，等待方也看得到来源，看不到提示和选项。
+        Assert.Equal("mission", choice.Source!.Kind);
+        Assert.Equal(new ChoiceView(choice.OptionCount) { Source = choice.Source }, waiting.Action.Choice);
         Assert.Equal("activation", paused.Phase);
         Assert.Equal(before.Trackers, paused.Trackers);
         Assert.True(paused.Groups.Single(item => item.Id == group.Id).Activated);

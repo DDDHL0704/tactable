@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
@@ -28,7 +29,7 @@ internal sealed partial class StoryEngine
         var data = new FigureAdjustmentChoice([.. placementFrames],
             SaveChoiceSignals(timing));
         batch!.Ask(seat, FigureAdjustmentChoiceKind, "选择一枚棋子", options,
-            FigureAdjustmentChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json));
+            FigureAdjustmentChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }
 
@@ -75,7 +76,7 @@ internal sealed partial class StoryEngine
 
         var data = new CarrierChoice([.. placementFrames], SaveChoiceSignals(timing));
         batch!.Ask(seat, CarrierChoiceKind, "选择一名携带者", options, CarrierChoiceKind,
-            JsonSerializer.SerializeToElement(data, Database.Json));
+            JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }
 

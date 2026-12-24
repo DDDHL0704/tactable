@@ -45,7 +45,7 @@ internal sealed partial class StoryEngine
         if (extra)
             prompt = $"{prompt}（再选一项）";
         batch!.Ask(choice.Seat, ChoiceKind, prompt, options.ToArray(), ChoiceKind,
-            JsonSerializer.SerializeToElement(continuation, Database.Json));
+            JsonSerializer.SerializeToElement(continuation, Database.Json), source: ChoiceSource.Mission(room));
     }
 
     public void ResumeStoryChoice(string option, JsonElement data)

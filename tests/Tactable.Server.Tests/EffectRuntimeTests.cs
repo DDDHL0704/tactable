@@ -7171,7 +7171,7 @@ public sealed class EffectRuntimeTests
             paused = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
             Assert.Equal(2, paused.Action.Choice!.Options!.Length);
             Assert.Equal(1, paused.Trackers.Single(item => item.Id == "vp-p1").Value);
-            Assert.Equal(new ChoiceView(2), (await blue.View(view => view.Seq == paused.Seq, token)).Action.Choice);
+            Assert.Equal(new ChoiceView(2), (await blue.View(view => view.Seq == paused.Seq, token)).Action.Choice! with { Source = null });
             await using var reconnected = new TableSession(app, playerId);
             Assert.Equal(paused.Action.Choice.Id, (await reconnected.Connect(room, "红方", token)).Action.Choice!.Id);
         }
@@ -8398,7 +8398,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal(counter.Id, afterCounter.Action.Choice.RollId);
         var watchingCounter = await redAgain.View(view => view.Rolls.Any(roll => roll.Id == counter.Id && roll.Applied),
             token);
-        Assert.Equal(new ChoiceView(2) { RollId = counter.Id }, watchingCounter.Action.Choice);
+        Assert.Equal(new ChoiceView(2) { RollId = counter.Id }, watchingCounter.Action.Choice! with { Source = null });
         Assert.True(counter.Applied);
         Assert.Equal(blueId, counter.AttackerFigureId);
         Assert.Equal(redId, counter.Target!.Id);
@@ -8408,7 +8408,7 @@ public sealed class EffectRuntimeTests
         var original = await redAgain.View(view => view.Action.Choice is { Kind: "effect", RollId: not null }, token);
         var originalRoll = Assert.Single(original.Rolls, roll => roll.AttackerFigureId == redId);
         Assert.Equal(originalRoll.Id, original.Action.Choice!.RollId);
-        Assert.Equal(new ChoiceView(2) { RollId = originalRoll.Id }, resumed.Action.Choice);
+        Assert.Equal(new ChoiceView(2) { RollId = originalRoll.Id }, resumed.Action.Choice! with { Source = null });
         Assert.False(originalRoll.Applied);
         Assert.Equal(0, original.Trackers.Single(item => item.Id == "vp-p1").Value);
         var completed = await redAgain.Apply(Choose(original, "@skip"), token);
@@ -8480,7 +8480,7 @@ public sealed class EffectRuntimeTests
             Assert.Empty(view.Rolls);
             Assert.Equal(0, view.Figures.Single(figure => figure.Id == attackerId).Damage);
             var watching = await blue.View(item => item.Action.Choice?.OptionCount == choice.OptionCount, token);
-            Assert.Equal(new ChoiceView(choice.OptionCount), watching.Action.Choice);
+            Assert.Equal(new ChoiceView(choice.OptionCount) { Source = choice.Source }, watching.Action.Choice);
             var pick = Choose(view, discarded == 0 ? "@skip" : discarded.ToString());
             Assert.Equal("choiceSeat", (await blue.Do(pick, token)).Code);
             view = await red.Apply(pick, token);

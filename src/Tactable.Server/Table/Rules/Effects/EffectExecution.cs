@@ -226,7 +226,8 @@ internal static partial class EffectRuntime
         {
             rules.Ask(source.Seat, "effect", source.PromptLabel,
                 [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
-                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
+                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
+                source: new EffectExecution(rules, state).ChoiceSource);
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -311,16 +312,16 @@ internal static partial class EffectRuntime
         return state;
     }
 
-    internal static string? EventAudience(EffectWindow window) =>
-        Text(window.Values!.GetValueOrDefault("effect.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("defeat.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("test.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("roll.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("strain.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("damage.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("marker.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
+    internal static string? EventAudience(EffectWindow window) => window.Values is not { } values ? null :
+        Text(values.GetValueOrDefault("effect.audience"))
+        ?? Text(values.GetValueOrDefault("defeat.audience"))
+        ?? Text(values.GetValueOrDefault("test.audience"))
+        ?? Text(values.GetValueOrDefault("roll.audience"))
+        ?? Text(values.GetValueOrDefault("interact.audience"))
+        ?? Text(values.GetValueOrDefault("strain.audience"))
+        ?? Text(values.GetValueOrDefault("damage.audience"))
+        ?? Text(values.GetValueOrDefault("marker.audience"))
+        ?? Text(values.GetValueOrDefault("mission.eventAudience"));
 
     internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
     {
@@ -525,6 +526,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
             or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults";
+
+    internal ChoiceSource ChoiceSource => new(Rules.ChoiceSource.Of(rules, Source), Audience);
 
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
@@ -1157,7 +1160,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
-            JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId);
+            JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
+            source: ChoiceSource);
         return null;
     }
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
@@ -39,7 +40,7 @@ internal sealed partial class StoryEngine
             choices.Add(new("done", "结束移动"));
         var pending = new GroundTokenChoice([.. placementFrames], SaveChoiceSignals(frame.Timing), moved);
         batch!.Ask(action.ChooseSeat!, GroundTokenChoiceKind, claim ? "选择拿取的标记物" : "选择下一枚移动的标记物",
-            [.. choices], GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending, Database.Json));
+            [.. choices], GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }
 
@@ -86,7 +87,7 @@ internal sealed partial class StoryEngine
                 {
                     var choices = cells.Select(c => new ChoiceOptionView(PlacementOptionId(c), CellLabel.For(c.X, c.Y)) { Cell = c }).ToArray();
                     batch!.Ask(action.ChooseSeat!, PlacementChoiceKind, $"选择{token.Label}的落点", choices,
-                        GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending with { Selected = token.Id }, Database.Json));
+                        GroundTokenChoiceKind, JsonSerializer.SerializeToElement(pending with { Selected = token.Id }, Database.Json), source: ChoiceSource.Mission(room));
                     return;
                 }
                 if (pending.Selected is not null)

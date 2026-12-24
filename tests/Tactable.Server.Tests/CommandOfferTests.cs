@@ -34,6 +34,8 @@ public sealed class CommandOfferTests
         // 同名牌只列一张，每项都带手牌实例。
         Assert.Equal([cards["p1-card-01"], cards["p1-card-02"], cards["p1-card-03"], "@skip"], list.Options!.Select(o => o.Id));
         Assert.Equal([cards["p1-card-01"], cards["p1-card-02"], cards["p1-card-03"], null], list.Options!.Select(o => o.CardId));
+        Assert.Equal(["p1-card-01", "p1-card-02", "p1-card-03", null], list.Options!.Select(o => o.Source?.Id));
+        Assert.Null(list.Source);
         Assert.Equal("都不打", list.Options![^1].Label);
         var hidden = await game.Blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, game.Token);
         Assert.Equal(new ChoiceView(0), hidden.Action.Choice);
@@ -41,6 +43,10 @@ public sealed class CommandOfferTests
         // 选了要指定棋子的牌还能回头重选。
         view = await game.Choose("p1", view, cards["p1-card-02"]);
         Assert.Contains("集中射击", view.Action.Choice!.Prompt);
+        Assert.Equal(new ChoiceSourceView("card", "p1-card-02", "集中射击"), view.Action.Choice.Source);
+        // 还没打出，对手只知道有人在选。
+        hidden = await game.Blue.View(v => v.Seq == view.Seq && v.Action.Choice is not null, game.Token);
+        Assert.Equal(new ChoiceView(0), hidden.Action.Choice);
         Assert.All(view.Action.Choice.Options!.SkipLast(1), o => Assert.Equal(cards["p1-card-02"], o.CardId));
         view = await game.Choose("p1", view, "@back");
         Assert.Equal(4, view.Action.Choice!.Options!.Length);

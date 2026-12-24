@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
@@ -242,7 +243,7 @@ internal sealed partial class StoryEngine
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
             figures, selected, candidates, selectedOrigin);
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
-            JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement);
+            JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement, source: ChoiceSource.Mission(room));
     }
 
     private StoryLog MoveStoryToken(TokenView token, string reference, Cell cell)
