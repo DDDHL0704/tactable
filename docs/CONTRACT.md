@@ -231,7 +231,7 @@ type EffectDef = {
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
     "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeModifiers" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
-    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.defeatCheck" | "damage.recoverCheck" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
+    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.defeatCheck" | "damage.recoverCheck" | "figure.beforeDefeat" | "figure.beforeWound" | "interact.check" | "interact.before" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.openDeployment" | "mission.event" | "effect.activate" | "effect.after" | "special.after" | "deploy.cost" |
     "skirmish.beforeZones" | "skirmish.beforeDeployment" | "skirmish.groupDeployed" | "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" | "card.commandPlay" |
@@ -332,7 +332,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 秘密议程可在己方棋子的激活期间主动公开，并用 `grantActivationAction` 向这枚棋子授予本次激活专用的行动。目标效果使用同一牌定义、`source.activationGrant: true`、`mode: "activated"` 和 `timing: ["effect.activate"]`。效果须消耗正数行动，费用不能依赖来源牌。换到组内下一枚棋子或再次激活原棋子时，原授权不再可用。
 - 公开的跨座位附属牌用 `groupAttachment: "attached"` 提供 `effect.activate` 时，由实际激活的附属组棋子发动并支付行动。附属牌仍属于原持牌方。
 - `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
-- `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
+- `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 英雄第一次受满伤害时不发这个时点，改发 `figure.beforeWound`，在翻到负伤面之前。两者窗口字段相同，将要负伤的英雄也用 `defeat.figure` 引用。`interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
 - `interact.before` 在激活棋子选定需要花一个行动的互动后触发。可读 `interact.figure`、`interact.target`、`interact.targetKind` 和标记物的 `interact.targetRef`。绑定棋子的效果匹配实际发起者，未绑定棋子的卡牌按发起方匹配。`activated` 卡牌响应需要正面、未横置的在场牌。
 - `waiveInteractionAction` 免除当前互动的行动费用。可放在 `interact.before` 的 `test.onSuccess`。响应结束后重新检查同一个互动目标和规则。跳过响应或检定失败时，有可支付的行动就照常互动，否则结束本次操作。移动点费用和本来免费的互动沿用原流程。
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
@@ -817,7 +817,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - 附带时长的状态在对应周期结束时移除。已有同一状态时沿用现有状态实例。
 - 属性修正针对属性上限或基础值，叠加后按具体属性规则计算。 `duration.type` 只能是 `attack`、`activation`、`round` 或 `task`。在本次攻击、本次激活、本轮或本任务结束时移除修正。适用的周期须在执行时存在。
-- 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
+- 替代击败只用于时点为 `figure.beforeDefeat`、`figure.beforeWound` 或两者并列的 `replacement` 效果。牌面写“被击败时改为……”并且能救健康英雄的，两个都要填。只处理退场的只填前者。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 防守单位可在 `attack.declare` 配置带计数器费用的 `replacement` 效果，用 `modifyRoll` 的 `roll: "current"` 和 `field: "block"` 增加本次格挡。指定单位成为防守方且余额足够时，服务器在掷骰前向防守方发出 `effect` 待选。选 `pay` 才扣费并加格挡，选 `@skip` 或余额不足时直接继续攻击。扣费与本次攻击一起撤销。
 - `priorityWhileDefeatDeferred: true` 让处于暂缓击败状态的棋子所在组优先进行本方的常规激活。只在原本可用的组中筛选，不改变双方交替顺序，也不增加激活次数。候选有多组时先保留全部优先组，再按下一组指定效果筛选。解除暂缓或组不再可用时不再限制其他组。默认关闭。
 - `setActivationLimits` 按棋子实例保存整套限制，持续到本场任务结束。基础行动数在开始激活时读取，默认为 2。行动类型和次数限制立即生效。行动类型可用 `move`、`attack`、`interact`、`rest` 或 `special`。移动行动和花费已有移动点分别处理，次数按实际花费的行动计算。

@@ -575,7 +575,7 @@ internal sealed partial class EffectValidation
                 $"{label}的 attack.targeting 需要攻击方主动执行视线或攻击修正，或无费用的必选攻击修正");
         }
         var scope = new OperationScope(effect.Target, manual,
-            effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
+            effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat, RuleTiming.FigureBeforeWound),
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
             effectTimings, effect.Source.GroupAttachment, agendaKind,
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)

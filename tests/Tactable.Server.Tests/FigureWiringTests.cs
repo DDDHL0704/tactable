@@ -316,6 +316,78 @@ public sealed class FigureWiringTests
     }
 
     [Theory]
+    [InlineData(true, "recover", false)]
+    [InlineData(true, "pass", true)]
+    [InlineData(false, null, true)]
+    public async Task FirstWoundCanBeReplacedOnlyByEffectsThatAskForIt(bool includesWound, string? option, bool wounded)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string figureId;
+        TableView paused;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            var timing = includesWound ? """["figure.beforeDefeat","figure.beforeWound"]""" : """["figure.beforeDefeat"]""";
+            var rescue = JsonSerializer.Deserialize<EffectDef>($$$"""
+                {
+                  "id":"rescue", "schemaVersion":1, "source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"replacement", "timing":{{{timing}}},
+                  "conditions":{"type":"hasTargets","target":{"kind":"context","selector":"defeat.figure","objectKind":"hero"}},
+                  "choices":[{"id":"decision","prompt":"使用急救吗？","optionIds":["recover","pass"]}],
+                  "operations":[{"type":"if",
+                    "condition":{"type":"compare","ref":"choice.decision","operator":"eq","value":"recover"},
+                    "then":[{"type":"replaceDefeat","operations":[{"type":"recover","amount":3,"resource":"damage"}]}]
+                  }]
+                }
+                """, Database.Json)!;
+            using var imported = await http.PutAsJsonAsync("/api/packages/wound-window",
+                demo with
+                {
+                    Id = "wound-window", Effects = [rescue],
+                    // 没有故事书时，有耐力值的英雄方单位才算英雄。
+                    Units = [.. demo.Units.Select(unit => unit.Id == "p2-unit-1" ? unit with { Strain = 4 } : unit)]
+                }, token);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            var health = demo.Units.Single(unit => unit.Id == "p2-unit-1").Health;
+
+            roomId = await TableSession.Create(http, token, "campaign", packageId: "wound-window");
+            await using var player = new TableSession(app, playerId);
+            await player.Join(roomId, "英雄", "p2", token);
+            var created = await player.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+            figureId = created.Figures[0].Id;
+            await player.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
+            app.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0,
+                "test.lethalDamage", (rules, _) => FigureDamage.ApplyDamage(rules, figureId, health));
+            paused = await player.Apply(new { type = "round.end" }, token);
+            Assert.Equal(includesWound, paused.Action.Choice is not null);
+            Assert.Equal(!includesWound, Current(paused).IsWounded);
+            if (!includesWound)
+                return;
+            Assert.Equal(health, Current(paused).Damage);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var choice = (await restored.Connect(roomId, "英雄", token)).Action.Choice!;
+        Assert.Equal(paused.Action.Choice!.Id, choice.Id);
+        var finished = await restored.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = option,
+            seq = paused.Seq, requestId = "wound-choice" }, token);
+        Assert.Equal(wounded, Current(finished).IsWounded);
+        Assert.Equal(wounded ? 0 : Current(paused).Damage - 3, Current(finished).Damage);
+        Assert.Equal(3, Current(finished).X);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.False(Current(undone).IsWounded);
+        Assert.Equal(0, Current(undone).Damage);
+
+        FigureView Current(TableView view) => view.Figures.Single(item => item.Id == figureId);
+    }
+
+    [Theory]
     [InlineData("figure.rest", 0, true)]
     [InlineData("figure.conditionDiscard", 2, false)]
     public async Task FigureActionSpendsOneActionAndCanResumeAndUndo(
