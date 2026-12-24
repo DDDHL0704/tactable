@@ -189,6 +189,7 @@
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
 - 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
+- 场景的 `scenarios[].tokens[]` 可带 `name`、`nameZh`，写这枚标记在本场代表什么，例如 `{"defId": "t-crate", "x": 1, "y": 1, "nameZh": "监视器"}`。服务器拿它当 `TableView.tokens[].label`，日志、提示和互动名也用它。不填时用标记定义的名字。看不到正面的一方仍收到“暗面标记”。前端显示标记名时用 `label`，不要再用标记定义的名字盖掉。
 - 遭遇战终端的标记物定义填 `tokens[].kind: "terminal"`。旧包未填类型时也识别定义编号 `terminal`。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].blocksSight: true`。公开、正面、未被携带的标记物所在格遮挡穿过该格的视线，也参与共角遮挡。仍可从该格看出或看到该格。移动、推动、数格和相邻不受此字段影响。多枚叠放时只要还有一枚生效，该格就继续遮挡。
@@ -2083,7 +2084,7 @@ type StoryResultDef = {
 | `figure.place` | `selector?, offMapOnly?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。填写 `offMapOnly: true` 时改为放回入过场、现在不在图上的棋子，用在 `reset: true` 的换图之后，须填写 `selector`，已击败、撤离和从未部署的棋子不算。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `region.reveal` | `regionId`，揭示当前地图阶段中带 `hidden: true` 的区域，恢复其格子、贴图和地图边。操作进入同一批日志和撤销；重复揭示不再产生变化。 |
-| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
+| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?, name?, nameZh?`，可用 `placement` 代替坐标。`name`、`nameZh` 是这枚标记在本场的名字，见第 1 节场景标记。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
 | `token.assign` | `refs, defIds, shuffle?, revealOnAttackOrDamage?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。可攻击标记可填 `revealOnAttackOrDamage: true`，分配后指挥方也看不到暗面身份。自动攻击确认目标后、宣告效果前翻开，手动攻击在掷骰时翻开。未成为主目标的标记实际受到正伤害时也翻开。预览和手动修正不翻开。揭示仍受标记原有可见范围限制。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。用 `ref, byActor: true` 把指定标记交给本批次实际发起互动的棋子，此时省略 `refs`、`groupRef` 和 `index`。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。用 `refs` 时接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |

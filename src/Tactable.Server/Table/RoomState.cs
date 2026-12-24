@@ -270,7 +270,7 @@ internal sealed record RoomState(
         var tokens = placements.Select(token =>
         {
             var definition = definitions[token.DefId];
-            var label = ContentName.Display(definition.Name, definition.NameZh);
+            var label = ScenarioToken.Label(definition, token.Name, token.NameZh);
             var instance = new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, token.FaceUp ?? true, token.Zone)
             {
                 BackImage = definition.BackImage,

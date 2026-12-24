@@ -56,7 +56,8 @@ internal sealed partial class StoryEngine
         "status.setRules" => SetStatusRules(action),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "region.reveal" => RevealRegion(action.RegionId!),
-        "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
+        "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience,
+            action.Attackable, action.Name, action.NameZh),
         "object.set" => SetObject(action),
         "token.remove" or "token.flip" => ChangeToken(action.Ref, action.Type, action.Reason, action.ByActor),
         "token.assign" => AssignTokenFaces(action),
@@ -371,7 +372,8 @@ internal sealed partial class StoryEngine
         return new("region.reveal", $"揭示区域 {ContentName.Display(region.Name, region.NameZh)}");
     }
 
-    private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience, JsonElement attackable)
+    private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience, JsonElement attackable,
+        string? name = null, string? nameZh = null)
     {
         if ((script.MapStages is { Length: > 0 } || CurrentStage.Regions?.Any(region => region.Hidden) == true)
             && !PackageValidation.IsPlayableCell(board.Map, x, y))
@@ -381,7 +383,7 @@ internal sealed partial class StoryEngine
             throw new OperationError("标记物已在桌上");
         var definition = room.Package.Tokens.Single(token => token.Id == defId);
         var id = RoomState.NewId();
-        var label = ContentName.Display(definition.Name, definition.NameZh);
+        var label = ScenarioToken.Label(definition, name, nameZh);
         var token = new TokenView(id, definition.Id, label, definition.Color, x, y, faceUp, null)
         {
             BackImage = definition.BackImage,

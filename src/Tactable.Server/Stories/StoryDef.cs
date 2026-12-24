@@ -463,6 +463,11 @@ public sealed record StoryTokenOption(string Ref, StoryCondition? When);
 
 public sealed record StoryAction(string Type)
 {
+    // token.place 放下的标记叫什么。不填时用标记定义的名字。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryTokenOption[]? TokenOptions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
