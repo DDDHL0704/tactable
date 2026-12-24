@@ -415,7 +415,10 @@ internal static class ActionEngine
             if (board.Activation is { ActionsLeft: 0 } spent && board.ActionState.ActionsSpent
                 && board.ActionState.MovementPoints == 0
                 && !CanUseFreeInteraction(rules.Room, board, spent.Seat)
-                && !CanMoveWithoutPoints(rules.Room, board))
+                && !CanMoveWithoutPoints(rules.Room, board)
+                // 激活期间随时能付疲劳换移动点、用不花行动的能力，这时由玩家自己结束激活。
+                && StrainMoveReason(rules.Room, board, CurrentFigure(board)!) is not null
+                && !EffectRuntime.HasPublicActivation(rules.Room, board, spent.Seat))
             {
                 EndActivation(rules, spent);
                 previous = null;

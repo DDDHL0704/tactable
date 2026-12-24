@@ -1585,6 +1585,69 @@ public sealed class CampaignAgendaTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SpentActivationWaitsForFreeAbilitiesButNotForSecretAgendas(bool secret)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            var source = secret ? """{"kind":"card","ref":"secret-agenda","secretAgenda":true}"""
+                : """{"kind":"unit","ref":"p1-unit-1"}""";
+            foreach (var effect in JsonNode.Parse($$"""
+                [{"id":"drill","schemaVersion":1,"name":"操练","source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":2},
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]},
+                 {"id":"signal","schemaVersion":1,"name":"发送信号","source":{{source}},
+                  "mode":"activated","timing":["effect.activate"],"limits":{"perActivation":1},
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":3}]}]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(effect!.DeepClone());
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", token);
+        await hero.Join(room, "运输队", "p2", token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "验证收尾" }, token);
+        var started = await officer.Apply(new { type = "activation.start",
+            groupId = initial.Groups.Single(group => group.UnitDefId == "p1-unit-1").Id }, token);
+        Assert.Single(started.Action.Available, option => Is(option, "signal"));
+
+        var spent = await officer.Apply(new { type = "effect.activate",
+            effectId = started.Action.Available.Single(option => Is(option, "drill")).Id }, token);
+        if (secret)
+        {
+            // 对方看到激活迟迟不结束，就会猜到还有暗牌可用。
+            Assert.Null(spent.Activation);
+            return;
+        }
+
+        Assert.Equal(0, spent.Activation?.ActionsLeft);
+        var signal = spent.Action.Available.Single(option => Is(option, "signal"));
+        var used = await officer.Apply(new { type = "effect.activate", effectId = signal.Id }, token);
+        Assert.Equal(Threat(spent) + 3, Threat(used));
+        Assert.Null(used.Activation);
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Activation?.ActionsLeft);
+        Assert.Contains(undone.Action.Available, option => Is(option, "signal"));
+
+        static bool Is(ActionOptionView option, string id) =>
+            option.Type == "effect.activate" && option.Id!.Contains(id, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SecretAgendaGrantsActionOnlyToTheCurrentFigureForItsActivation(bool useAction)
     {
         await using var app = new TactableApp();

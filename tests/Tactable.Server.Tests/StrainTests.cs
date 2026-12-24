@@ -199,7 +199,7 @@ public sealed class StrainTests
         AssertRestState(recovered, strain: 0, damage: 1, threat: 2);
         var restedAgain = await hero.Apply(rest, token);
         AssertRestState(restedAgain, strain: 0, damage: 0, threat: 4);
-        Assert.Null(restedAgain.Activation);
+        Assert.Equal(0, restedAgain.Activation?.ActionsLeft);
         var undone = await hero.Apply(new { type = "undo" }, token);
         AssertRestState(undone, strain: 0, damage: 1, threat: 2);
         Assert.Equal(1, undone.Activation?.ActionsLeft);
