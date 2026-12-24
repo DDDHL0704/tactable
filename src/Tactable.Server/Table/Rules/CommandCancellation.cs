@@ -49,7 +49,8 @@ internal static partial class CommandPlay
                         ActionEngine.Unit(rules.Room, f).Tags ?? []).Contains(cancel.FriendlyGroupTag!))
                 .Select(f => f.GroupId).Distinct().Count();
             if (cost <= limit && names.Add(def.Name))
-                yield return new(card.Id, ContentName.Display(def.Name, def.NameZh)) { CardId = card.Id };
+                yield return new(card.Id, ContentName.Display(def.Name, def.NameZh))
+                    { CardId = card.Id, Source = ChoiceSource.Card(rules.Room.Package, def.Id) };
         }
     }
 
@@ -69,7 +70,8 @@ internal static partial class CommandPlay
                     continue;
                 rules.Ask(seat, "effect", $"是否取消指令牌「{ContentName.Display(def.Name, def.NameZh)}」？",
                     [.. options, new("@skip", "跳过")], CancelChoice,
-                    JsonSerializer.SerializeToElement(window, Database.Json), resumeSeat: rules.Seat);
+                    JsonSerializer.SerializeToElement(window, Database.Json), resumeSeat: rules.Seat,
+                    source: new(ChoiceSource.Card(rules.Room.Package, def.Id)));
                 return;
             }
 

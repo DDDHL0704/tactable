@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -24,7 +25,8 @@ internal static partial class CommandPlay
             rules.Ask(seat, "effect", "选择实际打出的手牌",
                 candidates.Select(c => new ChoiceOptionView(c.Id, PlayLabel(rules, c, def)) { CardId = c.Id }).ToArray(), PhysicalChoice,
                 JsonSerializer.SerializeToElement(new PhysicalRequest(seat, figureId, def.Id, response), Database.Json),
-                resumeSeat: rules.Seat);
+                resumeSeat: rules.Seat,
+                source: new(ChoiceSource.Card(rules.Room.Package, def.Id), StoryVisibility.Only(seat)));
             return;
         }
         Reveal(rules, new(seat, [new(id, figureId, def.Id)]), response, phase: response is null);
@@ -107,7 +109,8 @@ internal static partial class CommandPlay
                 && package.Effects?.Any(e => e.Source.Kind == "card" && e.Source.Ref == d.Id
                     && e.Timing.Contains(RuleTiming.CommandCardPlay) && e.Fallback is null) == true
                 && CommandPlayError(rules, batch.Seat, play, d) is null)
-                .Select(d => new ChoiceOptionView(d.Id, ContentName.Display(d.Name, d.NameZh))).ToArray();
+                .Select(d => new ChoiceOptionView(d.Id, ContentName.Display(d.Name, d.NameZh))
+                    { Source = ChoiceSource.Card(package, d.Id) }).ToArray();
             if (options.Length == 0)
                 throw new OperationError("弃牌堆中没有当前可主动打出的复制目标");
             rules.Ask(batch.Seat, "effect", "选择要复制的指令牌", options, CopyChoice,

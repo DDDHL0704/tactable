@@ -4722,6 +4722,8 @@ public sealed class AttackPipelineTests
             Assert.Equal("effect", choice.Kind);
             Assert.Collection(choice.Options!, item => Assert.Contains("防护", item.Label),
                 item => Assert.Contains("抵消", item.Label));
+            Assert.All(choice.Options!, item => Assert.Equal("unit", item.Source?.Kind));
+            Assert.Equal([active ? "p1-unit-1" : "p2-unit-1", "p2-unit-1"], choice.Options!.Select(item => item.Source!.Id));
             choiceId = choice.Id;
             Assert.Equal(new ChoiceView(2) { RollId = choice.RollId }, (active ? received : sent).Action.Choice);
         }

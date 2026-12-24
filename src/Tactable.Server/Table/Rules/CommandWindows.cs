@@ -163,7 +163,8 @@ internal static partial class CommandPlay
         var data = single is null ? window : window with { CardId = single.Card.Id, DefId = single.Card.DefId };
         rules.Ask(window.Seat, "effect", single is null ? CommandOffer.Prompt : $"是否打出指令牌「{single.Label}」？",
             single is null ? CommandOffer.List(offers) : [.. single.Choices, new("@skip", "跳过")],
-            PhaseChoice, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: rules.Seat);
+            PhaseChoice, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: rules.Seat,
+            source: single?.PrivateSource(window.Seat));
     }
 
     private static void ResolvePhase(RuleBatchContext rules, string option, JsonElement? data)
@@ -184,7 +185,8 @@ internal static partial class CommandPlay
             if (offer.Users.Length > 1)
             {
                 rules.Ask(window.Seat, "effect", offer.UserPrompt, offer.UserChoices,
-                    PhaseChoice, JsonSerializer.SerializeToElement(window, Database.Json), resumeSeat: rules.Seat);
+                    PhaseChoice, JsonSerializer.SerializeToElement(window, Database.Json), resumeSeat: rules.Seat,
+                    source: offer.PrivateSource(window.Seat));
                 return;
             }
             option = offer.Users[0].Id;

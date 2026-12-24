@@ -226,7 +226,8 @@ internal static partial class EffectRuntime
         {
             rules.Ask(source.Seat, "effect", source.PromptLabel,
                 [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
-                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
+                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId,
+                source: new EffectExecution(rules, state).ChoiceSource);
             return;
         }
         new EffectExecution(rules, state).Continue();
@@ -525,6 +526,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
             or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults";
+
+    internal ChoiceSource ChoiceSource => new(Rules.ChoiceSource.Of(rules, Source), Audience);
 
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));
@@ -1157,7 +1160,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
-            JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId);
+            JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
+            source: ChoiceSource);
         return null;
     }
 

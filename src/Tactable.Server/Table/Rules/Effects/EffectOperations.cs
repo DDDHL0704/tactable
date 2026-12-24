@@ -1133,7 +1133,8 @@ internal sealed partial class EffectExecution
             CountsAsAction: Arg("countsAsAction").ValueKind == JsonValueKind.True,
             Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
             Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
-            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id);
+            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id)
+            { Source = ChoiceSource };
 
     private string? ResolveAttackWeapon(string? selector) => selector switch
     {
@@ -1523,7 +1524,8 @@ internal sealed partial class EffectExecution
     {
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
-            RerollFlag = rerollFlag
+            RerollFlag = rerollFlag,
+            Source = type == "rerollDie" ? ChoiceSource : null
         });
         state.Changed = true;
     }

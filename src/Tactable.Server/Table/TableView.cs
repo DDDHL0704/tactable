@@ -149,7 +149,12 @@ public sealed record ChoiceView(int OptionCount,
     public string? RollId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AgendaReturnCardView[]? AgendaReturnOrder { get; init; }
+    // 选择方以外只在来源公开时才有。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceSourceView? Source { get; init; }
 }
+// Kind 是 card、unit、condition 或 mission，Id 是对应的内容编号。
+public sealed record ChoiceSourceView(string Kind, string Id, string Label);
 public sealed record AgendaReturnCardView(string CardDefId, string Label);
 public sealed record PlacementChoiceView(string FigureId, string FigureLabel, int Index, int Total, Cell[] SelectedCells);
 public sealed record ActionNoticeView(string Id, string Text);
@@ -170,6 +175,10 @@ public sealed record ChoiceOptionView(string Id, string Label)
     // 这一项要打出的手牌实例。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CardId { get; init; }
+
+    // 各选项来自不同的牌或单位时，逐项写明。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceSourceView? Source { get; init; }
 }
 public sealed record InstanceMarkerView(string Id, string Label, int Count);
 public sealed record SecretMarkerView
