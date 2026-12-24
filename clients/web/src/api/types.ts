@@ -682,7 +682,7 @@ export type TargetRegion = { id: string; label: string; cells: { x: number; y: n
  * 选项带 `cell`（零基）时地图准星画在那格（目标改向，#251）；逐枚放置另给 `placement`，已选格按选取顺序排。
  */
 /** 待选从哪来（#1169）：kind 是 card、unit、condition 或 mission，id 是内容编号，label 直接显示（同种单位带编号）。 */
-export type ChoiceSource = { kind: string; id: string; label: string };
+export type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string };
 export type ChoiceView = {
   optionCount: number;
   id?: string;
