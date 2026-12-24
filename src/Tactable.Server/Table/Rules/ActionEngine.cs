@@ -1078,6 +1078,15 @@ internal static class ActionEngine
         var noExitRegions = regions
             .Where(region => region.PreventMovementExit)
             .Select(region => region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet()).ToArray();
+        if (regions.Where(region => region.ConfinedUnitDefIds?.Contains(figure.UnitDefId) == true)
+            .SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet() is { Count: > 0 } confined)
+        {
+            forbidden ??= [];
+            forbidden.UnionWith(from x in Enumerable.Range(0, map.Width)
+                from y in Enumerable.Range(0, map.Height)
+                where !confined.Contains(new Cell(x, y))
+                select new Cell(x, y));
+        }
         var directionRegions = voluntary && MissionAffiliation.Seat(room.Package, figure) is { } missionSeat
             ? (from region in regions
                where region.VoluntaryMovementDirections?.GetValueOrDefault(missionSeat) is not null
