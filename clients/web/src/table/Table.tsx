@@ -3214,8 +3214,12 @@ function UnitCard(p: {
       <UnitArt unit={face} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
-          {/* 名字折行时优先在“·”后面断（零宽空格），不把名字最后一个字单独甩到第二行。 */}
-          <strong title={origName(unit)}>{groupName(g, unit).replace(/·/g, "·\u200b")}</strong>
+          {/* 名字折行时优先在“·”后面断（<wbr>，不往文字里塞零宽字符），不把名字最后一个字单独甩到第二行。 */}
+          <strong title={origName(unit)}>
+            {groupName(g, unit)
+              .split("·")
+              .map((part, i, all) => (i < all.length - 1 ? [part + "·", <wbr key={i} />] : part))}
+          </strong>
           {/* 一组一枚（英雄）时状态写在名字旁边；多枚的组看各枚的编号。 */}
           {g.figureIds.length === 1 &&
             stateTags(first, true).map((t) => (
