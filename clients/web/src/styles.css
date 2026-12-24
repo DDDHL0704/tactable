@@ -227,7 +227,7 @@ select {
 /* 新对局：左边建战役（进书架），右边开遭遇战。 */
 .lobby-new {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 440px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 16px;
   align-items: start;
   padding: 16px;
@@ -248,7 +248,7 @@ select {
   padding: 10px 28px;
   font-size: 16px;
 }
-/* 大厅里的书架小一号：两三本一排，简介只留两行。 */
+/* 大厅里的书架小一号：三本一排，简介只留两行，七八本也不用往下翻。 */
 .lobby-new .bk-shelf {
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 14px;
@@ -263,16 +263,31 @@ select {
   overflow: hidden;
 }
 .lobby-new .bk-free {
-  margin-top: 4px;
+  margin-top: 16px;
 }
 /* 继续：最近的战役，一块横向大面板。 */
 .lobby-continue {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 24px;
   padding: 28px 32px;
   background: var(--panel-2);
   box-shadow: var(--plate), inset 6px 0 0 var(--accent);
+}
+/* 打到的那一关的地图铺在右边，往左淡掉，名字和按钮照旧看得清。 */
+.lc-cover {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 70%;
+  height: 100%;
+  opacity: 0.55;
+  mask-image: linear-gradient(to right, transparent, #000 60%);
+  pointer-events: none;
+}
+.lc-text,
+.lc-go {
+  position: relative;
 }
 .lc-text {
   min-width: 0;
@@ -4554,15 +4569,44 @@ a.button.primary {
   gap: 6px;
   padding: 12px 16px 0;
 }
-.pb-tab.on {
+/* 正在改的方案：标签就是改名框，框线用本方颜色。 */
+.pb-name {
+  width: 200px;
+  font-weight: 600;
   border-color: var(--seat);
-  color: var(--text);
   background: var(--seat-soft);
 }
-.pb-name {
-  justify-self: start;
-  width: 240px;
-  font-weight: 600;
+/* 已选的部署组：贴着底栏排一条，头像加费用，同一个单位多组时写 ×2。 */
+.pb-army {
+  list-style: none;
+  margin: 0;
+  padding: 10px 16px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 112px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.pb-army + footer {
+  border-top: 0;
+}
+.pb-army button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 0;
+  background: var(--panel-2);
+}
+.pb-army button:hover {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.pb-army .pb-art {
+  width: 38px;
+  height: 38px;
+}
+.pb-army b {
+  font: 700 14px/1 var(--font-num);
 }
 .pb-units {
   list-style: none;
@@ -4622,7 +4666,7 @@ a.button.primary {
   right: -8px;
 }
 .plan-builder {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
 .plan-builder.wide {
   width: min(1080px, calc(100vw - 40px));

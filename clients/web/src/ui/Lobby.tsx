@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/rest";
 import { MAX_ZIP, peekPackage } from "../api/zip";
-import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
+import type { Campaign, CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
-import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
+import { BookPicker, BookSetup, missionMap } from "../campaign/StoryCampaign";
 import { choosingIn, useActiveChoices } from "../campaign/activeChoices";
 import { toBody, useEsc } from "../campaign/StoryParts";
-import type { CampaignHero, Storybook } from "../campaign/story";
+import { bookName, type CampaignHero, type Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
-import { MapThumb } from "../table/MapThumb";
+import { MapCover, MapThumb } from "../table/MapThumb";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
 
@@ -57,8 +57,18 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const sorted = [...(campaignList.items ?? [])].sort((a, b) => Number(Boolean(b.activeRoomId)) - Number(Boolean(a.activeRoomId)) || b.updatedAt.localeCompare(a.updatedAt));
   const hero = sorted[0];
   const others = sorted.slice(1);
-  const empty = rooms?.length === 0 && campaignList.items?.length === 0;
-  const showNew = creating || empty;
+  // 自己战役正在打的房间，上面的战役那一条已经能直接进，不再列第二遍。
+  const mine = new Set(sorted.map((c) => c.activeRoomId));
+  // 战役列表没回来前先不列，免得自己的房间闪一下又换成上面那条；读不到战役时照列，还有路进房间。
+  const open = campaignList.items || campaignList.error ? (rooms?.filter((r) => !mine.has(r.roomId)) ?? []) : [];
+  // 还没有自己的战役时书架直接摆出来，不用先找“新对局”；桌上已有的房间（多半是对方开好等人的）排在它前面。
+  const fresh = campaignList.items?.length === 0 && rooms !== null;
+  const newGame = packages.length > 0 && (
+    <section className="lobby-new">
+      <NewCampaign packages={packages} preferred={hero?.packageId} onFailure={setFailure} />
+      <CreateRoom packages={packages} onCreated={onEnter} />
+    </section>
+  );
 
   return (
     <div className="lobby">
@@ -74,20 +84,15 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
             setNickname(e.target.value.trim());
           }}
         />
-        {packages.length > 0 && !empty && (
-          <button className={showNew ? "on" : ""} aria-expanded={showNew} onClick={() => setCreating((v) => !v)}>
+        {packages.length > 0 && !fresh && (
+          <button className={creating ? "on" : ""} aria-expanded={creating} onClick={() => setCreating((v) => !v)}>
             新对局
           </button>
         )}
       </header>
       {roomError && <p className="error">连不上服务器：{roomError}</p>}
       {failure && <p className="error">{failure}</p>}
-      {showNew && packages.length > 0 && (
-        <section className="lobby-new">
-          <NewCampaign packages={packages} preferred={hero?.packageId} onFailure={setFailure} />
-          <CreateRoom packages={packages} onCreated={onEnter} />
-        </section>
-      )}
+      {creating && !fresh && newGame}
       {campaignList.error && (
         <p className="error">
           读不到战役列表：{campaignList.error} <button className="ghost" onClick={campaignList.retry}>重试</button>
@@ -107,9 +112,9 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           ))}
         </ul>
       )}
-      {rooms && rooms.length > 0 && (
+      {open.length > 0 && (
         <ul className="rooms">
-          {rooms.map((r) => (
+          {open.map((r) => (
             <li key={r.roomId}>
               <button className="room" onClick={() => onEnter(r.roomId)}>
                 <strong>{r.name}</strong>
@@ -126,6 +131,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           ))}
         </ul>
       )}
+      {fresh && newGame}
       {/* 内容包是做内容的人用的，收在最下面。 */}
       <footer className="lobby-foot">
         <button className="ghost" aria-expanded={contentOpen} onClick={() => setContentOpen((v) => !v)}>
@@ -243,19 +249,23 @@ function CampaignState({ campaign: c, choosing }: { campaign: CampaignSummary; c
 /**
  * 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间，房间在等本人选择时写“回房选择”（#672）；
  * 轮到本人整备时按钮写“去整备”，还是进存档页。
+ * 按书走的战役再读一次存档和内容包，写明打到哪一关、铺上那一关的地图；没读到就只有名字和状态，不耽误点继续。
  */
 function Continue({ campaign: c, packageName, choosing }: { campaign: CampaignSummary; packageName: string; choosing: boolean }) {
   const campaignHref = `#/campaign/${encodeURIComponent(c.id)}`;
   const href = c.activeRoomId ? `#/room/${encodeURIComponent(c.activeRoomId)}` : campaignHref;
   const preparing = !c.activeRoomId && c.preparationTurn === "you";
+  const at = useStoryAt(c);
   return (
     <section className="lobby-continue">
+      {at?.map && <MapCover className="lc-cover" map={at.map} w={14} h={3} />}
       <div className="lc-text">
         <h2>
           <a href={campaignHref}>{c.name}</a>
         </h2>
         <p>
-          <span>{packageName}</span>
+          {!at ? <span>{packageName}</span> : bookName(at.book) !== c.name && <span>{bookName(at.book)}</span>}
+          {at?.scenario && <span>{zhName(at.scenario)}</span>}
           {c.activeRoomId ? (
             <span className="lc-live">任务进行中</span>
           ) : c.preparationTurn === "opponent" ? (
@@ -270,6 +280,28 @@ function Continue({ campaign: c, packageName, choosing }: { campaign: CampaignSu
       </a>
     </section>
   );
+}
+
+/** 按书走的战役打到哪一关：正在打的，没有就是刚打完的，还没开打是第一关。自由战役和没读到时是空的。 */
+function useStoryAt(c: CampaignSummary) {
+  const [read, setRead] = useState<{ campaign: Campaign; pkg: ContentPackage } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setRead(null);
+    Promise.all([api.campaign(c.id), api.package(c.packageId)]).then(
+      ([campaign, pkg]) => live && setRead({ campaign, pkg }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [c.id, c.packageId]);
+  const story = read?.campaign.story;
+  const book = story && read.pkg.storybooks?.find((b) => b.id === story.storybookId);
+  if (!book) return null;
+  const id = story.active ?? story.played[story.played.length - 1]?.missionId ?? (story.next.length === 1 ? story.next[0] : undefined);
+  const mission = book.missions.find((m) => m.id === id);
+  return { book, scenario: read.pkg.scenarios.find((s) => s.id === mission?.scenarioId), map: missionMap(book, read.pkg, id) };
 }
 
 /** “12 月 9 日 18:57”这样的上次时间；今天的只写时间。 */
@@ -321,7 +353,7 @@ function StoryVeil(props: { pkg: ContentPackage; books: Storybook[]; initial?: S
         {book ? (
           <BookSetup book={book} pkg={pkg} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => onCreate({ book, seat, heroes })} />
         ) : (
-          <BookPicker books={books} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={onFree} />
+          <BookPicker books={books} pkg={pkg} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={onFree} />
         )}
       </div>
     </div>
@@ -392,7 +424,7 @@ function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSumm
       )}
       {error && <p className="error">读不到内容包：{error}</p>}
       {books.length > 0 ? (
-        <BookPicker books={books} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={() => create()} />
+        <BookPicker books={books} pkg={pkg} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={() => create()} />
       ) : (
         <button className="primary" disabled={busy || !pkg} onClick={() => create()}>
           建战役
@@ -450,8 +482,10 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
 
   // 默认场景只从当前包取。换包时清掉手选项，加载期间就没有能开局的场景。
   const list = pkg ? scenariosFor(pkg, mode) : [];
-  const scenario = picked ? list.find((s) => s.id === picked) : list[0];
-  const map = pkg?.maps.find((m) => m.id === scenario?.mapId);
+  // 先摆一张有板块图的，个别场景的地图还没有图，不拿灰格子当门面。
+  const mapOf = (s?: ScenarioDef) => pkg?.maps.find((m) => m.id === s?.mapId);
+  const scenario = picked ? list.find((s) => s.id === picked) : (list.find((s) => mapOf(s)?.images?.length) ?? list[0]);
+  const map = mapOf(scenario);
 
   const create = async () => {
     if (!scenario) return;

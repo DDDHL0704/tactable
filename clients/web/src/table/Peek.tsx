@@ -5,22 +5,27 @@ import type { ContentPackage, Owner, UnitDef } from "../api/types";
 import { cardImage, UnitSurges } from "./UnitStats";
 
 /**
- * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出。
+ * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出；贴着窗口底边的放正上方。
  * 高度随中文说明长短变化，先按顶端对齐画一次，量出实际高度后再收进屏幕里；左右也收进屏幕，窄屏上不出界。
  * pinned 是点开的大图（里面有按钮）：能点，样式上和悬停的一样。
  */
 export function Peek({ rect, width, pinned, children }: { rect: DOMRect; width: number; pinned?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
-  const left = Math.max(8, Math.min(toRight ? rect.right + 12 : rect.left - 12 - width, window.innerWidth - width - 8));
-  const [top, setTop] = useState(rect.top);
+  const inside = (x: number) => Math.max(8, Math.min(x, window.innerWidth - width - 8));
+  const beside = inside(toRight ? rect.right + 12 : rect.left - 12 - width);
+  const [at, setAt] = useState({ left: beside, top: rect.top });
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight ?? 0;
-    setTop(Math.max(8, Math.min(rect.top + rect.height / 2 - h / 2, window.innerHeight - h - 8)));
+    const middle = rect.top + rect.height / 2 - h / 2;
+    // 贴着窗口底边的一排（座位条、组军底栏）：放旁边会盖住同一排的邻居，上面放得下就放正上方。
+    const above = rect.top - 12 - h;
+    if (!pinned && middle + h > window.innerHeight - 8 && above >= 8) setAt({ left: inside(rect.left), top: above });
+    else setAt({ left: beside, top: Math.max(8, Math.min(middle, window.innerHeight - h - 8)) });
   }, [rect]);
   // 挂到 body 上：检视面板这类带毛玻璃（backdrop-filter）的祖先会让 fixed 定位跟着它走。
   return createPortal(
-    <div ref={ref} className={pinned ? "peek pinned" : "peek"} style={{ left, top, width }}>
+    <div ref={ref} className={pinned ? "peek pinned" : "peek"} style={{ ...at, width }}>
       {children}
     </div>,
     document.body,

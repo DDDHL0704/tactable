@@ -172,6 +172,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
 
   const you = campaign?.story?.you ?? null;
   const prep = campaign?.preparation ?? null;
+  // 自己整备完，长长的整备台一收，页面变短，人会被留在下面的资料区：回到顶上，下一步在那里。
+  const prepping = Boolean(you && prep?.status?.[you] === "inProgress");
+  const wasPrepping = useRef(false);
+  useEffect(() => {
+    if (wasPrepping.current && !prepping) window.scrollTo({ top: 0 });
+    wasPrepping.current = prepping;
+  }, [prepping]);
   const config = book?.preparation ?? null;
   const cards = cardIndex(pkg?.cards);
   const owned = campaign?.ownedCards ?? [];

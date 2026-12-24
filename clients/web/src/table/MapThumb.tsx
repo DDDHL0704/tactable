@@ -1,6 +1,6 @@
 import type { MapDef } from "../api/types";
 import { MapDefs } from "./mapDefs";
-import { CELL, TileBase, TileImage, Terrain } from "./MapView";
+import { CELL, isVoid, TileBase, TileImage, Terrain } from "./MapView";
 
 /** 大厅里的地图预览：只画板块和地形，不带棋子和交互。 */
 export function MapThumb({ map }: { map: MapDef }) {
@@ -11,6 +11,36 @@ export function MapThumb({ map }: { map: MapDef }) {
       <MapDefs />
       <TileBase map={map} />
       {map.images?.length ? map.images.map((im, i) => <TileImage key={i} image={im} />) : <Terrain map={map} />}
+    </svg>
+  );
+}
+
+/** 在地图上找一块 w×h 格、露出板块最多的窗口：截出来当封面，四周不留大片空白。 */
+export function fullestWindow(map: MapDef, w: number, h: number) {
+  const [cw, ch] = [Math.min(w, map.width), Math.min(h, map.height)];
+  let best = { x: 0, y: 0, w: cw, h: ch, n: -1 };
+  for (let y = 0; y + ch <= map.height; y++)
+    for (let x = 0; x + cw <= map.width; x++) {
+      let n = 0;
+      for (let j = y; j < y + ch; j++) for (let i = x; i < x + cw; i++) if (!isVoid(map, i, j)) n++;
+      if (n > best.n) best = { x, y, w: cw, h: ch, n };
+    }
+  return best;
+}
+
+/** 地图上截一块当封面，铺满外框；只画落在窗口里的板块图，不多载图片。 */
+export function MapCover({ map, w, h, className }: { map: MapDef; w: number; h: number; className?: string }) {
+  const c = fullestWindow(map, w, h);
+  const images = map.images?.filter((m) => m.x < c.x + c.w && m.x + m.w > c.x && m.y < c.y + c.h && m.y + m.h > c.y) ?? [];
+  return (
+    <svg className={className} viewBox={`${c.x * CELL} ${c.y * CELL} ${c.w * CELL} ${c.h * CELL}`} preserveAspectRatio="xMidYMid slice" aria-hidden>
+      {images.length ? images.map((im, i) => <TileImage key={i} image={im} />) : (
+        <>
+          <MapDefs />
+          <TileBase map={map} />
+          <Terrain map={map} />
+        </>
+      )}
     </svg>
   );
 }
