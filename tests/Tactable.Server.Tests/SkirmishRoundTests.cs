@@ -239,6 +239,7 @@ public sealed class SkirmishRoundTests
         Assert.False((await blue.Do(pass, token)).Ok);
         var passed = await red.Apply(pass, token);
         Assert.Equal("p2", passed.ActivationTurn);
+        Assert.Equal("红方 让过，轮到蓝方激活", passed.Log[^1].Text);
         Assert.All(passed.Groups, group => Assert.False(group.Activated));
         Assert.Equal("p1", (await red.Apply(new { type = "undo" }, token)).ActivationTurn);
         await red.Apply(pass, token);

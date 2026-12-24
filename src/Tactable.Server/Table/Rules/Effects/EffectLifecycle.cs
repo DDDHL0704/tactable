@@ -110,7 +110,30 @@ internal static partial class EffectRuntime
             return [];
         return AvailableActivations(rules)
             .Where(effect => action.ActiveSeat == seat || effect.Definition.Source.DuringAnyActivation)
-            .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true));
+            .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true)
+                { Description = Description(effect), Cost = CostLabel(effect) });
+    }
+
+    // 牌和单位的文字前端查得到，任务效果不在公开内容包里，要带上。
+    private static string? Description(ActiveEffect effect) =>
+        effect.Definition.Source.Kind is "scenario" or "mission"
+            && (effect.Definition.TextZh ?? effect.Definition.Text) is { Length: > 0 } text && text != effect.PromptLabel ? text : null;
+
+    // 按钮名里已经写了的不重复给。
+    private static string? CostLabel(ActiveEffect effect)
+    {
+        if (effect.Definition.Cost is not { } cost)
+            return null;
+        var parts = new List<string>();
+        var actions = cost.Actions ?? (cost.Type == "action" ? cost.Amount : 0);
+        if (actions > 0)
+            parts.Add($"{actions} 个行动");
+        if (cost.MovementPoints is > 0)
+            parts.Add($"{cost.MovementPoints} 移动点");
+        if (cost.Strain is > 0)
+            parts.Add($"{cost.Strain} 疲劳");
+        return parts.Count == 0 || parts.All(part => effect.PromptLabel.Contains(part, StringComparison.Ordinal))
+            ? null : string.Join("、", parts);
     }
 
     internal static IEnumerable<ActiveEffect> AvailableInsertedActivations(RuleBatchContext rules, string seat)

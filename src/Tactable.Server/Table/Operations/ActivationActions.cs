@@ -273,7 +273,7 @@ internal sealed partial class BoardActions
             throw new OperationError("现在不能让过");
         var next = seat == "p1" ? "p2" : "p1";
         board.NextActivationSeat = next;
-        return $"{room.Seats[seat].Label} 让过，轮到{room.Seats[next].Label}激活";
+        return $"让过，轮到{room.Seats[next].Label}激活";
     }
 
     private string SetActivationTurn()

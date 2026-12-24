@@ -221,10 +221,12 @@ internal sealed partial class StoryEngine
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
             {
-                var prompt = movingToken is null ? "选择放置格"
+                var prompt = movingToken is null ? PlacementPrompt(action)
                     : $"选择{(StoryVisibility.CanSeeTokenFace(state, movingToken, placement.Seat) ? movingToken.Label : "暗面标记")}的落点";
                 AskPlacement(placement.Seat, prompt, figures, selected, candidates, timing, selectedOrigin,
-                    figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
+                    figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected),
+                    // “至多几格”拆成一格一格问，当前这格就是不再推。
+                    stay: placement.PushSpaces is not null && movingToken is not null ? new(movingToken.X, movingToken.Y) : null);
                 return null;
             }
             var log = SelectPlacement(action, figures, candidates[0], ref selected);
@@ -262,11 +264,22 @@ internal sealed partial class StoryEngine
         IsDeployment(action)
         && action.Placement?.Origin?.Kind is "activeDeployment" or "deploymentRegions";
 
-    private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
-        string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null)
+    // 放标记时写清放什么、放在哪个区域。棋子的名字在 placement 里。
+    private string PlacementPrompt(StoryAction action)
     {
-        var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
-            CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
+        if (action.Type != "token.place")
+            return "选择放置格";
+        var definition = room.Package.Tokens.Single(token => token.Id == action.DefId);
+        var label = action.FaceUp == false ? "暗面标记" : ContentName.Display(definition.Name, definition.NameZh);
+        var region = Regions.FirstOrDefault(item => item.Id == action.Placement!.RegionId);
+        return region is null ? $"选择{label}的放置格" : $"选择{label}的放置格，放在{region.NameZh ?? region.Name}";
+    }
+
+    private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
+        string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null, Cell? stay = null)
+    {
+        var options = candidates.Select(cell => cell == stay ? new ChoiceOptionView(PlacementOptionId(cell), "停在这里")
+            : new ChoiceOptionView(PlacementOptionId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         var data = new PlacementChoice([.. placementFrames], SaveChoiceSignals(timing),
             figures, selected, candidates, selectedOrigin);
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,

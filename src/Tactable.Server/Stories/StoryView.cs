@@ -35,7 +35,12 @@ public sealed record StoryView(
 }
 
 public sealed record StoryDoorPlacementView(int EdgeCount, int StrainCost, string[] EdgeIds, string[] DoorIds);
-public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions);
+public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions)
+{
+    // 只有这一方看得到，另一方的视图里没有这条事件。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OnlySeat { get; init; }
+}
 public sealed record StoryRevealedEventView(string Id, long Seq, StoryText Title, StoryText Text);
 public sealed record StoryPending(string Id, StoryText Title, StoryText Hint)
 {
