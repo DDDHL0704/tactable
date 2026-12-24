@@ -255,6 +255,11 @@ internal sealed partial class BoardActions
 
     internal static bool CanPassActivation(RoomState room, BoardState board, string seat)
     {
+        if (room.Mode == "campaign")
+            return board.Activation is null && ActivationTurn(board) == seat
+                && room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Script?.PassActivationSeats?.Contains(seat) == true
+                // 对方没有能激活的组时，交棒没有意义，只能自己激活。
+                && AvailableActivationGroups(board).Any(group => group.Owner != seat);
         if (room.Mode != "skirmish" || !board.SkirmishSetupCompleted || board.Activation is not null
             || ActivationTurn(board) != seat || board.Effects.WaitingForReadyLead.Any(owner => owner != seat))
             return false;
@@ -266,7 +271,7 @@ internal sealed partial class BoardActions
     private string PassActivation()
     {
         if (!CanPassActivation(room, board, seat))
-            throw new OperationError("轮到本方且待激活部署组少于对方时才能让过");
+            throw new OperationError("现在不能让过");
         var next = seat == "p1" ? "p2" : "p1";
         board.NextActivationSeat = next;
         return $"{room.Seats[seat].Label} 让过，轮到{room.Seats[next].Label}激活";

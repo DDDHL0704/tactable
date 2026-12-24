@@ -676,6 +676,8 @@ internal sealed partial class EffectValidation
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
         Require(target.LineOfSightTo is null || (target.ObjectKind is "figure" or "hero") && Text(target.LineOfSightTo),
             $"{label}的 lineOfSightTo 需要棋子目标及非空目的地引用");
+        Require(target.AcrossWallFrom is null || target.ObjectKind == "space" && Text(target.AcrossWallFrom),
+            $"{label}的 acrossWallFrom 需要 space 目标及非空的格子引用");
         Require(target.IncludeWithdrawn != true || target is
             { ObjectKind: "hero", Range: null, LineOfSight: null, LineOfSightTo: null, NearToken: null, NearFigure: null,
                 Kind: "ally" or "enemy" or "tag" or "random" or "playerChoice" or "context" }

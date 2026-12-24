@@ -89,6 +89,10 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ObjectSightEndpointRefs { get; init; }
 
+    // 列出的座位轮到激活时可以让过，把行动交给对方。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? PassActivationSeats { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, StoryCarrierStats>? CarrierStats { get; init; }
 

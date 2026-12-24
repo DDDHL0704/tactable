@@ -37,7 +37,7 @@
 - 地图可加 `tileCells?: Record<string, [number, number][]>`。每个键是地图上一个板块实例的显示名，重名板块须各自编号。每块至少有一个有效格，同一格不能重复归属。选项同时标明该板块第一个格子的位置。
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
-- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`movementOnly: true` 只放行移动，视线、数格和相邻仍被挡住。例如墙两侧都有瓦砾时，站在瓦砾上的棋子可以翻过去：`{ "tokenDefIds": ["rubble"], "adjacent": true, "movementOnly": true }`。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - 多段门可在各段的 `passThrough` 中填写相同的 `adjacentGroup`（本图内非空分组名），仅限 `kind: "door"` 且 `adjacent: true`。发起棋子贴着组内任一段，即满足相邻要求。阵营、标记物等其他限制仍按所穿过的门段判定。省略时只看本段。
 - `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
@@ -272,7 +272,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   minFigureCost?: number | { ref: string } | { sum: unknown[] };
   maxFigureCost?: number | { ref: string } | { sum: unknown[] };
   minDamage?: number; minStrain?: number; strainBelowEndurance?: boolean; hasConditionCategory?: string;
-  includeSelf?: boolean; lineOfSight?: boolean; lineOfSightTo?: string; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
+  includeSelf?: boolean; lineOfSight?: boolean; lineOfSightTo?: string; acrossWallFrom?: string; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
   includeIncapacitated?: boolean; includeWithdrawn?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
@@ -509,6 +509,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 卡牌可填 `figureSpeedBonus: {amount, seat?, tag?, requiresAttachment?}`。该定义有公开、正面、未停用且未耗尽的场上牌时，符合所有条件的棋子速度增加正整数 `amount`，每种定义只计一次。横置仍生效。`seat` 限 p1 或 p2，省略时双方均可。`tag` 匹配单位标签。`requiresAttachment: true` 要求当前小组有附属牌，判定与 `hasGroupAttachment` 相同。
 - 棋子目标可用 `hasDeploymentCard` 筛选是否有对应部署牌。填 `true` 只选有部署牌的棋子。填 `false` 可选英雄、同伴和单位定义标为无部署牌的棋子。可用于 `source.grantTo`。
 - 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
+- 格子目标可用 `acrossWallFrom` 引用一格（例如 `choice.first`），候选只留与它共边、中间隔着一段墙的格子。只认 `kind: "wall"` 的边，门和地形边不算。没有这样的格子时没有候选。
 - 棋子目标可用 `unitUnique` 按单位定义的唯一性筛选。设为 false 只选非唯一单位，省略则不限。可与距离、关系和特性同时使用。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `deploymentState: "army"` 列出双方军队里还没全灭的部署组，棋子不必在场，包含留组，不含同伴。用 `relation` 限定本方或对方。
@@ -1310,6 +1311,8 @@ type Roll = {
 激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、`token.pickup`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
 
 遭遇战完成布置后，两组激活之间，本方轮到且待激活部署卡少于对方时，`action.available` 提供 `activation.pass`。按在场的常规组数比较，不计同伴。指定下次激活组不改变组数。手动修正仍可用 `activation.passTurn` 并写明理由。
+
+战役任务的 `script.passActivationSeats: ["p2"]` 让列出的座位也能用 `activation.pass`。轮到该方、没有组在激活、且对方还有能激活的组时提供，不比较组数。省略时战役不能让过。
 
 `figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
 

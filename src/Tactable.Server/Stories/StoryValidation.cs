@@ -279,6 +279,9 @@ internal static class StoryValidation
                 $"场景 {scenario.Id} 的计距端点引用了无效标记物");
             Require(script.ObjectSightEndpointRefs is null || ValidTokenRefs(script.ObjectSightEndpointRefs),
                 $"场景 {scenario.Id} 的视线端点引用了无效标记物");
+            Require(script.PassActivationSeats is not { } passing || passing is { Length: > 0 }
+                && passing.All(seat => seat is "p1" or "p2") && passing.Distinct().Count() == passing.Length,
+                $"场景 {scenario.Id} 的可让过激活座位无效");
             ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置", setup: true);
             foreach (var item in script.Events)

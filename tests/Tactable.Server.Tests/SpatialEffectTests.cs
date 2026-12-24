@@ -1100,6 +1100,55 @@ public sealed class SpatialEffectTests
             Assert.IsType<PendingChoice>(pending.Choice).Options.Select(option => option.Id);
     }
 
+    [Theory]
+    [InlineData(1, new[] { "cell:2:1" })]
+    [InlineData(4, new string[0])]
+    public async Task SecondMarkerGoesOnTheOtherSideOfAWallTouchingTheFirst(int column, string[] expected)
+    {
+        var room = await Create("""
+            {
+              "id":"breach","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "operations":[
+                {"type":"choose","choiceId":"first","required":true,"prompt":"选择第一格",
+                 "source":{"kind":"range","range":4,"anchor":"source.figure","objectKind":"space"}},
+                {"type":"placeToken","tokenDefId":"practice-rubble",
+                 "destination":{"kind":"context","selector":"choice.first","objectKind":"space"}},
+                {"type":"if","condition":{"type":"hasTargets",
+                   "target":{"kind":"playerChoice","objectKind":"space","acrossWallFrom":"choice.first"}},
+                 "then":[
+                   {"type":"choose","choiceId":"second","required":true,"prompt":"选择墙另一侧的格子",
+                    "source":{"kind":"playerChoice","objectKind":"space","acrossWallFrom":"choice.first"}},
+                   {"type":"placeToken","tokenDefId":"practice-rubble",
+                    "destination":{"kind":"context","selector":"choice.second","objectKind":"space"}}]}
+              ]
+            }
+            """, tokenDefs: [new("practice-rubble", "瓦砾", null, null)],
+            // 右边那条是阻挡地形的边，不算墙。
+            edges: [new("v:2,1", "wall", false), new("v:5,1", "blocking", false)]);
+        var board = room.Board;
+        var walker = Figure("walker", 0, 1) with { GroupId = "walkers" };
+        board.Figures.Add(walker);
+        board.Groups.Add(new(walker.GroupId, walker.Owner, walker.UnitDefId, walker.Label, false, [walker.Id]));
+        board.Activation = new(walker.GroupId, walker.Owner, walker.Id, 2, []) { Id = "walker-turn" };
+        var batch = new RuleBatch("breach");
+        var rules = Batch(room, batch);
+        EffectRuntime.Activate(rules, Assert.Single(EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null))).Id);
+        rules.Drain();
+        rules.Resolve($"cell:{column}:1");
+        rules.Drain();
+
+        Assert.Equal(expected, batch.Choice?.Options.Select(option => option.Id) ?? []);
+        if (expected.Length > 0)
+        {
+            rules.Resolve(expected[0]);
+            rules.Drain();
+        }
+        Assert.Null(batch.Choice);
+        Assert.Equal(expected.Length + 1, board.Tokens.Count(token => token.DefId == "practice-rubble"));
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 

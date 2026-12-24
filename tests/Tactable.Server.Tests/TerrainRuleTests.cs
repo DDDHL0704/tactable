@@ -177,8 +177,10 @@ public sealed class TerrainRuleTests
         Assert.Equal(visible, started.Action.Available.Any(item => item.Type == "attack" && item.TargetIds!.Contains(target)));
     }
 
-    [Fact]
-    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSides(bool movementOnly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -190,6 +192,8 @@ public sealed class TerrainRuleTests
         tokens.Add(JsonNode.Parse("""{"id":"green-marker","name":"绿标记"}"""));
         var edge = package["maps"]![0]!["edges"]!.AsArray().Single(item => (string?)item!["id"] == "v:6,4")!;
         edge["passThrough"] = JsonNode.Parse("""[{"tokenDefIds":["blue-marker","green-marker"]}]""");
+        if (movementOnly)
+            edge["passThrough"]![0]!["movementOnly"] = true;
         package["scenarios"]![0]!["tokens"] = JsonNode.Parse("""
             [
               {"defId":"blue-marker","x":5,"y":4},
@@ -225,9 +229,9 @@ public sealed class TerrainRuleTests
             Assert.Equal(pass, reach.Cells.Any(cell => cell is { X: 6, Y: 4, Cost: 1, CanEnd: true }));
             var measure = await hero.Invoke<MeasureResult>("QueryMeasure",
                 [new { x = 5, y = 4 }, new { x = 6, y = 4 }], token);
-            Assert.Equal(pass, measure.Distance == 1);
-            Assert.Equal(pass, measure.Adjacent);
-            Assert.Equal(pass, measure.Los);
+            Assert.Equal(pass && !movementOnly, measure.Distance == 1);
+            Assert.Equal(pass && !movementOnly, measure.Adjacent);
+            Assert.Equal(pass && !movementOnly, measure.Los);
         }
     }
 

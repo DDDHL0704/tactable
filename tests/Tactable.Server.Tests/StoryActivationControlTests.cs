@@ -49,6 +49,49 @@ public sealed class StoryActivationControlTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ScriptLetsASeatPassTheTurnOnlyWhileTheOpponentCanActivate(bool allowed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1]]}]
+            """);
+        ((JsonArray)package["units"]!).Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        script["events"] = new JsonArray();
+        if (allowed)
+            script["passActivationSeats"] = new JsonArray("p2");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var view = await hero.View(item => item.Action is not null, token);
+        Assert.Equal("p2", view.ActivationTurn);
+        Assert.Equal(allowed, view.Action!.Available.Any(option => option.Type == "activation.pass"));
+        var passed = await hero.Do(new { type = "activation.pass" }, token);
+        Assert.Equal(allowed, passed.Ok);
+        if (!allowed)
+            return;
+
+        // 交棒后守卫激活，再轮回来。守卫已没有可激活的组，不能再让过。
+        view = await officer.View(item => item.ActivationTurn == "p1", token);
+        Assert.False((await officer.Do(new { type = "activation.pass" }, token)).Ok);
+        var guard = Assert.Single(view.Groups, group => group.Owner == "p1");
+        await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
+        Assert.Equal("p2", (await officer.Apply(new { type = "activation.end" }, token)).ActivationTurn);
+        Assert.False((await hero.Do(new { type = "activation.pass" }, token)).Ok);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task DefeatingTheActingGroupReleasesTheReplacementAndSpendsTheSourceMarker(bool useSourceGroup)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

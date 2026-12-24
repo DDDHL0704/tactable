@@ -369,6 +369,13 @@ internal sealed partial class EffectExecution
         if (spec.LineOfSightTo is not null && sightDestination is not
             ({ Point.FigureId: not null } or { Kind: "space" or "token" or "door" or "damageable" }))
             return [];
+        HashSet<Cell>? acrossWall = null;
+        if (spec.AcrossWallFrom is { } wallSide)
+        {
+            if (SpatialAnchor(wallSide) is not { Kind: "space" } near)
+                return [];
+            acrossWall = TableGeometry.CellsAcrossWall(Board, near.Point.Cell);
+        }
         // 一张图有几百格。按格筛附近棋子时，棋子只筛一次，再逐格量距离。
         var nearbyFigures = spec is { ObjectKind: "space", NearFigure: { } around }
             ? Candidates(around with { Kind = "all", Range = null }, limit: false) : null;
@@ -399,6 +406,7 @@ internal sealed partial class EffectExecution
                 MatchesMapCells(spec, item.Figure) &&
                 (!targetable || CanTarget(item)) &&
                 (occupiedCells is null || !occupiedCells.Contains(item.Point.Cell)) &&
+                (acrossWall is null || acrossWall.Contains(item.Point.Cell)) &&
                 item.Id != excludedId && item.Id != excludedCandidateId &&
                 (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&

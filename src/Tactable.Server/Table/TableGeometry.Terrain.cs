@@ -52,12 +52,13 @@ internal static partial class TableGeometry
         token.FaceUp && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null))
             ? token.Terrain ?? package.Tokens.FirstOrDefault(def => def.Id == token.DefId)?.Terrain : null;
 
-    public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor)
+    public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor,
+        bool moving = false)
     {
         var passages = new Dictionary<string, Cell[]?>(StringComparer.Ordinal);
         foreach (var edge in board.Map.Edges)
         {
-            var rules = (edge.PassThrough ?? []).Where(rule => Matches(board, actor, rule)
+            var rules = (edge.PassThrough ?? []).Where(rule => (moving || !rule.MovementOnly) && Matches(board, actor, rule)
                 && (rule.TokenDefIds is null || HasMatchingEdgeTokens(board, edge.Id, rule.TokenDefIds))).ToArray();
             if (rules.Length == 0)
                 continue;
@@ -90,6 +91,11 @@ internal static partial class TableGeometry
             token.DefId == defId && token.X == cell.X && token.Y == cell.Y && token.FaceUp
             && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))));
     }
+
+    // 与指定格共边、中间隔着一段墙的格子。
+    internal static HashSet<Cell> CellsAcrossWall(BoardState board, Cell cell) =>
+        board.Map.Edges.Where(edge => edge.Kind == "wall").Select(edge => EdgeCells(edge.Id))
+            .Where(cells => cells.Contains(cell)).Select(cells => cells.Single(other => other != cell)).ToHashSet();
 
     private static Cell[] EdgeCells(string id)
     {

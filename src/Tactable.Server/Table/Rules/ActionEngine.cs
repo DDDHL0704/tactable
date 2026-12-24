@@ -1103,7 +1103,7 @@ internal static class ActionEngine
                 .Select(token => new Cell(token.X, token.Y)).ToHashSet()
             : null;
         var blocksExit = voluntary ? ExitRestriction(room, board, figure, figures, mobile) : null;
-        var traversal = TableGeometry.TraversalOverride(board, figure);
+        var traversal = TableGeometry.TraversalOverride(board, figure, moving: true);
         // 仅在自愿移动的路径图中放行。门仍阻挡视线、计距和推动。
         var throughDoors = voluntary && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.MoveThroughDoors == true;
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
