@@ -800,6 +800,79 @@ select {
   gap: 6px;
   flex: none;
 }
+/*
+ * 放不下时部署组和牌区各自横滚，不再整条滚走：遭遇战八九组时手牌原来被挤到窗外看不见。
+ * 牌区最多占一半，手牌三五张时整排看得见；战役英雄方职业牌多时在这一半里滚，另一半留给部署卡（至少一张宽）。
+ */
+.seat-strip > .unit-cards {
+  flex: 0 1 auto;
+  min-width: 248px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.seat-strip > .card-zone {
+  max-width: 50%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  /* 指着的牌会上浮 3 像素，留出这点空不被裁掉。 */
+  padding-top: 4px;
+  margin-top: -4px;
+}
+/*
+ * 战役：部署卡优先。四名英雄加盟友在 1440 宽时都看得见名字、血量和能不能选；
+ * 部署卡一起收窄（最窄 144），牌区先让位，只留牌堆那一截，职业牌按英雄叠起来，指着哪位英雄就展开他那一叠。
+ */
+.seat-strip.campaign {
+  gap: 12px;
+}
+.seat-strip.campaign > .seat-head {
+  width: 104px;
+}
+.seat-strip.campaign > .unit-cards {
+  flex: 0 1 auto;
+}
+.seat-strip.campaign .unit-card {
+  /* 名字一行放得下的宽度就够了，多出来的留给职业牌。 */
+  flex: 0 1 184px;
+  width: 184px;
+  min-width: 144px;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 6px;
+  padding-right: 8px;
+}
+.seat-strip.campaign .unit-card .unit-art.s {
+  width: 32px;
+  height: 44px;
+}
+/* 名字放不下一行就折成两行，不省略成“迪亚拉…”。 */
+.seat-strip.campaign .unit-title strong {
+  white-space: normal;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+/* 牌区让位时至少留出牌堆那一截（英雄方多一个补给牌堆），职业牌在剩下的地方横滚。 */
+.seat-strip.campaign > .card-zone {
+  flex: 0 1000 auto;
+  min-width: 150px;
+  max-width: none;
+}
+.seat-strip.campaign > .card-zone:has(.supply-pile) {
+  min-width: 206px;
+}
+.seat-strip.campaign .card-hero .mini-card {
+  transition: margin 0.15s ease, transform 0.12s;
+}
+.seat-strip.campaign .card-hero .mini-card + .mini-card {
+  margin-left: -58px;
+}
+.seat-strip.campaign .card-hero:hover .mini-card + .mini-card,
+.seat-strip.campaign .card-hero:focus-within .mini-card + .mini-card {
+  margin-left: 0;
+}
 .unit-card {
   flex: none;
   width: 236px;
@@ -5079,6 +5152,15 @@ button:disabled .deploy-cost {
 }
 .seat-area .unit-card .unit-stats {
   display: none;
+}
+/* 一组只有一枚（英雄、独特单位）时血量写成数，跟在编号后面；多枚的组看各枚编号下的血条。 */
+.chips .hp-left {
+  align-self: center;
+  font: 600 12px/1 var(--font-num);
+  color: var(--text-2);
+}
+.chips .hp-left.low {
+  color: var(--danger, #e5534b);
 }
 .inspector .hp-control .cond {
   pointer-events: none;
