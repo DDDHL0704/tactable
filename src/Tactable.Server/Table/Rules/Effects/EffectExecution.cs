@@ -312,16 +312,16 @@ internal static partial class EffectRuntime
         return state;
     }
 
-    internal static string? EventAudience(EffectWindow window) =>
-        Text(window.Values!.GetValueOrDefault("effect.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("defeat.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("test.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("roll.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("strain.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("damage.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("marker.audience"))
-        ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
+    internal static string? EventAudience(EffectWindow window) => window.Values is not { } values ? null :
+        Text(values.GetValueOrDefault("effect.audience"))
+        ?? Text(values.GetValueOrDefault("defeat.audience"))
+        ?? Text(values.GetValueOrDefault("test.audience"))
+        ?? Text(values.GetValueOrDefault("roll.audience"))
+        ?? Text(values.GetValueOrDefault("interact.audience"))
+        ?? Text(values.GetValueOrDefault("strain.audience"))
+        ?? Text(values.GetValueOrDefault("damage.audience"))
+        ?? Text(values.GetValueOrDefault("marker.audience"))
+        ?? Text(values.GetValueOrDefault("mission.eventAudience"));
 
     internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
     {
