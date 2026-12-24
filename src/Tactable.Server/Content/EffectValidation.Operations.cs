@@ -676,14 +676,15 @@ internal sealed partial class EffectValidation
                         optional: true);
                     Require(!args.Has("occupiedTarget") || String(args["mode"]) != "exactSpaces",
                         args.Label + "的 occupiedTarget 不能用于 exactSpaces");
-                    if (args.Has("mobileTransit"))
+                    foreach (var option in new[] { "mobileTransit", "choosePath" }.Where(args.Has))
                     {
-                        args.Check("mobileTransit", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                        args.Check(option, value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                         Require(String(args["mode"]) == "voluntarySpaces" && !args.Has("occupiedTarget")
                             && args["destination"] is { ValueKind: JsonValueKind.Object } landing
                             && landing.TryGetProperty("kind", out var selection) && String(selection) == "playerChoice",
-                            args.Label + "的 mobileTransit 需要 voluntarySpaces 和玩家选择终点");
+                            args.Label + $"的 {option} 需要 voluntarySpaces 和玩家选择终点");
                     }
+                    Require(!args.Has("choosePath") || !args.Has("allowStay"), args.Label + "的 choosePath 不使用 allowStay");
                     args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     ValidateBranch(args, "onMoved", scope, depth, optional: true);

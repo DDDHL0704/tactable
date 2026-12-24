@@ -4356,6 +4356,57 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, undone.Figures.Single(figure => figure.Id == actor).X);
     }
 
+    [Fact]
+    public async Task ChoosePathLetsThePlayerCrossAFigureAndStopEarly()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var move = Effect("advance", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"move","target":{"kind":"self"},"mode":"voluntarySpaces","points":4,"choosePath":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """);
+        var entered = Reward("step", "scenario", "supplies", "p1", "演习棋子进格")
+            with { Timing = [RuleTiming.FigureEnterSpace] };
+        var room = await Create(http, token, [move, entered], package =>
+        {
+            var map = package.Maps[0];
+            var terrain = Enumerable.Repeat(new string('x', map.Width), map.Height).ToArray();
+            // 上面一行也能绕过去，只选终点时最短路线不一定经过棋子。
+            terrain[0] = "x.....x" + terrain[0][7..];
+            terrain[1] = "x.....x" + terrain[1][7..];
+            return package with
+            {
+                Maps = [map with { Terrain = terrain, Edges = [] }, .. package.Maps.Skip(1)],
+                Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray()
+            };
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "运输队", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var actor = group.FigureIds[0];
+        await Place(player, "p2", 2, 1, token);
+
+        var view = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Contains("@skip", view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await player.Apply(Choose(view, "cell:2:1"), token);
+        // 棋子占着的格不能停，只能继续走。
+        Assert.DoesNotContain("finish", view.Action.Choice!.Options!.Select(option => option.Id));
+        Assert.Equal(1, view.Figures.Single(figure => figure.Id == actor).X);
+        view = await player.Apply(Choose(view, "cell:3:1"), token);
+        Assert.Contains("cell:2:1", view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await player.Apply(Choose(view, "cell:4:1"), token);
+        // 剩最后一步，不能再走进占着的格。
+        Assert.Equal(["cell:3:0", "cell:4:0", "cell:5:0", "cell:3:1", "cell:5:1", "finish"],
+            view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await player.Apply(Choose(view, "finish"), token);
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal((4, 1), (view.Figures.Single(figure => figure.Id == actor).X, view.Figures.Single(figure => figure.Id == actor).Y));
+        Assert.Equal(3, view.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
     [Theory]
     [InlineData("cell:3:1", false, false, true)]
     [InlineData("cell:3:1", false, true, false)]
