@@ -137,6 +137,8 @@ internal static class StoryValidation
                 || script.HeroDamageRecoveryLimit is { ThroughRound: >= 0, CardDefIds: { } healing }
                     && healing.All(cards.Contains),
                 $"场景 {scenario.Id} 的英雄治伤限制轮次或卡牌编号无效");
+            Require(script.PassActivationSeat is null || IsSeat(script.PassActivationSeat),
+                $"场景 {scenario.Id} 的可让过座位无效");
             objectives.UnionWith(Ids(script.Objectives, objective => objective.Id));
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
