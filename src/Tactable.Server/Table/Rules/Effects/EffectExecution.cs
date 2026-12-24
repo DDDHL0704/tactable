@@ -201,6 +201,9 @@ internal static partial class EffectRuntime
             if (defeat.Cells is { Length: > 0 } cells)
                 values.TryAdd("defeat.origin", JsonSerializer.SerializeToElement(CellRefs(cells)));
         }
+        // 攻击、休息、击败这些窗口也要能判断“在你的激活期间”。插入行动不改变正在激活的棋子。
+        if (rules.Board.Activation?.FigureId is { } activeFigureId)
+            values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(activeFigureId));
         return raw with { Seat = raw.Seat ?? trigger.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
     }
 

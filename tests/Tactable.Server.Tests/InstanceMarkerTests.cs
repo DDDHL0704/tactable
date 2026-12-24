@@ -1344,6 +1344,49 @@ public sealed class InstanceMarkerTests
         Assert.Null(settled.Figures.Single(figure => figure.Id == other).Markers);
     }
 
+    [Fact]
+    public async Task RestAndDefeatWindowsKnowWhoIsActivating()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        EffectDef DuringOwnActivation(string id, string timing) => Effect(id, "unit", "p2-unit-1", timing, """
+            [{"type":"changeMarker","markerId":"MARKER","delta":1,"target":{"kind":"self"}}]
+            """.Replace("MARKER", id)) with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "activation.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" })
+            }
+        };
+        var strike = Effect("strike", "unit", "p2-unit-1", RuleTiming.EffectActivate, """
+            [{"type":"forEachTarget","target":{"kind":"enemy","objectKind":"figure"},"limit":9,"operations":[
+              {"type":"damage","amount":99,"target":{"kind":"context","selector":"iteration.target"}}]}]
+            """) with { Mode = "activated" };
+        var room = await Create(http, token, "campaign",
+            DuringOwnActivation("rested", RuleTiming.RestAfter), DuringOwnActivation("scored", RuleTiming.FigureDefeated), strike);
+        await using var player = new TableSession(app);
+        await player.Join(room, "蓝方", "p2", token);
+        var group = await Place(player, "p2", 1, token);
+        var active = group.FigureIds[0];
+        var other = group.FigureIds[1];
+        await player.Apply(new { type = "figure.move", figureId = other, x = 2, y = 1 }, token);
+        await Place(player, "p1", 5, token);
+        static int Count(TableView view, string figureId, string marker) =>
+            view.Figures.Single(figure => figure.Id == figureId).Markers?.FirstOrDefault(item => item.Id == marker)?.Count ?? 0;
+
+        await player.Apply(new { type = "activation.start", groupId = group.Id, figureId = active }, token);
+        var rested = await player.Apply(new { type = "figure.rest", figureId = active }, token);
+        var effect = Assert.Single(rested.Action.Available, item => item.Type == "effect.activate");
+        var defeated = await player.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+
+        Assert.Equal(1, Count(rested, active, "rested"));
+        Assert.Equal(0, Count(rested, other, "rested"));
+        Assert.True(Count(defeated, active, "scored") > 0);
+        Assert.Equal(0, Count(defeated, other, "scored"));
+    }
+
     [Theory]
     [InlineData("p1", RuleTiming.AttackBeforePowerMarker)]
     [InlineData("p2", RuleTiming.AttackBeforePowerMarker)]
