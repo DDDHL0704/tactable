@@ -166,9 +166,10 @@ internal sealed class MovementEngine
             .ToArray();
     }
 
-    public IReadOnlyList<Dictionary<Cell, Cell[]>> ExactSpaceSteps(int steps, HashSet<Cell> destinations)
+    // allowShort 表示不必走满，可在途中任一合法落点停下。
+    public IReadOnlyList<Dictionary<Cell, Cell[]>> SpaceSteps(int steps, HashSet<Cell> landings, bool allowShort = false)
     {
-        if (_start is not { } start || steps <= 0 || destinations.Count == 0)
+        if (_start is not { } start || steps <= 0 || landings.Count == 0)
             return [];
 
         // 同一格可在不同步数到达。先记录每步的通路，再倒推哪些通路能走满并合法停下。
@@ -191,15 +192,17 @@ internal sealed class MovementEngine
             route.Add(layer);
             reached = layer.Values.SelectMany(next => next).ToHashSet();
         }
-        reached.IntersectWith(destinations);
-        reached.RemoveWhere(cell => !CanEnd(cell));
-        for (var step = route.Count - 1; step >= 0 && reached.Count > 0; step--)
+        reached.IntersectWith(landings);
+        for (var step = route.Count - 1; step >= 0; step--)
         {
-            route[step] = route[step]
+            var layer = route[step];
+            route[step] = layer
                 .Select(entry => (entry.Key, Next: entry.Value.Where(reached.Contains).ToArray()))
                 .Where(entry => entry.Next.Length > 0)
                 .ToDictionary(entry => entry.Key, entry => entry.Next);
             reached = route[step].Keys.ToHashSet();
+            if (allowShort && step > 0)
+                reached.UnionWith(layer.Keys.Where(landings.Contains));
         }
         return reached.Contains(start) ? route : [];
     }
@@ -458,7 +461,7 @@ internal sealed class MovementEngine
     private Cell[] Footprint(Cell anchor) =>
         _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();
 
-    private bool CanEnd(Cell anchor) => CanEnd(Footprint(anchor));
+    internal bool CanEnd(Cell anchor) => CanEnd(Footprint(anchor));
 
     internal bool CanEnd(Cell[] cells)
     {
