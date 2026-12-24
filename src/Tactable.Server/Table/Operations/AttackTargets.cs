@@ -77,7 +77,8 @@ internal sealed partial class BoardActions
     private ScenarioAttackOverride? ScenarioAttack(FigureView attacker) =>
         AttackScenario?.AttackOverrides?
             .LastOrDefault(rule => rule.UnitDefId == attacker.UnitDefId
-                && (!rule.Unarmed || FigureDamage.IsHero(room, board, attacker))
+                // 徒手只在手上没有可用武器时生效。装备被收走时用它，拿回来后自动换回武器。
+                && (!rule.Unarmed || FigureDamage.IsHero(room, board, attacker) && !CarriedWeapons(attacker).Any())
                 && (rule.Seat is null || rule.Seat == attacker.Owner)
                 && (rule.Tracker is null || board.Trackers.Any(tracker => tracker.Id == rule.Tracker.Id
                     && tracker.Owner is null && tracker.Value == rule.Tracker.Value)));
