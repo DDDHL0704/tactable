@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
@@ -34,6 +35,46 @@ internal static class MissionInteractions
             && (rule.Target.Figure is { } selector
                 ? Matches(board, room.Package, figure, selector)
                 : FigureRef(board, figure) is { } reference && rule.Target.Ref == reference));
+
+    /// <summary>
+    /// 任务会不会理会和这枚标记的互动。剧本没写互动规则，剧情和任务效果也都不等它，互动了什么都不会发生。
+    /// 看不到正面的标记只按整个任务判断，名单不能漏出哪一枚是空的。
+    /// </summary>
+    public static bool Responds(RoomState room, BoardState board, TokenView token, bool knowsFace, string seat)
+    {
+        var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script;
+        var reference = TokenRef(board, token.Id);
+        if (!knowsFace && Rules(room, board).Any(rule => rule.Target.Kind == "token"))
+            return true;
+        return (script?.Events ?? []).Select(item => item.When).Concat((script?.Results ?? []).Select(item => item.When))
+                .Any(when => Awaits(when, token, reference, knowsFace, seat))
+            || room.Package.Effects?.Any(effect =>
+                (effect.Source.Kind == "scenario" && effect.Source.Ref == room.ScenarioId
+                    || effect.Source.Kind == "mission" && effect.Source.Ref == room.MissionId)
+                && (effect.Timing.Contains(RuleTiming.InteractBefore) || effect.Timing.Contains(RuleTiming.InteractAfter))
+                && !Excludes(effect.Conditions, knowsFace ? reference : null, knowsFace)) == true;
+    }
+
+    private static bool Awaits(StoryCondition condition, TokenView token, string? reference, bool knowsFace, string seat) =>
+        condition.Type is "all" or "any"
+            ? condition.Conditions!.Any(item => Awaits(item, token, reference, knowsFace, seat))
+            : condition is { Type: "token", State: "interacted", InteractionId: null }
+                && (condition.Seat is null || condition.Seat == seat)
+                && (!knowsFace || (condition.Refs is null || reference is not null && condition.Refs.Contains(reference))
+                    && (condition.DefId is null || condition.DefId == token.DefId));
+
+    // 只排除一眼就能看出不管这枚标记的条件：点了别的标记、等的是门或棋子、要有互动规则或检定结果。
+    private static bool Excludes(ConditionExpr? condition, string? reference, bool knowsFace) => condition switch
+    {
+        { Type: "all", All: { } all } => all.Any(item => Excludes(item, reference, knowsFace)),
+        { Type: "any", Any: { } any } => any.All(item => Excludes(item, reference, knowsFace)),
+        { Type: "compare", Ref: "interact.ruleId" or "interact.testSuccesses" } => true,
+        { Type: "compare", Ref: "interact.targetKind", Operator: "eq", Value: { } kind } => kind.ToString() != "token",
+        { Type: "compare", Ref: "interact.targetRef", Operator: "eq" or "in", Value: { } value } => knowsFace
+            && !(value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Any(item => item.ToString() == reference)
+                : value.ToString() == reference),
+        _ => false
+    };
 
     public static string? TokenRef(BoardState board, string id) => board.Story?.Tokens.GetValueOrDefault(id)?.Ref;
 
