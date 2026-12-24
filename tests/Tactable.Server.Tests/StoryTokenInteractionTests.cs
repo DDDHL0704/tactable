@@ -304,6 +304,10 @@ public sealed class StoryTokenInteractionTests
         await using var restored = new TableSession(restarted, player);
         var pending = await restored.Connect(room, "运输队", token);
         Assert.Contains(pending.Action.Choice!.Options!, o => o.Id == "5,1" && o.Cell is { X: 5, Y: 1 });
+        // 当前这格就是不再推，写成“停在这里”，不画在地图上。
+        var stay = pending.Action.Choice.Options!.Single(o => o.Id == "4,1");
+        Assert.Equal("停在这里", stay.Label);
+        Assert.Null(stay.Cell);
         var finished = await restored.Apply(Choose(pending, "5,1"), token);
         Assert.Equal(new[] { "roll", "arrive" }, finished.Story!.Events.Select(item => item.Id));
         Assert.Equal(budget - 1, finished.Action.MovementPoints);
