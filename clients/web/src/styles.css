@@ -846,17 +846,26 @@ select {
   margin-top: -4px;
 }
 /*
- * 战役：部署卡优先。四名英雄加盟友在 1440 宽时都看得见名字、血量和能不能选；
- * 部署卡一起收窄（最窄 144），牌区先让位，只留牌堆那一截，职业牌按英雄叠起来，指着哪位英雄就展开他那一叠。
+ * 战役：左边部署卡一排、牌堆在它下面，右边整块留给牌。四名英雄加盟友在 1440 宽时都看得见名字、血量和能不能选；
+ * 部署卡一起收窄（最窄 144），剩下的宽度都给牌，职业牌按英雄叠起来，指着哪位英雄就展开他那一叠。
  */
 .seat-strip.campaign {
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 104px minmax(0, max-content) minmax(90px, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 6px 12px;
 }
 .seat-strip.campaign > .seat-head {
+  grid-row: 1 / 3;
   width: 104px;
 }
 .seat-strip.campaign > .unit-cards {
-  flex: 0 1 auto;
+  grid-column: 2;
+  min-width: 0;
+}
+.seat-strip.campaign > .piles {
+  grid-area: 2 / 2;
+  align-self: start;
 }
 .seat-strip.campaign .unit-card {
   /* 名字一行放得下的宽度就够了，多出来的留给职业牌。 */
@@ -888,14 +897,29 @@ select {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-/* 牌区让位时至少留出牌堆那一截（英雄方多一个补给牌堆），职业牌在剩下的地方横滚。 */
 .seat-strip.campaign > .card-zone {
-  flex: 0 1000 auto;
-  min-width: 150px;
+  grid-area: 1 / 3 / 3;
   max-width: none;
 }
-.seat-strip.campaign > .card-zone:has(.supply-pile) {
-  min-width: 206px;
+/* 对方那条不为牌堆多占一行，高度让给地图：牌堆缩小一号，放在名字下面。 */
+.seat-area.far .seat-strip.campaign > .seat-head {
+  grid-row: 1;
+}
+.seat-area.far .seat-strip.campaign > .unit-cards {
+  grid-row: 1 / 3;
+}
+.seat-area.far .seat-strip.campaign > .piles {
+  grid-area: 2 / 1;
+  gap: 4px;
+}
+.seat-area.far .seat-strip.campaign .pile {
+  height: 26px;
+  gap: 4px;
+  padding: 2px 5px 2px 3px;
+}
+.seat-area.far .seat-strip.campaign .pile i {
+  width: 14px;
+  height: 20px;
 }
 .seat-strip.campaign .card-hero .mini-card {
   transition: margin 0.15s ease, transform 0.12s;
@@ -5745,12 +5769,25 @@ button:disabled .deploy-cost {
   gap: 6px;
   min-width: 0;
 }
-/* 能力按钮的名字常是整段原文：截成一行，悬停看全文（title），状态条不再被撑成三行。 */
+/* 能力按钮的名字常是整段原文：截成一行，悬停看全文（title），状态条不再被撑成三行。费用在右边，不跟着截。 */
 .hud-effects > button {
   max-width: 300px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.hud-effects > button > span {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.hud-effects > button > small,
+.deploy-list button > small {
+  flex: none;
+  color: var(--muted);
+}
+.deploy-list button > small {
+  margin-left: 6px;
 }
 
 

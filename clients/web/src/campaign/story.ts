@@ -78,7 +78,11 @@ export type SideDeckConfig = {
   randomCount: number;
   drawAfterFirst: number;
   drawAfterSide: number;
+  /** 威胁任务牌堆（#1204）：和支线分开翻，翻开期间指挥官方多一张奖励牌。 */
+  threat?: { cards: ThreatCard[]; drawAfterFirst: number; drawAfterMissions?: Record<string, number> | null } | null;
 };
+/** 威胁任务的一张：没打掉之前 rewardCardDefId 那张牌归指挥官方。 */
+export type ThreatCard = SideDeckCard & { rewardCardDefId: string };
 /**
  * 存档里的支线牌堆（Campaign.preparation.sideDeck）。revealed 是翻开过的，双方都看得到；没翻的只给张数。
  * needsChoice 时英雄方要先挑绿色的，chooseOptions 只发给英雄方；挑完（或者不用挑）后端建堆，built 变 true。
@@ -89,6 +93,7 @@ export type SideDeckState = {
   remaining: number;
   needsChoice: boolean;
   chooseOptions?: SideDeckOption[] | null;
+  threat?: { revealed: ThreatCard[]; remaining: number } | null;
 };
 
 /** 战役里持有的一张牌。英雄个人牌带 heroId，团队牌没有；visibility 为 owner 的只给持有方看（秘密议程）。 */
@@ -238,6 +243,8 @@ export type StoryEvent = {
   text?: StoryText | null;
   /** 自动动作的中文摘要，一条一行。 */
   actions: string[];
+  /** 只有这一方看得到（#1203）；双方都看得到的不带。 */
+  onlySeat?: Seat | null;
 };
 
 /** 平台判断不了、要指挥官方点一下才触发的事件。只发给指挥官方。 */
@@ -266,7 +273,7 @@ export type RewardPreview = {
 };
 export type RewardCalculation = { text: string };
 /** deferred：选了延后，这次不入账，下一场任务结算时再出现；mayDefer：可以延后（服务器在奖励待选里给“延后”）。 */
-export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null; deferred?: boolean | null; mayDefer?: boolean | null };
+export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null; deferred?: boolean | null; mayDefer?: boolean | null; options?: string[] | null };
 /** label 是这项奖励的叫法（如“补给箱”）；editable 的金额结算时可以改，用 resourceAmounts 提交。 */
 export type ResourceGrant = {
   id: string;

@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
+  ActionOption,
   AttackTarget,
   Campaign,
   CardDef,
@@ -49,7 +50,7 @@ import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
-import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
+import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
 const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
@@ -101,7 +102,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const scenarioNotes = pkg.scenarios.find((s) => s.id === live.scenarioId)?.notes?.trim();
   useSeatPalette(storyBook);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
-  const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
+  const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
   // 选中的棋子存在本标签页，刷新后还选着；棋子不在了 selected 自然是空。
   const selKey = `table-sel:${live.roomId}`;
@@ -476,7 +477,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     // 什么都没选时开始新激活：只跟自己的棋子。对方的棋子不自动弹详情，免得对方行动时遮住地图。
     const mineActing = view.figures.find((f) => f.id === actingFigureId)?.owner === view.you;
     // 自己的棋子开始行动时，选着的棋子详情没开（关掉了，或被骰卡收起）也跟过去，和什么都没选一样。
-    if (actingFigureId && (selectedId === prev || (mineActing && detailsShut)) && (prev !== null || mineActing)) select(actingFigureId, true);
+    // 行动的棋子阵亡时中间会空一拍（先没有人行动，再换下一枚），选着的已经阵亡也跟过去。
+    if (actingFigureId && (selectedId === prev || selected?.defeated || (mineActing && detailsShut)) && (prev !== null || mineActing)) select(actingFigureId, true);
     // 只在行动的棋子换了时跟一次，选中状态的其他变化不触发。
   }, [actingFigureId]);
 
@@ -725,19 +727,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const pickTargets = targeting && view.action
     ? (weapons.find((w) => w.cardId === liveWeapon)?.targetIds ?? attackOption?.targetIds ?? [])
     : (interactTargets?.targetIds ?? []);
-  // 互动目标里有正在行动的棋子自己（#1091 入格前的减费检定）：按钮写服务器给的检定说明，不写自己的名字。
-  const selfCheck = interactTargets && interacting && pickTargets.includes(interacting) ? (interactTargets.targetLabels?.[interacting] ?? null) : null;
+  // 只有一种互动时点了就直接结算，所以按钮写服务器给的互动名和费用（“撤离（1 移动点）”，#1202）；没给的（好几种互动、暗面标记）写目标自己的名字。
+  const interactName = (id: string) => (interactTargets && interacting ? interactTargets.targetLabels?.[id] : null);
   // 合法目标逐个列在提示条里（不再让服务器列出：只有一个目标时服务器会直接出手）。点哪个才对哪个出手，和在地图上点它一样。
   const named = [
     ...pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
       const f = view.figures.find((x) => x.id === id);
-      if (f) return [{ target: { kind: "figure", id }, label: (id === interacting && selfCheck) || figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
+      if (f) return [{ target: { kind: "figure", id }, label: interactName(id) ?? figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
       const t = view.tokens.find((x) => x.id === id);
-      if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
+      if (t) return [{ target: { kind: "token", id }, label: interactName(id) ?? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
       const d = doors.find((x) => x.id === id);
-      return d ? [{ target: { kind: "door", id }, label: d.name ?? "门", at: { x: Math.floor(d.cx), y: Math.floor(d.cy) } }] : [];
+      return d ? [{ target: { kind: "door", id }, label: interactName(id) ?? d.name ?? "门", at: { x: Math.floor(d.cx), y: Math.floor(d.cy) } }] : [];
     }),
-    ...interactRegions.map((r) => ({ target: { kind: "region" as const, id: r.id }, label: r.label, at: r.cells[0] ?? null })),
+    ...interactRegions.map((r) => ({ target: { kind: "region" as const, id: r.id }, label: interactName(r.id) ?? r.label, at: r.cells[0] ?? null })),
   ];
   // 重名的目标（三个“终端”）光看名字分不清：只给重名的补上行列，写法和日志一样（审计 TAU-068）。
   const targetList = named.map((n) =>
@@ -809,7 +811,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 收起预览或换选中就恢复（审计 TAU-081）。
   const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
   // 点开正在走的棋子的详情时，详情停在地图右下，常把棋子和它身边的可落格盖住（棋子在图右半边时）：
-  // 让地图挪开，露出棋子和周围两格。只看周围一小块，不看全部可落格，免得走得远的棋子一选就把地图缩小。
+  // 让地图挪开。挪一下就能把全部可落格露出来最好（focusWide），不然只露棋子和周围两格，免得走得远的棋子一选就把地图缩小。
   const mover = walkCells && selectedId === movingId && !detailsHidden ? view.figures.find((f) => f.id === movingId && f.x !== null) : undefined;
   const moverFocus = mover
     ? [
@@ -983,10 +985,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
             focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : (fightCells ?? moverFocus),
+            focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || fightCells || !mover ? undefined : (walkCells ?? undefined),
             topInset: hudBottom,
             hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
             refitKey: `${view.round}:${view.phase ?? ""}`,
+            turnKey: view.action?.figureId ?? "",
             resetView,
             turnView,
             // 已选格子带序号：手选整组部署时是本地点过的，效果待选时是服务器记下的。
@@ -1025,8 +1029,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 movingId && f && id !== movingId && !e.altKey && !e.shiftKey
                   ? (at && canStop(at) ? at : figureCells(f).find(canStop))
                   : undefined;
+              // 标记被棋子踩住时（站在补给箱、暗面标记上再互动）点不到标记本身：棋子不是目标、脚下的标记是，就当点那个标记。
+              const under = cell && !(id && pickTargets.includes(id)) ? view.tokens.find((t) => t.x === cell.x && t.y === cell.y && pickTargets.includes(t.id)) : undefined;
               if (picked) resolveChoice(picked);
               else if (f && pickFigures.some((x) => x.id === f.id)) pickFigure(f);
+              else if (under && interacting) interactWith(interacting, { kind: "token", id: under.id });
+              else if (under && targeting) attack(targeting, { kind: "token", id: under.id });
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
               // 点自己：服务器把自己列为互动目标时（#1091 减费检定）就对自己互动，不然照旧只是选中。
               // 点到站在可互动区域里的棋子（含自己），它本身又不是互动目标：当作点那一格，对区域互动（#1147）。
@@ -2157,7 +2165,7 @@ function StatusDeploy({
             <button
               key={o.id}
               disabled={!o.enabled}
-              title={o.enabled ? undefined : (o.reason ?? "")}
+              title={effectTitle(o)}
               onClick={() => {
                 // 落点走效果自己的待选（先选部署点、再选格），手上正选着的组先放下，免得点格时放错。
                 if (placing) onPlace(null);
@@ -2166,6 +2174,7 @@ function StatusDeploy({
               }}
             >
               {o.label}
+              {o.cost && <small>{o.cost}</small>}
             </button>
           ))}
         </span>
@@ -2275,7 +2284,7 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
  * 撤销照常在顶栏，服务器允许待选时撤销整批。
  */
 /**
- * 待选项里的落点：插入行动的 `cell:x:y`（#188）、剧情和状态阶段放置的 `x,y`（`story.placeCell`，#193）。
+ * 待选项里的落点：插入行动的 `cell:x:y`（#188）、剧情和状态阶段放置带的 `cell`（`story.placeCell`，#193）。
  * 这些画在地图上点，待选区不逐个列按钮（全图选空格时会有几百个）。
  * 剧情检定选目标格（#613）也写成 `cell:x:y`，但它选的是放着标记物的格子、只有几处，标签还带枚数：
  * 不当落点，按准星画（见 targetCell），待选区照样列按钮。
@@ -2298,10 +2307,10 @@ const targetCell = (kind: string | undefined, id: string) => {
 };
 function optionCell(kind: string | undefined, o: { id: string; cell?: { x: number; y: number } | null }) {
   if (kind === TEST_TARGET) return null;
-  // 剧情放置的落点 #1106 起都带 cell（英雄、盟友、剧情部署和标记移动），先用它；旧存档里早生成的待选没有，再按编号“x,y”解析。
-  // 不带 cell 的（比如结束移动）编号也不是坐标，留在待选区当按钮。
-  if (kind === "story.placeCell" && o.cell) return { x: o.cell.x, y: o.cell.y };
-  const m = /^cell:(\d+):(\d+)$/.exec(o.id) ?? (kind === "story.placeCell" ? /^(\d+),(\d+)$/.exec(o.id) : null);
+  // 剧情放置的落点 #1106 起都带 cell（英雄、盟友、剧情部署和标记移动）。不带 cell 的（“停在这里”#1203、结束移动）
+  // 编号可能也写成“x,y”，但它是按钮，不当落点。
+  if (kind === "story.placeCell") return o.cell ? { x: o.cell.x, y: o.cell.y } : null;
+  const m = /^cell:(\d+):(\d+)$/.exec(o.id);
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
 
@@ -2536,6 +2545,9 @@ function deployRowEffects(view: TableView) {
   return (view.action?.available ?? []).filter((o) => o.type === "effect.activate");
 }
 
+/** 能力按钮悬停看的：名字常是整段能力原文，样式里截成一行，这里给全；任务效果另有说明（#1203）；禁用时接上原因。 */
+const effectTitle = (o: ActionOption) => [o.label, o.description, o.enabled ? null : o.reason].filter(Boolean).join("\n");
+
 /**
  * 玩家自己触发的效果（卡牌的“使用此能力”这类）：服务器在 available 里给 effect.activate 项，id 就是效果编号。
  * 每项一个按钮，禁用时悬停写服务器原因；提交带新 requestId 和当前 seq。
@@ -2550,11 +2562,11 @@ function EffectButtons({ view, run }: { view: TableView; run: Run }) {
           key={o.id}
           className="hud-end"
           disabled={!o.enabled}
-          // 按钮名常是整段能力原文，样式里截成一行；悬停看全文，禁用时再接上原因。
-          title={o.enabled ? o.label : `${o.label}\n${o.reason ?? ""}`}
+          title={effectTitle(o)}
           onClick={() => void run({ type: "effect.activate", effectId: o.id, requestId: crypto.randomUUID(), seq: view.seq })}
         >
-          {o.label}
+          <span>{o.label}</span>
+          {o.cost && <small>{o.cost}</small>}
         </button>
       ))}
     </span>
@@ -2927,7 +2939,11 @@ function ActivationStatus({
 function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPackage; book: Storybook | null; me: Seat }) {
   const objectives = view.story?.objectives ?? [];
   const revealed = [...(view.story?.revealedEvents ?? [])].sort((a, b) => a.seq - b.seq);
-  if (view.story && (objectives.length > 0 || revealed.length > 0)) {
+  // 只有自己看得到的剧情（#1203，比如“1 号终端是蓝色”）：弹过就只能翻日志找，列在这里随时能看，也提醒这条对方不知道。
+  // 指挥官方那边没有正文的只是流程步骤（“轮末蔓延一处火点”），结果双方在地图上都看得见，不列。每回合都来一次的同名事件只留最近一条。
+  const mine = (view.story?.events ?? []).filter((e) => e.onlySeat && e.onlySeat === view.you && (e.text || e.onlySeat === "p2"));
+  const secret = [...new Map(mine.sort((a, b) => a.seq - b.seq).map((e) => [storyZh(e.title), e])).values()];
+  if (view.story && (objectives.length > 0 || revealed.length > 0 || secret.length > 0)) {
     return (
       <section className="mission">
         <h3>目标</h3>
@@ -2954,6 +2970,19 @@ function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPa
               </li>
             ))}
           </ul>
+        )}
+        {secret.length > 0 && (
+          <>
+            <h3>对方看不到</h3>
+            <ul className="mission-events">
+              {secret.map((e) => (
+                <li key={e.id}>
+                  <b>{storyZh(e.title)}</b>
+                  {e.text && <span>{storyZh(e.text)}</span>}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
     );
@@ -2994,6 +3023,8 @@ type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
 function stateTags(f: Figure | undefined, narrow = false): { text: string; title?: string }[] {
   if (!f) return [];
   if (f.flags.withdrawn) return [{ text: "已退出" }];
+  // 组卡上阵亡的本来就画暗，不再写字。
+  if (f.defeated) return narrow ? [] : [{ text: "已击败" }];
   if (f.evacuated) return [{ text: f.evacuatedRound ? `第 ${f.evacuatedRound} 轮撤离` : "已撤离" }];
   return [
     f.flags.incapacitated && (narrow ? { text: "失能", title: "失去行动能力" } : { text: "失去行动能力" }),
@@ -3216,7 +3247,9 @@ function UnitCard(p: {
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
   // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
   const face = faceOf(unit, first);
-  const withdrawn = Boolean(first?.flags.withdrawn);
+  // 全组阵亡的也一样：这一组现在激活不了，不能还亮着。
+  const wiped = g.figureIds.length > 0 && g.figureIds.every((id) => view.figures.find((f) => f.id === id)?.defeated);
+  const withdrawn = Boolean(first?.flags.withdrawn) || wiped;
   // 按棋子记行动时：正在行动的、这次已行动完的、还没轮到的棋子各有标记。编号只管选中查看，换棋子行动在状态条和棋子详情里（会放弃余点，要确认）。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
@@ -3783,7 +3816,8 @@ function Inspector(p: {
   const { figure, unit, pkg, view } = p;
   const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
   const max = maxHealth(figure, unit);
-  const hp = unit ? Math.max(0, max - figure.damage) : null;
+  // 阵亡后服务器把伤害清零（等着增援），这里写 0，不写满血。
+  const hp = unit ? (figure.defeated ? 0 : Math.max(0, max - figure.damage)) : null;
   // 自己的棋子：可以从这里开始激活它这一组，也能改这一组的激活标记数（1～3，规则或卡牌给了额外激活时用）。
   const group = view.groups.find((g) => g.id === figure.groupId);
   const own = view.you === figure.owner && hasActivations(view) && group;
@@ -4123,7 +4157,7 @@ function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker
 function TokenPools({ view, pkg }: { view: TableView; pkg: ContentPackage }) {
   const pools = view.tokenPools ?? [];
   if (!pools.length) return null;
-  const defs = new Map(pkg.tokens.map((d) => [d.id, d]));
+  const defs = tokenDefMap(pkg.tokens);
   const scenePools = pkg.scenarios.find((s) => s.id === view.scenarioId)?.tokenPools ?? [];
   return (
     <span className="hud-pools">

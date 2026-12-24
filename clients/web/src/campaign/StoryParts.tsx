@@ -220,15 +220,26 @@ export function StoryComm(props: {
 }) {
   const { events, book, seat, round, onDone } = props;
   const [i, setI] = useState(0);
+  const [held, setHeld] = useState(false);
   useEsc(onDone);
   const e = events[Math.min(i, events.length - 1)];
-  if (!e) return null;
   const last = i >= events.length - 1;
+  const next = () => (last ? onDone() : setI(i + 1));
+  // 没有正文的只是流程步骤，日志里也有，过几秒自己翻过去，不用双方逐条点。带新目标的、只有英雄方看得到的情报留着等人看。
+  const step = Boolean(e) && !e.text && e.onlySeat !== "p2" && !(last && props.objectives?.length);
+  const go = useRef(next);
+  go.current = next;
+  useEffect(() => {
+    if (!step || held) return;
+    const t = setTimeout(() => go.current(), 5000);
+    return () => clearTimeout(t);
+  }, [step, held, e?.id, e?.seq]);
+  if (!e) return null;
   const fresh = last ? (props.objectives ?? []) : [];
   const objectives = sidesFor(seat).flatMap((o) => fresh.filter((x) => x.seat === o));
   const s = skin(book, seat, "story-comm sk-panel");
   return (
-    <aside key={e.id} className={s.className} style={s.style} role="dialog" aria-labelledby="comm-title">
+    <aside key={e.id} className={s.className} style={s.style} role="dialog" aria-labelledby="comm-title" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
       <header className="comm-head">
         <i className="comm-signal" aria-hidden>
           <b />
@@ -238,31 +249,34 @@ export function StoryComm(props: {
         {/* 回合开始、结束这类原因本身带回合，不再重复写。 */}
         {!props.reasons?.[e.id]?.startsWith("第 ") && <span>第 {round} 回合</span>}
         {props.reasons?.[e.id] && <span>{props.reasons[e.id]}</span>}
+        {e.onlySeat && (e.text || e.onlySeat === "p2") && <span className="comm-only">对方看不到</span>}
         {events.length > 1 && (
           <span className="comm-count">
             {i + 1} / {events.length}
           </span>
         )}
       </header>
-      <h2 id="comm-title">
-        <St t={e.title} />
-      </h2>
-      {e.text && <Paras className="comm-text" text={storyZh(e.text)} />}
-      {e.actions.length > 0 && (
-        <ul className="comm-actions">
-          {e.actions.map((a, k) => (
-            <li key={k}>{a}</li>
-          ))}
-        </ul>
-      )}
-      {objectives.map((o) => (
-        <p key={o.id} className={`comm-obj side-${o.seat}`}>
-          <b>{sideName(book, o.seat)}新目标</b>
-          <St t={o} />
-        </p>
-      ))}
+      <div className="comm-body">
+        <h2 id="comm-title">
+          <St t={e.title} />
+        </h2>
+        {e.text && <Paras className="comm-text" text={storyZh(e.text)} />}
+        {objectives.map((o) => (
+          <p key={o.id} className={`comm-obj side-${o.seat}`}>
+            <b>{sideName(book, o.seat)}新目标</b>
+            <St t={o} />
+          </p>
+        ))}
+        {e.actions.length > 0 && (
+          <ul className="comm-actions">
+            {e.actions.filter((a, k) => a !== e.actions[k - 1]).map((a, k) => (
+              <li key={k}>{a}</li>
+            ))}
+          </ul>
+        )}
+      </div>
       <footer className="comm-foot">
-        <button className="story-go" autoFocus onClick={() => (last ? onDone() : setI(i + 1))}>
+        <button className="story-go" autoFocus onClick={next}>
           {last ? "收到" : "下一条"}
         </button>
       </footer>

@@ -193,7 +193,13 @@ export function StoryGallery() {
     deckMode === "pre"
       ? { built: true, revealed: [], remaining: 12, needsChoice: false }
       : deckMode === "open"
-        ? { built: true, revealed: progress.next.map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })), remaining: 10, needsChoice: false }
+        ? {
+            built: true,
+            revealed: progress.next.map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })),
+            remaining: 10,
+            needsChoice: false,
+            threat: { revealed: [0, 1].map((i) => ({ cardDefId: sdCards[(i + 2) % sdCards.length], missionId: `t${i}`, rewardCardDefId: sdCards[(i + 4) % sdCards.length] })), remaining: 3 },
+          }
         : deckMode === "choose"
           ? {
               built: false,

@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { tokenIconKind, iconInk, TOKEN_ICONS } = await vite.ssrLoadModule("/src/table/tokenIcons.ts");
+const { tokenIconKind, tokenDefMap, iconInk, TOKEN_ICONS } = await vite.ssrLoadModule("/src/table/tokenIcons.ts");
 
 const def = (id, nameZh, name = id) => ({ id, name, nameZh, image: null });
 
@@ -35,6 +35,15 @@ test("配了图的、门、记疲劳的和认不出的不画图标", () => {
   assert.equal(tokenIconKind(def("gas-canisters-strain", "疲劳标记", "Strain Token")), null);
   assert.equal(tokenIconKind(def("mystery", "某物")), null);
   assert.equal(tokenIconKind(undefined), null);
+});
+
+test("几种标记借同一张图时，认得出用途的改画图标，任务标记和认不出的照旧用图", () => {
+  const shared = (id, nameZh) => ({ ...def(id, nameZh), image: "assets/mission.png" });
+  const defs = tokenDefMap([shared("mission", "任务标记"), shared("yard-fire", "火"), shared("keycard", "门卡"), shared("mystery", "某物"), { ...def("crate", "物资箱"), image: "assets/crate.png" }]);
+  assert.equal(tokenIconKind(defs.get("yard-fire")), "fire");
+  assert.equal(tokenIconKind(defs.get("keycard")), "data");
+  for (const id of ["mission", "mystery"]) assert.equal(defs.get(id).image, "assets/mission.png");
+  assert.equal(defs.get("crate").image, "assets/crate.png");
 });
 
 test("每一类都有路径；亮底用深色，暗底用浅色", () => {
