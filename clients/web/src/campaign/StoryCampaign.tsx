@@ -47,7 +47,7 @@ export function BookPicker({ books, pkg, busy, onPick, onFree }: { books: Storyb
         {books.map((b) => {
           return (
             <li key={b.id}>
-              <button className="bk-card" style={skin(b, null).style} disabled={busy} onClick={() => onPick(b.id)}>
+              <button className="bk-card" style={skin(b, null).style} disabled={busy} title={storyZh(b.intro) || undefined} onClick={() => onPick(b.id)}>
                 <BookCover book={b} pkg={pkg} />
                 <span className="bk-title">{bookName(b)}</span>
               </button>
@@ -55,12 +55,14 @@ export function BookPicker({ books, pkg, busy, onPick, onFree }: { books: Storyb
             </li>
           );
         })}
+        {onFree && (
+          <li>
+            <button className="bk-card bk-free" disabled={busy} onClick={onFree}>
+              不按故事书，自由开任务
+            </button>
+          </li>
+        )}
       </ul>
-      {onFree && (
-        <button className="story-quiet bk-free" disabled={busy} onClick={onFree}>
-          不按故事书，自由开任务
-        </button>
-      )}
     </div>
   );
 }
@@ -213,6 +215,7 @@ export function BookSetup(props: { book: Storybook; pkg: ContentPackage; busy?: 
           换一本
         </button>
       </header>
+      {book.intro && <p className="bk-intro">{storyZh(book.intro)}</p>}
       <h3>你来扮演</h3>
       <div className="bs-seats">
         {(["p1", "p2"] as Seat[]).map((s) => (
@@ -446,8 +449,8 @@ export function Journey(props: {
   const firstNext = stops.find((st) => !st.done);
   // 当前这一站：下一站（或进行中的任务），战役打完了就是最后打的那站。
   const here = firstNext ?? stops[stops.length - 1];
-  // 星图的底：正在打或刚打完那一关的地图。还没开打的不用，免得提前看到地形。
-  const backdrop = missionMap(book, pkg, progress.active ?? progress.played[progress.played.length - 1]?.missionId);
+  // 星图的底：正在打或刚打完那一关的地图。还没开打的不用，免得提前看到地形；首关除外，书架封面上已经是它。
+  const backdrop = missionMap(book, pkg, progress.active ?? progress.played[progress.played.length - 1]?.missionId ?? (progress.next.length === 1 ? progress.next[0] : undefined));
   const hereX = here && fieldWidth ? (here.x / 100) * fieldWidth : null;
   useLayoutEffect(() => {
     const el = mapRef.current;

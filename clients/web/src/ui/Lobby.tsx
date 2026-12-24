@@ -50,7 +50,6 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
     return p ? zhName(p) : id;
   };
   const [failure, setFailure] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
 
   // 最显眼的是“继续”：正在打任务的战役优先，其次最近动过的。别的战役和房间排在下面。
@@ -61,15 +60,6 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const mine = new Set(sorted.map((c) => c.activeRoomId));
   // 战役列表没回来前先不列，免得自己的房间闪一下又换成上面那条；读不到战役时照列，还有路进房间。
   const open = campaignList.items || campaignList.error ? (rooms?.filter((r) => !mine.has(r.roomId)) ?? []) : [];
-  // 还没有自己的战役时书架直接摆出来，不用先找“新对局”；桌上已有的房间（多半是对方开好等人的）排在它前面。
-  const fresh = campaignList.items?.length === 0 && rooms !== null;
-  const newGame = packages.length > 0 && (
-    <section className="lobby-new">
-      <NewCampaign packages={packages} preferred={hero?.packageId} onFailure={setFailure} />
-      <CreateRoom packages={packages} onCreated={onEnter} />
-    </section>
-  );
-
   return (
     <div className="lobby">
       <header className="lobby-head">
@@ -84,20 +74,16 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
             setNickname(e.target.value.trim());
           }}
         />
-        {packages.length > 0 && !fresh && (
-          <button className={creating ? "on" : ""} aria-expanded={creating} onClick={() => setCreating((v) => !v)}>
-            新对局
-          </button>
-        )}
       </header>
       {roomError && <p className="error">连不上服务器：{roomError}</p>}
       {failure && <p className="error">{failure}</p>}
-      {creating && !fresh && newGame}
       {campaignList.error && (
         <p className="error">
           读不到战役列表：{campaignList.error} <button className="ghost" onClick={campaignList.retry}>重试</button>
         </p>
       )}
+      {/* 存档多时战役列表要读几秒，先占住“继续”的位置。 */}
+      {!campaignList.items && !campaignList.error && !roomError && <div className="lobby-continue lc-loading">载入中…</div>}
       {hero && <Continue campaign={hero} packageName={packageName(hero.packageId)} choosing={choosing(hero)} />}
       {others.length > 0 && (
         <ul className="lobby-campaigns">
@@ -105,7 +91,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
             <li key={c.id}>
               <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
                 <strong>{c.name}</strong>
-                <span className="muted">{packageName(c.packageId)}</span>
+                {packages.length > 1 && <span className="muted">{packageName(c.packageId)}</span>}
                 <CampaignState campaign={c} choosing={choosing(c)} />
               </a>
             </li>
@@ -131,7 +117,15 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           ))}
         </ul>
       )}
-      {fresh && newGame}
+      {/* 新开一局接在“继续”下面，不用再点开；上面什么都没有时不写标题。
+          不等战役列表回来就摆：默认选最近那场战役的内容包，只有它和现在选的不是同一个时才重来。 */}
+      {packages.length > 0 && (
+        <section className="lobby-new">
+          {!(campaignList.items?.length === 0 && open.length === 0) && <h2>新对局</h2>}
+          <NewCampaign key={hero?.packageId ?? packages[0].id} packages={packages} preferred={hero?.packageId} onFailure={setFailure} />
+          <CreateRoom packages={packages} onCreated={onEnter} />
+        </section>
+      )}
       {/* 内容包是做内容的人用的，收在最下面。 */}
       <footer className="lobby-foot">
         <button className="ghost" aria-expanded={contentOpen} onClick={() => setContentOpen((v) => !v)}>
@@ -425,10 +419,12 @@ function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSumm
       {error && <p className="error">读不到内容包：{error}</p>}
       {books.length > 0 ? (
         <BookPicker books={books} pkg={pkg} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={() => create()} />
-      ) : (
-        <button className="primary" disabled={busy || !pkg} onClick={() => create()}>
+      ) : pkg ? (
+        <button className="primary" disabled={busy} onClick={() => create()}>
           建战役
         </button>
+      ) : (
+        !error && <p className="muted">载入中…</p>
       )}
       {book && pkg && <StoryVeil pkg={pkg} books={books} initial={book} busy={busy} onClose={() => setBook(null)} onCreate={create} />}
     </div>

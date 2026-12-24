@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api/rest";
+import { api, assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
 import { tokenDefMap } from "../table/tokenIcons";
@@ -142,25 +142,27 @@ export function StoryLayer({
     };
   }, [rewardKey]);
 
-  // 结局页上的奖励待选（campaign.reward：发给哪位英雄、现在领还是延后）。轮到自己选给选项，否则写在等谁。
+  // 结局页上的奖励待选（campaign.reward：发给哪位英雄、现在领还是延后、几张里选一张）。轮到自己选给选项，否则在底部按钮上写在等谁。
   const choice = view.action?.choice ?? null;
-  const choiceNode = choice ? (
-    choice.id && choice.options?.length ? (
-      <section className="me-choice" role="group" aria-label={choice.prompt}>
-        <p>{choice.prompt}</p>
-        <div>
-          {choice.options.map((o) => (
-            <button key={o.id} disabled={choiceSending} onClick={() => onResolveChoice(o.id)}>
-              {o.label}
-            </button>
-          ))}
-        </div>
-      </section>
-    ) : (
-      <p className="me-choice wait">{view.action?.waitingFor ? `等${sideName(book, view.action.waitingFor)}确认奖励` : "等对方确认奖励"}</p>
-    )
+  const picking = Boolean(choice?.id && choice.options?.length);
+  // 几张里选一张（#1205）时选项是 card:<牌>：都有牌面就摆牌面，看得到效果再选。
+  const faces = (choice?.options ?? []).map((o) => (o.id.startsWith("card:") ? pkg.cards.find((c) => c.id === o.id.slice(5)) : undefined));
+  const showFaces = picking && faces.every((c) => c?.image);
+  const choiceNode = picking ? (
+    <section className={showFaces ? "me-choice faces" : "me-choice"} role="group" aria-label={choice!.prompt}>
+      <p>{choice!.prompt}</p>
+      <div>
+        {choice!.options!.map((o, i) => (
+          <button key={o.id} disabled={choiceSending} title={showFaces ? faces[i]!.textZh?.trim() || undefined : undefined} onClick={() => onResolveChoice(o.id)}>
+            {showFaces && <img src={assetUrl(faces[i]!.image!)} alt="" draggable={false} />}
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </section>
   ) : null;
-  const cardGrants = preview?.cardGrants ?? [];
+  // 自己正在选的那项上面已经摆着候选，去向列表里不再写一遍。
+  const cardGrants = (preview?.cardGrants ?? []).filter((g) => !(picking && g.options));
   const resourceGrants = preview?.resourceGrants ?? [];
   // 去向列表只列上面双方奖励里看不出来的：奖励牌（发给谁）和延后的资源。已入账的资源在双方奖励里已经有了，不重复；
   // 补给箱例外：双方奖励里只有信用点合计，这里拆出领了几个、每个多少。
@@ -221,6 +223,7 @@ export function StoryLayer({
           onSettle={onSettle}
           onClose={() => setEndOpen(false)}
           choice={choiceNode}
+          waitingFor={choice && !picking ? sideName(book, view.action?.waitingFor ?? (seat === "p1" ? "p2" : "p1")) : null}
           grants={grantsNode}
           onConfirm={preview && !needsPick && seat !== null ? onConfirm : undefined}
         />
