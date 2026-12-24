@@ -754,7 +754,8 @@ function TestResult({ test: t, settling }: { test: RollTest; settling: boolean }
   ].filter(Boolean);
   const why = [
     fixed !== undefined && "没有这项属性的骰子，不掷骰，按固定成功数算",
-    penalty > 0 && "发起的棋子附近有剧本指定的棋子，这次的成功要扣掉一些",
+    // 扣分有两个来源：剧本规则（附近有指定棋子），或对方在掷骰前花威胁减成功（服务器都并进 penalty）。
+    penalty > 0 && "剧本规则或对方花威胁，扣掉了这次的一些成功",
   ].filter(Boolean);
   return (
     <>

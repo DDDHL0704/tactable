@@ -84,4 +84,6 @@ export function tokenLook(t: Token, def: TokenDef | undefined, fallback = "#aaa"
 
 // 属性检定的三种属性，名字照术语表；内容包里别的键原样显示。
 export const ATTRIBUTE_NAMES: Record<string, string> = { strength: "力量", insight: "洞察", tech: "技术" };
-export const attributeName = (key: string | null | undefined) => (key ? (ATTRIBUTE_NAMES[key] ?? key) : "属性");
+// 合并检定（几项属性一起掷）服务器把名字写成“insight + tech”，逐项翻。
+export const attributeName = (key: string | null | undefined) =>
+  key ? key.split(/\s*\+\s*/).map((k) => ATTRIBUTE_NAMES[k] ?? k).join(" + ") : "属性";
