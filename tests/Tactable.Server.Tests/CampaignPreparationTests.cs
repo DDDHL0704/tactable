@@ -171,7 +171,10 @@ public sealed class CampaignPreparationTests
         var version = 0;
 
         Assert.False((bool)initial["preparation"]!["setupComplete"]!);
-        Assert.Null((await Summary(officerHttp))["preparationTurn"]);
+        var listed = await Summary(officerHttp);
+        Assert.Null(listed["preparationTurn"]);
+        Assert.Equal("depot", (string?)listed["storybookId"]);
+        Assert.Equal("first", (string?)listed["missionId"]);
         Assert.Equal("commander", (string?)Assert.Single(initial["preparation"]!["commanderDeckIds"]!.AsArray()));
         using var premature = await Open("first");
         Assert.Equal(HttpStatusCode.Conflict, premature.StatusCode);

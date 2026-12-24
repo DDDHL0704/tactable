@@ -59,7 +59,7 @@ internal sealed partial class RoomService(
         {
             if (room.CampaignTaskStatus == RoomState.ActiveTask && room.MissionId is not null &&
                 room.CampaignId is { } campaign && room.PendingBatch?.Choice is { } choice &&
-                campaigns.IsActiveStorySeat(campaign, room.RoomId, choice.Seat, id))
+                campaigns.IsActiveStorySeat(room, choice.Seat, id))
                 result.Add(new(campaign, room.RoomId));
         }
         return result.ToArray();
@@ -149,7 +149,7 @@ internal sealed partial class RoomService(
             }
             else
             {
-                if (story is null || room.CampaignTaskStatus != RoomState.ActiveTask || story.Players.ContainsKey(requestedSeat))
+                if (story is null || room.CampaignTaskStatus != RoomState.ActiveTask || story.Players!.ContainsKey(requestedSeat))
                     return new TableResult(false, "座位已绑定");
                 binding = (requestedSeat, client.PlayerId);
             }
