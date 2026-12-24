@@ -30,6 +30,8 @@ internal sealed partial class StoryEngine
         var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
         var entry = action.Type == "deploy.openWindow"
             ? OpenNearestWindow(action, frame.Timing, cell)
+            : action.Type == "figure.replace"
+            ? ReplaceFigure(action, frame.Timing, cell)
             : ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
             : SelectPlacement(action, pending.Figures, cell, ref selected)
