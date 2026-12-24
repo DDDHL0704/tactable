@@ -811,13 +811,14 @@ select {
   overflow-y: hidden;
   scrollbar-width: thin;
 }
-.seat-strip > .unit-cards[data-more="right"] {
+/* 横着滚的一排被截断的那一边淡出（useEdgeFade），看得出后面还有。 */
+.edge-fade[data-more="right"] {
   mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
 }
-.seat-strip > .unit-cards[data-more="left"] {
+.edge-fade[data-more="left"] {
   mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
 }
-.seat-strip > .unit-cards[data-more="both"] {
+.edge-fade[data-more="both"] {
   mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
 }
 .seat-strip > .card-zone {

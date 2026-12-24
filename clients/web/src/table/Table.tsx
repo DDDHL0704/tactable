@@ -46,6 +46,7 @@ import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats"
 import { mapHints, tokenRules } from "./hints";
 import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
+import { useEdgeFade } from "../ui/EdgeFade";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
@@ -3027,7 +3028,7 @@ function SeatPanel(p: {
   const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
   const unitPeek = useUnitPeek(pkg);
   // 轮到选组（选部署的英雄、选先动的组）时，能选的那几张卡要在看得见的地方：放不下时横滚到第一张能选的。
-  const cardsRef = useRef<HTMLUListElement>(null);
+  const cardsRef = useRef<HTMLUListElement | null>(null);
   const pickKey = cards.filter((g) => p.pickGroups?.has(g.id)).map((g) => g.id).join(",");
   useEffect(() => {
     const box = cardsRef.current;
@@ -3040,34 +3041,15 @@ function SeatPanel(p: {
     if (l >= b.left && r <= b.right) return;
     box.scrollLeft += l - b.left - 8;
   }, [pickKey]);
-  // 部署卡放不下时横滚：被截断的那一边淡出，看得出后面还有卡（macOS 的滚动条不滚就不显示，截半张卡很容易漏看）。
-  const [cardsMore, setCardsMore] = useState("");
-  const hasCards = cards.length > 0;
-  useEffect(() => {
-    const box = cardsRef.current;
-    if (!box) return;
-    const update = () => {
-      const left = box.scrollLeft > 2;
-      const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 2;
-      setCardsMore(left && right ? "both" : left ? "left" : right ? "right" : "");
-    };
-    const ro = new ResizeObserver(update);
-    const watch = () => {
-      ro.disconnect();
-      ro.observe(box);
-      for (const c of box.children) ro.observe(c);
-      update();
-    };
-    const mo = new MutationObserver(watch);
-    mo.observe(box, { childList: true });
-    box.addEventListener("scroll", update, { passive: true });
-    watch();
-    return () => {
-      ro.disconnect();
-      mo.disconnect();
-      box.removeEventListener("scroll", update);
-    };
-  }, [hasCards]);
+  // 部署卡放不下时横滚：被截断的那一边淡出，看得出后面还有卡。
+  const [fadeRef, cardsMore] = useEdgeFade<HTMLUListElement>();
+  const setCardsBox = useCallback(
+    (el: HTMLUListElement | null) => {
+      cardsRef.current = el;
+      fadeRef(el);
+    },
+    [fadeRef],
+  );
   return (
     <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
@@ -3113,7 +3095,7 @@ function SeatPanel(p: {
           {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
         {cards.length > 0 && (
-          <ul className="unit-cards" ref={cardsRef} data-more={cardsMore || undefined}>
+          <ul className="unit-cards edge-fade" ref={setCardsBox} data-more={cardsMore || undefined}>
             {cards.map((g) => (
               <Fragment key={g.id}>
                 <UnitCard

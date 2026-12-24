@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
+import { FadeList } from "../ui/EdgeFade";
 import { shopPrice } from "./shopPrice";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
@@ -430,7 +431,7 @@ export function PrepRound(props: {
               {r.stage === "sell" ? "卖掉" : "买下"}后，本轮就不能再{lose.join("和")}了
             </p>
           )}
-          <ul className="prep-cards">
+          <FadeList className="prep-cards">
             {r.tiles.map((t, i) => {
               const id = t.key ?? t.id;
               const arm = `${r.key}/${id}`;
@@ -480,7 +481,7 @@ export function PrepRound(props: {
                 </li>
               );
             })}
-          </ul>
+          </FadeList>
         </div>
       </section>
     );
@@ -529,7 +530,7 @@ export function EffectChoice(props: {
         </p>
       )}
       {tiles.length > 0 && (
-        <ul className="prep-cards">
+        <FadeList className="prep-cards">
           {tiles.map((o) => (
             <li key={o.id} className="open">
               <figure className="prep-art" title={o.tip}>
@@ -542,7 +543,7 @@ export function EffectChoice(props: {
               </button>
             </li>
           ))}
-        </ul>
+        </FadeList>
       )}
       {plain.length > 0 && (
         <p className="prep-effect-acts">
