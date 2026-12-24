@@ -72,6 +72,9 @@ public sealed record MissionScript(
     public int? RestDamageRecoveryThroughRound { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryDamageRecoveryLimit? HeroDamageRecoveryLimit { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryRestCost? RestCost { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -117,6 +120,7 @@ public sealed record MissionScript(
         ? new(id, initialMap, Regions, Doors)
         : MapStages?.FirstOrDefault(stage => stage.Id == id);
 }
+public sealed record StoryDamageRecoveryLimit(int ThroughRound, string[] CardDefIds);
 public sealed record StoryMovementLink(string FromRef, string ToRef);
 public sealed record StoryRangedAttackLink(string FromRegionId, string ToRegionId,
     string? AttackerRef, string? DefenderRef, int? Accuracy, bool Optional = false);

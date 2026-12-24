@@ -1921,6 +1921,7 @@ type MissionScript = {
   doors?: StoryDoor[];
   rosterExclusions?: Partial<Record<Seat, string[]>>;
   restDamageRecoveryThroughRound?: number;
+  heroDamageRecoveryLimit?: { throughRound: number; cardDefIds: string[] };
   restCost?: { trackerId: string; amount: number };
   setup?: StorySetup;
   events: StoryEventDef[];
@@ -1968,6 +1969,8 @@ type StoryResultDef = {
 选项事件可写正整数 `threatCost`。服务器只列支付得起的选项，在标签上显示费用，提交该选项时扣除威胁。自动事件的 `choice.extraThreatCost` 可写正整数，且至少配置两个选项。第一项执行完后，服务器按当前状态、次数和剩余威胁计算第二轮可选项，已选的那项在同批次内排除。第二轮总价为选项本身的 `threatCost` 加上这笔附加费，可以跳过。两次选择和中间的放置待选随同一批次恢复与撤销。
 
 `restDamageRecoveryThroughRound` 填非负整数。英雄休息可治伤到该轮为止，含当轮。填 0 时所有轮次只恢复疲劳。省略时每轮都可治伤。该设置只影响休息行动。`rest.after` 在每次成功休息后触发。给事件设 `repeat: "eachMatch"` 可处理同一轮内多次休息。
+
+`heroDamageRecoveryLimit` 用于“某轮之后英雄只能靠指定的牌治伤”。第 `throughRound` 轮（含）之前照常。之后英雄的伤害只能由 `cardDefIds` 列出的牌的 `recover` 效果恢复，休息、涌动、单位能力和其他牌都不再治伤，疲劳照常恢复。非英雄单位不受影响。
 
 `restCost` 可指定英雄每次休息的计数器费用。`trackerId` 引用开局计数器或战役预设计数器，`amount` 为正整数。费用按计数器基础余额扣除。余额不足时休息按钮禁用，提交操作也会拒绝。扣款、恢复和 `rest.after` 效果随同一批次撤销。
 
