@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -36,7 +37,7 @@ internal sealed partial class EffectExecution
         if (cost.Marker is { } markerCost && (markerHolder is null ||
             InstanceMarkers.Count(markerHolder.Markers, markerCost.Id) < cost.Amount))
             return false;
-        if (!TryGetResourcePayments(cost, out var resourcePayments))
+        if (!TryGetResourcePayments(cost, out var resourcePayments) || !CanPayInfluence(cost, out var agenda))
             return false;
         var payer = FigurePayer(cost);
         if ((cost.Strain is not null || cost.Damage is not null) && payer is null)
@@ -48,7 +49,8 @@ internal sealed partial class EffectExecution
         if (cost.Optional == true || onDeclaration)
         {
             var label = damage is { } damageAmount ? $"承受 {damageAmount} 点伤害并使用"
-                : cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
+                : cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用"
+                : agenda is not null ? $"支付 {cost.Amount} 点影响力并使用" : "支付并使用";
             if (exhaust is not null)
             {
                 var cardAction = cost.ExhaustForTask ? "耗尽此牌" : "横置此牌";
@@ -134,6 +136,12 @@ internal sealed partial class EffectExecution
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {amount} 点{tracker.Name}，{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value} → {updated.Value}。",
                 Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
         }
+        if (agenda is not null)
+        {
+            // 余额在战役存档里，随本批保存一起扣，撤销时退还。
+            Board.AgendaEffects.Add(new(agenda, "payInfluence", cost.Amount));
+            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {cost.Amount} 点影响力。", Audience);
+        }
         if (actions > 0)
         {
             if (cost.CountsAsAttack)
@@ -167,7 +175,7 @@ internal sealed partial class EffectExecution
         && (Definition.Cost is not ({ Exhaust: true } or { ExhaustForTask: true })
             || ExhaustCostCard(Definition.Cost.ExhaustForTask) is not null)
         && (Definition.Cost?.ClaimedCrate != true || CratePayer() is not null)
-        && TryGetResourcePayments(Definition.Cost, out _)
+        && TryGetResourcePayments(Definition.Cost, out _) && CanPayInfluence(Definition.Cost, out _)
         && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
@@ -182,11 +190,26 @@ internal sealed partial class EffectExecution
             allowExhausted: forTask) is null
             ? entry : null;
 
+    // 公开的持续议程可在任务中花费影响力。没有这项费用时直接通过，agenda 为空。
+    private bool CanPayInfluence(CostSpec? cost, out OwnedCard? agenda)
+    {
+        agenda = null;
+        if (cost is not { Type: "influence", Amount: > 0 })
+            return true;
+        if (rules.Story?.TryActiveCampaign() is not { Preparation: not null } campaign
+            || FindCard(null) is not { Card: { SecretOwner: null, OwnedCardId: { } id } }
+            || CampaignCards.FindAgenda(rules, campaign, id) is not { Seat: "p1" } owned
+            || AvailableInfluence(campaign) < cost.Amount)
+            return false;
+        agenda = owned;
+        return true;
+    }
+
     private bool TryGetResourcePayments(CostSpec? cost, out Dictionary<int, long> payments)
     {
         payments = [];
         // 旧内容可以把 marker 当作普通计数器编号。
-        if (cost is { Marker: null, Type: not (null or "action" or "surge"), Amount: > 0 })
+        if (cost is { Marker: null, Type: not (null or "action" or "surge" or "influence"), Amount: > 0 })
         {
             var index = SkirmishTrackers.Index(Board, cost.Type, Seat);
             if (index < 0)

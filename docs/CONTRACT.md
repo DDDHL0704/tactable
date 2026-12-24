@@ -291,6 +291,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 轮末每张附属牌只询问一次时，用普通卡牌来源和 `source.attachedGroup`。此引用读出可见的实际附属组编号，可用 `sameGroupAs` 选择该组在场棋子，再用所选棋子作为位置范围的锚点。
 - 供应附属牌由单位效果用 `chooseGroupAttachment` 选择。战役双方共用每种一份，遭遇战每方有每种一份。整组部署后可选一张。每轮开始时，已有供应附牌的组可换成另一张。两次选择都可跳过。同组由第一枚匹配来源面的在场棋子提出选择。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。 也可用 `cost: { type: "threat", amount: N }` 支付桌面的威胁值，`N` 为正整数。撤销会退还这笔威胁。指挥官方手中有未公开或撤销退回的秘密议程且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
+- 持续议程可在任务中填 `cost: { type: "influence", amount: N, optional: true }`，由指挥官方确认后从战役存档扣影响力。余额不够时不询问。撤销会退还。其他来源不能用影响力费用。
 - 秘密议程还可在 `figure.defeated` 以 `groupAttachment: "available"`、`groupAttachmentSeat: "source"` 及 `mode: "triggered"` 配置单个 `attachToGroup`。仅向该组所属的指挥方询问是否附到刚发生减员且仍在场的组，跳过时不公开手牌。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。

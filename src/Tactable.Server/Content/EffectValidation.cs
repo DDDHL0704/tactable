@@ -244,6 +244,10 @@ internal sealed partial class EffectValidation
                     or { Type: ModePreset.Threat, Amount: > 0, Marker: null, Actions: null, Strain: null, Damage: null, Resource: null })
                 && cards.TryGetValue(effect.Source.Ref, out var agenda) && agenda.Preparation?.AgendaKind == "secret",
                 $"{label}的 secretAgenda 需要秘密议程和可选的影响力或威胁费用，无费用的主动模式仅用于 effect.activate");
+        else if (effect.Cost?.Type == "influence")
+            Require(effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var payer)
+                && payer.Preparation?.AgendaKind == "ongoing" && effect.Cost.Amount > 0,
+                $"{label}的影响力费用需要秘密议程或持续议程，数额为正整数");
         if (effect.Source.AttackScope is { } attackScope)
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
