@@ -28,6 +28,4 @@ internal sealed partial class BoardActions
                 $"检定{AttributeNames.Display(attribute)}，降低进入{definition.NameZh ?? definition.Name}格的费用");
         }
     }
-
-    internal string? EntryCheckLabel(FigureView actor) => EntryChecks(actor).FirstOrDefault()?.Label;
 }
