@@ -66,6 +66,7 @@ internal sealed partial class EffectExecution
         rules.Board.Rolls[index] = roll with { Applied = true, Seed = pending.Seed };
 
         var execution = new EffectExecution(rules, pending.Effect);
+        execution.LogRoll(roll.Dice, roll.TargetAudience);
         execution.StoreRoll(execution.SumRoll(roll.Dice));
         execution.CompleteStep();
         execution.Continue();
@@ -414,7 +415,24 @@ internal sealed partial class EffectExecution
         }).ToArray();
         board.RecordRoll(new(RoomState.NewId(), rules.Sequence, Seat, "dice", "效果掷骰", null, null, null,
             rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = RollAudience(visibility) }, rules);
+        LogRoll(rolls, RollAudience(visibility));
         return SumRoll(rolls);
+    }
+
+    // 只有看得到骰面的一方才看得到这条日志。
+    private void LogRoll(RollDie[] dice, string? audience)
+    {
+        if (dice.Length == 0)
+            return;
+        var names = dice.GroupBy(die => die.DieId).Select(group =>
+        {
+            var die = rules.Room.Package.Dice.Single(item => item.Id == group.Key);
+            return $"{group.Count()} 颗{ContentName.Display(die.Name, die.NameZh)}";
+        });
+        var total = SumRoll(dice);
+        var icons = total.Where(icon => icon.Value > 0).Select(icon => $"{icon.Value}【{RollFieldLabel(icon.Key)}】").ToArray();
+        rules.Log("effect.roll", $"{EffectLabel}，掷 {string.Join("、", names)}，"
+            + (icons.Length == 0 ? "什么都没掷出。" : $"掷出 {string.Join("、", icons)}。"), audience);
     }
 
     private string? RollAudience(string? visibility) =>

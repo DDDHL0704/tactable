@@ -28,6 +28,10 @@ internal sealed partial class StoryEngine
         var action = actions![frame.NextAction - 1];
         var selected = pending.Selected;
         var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
+        // 一次推几格写成连着几条逐格推动，选了停下，后面几条就不再问。
+        if (action is { Type: "token.move", Placement.PushSpaces: not null } && ObjectToken(action.Ref!) is { } pushed
+            && cell == new Cell(pushed.X, pushed.Y))
+            placementFrames[^1] = frame with { NextAction = frame.NextAction + FollowingPushes(action).Length };
         var entry = action.Type == "deploy.openWindow"
             ? OpenNearestWindow(action, frame.Timing, cell)
             : ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
@@ -61,6 +65,15 @@ internal sealed partial class StoryEngine
             RunStoryTiming(timing);
         else
             Check();
+    }
+
+    // 紧跟在当前动作后面、同一方继续推同一枚标记的动作。
+    private StoryAction[] FollowingPushes(StoryAction action)
+    {
+        var frame = placementFrames[^1];
+        var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
+        return [.. actions!.Skip(frame.NextAction).TakeWhile(next => next is { Type: "token.move", Placement.PushSpaces: not null }
+            && next.Ref == action.Ref && next.Placement!.Seat == action.Placement!.Seat)];
     }
 
     private static string PlacementOptionId(Cell cell) => FormattableString.Invariant($"{cell.X},{cell.Y}");
@@ -223,6 +236,9 @@ internal sealed partial class StoryEngine
             {
                 var prompt = movingToken is null ? PlacementPrompt(action)
                     : $"选择{(StoryVisibility.CanSeeTokenFace(state, movingToken, placement.Seat) ? movingToken.Label : "暗面标记")}的落点";
+                if (movingToken is not null && placement.PushSpaces is { } spaces)
+                    prompt += $"，{(candidates.Contains(new(movingToken.X, movingToken.Y)) ? "最多还能" : "还要")}推 "
+                        + $"{spaces + FollowingPushes(action).Sum(next => next.Placement!.PushSpaces!.Value)} 格";
                 AskPlacement(placement.Seat, prompt, figures, selected, candidates, timing, selectedOrigin,
                     figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected),
                     // “至多几格”拆成一格一格问，当前这格就是不再推。
@@ -292,7 +308,9 @@ internal sealed partial class StoryEngine
         tokenSteps.Add(new(reference, new(token.X, token.Y), cell));
         board.Tokens[board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
         var label = token.FaceUp ? token.Label : "暗面标记";
-        return new("token.move", $"移动{label}到{CellLabel.For(cell.X, cell.Y)}", state.Tokens[token.Id].Audience);
+        var place = CellLabel.For(cell.X, cell.Y);
+        return new("token.move", cell == new Cell(token.X, token.Y) ? $"{label}停在{place}" : $"移动{label}到{place}",
+            state.Tokens[token.Id].Audience);
     }
 
     private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected)

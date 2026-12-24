@@ -852,6 +852,10 @@ public sealed class EffectRuntimeTests
         var die = Assert.Single(Assert.Single(room.Board.Rolls).Dice);
         var rolledDamage = package.Dice.Single(item => item.Id == die.DieId).Faces[die.Face].Damage;
         Assert.Equal((sameTracker ? 1 : 2) + rolledDamage, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        // 没写给谁看的掷骰只有掷的一方看得到，日志也一样。
+        var rolled = Assert.Single(context.Logs, entry => entry.Type == "effect.roll");
+        Assert.Equal("p1", rolled.Audience);
+        Assert.Contains(rolledDamage > 0 ? $"{rolledDamage}【伤害】" : "掷出", rolled.Text);
         Assert.Equal(sameTracker ? 2 : 1, room.Board.Trackers.Single(item => item.Id == "vp-p2").Value);
     }
 
@@ -1973,6 +1977,8 @@ public sealed class EffectRuntimeTests
             Assert.True(result.Applied);
             Assert.False(Assert.Single(result.Dice).Rerolled);
         }
+        // 等响应和重掷都结束才记一条。
+        Assert.Single(rules.Logs, entry => entry.Type == "effect.roll");
         Assert.Null(batch.Choice);
     }
 
