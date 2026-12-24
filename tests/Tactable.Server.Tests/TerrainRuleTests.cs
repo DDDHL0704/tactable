@@ -609,6 +609,37 @@ public sealed class TerrainRuleTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task StoryRegionConfinesOnlyTheListedUnit(bool listed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse($$"""
+            [{"id":"depot","name":"仓库","cells":[[4,4],[5,4],[5,5]],"confinedUnitDefIds":["{{(listed ? "p2-unit-3" : "p1-unit-1")}}"]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.UnitDefId == "p2-unit-3");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "布置起点" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        await hero.Apply(new { type = "action.move" }, token);
+
+        var reach = await hero.Invoke<ReachView>("QueryReach", [mover.Id, 2], token);
+        Assert.Contains(reach.Cells, item => item is { X: 5, Y: 5, CanEnd: true });
+        Assert.Equal(!listed, reach.Cells.Any(item => item is { X: 4, Y: 5 }));
+        var outside = await hero.Do(new { type = "figure.move", figureId = mover.Id, x = 4, y = 5 }, token);
+        Assert.Equal(!listed, outside.Ok);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task PublicStopMarkerAllowsPassageButPreventsEndingOnIt(bool faceUp)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
