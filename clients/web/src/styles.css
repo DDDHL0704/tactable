@@ -5268,6 +5268,30 @@ button:disabled .deploy-cost {
   color: var(--text);
   white-space: normal;
 }
+/* 待选来源（#1169）：提示前面一枚小牌，来源是牌时指着放大牌面。 */
+.choice-source {
+  display: inline-block;
+  margin-right: 10px;
+  padding: 1px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  font: 600 13px/1.5 var(--font-ui);
+  color: var(--text-2);
+  vertical-align: 3px;
+}
+.choice-source.card {
+  cursor: zoom-in;
+}
+.choice-panel.wait .choice-source {
+  margin: 0 0 0 8px;
+  vertical-align: 0;
+}
+/* 逐项来源：按钮里写在选项文字前面，小一号、淡一些。 */
+.choice-src {
+  margin-right: 6px;
+  font-size: 0.85em;
+  color: var(--text-2);
+}
 /* 有涌动估算时，按钮下面多一行估算，整行常驻占位。 */
 .choice-preview {
   flex-basis: 100%;

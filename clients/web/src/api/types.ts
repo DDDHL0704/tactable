@@ -681,6 +681,8 @@ export type TargetRegion = { id: string; label: string; cells: { x: number; y: n
  * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
  * 选项带 `cell`（零基）时地图准星画在那格（目标改向，#251）；逐枚放置另给 `placement`，已选格按选取顺序排。
  */
+/** 待选从哪来（#1169）：kind 是 card、unit、condition 或 mission，id 是内容编号，label 直接显示（同种单位带编号）。 */
+export type ChoiceSource = { kind: string; id: string; label: string };
 export type ChoiceView = {
   optionCount: number;
   id?: string;
@@ -690,7 +692,10 @@ export type ChoiceView = {
   /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null }[];
+  /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null }[];
+  /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
+  source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
   /** 这个待选对应的攻击骰卡（#330），只发给选择方、且该方看得到这张卡时才有；嵌套攻击后可能指向更早的卡。 */
   rollId?: string;

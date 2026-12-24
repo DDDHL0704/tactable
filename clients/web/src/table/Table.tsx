@@ -6,6 +6,7 @@ import type {
   Campaign,
   CardDef,
   CampaignSides,
+  ChoiceSource,
   ConditionDef,
   ContentPackage,
   DieDef,
@@ -2342,7 +2343,10 @@ function ChoicePanel({
     const plain = picks.length ? shown.filter((o) => !picks.some((f) => f.o === o)) : shown;
     return (
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
-        <p className="choice-prompt">{choice.prompt}</p>
+        <p className="choice-prompt">
+          {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} onPeek={setPeek} />}
+          {choice.prompt}
+        </p>
         {faces.length > 0 && (
           <div className="choice-cards" onMouseLeave={() => setPeek(null)}>
             {shared.map((def) => (
@@ -2404,6 +2408,8 @@ function ChoicePanel({
               >
                 {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
                 {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
+                {/* 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。 */}
+                {o.source && o.source.label !== choice.source?.label && !o.label.includes(o.source.label) && <small className="choice-src">{o.source.label}</small>}
                 {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : label(o)}
               </button>
             );
@@ -2416,7 +2422,28 @@ function ChoicePanel({
     );
   }
   const who = view.action?.waitingFor ?? view.action?.activeSeat ?? null;
-  return <div className={`choice-panel wait ${who ?? ""}`}>{who ? `等${name(who)}选择` : "等对方选择"}</div>;
+  // 来源公开时（#1169）等待方也看得到在选哪张牌、哪个单位的效果。
+  return (
+    <div className={`choice-panel wait ${who ?? ""}`} onMouseLeave={() => setPeek(null)}>
+      {who ? `等${name(who)}选择` : "等对方选择"}
+      {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} onPeek={setPeek} />}
+      {peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} />}
+    </div>
+  );
+}
+
+/** 待选来源的小牌：写来源名；来源是牌时指着放大牌面。 */
+function ChoiceSourceTag({ source, cards, onPeek }: { source: ChoiceSource; cards: CardDef[]; onPeek: (p: { def: CardDef; rect: DOMRect } | null) => void }) {
+  const def = source.kind === "card" ? cards.find((c) => c.id === source.id) : undefined;
+  return (
+    <span
+      className={def ? "choice-source card" : "choice-source"}
+      onMouseEnter={def ? (e) => onPeek({ def, rect: e.currentTarget.getBoundingClientRect() }) : undefined}
+      onMouseLeave={def ? () => onPeek(null) : undefined}
+    >
+      {source.label}
+    </span>
+  );
 }
 
 /** 手动修正的理由：地图底部一条，写一句话记进日志。Esc 或“取消”放弃这次修正。 */
