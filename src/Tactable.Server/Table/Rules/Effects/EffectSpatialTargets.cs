@@ -70,6 +70,18 @@ internal sealed partial class EffectExecution
         }
     }
 
+    // 能打坏的门也是物件。没有生命值、已打开或已打坏的门不会受到伤害。
+    private EffectTarget[] DamageableDoors()
+    {
+        var damageable = Board.DoorObjects.Where(item => item.Value is { Health: not null, IsIncapacitated: false })
+            .Select(item => item.Key).ToHashSet();
+        if (damageable.Count == 0)
+            return [];
+        var groups = DoorObjects.Groups(rules.Room, Board);
+        return SpatialObjects("door").Where(item => damageable.Contains(item.Id)
+            && !DoorObjects.IsOpen(Board, DoorObjects.Find(Board, groups, item.Id)!)).ToArray();
+    }
+
     private static IEnumerable<MeasureTarget> Points(EffectTarget target) => target.Cells is { } cells
         ? cells.Select(MeasureTarget.At) : [target.Point];
 

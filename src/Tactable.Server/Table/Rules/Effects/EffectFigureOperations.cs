@@ -15,13 +15,12 @@ internal sealed partial class EffectExecution
     private void Damage()
     {
         var area = TargetSpecFor("target")?.AttackTargetRadius is not null;
-        if (Target(legal: item => item.Figure is not null || item.Kind == "damageable"
-            || area && item.Kind == "door") is not { } target)
+        if (Target(legal: item => item.Figure is not null || item.Kind is "damageable" or "door") is not { } target)
             return;
         var amount = Number("amount");
         var resolveHooks = Arg("resolveDamageHooks").ValueKind == JsonValueKind.True;
         var start = resolveHooks ? rules.AppendedHookIndex : 0;
-        if (area)
+        if (area || target.Kind == "door")
             new BoardActions(rules.Room, Board, Seat, default, rules)
                 .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "效果");
         else if (target.Figure is { } figure)
