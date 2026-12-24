@@ -17,10 +17,12 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MovingTokenId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FigureId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ChoiceSource? Source { get; init; }
 
     public ChoiceView View(string? seat) => (seat == Seat
-        ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement, MovingTokenId = MovingTokenId }
+        ? new ChoiceView(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement, MovingTokenId = MovingTokenId, FigureId = FigureId }
         // 选项对应手牌时，项数会让对方猜出有几张能打。
         : new(Options.Any(option => option.CardId is not null) ? 0 : Options.Length))
         with { Source = Source?.For(seat) };

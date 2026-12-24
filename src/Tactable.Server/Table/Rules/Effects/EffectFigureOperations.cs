@@ -198,7 +198,7 @@ internal sealed partial class EffectExecution
         var options = Enumerable.Range(1, limit)
             .Select(points => new ChoiceOptionView((points * cost).ToString(), $"弃置 {points * cost} 张，抵消 {points} 点")).ToArray();
         var option = Pick("preventStrain", options, $"{GroupDisplay.Figure(Board, figure)} 承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。",
-            optional: true, choosingSeat: figure.Owner);
+            optional: true, choosingSeat: figure.Owner, figureId: figure.Id);
         if (option is null)
             return 0;
 
@@ -292,7 +292,7 @@ internal sealed partial class EffectExecution
             return;
         var (figure, previous, options) = change;
         var label = FigureConditionHooks.ConditionName(rules.Room.Package, previous);
-        if (Pick("replaceCondition", options, $"为{GroupDisplay.Figure(Board, figure)}选择替换{label}的状态") is not { } id)
+        if (Pick("replaceCondition", options, $"为{GroupDisplay.Figure(Board, figure)}选择替换{label}的状态", figureId: figure.Id) is not { } id)
             return;
 
         FigureDamage.RemoveCondition(rules, figure.Id, previous);

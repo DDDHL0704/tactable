@@ -305,11 +305,15 @@ internal sealed partial class EffectExecution
             : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, IsAvailable, choosingSeat);
 
         var prompt = ArgText("prompt")!;
+        string? promptFigureId = null;
         if (DefaultTarget is { } targetId
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, Seat)
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, choosingSeat)
             && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
+        {
             prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
+            promptFigureId = figure.Id;
+        }
         var remember = ArgText("remember");
         var cardId = remember is "card" or "campaignHero" ? Source.CardId : null;
         var previous = cardId is not null ? CardChoice(cardId, key)?.Value
@@ -331,7 +335,7 @@ internal sealed partial class EffectExecution
             : previous is not null && options.Any(option => option.Id == previous)
             ? previous
             : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
-                choosingSeat: choosingSeat);
+                choosingSeat: choosingSeat, figureId: promptFigureId);
         if (rules.IsPaused)
             return;
         if (oncePerOption)
