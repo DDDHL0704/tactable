@@ -1597,6 +1597,29 @@ public sealed class InteractActionsTests
         Assert.Contains(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
     }
 
+    [Fact]
+    public void InteractionWithoutCheckCanBeLimitedAcrossTargetsPerActivation()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("fire", new("token", null) { DefId = "terminal" }, null, null, null) { OncePerActivation = true });
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var first = board.Tokens[0];
+        var second = first with { Id = "second-controls" };
+        board.Tokens.Add(second);
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "activation-one" };
+        HashSet<string> Targets() => [.. new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor)];
+        Assert.Superset(new HashSet<string> { first.Id, second.Id }, Targets());
+
+        InteractInStory(room, new { figureId = actor.Id, target = new { kind = "token", id = first.Id } });
+
+        room = Restore(room);
+        Assert.DoesNotContain(first.Id, Targets());
+        Assert.DoesNotContain(second.Id, Targets());
+        room.Board.Activation = room.Board.Activation! with { Id = "activation-two", ActionsLeft = 2 };
+        Assert.Contains(second.Id, Targets());
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
