@@ -165,7 +165,9 @@ internal sealed partial class EffectExecution
             }
         }
 
-        var (rollId, seedText) = RecordTest(rules, figure, Seat, Seat, Definition.Id, attribute, pool, automatic, difficulty,
+        // 对方效果要求检定时，检定方也要看到骰面，才能用自己的重掷和加值。
+        var testAudience = figure.Owner == Seat ? Seat : null;
+        var (rollId, seedText) = RecordTest(rules, figure, Seat, testAudience, Definition.Id, attribute, pool, automatic, difficulty,
             checked(modifier + paidSuccesses));
 
         // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
