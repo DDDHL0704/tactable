@@ -1759,6 +1759,7 @@ function StatusHud({
   const turn = whoseTurn(view);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
   const startLabels = option(view, "activation.start")?.targetLabels;
+  const passOption = option(view, "activation.pass");
   const anyOnMap = view.figures.some((f) => f.x !== null && !f.defeated);
   // 遭遇战第一轮还没有棋子上场时先手还没定（标准开场要先比部署费用或掷先手骰），这时不写先手，免得看成已经定了。
   // 自由开场摆上第一枚棋子后就出来，照样能点着换。服务器没有“先手已定”的字段，按有没有棋子上场判断。
@@ -1945,6 +1946,12 @@ function StatusHud({
                     );
                   })}
               </span>
+              {/* 按规则让过（遭遇战待激活组比对方少，或剧本允许）：服务器给了才摆，点了直接交给对方，不用写理由。 */}
+              {passOption && (
+                <button className="hud-end" disabled={!passOption.enabled} title={passOption.reason ?? `不消耗激活标记，交给${name(otherSeat(turn))}激活`} onClick={() => void run({ type: "activation.pass" })}>
+                  {passOption.label || "让过"}
+                </button>
+              )}
             </span>
           ) : (
             <span className={`hud-turn ${turn} wait`}>{view.you === null ? `轮到${name(turn)}激活` : `等${name(turn)}激活`}</span>
