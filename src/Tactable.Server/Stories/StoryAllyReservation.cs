@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
@@ -21,7 +22,7 @@ internal sealed partial class StoryEngine
             throw new OperationError("没有可暂置的盟友");
         var pending = new ActionContinuation([.. placementFrames], SaveChoiceSignals(timing));
         batch!.Ask("p2", AllyReservationChoice, "选择暂置的盟友", options, AllyReservationChoice,
-            JsonSerializer.SerializeToElement(pending, Database.Json));
+            JsonSerializer.SerializeToElement(pending, Database.Json), source: ChoiceSource.Mission(room));
         return null;
     }
 

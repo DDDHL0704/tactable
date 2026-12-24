@@ -49,7 +49,7 @@ public sealed class StoryChoiceTests
             var joined = await joining;
             Assert.Equal(first.Seq, joined.Seq);
             Assert.Equal("p1", joined.Action.WaitingFor);
-            Assert.Equal(new ChoiceView(2), joined.Action.Choice);
+            Assert.Equal(new ChoiceView(2), joined.Action.Choice! with { Source = null });
             second = await hero.View(v => v.Action.Choice?.Kind == "story.event", token);
             Assert.Equal(joined.Seq, second.Seq);
             Assert.True(second.ViewOrder > joined.ViewOrder);
@@ -60,7 +60,7 @@ public sealed class StoryChoiceTests
         await using var retry = new TableSession(app, officerId);
         var waiting = await retry.Connect(room, "守卫", token);
         Assert.Equal("p2", waiting.Action.WaitingFor);
-        Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+        Assert.Equal(new ChoiceView(2), waiting.Action.Choice! with { Source = null });
         Assert.Equal(receipt, await retry.Do(request, token));
         Assert.Equal(receipt, await hero.Do(Resolve(second, "receive"), token));
         var finished = await hero.View(v => v.Action.Choice is null, token);
@@ -252,7 +252,7 @@ public sealed class StoryChoiceTests
 
             var waiting = await hero.View(view => view.Seq == paused.Seq, token);
             Assert.Equal("p1", waiting.Action.WaitingFor);
-            Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(2) { Source = choice.Source }, waiting.Action.Choice);
             Assert.Empty(waiting.Action.Available);
             Assert.Equal("choicePending", (await hero.Do(new { type = "round.end" }, token)).Code);
             Assert.Equal("choicePending", (await hero.Do(new { type = "activation.start",

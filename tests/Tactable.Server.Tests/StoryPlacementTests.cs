@@ -151,7 +151,7 @@ public sealed class StoryPlacementTests
             await guard.Join(room, "守卫", "p1", token);
             var waiting = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
             Assert.Equal("p1", waiting.Action.WaitingFor);
-            Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(2), waiting.Action.Choice! with { Source = null });
             paused = await guard.View(item => item.Seq == waiting.Seq, token);
             Assert.Equal("story.placeCell", paused.Action.Choice!.Kind);
             Assert.Equal(new[] { "5,4", "6,4" }, paused.Action.Choice.Options!.Select(option => option.Id));

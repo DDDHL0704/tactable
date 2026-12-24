@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Geometry;
 using Tactable.Server.Storage;
@@ -26,6 +27,9 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     private const string Pass = "pass";
     private const string EffectPrefix = "effect:";
     private const string ConditionPrefix = "condition:";
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceSource? Source { get; init; }
 
     private bool Unrestricted => ActionKind is "general" or "additional";
     private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
@@ -86,7 +90,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         options.Add(new(Pass, "跳过"));
         rules.Ask(ChooseSeat ?? figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)} 可以插入行动", options.ToArray(),
-            HandlerId, JsonSerializer.SerializeToElement(this, Database.Json));
+            HandlerId, JsonSerializer.SerializeToElement(this, Database.Json), source: Source);
     }
 
     internal static void Resolve(RuleBatchContext rules, string option, JsonElement? data)
@@ -218,7 +222,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             foreach (var id in FigureConditionHooks.Discardable(board, room.Package, figure))
                 yield return new(ConditionPrefix + id, $"弃置{FigureConditionHooks.ConditionName(room.Package, id)}");
         foreach (var effect in EffectRuntime.AvailableInsertedActivations(rules, figure.Owner))
-            yield return new(EffectPrefix + effect.Id, effect.PromptLabel);
+            yield return new(EffectPrefix + effect.Id, effect.PromptLabel) { Source = ChoiceSource.Of(rules, effect) };
     }
 
     private static bool ResolveGeneral(RuleBatchContext rules, FigureView figure, string option)

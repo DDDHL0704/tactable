@@ -70,7 +70,8 @@ internal sealed partial class BoardActions
         {
             rules.Ask("p1", AttackObjectDefenseChoice, "是否花费威胁提高本次攻击的格挡？",
                 [new("skip", "跳过"), new("pay", $"花费 {response.Cost} 威胁，增加 {response.Block} 格挡")],
-                AttackObjectDefenseChoice, JsonSerializer.SerializeToElement(response, Database.Json), resumeSeat: attack.Seat);
+                AttackObjectDefenseChoice, JsonSerializer.SerializeToElement(response, Database.Json), resumeSeat: attack.Seat,
+                source: ChoiceSource.Mission(room));
             return;
         }
         OfferAttackPowerMarker(rules, defending: false);
