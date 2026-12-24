@@ -19,6 +19,8 @@ public sealed partial class BoardGeometry
     private readonly HashSet<Cell>? _sightBlockers;
     private readonly HashSet<Cell>? _distanceBlockers;
     private readonly bool _requireBothRoutes;
+    private readonly HashSet<Cell>? _lookouts;
+    private readonly BoardGeometry? _withoutWalls;
 
     public BoardGeometry(
         int width,
@@ -27,7 +29,8 @@ public sealed partial class BoardGeometry
         IEnumerable<MapEdge> edges,
         IEnumerable<Figure> figures,
         GeometrySettings? settings = null,
-        IEnumerable<Cell>? sightBlockers = null, IEnumerable<Cell>? distanceBlockers = null)
+        IEnumerable<Cell>? sightBlockers = null, IEnumerable<Cell>? distanceBlockers = null,
+        IEnumerable<Cell>? lookoutCells = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         ArgumentOutOfRangeException.ThrowIfNegative(height);
@@ -43,6 +46,14 @@ public sealed partial class BoardGeometry
             "bothRoutes" => true,
             _ => throw new ArgumentException("未知的斜走设置。", nameof(settings))
         };
+
+        // 从瞭望格往外看、往外数，或反过来，都当作没有墙。门和阻挡边不是墙，照常挡住。
+        if (lookoutCells is not null)
+        {
+            _lookouts = lookoutCells.ToHashSet();
+            _withoutWalls = new(width, height, terrain, edges.Where(edge => edge.Kind != "wall"), figures, settings,
+                sightBlockers, distanceBlockers);
+        }
 
         foreach (var edge in edges)
         {
@@ -128,7 +139,9 @@ public sealed partial class BoardGeometry
     public int? Distance(MeasureTarget from, MeasureTarget to) =>
         CountSpaces(Resolve(from), Resolve(to), from, to);
 
-    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => Distance(from, to) == 1;
+    // 瞭望格只改数格和视线。隔着墙的格仍不相邻。
+    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) =>
+        CountSpaces(Resolve(from), Resolve(to), from, to, overWalls: false) == 1;
 
     public MeasureResult Measure(MeasureTarget from, MeasureTarget to, bool ignoreTargetCellOccupants = false)
     {
@@ -136,7 +149,7 @@ public sealed partial class BoardGeometry
         var targets = Resolve(to);
         var distance = CountSpaces(sources, targets, from, to);
         var lines = FindSightLines(sources, targets, from, to, ignoreTargetCellOccupants);
-        return new(distance, distance == 1, lines is not null, lines);
+        return new(distance, _lookouts is null ? distance == 1 : IsAdjacent(from, to), lines is not null, lines);
     }
 
     public bool HasSight(MeasureTarget from, MeasureTarget to, Cell? sightOrigin = null, bool ignoreFigures = false,
@@ -170,7 +183,7 @@ public sealed partial class BoardGeometry
         target.IsMobileObject ? TerrainAt(cell) == '#' : MobileEndpoint(cell, target.FigureId);
 
     private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, MeasureTarget source,
-        MeasureTarget target)
+        MeasureTarget target, bool overWalls = true)
     {
         var mobile = sources.Where(cell => IsDistanceEndpointInBlockingTerrain(cell, source))
             .Concat(targets.Where(cell => IsDistanceEndpointInBlockingTerrain(cell, target))).ToHashSet();
@@ -180,7 +193,8 @@ public sealed partial class BoardGeometry
             return null;
         }
 
-        foreach (var (cell, distance) in CellsByDistance(sources, mobile.Contains))
+        foreach (var (cell, distance) in overWalls
+                     ? CellsByDistance(sources, mobile.Contains) : Spread(sources, mobile.Contains))
         {
             if (goal.Contains(cell))
                 return distance;
@@ -196,6 +210,20 @@ public sealed partial class BoardGeometry
         CellsByDistance(sources, allowTerrainCell: null);
 
     private IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources,
+        Func<Cell, bool>? allowTerrainCell)
+    {
+        if (_lookouts is null)
+            return Spread(sources, allowTerrainCell);
+        // 一端在瞭望格上时按没有墙来数，再和绕墙走的数法取小。
+        var from = sources.ToArray();
+        return Spread(from, allowTerrainCell)
+            .Concat(_withoutWalls!.Spread(from, allowTerrainCell).Where(item => _lookouts.Contains(item.Cell)))
+            .Concat(_withoutWalls.Spread(from.Where(_lookouts.Contains), allowTerrainCell))
+            .GroupBy(item => item.Cell).Select(group => group.MinBy(item => item.Distance))
+            .OrderBy(item => item.Distance);
+    }
+
+    private IEnumerable<(Cell Cell, int Distance)> Spread(IEnumerable<Cell> sources,
         Func<Cell, bool>? allowTerrainCell)
     {
         var seen = sources.Where(cell => !BlocksStep(cell, moving: false, allowTerrainCell)).ToHashSet();

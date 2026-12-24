@@ -149,6 +149,26 @@ public class SightTests
         Assert.False(wall.HasSight(from, to));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LookoutCellsIgnoreWallsAndFiguresForSightAndCountingButNotForSteps(bool lookout)
+    {
+        // C 在 A 和 B 中间，竖墙把 A 和右边三格隔开。
+        Figure[] figures = [new("A", "p2", [new(0, 0)]), new("C", "p1", [new(1, 0)]), new("B", "p1", [new(2, 0)])];
+        var board = new BoardGeometry(4, 1, ["...."], [new("v:1,0", "wall")], figures,
+            lookoutCells: lookout ? [new(0, 0)] : null);
+        MeasureTarget from = MeasureTarget.ForFigure("A"), next = MeasureTarget.ForFigure("C"), to = MeasureTarget.ForFigure("B");
+        int? far = lookout ? 2 : null, near = lookout ? 1 : null;
+        Assert.Equal((far, lookout), (board.Measure(from, to).Distance, board.Measure(from, to).Los));
+        Assert.Equal((far, lookout), (board.Measure(to, from).Distance, board.Measure(to, from).Los));
+        Assert.Equal((near, false), (board.Measure(from, next).Distance, board.Measure(from, next).Adjacent));
+        Assert.False(board.IsAdjacent(next, from));
+        // 两端都不在瞭望格上时，棋子照常挡视线。
+        Assert.False(board.HasSight(MeasureTarget.At(new(1, 0)), MeasureTarget.At(new(3, 0))));
+        Assert.DoesNotContain(board.Reach("A", 3), cell => cell.X > 0);
+    }
+
     [Fact]
     public void TwoBlockingTerrainCornersSealTheGapUnlessCornerRuleIsDisabled()
     {

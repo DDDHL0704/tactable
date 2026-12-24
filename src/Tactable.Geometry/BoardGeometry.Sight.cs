@@ -24,6 +24,8 @@ public sealed partial class BoardGeometry
                 && (!BlocksStep(cell, moving: false) || SightEndpoint(cell, to))))
             {
                 var ends = Corners(target);
+                var lookout = _lookouts is not null && (_lookouts.Contains(source) || _lookouts.Contains(target));
+                var view = lookout ? _withoutWalls! : this;
                 foreach (var start in starts)
                 {
                     for (var index = 0; index < ends.Length; index++)
@@ -41,13 +43,13 @@ public sealed partial class BoardGeometry
                             new(Math.Min(first.X, second.X), Math.Min(first.Y, second.Y)),
                             Horizontal: first.Y == second.Y);
                         // Corners are clockwise in screen coordinates, with the target on the positive side.
-                        if (side < 0 && _blockingEdges.ContainsKey(baseEdge))
+                        if (side < 0 && view._blockingEdges.ContainsKey(baseEdge))
                         {
                             continue;
                         }
 
-                        if (SightIsClear(new(start, first, second), source, target, from, to,
-                                ignoreTargetCellOccupants, ignoreFigures, ignoreSourceCellOccupants, ignoredFigureIds))
+                        if (view.SightIsClear(new(start, first, second), source, target, from, to,
+                                ignoreTargetCellOccupants, ignoreFigures || lookout, ignoreSourceCellOccupants, ignoredFigureIds))
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
                         }

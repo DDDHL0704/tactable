@@ -447,6 +447,8 @@ internal static partial class PackageValidation
         }
         Require(map.InteriorCells is null || map.InteriorCells.All(cell =>
             cell is [var x, var y] && IsPlayableCell(map, x, y)), $"{label} 的室内格无效");
+        Require(map.LookoutCells is null || map.LookoutCells.All(cell =>
+            cell is [var x, var y] && IsPlayableCell(map, x, y)), $"{label} 的瞭望格无效");
         Require(map.Images is not null && map.Images.All(image =>
                 image is { W: > 0, H: > 0, Rotation: null or 0 or 90 or 180 or 270 }),
             $"{label} 的贴图宽和高必须大于 0，旋转只支持 0、90、180、270 度");
