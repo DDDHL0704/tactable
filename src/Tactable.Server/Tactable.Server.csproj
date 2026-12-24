@@ -5,6 +5,8 @@
     <Version>0.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 网页项目默认用服务器回收模式，按核数预留很多内存。这里只有两名玩家，用不上。 -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
