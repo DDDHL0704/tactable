@@ -24,6 +24,8 @@ internal static partial class CommandPlay
         bool asAction = true)
     {
         const string actionError = "请由当前激活棋子支付指令牌所需行动";
+        if (definition.CommandAffiliation is { } affiliation && SkirmishRoster.Affiliation(rules, seat) != affiliation)
+            return "军队阵营不符合这张指令牌";
         var effects = rules.Room.Package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == definition.Id
             && e.Timing.Contains(RuleTiming.CommandCardPlay)).ToArray() ?? [];
         if (effects.Any(e => e.Operations is [{ Type: "attachCommandToEnemyGroup" }])
