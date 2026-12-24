@@ -12,6 +12,12 @@ internal sealed partial class EffectValidation
         string? CardRef = null, bool SecretAgenda = false, bool MissionSource = false, bool UnitActivation = false,
         bool DiscardCommand = false, bool GrantAtStart = false);
 
+    // 任务效果的所属方取自触发者，可能是任一方。从棋子里选时允许写明由哪一方选。
+    private static bool ChoosesFigureForSeat(Arguments args, OperationScope scope) =>
+        scope.MissionSource && String(args["chooseSeat"]) is "p1" or "p2"
+        && args["source"].ValueKind == JsonValueKind.Object
+        && args["source"].TryGetProperty("objectKind", out var kind) && String(kind) is "figure" or "hero";
+
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
         Require(depth <= 8 && operations.Length <= 32 && (operations.Length > 0 || scope.Manual && depth == 0),
@@ -29,7 +35,7 @@ internal sealed partial class EffectValidation
             {
                 Require(operation.Type switch
                 {
-                    "choose" => args["source"].ValueKind == JsonValueKind.Array,
+                    "choose" => args["source"].ValueKind == JsonValueKind.Array || ChoosesFigureForSeat(args, scope),
                     "repeatChoice" or "gainConditions" => true,
                     "chooseTargets" => String(args["chooseSeat"]) == "opponent"
                         && args["target"].ValueKind == JsonValueKind.Object
@@ -38,7 +44,7 @@ internal sealed partial class EffectValidation
                     "rerollDie" => args.Has("choose") && OnlyAt(scope.Timing, RuleTiming.AttackRoll)
                         && String(args["pool"]) is "attack" or "defense" or "attackOrDefense",
                     _ => false
-                }, $"{args.Label}的 chooseSeat 需要显式选项、对手选择棋子、选择下一激活组或攻击掷骰时点的重掷待选");
+                }, $"{args.Label}的 chooseSeat 需要显式选项、任务指定一方选择棋子、对手选择棋子、选择下一激活组或攻击掷骰时点的重掷待选");
                 args.Check("chooseSeat", value => String(value) is { } selector
                     && (selector is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner"
                         || selector == "mission" && scope.MissionSource && operation.Type is "choose" or "repeatChoice"
