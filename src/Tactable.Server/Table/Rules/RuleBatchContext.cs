@@ -320,6 +320,8 @@ internal sealed partial class RuleBatchContext
             logs.Add(entry);
     }
 
+    internal void ResumeAs(string? seat) => Seat = seat ?? Seat;
+
     public void Resolve(string optionId)
     {
         var choice = batch.Choice!;

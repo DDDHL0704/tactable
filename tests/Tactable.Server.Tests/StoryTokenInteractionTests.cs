@@ -409,4 +409,58 @@ public sealed class StoryTokenInteractionTests
         Assert.Equal(expected * 2, second.Rolls.Single(roll => roll.Seq == second.Seq).Test!.Total);
         Assert.Equal(expected == 2, second.Story!.Events.Any(entry => entry.Id == "lifted"));
     }
+
+    [Theory]
+    [InlineData("use", 0)]
+    [InlineData("@skip", 1)]
+    public async Task OpponentResponseDuringTokenTestKeepsTheTestingFigure(string option, int successes)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http);
+        var units = package["units"]!.AsArray();
+        units.Single(item => (string?)item!["id"] == "p2-unit-3")!["fixedAttributeSuccesses"] = 1;
+        units.Single(item => (string?)item!["id"] == "p1-unit-1")!["figures"] = 1;
+        var scenario = package["scenarios"]![0]!;
+        scenario["zones"]!.AsArray().Single(item => (string?)item!["seat"] == "p2")!["cells"] =
+            JsonNode.Parse("[[2,1],[1,2],[1,3]]");
+        var script = scenario["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+            """);
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"lift","target":{"kind":"token","ref":"cart"},"actor":{"hero":true},
+              "check":{"attributes":["strength"],"requiredSuccesses":1}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"lifted","name":"抬起","when":{"type":"token","state":"interacted","refs":["cart"],"interactionId":"lift"},
+              "story":{"text":"装载完成"}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"guard-interference","schemaVersion":1,"mode":"activated","timing":["test.beforeRoll"],"limits":{"perTask":1},
+              "source":{"kind":"unit","ref":"p1-unit-1","testScope":{"kind":"enemy","objectKind":"figure"}},
+              "operations":[{"type":"modifyRoll","roll":"current","field":"successes","delta":-1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token, 3);
+        await guard.Join(room, "守卫", "p1", token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var actor = initial.Figures.Single(item => item.X == 2);
+        var cart = initial.Tokens.Single(item => item.X == 3);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var asked = await hero.Apply(new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = cart.Id } }, token);
+        Assert.Equal("p1", asked.Action.WaitingFor);
+        var pending = await guard.View(view => view.Action.Choice?.Options is not null, token);
+        var picked = pending.Action.Choice!.Options!.First(item => option == "@skip" == (item.Id == "@skip"));
+        await guard.Apply(Choose(pending, picked.Id), token);
+        var finished = await hero.View(view => view.Action.Choice is null && view.Rolls.Any(roll => roll.Applied), token);
+        Assert.Equal(successes, Assert.Single(finished.Rolls).Test!.Total);
+        Assert.Equal(successes > 0, finished.Story!.Events.Any(entry => entry.Id == "lifted"));
+        Assert.Equal("p2", finished.Activation!.Seat);
+    }
 }
