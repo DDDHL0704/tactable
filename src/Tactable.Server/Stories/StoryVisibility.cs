@@ -117,7 +117,7 @@ internal static class StoryVisibility
             var definition = definitions[item.Id];
             return new StoryEventView(item.Id, item.Seq, new(definition.Name, definition.NameZh), definition.Story,
                 item.Actions.Where(action => Allows(action.Audience, seat)).Select(action => action.Text).ToArray())
-                { OnlySeat = definition.Audience switch { "only:p1" => "p1", "only:p2" => "p2", _ => null } };
+                { OnlySeat = definition.Audience switch { "p1" or "only:p1" => "p1", "only:p2" => "p2", _ => null } };
         }).ToArray();
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
