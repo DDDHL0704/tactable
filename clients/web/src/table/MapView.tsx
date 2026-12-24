@@ -32,6 +32,8 @@ export type MapViewProps = {
   movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
   focus?: { x: number; y: number }[];
+  /** 顺带想露出来的一大片（全部可走的格子）：不用缩放、挪一下就都看得见时按它挪，不行就只管 focus。 */
+  focusWide?: { x: number; y: number }[];
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
   topInset?: number;
   /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
@@ -43,6 +45,8 @@ export type MapViewProps = {
   dock?: { key: string; measure: () => { left: number; top: number } | null };
   /** 这个值变了（换回合、进状态阶段）就重新整图适配：之前为露出交战格子挪开的地图回到中间。玩家拖过地图就不动。 */
   refitKey?: string;
+  /** 正在行动的棋子：换了就把给待选区、详情让位时缩小或挪偏的地图放回来。 */
+  turnKey?: string;
   /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
   resetView?: MutableRefObject<(() => void) | null>;
   /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
@@ -310,15 +314,18 @@ export function MapView(props: MapViewProps) {
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
-  const fitRef = useRef<(() => void) | null>(null);
+  const fitRef = useRef<((grow?: boolean) => boolean) | null>(null);
   // 自动适配了几次：适配会把视角摆回整图，要露出来的格子得再让一次（见下面的 focus）。
   const [fits, setFits] = useState(0);
+  // 先同步改 ref：WASD 每帧、适配后紧跟着的露格子都在上一次的基础上接着挪，等不到重新渲染。
+  const putView = (v: { k: number; tx: number; ty: number }) => {
+    viewRef.current = v;
+    setView(v);
+  };
   // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
   const moveView = (v: { k: number; tx: number; ty: number }) => {
     userMoved.current = true;
-    // 先同步改 ref：WASD 每帧在上一帧的基础上接着挪，等不到重新渲染。
-    viewRef.current = v;
-    setView(v);
+    putView(v);
     if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
   };
 
@@ -337,11 +344,12 @@ export function MapView(props: MapViewProps) {
     if (!box) return;
     const saved = saveKey ? sessionStorage.getItem(saveKey) : null;
     userMoved.current = saved !== null;
-    if (saved) setView(JSON.parse(saved));
-    const fit = () => {
-      if (userMoved.current) return;
+    if (saved) putView(JSON.parse(saved));
+    // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。返回有没有动。
+    const fit = (grow = false) => {
+      if (userMoved.current) return false;
       const { width, height } = box.getBoundingClientRect();
-      if (width === 0 || height === 0) return;
+      if (width === 0 || height === 0) return false;
       const b = boundsRef.current;
       const mw = b.w * CELL;
       const mh = b.h * CELL + 12;
@@ -351,18 +359,24 @@ export function MapView(props: MapViewProps) {
       const top = below > hudSpaceRef.current && height - below >= height * 0.5 ? below : hudSpaceRef.current;
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
       const k = Math.min(1.5, Math.min(width / mw, (height - top) / mh) * 0.92);
-      setView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
+      const now = viewRef.current;
+      const right = now.tx + (b.x + b.w) * CELL * now.k;
+      const bottom = now.ty + (b.y + b.h) * CELL * now.k;
+      const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > CELL * now.k;
+      if (grow && !cut && k < now.k * 1.1) return false;
+      putView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
+      return true;
     };
     fitRef.current = fit;
     fit();
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver(() => fit());
     ro.observe(box);
     return () => ro.disconnect();
   }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
-  useEffect(() => fitRef.current?.(), [hudSpace]);
+  useEffect(() => void fitRef.current?.(), [hudSpace]);
   // 待选区展开后盖住了地图上沿：没手动动过地图就重新适配到它下面。收起时不放大回去，免得每个待选都让地图一缩一放；
   // 下次换阶段适配时再按当时的状态条摆。
   const topInset = props.topInset ?? 0;
@@ -371,7 +385,14 @@ export function MapView(props: MapViewProps) {
     if (!userMoved.current && topInset + 6 > ty + boundsRef.current.y * CELL * k + 1) fitRef.current?.();
   }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
-  useEffect(() => fitRef.current?.(), [props.refitKey]);
+  useEffect(() => void fitRef.current?.(), [props.refitKey]);
+  // 给很高的待选区让位时缩小的地图、避开详情时挪出画面一格以上的地图，换了人行动就放回来，每轮到一枚棋子最多放一次。
+  // 平常的一两行待选缩得少，不到一成就不动，免得每次激活都跳。待选区收起比换人晚一拍，所以也跟着 topInset 再看一次。
+  const turn = useRef({ key: props.turnKey, refitted: true });
+  useEffect(() => {
+    if (turn.current.key !== props.turnKey) turn.current = { key: props.turnKey, refitted: false };
+    if (!turn.current.refitted && fitRef.current?.(true)) turn.current.refitted = true;
+  }, [props.turnKey, topInset]);
 
   // 复位视角（顶栏按钮）：忘掉存的视角，回到整张图适配。
   useEffect(() => {
@@ -390,6 +411,7 @@ export function MapView(props: MapViewProps) {
   // 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
   // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批格子再来、或盖住的那块变了时才会再挪。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const wideKey = props.focusWide?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const dockKey = props.dock?.key ?? "";
   const measureDock = props.dock?.measure;
   useEffect(() => {
@@ -397,16 +419,25 @@ export function MapView(props: MapViewProps) {
     if (!box || !focusKey) return;
     const { width, height } = box.getBoundingClientRect();
     const { k, tx, ty } = viewRef.current;
-    const cells = focusKey.split(" ").map((c) => c.split(",").map(Number));
+    const parse = (key: string) => key.split(" ").map((c) => c.split(",").map(Number));
     const box2 = { width, height, top: topInset };
     const dock = measureDock?.();
-    const frame = (v: { k: number; tx: number; ty: number }) => {
+    const frame = (v: { k: number; tx: number; ty: number }, cells = parse(focusKey)) => {
       const s = CELL * v.k;
       const xs = cells.map(([x]) => v.tx + x * s);
       const ys = cells.map(([, y]) => v.ty + y * s);
       return [Math.min(...xs), Math.max(...xs) + s, Math.min(...ys), Math.max(...ys) + s] as const;
     };
     let v = { k, tx, ty };
+    if (wideKey) {
+      const [x0, x1, y0, y1] = frame(v, parse(wideKey));
+      const [dx, dy, zoom] = clearShift(x0, x1, y0, y1, box2, dock);
+      const covered = dock && x1 + dx > dock.left && y1 + dy > dock.top;
+      if (zoom === 1 && !covered && x1 - x0 <= width && y1 - y0 <= height - topInset) {
+        if (dx || dy) putView({ k, tx: tx + dx, ty: ty + dy });
+        return;
+      }
+    }
     let [dx, dy, zoom] = clearShift(...frame(v), box2, dock);
     if (zoom < 1) {
       // 放不下就以这批格子的中心为准缩小一点，再挪。
@@ -416,8 +447,8 @@ export function MapView(props: MapViewProps) {
       v = { k: k * zoom, tx: cx - (cx - tx) * zoom, ty: cy - (cy - ty) * zoom };
       [dx, dy] = clearShift(...frame(v), box2, dock);
     }
-    if (dx || dy || v.k !== k) setView({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
-  }, [focusKey, topInset, dockKey, measureDock, fits]);
+    if (dx || dy || v.k !== k) putView({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
+  }, [focusKey, wideKey, topInset, dockKey, measureDock, fits]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
@@ -626,8 +657,8 @@ export function MapView(props: MapViewProps) {
               {props.marks.map((m) => {
                 // 同格叠放的标记按 tokenLayout 缩小、挪到格里的一角，准星跟着框那一小格；格里只有它一枚时照常框整格。
                 const place = m.tokenId ? tokenPlace.get(m.tokenId) : undefined;
-                // 叠放时每枚各框一小格，留一点空隙，同格两枚的框不连在一起。
-                const half = place ? (CELL / 2 - 4) * place.s : CELL / 2 - 2;
+                // 叠放时每枚各框一小格，留一点空隙，同格两枚的框不连在一起；没有棋子压着的叠得密，框贴着标记画。
+                const half = place ? (place.top ? CELL / 2 - 4 : 14) * place.s : CELL / 2 - 2;
                 const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
                 const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
                 return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
@@ -1199,9 +1230,12 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
   }
   for (const [key, list] of cells) {
     if (taken.has(key)) list.forEach((t, i) => out.set(t.id, { dx: corners[i % 4][0], dy: corners[i % 4][1], s: 0.5, top: true }));
-    else if (list.length > 1) {
+    else if (list.length === 2) {
+      // 标记本身只占格子的六成，两枚沿对角错开不用缩很多。
+      list.forEach((t, i) => out.set(t.id, { dx: i ? 0.22 : -0.22, dy: i ? 0.22 : -0.22, s: 0.75, top: false }));
+    } else if (list.length > 2) {
       const n = Math.ceil(Math.sqrt(list.length));
-      list.forEach((t, i) => out.set(t.id, { dx: ((i % n) + 0.5) / n - 0.5, dy: (Math.floor(i / n) + 0.5) / n - 0.5, s: 1.1 / n, top: false }));
+      list.forEach((t, i) => out.set(t.id, { dx: ((i % n) + 0.5) / n - 0.5, dy: (Math.floor(i / n) + 0.5) / n - 0.5, s: 1.5 / n, top: false }));
     }
   }
   return out;

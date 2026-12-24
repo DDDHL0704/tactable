@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
+import { tokenDefMap } from "../table/tokenIcons";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
+import { parseReadMark, readMark, unreadEvents } from "./readMark";
 import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "./story";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
@@ -69,24 +71,26 @@ export function StoryLayer({
     setBrief(false);
   };
 
-  // 剧情事件：比本机读到的最大序号新的才弹。第一次进房间时，之前发生过的算已读，不补放。
+  // 剧情事件：本机没读过的才弹。第一次进房间时，之前发生过的算已读，不补放。
   const seenKey = `story-seen:${key}`;
-  const maxSeq = Math.max(0, ...(story?.events.map((e) => e.seq) ?? []));
   const [seen, setSeen] = useState(() => {
-    const stored = localStorage.getItem(seenKey);
-    if (stored !== null) return Number(stored) || 0;
-    localStorage.setItem(seenKey, String(maxSeq));
-    return maxSeq;
+    const stored = parseReadMark(localStorage.getItem(seenKey));
+    if (stored) return stored;
+    const all = readMark(story?.events ?? []);
+    localStorage.setItem(seenKey, JSON.stringify(all));
+    return all;
   });
-  const fresh = (story?.events ?? []).filter((e) => e.seq > seen).sort((a, b) => a.seq - b.seq);
+  const fresh = unreadEvents(story?.events ?? [], seen);
   // 新公布的目标：没有待读通讯时一直跟着当前目标走（入座后才看得到自己的目标），
   // 有新通讯时和那之前比，多出来的跟着这一批通讯一起念。
-  const objectiveIds = (story?.objectives ?? []).map((o) => o.id).join("\n");
-  const knownObjectives = useRef(new Set(story?.objectives.map((o) => o.id)));
+  // 剧本常沿用原编号换内容，所以连文字一起比。
+  const objectiveKey = (o: { id: string; text: string }) => `${o.id}\t${o.text}`;
+  const objectiveKeys = (story?.objectives ?? []).map(objectiveKey).join("\0");
+  const knownObjectives = useRef(new Set(story?.objectives.map(objectiveKey)));
   useEffect(() => {
-    if (!fresh.length) knownObjectives.current = new Set(objectiveIds.split("\n"));
-  }, [fresh.length, objectiveIds]);
-  const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(o.id)) : [];
+    if (!fresh.length) knownObjectives.current = new Set(objectiveKeys.split("\0"));
+  }, [fresh.length, objectiveKeys]);
+  const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(objectiveKey(o))) : [];
   // 触发原因（#260）：服务器在同一批日志里写「原因，触发剧情「名字」。」，通讯头上照着说这条是怎么来的。
   const reasons: Record<string, string> = {};
   for (const e of fresh) {
@@ -95,8 +99,9 @@ export function StoryLayer({
     if (reason) reasons[e.id] = reason;
   }
   const markRead = () => {
-    localStorage.setItem(seenKey, String(maxSeq));
-    setSeen(maxSeq);
+    const all = readMark(story?.events ?? []);
+    localStorage.setItem(seenKey, JSON.stringify(all));
+    setSeen(all);
   };
 
   // 任务结束：结果出来就揭晓；关掉后从顶栏“结算任务”再打开。
@@ -235,7 +240,7 @@ export function StoryControls({ view, pkg, actions }: { view: TableView; pkg: Co
   const [failure, setFailure] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
-  const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
+  const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const story = view.story ?? null;
   if (view.mode !== "campaign" || view.you !== "p1" || view.campaignTaskStatus === "settled" || !story || story.result) return null;
   const pending = story.pending ?? [];

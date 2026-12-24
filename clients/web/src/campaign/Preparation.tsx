@@ -1072,9 +1072,11 @@ export function GrantList(props: {
       )}
     </li>
   );
+  // 几张里选一张、还没选定的（#1205）把候选都写出来，这时的 cardDefId 只是第一张候选。
+  const grantName = (g: CardGrant) => (g.options ?? [g.cardDefId]).map((id) => cardName(cards, id)).join(" 或 ");
   // 要选人的排前面，去向已定的跟在后面。
   const rows = [
-    ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${cardName(cards, g.cardDefId)} ×${g.count}` : cardName(cards, g.cardDefId), g.chooseHero, g.heroId, cardTip(cards, g.cardDefId), g.deferred) })),
+    ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${grantName(g)} ×${g.count}` : grantName(g), g.chooseHero, g.heroId, g.options ? undefined : cardTip(cards, g.cardDefId), g.deferred) })),
     ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n), perCrate), g.chooseHero, g.heroId, undefined, g.deferred) })),
   ].sort((a, b) => Number(needsHero(b.g)) - Number(needsHero(a.g)));
   return <ul className="settle-grants">{rows.map((r) => r.el)}</ul>;

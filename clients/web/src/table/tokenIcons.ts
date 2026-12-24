@@ -10,7 +10,9 @@ export type TokenIconKind =
   | "deploy"
   | "evac"
   | "passage"
+  | "fire"
   | "explosive"
+  | "barrier"
   | "terminal"
   | "power"
   | "weapon"
@@ -28,8 +30,12 @@ export const TOKEN_ICONS: Record<TokenIconKind, string> = {
   evac: "M13 3.5H5v17h8 M10 12h11 M17 8l4 4-4 4",
   // 楼梯、隧道：台阶。
   passage: "M3 20h5v-5h5v-5h5V5h3",
+  // 火：一大一小两层火苗。
+  fire: "M12 21.5c-4 0-7-2.8-7-6.8 0-3.2 2-5 3.4-7 .6 1.4 1.3 2.2 2.4 2.8C10.6 7.5 11.5 4.8 14 2.5c.2 3.5 5 6 5 12 0 4.2-3 7-7 7z M12 21.5c-1.8 0-3-1.3-3-3 0-2 1.7-2.8 2.7-4.7 1.6 1.3 3.3 2.7 3.3 4.7 0 1.700-1.200 3-3 3z",
   // 炸药、薄弱点、气罐：爆开的尖星。
   explosive: "M12 2.5l1.8 5.2 5-2.3-2.3 5 5.2 1.6-5.2 1.8 2.3 5-5-2.3L12 21.5l-1.8-5.2-5 2.3 2.3-5L2.3 12l5.2-1.8-2.3-5 5 2.3z",
+  // 路障、挡路的东西：两条腿的栏板。
+  barrier: "M3 6.5h18v6H3z M8.5 6.5l-3 6 M14 6.5l-3 6 M19.5 6.5l-3 6 M6 12.5V20 M18 12.5V20",
   // 终端、控制台：屏幕加底座，屏上两行。
   terminal: "M3 4h18v12H3z M8 20h8 M12 16v4 M7 8h6 M7 12h4",
   // 电池、发电机：闪电。
@@ -55,14 +61,16 @@ const RULES: [TokenIconKind, RegExp][] = [
   ["deploy", /deploy|部署点/],
   ["evac", /evac|exit|撤离|出口/],
   ["passage", /stairs|tunnel|楼梯|隧道/],
-  ["explosive", /explosive|weak-point|gas-canister|炸药|薄弱点|气体/],
+  ["explosive", /explosive|weak-point|gas-canister|payload|炸药|爆炸物|薄弱点|气体/],
+  ["fire", /\bfire\b|火点|火焰/],
+  ["barrier", /barricade|obstruction|路障|障碍/],
   ["terminal", /terminal|console|panel|database|security-lock|终端|控制台|面板|数据库/],
   ["power", /power|battery|fuel-cell|generator|电池|发电机|发生器|能量/],
   ["weapon", /weapon|laser|cannon|武器|激光|大炮/],
-  ["data", /data|chip|recorder|key-component|artifact|item|document|数据|芯片|记录仪|部件|文物|物品|文件/],
-  ["crate", /crate|cargo|chest|salvage|freight|loot|ammo|treasure|cache|contraband|dig-site|物资|货物|藏匿|违禁品|发掘/],
+  ["data", /data|chip|recorder|key-component|keycard|formula|records|artifact|item|document|数据|芯片|记录仪|部件|门卡|门禁卡|配方|档案|情报|文物|物品|文件/],
+  ["crate", /crate|cargo|chest|salvage|freight|loot|ammo|treasure|cache|contraband|dig-site|barrel|物资|货物|补给|藏匿|违禁品|发掘/],
   ["creature", /beast|mount|兽|蛛/],
-  ["person", /member|patron|senator|thug|contact|captive|prisoner|ordinary|raider|俘虏|囚犯|难民|顾客|暴徒|突袭者|联络人|议员|帮派/],
+  ["person", /member|patron|senator|thug|contact|captive|prisoner|pilot|informant|bystander|ordinary|raider|俘虏|囚犯|难民|飞行员|线人|路人|顾客|暴徒|突袭者|联络人|议员|帮派/],
   ["mission", /mission|neutral|wave|signal|coordinate|control-point|tactical|targeting|任务|波动|信号|坐标|控制点|战术位置|瞄准/],
   [
     "device",
@@ -77,6 +85,23 @@ export function tokenIconKind(def: Pick<TokenDef, "id" | "name" | "nameZh" | "im
   // 任务里借来记疲劳的标记，写“疲”比画图标好认。
   if (/strain|疲劳/.test(text)) return null;
   return RULES.find(([, re]) => re.test(text))?.[0] ?? null;
+}
+
+/**
+ * 标记定义按编号查。几种不同名的标记借用同一张图时（都用通用任务标记的图），图分不出是火、门禁卡还是俘虏：
+ * 名字认得出用途的不用图，改画通用图标；本来就叫“任务标记”和认不出的照旧用图。
+ */
+export function tokenDefMap(defs: TokenDef[]) {
+  const names = new Map<string, Set<string>>();
+  for (const d of defs) if (d.image) names.set(d.image, (names.get(d.image) ?? new Set()).add(d.nameZh ?? d.name));
+  return new Map(
+    defs.map((d) => {
+      if (!d.image || names.get(d.image)!.size < 2) return [d.id, d];
+      const plain = { ...d, image: null };
+      const kind = tokenIconKind(plain);
+      return [d.id, kind && kind !== "mission" ? plain : d];
+    }),
+  );
 }
 
 /** 压在底色上的图标颜色：底色亮用深色，底色暗用浅色。颜色不是 #rrggbb 时按暗底处理。 */

@@ -259,6 +259,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   };
 
   if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice?.text} hint={invite ? inviteHint() : null} />;
+  // 故事书的名字、星图和整备都在内容包里：没读到之前不先画朴素版，免得打开时闪一下。读不到（有提示）时才退回去。
+  if (campaign?.story && !pkg && !notice) return <div className="campaign-page"><p className="muted">载入中…</p></div>;
   if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;

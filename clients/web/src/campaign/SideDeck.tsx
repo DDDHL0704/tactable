@@ -3,10 +3,10 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../api/rest";
-import type { CardDef } from "../api/types";
+import type { CardDef, Seat } from "../api/types";
 import { zhName } from "../table/labels";
 import type { CardIndex } from "./Preparation";
-import type { CampaignStory, SideDeckConfig, SideDeckState } from "./story";
+import type { CampaignStory, SideDeckCard, SideDeckConfig, SideDeckState } from "./story";
 
 /** 悬停看中文牌面，没有中文时看原名。 */
 const cardTip = (def: CardDef | undefined) => def?.textZh?.trim() || (def?.nameZh?.trim() ? def.name : undefined);
@@ -17,38 +17,60 @@ function Face({ def }: { def: CardDef | undefined }) {
 }
 
 // 本机记下每个战役看过哪些翻开的牌，新翻开的只揭示一次，刷新不再播。
-const seenKey = (campaignId: string) => `side-seen:${campaignId}`;
-const readSeen = (campaignId: string) => new Set<string>(JSON.parse(localStorage.getItem(seenKey(campaignId)) ?? "[]"));
+const readSeen = (key: string) => new Set<string>(JSON.parse(localStorage.getItem(key) ?? "[]"));
 
 /**
  * 星图下面的支线牌堆：左边牌背写着还剩几张，右边并排翻开的、还没打的支线。
  * 打过的支线从这里拿走（星图和任务记录里有）。首关前牌都没翻，写一句首关后翻几张。
- * 新翻开的牌从背面翻过来；看过的记在本机，同一台设备只揭示一次。
+ * 书里另有威胁任务牌堆时（#1204）接在后面，用指挥官方的颜色；没打掉之前归指挥官方的奖励牌叠在那张任务牌的角上。
  */
 export function SideDeckStrip(props: { campaignId: string; deck: SideDeckState; config: SideDeckConfig | null; progress: CampaignStory; cards: CardIndex }) {
   const { campaignId, deck, config, progress, cards } = props;
-  // 只在打开页面时读一次：这次页面上新出现的牌整段都算新的，动画跑完也不改类名，免得重渲染时重播。
-  const seen = useRef<Set<string> | null>(null);
-  seen.current ??= readSeen(campaignId);
-  const ids = deck.revealed.map((r) => r.cardDefId);
-  const idsKey = ids.join(",");
-  useEffect(() => {
-    if (ids.some((id) => !seen.current!.has(id))) localStorage.setItem(seenKey(campaignId), JSON.stringify(ids));
-  }, [campaignId, idsKey]); // idsKey 就是 ids，变了才写
-
   const settled = new Set(progress.played.filter((p) => p.status === "settled").map((p) => p.missionId));
-  const open = deck.revealed.filter((r) => !settled.has(r.missionId));
-  const fresh = open.filter((r) => !seen.current!.has(r.cardDefId));
+  const shared = { settled, cards };
   return (
     <div className="sd-strip">
-      <div className={deck.remaining ? "sd-pile" : "sd-pile empty"} title={`牌堆还剩 ${deck.remaining} 张`}>
+      <Pile {...shared} seat="p2" seenKey={`side-seen:${campaignId}`} revealed={deck.revealed} remaining={deck.remaining} drawFirst={config?.drawAfterFirst} />
+      {deck.threat && (
+        <Pile {...shared} seat="p1" seenKey={`threat-seen:${campaignId}`} revealed={deck.threat.revealed} remaining={deck.threat.remaining} drawFirst={config?.threat?.drawAfterFirst} />
+      )}
+    </div>
+  );
+}
+
+/** 一叠牌和它翻开的牌。新翻开的从背面翻过来；看过的记在本机，同一台设备只揭示一次。 */
+function Pile(props: {
+  seat: Seat;
+  seenKey: string;
+  revealed: (SideDeckCard & { rewardCardDefId?: string })[];
+  remaining: number;
+  drawFirst: number | undefined;
+  settled: Set<string>;
+  cards: CardIndex;
+}) {
+  const { seat, seenKey, revealed, remaining, drawFirst, settled, cards } = props;
+  // 只在打开页面时读一次：这次页面上新出现的牌整段都算新的，动画跑完也不改类名，免得重渲染时重播。
+  const seen = useRef<Set<string> | null>(null);
+  seen.current ??= readSeen(seenKey);
+  const ids = revealed.map((r) => r.cardDefId);
+  const idsKey = ids.join(",");
+  useEffect(() => {
+    if (ids.some((id) => !seen.current!.has(id))) localStorage.setItem(seenKey, JSON.stringify(ids));
+  }, [seenKey, idsKey]); // idsKey 就是 ids，变了才写
+
+  const open = revealed.filter((r) => !settled.has(r.missionId));
+  const fresh = open.filter((r) => !seen.current!.has(r.cardDefId));
+  return (
+    <div className={`sd-group ${seat}`}>
+      <div className={remaining ? "sd-pile" : "sd-pile empty"} title={`牌堆还剩 ${remaining} 张`}>
         <span className="sd-back" />
-        <b>{deck.remaining}</b>
+        <b>{remaining}</b>
       </div>
       {open.length > 0 && (
         <ol className="sd-open">
           {open.map((r, at) => {
             const def = cards.get(r.cardDefId);
+            const reward = r.rewardCardDefId ? cards.get(r.rewardCardDefId) : undefined;
             const order = fresh.indexOf(r);
             return (
               <li key={r.cardDefId} className={order >= 0 ? "sd-card fresh" : "sd-card"} style={{ "--i": Math.max(order, 0), "--at": at } as CSSProperties} title={cardTip(def)}>
@@ -58,13 +80,18 @@ export function SideDeckStrip(props: { campaignId: string; deck: SideDeckState; 
                   </span>
                   <span className="sd-back" />
                 </span>
+                {reward && (
+                  <span className="sd-face sd-reward" title={[zhName(reward), cardTip(reward)].filter(Boolean).join("\n")}>
+                    <Face def={reward} />
+                  </span>
+                )}
                 <span className="sd-name">{def ? zhName(def) : r.missionId}</span>
               </li>
             );
           })}
         </ol>
       )}
-      {settled.size === 0 && config && <p className="sd-hint">首关结束后翻 {config.drawAfterFirst} 张</p>}
+      {settled.size === 0 && drawFirst !== undefined && <p className="sd-hint">首关结束后翻 {drawFirst} 张</p>}
     </div>
   );
 }
