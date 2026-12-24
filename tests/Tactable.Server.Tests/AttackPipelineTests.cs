@@ -1580,7 +1580,8 @@ public sealed class AttackPipelineTests
     [Theory]
     [InlineData("p2-unit-1", false)]
     [InlineData("p2-unit-2", true)]
-    public async Task SurgeCanExcludeOneTargetUnit(string excluded, bool offered)
+    [InlineData("p2-unit-2", true, "owner")]
+    public async Task SurgeCanExcludeOneTargetUnit(string excluded, bool offered, string visibility = "all")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -1601,6 +1602,8 @@ public sealed class AttackPipelineTests
                                  "target":{"kind":"context","selector":"attack.target","objectKind":"figure"}}]}]
                 """);
             package["effects"]![0]!["conditions"]!["not"]!["value"] = excluded;
+            package["effects"]![0]!["nameZh"] = "打标记";
+            package["effects"]![0]!["visibility"] = visibility;
         });
         await using var player = new TableSession(app);
         await using var enemy = new TableSession(app);
@@ -1613,7 +1616,12 @@ public sealed class AttackPipelineTests
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal(offered, view.Action.Choice?.Kind == "surge");
         if (offered)
+        {
             view = await player.Apply(Choose(view, "0"), token);
+            // 只给自己看的效果不在双方都能看的攻击明细里写名字。
+            Assert.Contains($"花费 1 点涌动，使用「{(visibility == "all" ? "打标记" : "涌动能力")}」。",
+                Assert.Single(view.Rolls).AttackDetails!);
+        }
         Assert.Null(view.Action.Choice);
         Assert.Equal(offered, view.Figures.Single(figure => figure.Id == target.Id).Markers?.Any(marker => marker.Id == "tagged") == true);
     }

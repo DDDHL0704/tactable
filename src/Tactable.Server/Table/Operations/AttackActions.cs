@@ -72,6 +72,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public RollModifiers? EffectModifiers { get; init; }
     public Dictionary<string, int> RollConversions { get; init; } = [];
     public Dictionary<string, string>? ContentSurges { get; init; }
+    // 来源公开的内容涌动，日志可以写名字。
+    public string[] PublicContentSurges { get; init; } = [];
     public SurgeTally? ClosedSurges { get; init; }
     public int SurgeFundedDeploymentSpent { get; init; }
     public string? SurgeSources { get; init; }
