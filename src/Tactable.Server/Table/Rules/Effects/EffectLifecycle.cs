@@ -119,6 +119,12 @@ internal static partial class EffectRuntime
         return AvailableActivations(preview, inserted: true);
     }
 
+    // 秘密议程不算，否则激活迟迟不结束会让对方猜到手里有牌可用。
+    internal static bool HasPublicActivation(RoomState room, BoardState board, string seat) =>
+        room.Package.Effects is { Length: > 0 }
+        && AvailableActivations(new(room, board, seat, null, ProjectedHooks, new("activation-end")))
+            .Any(effect => !effect.Definition.Source.SecretAgenda);
+
     private static IEnumerable<ActiveEffect> AvailableActivations(RuleBatchContext rules, bool inserted = false)
     {
         var trigger = ActivationTrigger(rules, null, inserted);
