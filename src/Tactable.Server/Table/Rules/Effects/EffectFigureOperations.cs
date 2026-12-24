@@ -231,7 +231,8 @@ internal sealed partial class EffectExecution
             FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Recover, strainAmount);
         }
         if (resource is "damage" or "both")
-            FigureDamage.RecoverDamage(rules, figure.Id, amount);
+            FigureDamage.RecoverDamage(rules, figure.Id, amount,
+                Source.Definition.Source is { Kind: "card", Ref: var cardDefId } ? cardDefId : null);
         var changed = FigureDamage.RequireFigure(Board, figure.Id);
         LogFigureResult(figure, $"恢复上限 {amount}，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
         state.Changed = true;

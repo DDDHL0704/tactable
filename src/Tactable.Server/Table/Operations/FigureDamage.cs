@@ -76,15 +76,22 @@ internal static class FigureDamage
         figure.Owner != "neutral"
         || board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.AllowNeutralDamage == true;
 
-    private static bool AllowsDamageRecovery(RoomState room, BoardState board, FigureView figure) =>
+    private static bool AllowsDamageRecovery(RoomState room, BoardState board, FigureView figure, string? cardDefId = null) =>
         board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NoDamageRecovery != true
+        && !(HeroRecoveryLimit(room, board, figure) is { } limit && !limit.CardDefIds.Contains(cardDefId))
         && !EffectRuntime.DamageRecoveryBlocked(room, board, figure);
 
-    internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount)
+    private static StoryDamageRecoveryLimit? HeroRecoveryLimit(RoomState room, BoardState board, FigureView figure) =>
+        board.Story?.HeroGroups.Contains(figure.GroupId) == true
+        && room.Package.Scenarios.FirstOrDefault(item => item.Id == room.ScenarioId)?.Script?.HeroDamageRecoveryLimit is { } limit
+        && board.Round > limit.ThroughRound ? limit : null;
+
+    // cardDefId 填治疗来自哪张牌。有的任务后期只有指定的牌还能给英雄治伤。
+    internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount, string? cardDefId = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        return AllowsDamageRecovery(context.Room, context.Board, figure)
+        return AllowsDamageRecovery(context.Room, context.Board, figure, cardDefId)
             ? Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) }) : figure;
     }
 
