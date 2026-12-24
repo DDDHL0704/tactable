@@ -181,6 +181,51 @@ public sealed class CampaignTests
         }
     }
 
+    [Fact]
+    public async Task EachSaveKeepsThePackageItStartedWith()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Player-Id", Guid.NewGuid().ToString());
+        var package = await StoryDataTests.StoryPackage(http);
+        var ids = new List<string>();
+        // 场数多过内存里留的份数，读写要在“留着”和“重新解析”之间来回换。
+        for (var version = 1; version <= 4; version++)
+        {
+            package["version"] = version;
+            using var imported = await StoryDataTests.Import(http, package);
+            imported.EnsureSuccessStatusCode();
+            using var created = await http.PostAsJsonAsync("/api/campaigns", new
+            {
+                name = $"第 {version} 场", packageId = "story-test", storybookId = "depot", seat = "p1",
+                sides = Sides(version), heroes = StoryDataTests.Heroes()
+            });
+            created.EnsureSuccessStatusCode();
+            ids.Add((string)(await created.Content.ReadFromJsonAsync<JsonObject>())!["id"]!);
+        }
+
+        var before = ids.Select(Snapshot).ToArray();
+        for (var round = 0; round < 2; round++)
+            for (var index = 0; index < ids.Count; index++)
+            {
+                using var saved = await http.PutAsJsonAsync($"/api/campaigns/{ids[index]}", Update(10 + index + round));
+                saved.EnsureSuccessStatusCode();
+                var campaign = await ReadCampaign(http, ids[index]);
+                Assert.Equal(index + 1, (int)campaign["story"]!["packageVersion"]!);
+                Assert.Equal(10 + index + round, Experience(campaign["sides"]));
+            }
+        Assert.Equal(before, ids.Select(Snapshot));
+
+        string Snapshot(string id)
+        {
+            using var connection = app.Services.GetRequiredService<Database>().Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT json_extract(document, '$.story.package') FROM campaigns WHERE id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            return Assert.IsType<string>(command.ExecuteScalar());
+        }
+    }
+
     private static async Task<string> CreateCampaign(HttpClient http)
     {
         using var created = await http.PostAsJsonAsync("/api/campaigns", new
