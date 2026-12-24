@@ -148,6 +148,10 @@ public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PreventMovementExit { get; init; }
 
+    // 列出的单位整个底座都不能进入区域外的格子。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ConfinedUnitDefIds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, int>? SpeedBonusBySeat { get; init; }
 
@@ -196,6 +200,8 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
     public bool CarriedByActor { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? CarryLimit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OncePerActivation { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Label { get; init; }
 }

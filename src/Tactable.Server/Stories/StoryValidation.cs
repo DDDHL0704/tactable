@@ -508,6 +508,9 @@ internal static class StoryValidation
                     || region.Cells is { Length: 0 } && region.TokenDefId is not null)
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))
                 && (!region.PreventMovementExit || region.TokenDefId is null)
+                && (region.ConfinedUnitDefIds is null || region.TokenDefId is null
+                    && region.ConfinedUnitDefIds is { Length: > 0 } confined
+                    && confined.All(id => id is not null && units.ContainsKey(id)))
                 && (region.SpeedBonusBySeat is null || region.TokenDefId is null
                     && region.SpeedBonusBySeat is { Count: > 0 } bonuses && bonuses.Keys.All(IsSeat))
                 && (region.VoluntaryMovementDirections is null || region.TokenDefId is null
