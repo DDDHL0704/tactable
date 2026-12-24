@@ -1263,10 +1263,18 @@ internal sealed partial class BoardActions
     internal static bool IsInteractionTestHook(string effectId) =>
         effectId is "test.pipeline.beforeRoll" or InteractionTestRollHook or InteractionTestResolveHook;
 
-    private static void ContinueInteractionTest(RuleBatchContext context, RuleTrigger trigger, string nextTiming)
+    private static InteractionTestTrigger ResumeInteractionTest(RuleBatchContext context, RuleTrigger trigger)
     {
         var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
             ?? throw new OperationError("检定窗口数据无效");
+        // 对方可以在检定窗口里作出响应，检定和后续互动仍按检定方执行。
+        context.ResumeAs(state.Seat);
+        return state;
+    }
+
+    private static void ContinueInteractionTest(RuleBatchContext context, RuleTrigger trigger, string nextTiming)
+    {
+        var state = ResumeInteractionTest(context, trigger);
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
         actions.ApplyWindowRerolls(context, state.AttackId, state.Seed, trigger.Key, "test");
         if (state.RerollCost > 0 && state.Seed is not null && context.Board.Rolls.Find(item => item.Id == state.AttackId) is { Dice.Length: > 0 } roll
@@ -1289,8 +1297,7 @@ internal sealed partial class BoardActions
 
     private static void ContinueInteractionBeforeRoll(RuleBatchContext context, RuleTrigger trigger)
     {
-        var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
-            ?? throw new OperationError("检定窗口数据无效");
+        var state = ResumeInteractionTest(context, trigger);
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
         var seed = actions.ApplyTestDicePool(context, state.AttackId, state.Seed, trigger.Key, state.ApplyConditions,
             replaceAttribute: state.Candidate.Rule.Check?.CombinedAttributes is not { Length: > 1 });
@@ -1300,8 +1307,7 @@ internal sealed partial class BoardActions
 
     private static void FinishInteractionTest(RuleBatchContext context, RuleTrigger trigger)
     {
-        var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
-            ?? throw new OperationError("检定窗口数据无效");
+        var state = ResumeInteractionTest(context, trigger);
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
         actions.ApplyInteractionTestResult(context, state, trigger.Key);
     }
