@@ -423,14 +423,16 @@ export function MissionEnd(props: {
   onSettle: () => void;
   onClose: () => void;
   campaignHref?: string;
-  /** 奖励待选（campaign.reward）：轮到自己选时是提示和选项，等对方时是一句话。有它时不能结算。 */
+  /** 轮到自己定的奖励待选（campaign.reward）：提示和选项。没选完不能结算。 */
   choice?: ReactNode;
+  /** 奖励待选在等哪一方（阵营名）：底部按钮写明在等谁，也不能结算。 */
+  waitingFor?: string | null;
   /** 奖励牌和资源的去向（已选的英雄、延后的条目）。 */
   grants?: ReactNode;
   /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, grants, onConfirm } = props;
+  const { result, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
   // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
   const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
   // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
@@ -451,6 +453,8 @@ export function MissionEnd(props: {
     setFailure(await onConfirm());
     setBusy(false);
   };
+  // 结局文字长时选项在很下面：底部按钮写“先选奖励”，点了滚过去。
+  const choiceBox = useRef<HTMLDivElement>(null);
   useEsc(onClose);
   const w = result.winner;
   const s = skin(book, seat, `story-veil end-veil win-${w ?? "none"}`);
@@ -495,7 +499,11 @@ export function MissionEnd(props: {
           </section>
         )}
         <RewardMath items={calculations} className="me-calc" />
-        {!settled && choice}
+        {!settled && choice && (
+          <div className="me-pick" ref={choiceBox}>
+            {choice}
+          </div>
+        )}
         {grants}
         {result.after && <Paras className="me-text me-after" text={storyZh(result.after)} />}
         {!settled && notes && notes.length > 0 && (
@@ -516,17 +524,25 @@ export function MissionEnd(props: {
                 回到战役
               </a>
             )
+          ) : waitingFor ? (
+            <button className="story-go" disabled>
+              等{waitingFor}选奖励
+            </button>
+          ) : choice ? (
+            <button className="story-go" autoFocus onClick={() => choiceBox.current?.scrollIntoView({ behavior: "smooth", block: "center" })}>
+              先选奖励
+            </button>
           ) : onConfirm ? (
             <>
               <button className="story-quiet" disabled={busy || waiting} onClick={onSettle}>
                 手动修正
               </button>
-              <button className="story-go" autoFocus disabled={Boolean(choice) || busy || waiting} onClick={() => void confirmNow()}>
-                {choice ? "先完成奖励选择" : armed ? "确认后桌面不能再操作，再点一次" : "确认结算"}
+              <button className="story-go" autoFocus disabled={busy || waiting} onClick={() => void confirmNow()}>
+                {armed ? "确认后桌面不能再操作，再点一次" : "确认结算"}
               </button>
             </>
           ) : (
-            <button className="story-go" autoFocus disabled={Boolean(choice) || waiting} onClick={onSettle}>
+            <button className="story-go" autoFocus disabled={waiting} onClick={onSettle}>
               结算奖励
             </button>
           )}
