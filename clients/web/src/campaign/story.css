@@ -1001,13 +1001,30 @@
   font-size: 15px;
 }
 
-.me-choice.wait {
-  display: block;
-  padding: 8px 16px;
-  font-size: 13px;
-  color: var(--sk-text-2);
-  background: var(--sk-panel-2, var(--panel-2));
-  box-shadow: none;
+/* 几张奖励牌里选一张：牌面三张一排，读得清牌上的字。 */
+.me-pick {
+  width: 100%;
+}
+
+.me-choice.faces div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  width: 100%;
+  margin: 0;
+  gap: 12px;
+}
+
+.me-choice.faces button {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  align-content: start;
+  padding: 8px 8px 10px;
+}
+
+.me-choice.faces img {
+  width: 100%;
+  max-width: 200px;
 }
 
 /* 结局页里的奖励去向（发给哪位英雄、延后的条目）：和结算弹窗同一份列表，铺满宽度。 */
@@ -1026,7 +1043,6 @@
 
 .journey {
   width: 100%;
-  max-width: 1040px;
   margin: 0 auto 28px;
   color: var(--text);
 }
@@ -1101,7 +1117,7 @@
 /* 星图本身只管看：列多了或屏幕窄就横着滚，背景不跟着滚（审计第 20 条）。 */
 .jr-map {
   position: relative;
-  height: 340px;
+  height: clamp(300px, 38vh, 420px);
   border-radius: 10px;
   overflow: auto hidden;
   scrollbar-width: thin;
@@ -1608,16 +1624,19 @@
   color: var(--text-2);
 }
 
-.bk-free {
-  margin-top: 28px;
+/* 不按书打：和书同一格大小，没有封面，字居中。 */
+.bk-card.bk-free {
+  --bk-bg: transparent;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   color: var(--text-2);
-  box-shadow: inset 0 0 0 1px var(--line-2);
 }
 
 /* ---------- 建战役：扮演哪一方、带哪些英雄 ---------- */
 
 .book-setup {
-  width: min(760px, calc(100vw - 64px));
+  width: min(960px, calc(100vw - 64px));
   display: grid;
   gap: 12px;
   padding: 24px 28px 26px;
@@ -1745,15 +1764,17 @@
   background: rgba(255, 255, 255, 0.07);
   color: var(--sk-text);
 }
-/* 选英雄：左边名单，右边正在看的那位的卡面，两边各自滚动；窄屏上下排。 */
+/* 选英雄：左边名单，右边正在看的那位的卡面，两边各自滚动；窄屏上下排。
+   高度按窗口减去上下固定的几行（约 410px），“建立战役”总在屏幕里。 */
 .bs-pick {
+  --bs-h: clamp(260px, calc(100dvh - 410px), 640px);
   display: grid;
   grid-template-columns: minmax(170px, 210px) minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
 .bs-list {
-  max-height: 58vh;
+  max-height: var(--bs-h);
   overflow: auto;
   padding: 2px;
 }
@@ -1767,7 +1788,7 @@
   display: grid;
   align-content: start;
   gap: 12px;
-  max-height: 58vh;
+  max-height: var(--bs-h);
   overflow: auto;
   padding: 14px;
   border-radius: 8px;

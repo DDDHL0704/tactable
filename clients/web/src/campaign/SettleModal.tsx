@@ -60,7 +60,6 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const [latest, setLatest] = useState<Campaign | null>(null);
   const cardGrants = preview?.cardGrants ?? [];
   const resourceGrants = preview?.resourceGrants ?? [];
-  const granting = cardGrants.length + resourceGrants.length > 0;
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   // 选英雄、显示发给哪位英雄要英雄名单，桌面上没有，读一次存档拿；只有团队奖励（比如补给箱）时用不着。
@@ -114,6 +113,23 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
 
   const seatName = (seat: Seat) => seatNames?.[seat] ?? campaignSeatLabel[seat];
   const earned = earnedLines(preview?.earnedVillainUnitDefIds, units);
+  // 直接入账的资源已经算进双方余额，去向列表只留奖励牌、延后的和能改数的（补给箱）。
+  const grantList = (cardItems: typeof cardGrants, resourceItems: typeof resourceGrants) =>
+    cardItems.length + resourceItems.length > 0 && (
+      <GrantList
+        cardGrants={cardItems}
+        resourceGrants={resourceItems}
+        heroes={heroes}
+        cards={cardIndex(cardDefs)}
+        seatName={seatName}
+        picks={picks}
+        readOnly={settled}
+        onPick={(grantId, heroId) => setPicks((p) => ({ ...p, [grantId]: heroId }))}
+        amounts={amounts}
+        onAmount={(grantId, amount) => setAmounts((a) => ({ ...a, [grantId]: amount }))}
+        perCrate={perCrate}
+      />
+    );
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="settle-modal" onClick={(e) => e.stopPropagation()}>
@@ -130,6 +146,8 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             </div>
           </section>
         )}
+        {/* 要选英雄的排在最上面：不选完不能结算。 */}
+        {grantList(cardGrants.filter(needsHero), resourceGrants.filter(needsHero))}
         <div className="cp-sides">
           {sides &&
             (["p1", "p2"] as Seat[]).map((seat) => (
@@ -152,21 +170,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
               </section>
             ))}
         </div>
-        {granting && (
-          <GrantList
-            cardGrants={cardGrants}
-            resourceGrants={resourceGrants}
-            heroes={heroes}
-            cards={cardIndex(cardDefs)}
-            seatName={seatName}
-            picks={picks}
-            readOnly={settled}
-            onPick={(grantId, heroId) => setPicks((p) => ({ ...p, [grantId]: heroId }))}
-            amounts={amounts}
-            onAmount={(grantId, amount) => setAmounts((a) => ({ ...a, [grantId]: amount }))}
-            perCrate={perCrate}
-          />
-        )}
+        {grantList(cardGrants.filter((g) => !needsHero(g)), resourceGrants.filter((g) => !needsHero(g) && (g.deferred || g.editable)))}
         <RewardMath items={preview?.calculations} />
         {preview?.notes && preview.notes.length > 0 && (
           <ul className="settle-notes">
@@ -181,8 +185,8 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
           <span className="spacer" />
           <button onClick={onClose}>{settled ? "关闭" : "取消"}</button>
           {!settled && (
-            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? "先给每项奖励选一位英雄" : "把这局结果记进战役存档，之后桌面不能再操作"} onClick={() => void submit()}>
-              结算任务
+            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? undefined : "把这局结果记进战役存档，之后桌面不能再操作"} onClick={() => void submit()}>
+              {unpicked ? "先选领奖的英雄" : "结算任务"}
             </button>
           )}
         </footer>

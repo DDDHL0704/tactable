@@ -51,9 +51,18 @@ const json = (body: unknown, method = "POST"): RequestInit => ({
 /** 开局方案、故事书战役只给本人读写，用浏览器本地的 playerId 认人。 */
 const player = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...init.headers, "X-Player-Id": getIdentity().playerId } });
 
+const packageReads = new Map<string, Promise<ContentPackage>>();
+
 export const api = {
   packages: () => request<PackageSummary[]>("/api/packages"),
-  package: (id: string) => request<ContentPackage>(`/api/packages/${encodeURIComponent(id)}`),
+  /** 大厅几处会同时要同一个内容包（几兆）：正在读的那一次共用，读完就放掉，下次照旧问服务器。 */
+  package: (id: string) => {
+    const running = packageReads.get(id);
+    if (running) return running;
+    const read = request<ContentPackage>(`/api/packages/${encodeURIComponent(id)}`).finally(() => packageReads.delete(id));
+    packageReads.set(id, read);
+    return read;
+  },
   /** 编辑器读包：连同修订号一起拿（#662），旧服务器没有这个头时 revision 为 null。 */
   packageForEdit: async (id: string) => {
     const res = await send(`/api/packages/${encodeURIComponent(id)}`);
