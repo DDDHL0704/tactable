@@ -431,10 +431,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             var card = change.Card;
             var current = owned.FindIndex(item => item.Id == card.Id);
-            if (change.Action == "grantInfluence")
+            if (change.Action is "grantInfluence" or "payInfluence")
             {
                 sides = PreparationRules.AddBalance(campaign, sides, "p1", "influence", null,
-                    undo ? change.Influence : -change.Influence, checkFunds: false);
+                    undo ? change.Influence : -change.Influence, checkFunds: !undo && change.Influence > 0);
                 continue;
             }
             if (change.Action == "draw")
