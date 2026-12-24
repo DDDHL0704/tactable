@@ -153,6 +153,22 @@ public sealed class NeutralFigureProtectionTests
         Assert.Equal(3, FigureDamage.ApplyDamage(rules, neutral.Id, 1).Damage);
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 0)]
+    public void StrainImmuneGroupIgnoresStrainButStillSuffersDamage(bool immune, int fromStrain)
+    {
+        var room = NewRoom();
+        var board = room.Board;
+        var neutral = board.Figures[1];
+        board.Story!.GroupStats[neutral.GroupId] = new() { AllowNeutralDamage = true, StrainImmune = immune };
+        var rules = Context(room);
+        Assert.Equal(fromStrain, FigureDamage.ChangeStrain(rules, neutral.Id, StrainMode.Suffer, 2).Damage);
+        FigureDamage.AdjustFromStory(rules, board.Figures[1], 0, 1, [], [], null);
+        Assert.Equal(immune ? 0 : 3, board.Figures[1].Damage);
+        Assert.Equal(immune ? 1 : 4, FigureDamage.ApplyDamage(rules, neutral.Id, 1).Damage);
+    }
+
     [Fact]
     public void ObjectCanRequireAHeroEvenWhenAnotherAttackerHasTheSameSeat()
     {
