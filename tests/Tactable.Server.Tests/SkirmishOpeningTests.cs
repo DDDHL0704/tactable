@@ -1079,6 +1079,35 @@ public sealed class SkirmishOpeningTests
     }
 
     [Theory]
+    [InlineData(1, "helper", null)]
+    [InlineData(2, "helper", "不能超过 1 组")]
+    [InlineData(1, "guard", "允许的标签")]
+    public async Task UnitRosterRulesAreCheckedBeforeDeployment(int groups, string tag, string? error)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var rule = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"validateRoster","faction":"field","tags":["helper"],"maxGroups":1}""", Database.Json)!;
+        await game.Join(demo with
+        {
+            Units = demo.Units.Select(u => u with
+            {
+                Faction = u.Id == "p1-unit-2" ? "station" : "field", Tags = u.Id == "p1-unit-2" ? [tag] : []
+            }).ToArray(),
+            Effects = [new("mixed", 1, new("unit", "p1-unit-3"), "triggered", [RuleTiming.SkirmishSetupComplete], [rule])]
+        });
+        await game.Group("p1", 3);
+        for (var i = 0; i < groups; i++)
+            await game.Group("p1", 2);
+        await game.Group("p2", 3);
+        await game.Decks();
+        var result = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Equal(error is null, result.Ok);
+        if (error is not null)
+            Assert.Contains(error, result.Error);
+    }
+
+    [Theory]
     [InlineData("valid")]
     [InlineData("opponent")]
     [InlineData("duplicate")]
