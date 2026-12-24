@@ -1579,6 +1579,45 @@ public sealed class CampaignLoadoutTests
         Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync(game.Token));
     }
 
+    [Theory]
+    [InlineData(0, 4, 2)]
+    [InlineData(1, 2, 0)]
+    public async Task StoryLimitsHeroDamageRecoveryToListedCards(int throughRound, int afterAbility, int afterCard)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["scenarios"]![0]!["script"]!["heroDamageRecoveryLimit"] = JsonNode.Parse(
+                $$"""{"throughRound":{{throughRound}},"cardDefIds":["hero-start"]}""");
+            foreach (var (id, kind, reference) in new[] { ("rally", "unit", "p2-unit-3"), ("medkit", "card", "hero-start") })
+                package["effects"]!.AsArray().Add(JsonNode.Parse($$$"""
+                    {"id":"{{{id}}}","schemaVersion":1,"source":{"kind":"{{{kind}}}","ref":"{{{reference}}}"},
+                     "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":0},
+                     "operations":[{"type":"recover","resource":"damage","amount":2,"target":{"kind":"self"}}]}
+                    """));
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await hero.Apply(new { type = "figure.adjust", figureId = scout.Id, damage = 4 }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+        Assert.Equal(1, table.Round);
+
+        foreach (var (effectId, expected) in new[] { ("rally", afterAbility), ("medkit", afterCard) })
+        {
+            var action = Assert.Single(table.Action.Available, option => option.Id.Contains(effectId));
+            table = await hero.Apply(new { type = "effect.activate", effectId = action.Id }, game.Token);
+            Assert.Equal(expected, table.Figures.Single(figure => figure.Id == scout.Id).Damage);
+        }
+    }
+
     private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false,
         string? insertedAttackType = null)
     {

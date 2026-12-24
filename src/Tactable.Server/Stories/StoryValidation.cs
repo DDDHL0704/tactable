@@ -133,6 +133,10 @@ internal static class StoryValidation
             Require(ValidText(script.Briefing), $"场景 {scenario.Id} 缺少任务简报");
             Require(script.RestDamageRecoveryThroughRound is null or >= 0,
                 $"场景 {scenario.Id} 的休息治伤轮次须为非负整数");
+            Require(script.HeroDamageRecoveryLimit is null
+                || script.HeroDamageRecoveryLimit is { ThroughRound: >= 0, CardDefIds: { } healing }
+                    && healing.All(cards.Contains),
+                $"场景 {scenario.Id} 的英雄治伤限制轮次或卡牌编号无效");
             objectives.UnionWith(Ids(script.Objectives, objective => objective.Id));
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
