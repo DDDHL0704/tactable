@@ -127,6 +127,40 @@ public sealed class MissionValuesTests
     }
 
     [Fact]
+    public async Task MissionIdCanBeReadOutsideStoryEvents()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["setup"]!["actions"] = JsonNode.Parse(
+            """[{"type":"tracker.set","id":"threat","value":0}]""");
+        // 激活开始不是剧情事件，也要认得当前任务。写着别的任务的那条不能生效。
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"here","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["activation.start"],
+              "conditions":{"type":"compare","ref":"mission.id","operator":"eq","value":"crate-run"},
+              "operations":[{"type":"resource","resourceId":"threat","target":"p1","delta":2}]},
+             {"id":"elsewhere","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["activation.start"],
+              "conditions":{"type":"compare","ref":"mission.id","operator":"eq","value":"another-run"},
+              "operations":[{"type":"resource","resourceId":"threat","target":"p1","delta":5}]}]
+            """);
+        await Import(http, package, token);
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal(0, Threat(initial));
+        var figure = initial.Figures.First(item => item.Owner == "p2" && item.X is not null);
+        var started = await hero.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
+        Assert.Equal(2, Threat(started));
+    }
+
+    [Fact]
     public async Task CarryingChangesMovementAndDefenseAndWoundUsesActivationTokens()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
