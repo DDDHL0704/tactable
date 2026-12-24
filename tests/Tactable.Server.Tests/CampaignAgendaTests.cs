@@ -1184,6 +1184,50 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(2, "pay", 1, 1)]
+    [InlineData(2, "@skip", 2, 0)]
+    [InlineData(0, null, 0, 0)]
+    public async Task OngoingAgendaCanSpendInfluenceDuringSetup(int starting, string? decision, int remaining, int markers)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["startingBalances"]!["influence"] = starting;
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"paid-upgrade","name":"付费改造","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}""")!);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"pay-upgrade","schemaVersion":1,"source":{"kind":"card","ref":"paid-upgrade"},
+                 "mode":"triggered","timing":["mission.start"],"cost":{"type":"influence","amount":1,"optional":true},
+                 "operations":[{"type":"changeMarker","card":"source.card","markerId":"upgraded","label":"已改造","delta":1}]}
+                """)!);
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程",
+            addCards = new[] { new { cardDefId = "paid-upgrade" } }
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await hero.Connect(room, "运输队", game.Token);
+        var view = await officer.Connect(room, "守卫", game.Token);
+        if (decision is not null)
+        {
+            Assert.Equal(["pay", "@skip"], view.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.Equal("支付 1 点影响力并使用", view.Action.Choice.Options![0].Label);
+            view = await Pick(officer, view, decision, game.Token);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(remaining, (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!);
+        var card = Assert.Single(Cards(view, "p1-play"), item => item.DefId == "paid-upgrade");
+        Assert.Equal(markers, card.Markers?.Sum(marker => marker.Count) ?? 0);
+    }
+
+    [Theory]
     [InlineData(100, "pay", 0, 0)]
     [InlineData(100, "@skip", 100, 2)]
     [InlineData(75, null, 75, 2)]
