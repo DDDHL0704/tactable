@@ -513,8 +513,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 落位校验只看购入后的余额，已付费用继续抵扣部署费用。
         var preview = new EffectExecution(rules, previewState, surgeDeploymentBudget: remainingSurges - cost);
         var excluded = preview.ExcludedChoiceOption();
-        return preview.ResolveChoiceSeat() is not null
-            && preview.ChooseTargetOptions(target, id => id != excluded).Length > 0;
+        return preview.ResolveChoiceSeat() is { } choosingSeat
+            && preview.ChooseTargetOptions(target, id => id != excluded, choosingSeat).Length > 0;
     }
 
     private bool Revealed => state.CostPaid && (Definition.Source.SecretAgenda || Definition.Source.CommandResponse is not null);

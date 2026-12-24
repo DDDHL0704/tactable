@@ -302,7 +302,7 @@ internal sealed partial class EffectExecution
                     ? new ChoiceOptionView(item.GetString()!, item.GetString()!)
                     : new ChoiceOptionView(item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!))
                 .Where(option => IsAvailable(option.Id)).ToArray()
-            : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, IsAvailable);
+            : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, IsAvailable, choosingSeat);
 
         var prompt = ArgText("prompt")!;
         if (DefaultTarget is { } targetId
@@ -438,9 +438,10 @@ internal sealed partial class EffectExecution
     private string? ExcludedChoiceOption() => ArgText("excludeChoiceId") is { } choiceId
         ? EffectRuntime.Text(Value("choice." + choiceId)) : null;
 
-    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, Func<string, bool> isAvailable)
+    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, Func<string, bool> isAvailable, string choosingSeat)
     {
-        var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id));
+        var candidates = Candidates(source, limit: false, targetable: true).Where(item => isAvailable(item.Id)
+            && (item.Figure is null || Stories.StoryVisibility.CanSeeFigure(Board, item.Id, choosingSeat)));
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
             var limit = Number("maxCost");

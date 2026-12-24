@@ -5337,6 +5337,41 @@ public sealed class EffectRuntimeTests
         Assert.All(undo.Figures, f => Assert.Equal(0, f.Damage));
     }
 
+    // 任务效果归触发它的一方。写明 chooseSeat 后，谁触发都由指定的一方选棋子。
+    [Theory]
+    [InlineData("p1")]
+    [InlineData("p2")]
+    public async Task MissionNamesTheSeatThatPicksAFigure(string trigger)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("helper", "scenario", "supplies", RuleTiming.RoundEnd,
+            """
+            {"type":"choose","choiceId":"helper","chooseSeat":"p2","required":true,"prompt":"选择帮手",
+             "source":{"kind":"playerChoice","objectKind":"figure","seat":"p2"}}
+            """,
+            """{"type":"damage","amount":1,"target":{"kind":"context","selector":"choice.helper"}}""");
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        await Place(red, "p1", 1, 1, token);
+        var helper = await Place(blue, "p2", 2, 1, token);
+        await Place(blue, "p2", 3, 1, token);
+
+        var ended = await (trigger == "p1" ? red : blue).Apply(new { type = "round.end" }, token);
+        var onlooker = trigger == "p1" ? ended : await red.View(view => view.Seq == ended.Seq, token);
+        Assert.Equal("p2", onlooker.Action.WaitingFor);
+        Assert.Null(onlooker.Action.Choice!.Options);
+        var waiting = trigger == "p2" ? ended : await blue.View(view => view.Seq == ended.Seq, token);
+        Assert.Equal(2, waiting.Action.Choice!.Options!.Length);
+        var result = await blue.Apply(Choose(waiting, helper.FigureIds[0]), token);
+        Assert.Equal(helper.FigureIds[0], Assert.Single(result.Figures, figure => figure.Damage == 1).Id);
+    }
+
     [Theory]
     [InlineData("p1", 0, 1)]
     [InlineData("p2", 3, 1)]
