@@ -45,7 +45,8 @@ internal static partial class TableGeometry
                     && ignoresEdge?.Invoke(edge.Id, footprint) != true)
                 .Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
-            Blockers(def => def.BlocksSight), Blockers(def => def.BlocksDistance));
+            Blockers(def => def.BlocksSight), Blockers(def => def.BlocksDistance),
+            map.LookoutCells?.Select(cell => new Cell(cell[0], cell[1])));
     }
 
     internal static string? TokenController(RoomState room, BoardState board, TokenView token, BoardGeometry geometry)
