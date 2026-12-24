@@ -1886,6 +1886,7 @@ type StoryRoute = {
 - `oncePerTarget: true` 每条规则对同一目标实例只允许一次检定。无论通过或失败，都在检定和重掷全部结算后停用，失败不保留成功数。不同棋子共用该目标的尝试次数。另一个同定义的目标仍可检定。尝试次数随桌面恢复和整批撤销。
 - 棋子目标的 `check.damagePerSuccess` 可设为正整数。通过检定后，用本次最终成功数乘以该值，给目标造成伤害。重掷和成功数修正全部完成后只结算一次，失败不累计进度。伤害接入原有击败响应和整批撤销。
 - `oncePerActivation: true` 在同一棋子的同一次激活中最多允许开始一次检定，无论检定成功与否。下一次激活可再次检定。
+- 没有检定的互动把 `oncePerActivation: true` 直接写在互动规则上（与 `check` 平级）。同一棋子在同一次激活里只能用一次这条规则，用 `target.defId` 匹配多枚标记时合计一次。有检定的规则写在哪一层效果相同。
 - 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。双方的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
 - `script.setup` 写 `{groups, openGroupCount?, sharedOpenSlotLimits?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?, rotateOnSetup?}`。普通组和预备组的长方形底座都可用 `rotateOnSetup: true`。首次建组时交换宽高，再次部署沿用当前朝向，坐标仍指旋转后的左上格。只影响该组，不改变单位定义或消耗移动点。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 剧情事件可用 `choice: {seat, options, optional?, extraThreatCost?, repeatResourceId?}` 暂停在选项待选。`options` 引用同一剧本的手动事件。选项可配正整数 `resourceCost`，扣除 `repeatResourceId` 指定且归属 `seat` 的计数器。设置 `repeatResourceId` 后，服务器按剩余资源重新提供可付费的选项，直到余额不足或玩家跳过；同一选项可在这轮待选中重复选择。未设置时选项仍按普通剧情事件的重复限制处理。

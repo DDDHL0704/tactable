@@ -11,7 +11,8 @@ internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, 
 
 internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKind, string ResultActionId,
     string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null,
-    int? MovementPointCost = null, bool ActorInTargetRegion = false, string? MissionInteractionId = null);
+    int? MovementPointCost = null, bool ActorInTargetRegion = false, string? MissionInteractionId = null,
+    bool OncePerActivation = false);
 
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, int Penalty = 0,
     bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false)
@@ -22,7 +23,6 @@ internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, i
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
     public StoryCheckStrainBonus? StrainBonus { get; init; }
     public bool OncePerTarget { get; init; }
-    public bool OncePerActivation { get; init; }
     public int? StrainReroll { get; init; }
     public int? StrainRerollLimit { get; init; }
     public int? DamagePerSuccess { get; init; }
