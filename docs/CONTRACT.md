@@ -2073,7 +2073,7 @@ type StoryResultDef = {
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
 | `hero.assignRole` | 事件动作，填 `id, roleLabel`。由 `chooseSeat` 指定的座位（默认 `p2`）在 `story.assignRole` 选择可见的英雄棋子，暂时离图的英雄也可选。可填 `blockDeclarationWhenGuarded: true`，有健康且未失能的同阵营棋子相邻时，敌方不能对该英雄宣告攻击。已有攻击和其他伤害照常处理。剧情条件的棋子选择器可用 `heroRole` 指定岗位编号，不能与组、单位、座位或序号混用。每组按持有的激活标记总数分配，排除已击败、退出或撤离的英雄。重复岗位和无剩余名额时跳过。重置换图清空岗位。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, includeOpeningAlly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。剧情事件中可用 `includeOpeningAlly: true` 一并放回最近一次换图收起、仍在图外且由 p2 控制的开场盟友。排除已击败、退出、撤离和剧情固定组。须填写 `offMapOnly: true`，并省略 `heroId`、`unitDefId` 和 `damage`。 |
-| `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
+| `figure.place` | `selector?, offMapOnly?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。填写 `offMapOnly: true` 时改为放回入过场、现在不在图上的棋子，用在 `reset: true` 的换图之后，须填写 `selector`，已击败、撤离和从未部署的棋子不算。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `region.reveal` | `regionId`，揭示当前地图阶段中带 `hidden: true` 的区域，恢复其格子、贴图和地图边。操作进入同一批日志和撤销；重复揭示不再产生变化。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
@@ -2123,6 +2123,8 @@ type StoryResultDef = {
 
 剧情组可设 `stats.protectedByHealthyHero: true`。每次结算伤害时，若与另一枚在场且未负伤的英雄相邻，本组该棋子免受伤害。按当前底座、门和墙判定。该保护不改变目标资格，也覆盖检定伤害和疲劳溢出。
 
+剧情组可设 `stats.strainImmune: true`，本组棋子不会承受疲劳，也不会因此转成伤害。其他伤害照常结算。
+
 效果的条件查询、计数和空间锚点可以读取中立棋子。剧情授权的移动沿用 `figure.grantMovement`。带理由的手动 `figure.adjust` 可直接裁定修正数值。
 固定暗面分配可以由 `p1` 剧情待选决定。把分配动作写入各选项事件，并为选项事件设置 `audience: "p1"`。分配结果沿用暗面投影，随房间保存和撤销。随机分配批次撤销后再执行时重新抽取。
 
@@ -2147,6 +2149,8 @@ type StoryResultDef = {
 `origin: {kind: "activeDeployment"}` 从该座位当前启用的部署区和有效部署标记取起点。剧本 `token.place` 可用此起点和 `within`。每个格取到所有起点的最短距离，按 `within` 和可选的 `minDistance` 筛选，直接让该座位选落点。此用法只接受范围放置，省略 `nearest`。
 
 剧本 `deploy` 可用 `origin: {kind: "figureCells", cells: [[1,2],[8,3]]}` 和 `nearest: true` 为同组棋子分别指定起点。按组内原顺序每枚一个，可重复，数量须等于单位定义的组员数。跳过已击败或已撤离的棋子时保留其序号。每枚从自己的起点找最近合法格，并列时由部署方选择，全部选完后一起入场。
+
+`figure.place` 可用 `origin: {kind: "splitCells", cells: [[4,7],[7,7]]}` 和 `nearest: true` 把选中的棋子均分到几处起点。各起点分到的棋子数最多差一枚，每枚由放置方在没满的起点附近挑最近的合法格。
 
 剧本 `deploy` 可用 `origin: {kind: "activeDeployment"}` 和 `nearest: true`。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。
 

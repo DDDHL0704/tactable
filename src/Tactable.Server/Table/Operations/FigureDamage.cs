@@ -205,6 +205,9 @@ internal static class FigureDamage
     private static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount,
         int? damageCapacity = null)
     {
+        // 没有耐力的棋子受疲劳会直接变成伤害，剧情免疫须在换算前拦下。
+        if (mode == StrainMode.Suffer && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.StrainImmune == true)
+            return figure;
         var endurance = Endurance(room, board, figure);
         try
         {
