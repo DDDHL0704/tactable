@@ -597,6 +597,47 @@ public sealed class InteractActionsTests
         Assert.Empty(room.Board.Interaction.RetainedSuccesses);
     }
 
+    [Theory]
+    [InlineData(false, "摧毁终端（力量检定）", "摧毁终端（技术检定）")]
+    [InlineData(true, "摧毁终端（力量 + 技术检定）")]
+    public void TokenCheckChoicesShowAttributeDisplayNames(bool combine, params string[] expected)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["strength", "tech"], 2) { CombineAttributes = combine })
+            {
+                Label = "摧毁终端"
+            });
+        var unit = room.Package.Units[0] with { Attributes = new() { ["strength"] = ["test-die"], ["tech"] = ["test-die"] } };
+        room = room with { Package = room.Package with { Units = [unit] } };
+
+        var batch = new RuleBatch("互动");
+        Apply(room, "interact", new { figureId = room.Board.Figures[0].Id }, batch);
+
+        var labels = batch.Choice!.Options.Select(option => option.Label).ToArray();
+        Assert.Equal(expected, labels.Where(label => label.StartsWith("摧毁终端")));
+    }
+
+    [Fact]
+    public void EffectCheckWithoutTextShowsAttributeDisplayName()
+    {
+        var room = NewRoom(surge: 1);
+        var unit = room.Package.Units[0] with { Attributes = new() { ["insight"] = ["test-die"] } };
+        var check = room.Package.Effects![0] with
+        {
+            Operations = [new("test") { Arguments = new()
+            {
+                ["attribute"] = JsonSerializer.SerializeToElement("insight"),
+                ["difficulty"] = JsonSerializer.SerializeToElement(2)
+            } }]
+        };
+        room = room with { Package = room.Package with { Units = [unit], Effects = [check] } };
+
+        var batch = new RuleBatch("互动");
+        Apply(room, "interact", new { figureId = room.Board.Figures[0].Id }, batch);
+
+        Assert.Contains(batch.Choice!.Options, option => option.Label == "检定：洞察（终端）");
+    }
+
     [Fact]
     public void CombinedCheckRollsBothCurrentPoolsAndAddsFocusOnce()
     {
