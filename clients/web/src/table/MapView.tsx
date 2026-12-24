@@ -303,6 +303,9 @@ export function MapView(props: MapViewProps) {
   const hudSpace = Math.max(HUD_SPACE, (props.hudSpace ?? 0) + 6);
   const hudSpaceRef = useRef(hudSpace);
   hudSpaceRef.current = hudSpace;
+  // 状态条连同展开的待选区的下沿。适配时如果待选区正开着，整张图放到它下面（见下面按 topInset 重新适配那段）。
+  const topInsetRef = useRef(0);
+  topInsetRef.current = props.topInset ?? 0;
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
@@ -338,7 +341,9 @@ export function MapView(props: MapViewProps) {
       const mw = map.width * CELL;
       const mh = map.height * CELL + 12;
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
-      const top = hudSpaceRef.current;
+      // 待选区开着时也让开它（开局选部署英雄时部署区常在图顶上）；待选区太高、让开后地图不到一半高时不让，免得图缩得太小。
+      const below = topInsetRef.current + 6;
+      const top = below > hudSpaceRef.current && height - below >= height * 0.5 ? below : hudSpaceRef.current;
       const k = Math.min(width / mw, (height - top) / mh) * 0.92;
       setView({ k, tx: (width - mw * k) / 2, ty: top + (height - top - mh * k) / 2 });
       setFits((n) => n + 1);
@@ -352,6 +357,12 @@ export function MapView(props: MapViewProps) {
 
   // 状态条折行变高（窄屏激活时）：没手动动过地图就重新适配一次，整张图挪到它下面。
   useEffect(() => fitRef.current?.(), [hudSpace]);
+  // 待选区展开后盖住了地图上沿：没手动动过地图就重新适配到它下面。收起时不放大回去，免得每个待选都让地图一缩一放；
+  // 下次换阶段适配时再按当时的状态条摆。
+  const topInset = props.topInset ?? 0;
+  useEffect(() => {
+    if (!userMoved.current && topInset + 6 > viewRef.current.ty + 1) fitRef.current?.();
+  }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
   useEffect(() => fitRef.current?.(), [props.refitKey]);
 
@@ -372,7 +383,6 @@ export function MapView(props: MapViewProps) {
   // 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
   // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批格子再来、或盖住的那块变了时才会再挪。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
-  const topInset = props.topInset ?? 0;
   const dockKey = props.dock?.key ?? "";
   const measureDock = props.dock?.measure;
   useEffect(() => {

@@ -32,7 +32,7 @@ import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
 import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
-import { useSeatPalette } from "../campaign/StoryParts";
+import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
@@ -804,6 +804,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
   // 收起预览或换选中就恢复（审计 TAU-081）。
   const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
+  // 点开正在走的棋子的详情时，详情停在地图右下，常把棋子和它身边的可落格盖住（棋子在图右半边时）：
+  // 让地图挪开，露出棋子和周围两格。只看周围一小块，不看全部可落格，免得走得远的棋子一选就把地图缩小。
+  const mover = walkCells && selectedId === movingId && !detailsHidden ? view.figures.find((f) => f.id === movingId && f.x !== null) : undefined;
+  const moverFocus = mover
+    ? [
+        { x: Math.max(0, mover.x! - 2), y: Math.max(0, mover.y! - 2) },
+        { x: Math.min(view.map.width - 1, mover.x! + mover.w + 1), y: Math.min(view.map.height - 1, mover.y! + mover.h + 1) },
+      ]
+    : undefined;
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
   // 转向后宽高对调，底座按棋子现在的 w、h 反过来画；等待选、选目标、摆放时先不摆。
   const rotating = moveOption?.enabled && moveOption.rotationOptions?.length && !myChoice && !targeting && !interacting && !placing
@@ -969,7 +978,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : fightCells,
+            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : (fightCells ?? moverFocus),
             topInset: hudBottom,
             hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
@@ -1086,6 +1095,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               // 区域里的标记物本身不是互动目标时，点它就是点那一格（#1147）。
               if (interacting && t && !pickTargets.includes(t.id) && regionAt(t.x, t.y)) return interactWith(interacting, { kind: "region", id: regionAt(t.x, t.y)! });
               if (interacting && t) return interactWith(interacting, { kind: "token", id });
+              // 走路时点到压在可落格上的标记（补给箱、部署点这类）：当作点那一格走过去，
+              // 不打开标记详情，也不丢掉正在走的棋子。要看标记详情就等走完再点。
+              if (t && movingId && walkCells?.some((c) => c.x === t.x && c.y === t.y)) return void run({ type: "figure.move", figureId: movingId, x: t.x, y: t.y });
               setSelectedId(null);
               setDoorId(null);
               setReach(null);
@@ -1356,9 +1368,26 @@ function TopBar(p: {
 }) {
   const { view } = p;
   const [goals, setGoals] = useState(false);
+  // “目标”展开后会盖住状态条左半边（选组的按钮就在那里）：按 Esc 或点它外面就收起。
+  const brandRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!goals) return;
+    const away = (e: PointerEvent) => {
+      if (!brandRef.current?.contains(e.target as Node)) setGoals(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setGoals(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [goals]);
   return (
     <header className="topbar">
-      <div className="brand">
+      <div className="brand" ref={brandRef}>
         <span className={`conn ${p.connection}`} title={connectionText[p.connection]} />
         <strong>{view.name}</strong>
         {p.onBriefing && (
@@ -1717,6 +1746,8 @@ function StatusHud({
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
+  // 先手按钮紧挨着选组的按钮，点错一下就换了先手：点两下才交出去（第一下只换成提示）。
+  const swapArm = useArm();
   const turn = whoseTurn(view);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
   const startLabels = option(view, "activation.start")?.targetLabels;
@@ -1842,8 +1873,13 @@ function StatusHud({
       {initiativeShown && <span className="hud-init">
         先手
         {canSwap ? (
-          <button className={`initiative ${view.initiative}`} title="点一下把先手交给对方" disabled={choosing} onClick={() => void run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
-            {name(view.initiative)}
+          <button
+            className={`initiative ${view.initiative}`}
+            title="点两下把先手交给对方"
+            disabled={choosing}
+            onClick={() => swapArm.press("swap", () => void run({ type: "initiative.set", seat: otherSeat(view.initiative) }))}
+          >
+            {swapArm.armed === "swap" ? `再点交给${name(otherSeat(view.initiative))}` : name(view.initiative)}
           </button>
         ) : (
           <span className={`initiative ${view.initiative}`}>{name(view.initiative)}</span>
@@ -1856,6 +1892,11 @@ function StatusHud({
           </button>
         </span>
       )}
+      {view.mode === "skirmish" && view.you && view.round === 1 && !anyOnMap && !prepare && !choosing &&
+        view.groups.some((g) => g.owner === view.you) && !view.groups.some((g) => g.owner === otherSeat(view.you!)) && (
+          // 自己组好了、对方还没有：标准开场要等双方都组完，这时状态条上什么都没有，看着像卡住了。
+          <span className={`hud-turn ${otherSeat(view.you)}`}>等{name(otherSeat(view.you))}组军</span>
+        )}
       {skirmishWinner && (
         <button className={`hud-turn hud-result ${skirmishWinner}`} onClick={onShowResult}>
           {name(skirmishWinner)}获胜
@@ -2954,9 +2995,12 @@ function SeatPanel(p: {
       <div
         className="seat-strip"
         onWheel={(e) => {
-          // 竖着滚的滚轮也让这一条横着走；本来就在横滚（触控板）时不管。
-          const el = e.currentTarget;
-          if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
+          // 竖着滚的滚轮也让这一条横着走；本来就在横滚（触控板）时不管。指在部署组或牌区、那段放不下时滚那段，否则滚整条。
+          if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+          const strip = e.currentTarget;
+          const part = [...strip.querySelectorAll<HTMLElement>(":scope > .unit-cards, :scope > .card-zone")].find((c) => c.contains(e.target as Node));
+          const el = part && part.scrollWidth > part.clientWidth ? part : strip;
+          if (el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
         }}
       >
         <div className="seat-head">
@@ -2976,7 +3020,12 @@ function SeatPanel(p: {
                 + 加部署组
               </button>
               {deck && view.mode !== "campaign" && (
-                <button className="ghost" title="开局前挑好部署组和指令卡，一次摆上" onClick={() => setPlanning(true)}>
+                // 遭遇战刚入座、这一方还没组军时，这就是下一步要点的：用主按钮的样子提示，不另加说明。
+                <button
+                  className={view.mode === "skirmish" && groups.length === 0 && view.round === 1 ? "primary" : "ghost"}
+                  title="开局前挑好部署组和指令卡，一次摆上"
+                  onClick={() => setPlanning(true)}
+                >
                   开局方案
                 </button>
               )}

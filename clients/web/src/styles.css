@@ -794,6 +794,26 @@ select {
   gap: 6px;
   flex: none;
 }
+/*
+ * 放不下时部署组和牌区各自横滚，不再整条滚走：遭遇战八九组时手牌原来被挤到窗外看不见。
+ * 牌区最多占一半，手牌三五张时整排看得见；战役英雄方职业牌多时在这一半里滚，另一半留给部署卡（至少一张宽）。
+ */
+.seat-strip > .unit-cards {
+  flex: 0 1 auto;
+  min-width: 248px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.seat-strip > .card-zone {
+  max-width: 50%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  /* 指着的牌会上浮 3 像素，留出这点空不被裁掉。 */
+  padding-top: 4px;
+  margin-top: -4px;
+}
 .unit-card {
   flex: none;
   width: 236px;
