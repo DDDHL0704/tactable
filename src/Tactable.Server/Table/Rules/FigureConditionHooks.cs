@@ -189,21 +189,31 @@ internal static class FigureConditionHooks
     private static bool CrossedImpassable(BoardState board, MovementFootprint previous, MovementFootprint next,
         Cell[] from, Cell[] to)
     {
+        bool Line(Cell a, Cell b)
+        {
+            var edgeId = a.X == b.X ? $"h:{a.X},{Math.Max(a.Y, b.Y)}" : $"v:{Math.Max(a.X, b.X)},{a.Y}";
+            return board.Map.Edges.Any(edge => edge.Kind == "impassable" && edge.Id == edgeId);
+        }
+
+        // 转向时看留在原地的占格和新占的邻格之间有没有线。
+        if (previous.W != next.W || previous.H != next.H)
+            return from.Intersect(to).Any(kept => to.Except(from).Any(entered =>
+                Math.Abs(kept.X - entered.X) + Math.Abs(kept.Y - entered.Y) == 1 && Line(kept, entered)));
+
         var dx = next.Cell.X - previous.Cell.X;
         var dy = next.Cell.Y - previous.Cell.Y;
-        // 只看正交平移时底座前沿越过的边。斜移没有记录经过哪个拐角，转向也没有逐格轨迹。
-        if (previous.W != next.W || previous.H != next.H || Math.Abs(dx) + Math.Abs(dy) != 1)
+        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != 1)
             return false;
-        foreach (var cell in to)
+        // 正交平移看底座前沿越过的边。
+        if (dx == 0 || dy == 0)
+            return to.Except(from).Any(cell => Line(new(cell.X - dx, cell.Y - dy), cell));
+        // 斜移有两条拐角路线，都碰到线才说明起点和终点分在线的两侧。只有一条碰到，是从线的端头绕过去。
+        return from.Any(cell =>
         {
-            if (from.Contains(cell))
-                continue;
-            var edgeId = dx == 0 ? $"h:{cell.X},{cell.Y - Math.Min(dy, 0)}"
-                : $"v:{cell.X - Math.Min(dx, 0)},{cell.Y}";
-            if (board.Map.Edges.Any(edge => edge.Kind == "impassable" && edge.Id == edgeId))
-                return true;
-        }
-        return false;
+            var end = new Cell(cell.X + dx, cell.Y + dy);
+            bool Blocked(Cell corner) => Line(cell, corner) || Line(corner, end);
+            return Blocked(new(end.X, cell.Y)) && Blocked(new(cell.X, end.Y));
+        });
     }
 
     private static Dictionary<string, JsonElement> StepValues(RuleBatchContext context, FigureView figure,

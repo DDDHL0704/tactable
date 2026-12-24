@@ -222,6 +222,58 @@ public sealed class StoryPlacementTests
         Assert.DoesNotContain(undone.Story!.Events, item => item.Id == "opened");
     }
 
+    // 标记上站着棋子时，翻出来的单位放最近的空格，由控制它的一方选。
+    [Theory]
+    [InlineData("p2")]
+    [InlineData("p1")]
+    public async Task ReplacingAnOccupiedTokenPlacesTheUnitInTheNearestEmptySpace(string owner)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, $$"""
+            {"id":"found","name":"找到信使","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[{"type":"figure.replace","groupRef":"courier","sourceTokenRef":"crate","owner":"{{owner}}"},
+               {"type":"door.set","doorId":"north","state":"closed"}]}
+            """, configure: package =>
+        {
+            var crate = package["scenarios"]![0]!["tokens"]![0]!;
+            crate["x"] = 3;
+            crate["y"] = 3;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse(
+                """{"ref":"courier","unitDefId":"p2-unit-3","seat":"p2","reserve":true}"""));
+        });
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var standing = initial.Figures.First(figure => figure.Owner == "p2" && figure.X is not null);
+        await hero.Apply(new { type = "figure.move", figureId = standing.Id, x = 3, y = 3, reason = "站到标记上" }, token);
+
+        var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        Assert.Equal(owner == "p1" ? "p1" : null, opened.Action.WaitingFor);
+        var chooser = owner == "p1" ? guard : hero;
+        var paused = owner == "p1" ? await guard.View(view => view.Seq == opened.Seq, token) : opened;
+        var choice = paused.Action.Choice!;
+        Assert.Equal("story.placeCell", choice.Kind);
+        Assert.NotNull(choice.Placement);
+        Assert.True(choice.Options!.Length > 1);
+        Assert.All(choice.Options, option => Assert.Equal(1, Math.Max(Math.Abs(option.Cell!.Value.X - 3), Math.Abs(option.Cell.Value.Y - 3))));
+        Assert.Contains(paused.Tokens, item => (item.X, item.Y) == (3, 3));
+
+        var picked = choice.Options[^1];
+        Assert.True((await chooser.Do(Resolve(paused, picked.Id), token)).Ok);
+        var placed = await chooser.View(view => view.Action.Choice is null && view.Seq >= paused.Seq, token);
+        var courier = Assert.Single(placed.Figures, figure => figure.UnitDefId == "p2-unit-3" && initial.Figures.All(item => item.Id != figure.Id));
+        Assert.Equal((picked.Cell!.Value.X, picked.Cell.Value.Y, owner), (courier.X!.Value, courier.Y!.Value, courier.Owner));
+        Assert.DoesNotContain(placed.Tokens, item => (item.X, item.Y) == (3, 3));
+        Assert.False(placed.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Tokens, item => (item.X, item.Y) == (3, 3));
+    }
+
     [Fact]
     public async Task DeploymentChoiceOnlyOffersPointsNearestTheOpenedDoorIncludingInactivePoints()
     {

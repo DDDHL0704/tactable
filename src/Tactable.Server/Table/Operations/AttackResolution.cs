@@ -366,10 +366,14 @@ internal sealed partial class BoardActions
 
         var definitions = CurrentAttack.Surges.ToList();
         var ids = new Dictionary<string, string>();
+        var shown = new List<string>();
         foreach (var source in sources)
         {
             var effect = source.Definition;
-            ids.Add(definitions.Count.ToString(CultureInfo.InvariantCulture), source.Id);
+            var id = definitions.Count.ToString(CultureInfo.InvariantCulture);
+            ids.Add(id, source.Id);
+            if (!source.Hidden && source.Definition.Visibility is null or "all")
+                shown.Add(id);
             definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text)
             {
                 // 攻击结算后的效果不能回补本次购买预算。只放开该项，不改变其他能力的上限。
@@ -377,7 +381,7 @@ internal sealed partial class BoardActions
                 TextZh = source.AbilityName ?? effect.TextZh ?? effect.Text ?? source.Label
             });
         }
-        board.Attack = CurrentAttack with { Surges = [.. definitions], ContentSurges = ids };
+        board.Attack = CurrentAttack with { Surges = [.. definitions], ContentSurges = ids, PublicContentSurges = [.. shown] };
     }
 
     private void EnqueueSurgeResolution(RuleBatchContext rules, RuleTrigger trigger) =>
@@ -548,8 +552,8 @@ internal sealed partial class BoardActions
         foreach (var ability in purchased)
         {
             var index = ChoiceIndex(ability.Id);
-            // 内容效果按来源权限单独记日志，攻击明细只公开花费。
-            var label = state.ContentSurges?.ContainsKey(ability.Id) == true
+            // 来自没亮出的牌时不能写名字，攻击明细只公开花费。
+            var label = state.ContentSurges?.ContainsKey(ability.Id) == true && !state.PublicContentSurges.Contains(ability.Id)
                 ? "涌动能力" : SurgeLabel(state.Surges[index], index);
             details.Add($"花费 {ability.Cost} 点涌动，使用「{label}」。");
         }

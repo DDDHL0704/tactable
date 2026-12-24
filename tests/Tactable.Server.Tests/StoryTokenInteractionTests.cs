@@ -297,8 +297,19 @@ public sealed class StoryTokenInteractionTests
                 return;
             }
             Assert.Equal("story.placeCell", selected.Action.Choice!.Kind);
+            Assert.EndsWith("，最多还能推 2 格", selected.Action.Choice.Prompt);
+            // 第一格就停下，后面那格不再问。
+            var stopped = await hero.Apply(Choose(selected, "3,1"), token);
+            Assert.Null(stopped.Action.Choice);
+            Assert.Contains(stopped.Tokens, item => item.X == 3);
+            Assert.Contains(stopped.Log, entry => entry.Text.Contains("停在"));
+            await hero.Apply(new { type = "undo" }, token);
+            selected = await hero.Apply(new { type = "interact", figureId = actor.Id,
+                target = new { kind = "token", id = cart.Id } }, token);
+            selected = await hero.Apply(Choose(selected, choice.Id), token);
             var next = await hero.Apply(Choose(selected, "4,1"), token);
             Assert.Equal("story.placeCell", next.Action.Choice!.Kind);
+            Assert.EndsWith("，最多还能推 1 格", next.Action.Choice.Prompt);
         }
         await using var restarted = new TactableApp(storage.DataPath);
         await using var restored = new TableSession(restarted, player);

@@ -1008,7 +1008,7 @@ public sealed class InstanceMarkerTests
         Assert.Equal($"{attackerLabel} 最多持有 2 枚强化标记，请选择保留的标记", keep.Action.Choice?.Prompt);
         var selected = Assert.Single(keep.Action.Choice!.Options!, option => option.Label.Contains("涌动"));
         var ready = await Resolve(red, keep, selected.Id, token);
-        Assert.Contains(ready.Log, entry => entry.Text.Contains($"{attackerLabel} 获得 1 枚强化标记。{attackerLabel} 持有"));
+        Assert.Contains(ready.Log, entry => entry.Text.Contains($"{attackerLabel} 获得 1 枚自选强化标记，选了涌动强化标记。{attackerLabel} 持有"));
         Assert.Equal(2, ready.Figures.Single(figure => figure.Id == attacker).Markers!.Sum(marker => marker.Count));
 
         var pending = await red.Apply(new

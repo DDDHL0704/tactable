@@ -26,7 +26,7 @@ internal sealed partial class StoryEngine
             StoryVisibility.CanSeeGroup(board, group.Id, "p2") ? null : "p1");
     }
 
-    private StoryLog ReplaceFigure(StoryAction action)
+    private StoryLog? ReplaceFigure(StoryAction action, string? timing, Cell? selected = null)
     {
         if (action.DefId is { } tokenDefinition)
             return ReplaceFigureWithToken(action, tokenDefinition);
@@ -72,7 +72,25 @@ internal sealed partial class StoryEngine
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
         if (Footprint(target, cell.X, cell.Y).Any(point =>
                 !PackageValidation.IsPlayableCell(board.Map, point.X, point.Y) || occupied.Contains(point)))
-            throw new OperationError("替换的棋子无法放入指定位置");
+        {
+            // 落点站着别的棋子时改放最近的空格。规则参考手册第 19 页，一样近的由控制这枚棋子的玩家选。
+            if (selected is null)
+            {
+                var others = board with { Figures = [.. board.Figures.Where(figure => figure.Id != source?.Id)] };
+                var nearest = StoryPlacement.NearestDeploymentCells(room, others, target with { Owner = targetOwner }, [cell], [], 0);
+                if (nearest.Length == 0)
+                    throw new OperationError("替换的棋子无法放入指定位置");
+                if (nearest.Length > 1)
+                {
+                    var label = GroupDisplay.Figure(board, target);
+                    AskPlacement(targetOwner == "p2" ? "p2" : "p1", $"原位已有棋子，选择 {label} 最近的落点", [], [], nearest, timing,
+                        figurePlacement: new(target.Id, label, 1, 1, []));
+                    return null;
+                }
+                selected = nearest[0];
+            }
+            cell = selected.Value;
+        }
 
         var audience = sourceToken is not null ? state.Tokens[sourceToken.Id].Audience
             : StoryVisibility.CanSeeGroup(board, sourceGroup!.Id, "p2") ? null : "p1";

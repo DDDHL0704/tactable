@@ -346,7 +346,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `skirmish.groupDeployed` 在轮流部署的场景里，每摆完一个部署组触发一次，全部结算完才轮到对方。可用 `deploy.groupId`、`deploy.figures`（组内棋子数组）和 `deploy.seat`。
 - `figure.leaveSpace` 和 `figure.enterSpace` 提供布尔值 `movement.lastStep`，仅在走到本次移动路径的最后一步时为真。单步路径也为真。途中中止不会补发终点事件。分次提交的移动各有自己的终点。判断是否在某格结束移动时，用进格窗口结合 `movement.toSpaces` 检查完整底座，按需要筛选 `movement.mode` 排除放置。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
-- 离格前、离格和进格窗口可用 `compare` 检查三个布尔值。`movement.figure.mobile` 表示棋子或所属组当前具有机动能力，仅本次路线按机动通行不算获得能力。`movement.figure.massive` 表示巨型。`movement.crossedImpassable` 表示本步正交平移一格时底座前沿越过了地图上一段或多段 `impassable` 边，通行例外不抹掉边的类型。离格前按计划的下一步判断。斜移、转向、放置及非相邻跳转均返回 false。推动也检查跨边，限定主动移动时须同时判断 `movement.mode` 为 `voluntary`。
+- 离格前、离格和进格窗口可用 `compare` 检查三个布尔值。`movement.figure.mobile` 表示棋子或所属组当前具有机动能力，仅本次路线按机动通行不算获得能力。`movement.figure.massive` 表示巨型。`movement.crossedImpassable` 表示本步越过了地图上的 `impassable` 边，通行例外不抹掉边的类型。正交平移看底座前沿越过的边。斜移一格时，起点和终点分在线的两侧才算，从线的端头绕过去不算。转向看留在原地的占格和新占的邻格之间有没有线。离格前按计划的下一步判断。放置及非相邻跳转返回 false。推动也检查跨边，限定主动移动时须同时判断 `movement.mode` 为 `voluntary`。
 - `condition.applied` 支持 `activated` 响应。攻击和有明确来源棋子的效果施加状态时，提供 `condition.applier`、`condition.applier.owner` 和 `condition.instance`，分别为施加棋子、所属座位和本次新增的状态实例编号。手动修正不提供施加棋子。
 - `figure.strainSuffered` 在规则导致棋子实际增加疲劳时触发，包括支付费用、疲劳换移动点和剧本调整。窗口提供 `strain.figure` 与本次实际增加的 `strain.amount`。一次增加多点只触发一次。转为伤害的部分、恢复和手动修正不触发。
 - `figure.damageSuffered` 在规则导致棋子实际增加伤害时触发，提供 `damage.figure`、`damage.figure.owner` 和本次增加的 `damage.amount`。一次受到多点只触发一次，转化自疲劳的伤害也算。致命伤害先触发它，再进入击败流程。直接击败、恢复和手动修正不触发。
@@ -2108,7 +2108,7 @@ type StoryResultDef = {
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
 | `figure.testTargets` | `selector, targetWithin, test: {attribute, requiredSuccesses}`，以及 `targetDefIds, minimumTargetCount` 或 `targetTrackers: [{tokenRef, trackerId, minimumValue, successDelta}]`。按棋子当前底座与标记物格的桌面距离，依次让符合条件的棋子选择一处可及的目标格或目标标记，或跳过，并进行一次检定。普通模式通过时移除所选格的一枚指定标记物，目标格数量门槛按每格实例计数。计数器模式按对应标记的剧情引用读取计数器门槛，通过时调整对应计数器并保留标记。两种模式不能混用，计数器模式的标记引用不能重复，门槛为正数，调整量不能为零。目标按棋子所属座位的可见性筛选。检定和选择沿同一批次保存、撤销。待选 `story.figureTestTarget` 的目标选项带 `cell`，计数器模式还带对应 `tokens[].id` 的 `tokenId`，按钮显示标记名称及计数器数值。 |
 | `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。默认让当前占格符合出口条件的在场棋子撤离。指定 `selector.match: "entered"` 时只撤离本批次从出口外进入的在场棋子，沿用进入区域判定，路线中经过后离开也算。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
-| `figure.replace` | 用 `groupRef, sourceGroupRef?` 将在场的单棋子剧情组替换成目标单棋子组。省略来源时取本次互动的发起者。可改用 `sourceTokenRef` 从场上剧情标记替换成目标棋子，并用 `owner?` 指定目标控制方。或用 `sourceGroupRef?, ref, defId` 将来源剧情棋子替换成剧情标记，可选 `audience?`、`faceUp?`。待部署目标使用来源落点，标记和棋子之间替换时保留位置。来源离场，携带的标记随单位替换交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
+| `figure.replace` | 用 `groupRef, sourceGroupRef?` 将在场的单棋子剧情组替换成目标单棋子组。省略来源时取本次互动的发起者。可改用 `sourceTokenRef` 从场上剧情标记替换成目标棋子，并用 `owner?` 指定目标控制方。或用 `sourceGroupRef?, ref, defId` 将来源剧情棋子替换成剧情标记，可选 `audience?`、`faceUp?`。待部署目标使用来源落点，标记和棋子之间替换时保留位置。原位站着别的棋子时改放最近的空格，一样近的有几格就发 `story.placeCell` 待选，由控制目标棋子的一方选，中立棋子由 p1 选。来源离场，携带的标记随单位替换交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
 | `heroCards.hold` | `decks?: string[]`、`cardDefIds?: string[]`（至少填一项）。将各英雄个人区内、来自指定牌堆或指定定义 ID 的可用正面牌翻至暗面并停用，可同时填写两者。 |
@@ -2150,9 +2150,9 @@ type StoryResultDef = {
 
 距离用数格规则。填写 `origin` 时须填写非负整数 `within` 或启用 `nearest: true`。两项可一起使用。`minDistance` 和 `within` 一起填，默认 0，可填 1 来排除起点。`nearest: true` 只保留到最近起点距离最小的合法格。多枚棋子每次选格都重新计算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。也可用 `{kind: "door", ref}` 取指定门当前仍在场的各段门边两侧，门可开可关。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
 
-`token.move` 的 `placement` 可填非负整数 `pushSpaces`。只提供从该标记物当前格沿合法移动路线能抵达的落点。困难地形和路过棋子各按一格算。落点仍检查占位，可用 `allowOccupied: true` 允许与棋子共格。当前格满足落点条件时也可选。此配置与 `ignoreTerrain: true` 互斥。
+`token.move` 的 `placement` 可填非负整数 `pushSpaces`。只提供从该标记物当前格沿合法移动路线能抵达的落点。困难地形和路过棋子各按一格算。落点仍检查占位，可用 `allowOccupied: true` 允许与棋子共格。当前格满足落点条件时也可选。连着几条 `token.move` 由同一方推同一枚标记时，选当前格就是停下，后面几条不再问。此配置与 `ignoreTerrain: true` 互斥。
 
-一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。放标记时 `prompt` 写明放什么、放在哪个区域，例如“选择信标的放置格，放在仓库”。用 `pushSpaces` 推标记时，当前那格的选项写“停在这里”，不带 `cell`，前端按普通按钮显示。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
+一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。放标记时 `prompt` 写明放什么、放在哪个区域，例如“选择信标的放置格，放在仓库”。用 `pushSpaces` 推标记时，当前那格的选项写“停在这里”，不带 `cell`，前端按普通按钮显示。`prompt` 末尾写还剩几格，可以停时写“最多还能推 2 格”，必须推满时写“还要推 2 格”。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 `origin: {kind: "activeDeployment"}` 从该座位当前启用的部署区和有效部署标记取起点。剧本 `token.place` 可用此起点和 `within`。每个格取到所有起点的最短距离，按 `within` 和可选的 `minDistance` 筛选，直接让该座位选落点。此用法只接受范围放置，省略 `nearest`。
 
