@@ -202,6 +202,10 @@ public sealed record TargetSpec(string Kind)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? EmptySpaceOnly { get; init; }
 
+    // 只选与起点格共边、中间隔着一面墙的格。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AcrossWall { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MinRange { get; init; }
 
@@ -222,10 +226,6 @@ public sealed record TargetSpec(string Kind)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LineOfSightTo { get; init; }
-
-    // 引用一格。候选格与它共边，且中间隔着一段墙。
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? AcrossWallFrom { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Exterior { get; init; }

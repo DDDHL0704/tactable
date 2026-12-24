@@ -361,7 +361,7 @@ internal sealed partial class EffectExecution
             spec = spec with { Kind = spec.Kind == "adjacent" ? "range" : spec.Kind, Range = extended };
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue
-            || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest;
+            || spec.MinRange.HasValue || spec.LineOfSight.HasValue || spec.Nearest || spec.AcrossWall == true;
         var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
@@ -369,13 +369,6 @@ internal sealed partial class EffectExecution
         if (spec.LineOfSightTo is not null && sightDestination is not
             ({ Point.FigureId: not null } or { Kind: "space" or "token" or "door" or "damageable" }))
             return [];
-        HashSet<Cell>? acrossWall = null;
-        if (spec.AcrossWallFrom is { } wallSide)
-        {
-            if (SpatialAnchor(wallSide) is not { Kind: "space" } near)
-                return [];
-            acrossWall = TableGeometry.CellsAcrossWall(Board, near.Point.Cell);
-        }
         // 一张图有几百格。按格筛附近棋子时，棋子只筛一次，再逐格量距离。
         var nearbyFigures = spec is { ObjectKind: "space", NearFigure: { } around }
             ? Candidates(around with { Kind = "all", Range = null }, limit: false) : null;
@@ -401,6 +394,8 @@ internal sealed partial class EffectExecution
                 : BoardTargets(spec.ObjectKind, includeWithdrawn)
         };
         var occupiedCells = spec.EmptySpaceOnly == true ? OccupiedFigureCells() : null;
+        var acrossWall = spec.AcrossWall == true
+            ? TableGeometry.CellsAcrossWall(Board, Points(anchor!).Select(point => point.Cell)) : null;
         var terrain = spec.Terrain is null ? null : TableGeometry.Terrain(Board, rules.Room.Package, actor: null);
         var result = pool.Where(item =>
                 MatchesMapCells(spec, item.Figure) &&

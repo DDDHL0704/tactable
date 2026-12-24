@@ -35,7 +35,7 @@ public sealed record EdgePassage : TerrainScope
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AdjacentGroup { get; init; }
 
-    // 只放行移动，视线、数格和相邻仍被这条边挡住。
+    // 只放行移动和推动。数格、相邻和视线仍被这条边挡住。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MovementOnly { get; init; }
 }

@@ -53,7 +53,7 @@ internal static partial class TableGeometry
             ? token.Terrain ?? package.Tokens.FirstOrDefault(def => def.Id == token.DefId)?.Terrain : null;
 
     public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor,
-        bool moving = false)
+        bool moving)
     {
         var passages = new Dictionary<string, Cell[]?>(StringComparer.Ordinal);
         foreach (var edge in board.Map.Edges)
@@ -92,10 +92,13 @@ internal static partial class TableGeometry
             && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))));
     }
 
-    // 与指定格共边、中间隔着一段墙的格子。
-    internal static HashSet<Cell> CellsAcrossWall(BoardState board, Cell cell) =>
-        board.Map.Edges.Where(edge => edge.Kind == "wall").Select(edge => EdgeCells(edge.Id))
-            .Where(cells => cells.Contains(cell)).Select(cells => cells.Single(other => other != cell)).ToHashSet();
+    // 与指定格共边、但被墙隔开的格。
+    internal static HashSet<Cell> CellsAcrossWall(BoardState board, IEnumerable<Cell> cells)
+    {
+        var from = cells.ToHashSet();
+        return board.Map.Edges.Where(edge => edge.Kind == "wall").Select(edge => EdgeCells(edge.Id))
+            .Where(pair => pair.Any(from.Contains)).SelectMany(pair => pair).Where(cell => !from.Contains(cell)).ToHashSet();
+    }
 
     private static Cell[] EdgeCells(string id)
     {

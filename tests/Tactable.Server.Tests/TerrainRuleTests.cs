@@ -180,7 +180,7 @@ public sealed class TerrainRuleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSides(bool movementOnly)
+    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry(bool movementOnly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -853,13 +853,13 @@ public sealed class TerrainRuleTests
              new("v:2,2", "door", false) { PassThrough = [passage with { AdjacentGroup = "other" }] }], null);
         var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "步兵", 1, 0, 1, 1, 0, 0, [], [], false);
         var board = new BoardState(map, 1, "p2") { Figures = [mover] };
-        var test = TableGeometry.TraversalOverride(board, mover)!;
+        var test = TableGeometry.TraversalOverride(board, mover, moving: true)!;
         Assert.True(test("v:2,0", [new(1, 0)]));
         Assert.Equal(cross, test("v:2,1", [new(1, 0)]));
         Assert.Equal(cross, test("v:2,0", [new(2, 1)]));
         Assert.False(test("v:2,2", [new(1, 1)]));
         Assert.False(test("v:2,1", [new(0, 1)]));
-        Assert.Null(TableGeometry.TraversalOverride(board, mover with { Owner = "p1" }));
+        Assert.Null(TableGeometry.TraversalOverride(board, mover with { Owner = "p1" }, moving: true));
         var geometry = TableGeometry.For(board, package, mover);
         var from = MeasureTarget.ForFigure(mover.Id);
         var to = MeasureTarget.At(new(2, 1));
