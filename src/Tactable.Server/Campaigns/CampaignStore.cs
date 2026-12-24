@@ -651,12 +651,23 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
 
     private static Campaign? Read(SqliteConnection connection, string id, SqliteTransaction? transaction = null)
     {
+        // 存档里会变的只有几 KB，其余十几 MB 是建档时的内容包快照。快照不会再变，解析过就不再读那一段。
+        var package = CampaignPackages.Find(id);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT document FROM campaigns WHERE id = $id";
+        command.CommandText = package is null
+            ? "SELECT document FROM campaigns WHERE id = $id"
+            : "SELECT json_remove(document, '$.story.package') FROM campaigns WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
-        return command.ExecuteScalar() is string document
-            ? JsonSerializer.Deserialize<Campaign>(document, Database.Json) : null;
+        if (command.ExecuteScalar() is not string document)
+            return null;
+        var campaign = JsonSerializer.Deserialize<Campaign>(document, Database.Json)!;
+        if (campaign.Story is not { } story)
+            return campaign;
+        if (package is not null)
+            return campaign with { Story = story with { Package = package } };
+        CampaignPackages.Remember(id, story.Package);
+        return campaign;
     }
 
     private static Campaign Save(SqliteTransaction transaction, Campaign campaign, bool incrementVersion = true)
@@ -665,8 +676,16 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             campaign = campaign with { Version = checked(campaign.Version + 1) };
         using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE campaigns SET updated_at = $updatedAt, document = $document WHERE id = $id";
-        BindCampaign(command, campaign);
+        // 快照沿用库里那份，写回同一个位置，存档内容和整份重写一样。
+        command.CommandText = campaign.Story is null
+            ? "UPDATE campaigns SET updated_at = $updatedAt, document = $document WHERE id = $id"
+            : """
+                UPDATE campaigns SET updated_at = $updatedAt,
+                    document = json_set($document, '$.story.package', json_extract(document, '$.story.package'))
+                WHERE id = $id
+                """;
+        BindCampaign(command, campaign.Story is null ? campaign
+            : campaign with { Story = campaign.Story with { Package = null! } });
         command.ExecuteNonQuery();
         SaveIndex(transaction.Connection!, campaign, transaction);
         return campaign;
