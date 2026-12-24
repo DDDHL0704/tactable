@@ -444,9 +444,17 @@ export function rewardLines(before: CampaignSide, after: CampaignSide): { label:
   const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
   const out: { label: string; delta: string }[] = [];
   const values = new Map(before.values.map((v) => [key(v), v.value]));
+  const gain = (v: { name: string; group?: string | null; value: number }) => v.value - (values.get(key(v)) ?? 0);
+  const shared = new Set<string>();
   for (const v of after.values) {
-    const d = v.value - (values.get(key(v)) ?? 0);
-    if (d) out.push({ label: label(v), delta: sign(d) });
+    const d = gain(v);
+    if (!d) continue;
+    // 每名英雄同一项拿得一样多时只写一行：四名英雄各写一行会把确认按钮上面的明细挤出屏幕。
+    const same = v.heroId ? after.values.filter((x) => x.heroId && x.name === v.name) : [];
+    if (same.length > 1 && same.every((x) => gain(x) === d)) {
+      if (!shared.has(v.name)) out.push({ label: `每名英雄 ${v.name}`, delta: sign(d) });
+      shared.add(v.name);
+    } else out.push({ label: label(v), delta: sign(d) });
   }
   const items = new Map(before.items.map((v) => [key(v), v.count]));
   for (const v of after.items) {

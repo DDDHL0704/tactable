@@ -232,10 +232,11 @@ export function PrepRound(props: {
   // 本轮开始买卖以后（英雄方卖一件也算，TAU-046），服务器就不再给职业牌（规则：先升级再买卖）。别的原因都排除了还不在候选里，就是这个。
   const traded = acting && avail.size > 0 && ![...avail].some((id) => config.decks.some((d) => (d.kind === "heroClass" || d.kind === "commanderClass") && d.cardIds.includes(id)));
 
-  /** 一组职业牌：起始牌不算升级；已有的标出来，缺前置、经验不够、已转去买物品的写原因。 */
+  /** 一组职业牌，便宜的在前，买得起的一眼就在最左边。起始牌不算升级；已有的标出来，缺前置、经验不够、已转去买物品的写原因。 */
   const classTiles = (deck: PreparationDeck | undefined, heroId: string | null, wallet: number): Tile[] =>
     (deck?.cardIds ?? [])
       .filter((id) => !deck?.startingCardIds?.includes(id))
+      .sort((a, b) => costOf(a) - costOf(b))
       .map((id) => {
         const cost = costOf(id);
         if (has(heroId, id)) return { id, cost, owned: true };
