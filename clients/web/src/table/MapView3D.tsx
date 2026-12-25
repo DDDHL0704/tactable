@@ -45,8 +45,12 @@ const FLOOR = 0.03;
 
 const imgLoader = new THREE.ImageLoader();
 const texCache = new Map<string, THREE.Texture>();
-/** 图还没下载完时就复制出去的贴图（见 coverFace）；下载完要通知它们重新上传。 */
-const texWaiters = new Map<THREE.Texture, THREE.Texture[]>();
+/** 图下载完要做的事：换掉先顶着的地板、顶面。 */
+const texWaiters = new Map<THREE.Texture, (() => void)[]>();
+function whenLoaded(tex: THREE.Texture, then: () => void) {
+  if (tex.image) then();
+  else texWaiters.set(tex, [...(texWaiters.get(tex) ?? []), then]);
+}
 function texture(url: string) {
   let t = texCache.get(url);
   if (!t) {
@@ -58,8 +62,9 @@ function texture(url: string) {
         (img) => {
           tex.image = img;
           tex.needsUpdate = true;
-          for (const c of texWaiters.get(tex) ?? []) c.needsUpdate = true;
+          const waiters = texWaiters.get(tex) ?? [];
           texWaiters.delete(tex);
+          for (const then of waiters) then();
         },
         undefined,
         () => retryLater(attempt, () => load(attempt + 1)),
@@ -373,6 +378,18 @@ function flatSquare(x: number, y: number, w: number, h: number, color: THREE.Col
   return m;
 }
 
+/**
+ * 棋子、标记的顶面：图没下载完先用 stand（底色加首字）顶着，到了再换上。空贴图画出来是黑的，像坏了。
+ */
+function setFace(top: THREE.MeshStandardMaterial, url: string, stand: () => THREE.Texture, face = (t: THREE.Texture) => t) {
+  const tex = texture(url);
+  if (!tex.image) top.map = stand();
+  whenLoaded(tex, () => {
+    top.map?.dispose();
+    top.map = face(tex);
+  });
+}
+
 /** 两点之间的一根细圆管（WebGL 的线宽固定 1 像素，视线线太细看不清）。 */
 /**
  * 大单位底座是椭圆，方图直接贴会被拉长；裁掉长边方向以外的部分（像 CSS 的 cover）。
@@ -381,7 +398,6 @@ function flatSquare(x: number, y: number, w: number, h: number, color: THREE.Col
 function coverFace(tex: THREE.Texture, w: number, h: number) {
   if (w === h) return tex;
   const t = tex.clone();
-  if (!tex.image) texWaiters.set(tex, [...(texWaiters.get(tex) ?? []), t]);
   // 转 90° 之后贴图的 u 沿东西、v 沿南北。
   if (w > h) {
     t.repeat.set(1, h / w);
@@ -694,6 +710,7 @@ class Board3D {
     for (const child of [...this.mapLayer.children]) if (child !== this.doorLayer) clearGroup(wrapOne(this.mapLayer, child));
     const art = Boolean(map.background || map.images?.length);
     if (art) {
+      this.floorUntilLoaded(map);
       if (map.background) this.mapLayer.add(...this.tile({ ...map.background, rotation: 0 }));
       map.images?.forEach((img) => this.mapLayer.add(...this.tile(img)));
     } else {
@@ -793,6 +810,29 @@ class Board3D {
     body.receiveShadow = true;
     const edge = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
     return [place(edge, 0.05, 0.002, 0.09), place(body, 0, FLOOR, 0)];
+  }
+
+  /**
+   * 板块图没下载完时先铺一层底色地板，配上格线能看清地图的样子。它比贴图低一点，图到一张盖一张，全到了再撤，换的时候不闪。
+   * 都下载过的（切回 2D 再进来）不铺。
+   */
+  private floorUntilLoaded(map: MapDef) {
+    const waiting = [...(map.background ? [map.background] : []), ...(map.images ?? [])].map((i) => texture(assetUrl(i.assetId))).filter((t) => !t.image);
+    if (!waiting.length) return;
+    const pts: number[] = [];
+    for (let y = 0; y < map.height; y++)
+      for (let x = 0; x < map.width; x++) {
+        if (isVoid(map, x, y)) continue;
+        for (const [dx, dy] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) pts.push(x + dx, FLOOR - 0.01, y + dy);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    geo.computeVertexNormals();
+    const floor = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x3a4350, roughness: 0.9 }));
+    floor.receiveShadow = true;
+    this.mapLayer.add(floor);
+    let left = waiting.length;
+    for (const t of waiting) whenLoaded(t, () => --left || (floor.visible = false));
   }
 
   /** 没有板块贴图的地图（演示包）按地形字符立体化：普通地板、困难地面略高、阻挡格立成箱块、不可通行下沉。 */
@@ -1006,10 +1046,13 @@ class Board3D {
     if (activated) seat.lerp(new THREE.Color(0x3a3f47), 0.65);
     // 底座：本方颜色的圆台，大单位压成椭圆；没模型时顶面贴单位图（没图贴首字）。
     const glyph = (label: string) => glyphFace("#232a33", label, "#c9d1db", f.w, f.h);
-    const faceOf = (u: UnitDef) => (u.image ? coverFace(texture(assetUrl(u.image)), f.w, f.h) : glyph(zhName(u)));
-    const face = unit?.model ? null : unit ? faceOf(unit) : glyph("?");
+    const face = (u: UnitDef | undefined) => {
+      if (u?.image) setFace(top, assetUrl(u.image), () => glyph(zhName(u)), (t) => coverFace(t, f.w, f.h));
+      else top.map = glyph(u ? zhName(u) : "?");
+    };
     const rim = new THREE.MeshStandardMaterial({ color: seat, roughness: 0.4, metalness: 0.25 });
-    const top = new THREE.MeshStandardMaterial({ color: face ? 0xffffff : 0x1b2028, roughness: 0.8, map: face });
+    const top = new THREE.MeshStandardMaterial({ color: unit?.model ? 0x1b2028 : 0xffffff, roughness: 0.8 });
+    if (!unit?.model) face(unit);
     // 单格棋子：p1（战役的指挥官方）底座是八角形、p2 是圆形，和 2D 一样只看形状也分得出两边。
     // 八条边从 π/8 起分，转完 90° 平边仍然朝东西南北；略放大一点，看上去和圆形一样大。
     const octagon = f.w === 1 && f.h === 1 && f.owner === "p1";
@@ -1056,7 +1099,7 @@ class Board3D {
           body.add(m);
           return tag((m.userData.size as THREE.Vector3).y * m.scale.y + m.position.y);
         } else {
-          top.map = faceOf(unit);
+          face(unit);
           top.color.set(0xffffff);
           top.needsUpdate = true;
         }
@@ -1090,9 +1133,11 @@ class Board3D {
     const disc = () => {
       const image = t.faceUp ? def?.image : t.backImage;
       const icon = look.known && t.faceUp ? tokenIconKind(def) : null;
-      const face = image ? texture(assetUrl(image)) : icon ? iconFace(color, TOKEN_ICONS[icon]) : glyphFace(color, look.known ? label : "?");
+      const plain = () => (icon ? iconFace(color, TOKEN_ICONS[icon]) : glyphFace(color, look.known ? label : "?"));
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.6 });
-      const top = new THREE.MeshStandardMaterial({ map: face, roughness: 0.6 });
+      const top = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+      if (image) setFace(top, assetUrl(image), plain);
+      else top.map = plain();
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.07, 6), [side, top, side]);
       // 圆柱顶面的贴图默认朝右，转 90° 让字和图朝上（朝地图北边）。
       m.rotation.y = Math.PI / 2;
