@@ -2,6 +2,7 @@ using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -23,6 +24,40 @@ internal sealed partial class StoryEngine
 
         var label = owner == "neutral" ? "中立" : room.Seats[owner].Label;
         return new(action.Type, $"{group.Label} 的控制方改为{label}",
+            StoryVisibility.CanSeeGroup(board, group.Id, "p2") ? null : "p1");
+    }
+
+    // 换部署牌：棋子留在原地，伤害、状态、激活标记和组编号都不变，只改对应的单位定义。
+    private StoryLog ChangeGroupUnit(StoryAction action)
+    {
+        var groupId = state.Groups.GetValueOrDefault(action.GroupRef!);
+        var index = board.Groups.FindIndex(group => group.Id == groupId);
+        if (index < 0 || !board.Figures.Any(figure => figure.GroupId == groupId && IsDeployed(figure)))
+            return new(action.Type, "该组没有在场棋子，不换部署牌", "p1");
+
+        var group = board.Groups[index];
+        var unit = room.Package.Units.Single(unit => unit.Id == action.UnitDefId);
+        var label = ContentName.Display(unit.Name, unit.NameZh);
+        for (var i = 0; i < board.Figures.Count; i++)
+        {
+            var figure = board.Figures[i];
+            if (figure.GroupId != groupId)
+                continue;
+
+            // 剧本加的生命跟着留下，效果加的生命按新单位重算。
+            int? health = figure.Health is { } current && !figure.EffectHealthInherited
+                ? current - figure.EffectHealthDelta + unit.Health
+                    - FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded).Health
+                : null;
+            board.Figures[i] = figure with
+            {
+                UnitDefId = unit.Id, Label = $"{label} {Array.IndexOf(group.FigureIds, figure.Id) + 1}",
+                Health = health, EffectHealthDelta = 0, EffectHealthInherited = false
+            };
+            EffectRuntime.RefreshHealth(room, board, figure.Id);
+        }
+        board.Groups[index] = group with { UnitDefId = unit.Id, Label = label };
+        return new(action.Type, $"{group.Label} 换成 {label} 的部署牌",
             StoryVisibility.CanSeeGroup(board, group.Id, "p2") ? null : "p1");
     }
 

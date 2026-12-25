@@ -809,6 +809,10 @@ internal static class StoryValidation
                         : Has(tokenRefs, action.SourceTokenRef) && action.SourceGroupRef is null)
                     && (action.Owner is null || IsGroupOwner(action.Owner)),
             "group.setOwner" => ValidGroup(action.GroupRef, null) && IsGroupOwner(action.Owner),
+            // 棋子留在原地，人数和底座必须一致。
+            "group.changeUnit" => ValidGroup(action.GroupRef, null) && action.UnitDefId is { } changed
+                && units.TryGetValue(changed, out var replacement) && units[groups[action.GroupRef!].UnitDefId] is var original
+                && replacement.Id != original.Id && replacement.Figures == original.Figures && replacement.Size == original.Size,
             "figure.evacuate" => action.Selector is { Match: null or "entered" } exitSelector
                 && ValidSelector(exitSelector with { Match = null })
                 && (action.MovementCost is null or > 0)

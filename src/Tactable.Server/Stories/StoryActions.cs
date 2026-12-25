@@ -83,6 +83,7 @@ internal sealed partial class StoryEngine
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action, timing),
         "group.setOwner" => SetGroupOwner(action),
+        "group.changeUnit" => ChangeGroupUnit(action),
         "heroCards.hold" => HoldHeroCards(action.Decks, action.CardDefIds),
         "heroCards.release" => ReleaseHeroCards(),
         "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
