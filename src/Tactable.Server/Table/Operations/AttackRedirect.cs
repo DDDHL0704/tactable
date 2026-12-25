@@ -58,6 +58,7 @@ internal sealed partial class BoardActions
         var attack = CurrentAttackDefinition(attacker);
         var candidates = board.Figures.Where(figure => figure.Owner == defender.Owner && figure.Id != defender.Id
                 && IsAttackFigure(figure) && FigureDamage.IsHero(room, board, figure)
+                && (!redirect.HealthyOnly || !figure.IsWounded)
                 && StoryVisibility.CanSeeFigure(board, figure.Id, seat)
                 && defenseGeometry.IsAdjacent(MeasureTarget.ForFigure(defender.Id), MeasureTarget.ForFigure(figure.Id)))
             .Select(figure => AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: CurrentAttack.Weapon, sight: CurrentAttack.Sight))
