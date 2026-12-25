@@ -956,3 +956,4 @@
 - [x] 效果可以只选本次攻击视线经过的标记物（`TargetSpec.attackSightThrough`），用来写“借路障加防御骰，路障替着挨打”。
 - [x] 场景里英雄替别人成为攻击目标的规则可以只限健康英雄（`attackRedirects[].healthyOnly`）。
 - [x] 任务可以忽略精度减值（`script.ignoreAccuracyPenalties`）：隐匿、单位和牌带来的减值不算，任务自己写的减值照算。
+- [x] 剧情部署窗口可以排队（`deploy.openWindow` 的 `queue`）：一步揭示几块板时，每块各开一次部署。

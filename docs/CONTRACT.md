@@ -2083,7 +2083,7 @@ type StoryResultDef = {
 | `deploy.addOpen` | `groupRef` 指向 `script.setup.groups` 中 `seat: "p1", reserve: true` 的组。公开加入备战区，走常规部署流程和费用。已公开的同组再次执行会跳过。可用 `rosterExclusions` 阻止玩家自行加入同定义，剧本动作仍可建立该组。 |
 | `ally.reserve` | 仅用于 `setup.actions`。填唯一的 `reservationId` 和非空 `unitDefIds`，候选为 p1 的单棋子独特战役单位。p2 用 `story.reserveAlly` 选择未编组的单位编号。选择公开，棋子暂置，p1 的自选组排除所选单位。 |
 | `ally.deploy` | 填上述 `reservationId` 和 p2 的 `placement`。沿用部署选点和 `story.placeCell`，由 p2 控制。成功落位后重复执行无效。 |
-| `deploy.openWindow` | `regionId?, regionIds?, nearestToClaimedTokenRefs?, optionalDeployment?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?, strictRegion?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `deploy.openWindow` | `regionId?, regionIds?, nearestToClaimedTokenRefs?, optionalDeployment?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?, strictRegion?, queue?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.defeated` | `groupRef, index, placement`。在后续剧情中免费重新部署原组已击败的一枚棋子。`index` 从 1 开始，按原组顺序编号。在场、撤离、退出或尚未创建的棋子跳过。落点按普通剧情部署规则选择，保留组和棋子编号，清除伤害、疲劳、状态和旗标。每枚可单独指定起点。此动作不受组的常规增援和重新部署禁令影响，也不解除禁令。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
@@ -2181,7 +2181,7 @@ type StoryResultDef = {
 
 按认领位置选点时，同时填 `nearestToClaimedTokenRefs`（任务标记引用列表）和 `regionIds`（指挥方部署区列表），省略 `regionId`、`allowInactiveRegion` 和 `strictRegion`。在当前地图阶段，从指定标记中取最后一次以 `claimed` 移除、指挥方可见且未携带的标记原位置。各区首格为部署点，按数格规则选最近的启用点，并列时指挥方用 `story.placeCell` 选一个。整次窗口只使用这个点。没有认领记录或可达点时跳过开窗，继续后续动作。
 
-窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。指定 `strictRegion: true` 时必须填写 `regionId`，自动和手选的部署与增援都要求底座每格落在该区。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
+窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。指定 `strictRegion: true` 时必须填写 `regionId`，自动和手选的部署与增援都要求底座每格落在该区。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。要各开一次的填 `queue: true`，例如一步揭示了两块板，每块各有一次部署。新窗口排在后面，前一个关闭后接着打开，顺序随房间保存和撤销，任务结束时清空。示例：`{"type":"deploy.openWindow","regionId":"storage","allowInactiveRegion":true,"strictRegion":true,"queue":true}`。
 
 剧本动作 `deploy.openWindow` 可选填 `windowCosts: {deploy?, reinforce?, unusedThreat?}`，至少填一项。`deploy` 和 `reinforce` 用非负整数指定整组部署和单枚增援的基础费用，省略时沿用单位费用。增援定价需同时启用 `allowReinforcement`。费用响应继续作用于本次基础费用，涌动支付不变。`unusedThreat` 为正整数，须同时填写 `maxGroups`。本窗口一次部署和增援都没成功时，指挥方确认关闭才按此数值增加威胁，先结算资源响应，再触发关窗剧情。免费增援也占名额。可用操作的 `baseCost` 给出指定的基础费用，`label` 也会写明，还会写放弃时可得的威胁。客户端读字段，不要从文字里取数字。
 

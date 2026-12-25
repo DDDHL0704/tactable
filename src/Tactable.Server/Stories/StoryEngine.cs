@@ -799,6 +799,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.AdvanceAfterRoundEnd = false;
         state.DeploymentWindowOpen = false;
         state.DeploymentWindow = null;
+        state.QueuedDeploymentWindows = null;
         // 先固定结果，让队列跳过普通钩子。预填要等任务清理完成后计算。
         if (batch is null)
             state.Resolution = Resolve(result);

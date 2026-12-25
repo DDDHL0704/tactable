@@ -498,6 +498,9 @@ public sealed record StoryAction(string Type)
     public bool ExhaustGroups { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrictRegion { get; init; }
+    // 已有部署窗口开着时排在后面，前一个关闭后接着打开。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Queue { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IncreaseThreat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

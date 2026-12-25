@@ -1446,6 +1446,60 @@ public sealed class StoryDeploymentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task QueuedDeploymentWindowsOpenOneAfterAnother(bool queue)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"landing","name":"卸货点","cells":[[0,0],[1,0],[2,0]],
+              "deployment":{"seat":"p1","active":false}},
+             {"id":"gate","name":"大门","cells":[[0,4],[1,4],[2,4]],
+              "deployment":{"seat":"p1","active":false}}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":20},
+             {"type":"deploy.openWindow","regionId":"landing","allowInactiveRegion":true},
+             {"type":"deploy.openWindow","regionId":"gate","allowInactiveRegion":true}]
+            """);
+        if (queue)
+            script["setup"]!["actions"]![2]!["queue"] = true;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        string Group(string unit) => staging.Groups.Single(group => group.Owner == "p1" && group.UnitDefId == unit
+            && staging.Figures.Where(figure => figure.GroupId == group.Id).All(figure => figure.X is null)).Id;
+
+        Assert.Equal("landing", Assert.Single(staging.Story!.DeployRegions!).Id);
+        await officer.Apply(new { type = "status.deploy", groupId = Group("p1-unit-1"), regionId = "landing" }, token);
+        var second = await officer.Apply(new { type = "status.deployDone" }, token);
+        if (!queue)
+        {
+            // 不写 queue 时沿用原来的规则，窗口开着就不再开第二个。
+            Assert.Null(second.Action.DeploymentWindowSeat);
+            return;
+        }
+
+        Assert.Equal("p1", second.Action.DeploymentWindowSeat);
+        Assert.Equal("gate", Assert.Single(second.Story!.DeployRegions!).Id);
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal("landing", Assert.Single(undone.Story!.DeployRegions!).Id);
+        await officer.Apply(new { type = "status.deployDone" }, token);
+        await officer.Apply(new { type = "status.deploy", groupId = Group("p1-unit-2"), regionId = "gate" }, token);
+        Assert.Null((await officer.Apply(new { type = "status.deployDone" }, token)).Action.DeploymentWindowSeat);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task DeploymentAreasRestrictFullBasesByUnitWithinTheSameSeat(bool anywhere)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
