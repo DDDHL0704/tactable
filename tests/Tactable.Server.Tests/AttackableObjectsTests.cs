@@ -158,6 +158,7 @@ public sealed class AttackableObjectsTests
         var blocker = view.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
         await commander.Apply(new { type = "figure.move", figureId = blocker.Id, x = onTarget ? 5 : 3, y = targetY }, token);
         view = await commander.Apply(new { type = "story.trigger", eventId = "reinforce" }, token);
+        Assert.Contains(view.Log, entry => entry.Text.EndsWith("可以被攻击，生命 6", StringComparison.Ordinal));
 
         var targetId = targetKind == "token"
             ? Assert.Single(view.Tokens, item => item.DefId == "crate" && item.X == 5 && item.Y == 0).Id
@@ -257,7 +258,8 @@ public sealed class AttackableObjectsTests
         await hero.Connect(room, "运输队", token);
         await officer.Join(room, "守卫", "p1", token);
         for (var i = 1; i <= count; i++)
-            await officer.Apply(new { type = "story.trigger", eventId = $"arm-{i}" }, token);
+            Assert.Contains((await officer.Apply(new { type = "story.trigger", eventId = $"arm-{i}" }, token)).Log,
+                entry => entry.Text.EndsWith($"的门生命改为 {i + 1}", StringComparison.Ordinal));
 
         var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");

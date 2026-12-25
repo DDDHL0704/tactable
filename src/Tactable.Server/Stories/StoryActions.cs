@@ -426,24 +426,47 @@ internal sealed partial class StoryEngine
             if (token is null)
                 return new("object.set", "标记物当前不在桌上", "p1");
             var (health, attackRules) = AttackableOptions.Update(action.Attackable, token.Health, token.AttackRules);
-            board.Tokens[board.Tokens.IndexOf(token)] = token with
-            {
-                Health = AdjustObjectHealth(health, action.HealthDelta), AttackRules = attackRules, Damage = token.Damage ?? 0
-            };
-            var label = token.FaceUp ? token.Label : "暗面标记";
-            return new("object.set", $"更新 {label} 的攻击设置", state.Tokens[token.Id].Audience);
+            health = AdjustObjectHealth(health, action.HealthDelta);
+            board.Tokens[board.Tokens.IndexOf(token)] = token with { Health = health, AttackRules = attackRules, Damage = token.Damage ?? 0 };
+            return new("object.set", ObjectChange(token.FaceUp ? token.Label : "暗面标记", action, token.Health, health, attackRules),
+                state.Tokens[token.Id].Audience);
         }
 
         var door = DoorObjects.Find(board, Doors, target.DoorId!);
         if (door is null || !board.DoorObjects.TryGetValue(door.Id, out var previous))
             return new("object.set", "门当前不在桌上", "p1");
         var updated = AttackableOptions.Update(action.Attackable, previous.Health, previous.AttackRules);
-        board.DoorObjects[door.Id] = previous with
+        var doorHealth = AdjustObjectHealth(updated.Health, action.HealthDelta);
+        board.DoorObjects[door.Id] = previous with { Health = doorHealth, AttackRules = updated.Rules, Locked = action.Locked ?? previous.Locked };
+        return new("object.set", ObjectChange(DoorLabel.For(board.Map, door), action, previous.Health, doorHealth, updated.Rules));
+    }
+
+    // 写清物件变成什么样：锁没锁，谁能攻击，还有多少生命。
+    private static string ObjectChange(string label, StoryAction action, int? before, int? health, ObjectAttackRules? rules)
+    {
+        var parts = new List<string>();
+        if (action.Locked is { } locked)
+            parts.Add(locked ? "已上锁" : "已解锁");
+        if (action.Attackable.ValueKind == JsonValueKind.Undefined)
         {
-            Health = AdjustObjectHealth(updated.Health, action.HealthDelta),
-            AttackRules = updated.Rules, Locked = action.Locked ?? previous.Locked
-        };
-        return new("object.set", $"更新{DoorLabel.For(board.Map, door)}的攻击设置");
+            if (health != before)
+                parts.Add($"生命改为 {health}");
+        }
+        else if (health is null)
+            parts.Add("不能再被攻击");
+        else
+        {
+            var attackers = rules?.HeroAttackersOnly == true ? "被英雄" : rules?.AttackerSeats switch
+            {
+                ["p1"] => "被指挥官方",
+                ["p2"] => "被英雄方",
+                _ => "被"
+            };
+            parts.Add($"可以{attackers}攻击，生命 {health}");
+            if (rules?.Defense?.Block > 0)
+                parts.Add($"格挡 {rules.Defense.Block}");
+        }
+        return parts.Count == 0 ? $"{label}没有变化" : $"{label}{string.Join("，", parts)}";
     }
 
     private int? AdjustObjectHealth(int? health, JsonElement delta)
