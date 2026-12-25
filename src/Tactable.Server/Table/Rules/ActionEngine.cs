@@ -911,6 +911,9 @@ internal static class ActionEngine
     internal static string? MoveBlocked(RoomState room, BoardState board, FigureView figure) =>
         StoppedByPush(board, figure)
             ? board.Activation is null ? "推离棋子后，本时段不能再移动" : "推离棋子后，本次激活不能再移动"
+            // 例如攻击后不能再移动的单位，手里没花完的移动点也不能用。
+            : board.Activation?.FigureId == figure.Id && board.ActionState.BlockedActions.Contains("move")
+                ? "本次激活不能执行移动"
             : FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true);
 
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
