@@ -204,6 +204,26 @@ export function RoundBanner(props: { book?: Storybook | null; seat: Seat | null;
   );
 }
 
+/** 没有正文的流程步骤（改计数器、放标记）。只有英雄方看得到的是情报，不算。 */
+const isStep = (e: StoryEvent) => !e.text && e.onlySeat !== "p2";
+
+/** 一次触发常连着几条：流程步骤并进后面有正文的那一页，只列它做了什么，不单独占一页让人点。 */
+function commPages(events: StoryEvent[]) {
+  const pages: { event: StoryEvent; actions: string[] }[] = [];
+  let steps: StoryEvent[] = [];
+  const done = (list: StoryEvent[]) => list.flatMap((e) => e.actions);
+  for (const e of events) {
+    if (isStep(e)) steps.push(e);
+    else {
+      pages.push({ event: e, actions: done([...steps, e]) });
+      steps = [];
+    }
+  }
+  if (steps.length && pages.length) pages[pages.length - 1].actions.push(...done(steps));
+  else if (steps.length) pages.push({ event: steps.find((e) => e.actions.length) ?? steps[0], actions: done(steps) });
+  return pages;
+}
+
 /**
  * 剧情通讯：从地图右上角弹出，不挡战场中间。一次触发可能连着几条，逐条读。
  * 剧情文字下面列出平台这次自动做了什么；这一批新公布的目标放在最后一条下面。
@@ -218,23 +238,27 @@ export function StoryComm(props: {
   reasons?: Record<string, string>;
   onDone: () => void;
 }) {
-  const { events, book, seat, round, onDone } = props;
+  const { book, seat, round, onDone } = props;
   const [i, setI] = useState(0);
   const [held, setHeld] = useState(false);
   useEsc(onDone);
-  const e = events[Math.min(i, events.length - 1)];
-  const last = i >= events.length - 1;
+  const pages = commPages(props.events);
+  const page = pages[Math.min(i, pages.length - 1)];
+  const e = page.event;
+  const last = i >= pages.length - 1;
   const next = () => (last ? onDone() : setI(i + 1));
   // 没有正文的只是流程步骤，日志里也有，过几秒自己翻过去，不用双方逐条点。带新目标的、只有英雄方看得到的情报留着等人看。
-  const step = Boolean(e) && !e.text && e.onlySeat !== "p2" && !(last && props.objectives?.length);
+  const step = isStep(e) && !(last && props.objectives?.length);
+  // 对方那边在记账、自己这边什么内容都看不到：不弹空框。
+  const empty = pages.length === 1 && step && !page.actions.length;
   const go = useRef(next);
   go.current = next;
   useEffect(() => {
     if (!step || held) return;
-    const t = setTimeout(() => go.current(), 5000);
+    const t = setTimeout(() => go.current(), empty ? 0 : 5000);
     return () => clearTimeout(t);
-  }, [step, held, e?.id, e?.seq]);
-  if (!e) return null;
+  }, [step, held, empty, e.id, e.seq]);
+  if (empty) return null;
   const fresh = last ? (props.objectives ?? []) : [];
   const objectives = sidesFor(seat).flatMap((o) => fresh.filter((x) => x.seat === o));
   const s = skin(book, seat, "story-comm sk-panel");
@@ -250,9 +274,9 @@ export function StoryComm(props: {
         {!props.reasons?.[e.id]?.startsWith("第 ") && <span>第 {round} 回合</span>}
         {props.reasons?.[e.id] && <span>{props.reasons[e.id]}</span>}
         {e.onlySeat && (e.text || e.onlySeat === "p2") && <span className="comm-only">对方看不到</span>}
-        {events.length > 1 && (
+        {pages.length > 1 && (
           <span className="comm-count">
-            {i + 1} / {events.length}
+            {i + 1} / {pages.length}
           </span>
         )}
       </header>
@@ -267,9 +291,9 @@ export function StoryComm(props: {
             <St t={o} />
           </p>
         ))}
-        {e.actions.length > 0 && (
+        {page.actions.length > 0 && (
           <ul className="comm-actions">
-            {e.actions.filter((a, k) => a !== e.actions[k - 1]).map((a, k) => (
+            {page.actions.filter((a, k) => a !== page.actions[k - 1]).map((a, k) => (
               <li key={k}>{a}</li>
             ))}
           </ul>
@@ -470,7 +494,8 @@ export function MissionEnd(props: {
           {w ? `${sideName(book, w)}胜利` : "任务结束"}
         </h1>
         <Paras className="me-text" text={storyZh(result.story)} />
-        {result.epilogue && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}
+        {/* 全书最后一关，任务结局和全书尾声常是同一段，只放一遍。 */}
+        {result.epilogue && storyZh(result.epilogue) !== storyZh(result.story) && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}
         {rewardError && (
           <p className="me-failure">
             读不到奖励明细：{rewardError} <button className="story-quiet" onClick={onRetryRewards}>重试</button>

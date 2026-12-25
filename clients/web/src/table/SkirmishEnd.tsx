@@ -38,6 +38,9 @@ export function SkirmishEnd({ view, units, goal, onClose }: { view: TableView; u
           SEATS.every((s) => !r.seats[s].playerId || us.has(r.seats[s].playerId)),
       );
       const id = open?.roomId ?? (await api.createRoom({ name: view.name, mode: "skirmish", packageId: view.packageId, scenarioId: view.scenarioId })).roomId;
+      // 还是这两个人、这个任务：新房间里直接坐回原来那边，简报刚看过也不再弹。
+      if (view.you) sessionStorage.setItem(`table-seat:${id}`, view.you);
+      localStorage.setItem(`story-brief:${id}:${view.scenarioId}`, "1");
       location.hash = `#/room/${encodeURIComponent(id)}`;
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));

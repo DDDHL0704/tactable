@@ -129,12 +129,13 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
         {options.map((o) => {
           const def = cards.get(o.cardDefId);
           const on = picked.includes(o.cardDefId);
+          const swap = on ? undefined : rival(o.cardDefId);
           return (
             <li key={o.cardDefId}>
               <button
                 className="sd-option"
                 aria-pressed={on}
-                disabled={busy || (!on && picked.length >= need && !rival(o.cardDefId))}
+                disabled={busy || (!on && picked.length >= need && !swap)}
                 title={cardTip(def)}
                 onClick={() => toggle(o.cardDefId)}
               >
@@ -142,6 +143,7 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
                   <Face def={def} />
                 </span>
                 <span className="sd-name">{def ? zhName(def) : o.missionId}</span>
+                {swap && <small>换掉{cards.get(swap) ? zhName(cards.get(swap)!) : ""}</small>}
               </button>
             </li>
           );

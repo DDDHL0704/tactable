@@ -2509,6 +2509,10 @@
   aspect-ratio: 2 / 3;
 }
 
+.sd-option small {
+  color: var(--accent);
+}
+
 .sd-option[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);

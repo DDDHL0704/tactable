@@ -424,7 +424,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     );
   };
 
-  const attack = (attackerId: string, target: AttackTarget) => {
+  const [planning, setPlanning] = useState(false);
+  // 在地图上点的是大型单位的哪一格：服务器接着问占格时用（见下面的 useEffect）。
+  const aimed = useRef<{ x: number; y: number } | null>(null);
+  const attack = (attackerId: string, target: AttackTarget, cell?: { x: number; y: number }) => {
+    aimed.current = cell ?? null;
     const a = view.figures.find((f) => f.id === attackerId);
     const t = target.kind === "figure" ? view.figures.find((f) => f.id === target.id) : undefined;
     if (!a || (target.kind === "figure" && !t)) return;
@@ -558,6 +562,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
+  // 打大型单位：刚才点中的就是最近的一格，占格直接用它，不再问一遍。点的是远处的格子时照旧让人自己定，免得吃距离的亏。
+  useEffect(() => {
+    const cell = aimed.current;
+    if (!myChoice) return;
+    aimed.current = null;
+    if (!cell || myChoice.kind !== "attack.cell") return;
+    const far = (o: { label: string }) => Number(/距离 (\d+)/.exec(o.label)?.[1] ?? Infinity);
+    const options = myChoice.options ?? [];
+    const hit = options.filter((o) => o.cell?.x === cell.x && o.cell?.y === cell.y);
+    if (hit.length === 1 && options.every((o) => far(o) >= far(hit[0]))) resolveChoice(hit[0].id);
+  }, [myChoice?.id]);
   // 效果让自己选一扇门（遭遇战 openDoor #1093、closeDoor）：选项编号就是门的编号。能选的门在地图上标亮，点门就选它。
   const choiceDoorIds = useMemo(
     () => new Set((myChoice?.options ?? []).filter((o) => doors.some((d) => d.id === o.id)).map((o) => o.id)),
@@ -814,13 +829,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 让地图挪开。挪一下就能把全部可落格露出来最好（focusWide），不然只露棋子和周围两格，免得走得远的棋子一选就把地图缩小。
   // 刚激活、还没点“移动行动”时也让：小窗口上详情一出来就压住行动的那枚。
   const actingId = view.you !== null && view.activation?.seat === view.you ? (view.action?.figureId ?? null) : null;
-  const mover = actingId && selectedId === actingId && !detailsHidden ? view.figures.find((f) => f.id === actingId && f.x !== null) : undefined;
+  // 打完接着走时骰卡还开着，也会盖住可落格。
+  const mover = actingId && ((selectedId === actingId && !detailsHidden) || fightCells) ? view.figures.find((f) => f.id === actingId && f.x !== null) : undefined;
   const moverFocus = mover
     ? [
         { x: Math.max(0, mover.x! - 2), y: Math.max(0, mover.y! - 2) },
         { x: Math.min(view.map.width - 1, mover.x! + mover.w + 1), y: Math.min(view.map.height - 1, mover.y! + mover.h + 1) },
       ]
     : undefined;
+  const askedFor = view.figures.find((f) => f.id === view.action?.choice?.figureId && f.x !== null);
+  // 攻击结算完、还有移动点：接下来要点的是可落格，不再只顾着露出交战双方。
+  const walkOn = Boolean(mover && walkCells && fightRoll?.applied);
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
   // 转向后宽高对调，底座按棋子现在的 w、h 反过来画；等待选、选目标、摆放时先不摆。
   const rotating = moveOption?.enabled && moveOption.rotationOptions?.length && !myChoice && !targeting && !interacting && !placing
@@ -849,6 +868,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       (e) => setError(e instanceof Error ? e.message : String(e)),
     );
   };
+
+  // 从“再来一局”进来的：坐回上一局那边（SkirmishEnd 记下的）。那边已经有人就照常自己选。
+  useEffect(() => {
+    const seatKey = `table-seat:${view.roomId}`;
+    const seat = sessionStorage.getItem(seatKey) as Seat | null;
+    if (!seat || view.you !== null) return;
+    sessionStorage.removeItem(seatKey);
+    if (!view.seats[seat].playerId) takeSeat(seat);
+  }, [view.roomId, view.you]);
 
   const showReach = (f: Figure) => {
     if (reach) return dropReach();
@@ -976,7 +1004,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             tokenDefs,
             conditions,
             groupsActivated: activated,
-            selectedId,
+            // 待选是替某一枚棋子做的：选中圈先移到它身上，选完回到原来选着的那枚。
+            selectedId: askedFor?.id ?? selectedId,
             // 选攻击、互动目标时不标可落格：这时点空格是取消，不是走过去。
             reach: choiceCells.length
               ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true }))
@@ -986,8 +1015,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : (fightCells ?? moverFocus),
-            focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || fightCells || !mover ? undefined : (walkCells ?? undefined),
+            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (fightCells ?? moverFocus),
+            focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
@@ -1044,7 +1073,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 interactWith(interacting, { kind: "region", id: regionAt(cell.x, cell.y)! });
               else if (interacting && id && (id !== interacting || pickTargets.includes(id))) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
-                if (id && id !== targeting) attack(targeting, { kind: "figure", id });
+                if (id && id !== targeting) attack(targeting, { kind: "figure", id }, cell ?? undefined);
                 else setTargeting(null);
               } else if (stepOnto) void run({ type: "figure.move", figureId: movingId!, x: stepOnto.x, y: stepOnto.y });
               else select(id);
@@ -1203,6 +1232,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onStartGroup={startGroup}
           onSwitchNext={switchNext}
           onShowResult={() => setWinSeen(null)}
+          onPlan={() => setPlanning(true)}
           prompt={hudPrompt && (
             <>
               {hudPrompt}
@@ -1340,7 +1370,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           )
         )}
       </main>
-      <SeatPanel side="near" view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+      <SeatPanel side="near" planning={planning} onPlanning={setPlanning} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
         <Log view={view} onChat={actions.chat} />
       </aside>
@@ -1724,6 +1754,7 @@ function StatusHud({
   onSwitchNext,
   prompt,
   onShowResult,
+  onPlan,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -1744,6 +1775,7 @@ function StatusHud({
   onTakeSeat?: (s: Seat) => void;
   /** 遭遇战结局收起后，点状态条上的“某方获胜”再打开。 */
   onShowResult?: () => void;
+  onPlan?: () => void;
   askReason: (label: string, op: Op) => void;
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
@@ -1913,10 +1945,16 @@ function StatusHud({
         </span>
       )}
       {view.mode === "skirmish" && view.you && view.round === 1 && !anyOnMap && !prepare && !choosing &&
-        view.groups.some((g) => g.owner === view.you) && !view.groups.some((g) => g.owner === otherSeat(view.you!)) && (
-          // 自己组好了、对方还没有：标准开场要等双方都组完，这时状态条上什么都没有，看着像卡住了。
-          <span className={`hud-turn ${otherSeat(view.you)}`}>等{name(otherSeat(view.you))}组军</span>
-        )}
+        // 标准开场要等双方都组完军：自己还没组就在这里给下一步，组好了写明在等对方，不然状态条空着像卡住了。
+        (!view.groups.some((g) => g.owner === view.you) ? (
+          <span className="hud-turn">
+            <button className="primary hud-end" title="开局前挑好部署组和指令卡，一次摆上" onClick={onPlan}>
+              开局方案
+            </button>
+          </span>
+        ) : (
+          !view.groups.some((g) => g.owner === otherSeat(view.you!)) && <span className={`hud-turn ${otherSeat(view.you)}`}>等{name(otherSeat(view.you))}组军</span>
+        ))}
       {skirmishWinner && (
         <button className={`hud-turn hud-result ${skirmishWinner}`} onClick={onShowResult}>
           {name(skirmishWinner)}获胜
@@ -3048,6 +3086,9 @@ function SeatPanel(p: {
   /** 自己的待选里能选的部署组（选项编号是组实例编号），点组卡选。 */
   pickGroups?: Set<string>;
   onPickGroup?: (groupId: string) => void;
+  /** 本方的“开局方案”开着没有：状态条上也有一个按钮能打开，所以由牌桌记。 */
+  planning?: boolean;
+  onPlanning?: (open: boolean) => void;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -3060,7 +3101,6 @@ function SeatPanel(p: {
     .filter((e) => e.figures.length > 0);
   const mine = view.you === seat;
   const [picking, setPicking] = useState(false);
-  const [planning, setPlanning] = useState(false);
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   // 遭遇战的升级牌（#989）正面放在场上区，和部署组一起计入 40 点部署费，和服务器开局检查的口径一致。
   const upgradeCost = view.mode === "skirmish"
@@ -3130,12 +3170,7 @@ function SeatPanel(p: {
                 + 加部署组
               </button>
               {deck && view.mode !== "campaign" && (
-                // 遭遇战刚入座、这一方还没组军时，这就是下一步要点的：用主按钮的样子提示，不另加说明。
-                <button
-                  className={view.mode === "skirmish" && groups.length === 0 && view.round === 1 ? "primary" : "ghost"}
-                  title="开局前挑好部署组和指令卡，一次摆上"
-                  onClick={() => setPlanning(true)}
-                >
+                <button className="ghost" title="开局前挑好部署组和指令卡，一次摆上" onClick={() => p.onPlanning?.(true)}>
                   开局方案
                 </button>
               )}
@@ -3207,7 +3242,7 @@ function SeatPanel(p: {
           </button>
         </div>
       )}
-      {planning && deck && (
+      {p.planning && mine && deck && (
         <PlanBuilder
           pkg={pkg}
           seat={seat}
@@ -3215,7 +3250,7 @@ function SeatPanel(p: {
           play={view.zones.find((z) => z.owner === seat && z.kind === "play") ?? null}
           campaign={view.mode === "campaign"}
           run={p.run}
-          onClose={() => setPlanning(false)}
+          onClose={() => p.onPlanning?.(false)}
         />
       )}
     </section>
@@ -3818,6 +3853,25 @@ function Inspector(p: {
 }) {
   const { figure, unit, pkg, view } = p;
   const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
+  // 手动修正里先放规则书上的状态（内容包给它们分了有害、有利）和已经挂着的；卡牌效果记账用的那几十个收起来。
+  const common = (c: ContentPackage["conditions"][number]) => Boolean(c.category) || figure.conditions.includes(c.id);
+  const classed = pkg.conditions.some((c) => c.category);
+  const conditions = classed ? pkg.conditions.filter(common) : pkg.conditions;
+  const moreConditions = classed ? pkg.conditions.filter((c) => !common(c)) : [];
+  const conditionButton = (c: ContentPackage["conditions"][number]) => {
+    const on = figure.conditions.includes(c.id);
+    return (
+      <button
+        key={c.id}
+        className={on ? "cond on" : "cond"}
+        style={{ ["--c" as string]: c.color }}
+        title={conditionTip(c, on)}
+        onClick={() => adjust(on ? { conditionsRemove: [c.id] } : { conditionsAdd: [c.id] })}
+      >
+        {zhName(c)}
+      </button>
+    );
+  };
   const max = maxHealth(figure, unit);
   // 阵亡后服务器把伤害清零（等着增援），这里写 0，不写满血。
   const hp = unit ? (figure.defeated ? 0 : Math.max(0, max - figure.damage)) : null;
@@ -4012,20 +4066,13 @@ function Inspector(p: {
               退出任务
             </button>
           )}
-          {pkg.conditions.map((c) => {
-            const on = figure.conditions.includes(c.id);
-            return (
-              <button
-                key={c.id}
-                className={on ? "cond on" : "cond"}
-                style={{ ["--c" as string]: c.color }}
-                title={conditionTip(c, on)}
-                onClick={() => adjust(on ? { conditionsRemove: [c.id] } : { conditionsAdd: [c.id] })}
-              >
-                {zhName(c)}
-              </button>
-            );
-          })}
+          {conditions.map(conditionButton)}
+          {moreConditions.length > 0 && (
+            <details>
+              <summary>其他状态</summary>
+              {moreConditions.map(conditionButton)}
+            </details>
+          )}
         </div>}
         <Carrying figure={figure} view={view} pkg={pkg} run={p.run} />
         {p.measure && (

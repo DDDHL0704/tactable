@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/rest";
 import { MAX_ZIP, peekPackage } from "../api/zip";
-import type { Campaign, CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
+import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup, missionMap } from "../campaign/StoryCampaign";
 import { choosingIn, useActiveChoices } from "../campaign/activeChoices";
@@ -243,7 +243,7 @@ function CampaignState({ campaign: c, choosing }: { campaign: CampaignSummary; c
 /**
  * 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间，房间在等本人选择时写“回房选择”（#672）；
  * 轮到本人整备时按钮写“去整备”，还是进存档页。
- * 按书走的战役再读一次存档和内容包，写明打到哪一关、铺上那一关的地图；没读到就只有名字和状态，不耽误点继续。
+ * 按书走的战役再读一次内容包，写明打到哪一关、铺上那一关的地图；没读到就只有名字和状态，不耽误点继续。
  */
 function Continue({ campaign: c, packageName, choosing }: { campaign: CampaignSummary; packageName: string; choosing: boolean }) {
   const campaignHref = `#/campaign/${encodeURIComponent(c.id)}`;
@@ -276,26 +276,21 @@ function Continue({ campaign: c, packageName, choosing }: { campaign: CampaignSu
   );
 }
 
-/** 按书走的战役打到哪一关：正在打的，没有就是刚打完的，还没开打是第一关。自由战役和没读到时是空的。 */
+/** 按书走的战役打到哪一关，列表里直接带着。自由战役和内容包没读到时是空的。 */
 function useStoryAt(c: CampaignSummary) {
-  const [read, setRead] = useState<{ campaign: Campaign; pkg: ContentPackage } | null>(null);
+  const [pkg, setPkg] = useState<ContentPackage | null>(null);
   useEffect(() => {
     let live = true;
-    setRead(null);
-    Promise.all([api.campaign(c.id), api.package(c.packageId)]).then(
-      ([campaign, pkg]) => live && setRead({ campaign, pkg }),
-      () => {},
-    );
+    setPkg(null);
+    api.package(c.packageId).then((p) => live && setPkg(p), () => {});
     return () => {
       live = false;
     };
-  }, [c.id, c.packageId]);
-  const story = read?.campaign.story;
-  const book = story && read.pkg.storybooks?.find((b) => b.id === story.storybookId);
-  if (!book) return null;
-  const id = story.active ?? story.played[story.played.length - 1]?.missionId ?? (story.next.length === 1 ? story.next[0] : undefined);
-  const mission = book.missions.find((m) => m.id === id);
-  return { book, scenario: read.pkg.scenarios.find((s) => s.id === mission?.scenarioId), map: missionMap(book, read.pkg, id) };
+  }, [c.packageId]);
+  const book = pkg?.storybooks?.find((b) => b.id === c.storybookId);
+  if (!pkg || !book) return null;
+  const mission = book.missions.find((m) => m.id === c.missionId);
+  return { book, scenario: pkg.scenarios.find((s) => s.id === mission?.scenarioId), map: missionMap(book, pkg, mission?.id) };
 }
 
 /** “12 月 9 日 18:57”这样的上次时间；今天的只写时间。 */

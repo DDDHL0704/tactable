@@ -915,6 +915,32 @@ select {
   margin-top: -4px;
 }
 /*
+ * 遭遇战自己这一排：手牌比部署卡高一截，部署卡收紧排成两行正好填满。五张手牌时一行只看得见一组半，两行能看见四组。
+ */
+.seat-area.near .seat-strip:not(.campaign) > .unit-cards {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+  align-content: start;
+  gap: 4px 6px;
+}
+.seat-area.near .seat-strip:not(.campaign) .unit-card {
+  grid-template-columns: 34px 1fr;
+  gap: 6px;
+  width: 192px;
+  padding: 4px 6px 4px 4px;
+}
+.seat-area.near .seat-strip:not(.campaign) .unit-card .unit-art.s {
+  width: 30px;
+  height: 40px;
+}
+.seat-area.near .seat-strip:not(.campaign) .unit-title {
+  gap: 4px;
+}
+.seat-area.near .seat-strip:not(.campaign) .unit-title strong {
+  font-size: 12px;
+}
+/*
  * 战役：左边部署卡一排、牌堆在它下面，右边整块留给牌。四名英雄加盟友在 1440 宽时都看得见名字、血量和能不能选；
  * 部署卡一起收窄（最窄 144），剩下的宽度都给牌，职业牌按英雄叠起来，指着哪位英雄就展开他那一叠。
  */
@@ -3016,6 +3042,22 @@ button.initiative:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.conditions details {
+  flex-basis: 100%;
+}
+
+.conditions details[open] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.conditions summary {
+  flex-basis: 100%;
+  color: var(--muted);
+  cursor: pointer;
 }
 .cond {
   font-size: 12px;

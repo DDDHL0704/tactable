@@ -23,6 +23,17 @@ export function Peek({ rect, width, pinned, children }: { rect: DOMRect; width: 
     if (!pinned && middle + h > window.innerHeight - 8 && above >= 8) setAt({ left: inside(rect.left), top: above });
     else setAt({ left: beside, top: Math.max(8, Math.min(middle, window.innerHeight - h - 8)) });
   }, [rect]);
+  // 悬停的那块在鼠标底下被重画掉时，浏览器不发“离开”，放大层会一直盖在地图上：鼠标出了那块的范围就收，再悬停（换了 rect）才重开。
+  const [gone, setGone] = useState<DOMRect | null>(null);
+  useEffect(() => {
+    if (pinned) return;
+    const onMove = (e: PointerEvent) => {
+      if (e.clientX < rect.left - 1 || e.clientX > rect.right + 1 || e.clientY < rect.top - 1 || e.clientY > rect.bottom + 1) setGone(rect);
+    };
+    document.addEventListener("pointermove", onMove);
+    return () => document.removeEventListener("pointermove", onMove);
+  }, [rect, pinned]);
+  if (gone === rect) return null;
   // 挂到 body 上：检视面板这类带毛玻璃（backdrop-filter）的祖先会让 fixed 定位跟着它走。
   return createPortal(
     <div ref={ref} className={pinned ? "peek pinned" : "peek"} style={{ ...at, width }}>

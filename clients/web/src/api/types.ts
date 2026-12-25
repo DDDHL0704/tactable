@@ -79,6 +79,8 @@ export type ConditionDef = {
   color: string;
   /** 持有这个状态的棋子临时多出的特性（#999），指令牌使用条件按合并后的特性算；状态移除就没了。 */
   grantedTags?: string[] | null;
+  /** 规则书上的状态分有害、有利；卡牌效果记账用的状态不带。 */
+  category?: "harmful" | "beneficial" | null;
 };
 export type SurgeOption = { cost: number; damage?: number; pierce?: number; text?: string | null; textZh?: string | null };
 export type UnitDef = {
@@ -620,7 +622,17 @@ export type CampaignTask = {
   rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null; earnedVillainUnitDefIds?: string[] | null } | null;
 };
 /** preparationTurn（#665）：故事书存档正在整备、没有进行中的任务时，轮到本人是 "you"，轮到对方是 "opponent"；别的时候省略。 */
-export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string; preparationTurn?: "you" | "opponent" };
+export type CampaignSummary = {
+  id: string;
+  name: string;
+  packageId: string;
+  activeRoomId: string | null;
+  updatedAt: string;
+  preparationTurn?: "you" | "opponent";
+  /** 按书走的战役打到哪一关：正在打的，没有就是刚打完的，还没开打是第一关。自由战役没有。 */
+  storybookId?: string | null;
+  missionId?: string | null;
+};
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */
 /** preparation、ownedCards 只在启用整备的故事书战役里有，按本人座位过滤过。 */
 export type Campaign = CampaignSummary & {
@@ -712,6 +724,8 @@ export type ChoiceView = {
   rollId?: string;
   /** 轮末逐枚移动危险标记（#1060）时正在挪的那枚（tokens[].id），只发给选择方；换下一枚时更新，增援选格时没有。 */
   movingTokenId?: string | null;
+  /** 这次选择是替哪枚棋子做的（#1215），只发给选择方；同名的有几枚时靠它在图上标出来。 */
+  figureId?: string | null;
 };
 export type ActionContext = {
   phase: ActionPhase;
