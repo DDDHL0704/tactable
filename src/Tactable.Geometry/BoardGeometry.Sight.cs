@@ -5,7 +5,7 @@ public sealed partial class BoardGeometry
     private int[][]? FindSightLines(
         IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, MeasureTarget from, MeasureTarget to,
         bool ignoreTargetCellOccupants, bool ignoreFigures = false, bool ignoreSourceCellOccupants = false,
-        IReadOnlySet<string>? ignoredFigureIds = null)
+        IReadOnlySet<string>? ignoredFigureIds = null, Func<SightTriangle, Cell, Cell, bool>? accept = null)
     {
         var sourceId = from.FigureId;
         var targetId = to.FigureId;
@@ -49,7 +49,8 @@ public sealed partial class BoardGeometry
                         }
 
                         if (view.SightIsClear(new(start, first, second), source, target, from, to,
-                                ignoreTargetCellOccupants, ignoreFigures || lookout, ignoreSourceCellOccupants, ignoredFigureIds))
+                                ignoreTargetCellOccupants, ignoreFigures || lookout, ignoreSourceCellOccupants, ignoredFigureIds)
+                            && accept?.Invoke(new(start, first, second), source, target) != false)
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
                         }

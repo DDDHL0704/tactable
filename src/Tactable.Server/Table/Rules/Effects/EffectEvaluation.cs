@@ -397,8 +397,11 @@ internal sealed partial class EffectExecution
         var acrossWall = spec.AcrossWall == true
             ? TableGeometry.CellsAcrossWall(Board, Points(anchor!).Select(point => point.Cell)) : null;
         var terrain = spec.Terrain is null ? null : TableGeometry.Terrain(Board, rules.Room.Package, actor: null);
+        var underSight = spec.AttackSightThrough is null ? null : BoardActions.AttackSightCells(rules, state.Window.AttackId,
+            pool.Where(item => item.Kind is "token" or "damageable").Select(item => item.Point.Cell).ToArray());
         var result = pool.Where(item =>
                 MatchesMapCells(spec, item.Figure) &&
+                (underSight is null || underSight.Contains(item.Point.Cell) == spec.AttackSightThrough) &&
                 (!targetable || CanTarget(item)) &&
                 (occupiedCells is null || !occupiedCells.Contains(item.Point.Cell)) &&
                 (acrossWall is null || acrossWall.Contains(item.Point.Cell)) &&

@@ -160,6 +160,23 @@ public sealed partial class BoardGeometry
             ignoreFigures, sightOrigin.HasValue, ignoredFigureIds) is not null;
     }
 
+    // 视线由量的一方来画，只要有一种画法不经过这些格就算绕开了，返回空集。两端所在的格不算经过。
+    public IReadOnlySet<Cell> CellsUnderSight(MeasureTarget from, MeasureTarget to, IReadOnlyCollection<Cell> cells,
+        Cell? sightOrigin = null, bool ignoreFigures = false, IReadOnlySet<string>? ignoredFigureIds = null)
+    {
+        var crossed = new HashSet<Cell>();
+        IReadOnlyList<Cell> sources = sightOrigin is { } origin ? [origin] : Resolve(from);
+        var clear = FindSightLines(sources, Resolve(to), from, to, ignoreTargetCellOccupants: false, ignoreFigures,
+            sightOrigin.HasValue, ignoredFigureIds, (sight, source, target) =>
+            {
+                var passed = cells.Where(cell => cell != source && cell != target
+                    && sight.IntersectsInterior(new(cell.X, cell.Y, cell.X + 1, cell.Y + 1))).ToArray();
+                crossed.UnionWith(passed);
+                return passed.Length == 0;
+            });
+        return clear is null ? crossed : new HashSet<Cell>();
+    }
+
     private IReadOnlyList<Cell> Resolve(MeasureTarget target)
     {
         if (target.FigureId is null)

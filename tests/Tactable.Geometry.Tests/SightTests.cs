@@ -240,4 +240,26 @@ public class SightTests
         Assert.True(board.Measure(A, B).Los);
         Assert.Equal(new MeasureResult(2, false, false, null), board.Measure(A, At(0, 1)));
     }
+
+    [Fact]
+    public void CellsUnderSightListsCoverThatEveryTraceMustCross()
+    {
+        var straight = Parse("A..B");
+        Assert.Equal([new Cell(1, 0)], straight.CellsUnderSight(A, B, [new(1, 0)]));
+        Assert.Equal([new Cell(1, 0), new Cell(2, 0)],
+            straight.CellsUnderSight(A, B, [new(1, 0), new(2, 0)]).OrderBy(cell => cell.X));
+        // 两端所在的格不算经过。
+        Assert.Empty(straight.CellsUnderSight(A, B, [new(0, 0), new(3, 0)]));
+
+        // 斜着看可以从另一侧绕开这一格。
+        var diagonal = Parse("""
+            A..
+            ...
+            ..B
+            """);
+        Assert.Empty(diagonal.CellsUnderSight(A, B, [new(1, 0)]));
+
+        // 看不见目标时没有视线可言。
+        Assert.Empty(Parse("AE.B").CellsUnderSight(A, B, [new(2, 0)]));
+    }
 }

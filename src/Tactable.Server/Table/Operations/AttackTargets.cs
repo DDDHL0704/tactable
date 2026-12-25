@@ -287,6 +287,22 @@ internal sealed partial class BoardActions
             : candidate;
     }
 
+    // 本次攻击的视线经过给定格里的哪几格。只认攻击棋子的情况，隔空投影的攻击位置没有实际路线。
+    internal static IReadOnlySet<Cell> AttackSightCells(RuleBatchContext rules, string? attackId, IReadOnlyCollection<Cell> cells)
+    {
+        var board = rules.Board;
+        if (cells.Count == 0
+            || board.Attack is not { Position: { Target.Kind: "figure", Cell: { } targetCell, Borrowed: null } position, Completion: null } state
+            || state.Id != attackId || board.Figures.Find(figure => figure.Id == state.AttackerId) is not { } attacker)
+            return new HashSet<Cell>();
+
+        var actions = ResumeAttack(rules);
+        var geometry = TableGeometry.For(board, rules.Room.Package, attacker);
+        return actions.CurrentAttackSight(geometry, attacker, actions.CurrentAttackDefinition(attacker), position.Target,
+                state.Weapon, state.Sight, state.SuppressAbilities)
+            .CellsUnder(geometry, MeasureTarget.ForFigure(attacker.Id), MeasureTarget.ForFigureCell(position.Target.Id, targetCell), cells);
+    }
+
     private AttackSight CurrentAttackSight(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackTarget target, AttackWeapon? weapon, AttackSight sight, bool suppressAbilities = false)
     {
