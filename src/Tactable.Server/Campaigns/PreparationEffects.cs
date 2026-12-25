@@ -43,8 +43,7 @@ internal static class PreparationEffects
                 [new("draw", "额外抽取"), new("skip", "跳过")]);
         if (round.DiscardingAgendas)
             return View(campaign, $"议程牌最多留 {campaign.Story!.Book.Preparation!.Agenda!.Limit} 张，还要弃 {ExcessAgendas(campaign)} 张",
-                HeldAgendas(campaign).Where(card => !campaign.Story.Forced.Any(task => task.AgendaCardId == card.Id))
-                    .Select(card => new ChoiceOptionView(card.Id, Name(campaign, card.CardDefId))));
+                HeldAgendas(campaign).Select(card => new ChoiceOptionView(card.Id, Name(campaign, card.CardDefId))));
         if (round.Start is { } start)
             return StartChoice(campaign, start);
         if (round.PendingSearch is { } search)
@@ -115,7 +114,7 @@ internal static class PreparationEffects
         if (round.DiscardingAgendas)
         {
             var card = campaign.OwnedCards.Single(item => item.Id == request.OptionId);
-            // 已经登记的议程支线跟着牌一起撤掉。排进队列的强制任务马上要打，不在可弃的牌里。
+            // 已经登记的议程支线跟着牌一起撤掉。
             if (campaign.Preparation!.ResolvedAgendaCards.Remove(card.Id))
                 campaign = campaign with { Story = campaign.Story!.RemoveAgendaMission(card.Id) };
             campaign = Discard(campaign, card);

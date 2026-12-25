@@ -354,9 +354,53 @@ public sealed class CampaignPreparationEffectTests
         await game.Open("next");
     }
 
-    private static async Task SettleOpening(TactableApp app, PreparationGame game, bool heroAlreadyJoined = false)
+    // 弃牌途中议程自己少了，已经不超上限，不能留下一个“还要弃 0 张”的待选。
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AgendaDiscardClosesWhenTheHandDropsToTheLimitAnotherWay(bool forced)
     {
-        var room = await game.Open("first");
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["agenda"]!["limit"] = 1;
+            AddCards(package, """[{"id":"notice-a","name":"限行通告","deck":"议程","side":"p1","preparation":{"agendaKind":"secret"}}]""");
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记样例牌", addCards = new[] { new { cardDefId = "notice-a" }, new { cardDefId = "forced-agenda" } }
+        });
+        string Owned(string cardDefId) => (string)Assert.Single(adjusted["ownedCards"]!.AsArray(),
+            card => (string)card!["cardDefId"]! == cardDefId)!["id"]!;
+        await SettleOpening(app, game);
+        await game.Change(game.HeroHttp, "finish");
+        var officer = await game.Change(game.OfficerHttp, "finish");
+        Assert.True(new HashSet<string> { Owned("notice-a"), Owned("forced-agenda") }.SetEquals(OptionIds(Choice(officer))));
+
+        if (forced)
+        {
+            // 任务排进队列后先打任务，弃牌待选收起。
+            var queued = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = Owned("forced-agenda") });
+            Assert.Null(queued["story"]!["choice"]);
+            await SettleOpening(app, game, heroAlreadyJoined: true, missionId: "urgent");
+        }
+        else
+            await game.Change(game.OfficerHttp, "adjust", new { reason = "清掉样例牌", removeCardIds = new[] { Owned("forced-agenda") } });
+
+        officer = await game.Read(game.OfficerHttp);
+        // 回到买议程或完成整备的普通待选。
+        Assert.Equal("campaign.agenda", (string?)Choice(officer)["kind"]);
+        Assert.Null(officer["preparation"]!["choiceRequired"]);
+        officer = await game.Change(game.OfficerHttp, "finish");
+        Assert.Contains(officer["ownedCards"]!.AsArray(), card => (string)card!["id"]! == Owned("notice-a"));
+        await game.Open("next");
+    }
+
+    private static async Task SettleOpening(TactableApp app, PreparationGame game, bool heroAlreadyJoined = false,
+        string missionId = "first")
+    {
+        var room = await game.Open(missionId);
         await using var officer = new TableSession(app, game.OfficerId);
         await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);

@@ -282,8 +282,15 @@ internal static class PreparationRules
     }
 
     // 旧存档可能已经提前发牌。先暂停这轮，队列清空后继续用同一轮。
-    public static PreparationRound? VisibleRound(Campaign campaign) =>
-        campaign.Story is { Forced.Length: > 0 } ? null : campaign.Preparation?.Round;
+    // 有强制任务排队时先打任务，整备轮次不露出来，弃议程的待选里也就不会有排队的任务牌。
+    // 弃牌途中打完强制任务或手动改账，议程可能已经不超上限，这时收起弃牌待选，重新点完成就行。
+    public static PreparationRound? VisibleRound(Campaign campaign)
+    {
+        if (campaign.Story is { Forced.Length: > 0 } || campaign.Preparation?.Round is not { } round)
+            return null;
+        return round.DiscardingAgendas && PreparationEffects.ExcessAgendas(campaign) == 0
+            ? round with { DiscardingAgendas = false } : round;
+    }
 
     public static Campaign StartRound(Campaign campaign, PreparationAfter upgrade, bool drawAgenda = true)
     {
