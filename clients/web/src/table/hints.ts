@@ -4,6 +4,7 @@
 import type { ExceptionScope, MapDef, Seat, Token, TokenDef, Tracker, UnitDef } from "../api/types";
 import { attributeName, tokenName, zhName } from "./labels";
 import type { MapHint } from "./MapView";
+import { isTerrainNow } from "./terrain";
 
 const TERRAIN_NAMES: Record<string, string> = { ".": "普通地形", "~": "困难地形", "x": "不可通行", "#": "阻挡地形" };
 
@@ -32,7 +33,7 @@ function when(r: ExceptionScope, n: Names) {
 export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, TokenDef>, n: Names): MapHint[] {
   const out: MapHint[] = [];
   (map.terrainOverrides ?? []).forEach((o, i) => {
-    if (!o.cells.length) return;
+    if (!o.cells.length || isTerrainNow(o, n.trackers)) return;
     const only = o.movementOnly ? "，只影响移动" : "";
     out.push({ key: `t${i}`, cells: o.cells, text: `${who(o, n)}在这里按${TERRAIN_NAMES[o.terrain] ?? o.terrain}算${only}${when(o, n)}` });
   });

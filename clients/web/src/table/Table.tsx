@@ -54,6 +54,7 @@ import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
+import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
@@ -244,6 +245,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 多格物件的附加格（#1078）在地图上借主标记的生命画，几格同一个数。
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
+  const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
     // seatName 每次渲染都是新函数，它只看战役书和座位名，按这两样算。
@@ -510,9 +512,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const mineActing = view.figures.find((f) => f.id === actingFigureId)?.owner === view.you;
     // 自己的棋子开始行动时，选着的棋子详情没开（关掉了，或被骰卡收起）也跟过去，和什么都没选一样。
     // 行动的棋子阵亡时中间会空一拍（先没有人行动，再换下一枚），选着的已经阵亡也跟过去。
-    if (actingFigureId && (selectedId === prev || selected?.defeated || (mineActing && detailsShut)) && (prev !== null || mineActing)) select(actingFigureId, true);
+    // 选着的是自己另一枚棋子（多半是刚行动完的那枚，详情还开着）也跟过去；在看对方的棋子就不打断。
+    const leaveOwn = mineActing && selected?.owner === view.you;
+    if (actingFigureId && (selectedId === prev || selected?.defeated || leaveOwn || (mineActing && detailsShut)) && (prev !== null || mineActing)) select(actingFigureId, true);
     // 只在行动的棋子换了时跟一次，选中状态的其他变化不触发。
   }, [actingFigureId]);
+  // 选着的棋子离场了（盟友回合末离开）：收起它的详情，不然一直盖着地图。
+  const selectedOnMap = useRef<string | null>(null);
+  useEffect(() => {
+    const left = selected && selected.x === null && !selected.defeated && selectedOnMap.current === selected.id;
+    selectedOnMap.current = selected && selected.x !== null ? selected.id : null;
+    if (left) select(null);
+  }, [selected]);
 
   // 可达格和测距要等服务器回话。回来时换了棋子、换了图、桌面往前走了一步，或者同一种查询又发了一次，
   // 这次的结果就丢掉，免得 A 的可达格晚到、画在已经选中的 B 身上（界面检查第 27 条）。
@@ -1028,7 +1039,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
-            map: view.map,
+            map: drawnMap,
             movementLinks: view.movementLinks,
             figures: view.figures,
             tokens: mapTokens,

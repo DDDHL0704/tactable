@@ -158,7 +158,7 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
                     <Face def={o.def} />
                   </span>
                   <span className="sd-name">{name(id)}</span>
-                  {swap && <small>换掉{name(swap)}</small>}
+                  {swap && <small>同一名盟友，换掉「{name(swap)}」</small>}
                 </button>
               </li>
             );
