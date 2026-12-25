@@ -45,7 +45,8 @@ internal sealed partial class RoomService(
         rooms.Values.Where(room => room.CampaignTaskStatus != RoomState.SettledTask)
             .OrderByDescending(room => room.UpdatedAt)
             .Select(room => new RoomSummary(room.RoomId, room.Code, room.Name, room.Mode, room.Package.Id,
-                room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus)).ToArray());
+                room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus,
+                room.Board.SkirmishResult is not null || room.Board.Story?.ResultId is not null)).ToArray());
 
     public Task<PackageDef?> GetPackage(string roomId) => Locked(() => rooms.GetValueOrDefault(roomId)?.Package);
 

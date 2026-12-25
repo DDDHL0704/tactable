@@ -81,7 +81,7 @@
 | POST | `/api/packages/{id}/assets` | multipart 上传一个文件，按文件头判断类型。图片上限 8 MiB，GLB 2.0 模型上限 16 MiB。返回 `{assetId, url}` |
 | POST | `/api/packages/import` | 上传 zip（根目录 `package.json` 加 `assets/`），返回 `{id}`。图片和模型字段写 `assets/` 下的相对路径，导入时换成 `assetId` |
 | GET | `/api/assets/{assetId}` | 取文件，带长缓存头。GLB 的 `Content-Type` 是 `model/gltf-binary` |
-| GET | `/api/rooms` | 未结束的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt}]` |
+| GET | `/api/rooms` | 没归档、没结算的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt, finished?}]`。已经分出胜负的带 `finished: true`，撤销回对局后不再带 |
 | GET | `/api/rooms/{roomId}/package` | 房间开局时的内容包公开快照，已结算房间仍可读取。未知或已归档的房间返回 404 |
 | POST | `/api/rooms` | `{name, mode, packageId, scenarioId}` → `{roomId, code}` |
 | POST | `/api/rooms/{roomId}/archive` | 结束并隐藏房间 |
