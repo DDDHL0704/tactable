@@ -967,3 +967,4 @@
 - [x] 击败时可以认出是哪个单位（`defeat.figure.unitDefId`），用来写“某种单位被击败后不能再部署”。
 - [x] 互动前的选择可以交给对方（`interact.before` 里 `choose.chooseSeat`）。原来对方选完后按对方的棋子接着互动，被拒绝。
 - [x] 跳过可选任务时可以给一段剧情（流程节点的 `skipStory`），记在存档的跳过记录里。前端跳过后弹出来、任务历史里也能看，待接。
+- [x] 进房读的内容包快照（`/api/rooms/{roomId}/package`）支持压缩和 `ETag`，刷新时不用重新下载。

@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -42,6 +44,50 @@ public sealed class RoomTests
         Assert.Equal("已入席", await spectators.Reader.ReadAsync(token));
         Assert.Equal(roomId, await spectators.Reader.ReadAsync(token));
         Assert.False((await player.InvokeAsync<TableResult>("TakeSeat", "p2", token)).Ok);
+    }
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("br")]
+    public async Task RoomPackageSupportsCompressionAndRevalidation(string encoding)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var path = $"/api/rooms/{await TableSession.Create(http, CancellationToken.None)}/package";
+        var identity = await http.GetByteArrayAsync(path);
+
+        async Task<HttpResponseMessage> Get(string url, EntityTagHeaderValue? known = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.AcceptEncoding.ParseAdd(encoding);
+            if (known is not null) request.Headers.IfNoneMatch.Add(known);
+            return await http.SendAsync(request);
+        }
+
+        using var downloaded = await Get(path);
+        downloaded.EnsureSuccessStatusCode();
+        Assert.Equal(encoding, Assert.Single(downloaded.Content.Headers.ContentEncoding));
+        Assert.True(downloaded.Headers.CacheControl?.NoCache);
+        var packed = await downloaded.Content.ReadAsByteArrayAsync();
+        Assert.True(packed.Length < identity.Length);
+        await using Stream decoded = encoding == "gzip" ? new GZipStream(new MemoryStream(packed), CompressionMode.Decompress)
+            : new BrotliStream(new MemoryStream(packed), CompressionMode.Decompress);
+        using var bytes = new MemoryStream();
+        await decoded.CopyToAsync(bytes);
+        Assert.Equal(identity, bytes.ToArray());
+
+        // 库里的包换了新版本，房间快照不变，浏览器手里那份照样能用。
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        using var replaced = await http.PutAsJsonAsync("/api/packages/demo", demo with { NameZh = "新补给路线" });
+        replaced.EnsureSuccessStatusCode();
+        using var cached = await Get(path, downloaded.Headers.ETag);
+        Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        Assert.Empty(await cached.Content.ReadAsByteArrayAsync());
+
+        // 房间列表不是公开包，照旧不压。
+        using var rooms = await Get("/api/rooms");
+        rooms.EnsureSuccessStatusCode();
+        Assert.Empty(rooms.Content.Headers.ContentEncoding);
     }
 
     [Theory]
