@@ -12027,6 +12027,37 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task LeftoverMovementPointsAreNotOfferedOnceMovementIsBlocked()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        // 先拿到移动点，再禁止移动：点数还在，但不能再列出可走的格子。
+        var room = await Create(http, token, [
+            Effect("points-then-block", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"extraMovement","target":{"kind":"self"},"points":2}""",
+                """{"type":"setActivationActionAvailability","target":{"kind":"self"},"actions":["move"],"available":false}""")
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var active = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        Assert.Equal(2, active.Action.MovementPoints);
+        var move = Assert.Single(active.Action.Available, option => option.Type == "figure.move");
+        Assert.False(move.Enabled);
+        Assert.Equal("本次激活不能执行移动", move.Reason);
+        Assert.Empty(move.CellOptions ?? []);
+        Assert.Null(move.RotationOptions);
+        Assert.Equal(move.Reason, (await red.Do(new
+        {
+            type = "figure.move", figureId = group.FigureIds[0], x = 2, y = 1,
+            path = new[] { new { x = 2, y = 1 } }
+        }, token)).Error);
+    }
+
+    [Fact]
     public async Task MissionLimitIgnoresPushAndOutsidePointsButAllowsOwnMovement()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
