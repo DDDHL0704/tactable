@@ -424,4 +424,30 @@ public sealed class StoryVisibilityTests
             Assert.DoesNotContain(view.Log, entry => entry.Text.Contains("门闩"));
         }
     }
+
+    // 地图按计数器的数值画地形，引用的计数器不能藏起来。
+    [Theory]
+    [InlineData("terrain", true)]
+    [InlineData("edge", true)]
+    [InlineData("terrain", false)]
+    public async Task MapsCannotDependOnHiddenTrackers(string where, bool hidden)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var map = package["maps"]!.AsArray().Single(item => (string)item!["id"]! == (string)scenario["mapId"]!)!;
+        scenario["script"]!["setup"]!["trackers"] = new JsonArray(new JsonObject
+            { ["id"] = "flood", ["name"] = "水位", ["value"] = 0, ["hidden"] = hidden });
+        if (where == "terrain")
+            map["terrainOverrides"] = JsonNode.Parse("""[{"cells":[[1,1]],"terrain":"~","trackerId":"flood","minValue":1}]""");
+        else
+            map["edges"] = JsonNode.Parse(
+                """[{"id":"h:1,1","kind":"impassable","passThrough":[{"trackerId":"flood","minValue":1}]}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        var text = await imported.Content.ReadAsStringAsync();
+        Assert.True(imported.IsSuccessStatusCode != hidden, text);
+        if (hidden)
+            Assert.Contains("不给玩家看的计数器", text);
+    }
 }

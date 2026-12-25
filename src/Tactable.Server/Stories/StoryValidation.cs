@@ -238,6 +238,12 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的部署组停用效果编号无效");
                 Require((setup.Trackers ?? []).All(tracker => tracker.Owner is null || IsSeat(tracker.Owner)),
                     $"场景 {scenario.Id} 的计数器座位无效");
+                // 地形覆盖和通行例外按计数器的数值画在图上，藏起来双方就不知道地形变了。
+                var hidden = (setup.Trackers ?? []).Where(tracker => tracker.Hidden).Select(tracker => tracker.Id).ToHashSet();
+                Require(stages.Values.All(stage =>
+                        (stage.Map.TerrainOverrides ?? []).Cast<TerrainScope>().Concat(stage.Map.Edges.SelectMany(edge => edge.PassThrough ?? []))
+                            .All(rule => rule.TrackerId is null || !hidden.Contains(rule.TrackerId))),
+                    $"场景 {scenario.Id} 的地形覆盖或通行例外引用了不给玩家看的计数器");
             }
 
             Require(script.RestCost is not { } rest || rest.Amount > 0 && Has(trackers, rest.TrackerId),
