@@ -852,13 +852,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 && !Board.Interaction.Carriers.ContainsKey(tokenId)
                 && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, tokenId, Seat))))
             return JsonSerializer.SerializeToElement(tokenId);
-        if (key is "defeat.figure.reinforceCost" or "defeat.figure.cost" or "defeat.figure.unique" && state.Trigger.Timing == RuleTiming.FigureDefeated
+        if (key is "defeat.figure.reinforceCost" or "defeat.figure.cost" or "defeat.figure.unique" or "defeat.figure.unitDefId" && state.Trigger.Timing == RuleTiming.FigureDefeated
             && Board.Figures.Find(item => item.Id == state.Window.FigureId
                 && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } defeated)
         {
             var unit = FigureDamage.Unit(rules.Room.Package, defeated);
             if (key == "defeat.figure.cost")
                 return JsonSerializer.SerializeToElement(EffectRuntime.FigureCost(rules.Room, Board, defeated));
+            if (key == "defeat.figure.unitDefId")
+                return JsonSerializer.SerializeToElement(defeated.UnitDefId);
             return key == "defeat.figure.unique"
                 ? JsonSerializer.SerializeToElement(unit.Unique)
                 : JsonSerializer.SerializeToElement(unit.ReinforceCost);
