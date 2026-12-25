@@ -76,6 +76,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public bool BlockStatusDeployment { get; set; }
     public bool DeploymentWindowOpen { get; set; }
     public StoryDeploymentWindow? DeploymentWindow { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public List<StoryDeploymentWindow>? QueuedDeploymentWindows { get; set; }
     public bool StatusStartPending { get; set; }
     public bool TrackerAdjustmentPending { get; set; }
     public bool AdvanceAfterRoundEnd { get; set; }
