@@ -2660,6 +2660,64 @@ public sealed class AttackPipelineTests
         Assert.True(inserted.Applied);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task CoverUnderTheAttackSightAddsADefenseDieAndTakesItsBlocks(int row, bool covered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            var target = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            target["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            target["health"] = 10;
+            target["defense"] = new JsonArray();
+            package["tokens"]!.AsArray().Single(item => (string?)item!["id"] == "beacon")!["attackable"]
+                = JsonNode.Parse("""{"health":8}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"take-cover","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.dicePool"],"operations":[
+                    {"type":"choose","choiceId":"cover","required":true,"prompt":"选择掩体",
+                     "source":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["beacon"],"attackSightThrough":true}},
+                    {"type":"addDie","pool":"defense","die":"guard","count":1},
+                    {"type":"recordAttackFlag","key":"cover"}],
+                  "conditions":{"type":"hasTargets","target":{"kind":"playerChoice","objectKind":"token",
+                    "tokenDefIds":["beacon"],"attackSightThrough":true}}},
+                 {"id":"wear-cover","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["defense.resolve"],
+                  "conditions":{"type":"compare","ref":"attack.flag.cover","operator":"eq","value":true},
+                  "operations":[{"type":"damage","amount":{"ref":"attack.defenseDie.guard.block"},
+                    "target":{"kind":"playerChoice","objectKind":"damageable","tokensOnly":true,"attackSightThrough":true}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 5, 1, token);
+        await attacker.Apply(new { type = "token.place", defId = "beacon", x = 3, y = row }, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var view = await attacker.Apply(Attack(patrol.Id, target.Id), token);
+        if (covered)
+        {
+            var choosing = await defender.View(current => current.Action.Choice?.Options is not null, token);
+            Assert.Equal("选择掩体", choosing.Action.Choice!.Prompt);
+            choosing = await defender.Apply(Choose(choosing, Assert.Single(choosing.Action.Choice.Options!).Id), token);
+            // 掷骰后再点由哪个掩体承受格挡数，候选仍是视线经过的那一个。
+            view = await defender.Apply(Choose(choosing, Assert.Single(choosing.Action.Choice!.Options!).Id), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.True(Assert.Single(view.Rolls).Applied);
+        Assert.Equal(covered ? 1 : 0, view.Rolls[0].Dice.Count(die => die.Pool == "defense"));
+        Assert.Equal(covered ? 2 : 0, Assert.Single(view.Tokens, item => item.DefId == "beacon").Damage ?? 0);
+    }
+
     [Fact]
     public async Task AttackDicePoolCanBeReplacedWithTheAttackerAttributeDice()
     {
