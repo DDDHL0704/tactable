@@ -228,6 +228,87 @@ public sealed class StoryFigureActionsTests
     }
 
     [Fact]
+    public async Task ChangingGroupUnitKeepsSurvivorsInPlaceAndUndoRestoresTheOldCard()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        var regular = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        regular["figures"] = 2;
+        regular["health"] = 4;
+        var elite = regular.DeepClone();
+        elite["id"] = "guard-elite";
+        elite["name"] = "精英守卫";
+        elite["nameZh"] = null;
+        elite["health"] = 7;
+        units.Add(elite);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot","stats":{"healthBonus":1}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"promote","name":"换部署牌","when":{"type":"figure","selector":{"groupRef":"guard"},"state":"defeated"},
+              "actions":[{"type":"group.changeUnit","groupRef":"guard","unitDefId":"guard-elite"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var guards = initial.Figures.Where(figure => figure.UnitDefId == "p1-unit-1").ToArray();
+        Assert.Equal([5, 5], guards.Select(figure => figure.Health));
+        await officer.Apply(new { type = "group.setActivated", groupId = guards[0].GroupId, activated = true }, token);
+        await officer.Apply(new { type = "figure.adjust", figureId = guards[1].Id, damage = 3, reason = "布置伤害" }, token);
+
+        var changed = await officer.Apply(new { type = "figure.defeat", figureId = guards[0].Id }, token);
+        var survivor = Assert.Single(changed.Figures, figure => figure.Id == guards[1].Id);
+        Assert.Equal(("guard-elite", guards[1].X, guards[1].Y, 3, 8, "精英守卫 2"),
+            (survivor.UnitDefId, survivor.X, survivor.Y, survivor.Damage, survivor.Health, survivor.Label));
+        var group = Assert.Single(changed.Groups, group => group.Id == guards[0].GroupId);
+        Assert.Equal(("guard-elite", true), (group.UnitDefId, group.Activated));
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal("p1-unit-1", Assert.Single(undone.Figures, figure => figure.Id == guards[1].Id).UnitDefId);
+        Assert.Equal("p1-unit-1", Assert.Single(undone.Groups, group => group.Id == guards[0].GroupId).UnitDefId);
+    }
+
+    [Theory]
+    [InlineData("figures")]
+    [InlineData("size")]
+    public async Task ChangingGroupUnitRequiresTheSameFigureCountAndBase(string field)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        var other = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!.DeepClone();
+        other["id"] = "guard-elite";
+        if (field == "figures")
+            other["figures"] = (int)other["figures"]! + 1;
+        else
+            other["size"] = JsonNode.Parse("""{"w":2,"h":2}""");
+        units.Add(other);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","reserve":true}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"promote","name":"换部署牌","when":{"type":"figure","selector":{"groupRef":"guard"},"state":"defeated"},
+              "actions":[{"type":"group.changeUnit","groupRef":"guard","unitDefId":"guard-elite"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.False(imported.IsSuccessStatusCode);
+    }
+
+    [Fact]
     public async Task ReplacingInteractingFigureHandsOverRemainingActionAndKeepsTargetPosition()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
