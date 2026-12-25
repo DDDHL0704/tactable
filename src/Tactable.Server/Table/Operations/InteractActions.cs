@@ -97,6 +97,8 @@ internal sealed partial class BoardActions
             var selected = EffectRuntime.Field(trigger.Data, "selection").Deserialize<InteractionSelection>(Database.Json)!;
             var waived = context.EffectOutputs.RemoveAll(output => output.TriggerKey == trigger.Key
                 && output.Type == "waiveInteractionAction") > 0;
+            // 互动前的选择可以由对方来作，选完仍由原来那一方继续互动。
+            context.ResumeAs(EffectRuntime.Text(EffectRuntime.Field(trigger.Data, "seat")));
             new BoardActions(context.Room, context.Board, context.Seat, default, context)
                 .ResolveInteraction(selected with { CheckedActionResponse = true, WaiveAction = waived });
         });

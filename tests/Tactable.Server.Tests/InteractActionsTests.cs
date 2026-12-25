@@ -805,6 +805,38 @@ public sealed class InteractActionsTests
             Assert.False(Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact").Enabled);
     }
 
+    // 对方在互动前作完选择，互动仍由原来那一方继续，花的是原来那一方的行动。
+    [Fact]
+    public void InteractBeforeContinuesForTheActingSeatAfterTheOpponentChooses()
+    {
+        var room = NewRoom(2);
+        var board = room.Board;
+        var figure = board.Figures[0];
+        board.Activation = new(figure.GroupId, "p2", figure.Id, 1, []) { Id = "activation" };
+        board.Zones.Add(new("gear", "p2", "play", "装备", "all", [new("tool-instance", "tool", true, false)]));
+        var effect = new EffectDef("alarm", 1, new("card", "tool"), "triggered", [RuleTiming.InteractBefore],
+            JsonSerializer.Deserialize<EffectOp[]>("""
+                [{"type":"choose","choiceId":"alarm","chooseSeat":"p1","required":true,"prompt":"选择警报",
+                  "source":[{"id":"loud","label":"响亮"},{"id":"quiet","label":"安静"}]}]
+                """, Database.Json)!);
+        room = room with { Package = room.Package with { Effects = [effect] } };
+        EffectValidation.Validate(room.Package, room.Package.Dice.ToDictionary(die => die.Id));
+        var doorId = board.Map.Edges[0].Id;
+
+        var batch = new RuleBatch("互动批次");
+        Apply(room, "interact", new { type = "interact", figureId = figure.Id, target = new { kind = "door", id = doorId } }, batch).Drain();
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p1", choice.Seat);
+        Assert.False(board.Map.Edges[0].Open);
+
+        room = Restore(room);
+        var context = Context(room, Restore(batch), seat: "p1");
+        context.Resolve(choice.Options!.Single(option => option.Label == "安静").Id);
+        context.Drain();
+        Assert.True(room.Board.Map.Edges[0].Open);
+        Assert.Equal(0, room.Board.Activation!.ActionsLeft);
+    }
+
     [Fact]
     public void TestBeforeRollReplacesAnInteractionAttributeBeforeAddingDice()
     {
@@ -3061,11 +3093,11 @@ public sealed class InteractActionsTests
         return context;
     }
 
-    private static RuleBatchContext Context(RoomState room, RuleBatch batch, BoardState? board = null)
+    private static RuleBatchContext Context(RoomState room, RuleBatch batch, BoardState? board = null, string seat = "p2")
     {
         var hooks = new RuleHooks();
         BoardActions.RegisterInteractionHooks(hooks);
-        return new(room, board ?? room.Board, "p2", null, hooks, batch);
+        return new(room, board ?? room.Board, seat, null, hooks, batch);
     }
 
     private static T Restore<T>(T state) => JsonSerializer.Deserialize<T>(
