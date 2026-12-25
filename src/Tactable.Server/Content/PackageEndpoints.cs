@@ -105,7 +105,7 @@ internal static class PackageEndpoints
         });
     }
 
-    private static IResult CacheableJson<T>(HttpContext context, T document, JsonSerializerOptions options)
+    internal static IResult CacheableJson<T>(HttpContext context, T document, JsonSerializerOptions options)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, options);
         // 同一个公开版本的 gzip、Brotli 和原文共用弱 ETag。

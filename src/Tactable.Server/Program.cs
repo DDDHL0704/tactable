@@ -81,9 +81,11 @@ if (app.Environment.IsDevelopment())
     }
 }
 
-// 只压缩公开包 JSON。战役存档和座位专属数据走各自的接口。
+// 只压缩公开包 JSON，房间里的包快照也是同一份公开内容。战役存档和座位专属数据走各自的接口。
 app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
-    && context.Request.Path.StartsWithSegments("/api/packages"),
+    && (context.Request.Path.StartsWithSegments("/api/packages")
+        || context.Request.Path.StartsWithSegments("/api/rooms", out var room)
+        && room.Value!.EndsWith("/package", StringComparison.OrdinalIgnoreCase)),
     branch => branch.UseResponseCompression());
 app.MapPackageEndpoints();
 app.MapRoomEndpoints();
