@@ -87,11 +87,27 @@ internal sealed partial class StoryEngine
             logs.Add(entry);
             return;
         }
+        var item = script.Events.Single(item => item.Id == id);
+        var actions = state.Events.Last(eventItem => eventItem.Seq == seq && eventItem.Id == id).Actions;
         // 换图日志随地图公开，其余动作按事件的受众投影。
         if (entry.Type != "map.switch")
-            entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, script.Events.Single(item => item.Id == id).Audience) };
+            entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, item.Audience) };
+        if (!StoryVisibility.CanSeeEvent(item, actions, "p2") && StoryVisibility.CanSeeEvent(item, [entry], "p2"))
+            RevealEventTitle(item, frame.Timing);
         logs.Add(entry);
-        state.Events.Last(eventItem => eventItem.Seq == seq && eventItem.Id == id).Actions.Add(entry);
+        actions.Add(entry);
+    }
+
+    // 出现第一条英雄方看得到的动作时，把标题也公开。中途等过选择的，原来那条已经写进房间日志，另补一条给英雄方。
+    private void RevealEventTitle(StoryEventDef item, string? timing)
+    {
+        var title = EventTitle(item, timing);
+        var hidden = title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") };
+        var index = logs.FindLastIndex(entry => entry == hidden);
+        if (index >= 0)
+            logs[index] = title;
+        else
+            logs.Add(title with { Audience = StoryVisibility.Only("p2") });
     }
 
     private StoryLog? OpenNearestWindow(StoryAction action, string? timing, Cell? selected = null)

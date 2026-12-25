@@ -39,6 +39,19 @@ internal static class StoryVisibility
         return "p1";
     }
 
+    // 标题本身也会透露内容。英雄方只收到有正文、有本方待选、或至少有一条看得见的动作的事件。
+    // 明写给英雄方看的事件照发。剧本由指挥官方主持，指挥官方照常看到触发记录。
+    public static bool CanSeeEvent(StoryEventDef definition, IReadOnlyCollection<StoryLog> actions, string? seat) =>
+        Allows(definition.Audience, seat) && (seat == "p1" || definition.Audience is "p2" or "only:p2"
+            || definition.Story is not null || definition.Choice is { } choice && choice.Seat == seat
+            || actions.Any(action => Allows(action.Audience, seat)));
+
+    // 剧本里写了归属的计数器是那一方的私下记录。公开的计数器不写归属，预设的威胁和胜利分照发。
+    public static bool CanSeeTracker(RoomState room, TrackerView tracker, string? seat) =>
+        tracker.Owner is null || Allows(tracker.Owner, seat) || room.Board.Story is null || ModePreset.IsPresetTracker(tracker.Id)
+        || room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!.Setup?.Trackers?
+            .Any(item => item.Id == tracker.Id) != true;
+
     public static bool CanSeeToken(StoryState story, string tokenId, string? seat) =>
         Allows(story.Tokens.GetValueOrDefault(tokenId)?.Audience, seat);
 
@@ -112,7 +125,7 @@ internal static class StoryVisibility
         }
 
         var definitions = script.Events.ToDictionary(item => item.Id);
-        var events = story.Events.Where(item => Allows(definitions[item.Id].Audience, seat)).Select(item =>
+        var events = story.Events.Where(item => CanSeeEvent(definitions[item.Id], item.Actions, seat)).Select(item =>
         {
             var definition = definitions[item.Id];
             return new StoryEventView(item.Id, item.Seq, new(definition.Name, definition.NameZh), definition.Story,

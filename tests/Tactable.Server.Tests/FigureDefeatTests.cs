@@ -35,7 +35,7 @@ public sealed class FigureDefeatTests
         }
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
             [
-              {"id":"withdrawal","name":"一名队员退出","when":{"type":"figure","selector":{"heroes":true},"state":"withdrawn"}},
+              {"id":"withdrawal","name":"一名队员退出","story":{"text":"一名队员退出"},"when":{"type":"figure","selector":{"heroes":true},"state":"withdrawn"}},
               {"id":"all-wounded","name":"全体负伤","when":{"type":"figure","selector":{"heroes":true,"match":"all"},
                 "state":"wounded"},"actions":[{"type":"mission.end","resultId":"done"}]}
             ]

@@ -479,7 +479,7 @@ public sealed class TerrainRuleTests
         script["regions"] = JsonNode.Parse("""[{"id":"hall","name":"走廊","cells":[[5,4]]}]""");
         script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"access","name":"通行许可","value":0}]""");
         script["events"] = JsonNode.Parse("""
-            [{"id":"crossed","name":"经过走廊","when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"hall"}}]
+            [{"id":"crossed","name":"经过走廊","story":{"text":"经过走廊"},"when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"hall"}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));

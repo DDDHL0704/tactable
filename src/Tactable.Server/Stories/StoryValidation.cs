@@ -42,6 +42,8 @@ internal static class StoryValidation
                     $"故事书 {book.Id} 的流程节点 {step.Id} 无效");
                 Require(step.SkipTo is null || sideChoice && steps.Contains(step.SkipTo),
                     $"故事书 {book.Id} 的流程节点 {step.Id} 的跳过目标无效");
+                Require(step.SkipStory is null || step.SkipTo is not null && ValidText(step.SkipStory),
+                    $"故事书 {book.Id} 的流程节点 {step.Id} 的跳过剧情无效");
                 var stepMissions = step.MissionIds ?? [step.MissionId!];
                 foreach (var (resultId, route) in step.ByResult ?? [])
                 {

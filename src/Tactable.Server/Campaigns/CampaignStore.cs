@@ -240,7 +240,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             Story = story with
             {
                 SideChoices = null,
-                Skipped = [.. story.Skipped, new(step.Id, seat, campaign.Tasks.Length)],
+                Skipped = [.. story.Skipped, new(step.Id, seat, campaign.Tasks.Length) { Story = step.SkipStory }],
                 StepId = step.SkipTo
             },
             UpdatedAt = DateTimeOffset.UtcNow
