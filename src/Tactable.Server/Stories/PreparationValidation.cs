@@ -20,7 +20,7 @@ internal static class PreparationValidation
             && (balances.CreditsPerHero is null or >= 0)
             && balances.Credits + 4L * balances.CreditsPerHero.GetValueOrDefault() <= int.MaxValue,
             $"{label}.startingBalances 无效");
-        Require(config.Agenda is null or { SetsToChoose: > 0, CardsPerSet: > 0, Draw: > 0 }, $"{label}.agenda 无效");
+        Require(config.Agenda is null or { SetsToChoose: > 0, CardsPerSet: > 0, Draw: > 0, Limit: null or > 0 }, $"{label}.agenda 无效");
         Require(config.Shop is null or { DrawPerTier: > 0, SellRoundUpTo: > 0, SellUnpricedFor: >= 0 },
             $"{label}.shop 无效");
 

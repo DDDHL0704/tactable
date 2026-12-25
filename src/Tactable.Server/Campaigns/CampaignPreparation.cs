@@ -44,6 +44,9 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
     public string[] CommanderSources { get; init; } = [];
     public bool DrawAgendaAtCommanderStart { get; init; }
     public bool ChoosingAgendaDraw { get; init; }
+    // 指挥官方点了完成，但议程牌超过上限，要先弃到上限。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DiscardingAgendas { get; init; }
     public long FirstShopDiscount { get; init; }
     public ShopSearch? PendingSearch { get; init; }
     public ShopDiscount? ItemDiscount { get; init; }
@@ -54,7 +57,7 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
 
     public bool RequiresChoice(string seat) =>
         Start?.Seat == seat || Selection?.Seat == seat || seat == "p2" && PendingSearch is not null
-        || seat == "p1" && ChoosingAgendaDraw;
+        || seat == "p1" && (ChoosingAgendaDraw || DiscardingAgendas);
 
     public string StatusFor(string seat) =>
         Finished.Contains(seat) ? "finished" : CurrentSeat == seat ? "inProgress" : "waiting";
@@ -533,6 +536,8 @@ internal static class PreparationRules
         var prep = campaign.Preparation!;
         var round = ActiveRound(campaign, seat);
         PreparationEffects.RequireNoChoice(campaign, seat);
+        if (seat == "p1" && PreparationEffects.ExcessAgendas(campaign) > 0)
+            return campaign with { Preparation = prep with { Round = round with { DiscardingAgendas = true } } };
         if (seat == "p1")
         {
             var remaining = round.AgendaOffers.Where(id => !round.Trades.Any(trade => trade.Bought && trade.Card.CardDefId == id)

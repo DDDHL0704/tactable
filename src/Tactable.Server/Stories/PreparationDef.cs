@@ -82,7 +82,12 @@ public sealed record PreparationSupply(string[] CardIds, [property: JsonRequired
 public sealed record SupplyCollection(string[] CardIds, string RewardCardDefId);
 
 public sealed record PreparationAgenda(
-    [property: JsonRequired] int SetsToChoose, [property: JsonRequired] int CardsPerSet, [property: JsonRequired] int Draw);
+    [property: JsonRequired] int SetsToChoose, [property: JsonRequired] int CardsPerSet, [property: JsonRequired] int Draw)
+{
+    // 指挥官方整备结束时手里和场上合计最多留几张议程，省略时不限。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Limit { get; init; }
+}
 public sealed record PreparationShop([property: JsonRequired] int DrawPerTier,
     [property: JsonRequired] int SellRoundUpTo, [property: JsonRequired] int SellUnpricedFor);
 public sealed record PreparationBalances([property: JsonRequired] int HeroXp, [property: JsonRequired] int CommanderXp,
