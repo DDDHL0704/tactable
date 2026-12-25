@@ -4,6 +4,7 @@ import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, TableView
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
+import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
@@ -61,6 +62,10 @@ export type MapViewProps = {
   onRotate?: (key: string) => void;
   /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
   fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
+  /** 这一步的变化：棋子滑过来、门打开、掉血的数字，各播一次短动画（见 moments.ts）。 */
+  moments?: Moments | null;
+  /** 对方刚才走的路和打的人：自己动手之前一直画着。 */
+  foeTrail?: FoeTrail | null;
   losLines: [number, number, number, number][] | null;
   pings: Ping[];
   /** 部署区。默认开局还没人上图、或正从备战区拖棋子时才显示；zonesPinned 时一直显示（剧本启用的部署区）。 */
@@ -481,6 +486,21 @@ export function MapView(props: MapViewProps) {
     return [x, y];
   };
 
+  // 挪位的从旧位置滑过来，刚上场的从上方落下。只动 translate，占格和点击范围从一开始就在新位置，不用等它播完。
+  // 自己拖过去的不再滑一遍。
+  const dropped = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const m = props.moments;
+    if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
+    const play = (id: string, frames: Keyframe[]) => {
+      const at = CSS.escape(id);
+      boxRef.current?.querySelectorAll(`[data-figure="${at}"], [data-token="${at}"], [data-hp="${at}"]`).forEach((el) => el.animate(frames, { duration: SLIDE_MS, easing: "ease-out" }));
+    };
+    for (const v of m.moved) if (v.id !== dropped.current) play(v.id, [{ translate: `${v.dx * CELL}px ${v.dy * CELL}px` }, { translate: "0px 0px" }]);
+    for (const id of m.placed) play(id, [{ translate: `0px ${-CELL / 2}px`, opacity: 0 }, { translate: "0px 0px", opacity: 1 }]);
+    dropped.current = null;
+  }, [props.moments]);
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const target = (e.target as Element).closest("[data-figure],[data-token],[data-door],[data-rotate],[data-slot]");
@@ -553,6 +573,7 @@ export function MapView(props: MapViewProps) {
       return;
     }
     if (!d.cell) return;
+    dropped.current = d.id;
     if (d.kind === "figure") props.onFigureDrop(d.id, d.cell[0], d.cell[1], d.route);
     else props.onTokenDrop(d.id, d.cell[0], d.cell[1]);
   };
@@ -612,7 +633,9 @@ export function MapView(props: MapViewProps) {
           {props.reach && <Reach cells={props.reach} />}
           {props.hints && <CellHints hints={props.hints} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
+          {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
+          {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
           {props.onDoorClick && <DoorHits map={map} />}
           {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
@@ -643,6 +666,11 @@ export function MapView(props: MapViewProps) {
           {props.doors && <DoorBadges doors={props.doors} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
+          {props.moments?.hurt.map((h) => (
+            <text key={h.key} className="hurt-mark" x={(h.x + h.w / 2) * CELL} y={h.y * CELL + 20} style={{ animationDelay: `${h.after}ms` }}>
+              {h.text}
+            </text>
+          ))}
           {props.fallen?.map((m) => (
             <g key={m.key} className="fallen-mark" pointerEvents="none">
               <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
@@ -942,6 +970,46 @@ function DoorBadges({ doors }: { doors: DoorObject[] }) {
             </g>
           );
         })}
+    </g>
+  );
+}
+
+/** 门打开的那一下：两扇门板从中间往两边缩进立柱，缩完就只剩 Edges 画的虚线。 */
+function DoorParting({ edgeId }: { edgeId: string }) {
+  const s = edgeSegment(edgeId);
+  if (!s) return null;
+  const [x1, y1, x2, y2] = s.map((v) => v * CELL);
+  const mid = { x2: (x1 + x2) / 2, y2: (y1 + y2) / 2 };
+  return (
+    <g className="door-parting" pointerEvents="none">
+      <line pathLength={1} x1={x1} y1={y1} {...mid} />
+      <line pathLength={1} x1={x2} y1={y2} {...mid} />
+    </g>
+  );
+}
+
+/** 对方刚才走的路（虚线，起点留一个空圈）和打的人（实线）：垫在棋子下面，箭头停在底座外沿。 */
+function FoeTrailMarks({ trail }: { trail: FoeTrail }) {
+  const arrow = (line: FoeTrail["moves"][number], cls: string, key: string) => {
+    const t = trimmed(line);
+    return (
+      t && (
+        <g key={key} className={cls}>
+          <line x1={t.x1 * CELL} y1={t.y1 * CELL} x2={t.x2 * CELL} y2={t.y2 * CELL} />
+          <polygon points="0,0 -9,-5 -9,5" transform={`translate(${t.x2 * CELL} ${t.y2 * CELL}) rotate(${(t.angle * 180) / Math.PI})`} />
+        </g>
+      )
+    );
+  };
+  return (
+    <g className={`foe-trail ${trail.seat}`} pointerEvents="none">
+      {trail.moves.map((m, i) => (
+        <g key={i}>
+          <circle cx={m.from[0] * CELL} cy={m.from[1] * CELL} r={m.r * CELL * 0.6} />
+          {arrow(m, "walk", "walk")}
+        </g>
+      ))}
+      {trail.shot && arrow(trail.shot, "shot", "shot")}
     </g>
   );
 }
@@ -1367,7 +1435,7 @@ function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: nu
   const y = f.y! * CELL + 2 - bh;
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
-    <g className={faded ? "hp-bar faded" : "hp-bar"} transform={transform}>
+    <g className={faded ? "hp-bar faded" : "hp-bar"} data-hp={f.id} transform={transform}>
       <rect className="hp-bar-track" x={x} y={y} width={bw} height={bh} rx={3} />
       {hp > 0 && <rect x={x + 1.5} y={y + 1.5} width={(bw - 3) * ratio} height={bh - 3} rx={2} fill={hpBarColor(ratio)} />}
       <text x={cx} y={y + bh / 2 + font * 0.36} fontSize={font}>

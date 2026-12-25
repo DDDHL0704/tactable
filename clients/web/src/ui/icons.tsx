@@ -90,3 +90,14 @@ export const IconRecenter = ({ size }: P) => (
     <path d="M8 1.5v2.3M8 12.2v2.3M1.5 8h2.3M12.2 8h2.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
   </svg>
 );
+
+export const IconSound = ({ size, off }: P & { off?: boolean }) => (
+  <svg {...box(size)}>
+    <path d="M2.5 6v4H5l3.5 3V3L5 6H2.5Z" fill="currentColor" />
+    {off ? (
+      <path d="m11 6 3.5 4M14.5 6 11 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    ) : (
+      <path d="M10.8 6a3 3 0 0 1 0 4M12.7 4.2a5.6 5.6 0 0 1 0 7.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    )}
+  </svg>
+);

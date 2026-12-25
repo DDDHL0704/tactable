@@ -2688,6 +2688,66 @@ button.initiative:hover {
 .fallen-mark {
   animation: fallen-fade 2.6s ease-in forwards;
 }
+/* 掉血的数字往上冒一下；两边合起来的门板往立柱里缩。都在半秒内，不接点击。 */
+.hurt-mark {
+  font: 800 20px var(--font-num);
+  fill: #ff6a5f;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.9);
+  stroke-width: 4;
+  pointer-events: none;
+  animation: hurt-rise 0.5s ease-out both;
+}
+@keyframes hurt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+.door-parting line {
+  stroke: #b8722a;
+  stroke-width: 8;
+  stroke-dasharray: 1;
+  animation: door-part 0.4s ease-in forwards;
+}
+@keyframes door-part {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hurt-mark,
+  .door-parting {
+    display: none;
+  }
+}
+/* 对方刚才走的路（虚线，起点一个空圈）和打的人（实线）。 */
+.foe-trail {
+  --seat: var(--p1);
+  stroke: var(--seat);
+  fill: none;
+  stroke-width: 3;
+  opacity: 0.9;
+}
+.foe-trail.p2 {
+  --seat: var(--p2);
+}
+.foe-trail .walk line {
+  stroke-dasharray: 7 6;
+}
+.foe-trail polygon {
+  fill: var(--seat);
+  stroke: none;
+}
 @keyframes fallen-fade {
   0% {
     opacity: 0;
@@ -5476,8 +5536,21 @@ button:disabled .deploy-cost {
   color: var(--text-2);
 }
 .hud-round b {
+  display: inline-block;
   font: 700 26px/1 var(--font-num);
   color: var(--text);
+  animation: round-pop 0.4s ease-out;
+}
+@keyframes round-pop {
+  30% {
+    color: var(--accent);
+    transform: scale(1.5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-round b {
+    animation: none;
+  }
 }
 .hud-phase {
   color: var(--text-2);
@@ -5847,6 +5920,28 @@ button:disabled .deploy-cost {
 }
 .rotate-mark:hover .rotate-knob polygon {
   fill: #101412;
+}
+
+/* 对方刚做的最后一步：地图左下角一条，左边的竖条是对方的颜色。 */
+.foe-step {
+  --seat: var(--p1);
+  position: absolute;
+  left: 14px;
+  bottom: 16px;
+  z-index: 3;
+  max-width: min(520px, 46%);
+  margin: 0;
+  padding: 9px 14px 9px 18px;
+  display: grid;
+  gap: 3px;
+  background: var(--panel-2);
+  box-shadow: var(--float-shadow), inset 4px 0 0 var(--seat);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.foe-step.p2 {
+  --seat: var(--p2);
 }
 
 /* 效果运行时的提醒：地图左上角、状态条下面一列淡色小条，不挡操作。贴着状态条下沿，待选区展开时一起往下让。 */

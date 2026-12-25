@@ -10,11 +10,14 @@ import { bookName, type CampaignHero, type Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
 import { MapCover, MapThumb } from "../table/MapThumb";
+import { useAttention } from "./attention";
+import { MuteButton } from "./sound";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
 
 // 内容包和战役列表分开重试。没读到战役时不能当成一个存档都没有。
-function useLobbyList<T>(read: () => Promise<T[]>) {
+// every 是停留时隔多少毫秒悄悄再读一次：读失败留着上一份，上一次还没回来就等它。
+function useLobbyList<T>(read: () => Promise<T[]>, every?: number) {
   const [items, setItems] = useState<T[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -33,6 +36,18 @@ function useLobbyList<T>(read: () => Promise<T[]>) {
       live = false;
     };
   }, [read, attempt]);
+  useEffect(() => {
+    if (!every) return;
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      read()
+        .then(setItems, () => {})
+        .finally(() => (busy = false));
+    }, every);
+    return () => clearInterval(timer);
+  }, [read, every]);
   return { items, error, retry: () => setAttempt((n) => n + 1) };
 }
 
@@ -40,10 +55,21 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const [nickname, setNick] = useState(getIdentity().nickname);
   const { items: rooms, error: roomError } = useLobbyList(api.rooms);
   const packageList = useLobbyList(api.packages);
-  const campaignList = useLobbyList(api.campaigns);
+  // 轮到谁整备只有战役列表带着，停留时每半分钟重读一次。
+  const campaignList = useLobbyList(api.campaigns, 30_000);
   // 房外待选（#672）：进入、切回、停留时读，顶部那场和下面各行都用这一份。
   const choices = useActiveChoices();
   const choosing = (c: CampaignSummary) => choosingIn(choices, c.id, c.activeRoomId);
+  useAttention(
+    (campaignList.items ?? []).flatMap((c) =>
+      choosing(c)
+        ? [{ key: `choice:${c.id}`, text: "等你选择", name: c.name }]
+        : !c.activeRoomId && c.preparationTurn === "you"
+          ? [{ key: `prep:${c.id}`, text: "轮到你整备", name: c.name }]
+          : [],
+    ),
+    Boolean(campaignList.items && choices),
+  );
   const packages = packageList.items ?? [];
   const packageName = (id: string) => {
     const p = packages.find((x) => x.id === id);
@@ -74,6 +100,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
             setNickname(e.target.value.trim());
           }}
         />
+        <MuteButton />
       </header>
       {roomError && <p className="error">连不上服务器：{roomError}</p>}
       {failure && <p className="error">{failure}</p>}

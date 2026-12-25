@@ -4,6 +4,7 @@ import { IconShield } from "../ui/icons";
 import { figureFace } from "./activation";
 import { hintsFor } from "./conditionHints";
 import { attributeName, figureName, zhName } from "./labels";
+import { landTimes, reducedMotion } from "./moments";
 import { targetName } from "./objects";
 import { SurgeIcon } from "./UnitStats";
 
@@ -81,9 +82,6 @@ export function DieChip({ die, def }: { die: RollDie; def: DieDef | undefined })
 
 // ---------- 掷骰动画 ----------
 
-/** 单颗骰子从开滚到落定的时长（毫秒）。几颗一起掷时依次晚一点落定，最后一颗不晚于 ROLL_LAST。 */
-const ROLL_FIRST = 650;
-const ROLL_LAST = 1050;
 /** 落定前这么久就换成服务器给的面，最后一下小弹跳时看得清结果。 */
 const SETTLE = 150;
 /** 翻滚途中换面的间隔。 */
@@ -110,7 +108,6 @@ function isLight(color: string | undefined) {
 /** 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。 */
 type RollAnim = { rollId: string; token: number; land: Map<number, number> };
 
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const dieSig = (d: RollDie) => `${d.dieId}:${d.face}:${d.rerolled ? 1 : 0}`;
 
 /**
@@ -139,8 +136,8 @@ function useRollAnimation(rolls: Roll[], seq: number) {
         fresh = now.flatMap((s, i) => (s !== before[i] && r.dice[i].rerolled ? [i] : []));
       }
       if (!fresh.length) continue;
-      const step = fresh.length > 1 ? Math.min(90, (ROLL_LAST - ROLL_FIRST) / (fresh.length - 1)) : 0;
-      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, Math.round(ROLL_FIRST + i * step)])) });
+      const land = landTimes(fresh.length);
+      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, land[i]])) });
       console.debug(`[tactable] 第 ${seq} 步掷出 ${fresh.length} 颗骰子，播动画`);
       return;
     }

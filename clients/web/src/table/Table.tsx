@@ -30,14 +30,17 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { hintsFor, type HintMoment } from "./conditionHints";
+import { useAttention } from "../ui/attention";
 import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
+import { MuteButton, playCue } from "../ui/sound";
 import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, figureFace, firstFigures, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
+import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
+import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
@@ -45,6 +48,7 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
+import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
@@ -99,11 +103,26 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
   const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
   const storyBook = live.story ? (pkg.storybooks?.find((b) => b.id === live.story!.storybookId) ?? null) : null;
-  const scenarioNotes = pkg.scenarios.find((s) => s.id === live.scenarioId)?.notes?.trim();
+  const scenario = pkg.scenarios.find((s) => s.id === live.scenarioId);
+  const scenarioNotes = scenario?.notes?.trim();
   useSeatPalette(storyBook);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
+  // 这一步的变化：短动画和音效。不在这一页时只响“轮到你”，掷骰、命中这些不出声。
+  const moments = useMoments(live);
+  useEffect(() => {
+    if (!moments || document.hidden) return;
+    const after = reducedMotion() ? 0 : moments.after;
+    if (moments.roll) playCue("roll");
+    if (moments.doors.some((d) => d.at === moments.at)) playCue("door");
+    if (moments.defeat) playCue("defeat", after);
+    else if (moments.hurt.some((h) => h.at === moments.at)) playCue("hit", after);
+    if (moments.round) playCue("round");
+  }, [moments]);
+  // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
+  const awaiting = awaitingMe(view);
+  useAttention(awaiting ? [{ key: "table", text: awaiting, name: live.mode === "campaign" && scenario ? zhName(scenario) : live.name }] : [], connection === "online");
   // 选中的棋子存在本标签页，刷新后还选着；棋子不在了 selected 自然是空。
   const selKey = `table-sel:${live.roomId}`;
   const [selectedId, setSelectedId] = useState<string | null>(() => sessionStorage.getItem(selKey));
@@ -231,6 +250,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     [view.map, view.tokens, tokenDefs, units, view.trackers, storyBook, view.seats],
   );
   const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
+  // 对方刚做的最后一步：切回来一眼看到谁动了、打了谁。自己一动手就收起。
+  const foeStep = useMemo(() => lastFoeStep(view.log, view.you), [view.log, view.you]);
+  const foeTrail = useFoeTrail(view, foeStep, moments, doors);
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated && !noOwnActivation(g)).map((g) => g.id)), [view.groups]);
   // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
   const me: Seat = live.you ?? "p1";
@@ -1033,6 +1055,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               void run({ type: "figure.move", figureId: rotating.id, x, y, path: [{ x, y, rotate: true }] });
             },
             fallen,
+            moments,
+            foeTrail,
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
@@ -1284,6 +1308,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           />
         )}
         <Notices view={view} />
+        {foeStep && (
+          <p key={foeStep.key} className={`foe-step ${foeStep.seat}`}>
+            {foeStep.summary.slice(0, 3).map((s, i) => (
+              <span key={i}>{s}</span>
+            ))}
+          </p>
+        )}
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">
@@ -1465,6 +1496,7 @@ function TopBar(p: {
       <button className="icon" title={p.threeD ? "复位视角（拖动空白处或按 WASD 平移，按住 Shift 拖动旋转，滚轮缩放）" : "复位视角（拖动空白处或按 WASD 平移，滚轮缩放）"} onClick={p.onResetView}>
         <IconRecenter size={16} />
       </button>
+      <MuteButton />
       {p.artMode && (
         <button className={p.overlay ? "icon on" : "icon"} title={p.overlay ? "隐藏地形标注" : "显示地形标注"} onClick={p.onOverlay}>
           <IconLayers size={16} />
@@ -1600,25 +1632,58 @@ function UndoButton({ view, undo, seatName }: { view: TableView; undo: (op: Op) 
 
 // ---------- 战场中央的状态条 ----------
 
+/** 前后两份桌面差了什么（见 moments.ts），地图动画和音效共用。两秒后不再给出，切换平面和立体时不会重播旧的。 */
+function useMoments(view: TableView): Moments | null {
+  const ref = useRef<{ view: TableView; moments: Moments | null }>({ view, moments: null });
+  // 在渲染里算：棋子在新位置第一次画出来之前，就要知道它从哪滑过来。
+  if (ref.current.view !== view) {
+    const next = diffMoments(ref.current.view, view, performance.now());
+    ref.current = { view, moments: next ? carryOver(ref.current.moments, next) : ref.current.moments };
+  }
+  const { moments } = ref.current;
+  return moments && performance.now() - moments.at < 2000 ? moments : null;
+}
+
 /**
- * 轮到哪一方激活：有组正在激活就是它那一方；否则先手方先激活，之后双方轮流，按用掉的激活标记数比；
- * 一方没有剩余标记了，另一方接着连续激活。只算地图上还有没被击败棋子的部署组。
- * 返回 null 表示双方都激活完了（或者还没摆棋子）。平台不强制顺序，这里只是推算出来提示玩家。
+ * 对方这次激活走过的路和最后打的人，画在地图上。一组连着走几段时起点留最早的，换了组重新记。
+ * 走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。
  */
-export function whoseTurn(view: TableView): Seat | null {
-  // 服务器给了 action（自动结算地基）就照它：activeSeat 是现在能推进流程的一方，状态阶段里是指挥官方。
-  if (view.action) return view.action.phase === "activation" ? view.action.activeSeat : null;
-  if (view.activation) return view.activation.seat;
-  // 服务器记了轮到谁（#104）就照它；下面的推算只给不发这个字段的旧服务器用。
-  if (turnKnown(view)) return view.activationTurn ?? null;
-  const mine = (s: Seat) => view.groups.filter((g) => g.owner === s);
-  const ready = (s: Seat) => mine(s).filter((g) => groupOnMap(view, g)).reduce((n, g) => n + Math.max(0, tokensOf(g) - usedOf(g)), 0);
-  const done = (s: Seat) => mine(s).reduce((n, g) => n + usedOf(g), 0);
-  const first = view.initiative;
-  const second = otherSeat(first);
-  if (!ready(first)) return ready(second) ? second : null;
-  if (!ready(second)) return first;
-  return done(first) <= done(second) ? first : second;
+function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | null, doors: DoorObject[]): FoeTrail | null {
+  const ref = useRef<{ at: number; group: string | null; from: Map<string, [number, number]> }>({ at: 0, group: null, from: new Map() });
+  const foe = view.you && otherSeat(view.you);
+  if (!foe || !step) {
+    if (ref.current.group) ref.current = { at: 0, group: null, from: new Map() };
+    return null;
+  }
+  if (moments && moments.at !== ref.current.at) {
+    ref.current.at = moments.at;
+    for (const m of moments.moved) {
+      const f = view.figures.find((x) => x.id === m.id && x.owner === foe);
+      const to = centerOf(f);
+      if (!f || !to) continue;
+      if (f.groupId !== ref.current.group) ref.current = { at: moments.at, group: f.groupId, from: new Map() };
+      if (!ref.current.from.has(f.id)) ref.current.from.set(f.id, [to[0] + m.dx, to[1] + m.dy]);
+    }
+  }
+  const moves = [...ref.current.from].flatMap(([id, from]) => {
+    const f = view.figures.find((x) => x.id === id && !x.defeated);
+    const to = centerOf(f);
+    return f && to ? [{ from, to, r: Math.min(f.w, f.h) * 0.38 }] : [];
+  });
+  const roll = view.rolls.at(-1);
+  const attacker = roll?.kind === "attack" && roll.seat === foe ? view.figures.find((f) => f.id === roll.attackerFigureId) : undefined;
+  const from = centerOf(attacker);
+  let shot: FoeTrail["shot"] = null;
+  // 只画这一步或同一组这次激活里的攻击，更早的不翻出来。
+  if (roll && attacker && from && (roll.seq >= step.lines[0].seq || attacker.groupId === ref.current.group)) {
+    const target = view.figures.find((f) => f.id === roll.targetFigureId);
+    const token = roll.target?.kind === "token" ? view.tokens.find((t) => t.id === roll.target!.id) : undefined;
+    const door = roll.target?.kind === "door" ? doors.find((d) => d.id === roll.target!.id) : undefined;
+    const cell = roll.targetCell ?? token;
+    const to: [number, number] | null = centerOf(target) ?? (door ? [door.cx, door.cy] : cell ? [cell.x + 0.5, cell.y + 0.5] : null);
+    if (to) shot = { from, to, r: target ? Math.min(target.w, target.h) * 0.42 : 0.35 };
+  }
+  return moves.length || shot ? { seat: foe, moves, shot } : null;
 }
 
 /**
@@ -1878,7 +1943,8 @@ function StatusHud({
         </div>
       )}
       <span className="hud-round">
-        第 <b>{view.round}</b> 回合
+        {/* key 跟着回合：换轮时数字重新挂上，跳一下。 */}
+        第 <b key={view.round}>{view.round}</b> 回合
       </span>
       {/* 有棋子在行动时名字就在旁边，阶段不再写：1440 宽时省下的位置正好让状态条留在一行。 */}
       {phased && !status && !deployWindow && !view.action?.figureId && <span className="hud-phase">激活阶段</span>}
