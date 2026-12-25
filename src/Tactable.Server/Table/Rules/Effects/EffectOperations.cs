@@ -662,10 +662,10 @@ internal sealed partial class EffectExecution
         var updated = ModePreset.SetTracker(rules.Room, Board, index, value);
         var detail = $"{SkirmishTrackers.Label(rules.Room, tracker)} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
         // 遭遇战的计数器双方都看得到，变动也公开记录。
-        if (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish")
+        if (!tracker.Hidden && (tracker.Owner is null || tracker.Owner == Audience || rules.Room.Mode == "skirmish"))
             state.Details.Add(detail);
         else
-            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
+            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Audience));
         state.Changed = true;
     }
 

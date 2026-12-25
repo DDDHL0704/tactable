@@ -331,6 +331,12 @@ public sealed record TrackerView(string Id, string Name, string? Owner, int Valu
     // 额外胜利分。判胜时和已得的胜利分相加。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Bonus { get; init; }
+
+    // 剧本内部用的计数器，只存在桌面状态里，投影时去掉。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; init; }
+
+    internal string? Audience => Hidden ? "none" : Owner;
 }
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {

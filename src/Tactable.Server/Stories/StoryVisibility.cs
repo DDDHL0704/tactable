@@ -47,10 +47,12 @@ internal static class StoryVisibility
             || actions.Any(action => Allows(action.Audience, seat)));
 
     // 剧本里写了归属的计数器是那一方的私下记录。公开的计数器不写归属，预设的威胁和胜利分照发。
+    // 标了内部用的，两边都不发。
     public static bool CanSeeTracker(RoomState room, TrackerView tracker, string? seat) =>
-        tracker.Owner is null || Allows(tracker.Owner, seat) || room.Board.Story is null || ModePreset.IsPresetTracker(tracker.Id)
+        !tracker.Hidden && (tracker.Owner is null || Allows(tracker.Owner, seat) || room.Board.Story is null
+        || ModePreset.IsPresetTracker(tracker.Id)
         || room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!.Setup?.Trackers?
-            .Any(item => item.Id == tracker.Id) != true;
+            .Any(item => item.Id == tracker.Id) != true);
 
     public static bool CanSeeToken(StoryState story, string tokenId, string? seat) =>
         Allows(story.Tokens.GetValueOrDefault(tokenId)?.Audience, seat);

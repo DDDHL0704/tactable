@@ -364,4 +364,90 @@ public sealed class StoryVisibilityTests
             Assert.DoesNotContain(view.Log, entry => entry.Text.Contains("暗号") || entry.Text.Contains("埋伏"));
         }
     }
+
+    // 剧本内部用的计数器照样参与判断，但两边都看不到它，变动也不进记录。任务自己的效果不记在哪一方名下。
+    [Fact]
+    public async Task HiddenTrackersDriveTheStoryWithoutReachingEitherSeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["script"]!["setup"]!["trackers"] = JsonNode.Parse(
+            """[{"id":"latch","name":"门闩","value":0,"hidden":true},{"id":"alarm","name":"警报","value":0}]""");
+        scenario["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"unlock","name":"换岗","when":{"type":"round","timing":"end"},
+                "actions":[{"type":"tracker.set","id":"latch","value":1},{"type":"tracker.adjust","id":"latch","delta":1}]},
+              {"id":"siren","name":"拉响警报","when":{"type":"tracker","id":"latch","op":"eq","value":2},
+                "actions":[{"type":"tracker.adjust","id":"alarm","delta":1}]}
+            ]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"bell","schemaVersion":1,"name":"警铃","source":{"kind":"scenario","ref":""},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"siren"},
+              "operations":[
+                {"type":"resource","target":"p1","resourceId":"latch","delta":3},
+                {"type":"resource","target":"p1","resourceId":"alarm","delta":2}
+              ]}]
+            """);
+        package["effects"]![0]!["source"]!["ref"] = scenario["id"]!.GetValue<string>();
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        AssertHidden(await hero.Connect(room, "运输队", token));
+        AssertHidden(await officer.Join(room, "守卫", "p1", token));
+        await hero.Apply(new { type = "round.end" }, token);
+        var done = await officer.Apply(new { type = "round.statusDone" }, token);
+        AssertHidden(done);
+        Assert.Equal(3, done.Trackers.Single(tracker => tracker.Id == "alarm").Value);
+        Assert.Contains(done.Log, entry => entry.Text.StartsWith("「警铃」生效", StringComparison.Ordinal));
+
+        // 只动了内部计数器的事件，指挥官方留着触发记录，没有动作说明。英雄方收不到。
+        Assert.Empty(done.Story!.Events.Single(item => item.Id == "unlock").Actions);
+        var seen = await hero.View(view => view.Seq == done.Seq, token);
+        AssertHidden(seen);
+        Assert.Equal(["siren"], seen.Story!.Events.Select(item => item.Id));
+
+        Assert.False((await officer.Do(new { type = "tracker.adjust", trackerId = "latch", delta = 1 }, token)).Ok);
+        Assert.False((await hero.Do(new { type = "tracker.set", trackerId = "latch", value = 0 }, token)).Ok);
+
+        static void AssertHidden(TableView view)
+        {
+            Assert.DoesNotContain(view.Trackers, tracker => tracker.Id == "latch");
+            Assert.DoesNotContain(view.Log, entry => entry.Text.Contains("门闩"));
+        }
+    }
+
+    // 地图按计数器的数值画地形，引用的计数器不能藏起来。
+    [Theory]
+    [InlineData("terrain", true)]
+    [InlineData("edge", true)]
+    [InlineData("terrain", false)]
+    public async Task MapsCannotDependOnHiddenTrackers(string where, bool hidden)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var map = package["maps"]!.AsArray().Single(item => (string)item!["id"]! == (string)scenario["mapId"]!)!;
+        scenario["script"]!["setup"]!["trackers"] = new JsonArray(new JsonObject
+            { ["id"] = "flood", ["name"] = "水位", ["value"] = 0, ["hidden"] = hidden });
+        if (where == "terrain")
+            map["terrainOverrides"] = JsonNode.Parse("""[{"cells":[[1,1]],"terrain":"~","trackerId":"flood","minValue":1}]""");
+        else
+            map["edges"] = JsonNode.Parse(
+                """[{"id":"h:1,1","kind":"impassable","passThrough":[{"trackerId":"flood","minValue":1}]}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        var text = await imported.Content.ReadAsStringAsync();
+        Assert.True(imported.IsSuccessStatusCode != hidden, text);
+        if (hidden)
+            Assert.Contains("不给玩家看的计数器", text);
+    }
 }

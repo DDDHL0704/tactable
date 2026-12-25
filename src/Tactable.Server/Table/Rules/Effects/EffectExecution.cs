@@ -478,7 +478,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         get
         {
             var figure = Board.Figures.Find(figure => figure.Id == Source.FigureId);
-            var actor = figure is null ? rules.Room.Seats.GetValueOrDefault(Seat)?.Label : GroupDisplay.Figure(Board, figure);
+            // 战役任务自己的效果不算哪一方的，只写效果名。遭遇战双方轮流用任务效果得分，照旧写明是谁。
+            var fromMission = rules.Room.Mode == "campaign" && Definition.Source.Kind is "scenario" or "mission" or "storybook";
+            var actor = figure is not null ? GroupDisplay.Figure(Board, figure)
+                : fromMission ? null : rules.Room.Seats.GetValueOrDefault(Seat)?.Label;
             var label = Source.AbilityName ?? (Definition.Source.Kind switch
             {
                 "condition" => FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref),
