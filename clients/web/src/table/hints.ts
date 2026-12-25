@@ -1,7 +1,7 @@
 // 地图上的地形和通行例外提示（#184）：哪些格对哪些棋子按别的地形算、哪些墙和门谁能穿过。
 // 只拼提示文字，判定（移动范围、数格、视线、合法目标）全按服务器的查询，前端不重算。
 
-import type { ExceptionScope, MapDef, Seat, Token, TokenDef, Tracker, UnitDef } from "../api/types";
+import type { ExceptionScope, MapDef, Seat, TerrainOverride, Token, TokenDef, Tracker, UnitDef } from "../api/types";
 import { attributeName, tokenName, zhName } from "./labels";
 import type { MapHint } from "./MapView";
 
@@ -29,10 +29,24 @@ function when(r: ExceptionScope, n: Names) {
   return `，${t?.name ?? r.trackerId}到 ${r.minValue} 才算`;
 }
 
+/** 对所有棋子都算数、而且现在就生效的地形覆盖（塌方、涨水这类）：它就是地形，不是谁的例外。 */
+const isTerrainNow = (o: TerrainOverride, trackers: Tracker[]) =>
+  !o.seat && !o.unitDefIds?.length && !o.movementOnly && (!o.trackerId || (trackers.find((t) => t.id === o.trackerId)?.value ?? 0) >= (o.minValue ?? 0));
+
+/** 画图用的地图：把现在生效的地形覆盖画进 terrain，和印在板上的困难、阻挡地形一个样子。没有这种覆盖时原样返回。 */
+export function terrainNow(map: MapDef, trackers: Tracker[]): MapDef {
+  const now = (map.terrainOverrides ?? []).filter((o) => isTerrainNow(o, trackers));
+  if (!now.length) return map;
+  const rows = map.terrain.map((row) => [...row]);
+  // 写在后面的盖住前面的，和服务器一致。
+  for (const o of now) for (const [x, y] of o.cells) if (rows[y]?.[x]) rows[y][x] = o.terrain;
+  return { ...map, terrain: rows.map((r) => r.join("")) };
+}
+
 export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, TokenDef>, n: Names): MapHint[] {
   const out: MapHint[] = [];
   (map.terrainOverrides ?? []).forEach((o, i) => {
-    if (!o.cells.length) return;
+    if (!o.cells.length || isTerrainNow(o, n.trackers)) return;
     const only = o.movementOnly ? "，只影响移动" : "";
     out.push({ key: `t${i}`, cells: o.cells, text: `${who(o, n)}在这里按${TERRAIN_NAMES[o.terrain] ?? o.terrain}算${only}${when(o, n)}` });
   });

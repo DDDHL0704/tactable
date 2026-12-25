@@ -44,7 +44,7 @@ import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
-import { mapHints, tokenRules } from "./hints";
+import { mapHints, terrainNow, tokenRules } from "./hints";
 import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
@@ -225,6 +225,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 多格物件的附加格（#1078）在地图上借主标记的生命画，几格同一个数。
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
+  const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
     // seatName 每次渲染都是新函数，它只看战役书和座位名，按这两样算。
@@ -1004,7 +1005,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
-            map: view.map,
+            map: drawnMap,
             movementLinks: view.movementLinks,
             figures: view.figures,
             tokens: mapTokens,
