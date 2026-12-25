@@ -959,3 +959,4 @@
 - [x] 剧情部署窗口可以排队（`deploy.openWindow` 的 `queue`）：一步揭示几块板时，每块各开一次部署。
 - [x] 击败时可以认出是哪个单位（`defeat.figure.unitDefId`），用来写“某种单位被击败后不能再部署”。
 - [x] 互动前的选择可以交给对方（`interact.before` 里 `choose.chooseSeat`）。原来对方选完后按对方的棋子接着互动，被拒绝。
+- [x] 战役可以限制议程牌张数（`preparation.agenda.limit`）：指挥官方完成整备时超过上限，要先选着弃到上限。沿用整备待选，前端不用改。

@@ -41,6 +41,10 @@ internal static class PreparationEffects
         if (round.ChoosingAgendaDraw)
             return View(campaign, $"是否额外抽取 {campaign.Preparation!.PendingOptionalAgendaDraws[0]} 张议程牌？",
                 [new("draw", "额外抽取"), new("skip", "跳过")]);
+        if (round.DiscardingAgendas)
+            return View(campaign, $"议程牌最多留 {campaign.Story!.Book.Preparation!.Agenda!.Limit} 张，还要弃 {ExcessAgendas(campaign)} 张",
+                HeldAgendas(campaign).Where(card => !campaign.Story.Forced.Any(task => task.AgendaCardId == card.Id))
+                    .Select(card => new ChoiceOptionView(card.Id, Name(campaign, card.CardDefId))));
         if (round.Start is { } start)
             return StartChoice(campaign, start);
         if (round.PendingSearch is { } search)
@@ -108,6 +112,16 @@ internal static class PreparationEffects
                 PendingOptionalAgendaDraws = prep.PendingOptionalAgendaDraws[1..]
             } });
         }
+        if (round.DiscardingAgendas)
+        {
+            var card = campaign.OwnedCards.Single(item => item.Id == request.OptionId);
+            // 已经登记的议程支线跟着牌一起撤掉。排进队列的强制任务马上要打，不在可弃的牌里。
+            if (campaign.Preparation!.ResolvedAgendaCards.Remove(card.Id))
+                campaign = campaign with { Story = campaign.Story!.RemoveAgendaMission(card.Id) };
+            campaign = Discard(campaign, card);
+            return ExcessAgendas(campaign) > 0 ? campaign
+                : PreparationRules.Finish(WithRound(campaign, round with { DiscardingAgendas = false }), seat);
+        }
         if (round.Start is { } start)
             return ChooseStart(campaign, round, start, request.OptionId!);
         if (round.PendingSearch is { } search)
@@ -131,6 +145,14 @@ internal static class PreparationEffects
             return WithRound(campaign, round with { SkippedEffects = [.. round.SkippedEffects, seat] });
         return WithRound(campaign, round with { Selection = new(seat, request.OptionId!) });
     }
+
+    // 手里的和场上的议程都算，议程任务结算后牌会收走，不用另外排除。
+    private static IEnumerable<OwnedCard> HeldAgendas(Campaign campaign) =>
+        campaign.OwnedCards.Where(card => card.Seat == "p1"
+            && campaign.Story!.Package.Cards.Single(item => item.Id == card.CardDefId).Preparation?.AgendaKind is not null);
+
+    public static int ExcessAgendas(Campaign campaign) =>
+        campaign.Story!.Book.Preparation?.Agenda?.Limit is { } limit ? Math.Max(0, HeldAgendas(campaign).Count() - limit) : 0;
 
     public static bool HasEarnedVillainChoice(Campaign campaign) => PendingEarnedVillain(campaign) is not null;
 

@@ -2414,7 +2414,7 @@ type PreparationDeck = { id: string; name?: string; nameZh?: string } & (
 type StoryPreparation = {
   timePeriod?: number;
   decks: PreparationDeck[];
-  agenda?: { setsToChoose: number; cardsPerSet: number; draw: number };
+  agenda?: { setsToChoose: number; cardsPerSet: number; draw: number; limit?: number };
   shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number };
   startingBalances: { heroXp: number; commanderXp: number; credits: number; influence: number; creditsPerHero?: number };
   startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[];
@@ -2486,7 +2486,7 @@ type OwnedCard = {
 
 议程整备待选使用 `POST /api/campaigns/{id}/story/choice`，提交 `{version, choiceId, optionId}`，返回本席的最新存档。买入和完成都复用整备接口的校验。任务选择仍按第 11 节返回房间。
 
-整备牌效果沿用同一接口。本席的 `story.choice.kind` 为 `campaign.preparation`，按服务器给的 `options` 提交。可选效果支持本轮跳过。选中效果后可以按候选取消，抽牌前效果须处理才能继续。此时本席收到 `preparation.choiceRequired: true`，买卖、撤销和完成整备会返回 409。选择和候选随存档恢复。英雄方有尚可使用的物品折扣时，收到 `preparation.firstShopDiscount`。战役单位取得也用 `campaign.preparation` 待选。开局设置后即使没有 `preparation.status` 也可能出现。单位候选只给指挥官方，双方的 `story.waitingFor` 都是 `p1`，处理完才能开任务。
+整备牌效果沿用同一接口。本席的 `story.choice.kind` 为 `campaign.preparation`，按服务器给的 `options` 提交。`agenda.limit` 是指挥官方整备结束时手里和场上合计最多留几张议程，省略时不限。超过时点完成不会结束整备，本席改为收到同一种待选，选项是可弃的议程（选项 ID 为持有牌 ID），一次弃一张，弃到上限后自动完成整备。可选效果支持本轮跳过。选中效果后可以按候选取消，抽牌前效果须处理才能继续。此时本席收到 `preparation.choiceRequired: true`，买卖、撤销和完成整备会返回 409。选择和候选随存档恢复。英雄方有尚可使用的物品折扣时，收到 `preparation.firstShopDiscount`。战役单位取得也用 `campaign.preparation` 待选。开局设置后即使没有 `preparation.status` 也可能出现。单位候选只给指挥官方，双方的 `story.waitingFor` 都是 `p1`，处理完才能开任务。
 
 议程排序待选只向指挥官方提供 `story.choice.agendaReturnOrder`，格式为 `{cardDefId, label}[]`。数组按放回后的牌堆顺序排列，第一项在最上面。首次待选为空数组。`options` 列出剩余可选牌及完成选项。此字段只在排序期间出现。
 

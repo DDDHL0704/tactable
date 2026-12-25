@@ -301,6 +301,59 @@ public sealed class CampaignPreparationEffectTests
         Assert.DoesNotContain("外勤改派", hero.ToJsonString());
     }
 
+    // 点完成时议程超过上限，要弃到上限才算整备结束。没超过的照常结束。
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(1, 2)]
+    [InlineData(3, 0)]
+    public async Task CommanderDiscardsAgendasDownToTheLimitBeforeFinishing(int limit, int discards)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["agenda"]!["limit"] = limit;
+            AddCards(package, """
+                [
+                  {"id":"notice-a","name":"限行通告","deck":"议程","side":"p1","preparation":{"agendaKind":"secret"}},
+                  {"id":"notice-b","name":"宵禁通告","deck":"议程","side":"p1","preparation":{"agendaKind":"secret"}}
+                ]
+                """);
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记样例牌",
+            addCards = new[] { new { cardDefId = "notice-a" }, new { cardDefId = "notice-b" }, new { cardDefId = "side-agenda" } }
+        });
+        var agendas = adjusted["ownedCards"]!.AsArray().Where(card => (string)card!["cardDefId"]! is "notice-a" or "notice-b" or "side-agenda")
+            .Select(card => (string)card!["id"]!).ToHashSet();
+        Assert.Equal(3, agendas.Count);
+        await SettleOpening(app, game);
+        await game.Change(game.HeroHttp, "finish");
+
+        var officer = await game.Change(game.OfficerHttp, "finish");
+        for (var left = discards; left > 0; left--)
+        {
+            Assert.True((bool)officer["preparation"]!["choiceRequired"]!);
+            var choice = Choice(officer);
+            Assert.Equal($"议程牌最多留 {limit} 张，还要弃 {left} 张", (string?)choice["prompt"]);
+            Assert.True(agendas.SetEquals(OptionIds(choice)));
+            Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);
+            using var denied = await game.Post(game.OfficerHttp, "finish");
+            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            using var early = await game.TryOpen(game.OfficerHttp, "next");
+            Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+            var dropped = OptionIds(choice)[0];
+            agendas.Remove(dropped);
+            officer = await Choose(game, game.OfficerHttp, choice, dropped);
+        }
+
+        Assert.Equal(3 - discards, agendas.Count);
+        Assert.True(agendas.IsSubsetOf(officer["ownedCards"]!.AsArray().Select(card => (string)card!["id"]!)));
+        Assert.Null(officer["story"]!["choice"]);
+        await game.Open("next");
+    }
+
     private static async Task SettleOpening(TactableApp app, PreparationGame game, bool heroAlreadyJoined = false)
     {
         var room = await game.Open("first");
