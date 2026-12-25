@@ -905,6 +905,14 @@ internal sealed partial class EffectExecution
                 return;
             arguments["count"] = JsonSerializer.SerializeToElement(count);
         }
+        // 任务可以让其他来源的精度减值失效。任务自己的减值照算，减值也不影响检定。
+        if (operation.Type == "modifyRoll" && ArgText("field") == "accuracy" && arguments["delta"].GetInt32() < 0
+            && Definition.Source.Kind is not ("scenario" or "mission")
+            && rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId)?.Script?.IgnoreAccuracyPenalties == true)
+        {
+            state.Details.Add("本任务忽略精度减值。");
+            return;
+        }
         var rerollFlag = operation.Type == "rerollDie" && ArgText("recordFlag") is { } flag
             ? Source.Flag(flag) : null;
         RecordOutput(operation.Type, arguments, rerollFlag);

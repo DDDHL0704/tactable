@@ -102,6 +102,41 @@ public sealed class StoryRangedAttackTests
         Assert.DoesNotContain("借位", roll.Label);
     }
 
+    // 任务忽略精度减值时，状态和单位的减值不算，任务自己写的减值和各种加值照算。
+    [Theory]
+    [InlineData(false, -4)]
+    [InlineData(true, 0)]
+    public async Task MissionCanIgnoreAccuracyPenaltiesFromOtherSources(bool ignore, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var app = new TactableApp();
+        var (_, _, view) = await Attack(app, null, null, 0, false, timeout.Token, condition: "hidden", customize: package =>
+        {
+            var scenario = package["scenarios"]![0]!;
+            var script = scenario["script"]!.AsObject();
+            script.Remove("rangedAttackLinks");
+            if (ignore)
+                script["ignoreAccuracyPenalties"] = true;
+            var effects = new JsonArray();
+            foreach (var (id, kind, reference, delta) in new[]
+                     {
+                         ("shaky", "unit", "p1-unit-1", -2), ("steady", "unit", "p1-unit-1", 1),
+                         ("night", "scenario", (string)scenario["id"]!, -1)
+                     })
+                effects.Add(new JsonObject
+                {
+                    ["id"] = id, ["schemaVersion"] = 1, ["mode"] = "triggered", ["timing"] = new JsonArray("attack.roll"),
+                    ["source"] = new JsonObject { ["kind"] = kind, ["ref"] = reference },
+                    ["operations"] = new JsonArray(new JsonObject
+                    {
+                        ["type"] = "modifyRoll", ["roll"] = "current", ["field"] = "accuracy", ["delta"] = delta
+                    })
+                });
+            package["effects"] = effects;
+        });
+        Assert.Equal(expected, Assert.Single(view.Rolls).Modifiers.Accuracy);
+    }
+
     [Theory]
     [InlineData("crate", null)]
     [InlineData("missing", 0)]
@@ -123,7 +158,7 @@ public sealed class StoryRangedAttackTests
 
     private static async Task<(string Room, string Player, TableView View)> Attack(TactableApp app, string? from,
         string? to, int accuracy, bool optional, CancellationToken token, bool wall = false, bool hidden = false,
-        int? required = null)
+        int? required = null, string? condition = null, Action<JsonNode>? customize = null)
     {
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
@@ -180,6 +215,7 @@ public sealed class StoryRangedAttackTests
                 face["block"] = 0;
                 face["dodge"] = 0;
             }
+        customize?.Invoke(package);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
@@ -191,6 +227,8 @@ public sealed class StoryRangedAttackTests
         var attacker = start.Figures.Single(item => item.Owner == "p1");
         await hero.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
         await hero.Apply(new { type = "activation.end" }, token);
+        if (condition is not null)
+            await hero.Apply(new { type = "figure.adjust", figureId = defender.Id, conditionsAdd = new[] { condition } }, token);
         var active = await guard.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         if (required.HasValue)
         {
