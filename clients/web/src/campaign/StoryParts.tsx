@@ -300,6 +300,11 @@ export function StoryComm(props: {
         )}
       </div>
       <footer className="comm-foot">
+        {!last && (
+          <button className="story-quiet" onClick={onDone}>
+            跳过全部
+          </button>
+        )}
         <button className="story-go" autoFocus onClick={next}>
           {last ? "收到" : "下一条"}
         </button>

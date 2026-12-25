@@ -217,7 +217,7 @@ export function StoryGallery() {
   const inBoard = (
     <>
       {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
-      {screen === "event" && <StoryComm events={sampleStory.events} objectives={sampleNewObjectives} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
+      {screen === "event" && <StoryComm events={Array.from({ length: Number(q.get("n") ?? 1) }, (_, k) => ({ ...sampleStory.events[0], seq: k }))} objectives={sampleNewObjectives} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
     </>
   );
 
