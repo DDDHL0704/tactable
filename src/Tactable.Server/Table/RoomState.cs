@@ -328,4 +328,5 @@ internal sealed record RoomSummary(
     string RoomId, string Code, string Name, string Mode, string PackageId,
     Dictionary<string, SeatView> Seats, DateTimeOffset UpdatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Finished);

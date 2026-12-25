@@ -8,6 +8,33 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignTests
 {
+    // 已经分出胜负的房间在列表里标出来，撤销后恢复。
+    [Fact]
+    public async Task RoomListMarksDecidedRoomsUntilTheResultIsUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+
+        async Task<bool> Finished() =>
+            Assert.Single((await http.GetFromJsonAsync<JsonArray>("/api/rooms", token))!)!["finished"] is not null;
+        Assert.False(await Finished());
+        var resultId = (string?)package["scenarios"]![0]!["script"]!["results"]![0]!["id"];
+        await officer.Apply(new { type = "story.end", resultId }, token);
+        Assert.True(await Finished());
+        await officer.Apply(new { type = "undo" }, token);
+        Assert.False(await Finished());
+    }
+
     [Fact]
     public async Task SettlementRestoresHistoryAndRoomAfterRestart()
     {
