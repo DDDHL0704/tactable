@@ -1031,7 +1031,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 攻击覆盖可填 `unarmed: true`，只在战役英雄手上没有可用武器时生效。装备牌翻至暗面或停用后按徒手攻击，拿回后自动换回武器。需要再按剧情限定时可加 `tracker`。`attack` 使用近战、相邻范围和两颗固定攻击骰，内容包填写对应的骰子编号。可攻击目标限相邻敌对棋子，`action.available` 中的攻击标签为“徒手攻击”，客户端仍提交 `attack.declare`。省略 `surges` 时从空的能力列表开始。剧本可在 `attack.beforeDeclare` 检查 `attack.unarmed`，用 `test` 和 `addSurge` 在检定通过时给本次攻击增加涌动能力。
 
-场景可填 `attackRedirects: [{unitDefId, strain}]`，让该单位的同阵营英雄可替它成为攻击目标。服务器要求英雄在场、与原目标相邻，且该英雄的占格对本次攻击合法。防守方在 `attack.redirect` 中选择一个替代占格或保留原目标。替代者立即承受指定疲劳，再以它为目标继续宣告。装备与防御都按实际目标计算。疲劳、占格选择和这次攻击一起撤销。
+场景可填 `attackRedirects: [{unitDefId, strain, healthyOnly?}]`，让该单位的同阵营英雄可替它成为攻击目标。`healthyOnly: true` 时负伤的英雄不能替。服务器要求英雄在场、与原目标相邻，且该英雄的占格对本次攻击合法。防守方在 `attack.redirect` 中选择一个替代占格或保留原目标。替代者立即承受指定疲劳，再以它为目标继续宣告。装备与防御都按实际目标计算。疲劳、占格选择和这次攻击一起撤销。
 
 `attack.declare` 由当前激活的棋子使用。宣告成功扣 1 个攻击行动。非英雄每枚棋子每次激活只能花 1 个行动攻击。激活中的 `attack.declare` 和手动 `attack.roll` 共用这个额度。英雄有剩余行动时可以再次攻击。效果给的额外攻击按效果规则处理。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
 
