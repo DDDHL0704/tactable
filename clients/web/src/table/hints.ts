@@ -35,9 +35,21 @@ const exception = (o: TerrainOverride, n: Names) =>
 
 export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, TokenDef>, n: Names): MapHint[] {
   const out: MapHint[] = [];
+  // 公开正面、放在地上的标记物（路障之类）让所在格多一层地形限制，有的还收入格费、挡数格。
+  const onTokens: MapHint[] = [];
+  const told = new Set<string>();
+  for (const t of tokens) {
+    const def = t.defId ? tokenDefs.get(t.defId) : undefined;
+    const rules = tokenRules(t, def, map, n);
+    if (!rules.length) continue;
+    onTokens.push({ key: `k${t.id}`, cells: [[t.x, t.y]], text: `${tokenName(t, def)}：${rules.join("；")}` });
+    if (def?.terrain) told.add(`${t.x},${t.y}`);
+  }
   (map.terrainOverrides ?? []).forEach((o, i) => {
-    if (!o.cells.length || isTerrainNow(o, n.trackers)) return;
-    out.push({ key: `t${i}`, cells: o.cells, text: exception(o, n) });
+    // 标记的说明里已经写了这格的例外，不再叠一条：悬停只出一条，叠着会漏掉“不可通行”。
+    const cells = o.cells.filter(([x, y]) => !told.has(`${x},${y}`));
+    if (!cells.length || isTerrainNow(o, n.trackers)) return;
+    out.push({ key: `t${i}`, cells, text: exception(o, n) });
   });
   if (map.lookoutCells?.length) out.push({ key: "lookout", cells: map.lookoutCells, text: "瞭望格：从这里看出去、从外面看进来，视线和距离都不受墙和棋子阻挡" });
   for (const e of map.edges) {
@@ -45,13 +57,7 @@ export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, To
     const text = e.passThrough.map((p) => `${who(p, n)}可以穿过${p.adjacent ? "（要贴着这条边）" : ""}${when(p, n)}`).join("；");
     out.push({ key: `e${e.id}`, edgeId: e.id, text });
   }
-  // 公开正面、放在地上的标记物（路障之类）让所在格多一层地形限制，有的还收入格费、挡数格。
-  for (const t of tokens) {
-    const def = t.defId ? tokenDefs.get(t.defId) : undefined;
-    const rules = tokenRules(t, def, map, n);
-    if (rules.length) out.push({ key: `k${t.id}`, cells: [[t.x, t.y]], text: `${tokenName(t, def)}：${rules.join("；")}` });
-  }
-  return out;
+  return [...out, ...onTokens];
 }
 
 /**

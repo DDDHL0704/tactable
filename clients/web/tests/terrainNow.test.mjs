@@ -45,4 +45,5 @@ test("标记占的格子另有例外时，标记的说明跟着写出来", () =>
   const text = Object.fromEntries(mapHints(map, tokens, defs, names(caved(0))).map((h) => [h.key, h.text]));
   assert.equal(text.kb1, "路障：不可通行；scout在这里按普通地形算");
   assert.equal(text.kb2, "路障：不可通行");
+  assert.equal(text.t2, undefined);
 });
