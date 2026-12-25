@@ -294,6 +294,8 @@ export type RoomSummary = {
   seats: Record<Seat, SeatInfo>;
   updatedAt: string;
   campaignId?: string;
+  /** 已经分出胜负，还没结算或归档。 */
+  finished?: boolean;
 };
 
 // ---- 桌面状态（CONTRACT 第 8 节） ----

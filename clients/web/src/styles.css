@@ -456,6 +456,9 @@ select {
   border-radius: var(--radius);
   background: var(--panel-2);
 }
+.room.finished {
+  opacity: 0.55;
+}
 .room .seats {
   margin-left: auto;
   display: flex;
@@ -4052,6 +4055,13 @@ a.button.primary {
   margin: 0;
   font-size: 13px;
   color: var(--text-2);
+}
+.cp-tale {
+  display: grid;
+  gap: 0.5em;
+  margin-top: 6px;
+  max-width: 60em;
+  line-height: 1.7;
 }
 .cp-changes b {
   margin-right: 8px;

@@ -186,6 +186,22 @@ export function Briefing(props: {
   );
 }
 
+/** 跳过可选任务后读的那段剧情，盖在战役页上。 */
+export function SkipTale({ book, seat, story, onDone }: { book?: Storybook | null; seat: Seat | null; story: StoryText; onDone: () => void }) {
+  useEsc(onDone);
+  const s = skin(book, seat, "story-veil");
+  return toBody(
+    <div className={s.className} style={s.style}>
+      <article className="skip-tale sk-panel" role="dialog" aria-label="跳过任务后的剧情">
+        <Paras className="brief-text" text={storyZh(story)} />
+        <button className="story-go" autoFocus onClick={onDone}>
+          继续
+        </button>
+      </article>
+    </div>,
+  );
+}
+
 /** 回合开始的横幅，几秒后自己淡出（hold 时常驻，给样例页截图用）。放在地图区域里。 */
 export function RoundBanner(props: { book?: Storybook | null; seat: Seat | null; round: number; threat?: { from: number; to: number } | null; hold?: boolean; onDone?: () => void }) {
   const { book, seat, round, threat, hold, onDone } = props;

@@ -212,6 +212,22 @@
   gap: 20px;
 }
 
+/* 跳过可选任务后的一段剧情：只有几句话，按正文宽度收窄。 */
+.skip-tale {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 64px);
+  padding: 34px 36px 24px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 24px;
+}
+.skip-tale .brief-text {
+  overflow-y: auto;
+}
+.skip-tale .story-go {
+  justify-self: end;
+}
+
 .brief-head {
   display: flex;
   align-items: center;
@@ -372,11 +388,13 @@
   color: var(--sk-text, var(--text));
 }
 
-.skin-p1 .briefing {
+.skin-p1 .briefing,
+.skin-p1 .skip-tale {
   animation: p1-boot 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.skin-p2 .briefing {
+.skin-p2 .briefing,
+.skin-p2 .skip-tale {
   animation: p2-flicker 0.5s linear;
 }
 
@@ -2037,6 +2055,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .briefing,
+  .skip-tale,
   .story-comm,
   .brief-holo::after,
   .me-mark img,

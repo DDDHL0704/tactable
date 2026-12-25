@@ -85,7 +85,8 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   // 自己战役正在打的房间，上面的战役那一条已经能直接进，不再列第二遍。
   const mine = new Set(sorted.map((c) => c.activeRoomId));
   // 战役列表没回来前先不列，免得自己的房间闪一下又换成上面那条；读不到战役时照列，还有路进房间。
-  const open = campaignList.items || campaignList.error ? (rooms?.filter((r) => !mine.has(r.roomId)) ?? []) : [];
+  // 打完再来一局时新旧房间同名并排，已经打完的排后面。
+  const open = (campaignList.items || campaignList.error ? (rooms?.filter((r) => !mine.has(r.roomId)) ?? []) : []).sort((a, b) => Number(Boolean(a.finished)) - Number(Boolean(b.finished)));
   return (
     <div className="lobby">
       <header className="lobby-head">
@@ -129,9 +130,9 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
         <ul className="rooms">
           {open.map((r) => (
             <li key={r.roomId}>
-              <button className="room" onClick={() => onEnter(r.roomId)}>
+              <button className={r.finished ? "room finished" : "room"} onClick={() => onEnter(r.roomId)}>
                 <strong>{r.name}</strong>
-                <span className="muted">{modeText[r.mode]}</span>
+                <span className="muted">{r.finished ? "已打完" : modeText[r.mode]}</span>
                 <span className="seats">
                   {(["p1", "p2"] as const).map((s) => (
                     <span key={s} className={`seat ${s} ${r.seats[s].connected ? "on" : ""}`}>
