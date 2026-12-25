@@ -17,7 +17,7 @@ public sealed class StoryChoiceTests
             [
               {"id":"delivery","name":"分发补给","when":{"type":"round","timing":"end"},
                 "choice":{"seat":"p2","options":["receive"],"optional":true}},
-              {"id":"receive","name":"领取补给","mode":"manual","when":{"type":"manual"},"hint":{"text":"领取"}}
+              {"id":"receive","name":"领取补给","story":{"text":"领取补给"},"mode":"manual","when":{"type":"manual"},"hint":{"text":"领取"}}
             ]
             """);
         using var imported = await StoryDataTests.Import(http, package);

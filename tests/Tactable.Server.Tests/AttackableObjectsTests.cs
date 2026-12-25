@@ -294,8 +294,8 @@ public sealed class AttackableObjectsTests
             [
               {"id":"breach","name":"门已受重创","when":{"type":"objectDamage",
                 "target":{"kind":"door","doorId":"north"},"op":"gte","value":"health"}},
-              {"id":"open","name":"北门已开","when":{"type":"door","doorId":"north","state":"opened"}},
-              {"id":"removed","name":"北门已拆","when":{"type":"door","doorId":"north","state":"removed"}}
+              {"id":"open","name":"北门已开","story":{"text":"北门已开"},"when":{"type":"door","doorId":"north","state":"opened"}},
+              {"id":"removed","name":"北门已拆","story":{"text":"北门已拆"},"when":{"type":"door","doorId":"north","state":"removed"}}
             ]
             """);
         var die = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
@@ -358,8 +358,8 @@ public sealed class AttackableObjectsTests
         if (retain)
             targetSetup["attackable"]!["retainOnDefeat"] = true;
         scenario["script"]!["events"] = JsonNode.Parse("""
-            [{"id":"destroyed","name":"标记物摧毁","when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"}},
-             {"id":"disabled","name":"补给箱失能","when":{"type":"objectDamage","target":{"kind":"token","ref":"crate"},"op":"gte","value":"health"}}]
+            [{"id":"destroyed","name":"标记物摧毁","story":{"text":"标记物摧毁"},"when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"}},
+             {"id":"disabled","name":"补给箱失能","story":{"text":"补给箱失能"},"when":{"type":"objectDamage","target":{"kind":"token","ref":"crate"},"op":"gte","value":"health"}}]
             """);
         var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
         unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
