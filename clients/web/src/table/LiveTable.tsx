@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { TableClient, type ConnectionState } from "../api/hub";
+import { stepping } from "../api/once";
 import { api } from "../api/rest";
 import type { ContentPackage, TableView } from "../api/types";
 import { getIdentity } from "../identity";
 import { reviewFailed } from "../campaign/CampaignPage";
 import type { Ping } from "./MapView";
+import { dimPressed, watchPresses } from "./pressed";
 import { Table, type TableActions } from "./Table";
 
 /**
@@ -48,6 +50,8 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
       client.stop();
     };
   }, [roomId]);
+
+  useEffect(watchPresses, []);
 
   useEffect(() => {
     if (!reviewOf || view || !refused) return;
@@ -102,7 +106,11 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
 
   const client = clientRef.current!;
   const actions: TableActions = {
-    do: (op) => client.do(op),
+    do: (op) => {
+      const reply = client.do(op);
+      if (!stepping(op)) dimPressed(reply);
+      return reply;
+    },
     takeSeat: (seat) => client.takeSeat(seat),
     queryReach: (id, mp) => client.queryReach(id, mp),
     queryMeasure: (from, to) => client.queryMeasure(from, to),

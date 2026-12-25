@@ -1,4 +1,5 @@
 import * as signalR from "@microsoft/signalr";
+import { once } from "./once";
 import type { Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView } from "./types";
 
 /** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
@@ -256,7 +257,9 @@ export class TableClient {
     return () => this.stateListeners.delete(f);
   }
 
-  async do(op: Op): Promise<Result> {
+  do = once((op) => this.submit(op));
+
+  private async submit(op: Op): Promise<Result> {
     // 恢复完之前不发：界面这时是锁着的，这里挡住快捷键之类漏过来的。
     if (this.state !== "online") return { ok: false, error: "正在重新连接，这步没有发出" };
     const base = Math.max(this.last?.seq ?? -1, this.acked);

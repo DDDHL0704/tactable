@@ -113,6 +113,7 @@ button:hover:not(:disabled) {
   background: var(--panel-3);
 }
 button:disabled,
+button[data-waiting],
 select:disabled {
   opacity: 0.4;
   cursor: default;
