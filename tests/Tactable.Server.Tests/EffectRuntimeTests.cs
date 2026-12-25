@@ -1477,6 +1477,44 @@ public sealed class EffectRuntimeTests
         Assert.Empty(board.Story!.Groups);
     }
 
+    // 任务规则写“某种单位被击败后不能再部署”：只限制这种单位的组。
+    [Fact]
+    public async Task DefeatRestrictionCanNameTheDefeatedUnit()
+    {
+        const string otherUnit = "p1-unit-2";
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("restrict-named-unit", "scenario", "supplies", RuleTiming.FigureDefeated,
+            """
+            {"type":"setDeploymentGroupRestrictions","groupRef":"defeat.groupId","noRedeploy":true,
+             "duration":{"type":"task"}}
+            """) with
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                $$"""{"type":"compare","ref":"defeat.figure.unitDefId","operator":"eq","value":"{{Unit}}"}""", Database.Json)
+        };
+        var room = TestRoom(package with { Effects = [effect] }) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        PackageValidation.Validate(room.Package);
+        var board = room.Board;
+        Assert.NotEqual(Unit, otherUnit);
+        board.Groups.AddRange([new("other", "p1", otherUnit, "另一种守卫", false, ["second"]), new("named", "p1", Unit, "守卫", false, ["first"])]);
+        board.Figures.AddRange([
+            NoticeFigure("second", "other", "p1", otherUnit, 1, 1) with { Health = 1 },
+            NoticeFigure("first", "named", "p1", Unit, 2, 1) with { Health = 1 }
+        ]);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("restrict-unit"));
+
+        FigureDamage.ApplyDamage(rules, "second", 1);
+        rules.Drain();
+        Assert.Empty(board.Effects.DeploymentRestrictions);
+
+        FigureDamage.ApplyDamage(rules, "first", 1);
+        rules.Drain();
+        Assert.Equal("named", Assert.Single(board.Effects.DeploymentRestrictions).GroupId);
+    }
+
     [Theory]
     [InlineData(1, "activate", 0)]
     [InlineData(3, "activate", 1)]

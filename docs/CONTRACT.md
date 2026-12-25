@@ -497,7 +497,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `token.destroyed` 在遭遇战标记物被攻击或效果摧毁、已经离场后触发，移除不算。窗口提供 `destroyed.tokenDefId`、`destroyed.owner`（归属方，没有时为空）、`destroyed.seat`（动手的一方）、`destroyed.figure`（动手的棋子，可能为空）、`destroyed.space`（原来所在格，可作 `anchor`）和 `destroyed.damage`（最后一次伤害实际承受的伤害，不超过剩余生命，直接摧毁为 0）。门被打坏不触发。
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
 - `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
-- `figure.defeated` 可用 `defeat.figure.cost` 读取被击败棋子的单体费用：单棋子单位取部署费，多棋子单位取补员费，同伴为 0。
+- `figure.defeated` 可用 `defeat.figure.cost` 读取被击败棋子的单体费用：单棋子单位取部署费，多棋子单位取补员费，同伴为 0。用 `defeat.figure.unitDefId` 认出是哪个单位，例如 `{"type":"compare","ref":"defeat.figure.unitDefId","operator":"eq","value":"guard"}`。同样受部署组可见性限制。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
 - `minDamage` 按棋子当前已承受的伤害筛选 `figure` 或 `hero`。下限为非负整数，填 1 可只列出有伤害的棋子。
