@@ -10,10 +10,11 @@ const vite = await createServer({
   logLevel: "error",
   appType: "custom",
   server: { middlewareMode: true, ws: false },
-  optimizeDeps: { noDiscovery: true },
+  optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { mapHints, terrainNow } = await vite.ssrLoadModule("/src/table/hints.ts");
+const { mapHints } = await vite.ssrLoadModule("/src/table/hints.ts");
+const { terrainNow } = await vite.ssrLoadModule("/src/table/terrain.ts");
 
 const map = {
   id: "m", width: 4, height: 2, edges: [], terrain: ["....", "..#."],
