@@ -1,0 +1,144 @@
+import { useSyncExternalStore } from "react";
+import { IconSound } from "./icons";
+
+/**
+ * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
+ */
+export type Cue = "turn" | "roll" | "hit" | "defeat" | "door" | "round";
+
+/** 一个音：从 at 秒开始响 len 秒，音高从 from 滑到 to。 */
+type Tone = { at: number; len: number; wave: OscillatorType; from: number; to: number; gain: number };
+/** 一段噪声：过一个带通滤波，中心频率从 from 滑到 to。骰子落桌、击中、门的摩擦声都靠它。 */
+type Hiss = { at: number; len: number; from: number; to: number; gain: number };
+
+const CUES: Record<Cue, { len: number; tones?: Tone[]; hiss?: Hiss[] }> = {
+  // 叫人回来的那一声：上行两个音，和下面几个闷响分得开。
+  turn: {
+    len: 0.45,
+    tones: [
+      { at: 0, len: 0.16, wave: "sine", from: 660, to: 660, gain: 0.2 },
+      { at: 0.13, len: 0.32, wave: "sine", from: 990, to: 990, gain: 0.2 },
+    ],
+  },
+  // 几下越来越密、越来越轻的磕碰。
+  roll: { len: 0.4, hiss: [0, 0.11, 0.2, 0.27, 0.32].map((at, i) => ({ at, len: 0.045, from: 2600 - i * 250, to: 1500, gain: 0.32 - i * 0.05 })) },
+  hit: { len: 0.2, tones: [{ at: 0, len: 0.16, wave: "triangle", from: 190, to: 70, gain: 0.34 }], hiss: [{ at: 0, len: 0.09, from: 1400, to: 500, gain: 0.3 }] },
+  defeat: { len: 0.45, tones: [{ at: 0, len: 0.45, wave: "triangle", from: 230, to: 48, gain: 0.36 }], hiss: [{ at: 0, len: 0.2, from: 900, to: 200, gain: 0.25 }] },
+  door: { len: 0.4, tones: [{ at: 0.32, len: 0.08, wave: "triangle", from: 110, to: 80, gain: 0.3 }], hiss: [{ at: 0, len: 0.34, from: 350, to: 1500, gain: 0.2 }] },
+  round: {
+    len: 0.45,
+    tones: [
+      { at: 0, len: 0.45, wave: "triangle", from: 147, to: 147, gain: 0.24 },
+      { at: 0.06, len: 0.39, wave: "triangle", from: 220, to: 220, gain: 0.16 },
+    ],
+  },
+};
+
+const KEY = "tactable.muted";
+let muted = localStorage.getItem(KEY) === "1";
+const watchers = new Set<() => void>();
+
+let audio: AudioContext | null = null;
+let noise: AudioBuffer | null = null;
+/** 上一声到什么时候完：挨着来的几声排开，不叠成一团。 */
+let busyUntil = 0;
+
+// 浏览器要等人点过页面才让出声：点一下或按一下键就打开。在那之前的提示音直接丢掉，不攒着一起响。
+const unlock = () => {
+  if (audio?.state === "running") return;
+  audio ??= new AudioContext();
+  void audio.resume();
+};
+window.addEventListener("pointerdown", unlock, true);
+window.addEventListener("keydown", unlock, true);
+
+// 同一间房（同一个地址）开着几个标签页时，只有最后点过、切到过的那一页出声；它关掉或去了别处，剩下的接着响。
+const tabs = new BroadcastChannel("tactable.voice");
+let voice = true;
+const speak = () => {
+  voice = true;
+  tabs.postMessage({ at: location.hash, on: true });
+};
+const hush = (hash: string) => voice && tabs.postMessage({ at: hash, on: false });
+tabs.onmessage = ({ data }: MessageEvent<{ at: string; on: boolean }>) => {
+  if (data.at === location.hash) voice = !data.on;
+};
+window.addEventListener("pointerdown", speak, true);
+window.addEventListener("focus", speak);
+window.addEventListener("pagehide", () => hush(location.hash));
+window.addEventListener("hashchange", (e) => {
+  hush(new URL(e.oldURL).hash);
+  speak();
+});
+
+/** 响一声；delay 是晚多少毫秒响（命中要等骰子落定）。 */
+export function playCue(cue: Cue, delay = 0) {
+  if (muted || !voice || audio?.state !== "running") return;
+  const { len, tones = [], hiss = [] } = CUES[cue];
+  const start = Math.max(audio.currentTime + delay / 1000, busyUntil);
+  busyUntil = start + len;
+  // 起音留几毫秒、收尾按指数落下去，免得“啪”一声。
+  const shape = (gain: number, at: number, length: number) => {
+    const g = audio!.createGain();
+    g.gain.setValueAtTime(0.0001, start + at);
+    g.gain.exponentialRampToValueAtTime(gain, start + at + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + at + length);
+    g.connect(audio!.destination);
+    return g;
+  };
+  for (const t of tones) {
+    const o = audio.createOscillator();
+    o.type = t.wave;
+    o.frequency.setValueAtTime(t.from, start + t.at);
+    o.frequency.exponentialRampToValueAtTime(t.to, start + t.at + t.len);
+    o.connect(shape(t.gain, t.at, t.len));
+    o.start(start + t.at);
+    o.stop(start + t.at + t.len);
+  }
+  for (const h of hiss) {
+    if (!noise) {
+      noise = audio.createBuffer(1, audio.sampleRate / 2, audio.sampleRate);
+      const data = noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const n = audio.createBufferSource();
+    n.buffer = noise;
+    const f = audio.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(h.from, start + h.at);
+    f.frequency.exponentialRampToValueAtTime(h.to, start + h.at + h.len);
+    n.connect(f).connect(shape(h.gain, h.at, h.len));
+    n.start(start + h.at);
+    n.stop(start + h.at + h.len);
+  }
+}
+
+function setMuted(on: boolean) {
+  muted = on;
+  localStorage.setItem(KEY, on ? "1" : "0");
+  watchers.forEach((f) => f());
+}
+
+/** 静音开关：一个喇叭图标，静音时划一道。打开时响一声，听得到音量。 */
+export function MuteButton() {
+  const off = useSyncExternalStore(
+    (f) => {
+      watchers.add(f);
+      return () => watchers.delete(f);
+    },
+    () => muted,
+  );
+  return (
+    <button
+      className="icon"
+      aria-pressed={off}
+      title={off ? "打开声音" : "静音"}
+      onClick={() => {
+        setMuted(!off);
+        if (off) playCue("turn");
+      }}
+    >
+      <IconSound size={16} off={off} />
+    </button>
+  );
+}

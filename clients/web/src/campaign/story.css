@@ -212,6 +212,22 @@
   gap: 20px;
 }
 
+/* 跳过可选任务后的一段剧情：只有几句话，按正文宽度收窄。 */
+.skip-tale {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 64px);
+  padding: 34px 36px 24px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 24px;
+}
+.skip-tale .brief-text {
+  overflow-y: auto;
+}
+.skip-tale .story-go {
+  justify-self: end;
+}
+
 .brief-head {
   display: flex;
   align-items: center;
@@ -372,11 +388,13 @@
   color: var(--sk-text, var(--text));
 }
 
-.skin-p1 .briefing {
+.skin-p1 .briefing,
+.skin-p1 .skip-tale {
   animation: p1-boot 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.skin-p2 .briefing {
+.skin-p2 .briefing,
+.skin-p2 .skip-tale {
   animation: p2-flicker 0.5s linear;
 }
 
@@ -1984,8 +2002,14 @@
 .story-page {
   height: 100%;
   overflow: auto;
-  padding: 56px 32px 96px;
+  padding: 56px 32px 0;
   background: var(--bg);
+}
+/* 底部的空不能写成滚动容器的 padding：里面钉在底边的东西会停在这段空的上面。 */
+.story-page::after {
+  content: "";
+  display: block;
+  height: 96px;
 }
 
 .story-gallery-bar {
@@ -2031,6 +2055,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .briefing,
+  .skip-tale,
   .story-comm,
   .brief-holo::after,
   .me-mark img,
@@ -2527,8 +2552,10 @@
   color: var(--muted);
 }
 
-/* 底栏本来就钉在窗口底边（.prep-panel footer），这里只把已挑的几格摆到左边。 */
+/* 底栏本来就钉在窗口底边（.prep-panel footer）。牌阵从它下面滚过去，所以整条用实底，上沿一道线分开；已挑的几格摆到左边。 */
 .prep-panel.sd-choose > footer {
+  background: var(--panel);
+  box-shadow: 0 -1px 0 var(--line-2), 0 -10px 18px rgba(0, 0, 0, 0.35);
   align-items: center;
   justify-content: space-between;
   gap: 16px;

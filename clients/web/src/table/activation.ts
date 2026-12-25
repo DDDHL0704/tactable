@@ -1,4 +1,4 @@
-import type { ActionOption, Activation, ContentPackage, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
+import { otherSeat, type ActionOption, type Activation, type ContentPackage, type Figure, type Group, type Seat, type TableView, type UnitDef } from "../api/types";
 
 /**
  * 激活标记（契约第 8 节）。部署组默认 1 个标记，两名英雄的战役每位英雄 2 个，三名英雄时全队轮转 1 个额外的。
@@ -78,6 +78,27 @@ export function nextFigures(view: TableView): Figure[] {
   return [...own, ...(a.companionFigureIds ?? []).filter((id) => !own.includes(id))]
     .map((id) => view.figures.find((f) => f.id === id))
     .filter((f): f is Figure => Boolean(f) && !f!.defeated && f!.x !== null && !done.has(f!.id) && f!.id !== a.figureId);
+}
+
+/**
+ * 轮到哪一方激活：有组正在激活就是它那一方；否则先手方先激活，之后双方轮流，按用掉的激活标记数比；
+ * 一方没有剩余标记了，另一方接着连续激活。只算地图上还有没被击败棋子的部署组。
+ * 返回 null 表示双方都激活完了（或者还没摆棋子）。平台不强制顺序，这里只是推算出来提示玩家。
+ */
+export function whoseTurn(view: TableView): Seat | null {
+  // 服务器给了 action（自动结算地基）就照它：activeSeat 是现在能推进流程的一方，状态阶段里是指挥官方。
+  if (view.action) return view.action.phase === "activation" ? view.action.activeSeat : null;
+  if (view.activation) return view.activation.seat;
+  // 服务器记了轮到谁（#104）就照它；下面的推算只给不发这个字段的旧服务器用。
+  if (turnKnown(view)) return view.activationTurn ?? null;
+  const mine = (s: Seat) => view.groups.filter((g) => g.owner === s);
+  const ready = (s: Seat) => mine(s).filter((g) => groupOnMap(view, g)).reduce((n, g) => n + Math.max(0, tokensOf(g) - usedOf(g)), 0);
+  const done = (s: Seat) => mine(s).reduce((n, g) => n + usedOf(g), 0);
+  const first = view.initiative;
+  const second = otherSeat(first);
+  if (!ready(first)) return ready(second) ? second : null;
+  if (!ready(second)) return first;
+  return done(first) <= done(second) ? first : second;
 }
 
 /** 战役停在状态阶段（部署和增援窗口）：这时不能开始激活，也不能再结束回合。 */

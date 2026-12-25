@@ -8,6 +8,7 @@ import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
@@ -35,6 +36,8 @@ const HINT = 0xb994f0;
 const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
+/** 可落格的绿。 */
+const REACH = 0x5fc98b;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -503,6 +506,15 @@ class Board3D {
   /** 逐枚放置已选的落点（带序号）和刚倒下的棋子（红叉加名字），各自一层，和待选框互不清掉。 */
   private pickLayer = new THREE.Group();
   private fallenLayer = new THREE.Group();
+  /** 对方刚才走的路和打的人，和 2D 画同一份数据。 */
+  private foeLayer = new THREE.Group();
+  /** 掉血数字、落下去的门板：放完就清。burst 记已经放过的，接着来的一步带着它也不重放。 */
+  private burstLayer = new THREE.Group();
+  private burst = new Set<string>();
+  /** 正在滑动或落下的棋子：离现在的位置还差多少（开始时的差）。 */
+  private slides = new Map<string, { off: THREE.Vector3; start: number }>();
+  /** 自己刚拖过去的那枚，不再滑一遍。 */
+  private dropped: string | null = null;
   /** 地形和通行例外提示（#184）：淡紫虚线，透明的底接住悬停好显示说明。 */
   private hintLayer = new THREE.Group();
   /** 拖着正在行动的棋子时走过的路线。 */
@@ -570,7 +582,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -607,7 +619,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -617,6 +629,7 @@ class Board3D {
 
   private frame = (now: number) => {
     this.animatePings(now);
+    this.animateMoments(now);
     this.controls.update();
     this.fitHuds();
     this.renderer.render(this.scene, this.camera);
@@ -936,7 +949,9 @@ class Board3D {
         this.pieceLayer.add(g);
       }
       const st = this.stack.get(f.id);
-      if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2 + (st?.dx ?? 0), FLOOR, f.y + f.h / 2 + (st?.dy ?? 0));
+      const at = new THREE.Vector3(f.x + f.w / 2 + (st?.dx ?? 0), FLOOR, f.y + f.h / 2 + (st?.dy ?? 0));
+      g.userData.at = at;
+      if (this.down?.pick?.id !== f.id) g.position.copy(at);
       g.scale.setScalar(st?.s ?? 1);
       g.userData.cells = f.w;
       const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
@@ -969,7 +984,9 @@ class Board3D {
         this.pieceLayer.add(g);
       }
       g.userData.top = Boolean(st?.top);
-      if (this.down?.pick?.id !== t.id) g.position.set(t.x + 0.5 + (st?.dx ?? 0), FLOOR, t.y + 0.5 + (st?.dy ?? 0));
+      const at = new THREE.Vector3(t.x + 0.5 + (st?.dx ?? 0), FLOOR, t.y + 0.5 + (st?.dy ?? 0));
+      g.userData.at = at;
+      if (this.down?.pick?.id !== t.id) g.position.copy(at);
       g.scale.setScalar(st?.s ?? 1);
     }
     for (const [id, g] of this.pieces)
@@ -1100,7 +1117,7 @@ class Board3D {
 
   setMarks(selectedId: string | null, reach: ReachCell[] | null, los: [number, number, number, number][] | null, figures: Figure[]) {
     clearGroup(this.markLayer);
-    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? 0x5fc98b : 0xe8b14a, 0.3, 0.05));
+    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
     for (const [x1, y1, x2, y2] of los ?? []) {
       const a = new THREE.Vector3(x1, 0.42, y1);
       const b = new THREE.Vector3(x2, 0.42, y2);
@@ -1128,17 +1145,19 @@ class Board3D {
     const lift = 0.07;
     for (const m of marks ?? []) {
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
-      this.choiceLayer.add(flatSquare(x, y, s, s, CHOICE, m.hot ? 0.28 : 0.1, lift));
+      // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）。
+      const color = m.cell ? REACH : CHOICE;
+      this.choiceLayer.add(flatSquare(x, y, s, s, color, m.hot ? 0.28 : 0.1, lift));
       // 线宽、虚线长短按 2D 的描边折成格子比例（一格 48 像素）；实线的横边两头各伸出半个线宽，补上四个角。
       const t = m.hot ? 0.07 : 0.045;
-      const [dash, gap, o] = m.hot ? [2, 0, t / 2] : [0.21, 0.125, 0];
+      const [dash, gap, o] = m.hot || m.cell ? [2, 0, t / 2] : [0.21, 0.125, 0];
       for (const [x1, y1, x2, y2] of [
         [x - o, y, x + s + o, y],
         [x + s + o, y + s, x - o, y + s],
         [x + s, y, x + s, y + s],
         [x, y + s, x, y],
       ])
-        dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, CHOICE);
+        dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, color);
     }
   }
 
@@ -1406,6 +1425,85 @@ class Board3D {
     for (const id of [...this.pingStart.keys()]) if (!ids.has(id)) this.pingStart.delete(id);
   }
 
+  /** 对方刚才走的路和打的人：贴着地面，虚线是走，实线是打，起点和被打的一方脚下各一个圈。 */
+  setFoeTrail(trail: FoeTrail | null | undefined) {
+    clearGroup(this.foeLayer);
+    if (!trail) return;
+    const color = seatColors(this.box)[trail.seat];
+    const ring = ([x, y]: [number, number], r: number) => {
+      const m = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.06, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.06, y);
+      this.foeLayer.add(m);
+    };
+    for (const m of trail.moves) {
+      ring(m.from, m.r * 0.6);
+      const t = trimmed(m);
+      if (t) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 0.16, 0.1, 0.06, false, color);
+    }
+    const t = trail.shot && trimmed(trail.shot);
+    if (t) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 99, 0, 0.065, false, color);
+    if (trail.shot) ring(trail.shot.to, trail.shot.r);
+  }
+
+  /** 这一步的短动画：棋子滑过来或落下、门板沉下去、掉血数字往上冒，和 2D 的时长一样。只动画面，点击照常按新位置。 */
+  play(m: Moments | null | undefined) {
+    if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
+    const slide = (id: string, off: THREE.Vector3) => {
+      const g = this.pieces.get(id);
+      if (!g || this.down?.pick?.id === id) return;
+      this.slides.set(id, { off, start: m.at });
+      g.position.add(off);
+    };
+    for (const v of m.moved) if (v.id !== this.dropped) slide(v.id, new THREE.Vector3(v.dx, 0, v.dy));
+    for (const id of m.placed) slide(id, new THREE.Vector3(0, 0.9, 0));
+    this.dropped = null;
+    const once = (key: string, o: THREE.Object3D, start: number, step: (k: number) => void) => {
+      this.burst.add(key);
+      o.visible = false;
+      o.userData.burst = { start, step };
+      this.burstLayer.add(o);
+    };
+    for (const h of m.hurt) {
+      if (this.burst.has(h.key)) continue;
+      const s = textSprite(h.text, "rgba(196,44,36,0.95)");
+      s.position.set(h.x + h.w / 2, 0.8, h.y + h.w / 2);
+      once(h.key, s, h.at + h.after, (k) => {
+        s.position.y = 0.8 + k * 0.5;
+        s.material.opacity = Math.min(1, k * 6, (1 - k) * 4);
+      });
+    }
+    for (const d of m.doors) {
+      const e = edgeSegment(d.edgeId);
+      if (!e || this.burst.has(d.key)) continue;
+      const flat = e[1] === e[3];
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(flat ? 0.94 : 0.12, 0.5, flat ? 0.12 : 0.94), new THREE.MeshStandardMaterial({ color: 0xb8722a, roughness: 0.45, metalness: 0.35 }));
+      panel.position.set((e[0] + e[2]) / 2, FLOOR + 0.25, (e[1] + e[3]) / 2);
+      once(d.key, panel, d.at, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
+    }
+  }
+
+  private animateMoments(now: number) {
+    for (const [id, s] of this.slides) {
+      const g = this.pieces.get(id);
+      const k = Math.min(1, Math.max(0, (now - s.start) / SLIDE_MS));
+      if (!g || this.down?.pick?.id === id) this.slides.delete(id);
+      else {
+        g.position.copy(g.userData.at as THREE.Vector3).addScaledVector(s.off, (1 - k) ** 2);
+        if (k === 1) this.slides.delete(id);
+      }
+    }
+    for (const o of [...this.burstLayer.children]) {
+      const { start, step } = o.userData.burst as { start: number; step: (k: number) => void };
+      const k = (now - start) / BURST_MS;
+      if (k >= 1) clearGroup(wrapOne(this.burstLayer, o));
+      else if (k >= 0) {
+        o.visible = true;
+        step(k);
+      }
+    }
+  }
+
   private animatePings(now: number) {
     for (const m of [...this.pingLayer.children] as THREE.Mesh[]) {
       const start = this.pingStart.get(m.userData.ping as number);
@@ -1593,6 +1691,7 @@ class Board3D {
       return;
     }
     if (d.cell) {
+      this.dropped = d.pick.id;
       if (d.pick.kind === "figure") p.onFigureDrop(d.pick.id, d.cell[0], d.cell[1], d.route);
       else p.onTokenDrop(d.pick.id, d.cell[0], d.cell[1]);
     }
@@ -1686,6 +1785,15 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setFallen(latest.current.fallen);
   }, [ready, fallenKey]);
+
+  // 排在 setPieces 后面：棋子先摆到新位置，再从旧位置滑过来。
+  useEffect(() => {
+    if (ready) boardRef.current?.play(props.moments);
+  }, [ready, props.moments]);
+  const trailKey = JSON.stringify(props.foeTrail ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setFoeTrail(latest.current.foeTrail);
+  }, [ready, trailKey]);
 
   const hudSpace = props.hudSpace ?? 0;
   useEffect(() => {

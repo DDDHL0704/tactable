@@ -2,18 +2,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
+import { useAttention } from "../ui/attention";
+import { MuteButton } from "../ui/sound";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey, Sides } from "./StoryCampaign";
-import { skin, useSeatPalette } from "./StoryParts";
-import { bookName, earnedLines, sideName, storyZh, type MissionLoadout, type Storybook } from "./story";
+import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
+import { bookName, earnedLines, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { onCampaignVersion } from "./versionPing";
-import { choosingIn, type ActiveChoice } from "./activeChoices";
+import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
 
 const SEATS: Seat[] = ["p1", "p2"];
 /** 两个人各开一页，对方开任务、结算、改资料都要自己冒出来；存档很小，几秒读一次就够。 */
 const POLL_MS = 4000;
+/** 页面藏着时几次才读一次：轮到自己整备要能提醒，但不用那么勤。 */
+const HIDDEN_EVERY = 5;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** 草稿和它依据的存档。base 是开始改时存档的样子，用来分清哪部分是自己改的。 */
@@ -95,6 +99,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 只放出错信息；保存成功看按钮上的"已保存"。
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [joining, setJoining] = useState(false);
+  const [, setSkipsRead] = useState(0);
 
   /** 收下一份最新存档：草稿按 rebase 跟上，对方动了自己正改着的那一方就标出来。 */
   const adopt = (c: Campaign) => {
@@ -110,13 +115,14 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   };
   const adoptRef = useRef(adopt);
   adoptRef.current = adopt;
-  // 房外待选（#672）：任务房间在等本人选择时，回房间的入口写“回房选择”。跟存档一起按轮询节奏读，页面藏着时不读。
+  // 房外待选（#672）：任务房间在等本人选择时，回房间的入口写“回房选择”。跟存档一起按轮询节奏读，页面藏着时读得慢一些。
   const [choices, setChoices] = useState<ActiveChoice[] | null>(null);
 
   useEffect(() => {
     let live = true;
+    let skipped = 0;
     const tick = async () => {
-      if (document.hidden) return;
+      if (document.hidden && ++skipped % HIDDEN_EVERY) return;
       // 只读、不碰草稿，存档锁着（正在提交）时照读。读失败留着上一份。
       api.activeChoices().then(
         (l) => live && setChoices(l),
@@ -172,6 +178,11 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
 
   const you = campaign?.story?.you ?? null;
   const prep = campaign?.preparation ?? null;
+  useAttention(
+    campaign ? campaignWaits(campaign, Boolean(book?.preparation), choosingIn(choices, campaign.id, campaign.activeRoomId)) : [],
+    // 有没有整备写在内容包里：故事书没读到以前先不算，免得一打开就当成新来的事响一声。
+    Boolean(campaign && (!campaign.story || book) && choices),
+  );
   // 自己整备完，长长的整备台一收，页面变短，人会被留在下面的资料区：回到顶上，下一步在那里。
   const prepping = Boolean(you && prep?.status?.[you] === "inProgress");
   const wasPrepping = useRef(false);
@@ -320,15 +331,18 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     Boolean(config && prep?.setupComplete && !prep.status && !active && forcedNext) &&
     owned.some((o) => o.seat === "p1" && cards.get(o.cardDefId)?.preparation?.agendaKind === "forcedMission" && cards.get(o.cardDefId)?.preparation?.missionId === forcedNext);
   // 任务记录：最新的在上面。跳过的可选任务按 afterTasks（跳过时已有几条记录）插到对应位置。
-  type HistoryItem = { kind: "task"; task: CampaignTask } | { kind: "skip"; stepId: string; by: Seat };
+  type HistoryItem = { kind: "task"; task: CampaignTask } | ({ kind: "skip" } & SkippedStep);
   const history: HistoryItem[] = [];
   const skipped = campaign.story?.skipped ?? [];
   campaign.tasks.forEach((task, i) => {
-    for (const k of skipped) if (k.afterTasks === i) history.push({ kind: "skip", stepId: k.stepId, by: k.by });
+    for (const k of skipped) if (k.afterTasks === i) history.push({ kind: "skip", ...k });
     history.push({ kind: "task", task });
   });
-  for (const k of skipped) if (k.afterTasks >= campaign.tasks.length) history.push({ kind: "skip", stepId: k.stepId, by: k.by });
+  for (const k of skipped) if (k.afterTasks >= campaign.tasks.length) history.push({ kind: "skip", ...k });
   history.reverse();
+  // 跳过才有的那段剧情：双方各弹一次，读过记在本机；接着又打了任务的就是旧事，不再弹。
+  const skipKey = (stepId: string) => `story-skip:${campaign.id}:${stepId}`;
+  const skipTale = skipped.find((k) => k.story && k.afterTasks >= campaign.tasks.length && !localStorage.getItem(skipKey(k.stepId)));
   const scenarioName = (id: string) => {
     const s = pkg?.scenarios.find((x) => x.id === id);
     return s ? zhName(s) : id;
@@ -573,6 +587,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         {!campaign.story && <input className="ed-title" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
         <span className="spacer" />
         {notice && <span className={notice.bad ? "cp-notice bad" : "cp-notice"}>{notice.text}</span>}
+        <MuteButton />
         {!active && (
           // 没有改动时“已保存”只是个状态，不占信号黄。
           <button className={dirty ? "primary" : undefined} disabled={!dirty || busy} onClick={() => void guard(saveChanges)}>
@@ -706,6 +721,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   <header>
                     <strong>{seatName(h.by)}跳过可选任务</strong>
                   </header>
+                  {h.story && (
+                    <details className="reward-math">
+                      <summary>剧情</summary>
+                      <Paras className="cp-tale" text={storyZh(h.story)} />
+                    </details>
+                  )}
                 </li>
               ) : (
                 <li key={h.task.roomId} className={h.task.status} ref={reviewFailure?.roomId === h.task.roomId ? (el) => el?.scrollIntoView({ block: "center" }) : undefined}>
@@ -764,6 +785,18 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         <button className="ghost cp-delete" disabled={busy} onClick={remove}>
           删除战役
         </button>
+      )}
+      {skipTale && (
+        <SkipTale
+          key={skipTale.stepId}
+          book={book}
+          seat={you}
+          story={skipTale.story!}
+          onDone={() => {
+            localStorage.setItem(skipKey(skipTale.stepId), "1");
+            setSkipsRead((n) => n + 1);
+          }}
+        />
       )}
     </div>
   );
