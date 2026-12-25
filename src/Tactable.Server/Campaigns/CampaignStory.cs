@@ -8,7 +8,11 @@ namespace Tactable.Server.Campaigns;
 internal sealed record CampaignHero(string Id, string UnitDefId, string Name, string? NameZh);
 internal sealed record ForcedMission(string MissionId, int? ThreatLevel, string? AgendaCardId = null);
 internal sealed record AgendaSideMission(string MissionId, string OwnedCardId);
-internal sealed record CampaignSkippedStep(string StepId, string By, int AfterTasks);
+internal sealed record CampaignSkippedStep(string StepId, string By, int AfterTasks)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryText? Story { get; init; }
+}
 
 internal sealed record CampaignStory(
     string StorybookId, PackageDef Package, Dictionary<string, Guid> Players, CampaignHero[] Heroes, string? StepId)

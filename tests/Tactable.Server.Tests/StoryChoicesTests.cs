@@ -12,6 +12,7 @@ public sealed class StoryChoicesTests
     [InlineData("main-skip")]
     [InlineData("mission-skip")]
     [InlineData("mixed")]
+    [InlineData("story-without-skip")]
     public async Task InvalidChoicesAndSkipLinksAreRejected(string invalid)
     {
         await using var app = new TactableApp();
@@ -33,6 +34,9 @@ public sealed class StoryChoicesTests
                 steps[2]!["kind"] = "mission";
                 steps[2]!["missionId"] = "main-a";
                 steps[2]!["skipTo"] = "optional-first";
+                break;
+            case "story-without-skip":
+                steps[2]!["skipStory"] = JsonNode.Parse("""{"text":"多余的跳过剧情"}""");
                 break;
             case "mixed":
                 steps[2]!["missionIds"]![0] = "side";
@@ -126,6 +130,9 @@ public sealed class StoryChoicesTests
             var story = view["story"]!;
             Assert.Equal(new[] { ("optional-first", chooser, 1), ("optional-second", chooser, 1) },
                 story["skipped"]!.AsArray().Select(item => ((string)item!["stepId"]!, (string)item["by"]!, (int)item["afterTasks"]!)));
+            // 写了跳过剧情的节点才带这段文字。
+            Assert.False(story["skipped"]![0]!.AsObject().ContainsKey("story"));
+            Assert.Equal("你们抄了近路。", (string?)story["skipped"]![1]!["story"]!["textZh"]);
             Assert.False(story.AsObject().ContainsKey("skippedSteps"));
             Assert.Equal(new[] { "main-a", "main-b" }, story["next"]!.AsArray().Select(item => (string?)item));
             Assert.Equal(chooser, (string?)story["choicesBy"]);
@@ -214,7 +221,8 @@ public sealed class StoryChoicesTests
                "byResult":{"done":{"epilogue":{"text":"任务尾声"},
                 "rewards":[{"seat":"p1","kind":"value","name":"经验","amount":3}]
                } } },
-              {"id":"optional-second","kind":"choice","chooseBy":"{{chooser}}","missionIds":["side"],"skipTo":"main"},
+              {"id":"optional-second","kind":"choice","chooseBy":"{{chooser}}","missionIds":["side"],"skipTo":"main",
+               "skipStory":{"text":"Short road","textZh":"你们抄了近路。"} },
               {"id":"main","kind":"choice","chooseBy":"{{chooser}}","missionIds":["main-a","main-b"]}
             ]}
             """);

@@ -48,6 +48,10 @@ public sealed record StoryStep(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationAfter? PreparationAfter { get; init; }
+
+    // 跳过这个节点时才读的一段剧情。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryText? SkipStory { get; init; }
 }
 public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
 
