@@ -86,7 +86,7 @@ function canvasTexture(c: HTMLCanvasElement) {
 
 /** 没有图的圆片：底色加首字。 */
 /** 没图时的顶面：底色加名字首字。w、h 是占格，画布按同样比例画，大单位的椭圆底座上字不变形。 */
-function glyphFace(color: string, label: string, ink = "rgba(0,0,0,0.72)", w = 1, h = 1) {
+function glyphFace(color: string, label: string, ink = iconInk(color), w = 1, h = 1) {
   const k = 128 / Math.min(w, h);
   const c = document.createElement("canvas");
   c.width = w * k;
