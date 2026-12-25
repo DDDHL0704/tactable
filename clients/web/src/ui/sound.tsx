@@ -52,9 +52,28 @@ const unlock = () => {
 window.addEventListener("pointerdown", unlock, true);
 window.addEventListener("keydown", unlock, true);
 
+// 同一间房（同一个地址）开着几个标签页时，只有最后点过、切到过的那一页出声；它关掉或去了别处，剩下的接着响。
+const tabs = new BroadcastChannel("tactable.voice");
+let voice = true;
+const speak = () => {
+  voice = true;
+  tabs.postMessage({ at: location.hash, on: true });
+};
+const hush = (hash: string) => voice && tabs.postMessage({ at: hash, on: false });
+tabs.onmessage = ({ data }: MessageEvent<{ at: string; on: boolean }>) => {
+  if (data.at === location.hash) voice = !data.on;
+};
+window.addEventListener("pointerdown", speak, true);
+window.addEventListener("focus", speak);
+window.addEventListener("pagehide", () => hush(location.hash));
+window.addEventListener("hashchange", (e) => {
+  hush(new URL(e.oldURL).hash);
+  speak();
+});
+
 /** 响一声；delay 是晚多少毫秒响（命中要等骰子落定）。 */
 export function playCue(cue: Cue, delay = 0) {
-  if (muted || audio?.state !== "running") return;
+  if (muted || !voice || audio?.state !== "running") return;
   const { len, tones = [], hiss = [] } = CUES[cue];
   const start = Math.max(audio.currentTime + delay / 1000, busyUntil);
   busyUntil = start + len;

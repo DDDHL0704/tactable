@@ -80,6 +80,15 @@ export function StoryLayer({
     localStorage.setItem(seenKey, JSON.stringify(all));
     return all;
   });
+  // 同一个人开着两页：在一页读过，另一页的弹窗跟着收起。
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      const mark = e.key === seenKey ? parseReadMark(e.newValue) : null;
+      if (mark) setSeen(mark);
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [seenKey]);
   const fresh = unreadEvents(story?.events ?? [], seen);
   // 新公布的目标：没有待读通讯时一直跟着当前目标走（入座后才看得到自己的目标），
   // 有新通讯时和那之前比，多出来的跟着这一批通讯一起念。

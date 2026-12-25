@@ -110,7 +110,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const tokenDefs = useMemo(() => tokenDefMap(pkg.tokens), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
   // 这一步的变化：短动画和音效。不在这一页时只响“轮到你”，掷骰、命中这些不出声。
-  const moments = useMoments(live);
+  const moments = useMoments(live, connection === "online");
   useEffect(() => {
     if (!moments || document.hidden) return;
     const after = reducedMotion() ? 0 : moments.after;
@@ -304,6 +304,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       setMeasure(null);
     }
   }, [view.seq]);
+
+  // 对方把结局撤销了：开着的结算弹窗跟着收起。
+  const noResult = Boolean(live.story && !live.story.result);
+  useEffect(() => {
+    if (noResult) setSettling(false);
+  }, [noResult]);
 
   // 换图（或撤销换图）后旧地图上的选中、攻击目标都不作数了。
   const lastMap = useRef(view.map.id);
@@ -1403,7 +1409,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       </main>
       <SeatPanel side="near" planning={planning} onPlanning={setPlanning} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
-        <Log view={view} onChat={actions.chat} />
+        <Log view={view} online={connection === "online"} onChat={actions.chat} />
       </aside>
     </div>
   );
@@ -1632,13 +1638,16 @@ function UndoButton({ view, undo, seatName }: { view: TableView; undo: (op: Op) 
 
 // ---------- 战场中央的状态条 ----------
 
-/** 前后两份桌面差了什么（见 moments.ts），地图动画和音效共用。两秒后不再给出，切换平面和立体时不会重播旧的。 */
-function useMoments(view: TableView): Moments | null {
-  const ref = useRef<{ view: TableView; moments: Moments | null }>({ view, moments: null });
+/**
+ * 前后两份桌面差了什么（见 moments.ts），地图动画和音效共用。两秒后不再给出，切换平面和立体时不会重播旧的。
+ * 断线期间落下的步子不补播：重连后的第一份桌面只当起点。
+ */
+function useMoments(view: TableView, online: boolean): Moments | null {
+  const ref = useRef<{ view: TableView; online: boolean; moments: Moments | null }>({ view, online, moments: null });
   // 在渲染里算：棋子在新位置第一次画出来之前，就要知道它从哪滑过来。
-  if (ref.current.view !== view) {
-    const next = diffMoments(ref.current.view, view, performance.now());
-    ref.current = { view, moments: next ? carryOver(ref.current.moments, next) : ref.current.moments };
+  if (ref.current.view !== view || ref.current.online !== online) {
+    const next = online && ref.current.online ? diffMoments(ref.current.view, view, performance.now()) : null;
+    ref.current = { view, online, moments: next ? carryOver(ref.current.moments, next) : ref.current.moments };
   }
   const { moments } = ref.current;
   return moments && performance.now() - moments.at < 2000 ? moments : null;
@@ -3224,6 +3233,7 @@ function SeatPanel(p: {
             <span className={`seat-dot ${info.connected ? "on" : ""}`} title={info.connected ? "在线" : "不在线"} />
             <strong>{info.label}</strong>
             <span className="muted">{info.nickname ?? "空座"}</span>
+            {info.playerId && !info.connected && <span className="seat-away">不在线</span>}
           </div>
           {armyCost > 0 && (
             <span className="army-cost" title={view.mode === "skirmish" ? "这一方部署组和升级牌的费用合计" : "这一方部署组的费用合计"}>
@@ -4374,8 +4384,44 @@ function LogBatchItem({ batch: b, open, onToggle }: { batch: LogBatch; open: boo
   );
 }
 
+const LEFT_KEY = "tactable.left";
+/**
+ * 上次离开（页面藏到后台、关掉、断线）时最后一条记录的时间，日志从它后面画一道线。记在本机，关掉再打开也认得。
+ * back 每回来一次加一，日志按它翻到那道线。
+ */
+function useLeftAt(view: TableView, online: boolean) {
+  const last = useRef(view.log.at(-1)?.at);
+  last.current = view.log.at(-1)?.at;
+  const [left, setLeft] = useState<{ at: number | null; back: number }>(() => {
+    const stored = JSON.parse(localStorage.getItem(LEFT_KEY) ?? "null") as { room: string; at: string } | null;
+    return { at: stored?.room === view.roomId ? Date.parse(stored.at) : null, back: 0 };
+  });
+  const move = useRef((away: boolean) => {
+    if (!away) return setLeft((l) => ({ ...l, back: l.back + 1 }));
+    if (!last.current) return;
+    localStorage.setItem(LEFT_KEY, JSON.stringify({ room: view.roomId, at: last.current }));
+    setLeft((l) => ({ ...l, at: Date.parse(last.current!) }));
+  });
+  useEffect(() => {
+    const visible = () => move.current(document.hidden);
+    const leave = () => move.current(true);
+    document.addEventListener("visibilitychange", visible);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("pagehide", leave);
+    };
+  }, []);
+  const was = useRef(online);
+  useEffect(() => {
+    if (was.current !== online) move.current(!online);
+    was.current = online;
+  }, [online]);
+  return left;
+}
+
 /** 日志和聊天按时间排在一起，聊天行带昵称。日志按批次折叠：默认只看结果，点开看每一步和数值。 */
-function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void }) {
+function Log({ view, online, onChat }: { view: TableView; online: boolean; onChat: (text: string) => void }) {
   const boxRef = useRef<HTMLOListElement>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -4389,7 +4435,7 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
     // 聊天的 key 同样不用下标：视图只带最近 50 条，满了以后下标整体前移。
     const nth = new Map<string, number>();
     return [
-      ...logBatches(view.log).map((b) => ({ key: `l${b.key}`, at: b.at, node: <LogBatchItem key={`l${b.key}`} batch={b} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
+      ...logBatches(view.log).map((b) => ({ key: `l${b.key}`, at: b.at, end: Date.parse(b.lines.at(-1)!.at), mine: b.seat === view.you, node: <LogBatchItem key={`l${b.key}`} batch={b} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
       ...view.chat.map((c) => {
         const n = nth.get(c.at) ?? 0;
         nth.set(c.at, n + 1);
@@ -4397,6 +4443,8 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
         return {
           key,
           at: Date.parse(c.at),
+          end: Date.parse(c.at),
+          mine: false,
           node: (
             <li key={key} className={`chat ${c.seat ?? ""}`}>
               <b>{c.nickname}</b>
@@ -4406,7 +4454,11 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
         };
       }),
     ].sort((a, b) => a.at - b.at);
-  }, [view.log, view.chat, open]);
+  }, [view.log, view.chat, view.you, open]);
+  // 离开之后多出来的从哪条开始。自己接着动过手，就算都看过了，不再画线。
+  const left = useLeftAt(view, online);
+  const since = left.at === null ? -1 : items.findIndex((it) => it.end > left.at!);
+  const newFrom = since > 0 && !items.slice(since).some((it) => it.mine) ? since : -1;
   // 只滚日志自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，
   // 底部出一个“新 N 条”，点了回到底部（界面检查第 17 条）。
   // 看最后一行变没变来判断有没有新内容，不看条数：视图只带最近 200 条日志、50 条聊天，满了以后条数不再涨。
@@ -4427,6 +4479,12 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
     if (stick.current) box.scrollTop = box.scrollHeight;
     else setUnread((n) => n + Math.max(items.filter((it) => !before.keys.has(it.key)).length, 1));
   }, [tail]);
+  // 回来时翻到那道线：新的一屏放得下就还在底部，放不下就从第一条新的看起。
+  const markRef = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const [box, mark] = [boxRef.current, markRef.current];
+    if (box && mark) box.scrollTop += mark.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, [left.back]);
   const toBottom = () => {
     const box = boxRef.current;
     if (box) box.scrollTop = box.scrollHeight;
@@ -4443,7 +4501,18 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
           if (stick.current) setUnread(0);
         }}
       >
-        {items.map((it) => it.node)}
+        {items.map((it, i) =>
+          i === newFrom ? (
+            <Fragment key={it.key}>
+              <li ref={markRef} className="log-left">
+                离开后
+              </li>
+              {it.node}
+            </Fragment>
+          ) : (
+            it.node
+          ),
+        )}
         {unread > 0 && (
           <li className="log-unread">
             <button onClick={toBottom}>新 {unread} 条</button>

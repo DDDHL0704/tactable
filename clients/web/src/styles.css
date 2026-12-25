@@ -860,6 +860,11 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.seat-name .seat-away {
+  flex: none;
+  font-size: 12px;
+  color: var(--danger);
+}
 .seat-head strong {
   color: var(--text);
   font-size: 16px;
@@ -2202,6 +2207,22 @@ button.initiative:hover {
 }
 .log-box .log {
   flex: 1;
+}
+/* 离开之后多出来的记录从这道线往下。 */
+.log li.log-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  font-size: 11px;
+  color: var(--accent);
+}
+.log li.log-left::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.45;
 }
 /* 往上翻日志时来了新内容：粘在日志框底边中间，点了回到底部。 */
 .log li.log-unread {
