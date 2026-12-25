@@ -38,3 +38,12 @@ test("到了阈值的格子画成地形，不再另给提示；原来的地图�
   assert.deepEqual(map.terrain, ["....", "..#."]);
   assert.deepEqual(mapHints(map, [], new Map(), names(caved(2))).map((h) => h.key), ["t2"]);
 });
+
+test("标记占的格子另有例外时，标记的说明跟着写出来", () => {
+  const tokens = [{ id: "b1", defId: "block", x: 2, y: 1, faceUp: true, label: "路障" }, { id: "b2", defId: "block", x: 3, y: 0, faceUp: true, label: "路障" }];
+  const defs = new Map([["block", { id: "block", name: "路障", terrain: "x" }]]);
+  const text = Object.fromEntries(mapHints(map, tokens, defs, names(caved(0))).map((h) => [h.key, h.text]));
+  assert.equal(text.kb1, "路障：不可通行；scout在这里按普通地形算");
+  assert.equal(text.kb2, "路障：不可通行");
+  assert.equal(text.t2, undefined);
+});

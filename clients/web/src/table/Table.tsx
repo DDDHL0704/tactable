@@ -2964,6 +2964,9 @@ function ActivationStatus({
   const ending = buttons.find((b) => b.type === "endActivation");
   // 行动用完后灰着的移动、攻击、休息都只是因为没行动了，不再摆，留下还能用的（疲劳换移动点、免费能力）和“结束激活”。
   const actions = buttons.filter((b) => b.type !== "endActivation" && (b.enabled || actionsLeft > 0));
+  // 有移动点却走不了（攻击后不能再动的单位、被推停了）：地图上没有可走的格子，把服务器给的原因写在点数后面。
+  const move = mine && !view.action?.choice ? option(view, "figure.move") : undefined;
+  const stuck = move && !move.enabled && move.reason ? `，${move.reason}` : "";
   return (
     <span className={`hud-active ${act.seat}`}>
       {mine ? "" : "对方："}
@@ -2979,7 +2982,7 @@ function ActivationStatus({
       {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
       {(view.action?.movementPoints ?? 0) > 0 && (
         <span className="act-left">
-          移动 <b>{view.action!.movementPoints}</b> 点
+          移动 <b>{view.action!.movementPoints}</b> 点{stuck}
         </span>
       )}
       {(view.action?.strainMoveUses ?? 0) > 0 && <span className="act-left">疲劳换点 {view.action!.strainMoveUses}/2</span>}
@@ -3608,7 +3611,7 @@ function TokenInspector(p: {
 }) {
   const { token, view, def } = p;
   // 地形、入格费、挡数格（#1091），和地图上的提示同一份说法。
-  const rules = tokenRules(token, def, p.seatName);
+  const rules = tokenRules(token, def, view.map, { units: p.units, trackers: view.trackers, seatName: p.seatName });
   // 启用补给的任务（桌上有公共补给牌堆）里，英雄方点通用补给箱：只能由在场的已登记英雄领取，领了就抽一张补给牌。
   const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
   const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
