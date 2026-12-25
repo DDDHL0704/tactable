@@ -533,6 +533,8 @@
 .comm-foot {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
   padding-top: 2px;
 }
 
@@ -2476,11 +2478,111 @@
   }
 }
 
-/* 英雄方挑支线：和开局设置同一种面板，候选按卡图排。 */
-.sd-choose h3 small {
-  margin-left: 8px;
-  font: 600 12px var(--font-num);
+/* 英雄方挑支线：左边候选按卡图排，右边放大看一张，底下是已经挑的几格。候选有几十张时页面往下滚，看牌和确定都留在屏幕里。 */
+.sd-choose > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sd-choose > header input {
+  width: 240px;
+}
+
+.sd-choose-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* 总高让出底栏和页面底边，矮屏上牌缩一点，中文在剩下的高度里滚。 */
+.sd-look {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 8px;
+  max-height: calc(100vh - 190px);
+}
+
+.sd-look .sd-face {
+  aspect-ratio: 2 / 3;
+  height: min(405px, 45vh);
+}
+
+.sd-look h4 {
+  margin: 4px 0 0;
+  font-size: 15px;
+}
+
+.sd-look p {
+  margin: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  white-space: pre-line;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--muted);
+}
+
+/* 底栏本来就钉在窗口底边（.prep-panel footer），这里只把已挑的几格摆到左边。 */
+.prep-panel.sd-choose > footer {
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sd-picked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sd-picked li {
+  width: 168px;
+  height: 56px;
+  border-radius: 8px;
+}
+
+.sd-picked li:empty {
+  border: 1px dashed var(--line-2);
+}
+
+.sd-picked button {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.3;
+  font-size: 13px;
+  background: var(--panel-2);
+  border: 1px solid var(--accent);
+}
+
+.sd-picked .sd-face {
+  flex: none;
+  height: 100%;
+  aspect-ratio: 2 / 3;
+}
+
+@media (max-width: 900px) {
+  .sd-choose-body {
+    grid-template-columns: 1fr;
+  }
+  .sd-look {
+    position: static;
+    order: -1;
+    max-height: none;
+  }
 }
 
 .sd-options {
@@ -2507,6 +2609,10 @@
 
 .sd-option .sd-face {
   aspect-ratio: 2 / 3;
+}
+
+.sd-option small {
+  color: var(--accent);
 }
 
 .sd-option[aria-pressed="true"] {
