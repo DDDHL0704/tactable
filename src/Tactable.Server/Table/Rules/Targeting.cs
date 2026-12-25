@@ -12,12 +12,14 @@ internal sealed record TargetAssessment(string Id, int? Distance, string? Reason
 internal readonly record struct AttackSight(Cell? Origin = null, bool IgnoreFigures = false,
     string[]? IgnoredFigureIds = null, string? FigureSightRegionId = null)
 {
-    internal bool CanSee(BoardGeometry geometry, MeasureTarget from, MeasureTarget to, bool ignoreTargetOccupants = false)
-    {
-        IReadOnlySet<string>? ignoredFigures = IgnoredFigureIds is { Length: > 0 }
-            ? IgnoredFigureIds.ToHashSet(StringComparer.Ordinal) : null;
-        return geometry.HasSight(from, to, Origin, IgnoreFigures, ignoreTargetOccupants, ignoredFigures);
-    }
+    internal bool CanSee(BoardGeometry geometry, MeasureTarget from, MeasureTarget to, bool ignoreTargetOccupants = false) =>
+        geometry.HasSight(from, to, Origin, IgnoreFigures, ignoreTargetOccupants, IgnoredFigures());
+
+    internal IReadOnlySet<Cell> CellsUnder(BoardGeometry geometry, MeasureTarget from, MeasureTarget to, IReadOnlyCollection<Cell> cells) =>
+        geometry.CellsUnderSight(from, to, cells, Origin, IgnoreFigures, IgnoredFigures());
+
+    private IReadOnlySet<string>? IgnoredFigures() => IgnoredFigureIds is { Length: > 0 }
+        ? IgnoredFigureIds.ToHashSet(StringComparer.Ordinal) : null;
 }
 
 internal static class Targeting

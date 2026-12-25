@@ -269,6 +269,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   deploymentState?: "ready" | "readyForExchange" | "used" | "spent" | "deployed" | "open" | "reserve" | "all" | "army";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
+  attackSightThrough?: boolean;
   unitUnique?: boolean;
   unitRank?: "regular" | "elite"; hasDeploymentCard?: boolean; hasGroupAttachment?: boolean;
   maxDeploymentCostOf?: string;
@@ -424,6 +425,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - 用 `compare` 读取 `room.mode`，按 `campaign` 或 `skirmish` 选择效果分支。
 - `TargetSpec.woundedOnly: true` 只选在场、未失能的负伤棋子，用于 `figure` 和 `hero`，不能与 `healthyOnly: true` 同用。
+- `TargetSpec.attackSightThrough: true` 用于 `token` 和 `damageable`，只留本次攻击的视线经过的标记物，写“借路障加防御骰”这类规则用。视线由攻击方来画：只要有一种合法画法不经过任何候选，就算都没经过。每种画法都绕不开时，任一画法经过的候选都算。攻击方和目标自己占的格不算经过。只在攻击棋子的时点有结果，按宣告的目标格和攻击方当前的视线能力计算。
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`，遭遇战可用的编号与 `regionControlled.ref` 相同。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
 - 战役的非空间英雄筛选可用 `objectKind: "hero"` 与 `includeWithdrawn: true` 纳入撤离英雄。要同时纳入失去行动能力的英雄，再填 `includeIncapacitated: true`。用 `forEachTarget` 逐人发放标记时，内层 `changeMarker.target` 用 `kind: "context"`、`selector: "iteration.target"`、`objectKind: "hero"` 和相同的纳入选项。
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。对单位来源效果可填 `perActivation` 覆盖本次激活内最多执行次数，按单位棋子实例计数；同一调用的 `times` 受剩余次数限制。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
