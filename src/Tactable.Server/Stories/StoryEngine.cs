@@ -262,7 +262,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             foreach (var tracker in setup.Trackers ?? [])
             {
                 board.Trackers.RemoveAll(item => item.Id == tracker.Id);
-                var entry = new TrackerView(tracker.Id, ContentName.Display(tracker.Name, tracker.NameZh), tracker.Owner, tracker.Value);
+                var entry = new TrackerView(tracker.Id, ContentName.Display(tracker.Name, tracker.NameZh), tracker.Owner, tracker.Value)
+                    { Hidden = tracker.Hidden };
                 board.Trackers.Add(ModePreset.WithTrackerValue(entry, entry.Value));
             }
             foreach (var group in setup.Groups.Where(group => !group.Reserve))

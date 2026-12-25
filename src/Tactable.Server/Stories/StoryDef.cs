@@ -363,7 +363,12 @@ public sealed record StoryGroupStats
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrainImmune { get; init; }
 }
-public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
+public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value)
+{
+    // 只给剧本判断用，不发给玩家，变动也不公开。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; init; }
+}
 public sealed record StoryEventDef(
     string Id, string Name, string? NameZh, StoryCondition When, string? Repeat, string? Mode,
     string? Audience, StoryText? Story, StoryText? Hint, StoryAction[]? Actions)
