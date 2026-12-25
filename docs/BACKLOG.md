@@ -955,3 +955,4 @@
 - [x] 剧情可以给场上的小组换部署牌（`group.changeUnit`）：棋子留在原地，编号、伤害、状态和激活标记不变，攻防和生命按新牌算。
 - [x] 效果可以只选本次攻击视线经过的标记物（`TargetSpec.attackSightThrough`），用来写“借路障加防御骰，路障替着挨打”。
 - [x] 场景里英雄替别人成为攻击目标的规则可以只限健康英雄（`attackRedirects[].healthyOnly`）。
+- [x] 任务可以忽略精度减值（`script.ignoreAccuracyPenalties`）：隐匿、单位和牌带来的减值不算，任务自己写的减值照算。

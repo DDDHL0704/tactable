@@ -104,6 +104,10 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusPlacementAnywhere { get; init; }
 
+    // 攻击不受精度减值影响，本任务自己的效果除外。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IgnoreAccuracyPenalties { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? OptionalDeploymentMinHeroDistance { get; init; }
 

@@ -999,6 +999,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 剧本可设 `script.statusPlacementAnywhere: true`，让状态阶段的部署和增援在整张当前地图选空格。先结算费用窗口，再为 p1 逐枚发 `story.placeCell` 待选。选项编号为 `"x,y"`，单一候选自动选。选完才摆放和扣威胁。指定 `cells` 或 `cell` 时也检查底座、地形、占位和阻挡边。此配置下省略 `regionId`，通常只提交 `groupId` 即可。费用与落点待选同批恢复和撤销。
 
+剧本可设 `script.ignoreAccuracyPenalties: true`，整个任务里攻击不受精度减值影响。隐匿等状态的减值，以及单位、牌和议程等效果的负数 `modifyRoll` 精度修正都不算。来源是 `scenario` 或 `mission` 的效果照算，所以任务自己的减值仍写成效果，例如夜间攻击 −2 精度。各种加值不受影响。
+
 同一房间内，已入座玩家用同一个 `requestId` 重试时直接拿到第一次的结果。房间持久化最近 256 条结果，按玩家 ID 和 `requestId` 查找。一次成功的 `Do` 和它触发的剧本连锁共用一个 `batchId` 和 `seq`。日志、状态变化和可撤销操作的快照属于同一批次。整批错误不写入桌面，`undo` 一次撤回整批。
 
 带 `seq` 的普通写操作在桌面版本不一致时返回 `staleSeq`，并带中文错误短句。旧客户端可继续省略 `requestId` 和 `seq`。

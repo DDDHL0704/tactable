@@ -290,10 +290,14 @@ internal sealed partial class BoardActions
         return benefits.Count == 0 ? $"效果 {index + 1}" : string.Join("，", benefits);
     }
 
-    private ConditionModifier AttackResultModifier(RuleBatchContext rules, string? figureId, ConditionRollRole role) =>
-        board.Figures.Find(figure => figure.Id == figureId) is { Defeated: false, IsWithdrawn: false } figure
-            ? FigureConditionHooks.ResultModifiers(rules, figure.Id, role)
-            : new(role);
+    private ConditionModifier AttackResultModifier(RuleBatchContext rules, string? figureId, ConditionRollRole role)
+    {
+        if (board.Figures.Find(figure => figure.Id == figureId) is not { Defeated: false, IsWithdrawn: false } figure)
+            return new(role);
+        var modifier = FigureConditionHooks.ResultModifiers(rules, figure.Id, role);
+        return modifier.Accuracy < 0 && AttackScenario?.Script?.IgnoreAccuracyPenalties == true
+            ? modifier with { Accuracy = 0 } : modifier;
+    }
 
     private void ResolveSurge(RuleBatchContext rules, string option)
     {
