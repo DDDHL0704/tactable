@@ -2546,7 +2546,7 @@ public sealed class AttackPipelineTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         foreach (var scenario in package["scenarios"]!.AsArray())
-            scenario!["attackRedirects"] = JsonNode.Parse("""[{"unitDefId":"p2-unit-1","strain":1}]""");
+            scenario!["attackRedirects"] = JsonNode.Parse("""[{"unitDefId":"p2-unit-1","strain":1,"healthyOnly":true}]""");
         var units = package["units"]!.AsArray();
         var patrolDef = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
         patrolDef["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
@@ -2588,6 +2588,12 @@ public sealed class AttackPipelineTests
         var undone = await heroes.Apply(new { type = "undo" }, token);
         Assert.Equal(0, undone.Figures.Single(figure => figure.Id == hero.Id).Strain);
         Assert.Empty(undone.Rolls);
+
+        // 只限健康英雄时，负伤后不再询问，直接打原目标。
+        await heroes.Apply(new { type = "figure.adjust", figureId = hero.Id, flags = new { wounded = true } }, token);
+        var direct = await commander.Apply(Attack(patrol.Id, protectedFigure.Id), token);
+        Assert.Null(direct.Action.Choice);
+        Assert.Equal(protectedFigure.Id, Assert.Single(direct.Rolls).Target!.Id);
     }
 
     [Theory]

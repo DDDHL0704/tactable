@@ -717,7 +717,11 @@ public sealed record ScenarioAttackOverride(string UnitDefId, AttackDef Attack)
 
 public sealed record AttackTrackerCondition(string Id, int Value);
 
-public sealed record ScenarioAttackRedirect(string UnitDefId, int Strain);
+public sealed record ScenarioAttackRedirect(string UnitDefId, int Strain)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HealthyOnly { get; init; }
+}
 
 public sealed record ScenarioToken(string DefId, int X, int Y)
 {
