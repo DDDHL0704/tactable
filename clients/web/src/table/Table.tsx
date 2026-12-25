@@ -1868,6 +1868,7 @@ function StatusHud({
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
   const hudRef = useHudBottom(onHudBottom, onHudBase);
+  const firstRound = useRef(view.round);
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   // 先手按钮紧挨着选组的按钮，点错一下就换了先手：点两下才交出去（第一下只换成提示）。
@@ -1952,8 +1953,8 @@ function StatusHud({
         </div>
       )}
       <span className="hud-round">
-        {/* key 跟着回合：换轮时数字重新挂上，跳一下。 */}
-        第 <b key={view.round}>{view.round}</b> 回合
+        {/* key 跟着回合：换轮时数字重新挂上，跳一下；进房间、刷新时不跳。 */}
+        第 <b key={view.round} className={view.round === firstRound.current ? undefined : "turned"}>{view.round}</b> 回合
       </span>
       {/* 有棋子在行动时名字就在旁边，阶段不再写：1440 宽时省下的位置正好让状态条留在一行。 */}
       {phased && !status && !deployWindow && !view.action?.figureId && <span className="hud-phase">激活阶段</span>}
@@ -3232,8 +3233,8 @@ function SeatPanel(p: {
           <div className="seat-name">
             <span className={`seat-dot ${info.connected ? "on" : ""}`} title={info.connected ? "在线" : "不在线"} />
             <strong>{info.label}</strong>
-            <span className="muted">{info.nickname ?? "空座"}</span>
-            {info.playerId && !info.connected && <span className="seat-away">不在线</span>}
+            {/* 不在线时换掉昵称：座位条窄，再加一段会把名字挤成两行。 */}
+            {info.playerId && !info.connected ? <span className="seat-away">不在线</span> : <span className="muted">{info.nickname ?? "空座"}</span>}
           </div>
           {armyCost > 0 && (
             <span className="army-cost" title={view.mode === "skirmish" ? "这一方部署组和升级牌的费用合计" : "这一方部署组的费用合计"}>
@@ -3609,7 +3610,8 @@ function TokenInspector(p: {
   const [figureId, setFigureId] = useState(() => (mine.find((f) => f.id === acting) ?? mine.find((f) => f.id === p.lastFigure) ?? mine[0])?.id ?? "");
   const back = isTokenBack(token);
   const look = tokenLook(token, def);
-  const name = def && (token.faceUp || back) ? zhName(def) : token.label;
+  // 标记在本场可以有自己的名字（服务器写在 label 里）；自己认得的暗面标记，label 只写“暗面标记”，用定义的名字。
+  const name = def && back ? zhName(def) : tokenName(token, def);
   // 多格物件的附加格（#1078）：生命、伤害和摧毁都是整个物件的，读写主标记；互动、移动、翻面照旧用这一枚。
   // 按摧毁移除也落在主标记上，剧本据此清掉其余几格。
   const host = objectHost(view.tokens, token);
@@ -3635,7 +3637,7 @@ function TokenInspector(p: {
       </span>
       <div className="inspector-body">
         <header>
-          <strong title={def && (token.faceUp || back) ? origName(def) : undefined}>
+          <strong title={def && name === zhName(def) ? origName(def) : undefined}>
             {back ? `${name}（背面）` : name}
             {/* 打满伤害后留在原地（#404），和棋子详情一样写在名字后面。 */}
             {host.incapacitated && <span className="face-tag">失去行动能力</span>}
@@ -4387,20 +4389,19 @@ function LogBatchItem({ batch: b, open, onToggle }: { batch: LogBatch; open: boo
 const LEFT_KEY = "tactable.left";
 /**
  * 上次离开（页面藏到后台、关掉、断线）时最后一条记录的时间，日志从它后面画一道线。记在本机，关掉再打开也认得。
- * back 每回来一次加一，日志按它翻到那道线。
+ * 回来时没多出东西就不算离开过，免得之后当场看着来的也排在线下面。back 每回来一次加一，日志按它翻到那道线。
  */
-function useLeftAt(view: TableView, online: boolean) {
-  const last = useRef(view.log.at(-1)?.at);
-  last.current = view.log.at(-1)?.at;
+function useLeftAt(roomId: string, newest: number, online: boolean) {
+  const last = useRef(newest);
+  last.current = newest;
   const [left, setLeft] = useState<{ at: number | null; back: number }>(() => {
-    const stored = JSON.parse(localStorage.getItem(LEFT_KEY) ?? "null") as { room: string; at: string } | null;
-    return { at: stored?.room === view.roomId ? Date.parse(stored.at) : null, back: 0 };
+    const stored = JSON.parse(localStorage.getItem(LEFT_KEY) ?? "null") as { room: string; at: number } | null;
+    return { at: stored?.room === roomId && newest > stored.at ? stored.at : null, back: 0 };
   });
   const move = useRef((away: boolean) => {
-    if (!away) return setLeft((l) => ({ ...l, back: l.back + 1 }));
-    if (!last.current) return;
-    localStorage.setItem(LEFT_KEY, JSON.stringify({ room: view.roomId, at: last.current }));
-    setLeft((l) => ({ ...l, at: Date.parse(last.current!) }));
+    if (!away) return setLeft((l) => ({ at: l.at !== null && last.current > l.at ? l.at : null, back: l.back + 1 }));
+    localStorage.setItem(LEFT_KEY, JSON.stringify({ room: roomId, at: last.current }));
+    setLeft((l) => ({ ...l, at: last.current }));
   });
   useEffect(() => {
     const visible = () => move.current(document.hidden);
@@ -4456,7 +4457,7 @@ function Log({ view, online, onChat }: { view: TableView; online: boolean; onCha
     ].sort((a, b) => a.at - b.at);
   }, [view.log, view.chat, view.you, open]);
   // 离开之后多出来的从哪条开始。自己接着动过手，就算都看过了，不再画线。
-  const left = useLeftAt(view, online);
+  const left = useLeftAt(view.roomId, Math.max(0, ...items.map((it) => it.end)), online);
   const since = left.at === null ? -1 : items.findIndex((it) => it.end > left.at!);
   const newFrom = since > 0 && !items.slice(since).some((it) => it.mine) ? since : -1;
   // 只滚日志自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，

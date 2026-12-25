@@ -91,7 +91,7 @@ export function carryOver(prev: Moments | null, next: Moments): Moments {
 }
 
 // 光说开始、结束激活和轮次的记录：看不出动了谁、打了谁，不当“最后一步”。
-const IDLE = /开始激活|结束激活|^让过|^结束回合|进入状态阶段|完成规则选择$|宣告(自动)?攻击$|^轮到/;
+const IDLE = /开始激活|开始移动$|请求确认|结束激活|^让过|^结束回合|进入状态阶段|完成规则选择$|宣告(自动)?攻击$|^轮到/;
 
 /**
  * 对方刚做的最后一步：从最近的日志往回找对方有内容的一批，碰到自己动过手就停。
@@ -103,8 +103,14 @@ export function lastFoeStep(log: LogEntry[], me: Seat | null): LogBatch | null {
   for (let i = batches.length - 1; i >= 0; i--) {
     const b = batches[i];
     if (b.seat === me) return null;
-    const summary = b.summary.filter((s) => !IDLE.test(s));
-    if (b.seat && summary.length) return { ...b, summary };
+    // 骰面旁边的骰卡上有，这里只说谁打了谁。
+    const short = (lines: string[]) => lines.map((s) => s.replace(/，攻击骰 .*/, ""));
+    const summary = short(b.summary.filter((s) => !IDLE.test(s)));
+    if (!b.seat || !summary.length) continue;
+    // 撤销的日志只写第几步，换成撤掉的那一句。
+    const seq = summary[0].match(/撤销第 (\d+) 步/)?.[1];
+    const undone = seq && short(logBatches(log.filter((l) => l.undone && l.seq === Number(seq))).flatMap((u) => u.summary))[0];
+    return { ...b, summary: undone ? [`撤销了：${undone}`] : summary };
   }
   return null;
 }

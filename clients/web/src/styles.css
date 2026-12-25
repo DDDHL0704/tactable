@@ -5570,6 +5570,8 @@ button:disabled .deploy-cost {
   display: inline-block;
   font: 700 26px/1 var(--font-num);
   color: var(--text);
+}
+.hud-round b.turned {
   animation: round-pop 0.4s ease-out;
 }
 @keyframes round-pop {
@@ -5579,7 +5581,8 @@ button:disabled .deploy-cost {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hud-round b {
+  .hud-round b.turned,
+  .select-ring {
     animation: none;
   }
 }

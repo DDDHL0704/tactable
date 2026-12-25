@@ -54,6 +54,13 @@ test("对方最后一步跳过只说激活的记录，自己动过手就没有",
   assert.equal(lastFoeStep(lines, null), null);
 });
 
+test("对方撤销：说撤了哪一句，骰面不带", () => {
+  const undone = { ...log(2, "p1", "突击兵 1 攻击 游击手 1，攻击骰 红 2、蓝 3"), undone: true };
+  assert.deepEqual(lastFoeStep([log(1, "p2", "结束激活"), undone, log(3, "p1", "撤销第 2 步")], "p2").summary, ["撤销了：突击兵 1 攻击 游击手 1"]);
+  // 太早的日志没带回来，就照原样写第几步。
+  assert.deepEqual(lastFoeStep([log(3, "p1", "撤销第 2 步")], "p2").summary, ["撤销第 2 步"]);
+});
+
 test("等不等我动：别人的待选不算，轮到自己和自己的待选才算", () => {
   const action = (extra) => ({ phase: "activation", activeSeat: "p1", available: [], waitingFor: "p1", choice: null, ...extra });
   assert.equal(awaitingMe(view({ action: action() })), null);

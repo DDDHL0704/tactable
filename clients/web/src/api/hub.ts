@@ -4,9 +4,9 @@ import type { Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView } f
 /** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
 export type ConnectionState = "connecting" | "online" | "reconnecting" | "offline";
 
-// 两个人隔着外网玩，断线后要能自己接上：一直重试，间隔逐步拉长到 10 秒。
-const RETRY = [0, 1000, 3000, 5000];
-const retryDelay = (n: number) => RETRY[n] ?? 10_000;
+// 两个人隔着外网玩，断线后要能自己接上：一直重试，间隔逐步拉长到 5 秒。
+const RETRY = [0, 1000, 3000];
+const retryDelay = (n: number) => RETRY[n] ?? 5000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // 心跳和服务端配对（#84）：服务端每 5 秒发心跳（KeepAliveInterval），客户端 12 秒收不到任何消息就算断线，
 // 至少留两次心跳的余量，网络悄悄断掉（系统没报离线）时十几秒内发现。
@@ -96,7 +96,7 @@ export class TableClient {
     if (this.state === "online") this.setState("reconnecting");
   };
 
-  // 网络回来：连接没断就重新进房，拿最新桌面、核对没回音的操作再放开；已经断了的马上再连，不等下一次重试（最长 10 秒）。
+  // 网络回来：连接没断就重新进房，拿最新桌面、核对没回音的操作再放开；已经断了的马上再连，不等下一次重试（最长 5 秒）。
   private netUp = () => {
     console.info(`[tactable] 房间 ${this.roomId} 网络恢复`);
     if (this.state !== "reconnecting") return;
