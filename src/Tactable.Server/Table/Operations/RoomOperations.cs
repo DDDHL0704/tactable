@@ -418,6 +418,15 @@ internal sealed partial class RoomService
                     throw new OperationError("移除原因无效");
             }
         }
+        if (type is "tracker.set" or "tracker.adjust" or "tracker.remove"
+            && board.Trackers.Find(item => item.Id == input.Text("trackerId")) is { } tracker
+            && !StoryVisibility.CanSeeTracker(room with { Board = board }, tracker, "p2"))
+        {
+            // 手动改私下的计数器，日志也只给归属方看。
+            if (!StoryVisibility.CanSeeTracker(room with { Board = board }, tracker, seat))
+                throw new OperationError("找不到计数器");
+            audience = tracker.Owner;
+        }
         var description = actions.Apply(type);
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";

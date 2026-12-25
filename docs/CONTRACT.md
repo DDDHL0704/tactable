@@ -2206,7 +2206,7 @@ type StoryResultDef = {
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
-`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
+`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。剧本里写了 `owner` 的计数器，`trackers` 也只发给归属方（剧本由指挥官方主持，英雄方的它也收得到），双方都该看到的计数器不写 `owner`。威胁值、威胁等级和胜利分照旧发给双方。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。英雄方在一条事件里既没有正文、没有轮到自己的待选，也没有一条看得见的动作时，整条不发给英雄方，日志里也没有标题；之后出现看得见的动作再一起公开。指挥官方照常看到全部触发记录。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
 - 剧本可配 `doorPlacement: {afterEventId, reserveTrackerId, edgeCount, strainCost, health, block}`。事件首次触发后，英雄可选择放置或打开一扇门。门由连续的同方向地图边组成，两侧都须为可用格，不能覆盖现有地图边或切开在场大底座。放置时扣一扇备用门，门上锁，`health` 可取固定正整数或按计数器计算，`block` 给固定格挡。摧毁门不返还备用门。换图时收走已放置的门。剧本恢复原门时，收回与原门重叠的已放置门并返还备用门。
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。
@@ -2375,7 +2375,7 @@ type StoryMapMoves = {
 - `kind: "choice"` 节点的候选可全是 `kind: "side"` 的支线，也可全是 `kind: "story"` 或 `"finale"` 的主线任务。两类候选均按现有的 `next` 和 `choicesBy` 发给存档参与者，并由 `chooseBy` 指定的座位开房。支线候选登记只作用于支线选关，主线选关使用节点的候选。选中的任务沿用现有房间日志、任务记录和结算语义。开房后放弃或房间内撤销时沿用第 10 节。
 - 支线选关节点可加 `skipTo?: string`，指向本书的后续节点。任务打完仍依本节点的 `byResult` 或 `next` 推进。导入检查跳过目标存在，连续的跳过链接不能成环。
 - `POST /api/campaigns/{id}/story/skip` 提交 `{stepId}`，返回更新后的存档详情。仅该节点 `chooseBy` 所指的已绑定玩家可跳过。服务器检查当前步骤及 `skipTo`，且没有活跃房间、强制队列已清空。可打候选为空仍可跳过。步骤已经推进、活动房间和未清空的强制队列返回 HTTP 409，座位不符返回 HTTP 403。
-- 跳过与开房、结算串行。一次存档写入清除本步登记候选、记录跳过并推进当前节点。跳过没有任务记录、奖励、尾声或该任务后的整备提示。双方看到更新后的 `story.next` 与 `choicesBy`，以及按发生顺序排列的 `story.skipped?: { stepId: string, by: "p1" | "p2", afterTasks: number }[]`。其中 `by` 是该节点 `chooseBy` 指定的跳过座位，`afterTasks` 是跳过时已有的任务记录条数，包含中止记录。界面按 `afterTasks` 把跳过插入任务历史，并用 `by` 显示“英雄方跳过可选任务”或“指挥官方跳过可选任务”。快照和公共响应中的节点 ID 用中性名称。可跳过时，`story.skippableStepId?: string` 只发给当前有权跳过的玩家。将去往的节点在提交成功后按常规候选投影揭示。跳过属于存档流程写入，撤销仍遵循第 10 节的房间范围。
+- 跳过与开房、结算串行。一次存档写入清除本步登记候选、记录跳过并推进当前节点。跳过没有任务记录、奖励、尾声或该任务后的整备提示。双方看到更新后的 `story.next` 与 `choicesBy`，以及按发生顺序排列的 `story.skipped?: { stepId: string, by: "p1" | "p2", afterTasks: number }[]`。其中 `by` 是该节点 `chooseBy` 指定的跳过座位，`afterTasks` 是跳过时已有的任务记录条数，包含中止记录。节点写了 `skipStory: {text, textZh?}` 时，跳过记录另带 `story`，是只有跳过才读的那段剧情，例如 `{"text":"You take the short road.","textZh":"你们抄了近路。"}`。`skipStory` 要和 `skipTo` 一起写。界面按 `afterTasks` 把跳过插入任务历史，并用 `by` 显示“英雄方跳过可选任务”或“指挥官方跳过可选任务”。快照和公共响应中的节点 ID 用中性名称。可跳过时，`story.skippableStepId?: string` 只发给当前有权跳过的玩家。将去往的节点在提交成功后按常规候选投影揭示。跳过属于存档流程写入，撤销仍遵循第 10 节的房间范围。
 
 ```json
 {

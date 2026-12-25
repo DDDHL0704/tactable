@@ -11,7 +11,7 @@ public sealed class StoryTokenCarryingTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
-            [{"id":"controlled","name":"标记已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
+            [{"id":"controlled","name":"标记已控制","story":{"text":"标记已控制"},"when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
             """);
         using var accepted = await StoryDataTests.Import(http, package);
         Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
@@ -42,7 +42,7 @@ public sealed class StoryTokenCarryingTests
                 """));
         }
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
-            [{"id":"controlled","name":"补给点已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
+            [{"id":"controlled","name":"补给点已控制","story":{"text":"补给点已控制"},"when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -77,7 +77,7 @@ public sealed class StoryTokenCarryingTests
             [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2]]}]
             """);
         script["events"] = JsonNode.Parse("""
-            [{"id":"controlled","name":"守卫控制标记","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p1"}},
+            [{"id":"controlled","name":"守卫控制标记","story":{"text":"守卫控制标记"},"when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p1"}},
              {"id":"rescue","name":"救援","when":{"type":"manual"},"mode":"manual","hint":{"text":"救援"},
               "actions":[{"type":"figure.recover","groupRef":"guard","index":1}]}]
             """);
@@ -141,7 +141,7 @@ public sealed class StoryTokenCarryingTests
                 "selector":{"unitDefId":"p1-unit-1"},"refs":["crate"]}},
               {"id":"guard-controls","name":"守卫控制补给点","when":{"type":"token","state":"controlled",
                 "seat":"p1","refs":["crate"]}},
-              {"id":"hero-controls","name":"运输队控制补给点","when":{"type":"token","state":"controlled",
+              {"id":"hero-controls","name":"运输队控制补给点","story":{"text":"运输队控制补给点"},"when":{"type":"token","state":"controlled",
                 "seat":"p2","refs":["crate"]}}
             ]
             """);
@@ -182,9 +182,9 @@ public sealed class StoryTokenCarryingTests
             {"id":"post","name":"岗亭","cells":[[5,1]],"deployment":{"seat":"p1","active":true}}
             """));
         script["events"] = JsonNode.Parse("""
-            [{"id":"near","name":"巡逻抵达","when":{"type":"figure","state":"adjacent",
+            [{"id":"near","name":"巡逻抵达","story":{"text":"巡逻抵达"},"when":{"type":"figure","state":"adjacent",
               "selector":{"seat":"p1"},"refs":["crate"]}},
-             {"id":"controlled","name":"补给点已控制","when":{"type":"token","refs":["crate"],
+             {"id":"controlled","name":"补给点已控制","story":{"text":"补给点已控制"},"when":{"type":"token","refs":["crate"],
               "state":"controlled","seat":"p2"}}]
             """);
         var rover = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
@@ -227,7 +227,7 @@ public sealed class StoryTokenCarryingTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
-            [{"id":"controlled","name":"补给点已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
+            [{"id":"controlled","name":"补给点已控制","story":{"text":"补给点已控制"},"when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
             """);
         package["effects"] = JsonNode.Parse("""
             [{"id":"control-limit","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
@@ -281,7 +281,7 @@ public sealed class StoryTokenCarryingTests
               "when":{"type":"figure","selector":{"seat":"p2"},"state":"adjacent","refs":["crate"]}}]
             """);
         script["events"] = JsonNode.Parse("""
-            [{"id":"controlled","name":"已控制发信台",
+            [{"id":"controlled","name":"已控制发信台","story":{"text":"已控制发信台"},
               "when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}},
              {"id":"received","name":"已取走发信台",
               "when":{"type":"token","refs":["crate"],"state":"interacted","seat":"p2"},
@@ -330,7 +330,7 @@ public sealed class StoryTokenCarryingTests
             [{"id":"depot","name":"仓库","cells":[[3,3]]}]
             """);
         script["events"] = JsonNode.Parse("""
-            [{"id":"arrived","name":"货物抵达","when":{"type":"token","refs":["crate"],"regionId":"depot","state":"inside"}}]
+            [{"id":"arrived","name":"货物抵达","story":{"text":"货物抵达"},"when":{"type":"token","refs":["crate"],"regionId":"depot","state":"inside"}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -410,7 +410,7 @@ public sealed class StoryTokenCarryingTests
         script["events"] = JsonNode.Parse("""
             [{"id":"claim","name":"带走信号灯","when":{"type":"token","refs":["crate"],"state":"interacted"},
               "actions":[{"type":"token.carry","ref":"crate","byActor":true}]},
-             {"id":"ready","name":"两盏信号灯就位","when":{"type":"token","defId":"beacon","regionId":"depot","state":"inside","minCount":2}}]
+             {"id":"ready","name":"两盏信号灯就位","story":{"text":"两盏信号灯就位"},"when":{"type":"token","defId":"beacon","regionId":"depot","state":"inside","minCount":2}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));

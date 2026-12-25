@@ -28,7 +28,7 @@ public sealed class CampaignReplayTests
               "doors":[{"id":"gate","name":"货场门","edgeIds":["v:1,1"]}],
               "regions":[{"id":"watch","name":"岗哨","cells":[[1,1]]}],
               "setup":{"groups":[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"watch"}]},
-              "events":[{"id":"opened","name":"货场门开启","when":{"type":"door","doorId":"gate","state":"opened","count":1}}],
+              "events":[{"id":"opened","name":"货场门开启","story":{"text":"货场门开启"},"when":{"type":"door","doorId":"gate","state":"opened","count":1}}],
               "results":[{"id":"patrolled","when":{"type":"all","conditions":[
                 {"type":"round","timing":"end","rounds":[2]},
                 {"type":"door","doorId":"gate","state":"open"}]},"winner":"p2",
