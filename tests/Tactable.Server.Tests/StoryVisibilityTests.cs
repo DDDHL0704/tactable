@@ -209,7 +209,7 @@ public sealed class StoryVisibilityTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
-            [{"id":"claimed","name":"收到补给","when":{"type":"token","refs":["crate"],"state":"removed","reason":"claimed","seat":"p2"}}]
+            [{"id":"claimed","name":"收到补给","story":{"text":"收到补给"},"when":{"type":"token","refs":["crate"],"state":"removed","reason":"claimed","seat":"p2"}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
@@ -289,5 +289,79 @@ public sealed class StoryVisibilityTests
         var after = await officer.View(view => view.Seq == kept.Seq, token);
         Assert.Contains(after.Story!.Events, item => item.Id == "keep");
         Assert.DoesNotContain(after.Tokens, item => item.Id == crate.Id);
+    }
+
+    // 标题也会透露内容：英雄方看不到任何内容的事件，连标题都不发。私下的计数器同样只发给归属方。
+    [Fact]
+    public async Task EventsWithNothingForTheHeroesStayWithTheOfficer()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"] = JsonNode.Parse(
+            """[{"id":"ambush","name":"埋伏","owner":"p1","value":0},{"id":"alarm","name":"警报","value":0}]""");
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"code","name":"暗号是蓝色","when":{"type":"round","timing":"end"}},
+              {"id":"count","name":"增加埋伏","when":{"type":"round","timing":"end"},
+                "actions":[{"type":"tracker.adjust","id":"ambush","delta":1}]},
+              {"id":"siren","name":"拉响警报","when":{"type":"round","timing":"end"},
+                "actions":[{"type":"tracker.adjust","id":"ambush","delta":1},{"type":"tracker.adjust","id":"alarm","delta":1}]},
+              {"id":"trap","name":"触发陷阱","when":{"type":"round","timing":"end"},
+                "actions":[{"type":"figure.adjust","chooseSeat":"p1","selector":{"seat":"p2"},"damage":1}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var joined = await hero.Connect(room, "运输队", token);
+        Assert.DoesNotContain(joined.Trackers, tracker => tracker.Id == "ambush");
+        Assert.Contains(joined.Trackers, tracker => tracker.Id == "alarm");
+        Assert.Contains(joined.Trackers, tracker => tracker.Id == "threat");
+        var started = await officer.Join(room, "守卫", "p1", token);
+        Assert.Contains(started.Trackers, tracker => tracker.Id == "ambush");
+        await hero.Apply(new { type = "round.end" }, token);
+        var pending = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(2, pending.Trackers.Single(tracker => tracker.Id == "ambush").Value);
+        Assert.Equal(["code", "count", "siren", "trap"], pending.Story!.Events.Select(item => item.Id).Order());
+
+        // 陷阱还没选完，英雄方看不到标题。
+        var waiting = await hero.View(view => view.Seq == pending.Seq && view.Trackers.Any(tracker => tracker.Id == "alarm" && tracker.Value == 1), token);
+        AssertHero(waiting, "siren");
+
+        var choice = pending.Action.Choice!;
+        var done = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = choice.Options![0].Id,
+            pending.Seq, requestId = Guid.NewGuid() }, token);
+        Assert.Single(done.Log, entry => entry.Text.Contains("触发陷阱"));
+        var after = await hero.View(view => view.Story!.Events.Any(item => item.Id == "trap"), token);
+        AssertHero(after, "siren", "trap");
+        var title = Assert.Single(after.Log, entry => entry.Text.Contains("触发陷阱"));
+        Assert.Contains("伤害", after.Log.SkipWhile(entry => entry != title).ElementAt(1).Text);
+
+        // 指挥官方手动改私下的计数器，日志也不给英雄方看。
+        var adjusted = await officer.Apply(new { type = "tracker.adjust", trackerId = "ambush", delta = 1 }, token);
+        Assert.Contains(adjusted.Log, entry => entry.Text.Contains("埋伏"));
+        AssertHero(await hero.View(view => view.Seq == adjusted.Seq, token), "siren", "trap");
+        Assert.False((await hero.Do(new { type = "tracker.adjust", trackerId = "ambush", delta = 1 }, token)).Ok);
+
+        // 重新进房和撤销后也一样。
+        await using (var again = new TableSession(app, hero.PlayerId))
+            AssertHero(await again.Connect(room, "运输队", token), "siren", "trap");
+        await officer.Apply(new { type = "undo" }, token);
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        AssertHero(await hero.View(view => view.Seq == undone.Seq, token));
+
+        static void AssertHero(TableView view, params string[] events)
+        {
+            Assert.Equal(events, view.Story!.Events.Select(item => item.Id).Order());
+            Assert.DoesNotContain(view.Trackers, tracker => tracker.Id == "ambush");
+            Assert.DoesNotContain(view.Log, entry => entry.Text.Contains("暗号") || entry.Text.Contains("埋伏"));
+        }
     }
 }

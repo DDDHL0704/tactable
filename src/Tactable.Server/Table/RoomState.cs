@@ -203,7 +203,8 @@ internal sealed record RoomState(
         }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, projectedFigures, projectedTokens,
-            zones, Board.Trackers.Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
+            zones, Board.Trackers.Where(tracker => StoryVisibility.CanSeeTracker(this, tracker, seat))
+                .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
             SkirmishResult = Board.SkirmishResult,

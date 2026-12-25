@@ -678,13 +678,21 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.LastTriggered[item.Id] = state.PendingRounds.Remove(item.Id, out var dueRound) ? dueRound : board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
+        var title = EventTitle(item, timing);
+        // 英雄方还看不到内容的事件，标题先只记给指挥官方。
+        logs.Add(StoryVisibility.CanSeeEvent(item, details, "p2") ? title
+            : title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") });
+        RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId,
+            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves));
+    }
+
+    private StoryLog EventTitle(StoryEventDef item, string? timing)
+    {
         var name = ContentName.Display(item.Name, item.NameZh);
         if (string.IsNullOrWhiteSpace(name))
             name = $"事件 {item.Id}";
         var reason = item.Mode == "manual" ? "手动触发" : DescribeEventTrigger(item.When, timing);
-        logs.Add(new("event", $"{reason}，触发剧情「{name}」。", item.Audience));
-        RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId,
-            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves));
+        return new("event", $"{reason}，触发剧情「{name}」。", item.Audience);
     }
 
     private string DescribeEventTrigger(StoryCondition condition, string? timing) => timing switch
