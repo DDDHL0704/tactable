@@ -78,7 +78,7 @@ public sealed class StoryEngineTests
                 """);
         }
         script["events"] = JsonNode.Parse("""
-            [{"id":"open","name":"北门开启","when":{"type":"door","state":"opened","doorId":"north","count":1},
+            [{"id":"open","name":"北门开启","story":{"text":"北门开启"},"when":{"type":"door","state":"opened","doorId":"north","count":1},
               "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
@@ -215,7 +215,7 @@ public sealed class StoryEngineTests
         script["setup"]!["roundByHeroCount"] = JsonNode.Parse("""{"2":3,"3":2}""");
         script["events"] = JsonNode.Parse("""
             [
-              {"id":"arrive","name":"巡查员就位","when":{"type":"round","timing":"start","rounds":[3]},
+              {"id":"arrive","name":"巡查员就位","story":{"text":"巡查员就位"},"when":{"type":"round","timing":"start","rounds":[3]},
                 "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]}
             ]
             """);
@@ -266,7 +266,7 @@ public sealed class StoryEngineTests
                 "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]},
               {"id":"status","name":"检查","when":{"type":"round","timing":"statusStart","rounds":[2]},
                 "actions":[{"type":"door.set","doorId":"north","state":"open"}]},
-              {"id":"open","name":"北门开启","when":{"type":"door","state":"opened","doorId":"north","count":1},
+              {"id":"open","name":"北门开启","story":{"text":"北门开启"},"when":{"type":"door","state":"opened","doorId":"north","count":1},
                 "actions":[{"type":"deploy","groupRef":"guard"},{"type":"event.run","eventId":"uncover"}]},
               {"id":"uncover","name":"补给到达","when":{"type":"event","eventId":"open","timing":"now"},
                 "actions":[{"type":"token.flip","ref":"crate"}]},
@@ -1025,11 +1025,11 @@ public sealed class StoryEngineTests
         var script = scenario["script"]!;
         script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
         script["events"] = JsonNode.Parse("""
-            [{"id":"near-sight","name":"近处信号灯发现运输队",
+            [{"id":"near-sight","name":"近处信号灯发现运输队","story":{"text":"近处信号灯发现运输队"},
               "when":{"type":"figure","selector":{"seat":"p2"},"state":"lineOfSight","refs":["near"]}},
-             {"id":"far-sight","name":"远处信号灯发现运输队",
+             {"id":"far-sight","name":"远处信号灯发现运输队","story":{"text":"远处信号灯发现运输队"},
               "when":{"type":"figure","selector":{"seat":"p2"},"state":"lineOfSight","refs":["far"]}},
-             {"id":"sight-count","name":"清点运输队",
+             {"id":"sight-count","name":"清点运输队","story":{"text":"清点运输队"},
               "when":{"type":"figure","selector":{"seat":"p2"},"state":"lineOfSight","refs":["near","far"],"op":"eq","value":1}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);

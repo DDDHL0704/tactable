@@ -713,7 +713,7 @@ internal sealed partial class StoryEngine
             state.TrackersWithIncreaseBlocked.Add(id);
         else
             state.TrackersWithIncreaseBlocked.Remove(id);
-        return new("tracker.blockIncrease", $"{tracker.Name}{(active ? "暂停增长" : "恢复增长")}");
+        return new("tracker.blockIncrease", $"{tracker.Name}{(active ? "暂停增长" : "恢复增长")}", tracker.Owner);
     }
 
     private IEnumerable<FigureView> ExistingGroupFigures(StoryAction action)
