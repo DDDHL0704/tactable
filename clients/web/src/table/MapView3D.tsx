@@ -36,6 +36,8 @@ const HINT = 0xb994f0;
 const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
+/** 可落格的绿。 */
+const REACH = 0x5fc98b;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -1115,7 +1117,7 @@ class Board3D {
 
   setMarks(selectedId: string | null, reach: ReachCell[] | null, los: [number, number, number, number][] | null, figures: Figure[]) {
     clearGroup(this.markLayer);
-    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? 0x5fc98b : 0xe8b14a, 0.3, 0.05));
+    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
     for (const [x1, y1, x2, y2] of los ?? []) {
       const a = new THREE.Vector3(x1, 0.42, y1);
       const b = new THREE.Vector3(x2, 0.42, y2);
@@ -1143,17 +1145,19 @@ class Board3D {
     const lift = 0.07;
     for (const m of marks ?? []) {
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
-      this.choiceLayer.add(flatSquare(x, y, s, s, CHOICE, m.hot ? 0.28 : 0.1, lift));
+      // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）。
+      const color = m.cell ? REACH : CHOICE;
+      this.choiceLayer.add(flatSquare(x, y, s, s, color, m.hot ? 0.28 : 0.1, lift));
       // 线宽、虚线长短按 2D 的描边折成格子比例（一格 48 像素）；实线的横边两头各伸出半个线宽，补上四个角。
       const t = m.hot ? 0.07 : 0.045;
-      const [dash, gap, o] = m.hot ? [2, 0, t / 2] : [0.21, 0.125, 0];
+      const [dash, gap, o] = m.hot || m.cell ? [2, 0, t / 2] : [0.21, 0.125, 0];
       for (const [x1, y1, x2, y2] of [
         [x - o, y, x + s + o, y],
         [x + s + o, y + s, x - o, y + s],
         [x + s, y, x + s, y + s],
         [x, y + s, x, y],
       ])
-        dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, CHOICE);
+        dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, color);
     }
   }
 

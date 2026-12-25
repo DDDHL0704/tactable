@@ -824,7 +824,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const regionMarks = (p1Regions.find((r) => r.id === hotRegion)?.cells ?? []).map(([x, y]) => ({ x, y, key: `${hotRegion}:${x},${y}`, hot: true }));
   // 待选落点上站着棋子（效果逐格移动经过占格 #833、进入别的棋子占格 #851）：可落格画在棋子底下几乎看不见，
   // 再在棋子上面框一下。点棋子本身照常按点中的那一格提交（choiceOnFigure）。
-  const occupiedChoice = choiceCells.filter((c) => view.figures.some((f) => !f.defeated && figureCells(f).some((p) => p.x === c.x && p.y === c.y)));
+  const occupied = (c: { x: number; y: number }) => view.figures.some((f) => !f.defeated && figureCells(f).some((p) => p.x === c.x && p.y === c.y));
+  const occupiedChoice = choiceCells.filter(occupied);
   // 大型棋子推离（#885）：选项只在左上格画准星，同一左上格可能有横竖两种放法。指着待选区哪一项，就把那种放法的整个底座框出来。
   const hotFootprint = myChoice?.kind === MASSIVE_PUSH && hoverOption ? footprintOf(hoverOption) : [];
   // 选地图板块的待选（#1018 本轮生效的板块、#1019 控制权）：指着哪一项，就把那块板块的格子描亮，和部署区一样。
@@ -832,6 +833,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     hoverOption && myChoice?.options?.some((o) => o.id === hoverOption)
       ? tileCellsOf(hoverOption, view.map, live.story ? stageRegions(live.story) : []).map(([x, y]) => ({ x, y, key: `${hoverOption}:${x},${y}`, hot: true }))
       : [];
+  // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
+  const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
+  const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
+  const movingId = moveCells ? (view.action?.figureId ?? null) : null;
+  // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
+  // 收起预览或换选中就恢复（审计 TAU-081）。
+  const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
+  // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
+  const occupiedWalk = myChoice || targeting || interacting || placing || doorMode ? [] : (walkCells ?? []).filter(occupied);
   const marks = choiceMarks.length || occupiedChoice.length || hotTile.length
     ? [
         ...[...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption })),
@@ -844,15 +854,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         ? pickMarks
         : regionMarks.length
         ? regionMarks
+        : occupiedWalk.length
+        ? occupiedWalk.map((c) => ({ x: c.x, y: c.y, key: `walk:${c.x},${c.y}`, cell: true }))
         : undefined;
 
-  // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
-  const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
-  const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
-  const movingId = moveCells ? (view.action?.figureId ?? null) : null;
-  // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
-  // 收起预览或换选中就恢复（审计 TAU-081）。
-  const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
   // 点开正在走的棋子的详情时，详情停在地图右下，常把棋子和它身边的可落格盖住（棋子在图右半边时）：
   // 让地图挪开。挪一下就能把全部可落格露出来最好（focusWide），不然只露棋子和周围两格，免得走得远的棋子一选就把地图缩小。
   // 刚激活、还没点“移动行动”时也让：小窗口上详情一出来就压住行动的那枚。
@@ -1085,10 +1090,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
               // 巨型棋子能停进失去行动能力的棋子（#253）和非巨型棋子（#505，服务器推开原来的棋子）的格子：
               // 移动中点到站在可停格上的别的棋子，当作点那一格。点中的那格能停就用它，大底座点在不能停的格上才找它别的可停格。
+              // 点到正在走的大棋子自己身上框出来的格子，也是挪过去；点它别的格子照旧只是选中。
               const canStop = (c: { x: number; y: number }) => walkCells?.some((m) => m.x === c.x && m.y === c.y);
               const stepOnto =
-                movingId && f && id !== movingId && !e.altKey && !e.shiftKey
-                  ? (at && canStop(at) ? at : figureCells(f).find(canStop))
+                movingId && f && !e.altKey && !e.shiftKey
+                  ? (at && canStop(at) ? at : id !== movingId ? figureCells(f).find(canStop) : undefined)
                   : undefined;
               // 标记被棋子踩住时（站在补给箱、暗面标记上再互动）点不到标记本身：棋子不是目标、脚下的标记是，就当点那个标记。
               const under = cell && !(id && pickTargets.includes(id)) ? view.tokens.find((t) => t.x === cell.x && t.y === cell.y && pickTargets.includes(t.id)) : undefined;
