@@ -2242,6 +2242,40 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionDropsCarriedMarkerAtDestinationWithoutClaimingIt()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("deposit", new("token", "controls"), new("p2", null, null, null, null) { Carries = ["cargo"] }, null, null));
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var target = board.Tokens[0];
+        var cargo = target with { Id = "货物", X = actor.X!.Value, Y = actor.Y!.Value };
+        board.Tokens.Add(cargo);
+        board.Story!.Tokens.Add(cargo.Id, new("cargo", null));
+        board.Interaction.Carriers[cargo.Id] = actor.Id;
+        var deposit = new StoryEventDef("deposit", "卸货", null,
+            new("token") { Refs = ["controls"], State = "interacted" }, null, null, null, null, null,
+            [new("token.dropOn") { Ref = "controls", Refs = ["cargo"] }]);
+        var scene = Assert.Single(room.Package.Scenarios);
+        scene = scene with { Script = scene.Script! with { Events = [deposit] } };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        var engine = new StoryEngine(room, board, 1);
+        var context = new RuleBatchContext(room, board, "p2", engine, new(), new("卸货批次"));
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new
+        {
+            figureId = actor.Id, target = new { kind = "token", id = target.Id }
+        }, Database.Json));
+
+        new BoardActions(room, board, "p2", input, context).Apply("interact");
+        engine.CheckState(canRunEvents: true);
+
+        Assert.Empty(board.Interaction.Carriers);
+        var grounded = Assert.Single(board.Tokens, t => t.Id == cargo.Id);
+        Assert.Equal((target.X, target.Y), (grounded.X, grounded.Y));
+        Assert.DoesNotContain("cargo", board.Story.RemovedTokens.Keys);
+    }
+
+    [Fact]
     public void FigureDeliveryTransfersOneMarkerFromTheActorAndConsumesItFromTheRecipient()
     {
         var room = WithMissionRules(NewRoom(surge: 1),

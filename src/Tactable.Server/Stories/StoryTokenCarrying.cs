@@ -46,6 +46,22 @@ internal sealed partial class StoryEngine
         return new(action.Type, $"{recipient.Label} 携带 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
     }
 
+    private StoryLog DropOnToken(StoryAction action)
+    {
+        var target = ObjectToken(action.Ref!);
+        var (token, _) = FindCarriedToken(action.Refs!, null);
+        if (token is null || target is null || board.Interaction.Carriers.ContainsKey(target.Id))
+            return new(action.Type, "没有可放下的标记或落点", "p1");
+
+        // 只解除携带，保留原标记及其引用。后续仍可拾取，结算按实际落点统计。
+        BoardActions.ChangeTokenCarrier(board, token, new(token.Id, new(target.X, target.Y)));
+        var info = state.Tokens[token.Id];
+        if (info.DropAudience is { } audience)
+            state.Tokens[token.Id] = info = info with { Audience = audience, DropAudience = null };
+        return new(action.Type, $"放下{(token.FaceUp ? token.Label : "暗面标记")}到{CellLabel.For(target.X, target.Y)}",
+            StoryVisibility.Intersect(info.Audience, state.Tokens[target.Id].Audience));
+    }
+
     private StoryLog ConsumeToken(StoryAction action, string? selectedCarrierId = null, string? choosingSeat = null)
     {
         var (token, carrier) = FindCarriedToken(action.Refs!, action.Selector, selectedCarrierId, choosingSeat);

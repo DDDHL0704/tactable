@@ -2114,6 +2114,7 @@ type StoryResultDef = {
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。用 `ref, byActor: true` 把指定标记交给本批次实际发起互动的棋子，此时省略 `refs`、`groupRef` 和 `index`。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。用 `refs` 时接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |
 | `token.claim` | `chooseSeat, tokenOptions: [{ref, when?}]`。按当前桌面条件筛选该座位可见、正面朝上且无人携带的在场标记物。无候选跳过，单项直接拿取，多项由该座位通过 `story.chooseToken` 选择一枚。以标记物实例编号选择，移除原因是 `claimed`，记在选择方名下。 |
 | `token.moveEach` | 同上，另填正整数 `spaces`。用 `story.chooseToken` 自选顺序，每枚至多移动一次，选 `done` 结束。落点用 `story.placeCell`，按 `pushSpaces` 算路径。可与棋子同格，不能与列表中其他可见的地面标记同格，包含已经移动或条件不成立的标记物。 |
+| `token.dropOn` | `ref, refs`。从互动发起者携带的标记物中按 `refs` 顺序取第一枚，放到 `ref` 指向的地面标记所在格。原标记保留，可再次拾取。无匹配标记或落点时跳过。 |
 | `token.consume` | `refs, selector?, reason?, chooseSeat?, damage?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。提供 `chooseSeat` 时，从该席可见且携带该席可见标记的符合条件棋子中选一枚棋子。多枚棋子时发出 `story.chooseCarrier` 待选，选项 ID 是棋子 ID。只有一枚时自动选择。零枚时跳过。若填非负整数 `damage`，消费后让同一棋子承受这笔伤害，沿用正常负伤与击败流程。 |
 | `token.attachToGroup` | `groupRef, refs`。发起者与指定组的在场棋子互动后，从发起者携带的标记中，按 `refs` 顺序取第一枚并挂到组上。交付时保留标记的可见范围，弃置留待结算。 |
 | `token.settleGroup` | `groupRef, index?, refs, damage, reason?`。移除该组上匹配的全部挂标，默认记录 `removed`。用枚数乘以非负整数 `damage`，给指定在场棋子一次伤害。单棋子组可省略 `index`，如棋子已离场则只移除挂标。 |
