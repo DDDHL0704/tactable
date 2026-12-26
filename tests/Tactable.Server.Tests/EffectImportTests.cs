@@ -183,6 +183,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"spendMarker","markerId":"charge","card":"source.card","target":{"kind":"self"},"storeAs":"paid"}""" },
         { "defense.resolve", """{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["block","evade"]}""",
             """{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["block","block"]}""" },
+        { "attack.beforeSurges", """{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["evade"]}""",
+            """{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["dodge"]}""" },
         { "attack.resolve", """{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.attacker","fields":["damage"]}""",
             """{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.attacker","fields":["surge"]}""" },
         { "attack.after", """{"type":"modifyRoll","roll":"current","field":"damage","delta":1}""",
