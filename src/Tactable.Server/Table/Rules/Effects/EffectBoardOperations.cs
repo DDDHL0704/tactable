@@ -276,15 +276,14 @@ internal sealed partial class EffectExecution
         var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
         var start = rules.AppendedHookIndex;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
-        MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || exactSpaces || push,
-            mobileTransit: Read<bool>("mobileTransit"));
+        MoveAlongPath(figure, path, push, mobileTransit: Read<bool>("mobileTransit"));
         if (Read<EffectOp[]>("onMoved") is { } onMoved)
             Insert(onMoved);
         if (state.Steps.Count > 1 && (resolveHooks || rules.HasExitInterrupt(start)))
             WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
     }
 
-    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions, bool mobileTransit = false)
+    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool mobileTransit = false)
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
@@ -299,7 +298,7 @@ internal sealed partial class EffectExecution
         }
         ReplaceFigure(figure with { X = end.X, Y = end.Y });
         LogArrival();
-        if (trackRegions && rules.Story is not null)
+        if (rules.Story is not null)
             rules.RegionMovement = new(Board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);
         FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
         state.Changed = true;
@@ -367,7 +366,7 @@ internal sealed partial class EffectExecution
         var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
-            MoveAlongPath(figure, [.. reachable[destination].Path], push: false, trackRegions: true);
+            MoveAlongPath(figure, [.. reachable[destination].Path], push: false);
     }
 
     internal bool HasRequiredMovementCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
@@ -451,7 +450,7 @@ internal sealed partial class EffectExecution
         var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
-            MoveAlongPath(figure, [.. moves[id].Path], push: true, trackRegions: false);
+            MoveAlongPath(figure, [.. moves[id].Path], push: true);
     }
 
     private void PushToken()

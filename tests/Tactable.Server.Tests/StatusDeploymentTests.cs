@@ -728,6 +728,53 @@ public sealed class StatusDeploymentTests
         Assert.Equal(Threat(opened) - (reinforce ? 2 : (int)unit["cost"]!), Threat(placed));
     }
 
+    [Theory]
+    [InlineData("door", false)]
+    [InlineData("wall", false)]
+    [InlineData("door", true)]
+    public async Task WideDeploymentRequiresAnUnobstructedBase(string kind, bool open)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]![0]!;
+        unit["figures"] = 1;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        var edge = new JsonObject { ["id"] = "v:2,1", ["kind"] = kind };
+        if (kind == "door")
+            edge["open"] = open;
+        package["maps"]![0]!["edges"] = new JsonArray(edge);
+        package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[1,1]],"deployment":{"seat":"p1","active":true}},
+             {"id":"dock","name":"码头","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var groupId = Assert.Single(staging.Groups, group => group.Owner == "p1").Id;
+        await commander.Apply(new { type = "round.end" }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+
+        if (!open)
+        {
+            var cells = new[] { new { x = 1, y = 1 } };
+            Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells }, token)).Ok);
+        }
+        var choice = await commander.Apply(new { type = "status.deploy", groupId, chooseCells = true }, token);
+        Assert.Equal(Threat(funded), Threat(choice));
+        Assert.Equal(open, choice.Action.Choice!.Options!.Any(option => option.Id == "1,1"));
+        await commander.Apply(new { type = "undo" }, token);
+        var placed = await commander.Apply(new { type = "status.deploy", groupId, regionId = "yard" }, token);
+        var piece = Assert.Single(placed.Figures, figure => figure.GroupId == groupId);
+        Assert.Equal(open, piece.X == 1 && piece.Y == 1);
+    }
+
     [Fact]
     public async Task BothAutomaticAndExplicitPlacementRequireAnActivePoint()
     {
