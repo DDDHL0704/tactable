@@ -442,6 +442,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     if (doorId || tokenId) setInteracting(null);
   }, [doorId, tokenId]);
+  // 分出胜负时正开着的选目标、选互动对象、写理由也一起收掉（ZS-137）：再点下去服务器都不收。
+  useEffect(() => {
+    if (!over) return;
+    setTargeting(null);
+    setInteracting(null);
+    setAsk(null);
+    setFigurePick(null);
+  }, [over]);
   useEffect(() => setInteracting(null), [activationId, actingFigureId]);
   // 离开状态阶段或剧本部署窗口（确认完成、撤销）就不再等落点。
   const statusNow = inStatusPhase(view) || storyDeployWindow(view);
@@ -4031,8 +4039,9 @@ function Inspector(p: {
   const [manualOn, setManual] = useState(false);
   // 已退出任务的战役英雄只读：服务器不收对它的任何修正，开关点了也一定被拒。要回退就用顶栏撤销（审计 TAU-106）。
   const settled = hero && withdrawn;
-  const manual = manualOn && !paused && !settled;
   const seated = view.you !== null;
+  // 分出胜负时已经展开的也一起收掉（ZS-137）；撤回结局再回来。
+  const manual = manualOn && seated && !paused && !settled;
   // 英雄的公开牌（审计 TAU-102）：点详情里的英雄名，就在这里展开这名英雄公开区（<座位>-hero-<英雄ID>）的牌。
   // 只读，点牌看大图；牌被转交、挪走或撤销时跟着桌面变。没有公开牌的英雄名字照旧不能点。
   const heroSeat = figure.owner === "neutral" ? null : figure.owner;
