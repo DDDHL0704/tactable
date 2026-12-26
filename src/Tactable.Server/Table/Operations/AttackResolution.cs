@@ -602,7 +602,7 @@ internal sealed partial class BoardActions
         var index = state.CleaveChoices.Length;
         var amounts = state.CleaveAmounts(outcome);
         var count = amounts.Length;
-        if (outcome.Damage <= 0 || state.SuppressedKeywords.Contains("cleave") || index >= count)
+        if (!HarmsPrimary(outcome) || state.SuppressedKeywords.Contains("cleave") || index >= count)
         {
             FinishAttack(rules, resolution);
             return;

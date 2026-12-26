@@ -59,7 +59,10 @@ internal static class InteractionEngine
                 InteractionTargetKind.Figure or InteractionTargetKind.Region => 1,
                 _ => objectRange
             };
-            var inRange = distance <= limit;
+            // 默认要求同格或相邻，隔着墙的瞭望格不算。加长了的距离按数格。
+            var inRange = target.Kind == InteractionTargetKind.Door || limit > 1 ? distance <= limit
+                : target.TokenEndpoint is { } location ? geometry.IsWithin(origin, location, limit)
+                : target.Cells.Any(cell => geometry.IsWithin(origin, MeasureTarget.At(cell), limit));
             foreach (var rule in rules)
             {
                 if (rule.TargetKind == target.Kind && (rule.TargetId is null || rule.TargetId == target.Id)

@@ -142,7 +142,6 @@ internal static class MissionInteractions
         if (rule.NoNearby is not { } nearby)
             return true;
         return !board.Figures.Any(figure => IsOnBoard(figure) && Matches(board, room.Package, figure, nearby.Figure)
-            && cells.Any(cell => geometry.Distance(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id))
-                is { } distance && distance <= nearby.Distance));
+            && cells.Any(cell => geometry.IsWithin(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id), nearby.Distance)));
     }
 }

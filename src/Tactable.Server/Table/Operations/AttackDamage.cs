@@ -17,6 +17,9 @@ internal sealed partial class BoardActions
         var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
         var outcome = resolution.Outcome!;
         var audience = roll.TargetAudience;
+        var harmed = HarmsPrimary(outcome);
+        if (outcome.Damage > 0 && !harmed)
+            outcome = outcome with { Blast = null, Cleave = null };
         var blast = outcome.Blast is null ? [] : BlastTargets(state.Position.Target, state.Position.Cell, 1).ToArray();
         // 主伤害可能让目标离场。两个涌动时点都要保留命中格作为测距端点的资格。
         var mobileOrigin = target.Kind == "figure" && state.Position.Cell is { } hitCell
@@ -55,15 +58,15 @@ internal sealed partial class BoardActions
                 }, resolution.Surges);
             }
         }
-        var cleaveTargets = outcome.Damage > 0 && !state.SuppressedKeywords.Contains("cleave")
+        var cleaveTargets = harmed && !state.SuppressedKeywords.Contains("cleave")
             ? CleaveCandidates().Select(candidate => candidate.Target).ToHashSet() : [];
-        if (outcome.Damage > 0)
+        if (harmed)
             ApplyEffectAreaDamage(rules, audience, damagedFigures, cleaveTargets, mobileOrigin);
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
                 ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, "爆破", audience, damagedFigures);
         var cleaveAmounts = state.CleaveAmounts(outcome);
-        for (var i = 0; i < state.CleaveChoices.Length; i++)
+        for (var i = 0; harmed && i < state.CleaveChoices.Length; i++)
             if (state.CleaveChoices[i] is { } cleave)
                 ApplyAttackDamage(rules, cleave, cleaveAmounts[i], "顺劈", audience, damagedFigures);
 
@@ -71,7 +74,7 @@ internal sealed partial class BoardActions
         rules.Story?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat);
         var window = AttackWindow();
         window.Values!.Add("attack.blastAllowed", JsonSerializer.SerializeToElement(
-            outcome.Damage > 0 && !state.SuppressedKeywords.Contains("blast")));
+            harmed && !state.SuppressedKeywords.Contains("blast")));
         if (mobileOrigin)
             window.Values.Add("attack.mobileBlastOrigin", JsonSerializer.SerializeToElement(true));
         // 攻击收尾后不再有武器和攻击位置，后置顺劈沿用本次结算的合法副目标。
@@ -82,6 +85,21 @@ internal sealed partial class BoardActions
         window.Values.Add("attack.damagedFigures", JsonSerializer.SerializeToElement(damagedFigures));
         board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,
             outcome.Conditions.ToArray(), window, summary) };
+    }
+
+    // 规则参考手册第 7、8 页。爆破和顺劈都要求主目标实际受到伤害。顺劈先选目标再统一结算，所以按替代后的结果预先算出来。
+    private bool HarmsPrimary(AttackOutcome outcome)
+    {
+        var target = CurrentAttack.Position!.Target;
+        if (outcome.Damage <= 0 || CurrentAttack.DamageReplacement == "zero")
+            return false;
+        // 物件的伤害可能还要等相邻英雄检定，这里只看有没有被替代。
+        if (target.Kind != "figure")
+            return CurrentAttack.DamageReplacement is null;
+        return board.Figures.Find(figure => figure.Id == target.Id) is { } figure && CanBeAttacked(figure)
+            && (CurrentAttack.DamageReplacement == "strain"
+                ? FigureDamage.StrainDamage(room, board, figure, outcome.Damage)
+                : FigureDamage.SufferedDamage(board, figure, room.Package, outcome.Damage)) > 0;
     }
 
     internal static bool CompleteAttack(RuleBatchContext rules)
@@ -207,8 +225,8 @@ internal sealed partial class BoardActions
                 yield return new("door", id);
 
         bool InRange(BoardGeometry targetGeometry, MeasureTarget target) =>
-            targetGeometry.Distance(origin, target) is { } distance && distance <= radius
-                && (includeCenter || distance > 0 || center.Kind != "space" && radius > 1);
+            targetGeometry.IsWithin(origin, target, radius)
+                && (includeCenter || !targetGeometry.IsWithin(origin, target, 0) || center.Kind != "space" && radius > 1);
 
         // 门在边上。数到与门共边的格后，再数一步到门。
         bool InDoorRange(Cell doorCell) => doorCell == cell.Value || radius > 1

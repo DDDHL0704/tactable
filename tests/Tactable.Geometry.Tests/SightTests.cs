@@ -164,6 +164,13 @@ public class SightTests
         Assert.Equal((far, lookout), (board.Measure(to, from).Distance, board.Measure(to, from).Los));
         Assert.Equal((near, false), (board.Measure(from, next).Distance, board.Measure(from, next).Adjacent));
         Assert.False(board.IsAdjacent(next, from));
+        // 1 格以内就是同格或相邻，隔墙不算。2 格以上按数格。
+        Assert.False(board.IsWithin(next, from, 1));
+        Assert.Equal(lookout, board.IsWithin(next, from, 2));
+        Assert.True(board.IsWithin(from, from, 1));
+        Assert.True(board.IsWithin(next, to, 1));
+        Assert.Equal([new(0, 0)], board.CellsWithin([new(0, 0)], 1));
+        Assert.Equal(lookout ? 3 : 1, board.CellsWithin([new(0, 0)], 2).Count());
         // 两端都不在瞭望格上时，棋子照常挡视线。
         Assert.False(board.HasSight(MeasureTarget.At(new(1, 0)), MeasureTarget.At(new(3, 0))));
         Assert.DoesNotContain(board.Reach("A", 3), cell => cell.X > 0);

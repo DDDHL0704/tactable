@@ -52,8 +52,8 @@ internal sealed partial class EffectExecution
 
         // 同阵营其他棋子控制标记时，来源本人也必须参与控制。
         var geometry = TableGeometry.For(Board, rules.Room.Package);
-        return geometry.Distance(MeasureTarget.ForFigure(actor.Id),
-                   TableGeometry.TokenEndpoint(rules.Room, Board, token)) is <= 1
+        return geometry.IsWithin(MeasureTarget.ForFigure(actor.Id),
+                   TableGeometry.TokenEndpoint(rules.Room, Board, token), 1)
             && !EffectRuntime.ControlBlocked(rules.Room, Board, actor)
             && TableGeometry.TokenController(rules.Room, Board, token, geometry) == Seat;
     }
@@ -98,7 +98,7 @@ internal sealed partial class EffectExecution
         {
             if (!token.FaceUp && !(scoring?.BackPoints is not null && scoring.TokenDefId == token.DefId)
                 || Board.Interaction.Carriers.ContainsKey(token.Id)
-                || geometry.Distance(from, TableGeometry.TokenEndpoint(rules.Room, Board, token)) is not (0 or 1))
+                || !geometry.IsWithin(from, TableGeometry.TokenEndpoint(rules.Room, Board, token), 1))
                 continue;
             var label = token.FaceUp ? token.Label : "背面任务标记";
             options.Add(new($"token:{token.Id}", $"{label}（{CellLabel.For(token.X, token.Y)}）") { Cell = new(token.X, token.Y) });
@@ -106,7 +106,7 @@ internal sealed partial class EffectExecution
 
         var tiles = ControlRegions().Where(region => region.ControlTile).ToArray();
         foreach (var tile in tiles)
-            if (tile.Cells.Any(cell => geometry.Distance(from, MeasureTarget.At(new Cell(cell[0], cell[1]))) is 0 or 1))
+            if (tile.Cells.Any(cell => geometry.IsWithin(from, MeasureTarget.At(new Cell(cell[0], cell[1])), 1)))
                 options.Add(new($"tile:{tile.Id}", $"板块「{ContentName.Display(tile.Name, tile.NameZh)}」"));
         // 旧场景只提供底图，不能把任意部署区或任务区域当成板块。
         if (tiles.Length == 0)

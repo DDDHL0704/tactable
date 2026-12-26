@@ -44,7 +44,7 @@ internal sealed partial class EffectExecution
         return Board.Tokens.Where(crate => StoryVisibility.CanSeeToken(Board.Story!, crate.Id, Seat)
             && CampaignSupply.IsCrate(rules.Room.Package, crate)
             && !Board.Interaction.SearchedSupplyCrateIds.Contains(crate.Id)
-            && geometry.Distance(source, TableGeometry.TokenEndpoint(rules.Room, Board, crate)) is <= 1);
+            && geometry.IsWithin(source, TableGeometry.TokenEndpoint(rules.Room, Board, crate), 1));
     }
 
     private void SearchSupplyCrate()

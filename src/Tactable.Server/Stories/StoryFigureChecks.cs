@@ -201,8 +201,7 @@ internal sealed partial class StoryEngine
                         && Tracker(targetTracker.TrackerId).Value >= targetTracker.MinimumValue)
                 && StoryVisibility.CanSeeToken(state, token.Id, figure.Owner)
                 && StoryVisibility.CanSeeTokenFace(state, token, figure.Owner)
-                && geometry.Distance(origin, MeasureTarget.At(new(token.X, token.Y))) is { } distance
-                && distance <= action.TargetWithin!.Value).ToArray();
+                && geometry.IsWithin(origin, MeasureTarget.At(new(token.X, token.Y)), action.TargetWithin!.Value)).ToArray();
         if (trackers is not null)
             return tokens.Select(token => new FigureTestTarget(new(token.X, token.Y), [token],
                     $"token:{state.Tokens[token.Id].Ref}",

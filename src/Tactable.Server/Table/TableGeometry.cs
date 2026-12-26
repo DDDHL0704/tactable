@@ -57,7 +57,7 @@ internal static partial class TableGeometry
             return owner;
         var target = TokenEndpoint(room, board, token);
         return Controller(room, board, "token", token.Id,
-            figure => geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1);
+            figure => geometry.IsWithin(target, MeasureTarget.ForFigure(figure.Id), 1));
     }
 
     internal static string? RegionController(RoomState room, BoardState board, StoryRegion region)

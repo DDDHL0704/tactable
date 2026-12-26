@@ -39,7 +39,7 @@ internal sealed partial class EffectExecution
             "sharedTag" => SharesTag(expression.Ref, expression.OtherRef),
             "phase" => expression.Phase == (Board.Story?.ResultId is not null ? "ended" : Board.Phase),
             "round" => Board.Round == expression.Round,
-            "distance" => DistanceTo(expression.Ref) is { } distance && distance <= expression.Distance,
+            "distance" => IsNear(expression.Ref, expression.Distance!.Value),
             "lineOfSight" => SightTo(expression.Ref) is { } sight && sight == expression.LineOfSight,
             "figureState" => FigureHasState(expression.Ref, expression.State!),
             "canDiscardCondition" => FindTarget(Reference(expression.Ref))?.Figure is { } holder
@@ -235,9 +235,9 @@ internal sealed partial class EffectExecution
         state.Window.TestTeam is { } team && from.Figure is not null && to.Figure is not null
         && team.Contains(from.Id) && team.Contains(to.Id) ? (from.Id == to.Id ? 0 : 1) : null;
 
-    private int? DistanceTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
-        ? TestTeamDistance(from, to) ?? Geometry(from.Figure).Distance(from.Point, to.Point)
-        : null;
+    private bool IsNear(string? reference, int spaces) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
+        && (TestTeamDistance(from, to) is { } team ? team <= spaces
+            : Geometry(from.Figure).IsWithin(from.Point, to.Point, spaces));
 
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
         ? HasSight(Geometry(from.Figure), from, to, ignoreFigures: false) : null;
@@ -456,8 +456,7 @@ internal sealed partial class EffectExecution
                 (terrain is null || terrain[item.Point.Cell.Y][item.Point.Cell.X] == spec.Terrain![0]) &&
                 (spec.TokenSide is not { } face || OnSide(item, face)) &&
                 (spec.NearToken is null || spec.NearToken.None != nearbyTokens.Any(token =>
-                    token.Id != item.Id && geometry!.Distance(item.Point, token.Point) is { } distanceToToken
-                    && distanceToToken <= spec.NearToken.Range)) &&
+                    token.Id != item.Id && geometry!.IsWithin(item.Point, token.Point, spec.NearToken.Range!.Value))) &&
                 (spec.MinDamage is null || item.Figure is { } damaged && damaged.Damage >= spec.MinDamage) &&
                 (spec.MinStrain is null || item.Figure is { } strained && strained.Strain >= spec.MinStrain) &&
                 (spec.StrainBelowEndurance != true || item.Figure is { } hero
@@ -474,7 +473,7 @@ internal sealed partial class EffectExecution
                 (spec.Kind != "adjacent" || Distance(item) == 1 && !AcrossLookoutWall(item)) &&
                 (spec.TokensOnly != true || item.Figure is null) &&
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
-                    && (spec.Range is null || distance <= spec.Range)
+                    && (spec.Range is null || distance <= spec.Range && (spec.Range != 1 || !AcrossLookoutWall(item)))
                     && (spec.MinRange is null || distance >= spec.MinRange)) &&
                 (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
                 (sightDestination is null || item.Figure is { } observer
@@ -508,7 +507,8 @@ internal sealed partial class EffectExecution
 
         // 瞭望格隔着墙也能数到 1 格，但不算相邻。
         bool AcrossLookoutWall(EffectTarget target) => Board.Map.LookoutCells is not null && target.Kind != "door"
-            && !Points(anchor!).Any(from => Points(target).Any(to => geometry!.IsAdjacent(from, to)));
+            && TestTeamDistance(anchor!, target) is null
+            && !Points(anchor!).Any(from => Points(target).Any(to => geometry!.IsWithin(from, to, 1)));
     }
 
     private IEnumerable<EffectTarget> AttackAreaTargets(int radius)

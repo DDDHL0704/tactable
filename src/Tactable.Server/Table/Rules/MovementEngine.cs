@@ -284,7 +284,7 @@ internal sealed class MovementEngine
             return new(null, "不能主动停在该标记格");
         if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
             return new(null, "转向后的底座不能占用该位置");
-        var cost = EntryCost(before, after) ?? 1;
+        var cost = EntryPoints([.. after.Except(before)]);
         return new(cost, movementPoints < cost ? "移动点不足" : null);
 
         bool IsQuarterTurn(Cell[] cells)
@@ -391,19 +391,23 @@ internal sealed class MovementEngine
         if (countSpaces)
             return 1;
 
-        // 规则参考手册第 11、16、19 页。
-        var entered = after;
-        var terrainCost = !_mobile && entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
-        return (long)(EntryCost(before, after) ?? terrainCost) + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
+        return EntryPoints([.. after.Except(before)]);
     }
 
-    private int? EntryCost(Cell[] before, Cell[] after)
+    // 规则参考手册第 11、12、16、19 页。进入才加费，大底座已经压着的格不再算。同一步每类费用只收一次。
+    private long EntryPoints(Cell[] entered)
+    {
+        var terrainCost = !_mobile && entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
+        return (long)(EntryCost(entered) ?? terrainCost) + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
+    }
+
+    private int? EntryCost(Cell[] entered)
     {
         if (_entryCosts is null)
             return null;
         int? cost = null;
-        foreach (var cell in after)
-            if (!before.Contains(cell) && _entryCosts.TryGetValue(cell, out var points))
+        foreach (var cell in entered)
+            if (_entryCosts.TryGetValue(cell, out var points))
                 cost = Math.Max(cost ?? 0, points);
         return cost;
     }
