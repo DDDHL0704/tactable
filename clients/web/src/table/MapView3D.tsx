@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
 import { retryLater } from "../api/retry";
-import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitDef } from "../api/types";
+import type { Figure, MapDef, MapImage, Owner, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
@@ -1160,8 +1160,17 @@ class Board3D {
 
   // ---- 选中、移动范围、视线、部署区、标点 ----
 
-  setMarks(selectedId: string | null, reach: ReachCell[] | null, los: [number, number, number, number][] | null, figures: Figure[]) {
+  setMarks({ selectedId, reach, losLines: los, figures, movingTokenId }: MapViewProps) {
     clearGroup(this.markLayer);
+    // 轮末逐枚移动危险标记（#1060）：轮到的那枚外面描一圈，和 2D 的 .token-ring 一样（ZS-031）。
+    const moving = movingTokenId && this.pieces.get(movingTokenId);
+    if (moving) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.46, 48), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.scale.setScalar(moving.scale.x);
+      ring.position.copy(moving.userData.at as THREE.Vector3).setY(0.065);
+      this.markLayer.add(ring);
+    }
     for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
     for (const [x1, y1, x2, y2] of los ?? []) {
       const a = new THREE.Vector3(x1, 0.42, y1);
@@ -1812,8 +1821,8 @@ export function MapView3D(props: MapViewProps) {
   }, [ready, props.figures, props.tokens, props.units, props.tokenDefs, props.groupsActivated, props.conditions, props.deployZones, props.zonesPinned]);
 
   useEffect(() => {
-    if (ready) boardRef.current?.setMarks(props.selectedId, props.reach, props.losLines, props.figures);
-  }, [ready, props.selectedId, props.reach, props.losLines, props.figures]);
+    if (ready) boardRef.current?.setMarks(latest.current);
+  }, [ready, props.selectedId, props.reach, props.losLines, props.figures, props.tokens, props.movingTokenId]);
 
   // 待选标记按内容比较：指着状态条上的选项时只有 hot 变，推送来同样的标记时不重建。
   const marksKey = JSON.stringify(props.marks ?? null);
