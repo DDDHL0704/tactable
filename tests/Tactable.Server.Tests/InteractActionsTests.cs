@@ -1906,6 +1906,31 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void FixedTokenAlsoAcceptsActorsOnItsPlatform()
+    {
+        var interaction = new StoryInteraction("use", new("token", "controls"), null, null, null)
+            { ActorRegionId = "platform" };
+        var room = WithMissionRules(NewRoom(surge: 1), interaction);
+        var scene = Assert.Single(room.Package.Scenarios);
+        var maps = room.Package.Maps.ToDictionary(map => map.Id);
+        Assert.Throws<InvalidDataException>(() => StoryValidation.Validate(room.Package, maps));
+
+        var platform = new StoryRegion("platform", "平台", null, [[3, 0]], null);
+        scene = scene with { Script = scene.Script! with { Regions = [platform] } };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        StoryValidation.Validate(room.Package, maps);
+
+        var board = room.Board;
+        var actions = new BoardActions(room, board, "p2", default);
+        var tokenId = Assert.Single(board.Tokens).Id;
+        Assert.Contains(tokenId, actions.InteractionTargetIds(board.Figures[0]));
+        board.Figures[0] = board.Figures[0] with { X = 2 };
+        Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(board.Figures[0]));
+        board.Figures[0] = board.Figures[0] with { X = 3 };
+        Assert.Contains(tokenId, actions.InteractionTargetIds(board.Figures[0]));
+    }
+
+    [Fact]
     public void ClosedDoorInteractionSwitchesStagesAndMovesOnlyObjectsOnThePlatform()
     {
         var interaction = new StoryInteraction("call-platform", new("door", "platform-door"), null, null, null)

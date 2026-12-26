@@ -381,7 +381,11 @@ internal static class StoryValidation
                         => ValidInteractionFigure(figure) && HasInteractionFigureSelector(figure),
                     _ => false
                 };
-                Require(validTarget && (item.Target.Kind == "door" || item.ActorRegionId is null && !item.KeepDoorClosed)
+                // 大型固定目标可以用一个标记记状态，另列可操作的站位。
+                var tokenRegion = item.Target is { Kind: "token", Ref: not null }
+                    && !item.RequireSameSpace && !item.RequireAdjacent && item.ActorRegionId is { } region && regions.Contains(region);
+                Require(validTarget && (item.Target.Kind == "door"
+                        || !item.KeepDoorClosed && (item.ActorRegionId is null || tokenRegion))
                     && (item.Label is null || !string.IsNullOrWhiteSpace(item.Label))
                     && (!item.RequireAdjacent || item.Target.Kind == "token" && !item.RequireSameSpace)
                     && (!item.RequireSameSpace || item.Target.Kind == "token")
