@@ -391,10 +391,10 @@ internal sealed class MovementEngine
     public MovementReach[] RegionExitPaths(MovementFootprint origin, HashSet<Cell> excluded)
     {
         var ordinary = ClosestPushPaths(excluded);
-        if (ordinary.Length > 0 || _massiveInterior is not { Count: > 0 } || _start is null)
+        if (ordinary.Length > 0 || _start is null || !origin.Turns().Any() && _massiveInterior is not { Count: > 0 })
             return ordinary;
 
-        // 弯廊可能必须转向。把朝向也计入搜索状态，每步平移或转向都保留真实占格。
+        // 交错的阻挡边也可能让双格底座只能转向通过。只有战役巨型有可放宽的室内禁格。
         var frontier = new List<MovementFootprint> { origin };
         var previous = new Dictionary<MovementFootprint, MovementFootprint?> { [origin] = null };
         while (frontier.Count > 0)

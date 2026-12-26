@@ -426,9 +426,10 @@ internal sealed partial class EffectExecution
         var blocked = FigureConditionHooks.MoveBlocked(rules.Room.Package, rules.Board, figure, voluntary: false);
         if (blocked is not null)
             throw new OperationError(blocked);
-        var moves = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false, voluntary: false)
-            .RegionExitPaths(MovementFootprint.Of(figure), excluded)
-            .ToDictionary(move => move.Footprints?[^1] is { } fit
+        var movement = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false, voluntary: false);
+        var paths = rules.Room.Mode == "campaign"
+            ? movement.RegionExitPaths(MovementFootprint.Of(figure), excluded) : movement.ClosestPushPaths(excluded);
+        var moves = paths.ToDictionary(move => move.Footprints?[^1] is { } fit
                 ? $"cell:{move.Cell.X}:{move.Cell.Y}:{fit.W}:{fit.H}" : $"cell:{move.Cell.X}:{move.Cell.Y}");
         if (moves.Count == 0)
             throw new OperationError("棋子没有可推离到区域外的合法格");
@@ -439,7 +440,7 @@ internal sealed partial class EffectExecution
         var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
-            MoveAlongPath(figure, [.. moves[id].Path], push: true, regionExit: moves[id]);
+            MoveAlongPath(figure, [.. moves[id].Path], push: true, regionExit: rules.Room.Mode == "campaign" ? moves[id] : null);
     }
 
     private void PushToken()

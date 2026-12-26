@@ -942,6 +942,33 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task ForcedRegionExitCanTurnANonMassiveBaseBetweenStaggeredBarriers()
+    {
+        var room = await Create("""
+            {"id":"clear-yard","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+             "mode":"triggered","timing":["mission.event"],"operations":[
+               {"type":"forEachTarget","target":{"kind":"region","selector":"yard","objectKind":"figure"},
+                "limit":4,"operations":[{"type":"pushOutsideRegion","regionId":"yard"}]}]}
+            """, regions: [new("yard", "场地", null, [[0,0],[1,0],[2,0],[3,0],[4,0],[2,1],[3,1],[4,1]], null)]);
+        room.Board.Map = room.Board.Map with
+        {
+            Width = 5, Height = 2, Terrain = [".....", "....."],
+            Edges = [new("v:2,0", "blocking", false), new("v:3,1", "blocking", false)]
+        };
+        var cart = Figure("cart", 3, 0) with { W = 2 };
+        room.Board.Figures.Add(cart);
+        var movement = ActionEngine.Movement(room, room.Board, cart);
+        Assert.Empty(movement.ClosestPushPaths([new(2, 0), new(3, 0), new(4, 0), new(2, 1), new(3, 1), new(4, 1)]));
+        var rules = Batch(room, new RuleBatch("clear-yard"));
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        rules.Drain();
+
+        var landed = Assert.Single(room.Board.Figures);
+        Assert.Equal((0, 1, 2, 1), (landed.X, landed.Y, landed.W, landed.H));
+        Assert.Contains(rules.RegionMovement!.Footprints!, step => step.W == 1 && step.H == 2);
+    }
+
+    [Fact]
     public async Task ForcedRegionExitDispatchesEveryStepAcrossSeveralLongPaths()
     {
         var room = await RegionPushRoom([new string('.', 22)], [],
