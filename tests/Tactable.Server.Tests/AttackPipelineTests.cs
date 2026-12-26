@@ -4385,6 +4385,51 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(8, 0, 2)]
+    [InlineData(3, 0, 2)]
+    [InlineData(8, 3, 0)]
+    public async Task BlastOnDoorHitsOnlyObjectsAndFiguresAlongItsEdges(int health, int block, int damage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        const string doorId = "v:6,4";
+        var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, blastObjects: true, customize: package =>
+        {
+            var door = package["maps"]![0]!["edges"]!.AsArray().Single(e => (string?)e!["id"] == doorId)!;
+            door["attackable"] = new JsonObject { ["health"] = health, ["defense"] = new JsonObject { ["block"] = block } };
+        });
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(room, "指挥官方", "p1", token);
+        await enemy.Join(room, "英雄方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 5, 4, token);
+        var opposite = await Deploy(enemy, "p2-unit-1", "p2", 6, 4, token);
+        var outside = await Deploy(enemy, "p2-unit-1", "p2", 4, 4, token);
+        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 6, y = 4 }, token);
+        var beacon = placed.Tokens.Single(t => t.DefId == "beacon");
+        await player.Apply(new { type = "token.place", defId = "crate", x = 5, y = 5 }, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var spending = await player.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.Id, target = new { kind = "door", id = doorId }
+        }, token);
+        Assert.Equal("surge", spending.Action.Choice?.Kind);
+        var settled = await player.Apply(Choose(spending, "0"), token);
+        Assert.Null(settled.Action.Choice);
+        Assert.Equal(damage, settled.Figures.Single(f => f.Id == attacker.Id).Damage);
+        Assert.Equal(damage, settled.Figures.Single(f => f.Id == opposite.Id).Damage);
+        Assert.Equal(0, settled.Figures.Single(f => f.Id == outside.Id).Damage);
+        Assert.Equal(damage, settled.Tokens.Single(t => t.Id == beacon.Id).Damage);
+        Assert.Equal(0, settled.Tokens.Single(t => t.X == 5 && t.Y == 5).Damage);
+        if (health == 3)
+            Assert.DoesNotContain(settled.Map.Edges, e => e.Id == doorId);
+        else
+            Assert.Equal(3 - block, settled.Map.Edges.Single(e => e.Id == doorId).Damage);
+    }
+
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BlastDamagesObjectsAndFiguresSharingACellAndTheDoorOnItsEdge(bool attackToken)
