@@ -170,6 +170,9 @@ public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][]
     public string[]? DeploymentUnitDefIds { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeploymentExemptMobile { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PreventMovementExit { get; init; }
 
     // 列出的单位整个底座都不能进入区域外的格子。

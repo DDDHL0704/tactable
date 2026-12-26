@@ -536,7 +536,8 @@ internal static class StoryValidation
                 && (!edges.ContainsKey(door.Id) || door.EdgeIds.Contains(door.Id))),
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边、攻击初值或开门座位无效");
             Require((stage.Regions ?? []).All(region => (ValidCells(stage.Map, region.Cells)
-                    || region.Cells is { Length: 0 } && region.TokenDefId is not null)
+                    || region.Cells is { Length: 0 } && (region.TokenDefId is not null
+                        || region.DeploymentUnitDefIds is not null && region.Deployment is null))
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))
                 && (!region.PreventMovementExit || region.TokenDefId is null)
                 && (region.ConfinedUnitDefIds is null || region.TokenDefId is null
@@ -550,6 +551,7 @@ internal static class StoryValidation
                         && entry.Value.All(direction => direction is [>= -1 and <= 1, >= -1 and <= 1]
                             && direction is not [0, 0])))
                 && (region.TokenDefId is null || region.Deployment is not null && tokenDefs.Contains(region.TokenDefId))
+                && (!region.DeploymentExemptMobile || region.DeploymentUnitDefIds is not null)
                 && (region.DeploymentUnitDefIds is null || region.TokenDefId is null
                     && region.DeploymentUnitDefIds is { Length: > 0 } unitIds
                     && unitIds.All(id => id is not null && units.ContainsKey(id))
