@@ -53,6 +53,7 @@ import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeT
 import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
+import { useReveal } from "../ui/reveal";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { terrainNow } from "./terrain";
@@ -3357,8 +3358,11 @@ function UnitCard(p: {
   // 按棋子记行动时：正在行动的、这次已行动完的、还没轮到的棋子各有标记。编号只管选中查看，换棋子行动在状态条和棋子详情里（会放弃余点，要确认）。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
+  // 删组按钮压在头像角上，只在真鼠标指着时给；触屏在棋子详情的手动修正里删，要点两下。
+  const [over, bindOver] = useReveal(false);
   return (
     <li
+      {...bindOver}
       className={`unit-card ${g.owner}${g.activated && !withdrawn && !companion ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}${p.onPick ? " pickable" : ""}`}
       // 选组时点卡上任何地方都是选这组，不再落到编号、激活标记这些按钮上。
       onClickCapture={
@@ -3497,7 +3501,7 @@ function UnitCard(p: {
           })()}
         </div>
       </div>
-      {p.mine && !paused && (
+      {p.mine && !paused && over && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
         </button>
@@ -3968,6 +3972,7 @@ function Inspector(p: {
   const endOption = option(view, "endActivation");
   const tokens = group ? tokensOf(group) : 1;
   const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
+  const { armed, press } = useArm(view.seq, 4000);
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
   const endurance = unit?.strain ?? null;
   const hero = campaignHero(view, figure, unit);
@@ -4229,6 +4234,12 @@ function Inspector(p: {
                 击败
               </button>
             ))}
+          {/* 整组一起拿走，点两下才删。鼠标也可以点部署卡头像角上的 ×。 */}
+          {manual && group && view.you === figure.owner && (
+            <button className="danger" title="这一组的棋子一起拿走" onClick={() => press(`remove:${group.id}`, () => void p.run({ type: "group.remove", groupId: group.id }))}>
+              {armed === `remove:${group.id}` ? "确认删掉整组" : "删掉整组"}
+            </button>
+          )}
           {seated && !settled && (
             <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} disabled={paused} onClick={() => setManual((v) => !v)}>
               手动修正
@@ -4252,8 +4263,9 @@ function Inspector(p: {
 /** paused：有待选时服务器只收这次选择，加减和删除都先灰掉（审计 TAU-021）。 */
 function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker: Tracker; editable: boolean; removable: boolean; paused?: boolean; run: Run }) {
   const adjust = (delta: number) => void run({ type: "tracker.adjust", trackerId: t.id, delta });
+  const [shown, bind] = useReveal(true);
   return (
-    <span className={t.owner ? `tracker ${t.owner}` : "tracker"}>
+    <span className={t.owner ? `tracker ${t.owner}` : "tracker"} {...bind}>
       <small>{t.name}</small>
       {editable && (
         <button className="step" title={`${t.name}减 1`} disabled={paused} onClick={() => adjust(-1)}>
@@ -4267,7 +4279,7 @@ function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker
         </button>
       )}
       {removable && (
-        <button className="tracker-remove" title="删掉这个计数器" disabled={paused} onClick={() => void run({ type: "tracker.remove", trackerId: t.id })}>
+        <button className={shown ? "tracker-remove shown" : "tracker-remove"} title="删掉这个计数器" disabled={paused} onClick={() => void run({ type: "tracker.remove", trackerId: t.id })}>
           ×
         </button>
       )}

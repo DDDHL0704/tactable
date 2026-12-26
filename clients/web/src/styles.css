@@ -2167,7 +2167,7 @@ select {
   color: var(--muted);
   visibility: hidden;
 }
-.tracker:hover .tracker-remove {
+.tracker-remove.shown {
   visibility: visible;
 }
 .trackers input {
@@ -3554,15 +3554,18 @@ button.initiative:hover {
   font: 700 11px/1.1 var(--font-num);
   text-align: center;
 }
+/* 指着或点中这颗骰子时才画（Die 里判断）。手指点的比骰子大一圈，两个按钮不容易点错。 */
 .die-tools {
   position: absolute;
   inset: 0;
-  display: none;
+  display: flex;
   border-radius: var(--radius);
   background: rgba(0, 0, 0, 0.6);
 }
-.die-face:hover .die-tools {
-  display: flex;
+.die-tools.touch {
+  inset: -10px;
+  z-index: 1;
+  background: rgba(0, 0, 0, 0.8);
 }
 .die-tools button {
   flex: 1;
@@ -3928,7 +3931,7 @@ button.initiative:hover {
 .chip[draggable="true"] {
   cursor: grab;
 }
-/* 删除部署组：悬停时出现在头像左上角，不和右边的激活按钮挤在一起。 */
+/* 删除部署组：鼠标指着部署卡时才画在头像左上角，不和右边的激活按钮挤在一起。 */
 .remove-group {
   position: absolute;
   left: 2px;
@@ -3942,10 +3945,6 @@ button.initiative:hover {
   color: var(--muted);
   font-size: 14px;
   line-height: 1;
-  opacity: 0;
-}
-.unit-card:hover .remove-group {
-  opacity: 1;
 }
 .remove-group:hover {
   color: var(--danger);
