@@ -1274,7 +1274,8 @@ internal static partial class EffectRuntime
 
     internal static bool IsCurrentPeriod(BoardState board, string scope, string? period)
     {
-        if (period == Period(board, scope))
+        // 选择记忆存的是实际激活编号。激活外的同一次攻击恢复后仍能沿用空编号。
+        if (period == Period(board, scope) || scope == "activation" && period is null && board.Activation is null)
             return true;
 
         // 插入行动期间保留外层激活的定时效果，恢复时再清理本次行动的效果。
