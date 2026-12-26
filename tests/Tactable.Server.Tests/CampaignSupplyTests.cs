@@ -968,6 +968,43 @@ public sealed class CampaignSupplyTests
         Assert.False((await game.Hero.Do(pay, token)).Ok);
     }
 
+    // 规则参考手册第 23 页。负伤后只弃掉超过当前耐力的疲劳。
+    [Theory]
+    [InlineData("none", 3)]
+    [InlineData("supply", 4)]
+    [InlineData("effect", 4)]
+    public async Task WoundingKeepsStrainUpToTheEnduranceAfterBonuses(string bonus, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!;
+            unit["strain"] = 4;
+            unit["wounded"] = JsonNode.Parse("""{"health":7,"strain":3}""");
+            if (bonus == "supply")
+                package["cards"]!.AsArray().Last()!["supplyBonus"] = JsonNode.Parse("""{"woundedEndurance":1}""");
+            if (bonus == "effect")
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"drill-endurance","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                      "mode":"triggered","timing":["mission.start"],"operations":[
+                        {"type":"modifyStat","stat":"strain","delta":1,"target":{"kind":"self"},"duration":{"type":"task"}}]}]
+                    """);
+        });
+        var figureId = Hero(start, "scout").Id;
+        await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId }, token);
+        await game.Hero.Apply(new { type = "figure.strain", figureId, amount = 4, mode = "pay" }, token);
+        await game.Hero.Apply(new { type = "figure.adjust", figureId, damage = 20 }, token);
+        var wounded = await game.Hero.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        Assert.True(Hero(wounded, "scout").IsWounded);
+        Assert.Equal(expected, Hero(wounded, "scout").Strain);
+        Assert.False((await game.Hero.Do(new { type = "figure.strain", figureId, amount = 1, mode = "pay" }, token)).Ok);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.False(Hero(undone, "scout").IsWounded);
+        Assert.Equal(4, Hero(undone, "scout").Strain);
+    }
+
     [Fact]
     public async Task ReconMarkerOnCrateMakesTheHeroInteractionFree()
     {

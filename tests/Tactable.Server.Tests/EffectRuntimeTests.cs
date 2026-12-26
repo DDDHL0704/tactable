@@ -765,6 +765,39 @@ public sealed class EffectRuntimeTests
         Assert.False(execution.Matches(new("hasTargets") { Target = target }));
     }
 
+    [Theory]
+    [InlineData(3, 0, 4, 3)]
+    [InlineData(3, 1, 5, 4)]
+    [InlineData(4, 0, 4, 4)]
+    [InlineData(4, 1, 5, 5)]
+    public async Task FlippingTheHeroEitherWayTrimsStrainByTheAdjustedEndurance(
+        int woundedEndurance, int bonus, int strain, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(demo with
+        {
+            Units = demo.Units.Select(unit => unit.Id == Enemy ? unit with
+            {
+                Health = 8, Strain = 4, Wounded = new(6, woundedEndurance, null, null, null, null, null, null, null)
+            } : unit).ToArray()
+        }) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        room.Board.Story!.HeroGroups.Add("hero");
+        room.Board.Figures.Add(NoticeFigure("hero-figure", "hero", "p2", Enemy, 1, 1) with { Strain = strain, Damage = 8 });
+        if (bonus > 0)
+            room.Board.Effects.Stats.Add(new("hero-figure", "strain", bonus, "task", "practice"));
+
+        var wounded = FigureDamage.ResolveDefeat(room, room.Board, room.Board.Figures[0]).Figure;
+        Assert.True(wounded.IsWounded);
+        Assert.Equal(expected, wounded.Strain);
+        var restored = FigureDamage.RestoreHeroFace(
+            new(room, room.Board, "p2", null, new RuleHooks(), new("restore")), wounded, null, null);
+        Assert.False(restored.IsWounded);
+        Assert.Equal(expected, restored.Strain);
+    }
+
     [Fact]
     public async Task AttackWindowExposesActualRollValuesToFollowupEffects()
     {
