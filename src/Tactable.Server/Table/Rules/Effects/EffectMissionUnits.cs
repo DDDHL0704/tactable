@@ -29,7 +29,19 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    // 只移出不算部署组的单位。部署组离场会影响全灭判负，仍走击败。
+    private void DiscardFigure()
+    {
+        if (rules.Room.Mode != "campaign"
+            || Target(legal: item => item.Figure is { Owner: "p1" } figure && EffectRuntime.InPlay(figure)
+                && Board.Groups.Find(group => group.Id == figure.GroupId) is { SeatCompanion: false }
+                && !FigureDamage.Unit(rules.Room.Package, figure).Unique) is not { Figure: { } target })
+            return;
+        rules.Log("figure.discard", $"{EffectLabel}，弃置 {GroupDisplay.Figure(Board, target)}", Audience);
+        FigureDamage.Discard(rules, target);
+        state.Changed = true;
+    }
+
+    // 只移出不算部署组的单位。
     private void RemoveMissionUnit()
     {
         if (Target(legal: item => item.Figure is { } figure && EffectRuntime.InPlay(figure)
