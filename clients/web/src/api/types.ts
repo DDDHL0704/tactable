@@ -259,7 +259,8 @@ export type ContentPackage = {
   name: string;
   nameZh?: string | null;
   version: number;
-  settings?: Record<string, unknown>;
+  /** geometry.diagonal（契约“几何设置”）：斜走时拐角两条直角路线通一条就行，还是要两条都通；不写按 oneRoute。 */
+  settings?: { geometry?: { diagonal?: "oneRoute" | "bothRoutes" | null } | null; [key: string]: unknown };
   dice: DieDef[];
   conditions: ConditionDef[];
   units: UnitDef[];

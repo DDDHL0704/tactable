@@ -248,6 +248,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
   const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
+  const bothRoutes = pkg.settings?.geometry?.diagonal === "bothRoutes";
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
     // seatName 每次渲染都是新函数，它只看战役书和座位名，按这两样算。
@@ -1052,6 +1053,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           const mapProps: MapViewProps = {
             map: drawnMap,
             movementLinks: view.movementLinks,
+            bothRoutes,
             figures: view.figures,
             tokens: mapTokens,
             movingTokenId: view.action?.choice?.movingTokenId ?? null,
@@ -1164,7 +1166,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               // 拖着正在行动的棋子走（#184）：按拖过的格子交路线，经过哪些剧本区域就按这条路算；
               // 只走一步的和点格子一样，由服务器挑省点的路线。页面看得出走不通的路线（穿墙之类）也不交，让服务器找路。
               const path =
-                figureId === movingId && f && f.x !== null && f.y !== null && route && route.length > 1 && routeOpen(drawnMap, [f.x, f.y], route, f, view.movementLinks)
+                figureId === movingId && f && f.x !== null && f.y !== null && route && route.length > 1 && routeOpen(drawnMap, [f.x, f.y], route, f, view.movementLinks, bothRoutes)
                   ? route.map(([px, py]) => ({ x: px, y: py }))
                   : undefined;
               const op: Op = { type: "figure.move", figureId, x, y, ...(path ? { path } : {}) };

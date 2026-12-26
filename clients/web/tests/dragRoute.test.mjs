@@ -37,7 +37,7 @@ test("限定一方的连接只给这一方的棋子跳，别的棋子照走过�
 
 // 下面按 3×3 的空地图加边、改地形，从中间 (1,1) 出发。
 const board = (edges = [], extra = {}) => ({ terrain: ["...", "...", "..."], edges, ...extra });
-const open = (map, route, mover = { owner: "p1" }, links) => routeOpen(map, [1, 1], route, mover, links);
+const open = (map, route, mover = { owner: "p1" }, links, bothRoutes) => routeOpen(map, [1, 1], route, mover, links, bothRoutes);
 const up = [[1, 0]];
 
 test("隔着墙、关着的门、不可通行的边直拖就是走不通，开着的门能过", () => {
@@ -72,9 +72,25 @@ test("带通行例外的边不算走不通，斜着擦过它也一样", () => {
   assert.equal(open(map, [[2, 0]]), true);
 });
 
-test("斜着擦过墙角按拉直用的那个判断", () => {
+test("斜着擦过墙角：默认通一侧就能走，内容包要求两侧都通时一侧有墙就不行", () => {
+  // 从 (1,1) 斜到 (2,0)：先上后右那一侧被墙挡住，先右后上那一侧空着。
+  const corner = board([{ id: "h:1,1", kind: "wall" }]);
+  const both = (map) => open(map, [[2, 0]], undefined, undefined, true);
   assert.equal(open(board(), [[2, 0]]), true);
-  assert.equal(open(board([{ id: "h:1,1", kind: "wall" }]), [[2, 0]]), false);
+  assert.equal(both(board()), true);
+  assert.equal(open(corner, [[2, 0]]), true);
+  assert.equal(both(corner), false);
+  // 两侧都堵住就走不通：一侧是墙，另一侧是墙或者阻挡格。
+  assert.equal(open(board([{ id: "h:1,1", kind: "wall" }, { id: "v:2,1", kind: "wall" }]), [[2, 0]]), false);
+  assert.equal(open(board([{ id: "h:1,1", kind: "wall" }], { terrain: ["...", "..#", "..."] }), [[2, 0]]), false);
+});
+
+test("右边有墙、下边通：先斜下再横回来的两步路线原样交出去", () => {
+  const map = board([{ id: "v:2,1", kind: "wall" }]);
+  const steps = [[2, 2], [1, 2]];
+  const drawn = steps.reduce((r, to) => extendRoute(map, [1, 1], r, to, new Set(steps.map(String))), []);
+  assert.deepEqual(drawn, steps);
+  assert.equal(open(map, drawn), true);
 });
 
 test("踩进阻挡格、不可通行格、没有板块的地方走不通；另按能走的地形算的格交给服务器", () => {

@@ -86,6 +86,8 @@ export type MapViewProps = {
   routeFigureId?: string | null;
   /** 剧本的跨区移动连接（#663）：拖到连接另一端时，路线从这一端直接跳过去，见 extendRoute。 */
   movementLinks?: TableView["movementLinks"];
+  /** 内容包要求斜走时拐角两侧都通（settings.geometry.diagonal 是 bothRoutes）；默认通一侧就能走，见 routeOpen。 */
+  bothRoutes?: boolean;
   /** 有待选时不让拖棋子和标记（服务器一定拒绝）：按住拖动不出影子、松手不交落点，点一下照常选中。 */
   dragLocked?: boolean;
   /** 地形和通行例外的提示（#184）：格子一组画虚线框，门边墙边画虚线，鼠标停上去看 text。只是提示，判定在服务器。 */
@@ -193,7 +195,8 @@ export function extendRoute(
  * 拖出来的路线走不走得通，只挑页面自己就看得出的：有一步跨过墙、关着的门、阻挡或不可通行的边，或者踩进阻挡、不可通行的格和没有板块的地方，就是走不通。
  * 走不通的不画轨迹，松手也不交路线，只交落点，由服务器找路。鼠标一格一格拖过去的和跳格补出来的一样算。
  * 拿不准的都当走得通，照旧由服务器判断：有通行例外的边、另按能走的地形算的格、跨区连接那一跳。
- * 有机动的棋子不受阻挡、不可通行的格和边限制，墙和关着的门照挡。斜走一步看拐角，和拉直用同一个判断。
+ * 有机动的棋子不受阻挡、不可通行的格和边限制，墙和关着的门照挡。
+ * 斜走一步和服务器一样看拐角两侧的直角路线：通一侧就能走，bothRoutes 时要两侧都通。拉直用的 cornerOpen 更严，不能拿来判走不走得通。
  */
 export function routeOpen(
   map: MapDef,
@@ -201,6 +204,7 @@ export function routeOpen(
   route: [number, number][],
   mover?: Pick<Figure, "owner" | "mobile">,
   links?: TableView["movementLinks"],
+  bothRoutes = false,
 ): boolean {
   const eased = new Set((map.terrainOverrides ?? []).filter((o) => o.terrain === "." || o.terrain === "~").flatMap((o) => o.cells.map(String)));
   // 先把拿不准的边和格去掉，剩下的才是真挡路的，后面几处判断都看它。
@@ -209,13 +213,19 @@ export function routeOpen(
     edges: map.edges.filter((e) => !(e.kind === "door" && e.open) && !e.passThrough?.length && !(mover?.mobile && (e.kind === "blocking" || e.kind === "impassable"))),
     terrain: map.terrain.map((row, y) => [...row].map((c, x) => (c !== "_" && (mover?.mobile || eased.has(`${x},${y}`)) ? "." : c)).join("")),
   };
+  const blocked = ([x, y]: [number, number]) => "#x_".includes(solid.terrain[y]?.[x] ?? "_");
+  // 相邻两格之间隔着东西。
+  const walled = (a: [number, number], b: [number, number]) => {
+    const id = a[0] === b[0] ? `h:${b[0]},${Math.max(a[1], b[1])}` : `v:${Math.max(a[0], b[0])},${b[1]}`;
+    return solid.edges.some((e) => e.id === id);
+  };
   return route.every((b, i) => {
     const a = i ? route[i - 1] : from;
     if (links?.some((l) => (!l.seat || l.seat === mover?.owner) && l.from.x === a[0] && l.from.y === a[1] && l.to.x === b[0] && l.to.y === b[1])) return true;
-    if ("#x_".includes(solid.terrain[b[1]]?.[b[0]] ?? "_")) return false;
-    if (a[0] !== b[0] && a[1] !== b[1]) return cornerOpen(solid, a, b);
-    const id = a[0] === b[0] ? `h:${b[0]},${Math.max(a[1], b[1])}` : `v:${Math.max(a[0], b[0])},${b[1]}`;
-    return !solid.edges.some((e) => e.id === id);
+    if (blocked(b)) return false;
+    if (a[0] === b[0] || a[1] === b[1]) return !walled(a, b);
+    const sides = ([[b[0], a[1]], [a[0], b[1]]] as [number, number][]).map((via) => !blocked(via) && !walled(a, via) && !walled(via, b));
+    return bothRoutes ? sides.every(Boolean) : sides.some(Boolean);
   });
 }
 
@@ -584,7 +594,7 @@ export function MapView(props: MapViewProps) {
         // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
         const [fx, fy] = cellFraction(e.clientX, e.clientY);
         if (Math.hypot(fx - d.cell[0] - 0.5, fy - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
-        setTrail(routeOpen(map, d.from, d.route, f, props.movementLinks) ? [d.from, ...d.route] : null);
+        setTrail(routeOpen(map, d.from, d.route, f, props.movementLinks, props.bothRoutes) ? [d.from, ...d.route] : null);
       }
     }
   };
