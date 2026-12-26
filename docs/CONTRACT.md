@@ -982,9 +982,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
-| `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。默认部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]`。费用效果指定人数时只部署前几枚，落点可给实际数量，给满组数量时只取前几格。余员标记 `awaitingReinforcement: true`，不触发击败。组内还有在场棋子时可以按现有规则增援，全部离场后仍按原限制重新部署 |
+| `status.deploy` | `groupId, cells?, regionId?, chooseCells?` | 战役状态阶段和剧本部署窗口内由 p1 使用。默认部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]`。费用效果指定人数时只部署前几枚，落点可给实际数量，给满组数量时只取前几格。余员标记 `awaitingReinforcement: true`，不触发击败。组内还有在场棋子时可以按现有规则增援，全部离场后仍按原限制重新部署 |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
-| `status.reinforce` | `groupId, cell?, regionId?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
+| `status.reinforce` | `groupId, cell?, regionId?, chooseCells?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `skirmish.prepare` | 无 | 双方入座并在备战区组军后，任一方可开始标准开场。按第 9 节校验、定先手、选区并依次部署。 |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
@@ -995,6 +995,10 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 巨型棋子部署时，普通棋子占格若能全部推离，仍可作为部署落点。遇到其他巨型棋子、禁止推动的棋子或没有合法推离空位时排除该落点。自动部署按完整底座到部署点的最小格距取最近合法位置，固定坐标仍限于剧本给出的范围。推离沿用 `figure.massivePush` 待选，部署、扣费与推离同批撤销。
 
 战役状态阶段的 `statusDeployment` 候选对应只带 `groupId` 的请求。服务端按提交时相同的费用窗口和自动落点规则检查，至少有一条待选路径可付清且能落位才列出该组。投影在桌面副本上计算。需要掷骰或随机目标的费用窗口，请明确提交部署或增援请求来实际结算。待选期间候选为空。明确提交 `cells`、`cell` 或 `regionId` 时，服务端校验请求指定的位置。
+
+普通可选部署整组共用一个启用的部署点。每枚从该点最近的合法格中选，部署点本身可用时距离为零。已经选好的底座占格后再算下一枚。增援比较所有启用点，取全局最近的合法格。自动落位和指定坐标用同一套规则。剧本指定区域和全图选格仍按各自限制处理。
+
+`status.deploy` 和 `status.reinforce` 可传 `chooseCells: true` 并省略坐标和 `regionId`。费用确定后，指挥官方从 `story.placeCell` 的 `options[].cell` 高亮本次可选格，按 `optionId` 逐枚确认。单一候选自动选。整组选完才摆放和扣费，可整批撤销。
 
 剧本可选填正整数 `script.optionalDeploymentMinHeroDistance`。状态阶段部署和标为 `optionalDeployment: true` 的剧本窗口部署，底座每格到任一在场英雄的数格距离都不得小于此值。按当前门、墙和地形计算，无法数到的格不受限。先排除过近的格，再找最近合法位置。自动部署、指定坐标、逐枚选格和可选部署期间的指挥方同伴部署均适用。开场剧情同伴、增援、非可选窗口、剧情直接部署和涌动部署不受限。省略时沿用原规则。
 

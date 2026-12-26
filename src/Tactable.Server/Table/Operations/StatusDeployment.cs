@@ -10,6 +10,7 @@ namespace Tactable.Server.Table;
 internal sealed record StatusDeploymentOrder(string GroupId, bool Reinforce, JsonElement Cells, string? RegionId)
 {
     public string CostKind => Reinforce ? "reinforce" : "deploy";
+    public bool ChooseCells { get; init; }
     public bool PreviewCostOnly { get; init; }
 
     internal static StatusDeploymentOrder Automatic(string groupId, bool reinforce) => new(groupId, reinforce, default, null);
@@ -20,7 +21,10 @@ internal sealed partial class BoardActions
     private string DeployInStatus(bool reinforce)
     {
         var order = new StatusDeploymentOrder(input.Text("groupId"), reinforce,
-            input.Property(reinforce ? "cell" : "cells"), input.OptionalText("regionId"));
+            input.Property(reinforce ? "cell" : "cells"), input.OptionalText("regionId"))
+        { ChooseCells = input.OptionalBool("chooseCells") == true };
+        if (order.ChooseCells && (order.RegionId is not null || order.Cells.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)))
+            throw new OperationError("逐枚选择时请省略坐标和部署区");
         order = order with { Cells = order.Cells.ValueKind == JsonValueKind.Undefined
             ? JsonSerializer.SerializeToElement<object?>(null) : order.Cells.Clone() };
         return DeployInStatus(order, finish: false);
@@ -61,7 +65,7 @@ internal sealed partial class BoardActions
     }
 
     private HashSet<Cell> SurgeDeploymentPoints() =>
-        DeploymentOrigins(board.Story?.DeploymentWindow?.RegionId, allActive: true);
+        DeploymentOrigins(board.Story?.DeploymentWindow?.RegionId);
 
     private bool CanPlaceUsingSurges(StatusDeploymentOrder order, int alreadyPaid, Cell? deploymentPoint = null,
         int? remainingSurges = null)
@@ -150,54 +154,31 @@ internal sealed partial class BoardActions
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");
-            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards,
+            return PlaceStatusGroup(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards,
                 optionalDeployment), requested);
         }
-        var excluded = optionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
-        var strictArea = window?.StrictRegion == true ? RequireDeploymentOrigins(requiredRegion) : null;
-        IEnumerable<(Cell Cell, int Distance)> RankedCells(IEnumerable<(Cell Cell, int Distance)> points)
-        {
-            if (!unit.Massive || placing[0] is { W: 1, H: 1 })
-                return points;
-            // 从部署点向外按格距枚举。底座覆盖部署点即为零距，左上角可以在别格。
-            return points.SelectMany(item =>
-                from dy in Enumerable.Range(0, placing[0].H)
-                from dx in Enumerable.Range(0, placing[0].W)
-                select (Cell: new Cell(item.Cell.X - dx, item.Cell.Y - dy), item.Distance))
-                .DistinctBy(item => item.Cell);
-        }
-
-        if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            IEnumerable<Cell> candidates;
-            if (deploymentPoint is { } point)
-            {
-                candidates = RankedCells(TableGeometry.For(board, room.Package).CellsByDistance([point])).Select(item => item.Cell);
-            }
-            else
-            {
-                candidates = strictArea is not null
-                    ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-                    : RankedCells(DeploymentCells(requiredRegion ?? regionId)).Select(item => item.Cell);
-            }
-            PlaceStatusFigures(placing, candidates, excluded, automatic: true, strictArea: strictArea,
-                previewPlacement: previewPlacement);
-        }
-        else
+        if (!surgeFunded && (order.ChooseCells || requested.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)))
         {
             if (regionId is not null)
                 throw new OperationError("请只提供部署区或指定坐标");
-            Cell[] cells = reinforce ? [ReadCell(requested)]
-                : OperationInput.Elements(requested, "cells").Select(ReadCell).ToArray();
-            if (cells.Length != placing.Length)
-                throw new OperationError("请给每枚部署棋子指定一个格子");
-            var regionCells = requiredRegion is null || strictArea is not null
-                ? null : RankedCells(DeploymentCells(requiredRegion)).ToArray();
-            PlaceStatusFigures(placing, cells, excluded, automatic: false, regionCells, strictArea);
+            return PlaceStatusGroup(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards,
+                optionalDeployment, Ranked: true), requested);
         }
 
+        var pending = new StatusPlacementOrder(group.Id, placing, reinforce, cost, [], OptionalDeployment: optionalDeployment);
+        var cells = RankedStatusCells(pending, requiredRegion ?? regionId, deploymentPoint, automatic: true);
+        var selected = new List<Cell>();
+        while (selected.Count < placing.Length)
+        {
+            var choices = cells(selected);
+            if (choices.Length == 0)
+                throw new OperationError(window?.StrictRegion == true
+                    ? "指定部署区放不下全部棋子" : "部署区附近放不下全部棋子，请指定落点");
+            selected.Add(choices[0]);
+        }
         if (previewPlacement)
             return "";
+        PlaceSelected(placing, selected);
         var log = PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
             payThreat: !surgeFunded, costCards: price.Cards, optionalDeployment: optionalDeployment);
         if (surgeFunded)
@@ -242,19 +223,7 @@ internal sealed partial class BoardActions
             : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，使用 {cost} 点涌动支付费用。";
     }
 
-    // 普通部署从启用区向外数格，棋子占位只影响落点。
-    private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId) =>
-        TableGeometry.For(board, room.Package).CellsByDistance(RequireDeploymentOrigins(regionId));
-
-    private HashSet<Cell> RequireDeploymentOrigins(string? regionId)
-    {
-        var origins = DeploymentOrigins(regionId);
-        if (origins.Count == 0)
-            throw new OperationError("没有可用部署区，请指定落点");
-        return origins;
-    }
-
-    private HashSet<Cell> DeploymentOrigins(string? regionId, bool allActive = false)
+    private HashSet<Cell> DeploymentOrigins(string? regionId)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         var story = board.Story;
@@ -267,7 +236,7 @@ internal sealed partial class BoardActions
                 || story?.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true));
         if (story?.DeploymentWindow is { UseRegionOrigin: true } window)
             active = active.Select(window.DeploymentArea);
-        var cells = allActive ? active.SelectMany(region => region.Cells) : active.FirstOrDefault()?.Cells ?? [];
+        var cells = active.SelectMany(region => region.Cells);
         if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
             cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];
         var origins = cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
@@ -282,61 +251,12 @@ internal sealed partial class BoardActions
         return new(cell.Int("x"), cell.Int("y"));
     }
 
-    private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, HashSet<Cell>? excluded, bool automatic,
-        (Cell Cell, int Distance)[]? regionCells = null, HashSet<Cell>? strictArea = null, bool previewPlacement = false)
+    private void PlaceSelected(FigureView[] figures, IReadOnlyList<Cell> selected)
     {
-        var massive = ActionEngine.IsMassive(room, placing[0]);
-        var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
-            .Where(other => !massive || !ActionEngine.CanBePushed(room, board, other))
-            .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
-        if (excluded is not null)
-            occupied.UnionWith(excluded);
-        var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId, board.Story);
-        if (deploymentArea is not null && strictArea is not null)
-            deploymentArea.IntersectWith(strictArea);
-        deploymentArea ??= strictArea;
-        if (ActionEngine.ForbiddenInterior(room, board, placing[0]) is { } interior)
-            occupied.UnionWith(interior);
-        using var candidates = cells.GetEnumerator();
-        foreach (var figure in placing)
+        for (var i = 0; i < figures.Length; i++)
         {
-            // 巨型底座已由剧情部署候选校验地形，不能再套用普通棋子的停格限制。
-            var terrain = massive ? null : TableGeometry.Terrain(board, room.Package, figure, moving: true);
-            var allowed = massive ? StoryPlacement.Candidates(room, board, new(figure.Owner), deploymentArea, [],
-                figure, deploy: true).ToHashSet() : null;
-            bool Available(Cell anchor) => allowed?.Contains(anchor) != false
-                && CanPlace(figure, anchor, occupied, deploymentArea, terrain);
-            Cell? selected = null;
-            while (candidates.MoveNext())
-            {
-                var cell = candidates.Current;
-                if (Available(cell))
-                {
-                    selected = cell;
-                    break;
-                }
-                if (!automatic)
-                    throw new OperationError("指定的部署格不可用");
-            }
-
-            if (selected is not { } target)
-                throw new OperationError(strictArea is not null
-                    ? "指定部署区放不下全部棋子" : "部署区附近放不下全部棋子，请指定落点");
-            if (regionCells is not null)
-            {
-                // 手选可在同距离的合法格之间挑选。已放下的同组棋子也占位。
-                var nearestDistance = regionCells.Where(item => Available(item.Cell))
-                    .Select(item => (int?)item.Distance).FirstOrDefault();
-                if (!regionCells.Any(item => item.Cell == target && item.Distance == nearestDistance))
-                    throw new OperationError("指定的部署格必须在剧本部署区最近的可用格内");
-            }
-            occupied.UnionWith(Footprint(figure, target));
-            // 预览只累加占格，用同一套落点规则校验完整组。
-            if (!previewPlacement)
-            {
-                WriteStatusPlacement(board, figure, target);
-                DeploymentPush(rules, figure);
-            }
+            WriteStatusPlacement(board, figures[i], selected[i]);
+            DeploymentPush(rules, figures[i]);
         }
     }
 

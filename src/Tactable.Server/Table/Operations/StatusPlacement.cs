@@ -12,7 +12,7 @@ internal sealed partial class BoardActions
 
     private sealed record StatusPlacementOrder(string GroupId, FigureView[] Figures, bool Reinforce, long Cost,
         Cell[] Selected, long? BaseCost = null, long CostDelta = 0, string[]? CostCards = null,
-        bool OptionalDeployment = false);
+        bool OptionalDeployment = false, bool Ranked = false);
 
     internal static void RegisterStatusPlacement(RuleHooks hooks) =>
         hooks.RegisterChoice(StatusPlacementHandler, (context, option, data) =>
@@ -22,11 +22,11 @@ internal sealed partial class BoardActions
             var cell = new Cell(int.Parse(selection[0], System.Globalization.CultureInfo.InvariantCulture),
                 int.Parse(selection[1], System.Globalization.CultureInfo.InvariantCulture));
             var actions = new BoardActions(context.Room, context.Board, "p1", default, context);
-            var log = actions.PlaceAnywhere(pending with { Selected = [.. pending.Selected, cell] });
+            var log = actions.PlaceStatusGroup(pending with { Selected = [.. pending.Selected, cell] });
             context.Log(pending.Reinforce ? "status.reinforce" : "status.deploy", log);
         });
 
-    private string PlaceAnywhere(StatusPlacementOrder pending, JsonElement requested = default)
+    private string PlaceStatusGroup(StatusPlacementOrder pending, JsonElement requested = default)
     {
         var placing = pending.Figures;
         var selected = pending.Selected;
@@ -40,24 +40,27 @@ internal sealed partial class BoardActions
         if (explicitCells is not null && explicitCells.Length != placing.Length)
             throw new OperationError("请给每枚部署棋子指定一个格子");
 
-        var excluded = pending.OptionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
+        var excluded = !pending.Ranked && pending.OptionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
+        var ranked = pending.Ranked ? RankedStatusCells(pending, board.Story?.DeploymentWindow?.RegionId) : null;
         while (selected.Length < placing.Length)
         {
             var figure = placing[selected.Length];
-            var candidates = StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure,
+            var candidates = ranked?.Invoke(selected) ?? StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure,
                 deploy: true, excluded: excluded);
             Cell cell;
             if (explicitCells is not null)
             {
                 cell = explicitCells[selected.Length];
                 if (!candidates.Contains(cell))
-                    throw new OperationError("指定的部署格不可用");
+                    throw new OperationError(board.Story?.DeploymentWindow is { RegionId: not null, StrictRegion: false }
+                        ? "指定的部署格必须在剧本部署区最近的可用格内" : "指定的部署格不可用");
             }
             else
             {
                 // 同组共用一个底座尺寸。只提供仍能放下其余棋子的落点。
-                candidates = candidates.Where(cell =>
-                    CanFitRemaining(candidates, cell, figure, placing.Length - selected.Length - 1)).ToArray();
+                if (ranked is null)
+                    candidates = candidates.Where(cell =>
+                        CanFitRemaining(candidates, cell, figure, placing.Length - selected.Length - 1)).ToArray();
                 if (candidates.Length == 0)
                     throw new OperationError("没有足够的合法部署格");
                 if (candidates.Length > 1 && rules is { IsPreview: false })
@@ -75,16 +78,88 @@ internal sealed partial class BoardActions
             selected = [.. selected, cell];
         }
 
-        for (var i = 0; i < placing.Length; i++)
-        {
-            WriteStatusPlacement(board, placing[i], selected[i]);
-            DeploymentPush(rules, placing[i]);
-        }
+        PlaceSelected(placing, selected);
         var group = board.Groups[GroupIndex(pending.GroupId)];
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         return PayForStatusPlacement(group, placing.Length, pending.Reinforce, pending.Cost, index,
             pending.BaseCost ?? pending.Cost, pending.CostDelta, costCards: pending.CostCards,
             optionalDeployment: pending.OptionalDeployment);
+    }
+
+    // 同组底座相同。每放一枚就排除占格，并保留仍能解释全部已选位置的部署点。
+    private Func<IReadOnlyList<Cell>, Cell[]> RankedStatusCells(StatusPlacementOrder pending, string? regionId,
+        Cell? point = null, bool automatic = false)
+    {
+        var figure = pending.Figures[0];
+        var strict = board.Story?.DeploymentWindow?.StrictRegion == true;
+        HashSet<Cell> origins = point is { } fixedPoint ? [fixedPoint] : DeploymentOrigins(regionId);
+        if (origins.Count == 0)
+            throw new OperationError("没有可用部署区");
+        var massive = ActionEngine.IsMassive(room, figure);
+        var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
+            .Where(other => !massive || !ActionEngine.CanBePushed(room, board, other))
+            .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
+        if (pending.OptionalDeployment && StoryDeploymentCells.NearHeroes(room, board, figure) is { } excluded)
+            occupied.UnionWith(excluded);
+        if (ActionEngine.ForbiddenInterior(room, board, figure) is { } interior)
+            occupied.UnionWith(interior);
+        var area = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId, board.Story);
+        if (strict)
+            area = area is null ? origins : area.Intersect(origins).ToHashSet();
+        var terrain = massive ? null : TableGeometry.Terrain(board, room.Package, figure, moving: true);
+        var allowed = massive ? StoryPlacement.Candidates(room, board, new(figure.Owner), area, [],
+            figure, deploy: true).ToHashSet() : null;
+        var geometry = TableGeometry.For(board, room.Package);
+        IEnumerable<(Cell Cell, int Distance)> Rank(HashSet<Cell> points)
+        {
+            if (strict)
+                return points.OrderBy(c => c.Y).ThenBy(c => c.X).Select(cell => (cell, 0));
+            var ranked = geometry.CellsByDistance(points);
+            if (!massive || figure is { W: 1, H: 1 })
+                return ranked;
+            return ranked.SelectMany(item =>
+                from dy in Enumerable.Range(0, figure.H)
+                from dx in Enumerable.Range(0, figure.W)
+                select (Cell: new Cell(item.Cell.X - dx, item.Cell.Y - dy), item.Distance)).DistinctBy(item => item.Cell);
+        }
+
+        // 增援比较所有点的距离。剧本限定的区域仍作为一个整体处理。
+        var separate = !pending.Reinforce && board.Story?.DeploymentWindow?.RegionId is null && point is null;
+        IEnumerable<HashSet<Cell>> groups = separate ? origins.Select(cell => new HashSet<Cell> { cell }) : [origins];
+        var ranks = groups.Select(points => Rank(points)
+            .Where(item => allowed?.Contains(item.Cell) != false && CanPlace(figure, item.Cell, occupied, area, terrain))
+            .ToArray()).Where(rank => rank.Length > 0).OrderBy(rank => rank[0].Distance).ToArray();
+        return selected =>
+        {
+            var choices = new HashSet<Cell>();
+            foreach (var rank in ranks)
+            {
+                var remaining = rank;
+                for (var i = 0; remaining.Length > 0; i++)
+                {
+                    var nearest = remaining.TakeWhile(item => item.Distance == remaining[0].Distance);
+                    if (i == selected.Count)
+                    {
+                        foreach (var item in nearest)
+                        {
+                            if (pending.Figures.Length > i + 1 && !CanFitRemaining(remaining.Select(r => r.Cell).ToArray(),
+                                item.Cell, figure, pending.Figures.Length - i - 1))
+                                continue;
+                            if (automatic)
+                                return [item.Cell];
+                            choices.Add(item.Cell);
+                        }
+                        break;
+                    }
+                    var placed = selected[i];
+                    if (!nearest.Any(item => item.Cell == placed))
+                        break;
+                    remaining = remaining.Where(item => Math.Abs(item.Cell.X - placed.X) >= figure.W
+                        || Math.Abs(item.Cell.Y - placed.Y) >= figure.H).ToArray();
+                }
+            }
+            return [.. choices];
+        };
     }
 
     internal static GroupView[] FreeDeploymentGroups(RuleBatchContext rules, string[] unitDefIds)
@@ -118,7 +193,7 @@ internal sealed partial class BoardActions
             return null;
 
         var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
-        return actions.DeploymentOrigins(regionId, allActive: true).OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
+        return actions.DeploymentOrigins(regionId).OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
     }
 
     internal static Cell[] FreeDeploymentCells(RoomState room, BoardState board, FigureView figure,
@@ -127,7 +202,7 @@ internal sealed partial class BoardActions
         var window = board.Story?.DeploymentWindow;
         var strict = window?.StrictRegion == true;
         var area = strict ? new BoardActions(room, board, "p1", default)
-            .DeploymentOrigins(window!.RegionId, allActive: true) : null;
+            .DeploymentOrigins(window!.RegionId) : null;
         var candidates = StoryPlacement.Candidates(room, board, new("p1") { StrictRegion = strict }, area, [], figure,
             deploy: true);
         if (origin is not { } point || strict)
@@ -150,7 +225,7 @@ internal sealed partial class BoardActions
     {
         var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
         var requested = JsonSerializer.SerializeToElement(cells.Select(cell => new { x = cell.X, y = cell.Y }));
-        return actions.PlaceAnywhere(new(groupId, figures, false, 0, []), requested);
+        return actions.PlaceStatusGroup(new(groupId, figures, false, 0, []), requested);
     }
 
     internal static bool CanFitRemaining(Cell[] candidates, Cell placed, FigureView figure, int remaining)
