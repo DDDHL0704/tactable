@@ -135,7 +135,7 @@ internal static class FigureConditionHooks
         InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null);
 
     internal static void MoveAlongPath(RuleBatchContext rules, FigureView figure, Cell[] path,
-        bool push, bool mobileTransit, Action<Cell> arrived, MovementFootprint[]? footprints = null)
+        bool push, bool mobileTransit, Action<Cell> arrived, MovementReach? regionExit = null)
     {
         var board = rules.Board;
         var end = path[^1];
@@ -146,6 +146,7 @@ internal static class FigureConditionHooks
                 arrived(end);
             return;
         }
+        var footprints = regionExit?.Footprints;
         var landing = footprints?[^1];
         board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with
         {
@@ -158,7 +159,7 @@ internal static class FigureConditionHooks
                 StartFootprint = footprints is null ? null : MovementFootprint.Of(figure),
                 Footprints = footprints
             };
-        FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary", footprints);
+        NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary", footprints, regionExit: regionExit is not null);
     }
 
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
@@ -278,7 +279,7 @@ internal static class FigureConditionHooks
 
     internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, IReadOnlyList<Cell> steps,
         string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null, string? pathId = null,
-        bool hasMoreSteps = false)
+        bool hasMoreSteps = false, bool regionExit = false)
     {
         if (context is null)
             return;
@@ -290,6 +291,7 @@ internal static class FigureConditionHooks
                 StartFootprint = previous,
                 Footprints = footprints?.ToArray()
             });
+        HashSet<(string Timing, string Effect)>? pathEffects = regionExit ? [] : null;
         for (var step = 0; step < steps.Count; step++)
         {
             var next = footprints?[step] ?? (previous with { Cell = steps[step] });
@@ -303,10 +305,7 @@ internal static class FigureConditionHooks
             // 逐步执行的路径每次只传一格。只有实际走到末步才报告终点。
             values["movement.lastStep"] = JsonSerializer.SerializeToElement(!hasMoreSteps && step + 1 == steps.Count);
             var key = pathId ?? $"movement:{context.Sequence}:{figure.Id}:{step}";
-            EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
-                key + ":leave", new(figure.Owner, figure.Id, Values: values));
-            EffectRuntime.Enqueue(context, RuleTiming.FigureEnterSpace,
-                key + ":enter", new(figure.Owner, figure.Id, Values: values));
+            context.EnqueueMovementStep(key, new(figure.Owner, figure.Id, Values: values), pathEffects);
             previous = next;
         }
     }

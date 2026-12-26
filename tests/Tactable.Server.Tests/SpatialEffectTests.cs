@@ -942,6 +942,30 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task ForcedRegionExitDispatchesEveryStepAcrossSeveralLongPaths()
+    {
+        var room = await RegionPushRoom([new string('.', 22)], [],
+            Enumerable.Range(0, 18).Select(x => new[] { x, 0 }).ToArray(), Figure("truck", 0, 0));
+        for (var x = 1; x < 4; x++)
+            room.Board.Figures.Add(Figure($"guard-{x}", x, 0, unitDefId: "p2-unit-1"));
+        var hooks = new RuleHooks();
+        var entries = new List<string>();
+        hooks.Register(RuleTiming.FigureEnterSpace, RuleHookScope.Mission, 0, "watch-steps",
+            (_, trigger) => entries.Add(trigger.Key));
+        var batch = new RuleBatch("clear-yard");
+        var rules = new RuleBatchContext(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        Assert.Equal([18, 19, 20, 21], room.Board.Figures.Select(f => f.X!.Value).Order());
+        Assert.Equal(72, entries.Count);
+        Assert.Equal(72, entries.Distinct().Count());
+        Assert.Equal(4, RoundTrip(batch).Scheduled.Count(k => k.EffectId == "watch-steps" && !k.SamePushPath));
+        Assert.All(room.Board.Figures, f => Assert.Equal(1, f.Damage));
+    }
+
+    [Fact]
     public async Task RegionPushOffersOnlyTheNearestLandingsToTheFigureController()
     {
         var room = await Create("""

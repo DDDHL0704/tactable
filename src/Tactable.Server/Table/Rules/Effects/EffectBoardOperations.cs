@@ -284,12 +284,12 @@ internal sealed partial class EffectExecution
     }
 
     private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool mobileTransit = false,
-        MovementFootprint[]? footprints = null)
+        MovementReach? regionExit = null)
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         FigureConditionHooks.MoveAlongPath(rules, figure, path, push, mobileTransit,
-            end => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end)), footprints);
+            end => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end)), regionExit);
         state.Changed = true;
     }
 
@@ -439,7 +439,7 @@ internal sealed partial class EffectExecution
         var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
-            MoveAlongPath(figure, [.. moves[id].Path], push: true, footprints: moves[id].Footprints);
+            MoveAlongPath(figure, [.. moves[id].Path], push: true, regionExit: moves[id]);
     }
 
     private void PushToken()

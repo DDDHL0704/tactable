@@ -28,7 +28,9 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
         with { Source = Source?.For(seat) };
 }
 
-internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);
+internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool SamePushPath = false);
 internal sealed record AttackChainUse(string RootAttackId, string EffectId);
 
 internal sealed record NestedAttackContinuation(JsonElement Effect, string? StoreAs)
