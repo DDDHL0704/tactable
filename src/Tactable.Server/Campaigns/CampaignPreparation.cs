@@ -138,9 +138,10 @@ internal sealed record PreparationView(bool SetupComplete)
 
         var view = new PreparationView(true)
         {
-            ChoiceRequired = CampaignRewards.FinalReward(campaign)?.Seat == seat
+            ChoiceRequired = campaign.Story.NeedsReservation ? campaign.Story.ReservationTarget?.ChooseBy == seat
+                : CampaignRewards.FinalReward(campaign)?.Seat == seat
                 || seat == "p1" && PreparationEffects.HasEarnedVillainChoice(campaign),
-            CanUndo = PreparationRules.CanUndo(campaign, seat),
+            CanUndo = !campaign.Story.NeedsReservation && PreparationRules.CanUndo(campaign, seat),
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Loadout = seat == "p2" ? CampaignLoadout.View(campaign) : null,
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
@@ -274,8 +275,12 @@ internal static class PreparationRules
             throw Conflict(reason);
     }
 
+    internal const string ReservationBlock = "请先完成关末选关";
+
     public static string? ReadyBlock(Campaign campaign)
     {
+        if (campaign.Story?.NeedsReservation == true)
+            return ReservationBlock;
         if (campaign.Story?.Book.Preparation is null)
             return null;
         if (campaign.Preparation is null)
@@ -292,7 +297,7 @@ internal static class PreparationRules
     // 弃牌途中打完强制任务或手动改账，议程可能已经不超上限，这时收起弃牌待选，重新点完成就行。
     public static PreparationRound? VisibleRound(Campaign campaign)
     {
-        if (campaign.Story is { Forced.Length: > 0 } || campaign.Preparation?.Round is not { } round)
+        if (campaign.Story is { Forced.Length: > 0 } or { NeedsReservation: true } || campaign.Preparation?.Round is not { } round)
             return null;
         return round.DiscardingAgendas && PreparationEffects.ExcessAgendas(campaign) == 0
             ? round with { DiscardingAgendas = false } : round;

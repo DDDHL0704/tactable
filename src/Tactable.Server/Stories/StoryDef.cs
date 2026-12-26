@@ -49,6 +49,10 @@ public sealed record StoryStep(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationAfter? PreparationAfter { get; init; }
 
+    // 进入节点时先定下本节点或紧随其后的剧情分支。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReserveStepId { get; init; }
+
     // 跳过这个节点时才读的一段剧情。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryText? SkipStory { get; init; }

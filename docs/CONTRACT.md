@@ -1860,6 +1860,7 @@ type StoryStep = {
   missionId?: string;
   missionIds?: string[];
   chooseBy?: Seat;
+  reserveStepId?: string;
   threatLevel?: number;
   after?: StoryText;
   next?: string | null;
@@ -2259,7 +2260,12 @@ type StoryResultDef = {
 
 - 确认结算时，服务器按当前节点的 `byResult` 匹配任务结果。没有匹配时用节点的 `next`。存档记录任务胜方、结果、下一节点及可选的任务尾声 `tasks[].epilogue`。同一战役内已结算的任务不能再次开启。强制任务按 `story.forcedQueue` 的顺序完成，再回到原定节点。队列会移除重复项及已结算任务。放弃房间保留本节点，跳过支线按 `skipTo` 推进并记录座位。
 - 无活跃房间时，`story.nextKind` 可为 `mission`（固定下一关）、`forced`（强制任务）、`choice`（分支）或 `epilogue`（战役结束）。固定及强制任务使用 `story.next[0]` 开房。开房按任务定义布置地图，任务内耗用从新桌面开始。角色进度和持有牌继续从存档读取。两个开房入口都使用第 12 节的关前整理方案。
-- 整备完成后，指定座位的 `story.choice` 给出 `id, kind, prompt, optionCount, options`。支线为 `campaign.sideMission`，主线分支为 `campaign.nextMission`。另一方收到 `story.waitingFor` 和选项数量。用 `POST /api/campaigns/{id}/story/choice` 提交 `{version, choiceId, optionId}`。任务选项直接开房并返回 `{roomId, code}`。有 `skip` 选项时，提交该项推进节点并返回更新后的存档。刷新或重启后从存档读取当前待选，版本过期时重新读取。旧开房和跳过入口沿用原校验。
+- 启用整备的故事书可在非首个选关节点加 `reserveStepId`。指向自身时，进入该节点前先选定一关或按 `skipTo` 跳过。也可从固定去向的支线节点指向紧随其后的主线选关节点，先定主线，再按原顺序打支线。只在启用此配置的任务结算及其连续跳过时产生关末待选。旧存档已过关末的节点沿用开房时选择。
+- 确认结算后、开始整备或开强制任务前，指定座位收到 `story.choice`。沿用 `kind: "campaign.preparation"`，以 `id` 前缀 `reserve:` 区分关末选关。主线提示“请选择下一张剧情任务，选定后不能更改”，可选任务提示“请选择要插入的任务，或跳过”。`options` 为 `{id:"mission:<任务编号>",label:"任务名"}`，可跳过时另有 `{id:"skip",label:"跳过"}`。本席 `preparation.choiceRequired=true`。另一席只见 `story.waitingFor` 和选项数。此时没有整备轮，`story.next=[]`，不提供 `nextKind` 或单独跳过入口。
+- 沿用 `POST /api/campaigns/{id}/story/choice` 提交 `{version,choiceId,optionId}`。选任务和跳过均返回更新后的战役存档，不开房。按返回值继续显示待选，直到整备或强制任务出现。跳过不发奖励、不多开整备。已选任务跨支线和强制任务保留，到达该节点后按固定任务开房。
+- 待选期间整备写接口返回 HTTP 409，正文 `{"error":"请先完成关末选关"}`。版本过期仍按原冲突格式返回。开房也被挡住。普通支线和未标记的选关沿用原行为。
+- 未在关末定下的任务，整备完成后由指定座位选择。`story.choice` 给出 `id, kind, prompt, optionCount, options`。支线为 `campaign.sideMission`，主线分支为 `campaign.nextMission`。另一方收到 `story.waitingFor` 和选项数量。用 `POST /api/campaigns/{id}/story/choice` 提交 `{version, choiceId, optionId}`。任务选项直接开房并返回 `{roomId, code}`。有 `skip` 选项时，提交该项推进节点并返回更新后的存档。刷新或重启后从存档读取当前待选，版本过期时重新读取。旧开房和跳过入口沿用原校验。
+- 关末选定后，双方的 `story.reservedMissionId` 都返回选定的任务编号。中间打支线、强制任务、进入选定的任务或放弃后重开时保留，直到该任务结算。未选定、跳过或没有登记选择的旧存档省略此字段。等待对方选关时，`story.choice` 只有 `optionCount`，`next` 为空且没有 `nextKind`。等待对方领取终局延后奖励时不发 `story.choice`。
 - 最后一个节点和强制队列结束后，存档进入尾声。优先用路线给出的 `campaignWinner`，否则沿用终局路线对应任务的胜方。尾声正文用 `story.epilogue` 返回，由路线提供。
 - `campaign.settle` 在写存档和房间快照的同一事务里执行 `RuleTiming.CampaignSettle`。钩子日志共用结算的 `seq` 和 `batchId`。钩子失败则回滚。跨任务选择在结算完成后由战役页处理。
 
@@ -2400,9 +2406,9 @@ type StoryMapMoves = {
 
 #### 主线选关和跳过可选任务
 
-- `kind: "choice"` 节点的候选可全是 `kind: "side"` 的支线，也可全是 `kind: "story"` 或 `"finale"` 的主线任务。两类候选均按现有的 `next` 和 `choicesBy` 发给存档参与者，并由 `chooseBy` 指定的座位开房。支线候选登记只作用于支线选关，主线选关使用节点的候选。选中的任务沿用现有房间日志、任务记录和结算语义。开房后放弃或房间内撤销时沿用第 10 节。
+- `kind: "choice"` 节点的候选可全是 `kind: "side"` 的支线，也可全是 `kind: "story"` 或 `"finale"` 的主线任务。未在关末定下时，两类候选均按现有的 `next` 和 `choicesBy` 发给存档参与者，并由 `chooseBy` 指定的座位开房。支线候选登记只作用于支线选关，主线选关使用节点的候选。选中的任务沿用现有房间日志、任务记录和结算语义。开房后放弃或房间内撤销时沿用第 10 节。
 - 支线选关节点可加 `skipTo?: string`，指向本书的后续节点。任务打完仍依本节点的 `byResult` 或 `next` 推进。导入检查跳过目标存在，连续的跳过链接不能成环。
-- `POST /api/campaigns/{id}/story/skip` 提交 `{stepId}`，返回更新后的存档详情。仅该节点 `chooseBy` 所指的已绑定玩家可跳过。服务器检查当前步骤及 `skipTo`，且没有活跃房间、强制队列已清空。可打候选为空仍可跳过。步骤已经推进、活动房间和未清空的强制队列返回 HTTP 409，座位不符返回 HTTP 403。
+- 关末已选定的任务不能再跳过。其余可跳过节点用 `POST /api/campaigns/{id}/story/skip` 提交 `{stepId}`，返回更新后的存档详情。仅该节点 `chooseBy` 所指的已绑定玩家可跳过。服务器检查当前步骤及 `skipTo`，且没有活跃房间、强制队列已清空。可打候选为空仍可跳过。步骤已经推进、活动房间和未清空的强制队列返回 HTTP 409，座位不符返回 HTTP 403。
 - 跳过与开房、结算串行。一次存档写入清除本步登记候选、记录跳过并推进当前节点。跳过没有任务记录、奖励、尾声或该任务后的整备提示。双方看到更新后的 `story.next` 与 `choicesBy`，以及按发生顺序排列的 `story.skipped?: { stepId: string, by: "p1" | "p2", afterTasks: number }[]`。其中 `by` 是该节点 `chooseBy` 指定的跳过座位，`afterTasks` 是跳过时已有的任务记录条数，包含中止记录。节点写了 `skipStory: {text, textZh?}` 时，跳过记录另带 `story`，是只有跳过才读的那段剧情，例如 `{"text":"You take the short road.","textZh":"你们抄了近路。"}`。`skipStory` 要和 `skipTo` 一起写。界面按 `afterTasks` 把跳过插入任务历史，并用 `by` 显示“英雄方跳过可选任务”或“指挥官方跳过可选任务”。快照和公共响应中的节点 ID 用中性名称。可跳过时，`story.skippableStepId?: string` 只发给当前有权跳过的玩家。将去往的节点在提交成功后按常规候选投影揭示。跳过属于存档流程写入，撤销仍遵循第 10 节的房间范围。
 
 ```json
@@ -2513,7 +2519,7 @@ type OwnedCard = {
 | `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 可为旧存档或手动补登的任务型议程登记任务。购买时已经自动登记。同一张牌只确认一次。 |
 | `POST /adjust` | `{version, reason, values?: {resource, heroId?, value}[], addCards?: {cardDefId, heroId?}[], removeCardIds?: string[]}` | 两方可随时修正自己的余额和持有卡。添加时校验卡定义与归属，来源记为 `manual`。一笔事务写入及记日志。理由只向本席显示。 |
 
-议程整备待选使用 `POST /api/campaigns/{id}/story/choice`，提交 `{version, choiceId, optionId}`，返回本席的最新存档。买入和完成都复用整备接口的校验。任务选择仍按第 11 节返回房间。
+议程整备待选使用 `POST /api/campaigns/{id}/story/choice`，提交 `{version, choiceId, optionId}`，返回本席的最新存档。买入和完成都复用整备接口的校验。按第 11 节，关末选关返回存档，直接开房的任务选择返回房间。
 
 整备牌效果沿用同一接口。本席的 `story.choice.kind` 为 `campaign.preparation`，按服务器给的 `options` 提交。`agenda.limit` 是指挥官方整备结束时手里和场上合计最多留几张议程，省略时不限。超过时点完成不会结束整备，本席改为收到同一种待选，选项是可弃的议程（选项 ID 为持有牌 ID），一次弃一张，弃到上限后自动完成整备。弃牌途中打完强制任务或手动改账，议程已经不超上限时，这个待选收起，重新点完成即可。可选效果支持本轮跳过。选中效果后可以按候选取消，抽牌前效果须处理才能继续。此时本席收到 `preparation.choiceRequired: true`，买卖、撤销和完成整备会返回 409。选择和候选随存档恢复。英雄方有尚可使用的物品折扣时，收到 `preparation.firstShopDiscount`。战役单位取得也用 `campaign.preparation` 待选。开局设置后即使没有 `preparation.status` 也可能出现。单位候选只给指挥官方，双方的 `story.waitingFor` 都是 `p1`，处理完才能开任务。
 
