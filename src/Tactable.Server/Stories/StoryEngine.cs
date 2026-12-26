@@ -632,7 +632,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var item = Pending().FirstOrDefault(item => item.Id == id && ManualConditionMet(item)) ?? throw new OperationError("没有可触发的事件");
         if (mapMoves.ValueKind != JsonValueKind.Undefined && item.Actions is not [{ Type: "map.switch" }, ..])
             throw new OperationError("只有换图事件可指定落点");
-        RunEvent(item, mapMoves);
+        RunEvent(item, mapMoves, reason: "手动触发");
         CheckOutsideBatch();
     }
 
@@ -705,27 +705,28 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     }
 
     private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null,
-        bool offerChoice = false, string? followUpChoiceId = null)
+        bool offerChoice = false, string? followUpChoiceId = null, string? reason = null)
     {
         state.Queued.Remove(item.Id);
         // 延后确认仍归入触发轮，避免吞掉下一轮的同名提醒。
         state.LastTriggered[item.Id] = state.PendingRounds.Remove(item.Id, out var dueRound) ? dueRound : board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
-        var title = EventTitle(item, timing);
+        var title = EventTitle(item, timing, reason);
         // 英雄方还看不到内容的事件，标题先只记给指挥官方。
         logs.Add(StoryVisibility.CanSeeEvent(item, details, "p2") ? title
             : title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") });
         RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId,
-            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves, state.Events.Count));
+            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves, state.Events.Count, reason));
     }
 
-    private StoryLog EventTitle(StoryEventDef item, string? timing)
+    private StoryLog EventTitle(StoryEventDef item, string? timing, string? reason)
     {
         var name = ContentName.Display(item.Name, item.NameZh);
         if (string.IsNullOrWhiteSpace(name))
             name = $"事件 {item.Id}";
-        var reason = item.Mode == "manual" ? "手动触发" : DescribeEventTrigger(item.When, timing);
+        // 剧情选项也能引用手动事件，日志按实际入口说明来源。
+        reason ??= DescribeEventTrigger(item.When, timing);
         return new("event", $"{reason}，触发剧情「{name}」。", item.Audience);
     }
 

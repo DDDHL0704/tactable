@@ -96,7 +96,7 @@ internal sealed partial class StoryEngine
                 && CanPayChoiceCost(candidate, choice, choice.ExtraThreatCost ?? 0));
         var followUp = choice is not null && (!continuation.Extra && choice.ExtraThreatCost is not null || canRepeat)
             ? continuation.ParentId : null;
-        RunEvent(item, timing: continuation.Timing, followUpChoiceId: followUp);
+        RunEvent(item, timing: continuation.Timing, followUpChoiceId: followUp, reason: "剧情选择");
     }
 
     private static long ChoiceCost(StoryEventDef item, int surcharge) => (long)(item.ThreatCost ?? 0) + surcharge;

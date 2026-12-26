@@ -12,7 +12,7 @@ internal sealed partial class StoryEngine
     internal const string PlacementChoiceKind = "story.placeCell";
 
     private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice,
-        string? FollowUpChoiceId = null, JsonElement? MapMoves = null, int EventNumber = 0);
+        string? FollowUpChoiceId = null, JsonElement? MapMoves = null, int EventNumber = 0, string? Reason = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
         FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null);
 
@@ -94,15 +94,15 @@ internal sealed partial class StoryEngine
         if (entry.Type != "map.switch")
             entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, item.Audience) };
         if (!StoryVisibility.CanSeeEvent(item, actions, "p2") && StoryVisibility.CanSeeEvent(item, [entry], "p2"))
-            RevealEventTitle(item, frame.Timing);
+            RevealEventTitle(item, frame);
         logs.Add(entry);
         actions.Add(entry);
     }
 
     // 出现第一条英雄方看得到的动作时，把标题也公开。中途等过选择的，原来那条已经写进房间日志，另补一条给英雄方。
-    private void RevealEventTitle(StoryEventDef item, string? timing)
+    private void RevealEventTitle(StoryEventDef item, PlacementFrame frame)
     {
-        var title = EventTitle(item, timing);
+        var title = EventTitle(item, frame.Timing, frame.Reason);
         var hidden = title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") };
         var index = logs.FindLastIndex(entry => entry == hidden);
         if (index >= 0)
