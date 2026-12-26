@@ -112,9 +112,11 @@ public sealed class StoryRecoveryTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LaterEventReturnsOnlyDefeatedMembersAtTheirOriginalIndices(bool wholeGroup)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task LaterEventReturnsOnlyDefeatedMembersAtTheirOriginalIndices(bool wholeGroup, bool exhaustAfter)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -151,6 +153,12 @@ public sealed class StoryRecoveryTests
                 script["events"]![1]!["actions"]!.AsArray().Insert(0,
                     JsonNode.Parse("""{"type":"map.switch","stageId":"annex"}"""));
             }
+            // 先用过本轮激活。返场后只有剧本另有要求才再次耗尽。
+            var loss = script["events"]![0]!["actions"]!.AsArray();
+            var returning = script["events"]![1]!["actions"]!.AsArray();
+            loss.Insert(0, returning.Last()!.DeepClone());
+            if (!exhaustAfter)
+                returning.RemoveAt(returning.Count - 1);
             // 占住第二个部署点，让返场棋子在最近的合法格间选择。
             script["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse("""
                 {"ref":"blocker","unitDefId":"p1-unit-2","seat":"p1","cells":[[1,6]]}
@@ -184,7 +192,9 @@ public sealed class StoryRecoveryTests
         var returned = ready.Groups.Single(item => item.UnitDefId == group.UnitDefId);
         Assert.Equal(group.Id, returned.Id);
         Assert.Equal(group.FigureIds, returned.FigureIds);
-        Assert.True(returned.Activated);
+        var exhausted = !wholeGroup || exhaustAfter;
+        Assert.Equal(exhausted, returned.Activated);
+        Assert.Equal(exhausted ? returned.ActivationTokens : 0, returned.ActivationsUsed);
         Assert.Equal(threat, ready.Trackers.Single(item => item.Id == "threat").Value);
         var first = ready.Figures.Single(item => item.Id == group.FigureIds[0]);
         var second = ready.Figures.Single(item => item.Id == group.FigureIds[1]);

@@ -9,6 +9,71 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignEarnedDeploymentTests
 {
     [Theory]
+    [InlineData("missing", false)]
+    [InlineData("record", true)]
+    [InlineData("card", true)]
+    public async Task OnlyEarnedUniqueUnitsCanJoinByHandOrPlan(string source, bool eligible)
+    {
+        await using var app = new TactableApp();
+        using var game = new CampaignAgendaTests.PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-2")!;
+            unit["unique"] = true;
+            unit["figures"] = 1;
+            unit.AsObject().Remove("reinforceCost");
+            unit["cardId"] = "driver";
+            var cards = package["cards"]!.AsArray();
+            cards.Add(JsonNode.Parse("""{"id":"driver","name":"驾驶员","deck":"奖励","side":"p1"}"""));
+            if (source == "record")
+                cards.Single(c => (string?)c!["id"] == "class-start")!["preparation"] = JsonNode.Parse("""
+                    {"earnedVillainChoices":[{"unitDefIds":["p1-unit-2"],"prompt":"选择支援"}]}
+                    """);
+        });
+        if (source == "record")
+        {
+            var setup = await game.Read(game.OfficerHttp);
+            using var response = await game.OfficerHttp.PostAsJsonAsync($"{game.Path}/story/choice", new
+            {
+                version = game.Version, choiceId = (string?)setup["story"]!["choice"]!["id"], optionId = "p1-unit-2"
+            }, game.Token);
+            response.EnsureSuccessStatusCode();
+            game.Version++;
+        }
+        if (source == "card")
+            await game.Change(game.OfficerHttp, "adjust", new
+            {
+                reason = "补记部署奖励", addCards = new[] { new { cardDefId = "driver" } }
+            });
+
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", game.Token);
+        var other = await hero.Join(room, "运输队", "p2", game.Token);
+        Assert.DoesNotContain("p1-unit-2", other.Story!.RosterExclusions ?? []);
+        Assert.Equal(!eligible, initial.Story!.RosterExclusions?.Contains("p1-unit-2") == true);
+
+        var planId = Guid.NewGuid();
+        using var saved = await game.OfficerHttp.PutAsJsonAsync($"/api/plans/{planId}", new
+        {
+            name = "增援方案", packageId = "story-test",
+            groups = new[] { new { unitDefId = "p1-unit-1", count = 1 }, new { unitDefId = "p1-unit-2", count = 1 } },
+            cards = Array.Empty<object>()
+        }, game.Token);
+        saved.EnsureSuccessStatusCode();
+        var plan = await officer.Do(new { type = "plan.apply", planId }, game.Token);
+        Assert.Equal(eligible, plan.Ok);
+        if (eligible)
+            return;
+        Assert.Contains("尚未取得", plan.Error);
+        var single = await officer.Do(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, game.Token);
+        Assert.Contains("尚未取得", single.Error);
+        var next = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, game.Token);
+        Assert.Equal(initial.Groups.Count + 1, next.Groups.Count);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StartingPurchasedAndRewardUnitsSharePermanentDeploymentRecords(bool missionReward)

@@ -185,6 +185,25 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         batch.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
     }
 
+    // 规则参考手册第 4～5 页。只限制玩家自选组，剧本给的初始组、预留组和额外部署走各自的动作。
+    internal static HashSet<string> EarnedDeploymentUnits(Campaign campaign)
+    {
+        var flow = campaign.Story!;
+        var earned = flow.EarnedVillains.Select(item => item.UnitDefId).ToHashSet();
+        var cards = campaign.OwnedCards.Where(card => card.Seat == "p1").Select(card => card.CardDefId).ToHashSet();
+        foreach (var unit in flow.Package.Units)
+            if (unit.Unique && unit.CardId is { } id && cards.Contains(id))
+                earned.Add(unit.Id);
+        return earned;
+    }
+
+    internal static HashSet<string> UnearnedUniqueUnits(Campaign campaign)
+    {
+        var earned = EarnedDeploymentUnits(campaign);
+        return campaign.Story!.Package.Units.Where(unit => unit.Unique && unit.Side is null or "p1"
+            && unit.Mode is null or "campaign" && !earned.Contains(unit.Id)).Select(unit => unit.Id).ToHashSet();
+    }
+
     public static RoomState Initialize(RoomState room, Campaign campaign, RuleHooks hooks)
     {
         var flow = campaign.Story!;
@@ -192,6 +211,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var board = room.Board with
         {
             Story = new(flow.StorybookId, room.MissionId!, campaign.Tasks.Count(task => task.Status == "settled") + 1)
+            {
+                UnearnedUniqueUnits = UnearnedUniqueUnits(campaign)
+            }
         };
         room = room with { Board = board };
         if (!campaign.Tasks.Any(task => task.Status == "settled"))
