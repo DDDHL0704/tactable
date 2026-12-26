@@ -219,7 +219,8 @@ internal sealed partial class EffectExecution
             if (card is not null)
                 return status == zone.Kind || (status switch
                 {
-                    "exhausted" => card.Exhausted, "ready" => !card.Exhausted && !card.Disabled,
+                    "exhausted" => card.Exhausted,
+                    "ready" => !card.Exhausted && !card.Disabled && !Board.Interaction.ExhaustedCardIds.Contains(card.Id),
                     "faceUp" => card.FaceUp, "disabled" => card.Disabled, _ => false
                 });
         }

@@ -320,7 +320,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `convertRoll` 可在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - 加减攻防结果的效果放在 `attack.beforeSurges`，在花涌动之前算完，加闪避会让攻击方少花涌动。规则参考手册第 5、6 页，能改骰子结果的能力只能在这一步用。`defense.resolve` 和 `attack.resolve` 都在花完涌动以后，只留给要看花完结果的效果，比如减穿透、取消关键词、要求最低精度。同一方未指定排序的效果按在包里的位置结算，读取或转换当前结果的排在加减值后面。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
-- 遭遇战升级牌耗尽后，连同无需支付费用的触发效果一起停用。普通横置仍按各自费用判断。效果选取地图上的棋子时，通用目标选项的 `cell` 给出棋子锚格。
+- 本关耗尽的场上牌不再提供主动、触发或被动效果，也不符合 `cardState` 的 `ready` 条件。以耗尽为费用的那次效果继续结算。普通横置仍按各自费用判断。效果选取地图上的棋子时，通用目标选项的 `cell` 给出棋子锚格。
 - 卡牌定义可填 `retainAttachedConditionId`（包内状态编号）。正面启用且未耗尽的附属牌让该组保留指定状态，普通横置不影响。耗尽后即使小组离场，本关也不能重新附属。掷骰后、激活结束、主动弃置和效果移除都保留原状态实例。此字段不授予状态，也不阻止定时状态到期或离场清理。条件 `canDiscardCondition` 以 `ref` 指定棋子、`state` 指定状态编号，仅当棋子持有该状态且没有保留限制时成立。
 - `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。场上牌也可填 `source.grantTo` 筛选本方在场棋子，使用相同的被动限制。牌须在场且正面朝上，横置不影响保护，停用、任务耗用或离开场上区后不再保护。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
 - `figure.defeatCheck` 与 `damage.recoverCheck` 是只读检查。单位来源填 `mode: "passive"`，时点只填其中一项，操作分别填 `deferDefeatUntilActivation` 或 `blockDamageRecovery`。可用 `source.face` 限定当前面。
@@ -525,7 +525,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.movementPoints` 填正整数，用于激活期间的 `activated` 效果，时点为 `effect.activate`。指定 `commandUser.duringActivation: true` 的指令牌也可在 `card.commandPlay` 使用固定移动点作为唯一费用，须用 `triggered`。公开前检查移动点余额，取消不扣点。仅当前激活的来源棋子可支付，不能使用暂存移动点。点数不足、棋子失去行动能力或推离后禁止花点时不提供发动选项。确认时复查全部费用。支付移动点本身不扣行动，与效果及限次一起撤销。不能用于手动提示、秘密议程或涌动购买。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `cost.exhaust: true` 可让场上牌的主动或触发效果支付横置来源牌的费用。来源牌须正面朝上且可用。可以只填这项费用，也可以和疲劳等费用一起结算。用 `cost.optional: true` 让所属座位确认。首步若为带 `requireCandidate: true` 的 `extraAttack`，先检查追加攻击是否合法，再询问并横置。
-- `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。
+- `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。带 `cost.optional: true` 的主动响应只询问一次，直接列费用和跳过选项。
 - `forEachTarget` 逐枚处理棋子时，里面的 `choose` 会在提示前写明棋子全名和所在的格，`action.choice` 同时带 `figureId`。同名的棋子有几枚时，用它来分清是替谁选。插入行动、挤开换位、花费强化标记这类替一枚棋子做的待选也带 `figureId`。只发给做选择的一方。示例：`{"kind": "effect", "prompt": "搬运机（第 2 组）（第 1 行第 3 列） · 选择行动", "figureId": "figure-7", "optionCount": 2}`。
 - `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner`、`attack.target.owner` 或 `choice.<id>.owner`（先前所选在场可见棋子的当前所属座位）。只用于显式列出的选项。例外：场景、任务和故事书的 `choose` 从棋子里选时（`source.objectKind` 为 `figure` 或 `hero`）可填 `p1` 或 `p2`，例如 `{"type":"choose","choiceId":"helper","chooseSeat":"p2","required":true,"prompt":"选择检定的英雄","source":{"kind":"range","objectKind":"hero","range":1,"anchor":"mission.token.terminal"}}`。任务效果的所属方是触发它的一方，两方都可能触发时要写明谁选。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
 - 场景、任务和故事书的 `choose` 显式选项与 `repeatChoice` 可用 `chooseSeat: "mission"` 处理任务规则的并列选择。战役由指挥官方决定，遭遇战由本轮先手决定。只转交该次选择，仍检查可见范围。

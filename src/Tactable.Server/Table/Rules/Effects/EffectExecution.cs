@@ -313,7 +313,9 @@ internal static partial class EffectRuntime
                 || !execution.HasAbilityToSuppress()
                 || !hasAttackTargetOption)
                 return null;
-            state.Awaiting = "$response";
+            // 可选费用本身就是一次带价格的发动确认。
+            if (effect.Cost?.Optional != true)
+                state.Awaiting = "$response";
         }
         return state;
     }
