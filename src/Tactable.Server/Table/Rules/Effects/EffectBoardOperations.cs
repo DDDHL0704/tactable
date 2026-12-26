@@ -14,7 +14,8 @@ internal sealed partial class EffectExecution
         var delta = Number("delta", int.MinValue);
         if (!Board.Trackers.Any(tracker => tracker.Id == "threat-level"))
             throw new OperationError("当前房间没有威胁等级计数器");
-        Board.Effects.TrackerModifiers.Add(new("threat-level", delta, duration.Type, Period(duration.Type)));
+        Board.Effects.TrackerModifiers.Add(new(ModePreset.ThreatLevel, delta, duration.Type, Period(duration.Type)));
+        EffectRuntime.RefreshChangedHealth(rules, levelChanged: true);
         state.Changed = true;
     }
 
@@ -1288,7 +1289,8 @@ internal static partial class EffectRuntime
 
         ExpireStats(room, board, Ended);
         board.Effects.RoundActions.RemoveAll(item => item.Round != board.Round);
-        board.Effects.TrackerModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
+        if (board.Effects.TrackerModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period)) > 0)
+            MissionValues.RefreshHealth(room, board, ModePreset.ThreatLevel);
         board.Effects.CostModifiers.RemoveAll(item => !IsCurrentPeriod(board, item.Scope, item.Period));
         board.Effects.DeploymentRestrictions.RemoveAll(item => item.Scope == "attachment"
             ? !IsAttachmentActive(board, item.Period, item.GroupId) : !IsCurrentPeriod(board, item.Scope, item.Period));
@@ -1303,15 +1305,26 @@ internal static partial class EffectRuntime
     {
         static bool Ends(EffectStat stat) => stat.Scope == "round" && stat.Stat == "health";
         var board = rules.Board;
-        if (!board.Effects.Stats.Any(Ends))
+        var levelChanged = board.Effects.TrackerModifiers.RemoveAll(item => item.Scope == "round") > 0;
+        var ids = board.Effects.Stats.Where(Ends).Select(stat => stat.FigureId).ToHashSet();
+        if (!levelChanged && ids.Count == 0)
             return false;
 
-        var ids = board.Effects.Stats.Where(Ends).Select(stat => stat.FigureId).ToHashSet();
-        var affected = board.Figures.Where(figure => ids.Contains(figure.Id) && InPlay(figure)).ToArray();
-        ExpireStats(rules.Room, board, Ends);
-        foreach (var before in affected)
-            FigureDamage.RecheckHealthLoss(rules, before);
+        // 等级和直接加减的生命同时到期。按最终上限判击败，避免短暂降到致命值。
+        board.Effects.Stats.RemoveAll(Ends);
+        RefreshChangedHealth(rules, levelChanged, ids);
         return true;
+    }
+
+    internal static void RefreshChangedHealth(RuleBatchContext rules, bool levelChanged, HashSet<string>? ids = null)
+    {
+        var board = rules.Board;
+        var affected = board.Figures.Where(f => ids?.Contains(f.Id) == true
+            || levelChanged && MissionValues.HealthUsesTracker(board, f, ModePreset.ThreatLevel)).ToArray();
+        foreach (var figure in affected)
+            RefreshHealth(rules.Room, board, figure.Id);
+        foreach (var before in affected.Where(InPlay))
+            FigureDamage.RecheckHealthLoss(rules, before);
     }
 
     internal static void ExpireAttachmentStats(RoomState room, BoardState board, string cardId) =>
