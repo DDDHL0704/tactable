@@ -69,7 +69,7 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
         var figure = view.Figures.First(item => item.Owner == "p1");
         Assert.False((await commander.Do(new { type = "activation.start", groupId = figure.GroupId }, token)).Ok);
         Assert.False((await commander.Do(new { type = "activationTurn.set", seat = "p2" }, token)).Ok);
-        var cells = new[] { new { x = 1, y = 1 }, new { x = 1, y = 2 }, new { x = 1, y = 3 } };
+        var cells = new[] { new { x = 1, y = 3 }, new { x = 1, y = 2 }, new { x = 1, y = 4 } };
         await commander.Apply(new { type = "status.deploy", groupId = figure.GroupId, cells }, token);
 
         view = await commander.Apply(new { type = "round.statusDone" }, token);

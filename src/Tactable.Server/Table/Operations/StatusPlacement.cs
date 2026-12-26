@@ -128,7 +128,7 @@ internal sealed partial class BoardActions
         IEnumerable<HashSet<Cell>> groups = separate ? origins.Select(cell => new HashSet<Cell> { cell }) : [origins];
         var ranks = groups.Select(points => Rank(points)
             .Where(item => allowed?.Contains(item.Cell) != false && CanPlace(figure, item.Cell, occupied, area, terrain))
-            .ToArray()).ToArray();
+            .ToArray()).Where(rank => rank.Length > 0).OrderBy(rank => rank[0].Distance).ToArray();
         return selected =>
         {
             var choices = new HashSet<Cell>();

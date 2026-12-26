@@ -683,8 +683,8 @@ public sealed class GroupAttachmentTests
         var empty = await restored.Apply(new { type = "figure.defeatConfirm", figureId = last }, token);
         Assert.Null(Attachment(empty).AttachedToGroupId);
         Assert.All(empty.Figures.Where(figure => figure.GroupId == target.Id), figure => Assert.Null(figure.Health));
-        var cells = ready.Figures.Where(figure => figure.GroupId == target.Id).Select(figure => new { x = figure.X, y = figure.Y });
-        var deployed = await restored.Apply(new { type = "status.deploy", groupId = target.Id, cells }, token);
+        // 重新部署沿用启用点。开场的剧情摆放位置不一定是合法增援位置。
+        var deployed = await restored.Apply(new { type = "status.deploy", groupId = target.Id }, token);
         Assert.Equal(target.Id, AttachmentOption(deployed));
         var attached = await Resolve(restored, deployed, target.Id, token);
         Assert.Equal(target.Id, Attachment(attached).AttachedToGroupId);
