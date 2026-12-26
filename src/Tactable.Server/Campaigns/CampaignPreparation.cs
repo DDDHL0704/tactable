@@ -24,6 +24,7 @@ public sealed record OwnedCard(string Id, string CardDefId, string Seat,
 internal sealed record CampaignPreparation(
     string CommanderDeckId, string[] AgendaSetIds, List<string> AgendaPool, HashSet<string> SoldShopCards)
 {
+    public HashSet<string> SoldClassCards { get; init; } = [];
     public CampaignSideDeck? SideDeck { get; init; }
     public PreparationRound? Round { get; init; }
     public int? LastThreatLevel { get; init; }
@@ -37,6 +38,9 @@ internal sealed record CampaignPreparation(
 
 internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaOffers)
 {
+    // 旧轮次已经生成候选，不再重新抽取。
+    public string? ClassSeat { get; init; }
+    public PreparationAfter? PendingShop { get; init; }
     public HashSet<string> Finished { get; init; } = [];
     public List<PreparationTrade> Trades { get; init; } = [];
     public PreparationStart? Start { get; init; }
@@ -96,6 +100,7 @@ internal sealed record PreparationView(bool SetupComplete)
     public int? AgendaSetsToChoose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Status { get; init; }
+    public bool ClassUpgradePending { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ShopOffer[]? ShopOffers { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -155,6 +160,7 @@ internal sealed record PreparationView(bool SetupComplete)
                 ["p1"] = round.StatusFor("p1"),
                 ["p2"] = round.StatusFor("p2")
             },
+            ClassUpgradePending = round.ClassSeat == seat,
             ShopOffers = offers,
             ItemDiscount = seat == "p2" && round.CurrentSeat == seat && round.ItemDiscount is { } item
                 && !PreparationRules.UnavailableInShop(campaign, item.CardDefId) ? item : null,
@@ -241,7 +247,7 @@ internal static class PreparationRules
                 .Select(deck => new ChoiceOptionView(deck.Id, ContentName.Display(deck.Name ?? deck.Id, deck.NameZh))).ToArray();
             return new(sets.Length, SetupChoiceId(campaign), "campaign.agendaSetup", $"请选择 {agenda.SetsToChoose} 组议程", sets);
         }
-        if (VisibleRound(campaign)?.CurrentSeat != "p1")
+        if (VisibleRound(campaign) is not { CurrentSeat: "p1", ClassSeat: null })
             return null;
         var options = Available(campaign, config, seat).Where(offer => offer.Resource == "influence")
             .Select(offer => new ChoiceOptionView($"agenda:{offer.CardDefId}", CardName(campaign.Story, offer.CardDefId)))
@@ -294,8 +300,52 @@ internal static class PreparationRules
 
     public static Campaign StartRound(Campaign campaign, PreparationAfter upgrade, bool drawAgenda = true)
     {
-        var tiers = upgrade.ShopTiers;
         var prep = campaign.Preparation!;
+        prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
+        var start = drawAgenda ? PreparationEffects.InitialSources(campaign) : (Payments: [], Commander: []);
+        var round = new PreparationRound([], [])
+        {
+            PendingShop = upgrade,
+            Start = start.Payments.Length > 0 ? new PreparationStart("p2", start.Payments) : null,
+            CommanderSources = start.Commander,
+            DrawAgendaAtCommanderStart = drawAgenda
+        };
+        return BeginClass(campaign with { Preparation = prep with { Round = round } }, "p2");
+    }
+
+    private static Campaign BeginClass(Campaign campaign, string seat)
+    {
+        var story = campaign.Story!;
+        var prep = campaign.Preparation!;
+        var round = prep.Round! with { ClassSeat = seat };
+        campaign = campaign with { Preparation = prep with { Round = round } };
+        var affordable = Available(campaign, story.Book.Preparation!, seat).Any(offer =>
+            offer.Resource == "xp" && offer.MissingPrerequisites is null
+            && Balance(campaign.Sides, seat, "xp", offer.PayingHero) >= story.Package.Cards.Single(c => c.Id == offer.CardDefId).Cost);
+        return affordable ? campaign : CloseClass(campaign, seat);
+    }
+
+    public static Campaign FinishClass(Campaign campaign, string seat)
+    {
+        var round = ActiveRound(campaign, seat);
+        PreparationEffects.RequireNoChoice(campaign, seat);
+        if (round.ClassSeat != seat)
+            throw Conflict("本方已经完成职业升级");
+        Note(campaign, seat, "完成职业升级");
+        return CloseClass(campaign, seat);
+    }
+
+    private static Campaign CloseClass(Campaign campaign, string seat)
+    {
+        var prep = campaign.Preparation!;
+        var round = prep.Round! with { ClassSeat = null };
+        if (seat == "p1")
+        {
+            var updated = campaign with { Preparation = prep with { Round = round } };
+            return round.DrawAgendaAtCommanderStart ? PreparationEffects.BeginCommander(updated) : updated;
+        }
+        var upgrade = round.PendingShop!;
+        var tiers = upgrade.ShopTiers;
         var config = campaign.Story!.Book.Preparation!;
         var shop = new List<ShopOffer>(tiers.Length);
         var extraDraws = tiers.Length == 0 ? 0 : PreparationEffects.ExtraShopDraws(campaign);
@@ -310,26 +360,10 @@ internal static class PreparationRules
             shop.Add(new(tier, available[..(normalDraw + extraDraw)]));
             extraDraws -= extraDraw;
         }
-        prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
-        // 有抽牌前效果时先处理选择，再发议程候选。普通整备仍在结算时发牌。
-        var agenda = Array.Empty<string>();
-        var start = drawAgenda ? PreparationEffects.InitialSources(campaign) : (Payments: [], Commander: []);
-        var hasStartEffects = start.Payments.Length > 0 || start.Commander.Length > 0
-            || drawAgenda && prep.PendingOptionalAgendaDraws.Length > 0;
-        var initialized = campaign with
+        return campaign with { Preparation = prep with { Round = round with
         {
-            Preparation = prep with
-            {
-                Round = new(shop.ToArray(), agenda)
-                {
-                    Start = start.Payments.Length > 0 ? new PreparationStart("p2", start.Payments) : null,
-                    PendingSearch = upgrade.ShopSearch,
-                    CommanderSources = start.Commander,
-                    DrawAgendaAtCommanderStart = hasStartEffects
-                }
-            }
-        };
-        return hasStartEffects || !drawAgenda ? initialized : DrawAgenda(initialized);
+            ShopOffers = [.. shop], PendingShop = null, PendingSearch = upgrade.ShopSearch
+        } } };
     }
 
     internal static Campaign DrawAgenda(Campaign campaign)
@@ -391,7 +425,8 @@ internal static class PreparationRules
         // 转交职业物品后，原英雄仍不能重复购买这份职业牌。
         var acquired = campaign.OwnedCards.Where(card => card.Seat == seat && card.AcquiredForHeroId is not null
             && card.AcquiredForHeroId == heroId).Select(card => card.CardDefId);
-        foreach (var id in deck.CardIds.Except(deck.StartingCardIds!).Except(owned).Except(acquired))
+        foreach (var id in deck.CardIds.Except(deck.StartingCardIds!).Except(owned).Except(acquired)
+            .Except(campaign.Preparation!.SoldClassCards))
         {
             var missing = deck.Prerequisites?.GetValueOrDefault(id)?.Where(required => !owned.Contains(required)).ToArray();
             yield return new(id, "xp", heroId, missing is { Length: > 0 } ? missing : null);
@@ -399,7 +434,7 @@ internal static class PreparationRules
     }
 
     public static bool IsTrading(PreparationRound round, string seat) =>
-        round.Trades.Any(trade => trade.Card.Seat == seat && trade.Resource != "xp");
+        round.ClassSeat != seat;
 
     public static Campaign Buy(Campaign campaign, string seat, BuyPreparation request)
     {
@@ -413,6 +448,8 @@ internal static class PreparationRules
                 && deck.CardIds.Contains(request.CardDefId))
                     ? "这张物品不在本轮可购的商店牌中，或未指定接收英雄"
                     : "这张牌当前不可购买，请核对接收英雄和候选");
+        if (offer.Resource != "xp" && round.ClassSeat == seat)
+            throw Conflict("请先完成职业升级");
         if (offer.Resource == "xp" && IsTrading(round, seat))
             throw Conflict("请先完成职业升级，再买卖物品或购买议程");
         if (offer.MissingPrerequisites is { } missing)
@@ -444,6 +481,8 @@ internal static class PreparationRules
         PreparationEffects.RequireNoChoice(campaign, seat);
         if (seat != "p2")
             throw Forbidden("仅英雄方可以出售物品");
+        if (round.ClassSeat == seat)
+            throw Conflict("请先完成职业升级");
         // 物品购买开始后，本轮的出售阶段已经结束。撤销购买会一并恢复可出售状态。
         if (round.Trades.Any(trade => trade.Bought && trade.Resource == "credits"))
             throw Conflict("请在本轮购买物品前出售已有物品");
@@ -452,6 +491,7 @@ internal static class PreparationRules
         var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
         var config = story.Book.Preparation!;
         var shopCard = config.Decks.Any(deck => deck.Kind == "shop" && deck.CardIds.Contains(card.CardDefId));
+        var classItem = config.Decks.Any(deck => deck.Kind == "heroClass" && deck.CardIds.Contains(card.CardDefId));
         var settings = config.Shop;
         if (definition.Preparation?.RequiredForMission == true)
             throw Conflict("任务必带物品不能出售");
@@ -463,12 +503,16 @@ internal static class PreparationRules
         {
             { SellFor: { } price } => price,
             { SellUnpriced: true } => settings.SellUnpricedFor,
+            // 职业牌的费用是经验，不能当信用点折价。
+            _ when classItem => settings.SellUnpricedFor,
             _ when definition.Cost is >= 0 and var cost =>
                 checked((int)(Math.Ceiling(cost / (2d * settings.SellRoundUpTo)) * settings.SellRoundUpTo)),
             _ => throw Conflict("这张牌缺少出售价格")
         };
         var sides = AddBalance(campaign, campaign.Sides, seat, "credits", null, amount);
         var removedFromShop = shopCard && campaign.Preparation!.SoldShopCards.Add(card.CardDefId);
+        if (classItem)
+            campaign.Preparation!.SoldClassCards.Add(card.CardDefId);
         var trade = new PreparationTrade(card, "credits", null, amount, false, removedFromShop);
         round.Trades.Add(trade);
         Note(campaign, seat, $"出售「{ContentName.Display(definition.Name, definition.NameZh)}」", card,
@@ -505,6 +549,8 @@ internal static class PreparationRules
         if (index < 0)
             throw Conflict("本方没有可撤销的买卖");
         var trade = round.Trades[index];
+        if (trade.Resource == "xp" && round.ClassSeat != seat)
+            throw Conflict("抽取候选后不能撤销职业升级");
         var card = trade.Card;
         // 强制任务可在开房前撤销购买。任务结算后保留交易记录，继续整备时不能退回已用掉的牌款。
         if (campaign.Story!.Forced.FirstOrDefault() is { } forced && forced.AgendaCardId != card.Id)
@@ -522,6 +568,8 @@ internal static class PreparationRules
         var trade = round.Trades[index];
         var card = trade.Card;
         round.Trades.RemoveAt(index);
+        if (!trade.Bought)
+            prep.SoldClassCards.Remove(card.CardDefId);
         if (trade.RemovedFromShop)
             prep.SoldShopCards.Remove(card.CardDefId);
         var cards = trade.Bought ? campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() : [.. campaign.OwnedCards, card];
@@ -543,6 +591,8 @@ internal static class PreparationRules
         var prep = campaign.Preparation!;
         var round = ActiveRound(campaign, seat);
         PreparationEffects.RequireNoChoice(campaign, seat);
+        if (round.ClassSeat == seat)
+            throw Conflict("请先完成职业升级");
         if (seat == "p1" && PreparationEffects.ExcessAgendas(campaign) > 0)
             return campaign with { Preparation = prep with { Round = round with { DiscardingAgendas = true } } };
         if (seat == "p1")
@@ -550,15 +600,15 @@ internal static class PreparationRules
             var remaining = round.AgendaOffers.Where(id => !round.Trades.Any(trade => trade.Bought && trade.Card.CardDefId == id)
                 && !campaign.OwnedCards.Any(card => card.CardDefId == id));
             var pool = prep.AgendaPool.Concat(remaining).ToArray();
-        ReplayRandom.Shuffle(pool);
+            ReplayRandom.Shuffle(pool);
             prep = prep with { AgendaPool = [.. pool] };
         }
 
         round.Finished.Add(seat);
         Note(campaign, seat, "完成整备");
         var updated = campaign with { Preparation = prep with { Round = round.InProgress ? round : null } };
-        if (seat == "p2" && round.DrawAgendaAtCommanderStart)
-            updated = PreparationEffects.BeginCommander(updated);
+        if (seat == "p2" && round.InProgress && round.AgendaOffers.Length == 0)
+            updated = BeginClass(updated, "p1");
         return updated;
     }
 
