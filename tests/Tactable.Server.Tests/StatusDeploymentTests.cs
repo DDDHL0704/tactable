@@ -1080,6 +1080,8 @@ public sealed class StatusDeploymentTests
             undone = await commander.Apply(new { type = "figure.defeat", figureId = figure.Id }, token);
         Assert.Contains(group.Id, undone.StatusDeployment!.DeployableGroupIds);
         var again = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        again = await commander.Apply(new { type = "choice.resolve", choiceId = again.Action.Choice!.Id,
+            optionId = "@skip", seq = again.Seq, requestId = Guid.NewGuid() }, token);
         var full = await commander.Apply(new { type = "choice.resolve", choiceId = again.Action.Choice!.Id,
             optionId = "@skip", seq = again.Seq, requestId = Guid.NewGuid() }, token);
         Assert.Equal(0, Threat(full));
