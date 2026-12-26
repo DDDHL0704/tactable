@@ -23,14 +23,24 @@ internal static class SkirmishRoster
         var package = rules.Room.Package;
         var units = rules.Board.Groups.Where(g => g.Owner == seat && !g.IsCompanion)
             .Select(g => package.Units.Single(unit => unit.Id == g.UnitDefId)).ToArray();
-        var factions = units.Select(unit => unit.Faction).OfType<string>().Distinct().ToArray();
+        // 授权牌本身也是部署牌。即使所有棋子都是外援，阵营仍取授权方。
+        var upgrades = rules.Board.Zones.Where(zone => zone.Id == $"{seat}-play" && !zone.Disabled)
+            .SelectMany(zone => zone.Cards).Where(card => card.FaceUp && !card.Disabled && card.SecretOwner is null)
+            .Select(card => package.Cards.FirstOrDefault(def => def.Id == card.DefId)?.SkirmishUpgrade)
+            .OfType<SkirmishUpgradeDef>().ToArray();
+        var deployments = units.Select(unit => unit.Faction).Concat(upgrades.Select(u => u.Faction)).OfType<string>().ToArray();
+        var factions = deployments.Distinct().ToArray();
         if (factions.Length == 1)
             return factions[0];
-        return factions.FirstOrDefault(home => HasUpgrade(rules, seat, u => u.Allies is not null && u.Faction == home)
-            || (package.Effects ?? []).Any(effect => effect.Source.Kind == "unit"
+        return AuthorizedHome(upgrades, deployments) ?? factions.FirstOrDefault(home => (package.Effects ?? []).Any(effect => effect.Source.Kind == "unit"
                 && units.Any(unit => unit.Id == effect.Source.Ref && unit.Faction == home)
                 && effect.Operations.Any(op => op.Type == "validateRoster" && op.Arguments?["faction"].GetString() == home)));
     }
+
+    private static string? AuthorizedHome(IEnumerable<SkirmishUpgradeDef> upgrades, string[] deployments) =>
+        upgrades.FirstOrDefault(u => u.Allies is { } allies
+            && deployments.All(f => f == u.Faction || f == allies.Faction)
+            && deployments.Count(f => f == allies.Faction) <= allies.Limit)?.Faction;
 
     // 同伴和没有阵营的单位不是外援，不占名额。
     internal static string? MixedUnitProblem(RuleBatchContext rules, string seat, EffectOp rule)
@@ -116,9 +126,7 @@ internal static class SkirmishRoster
             .SelectMany(effect => effect.Operations.Where(op => op.Type == "validateRoster" && units.Any(unit =>
                 unit.Id == effect.Source.Ref && unit.Faction == op.Arguments?["faction"].GetString()))).ToArray();
         // 升级牌也算部署牌。按单张授权核对完整阵容，不能借外援继续引入第三个阵营。
-        if (factions.Length > 1 && !upgrades.Any(u => u.Allies is { } allies
-                && factions.All(f => f == u.Faction || f == allies.Faction)
-                && deployments.Count(d => d.Faction == allies.Faction) <= allies.Limit)
+        if (factions.Length > 1 && AuthorizedHome(upgrades, deployments.Select(d => d.Faction).OfType<string>().ToArray()) is null
             && !mixes.Any(op => deployments.Skip(units.Length)
                 .All(card => card.Faction is null || card.Faction == op.Arguments!["faction"].GetString())))
             throw new OperationError($"{label} 的部署牌需要同一阵营");

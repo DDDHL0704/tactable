@@ -163,8 +163,8 @@ internal sealed partial class EffectValidation
                             $"{args.Label}的 influenceCost 只用于部署后的秘密议程");
                     break;
                 case "chooseGroupAttachment":
-                    Require(scope.UnitTrigger && OnlyAt(scope.Timing, RuleTiming.DeployAfter, RuleTiming.RoundStart),
-                        $"{args.Label}需要无费用的单位来源触发效果，时点为 deploy.after 或 round.start");
+                    Require(scope.UnitTrigger && OnlyAt(scope.Timing, RuleTiming.DeployAfter, RuleTiming.SkirmishSetupComplete, RuleTiming.RoundStart),
+                        $"{args.Label}需要无费用的单位来源触发效果，时点为 deploy.after、skirmish.setupComplete 或 round.start");
                     args.Check("cardDefIds", value => ArrayOf(value, item =>
                             String(item) is { } id && cards.ContainsKey(id))
                         && value.GetArrayLength() > 0 && value.EnumerateArray().Select(String).Distinct().Count()

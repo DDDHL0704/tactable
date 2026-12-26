@@ -164,7 +164,7 @@ public sealed class CommandOfferTests
     [InlineData("p1-unit-1", "p1-unit-2", false, true)]
     [InlineData("p1-unit-1", "p1-unit-3", false, false)]
     [InlineData("p1-unit-1", "p1-unit-3", true, true)]
-    [InlineData("p1-unit-3", "p1-unit-3", true, false)]
+    [InlineData("p1-unit-3", "p1-unit-3", true, true)]
     public async Task AffiliationCardsAreOnlyOfferedToMatchingArmies(string first, string? second, bool alliance, bool offered)
     {
         await using var game = await Game.Start(card => card.Id switch
