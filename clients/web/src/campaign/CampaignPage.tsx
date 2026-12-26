@@ -9,7 +9,7 @@ import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectCho
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
-import { bookName, earnedLines, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
+import { bookName, earnedLines, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -462,13 +462,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       }
     });
   /**
-   * 回答服务器的分支待选（E2）：选任务直接开房并进房间，跳过就收下更新后的存档。
+   * 回答服务器的分支待选（E2）：选任务直接开房并进房间；关末选关只是定下任务，和跳过一样收下更新后的存档，留在本页。
    * 版本过期（别处先动了存档）时重读存档、提示后端原话，再选一次。
    */
   const choose = (optionId: string) =>
     void guard(async () => {
-      // 只有选任务会开房。保存后待选编号也会变，不能沿用点击时的编号。
-      const latest = optionId.startsWith("mission:") ? await saveChanges() : campaign;
+      // 要开房的才先存草稿。保存后待选编号也会变，不能沿用点击时的编号。
+      const latest = optionId.startsWith("mission:") && !reserving(campaign.story) ? await saveChanges() : campaign;
       if (!latest) return;
       const choice = latest.story?.choice;
       if (!choice?.id || !choice.options?.some((o) => o.id === optionId)) throw new Error("选项已变，请重新选择");
@@ -731,7 +731,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   config={config}
                   cards={cards}
                   editable={seat === you}
-                  busy={busy}
+                  // 修正和补登记也走整备接口，关末选关没选完时服务器一律拒绝。
+                  busy={busy || reserving(campaign.story)}
                   onAdjust={(body: AdjustBody) => prepare("adjust", body)}
                   resolved={campaign.story?.resolvedAgendaCardIds}
                   onResolve={seat === "p1" && you === "p1" && !active && !campaign.story?.campaignWinner ? (ownedCardId) => void prepare("resolve-agenda", { ownedCardId }) : undefined}
