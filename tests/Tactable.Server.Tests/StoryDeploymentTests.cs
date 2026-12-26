@@ -1,11 +1,32 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
 public sealed class StoryDeploymentTests
 {
+    [Fact]
+    public void MobileExemptionUsesCurrentFigureAndKeepsOtherDeploymentRestrictions()
+    {
+        var map = new MapDef("hall", "走廊", 3, 1, ["..."], [], null);
+        var board = new BoardState(map, 1, "p1");
+        var walker = new FigureView("runner", "team", "p1", "unit", "步兵", null, null, 1, 1, 0, 0, [], [], false);
+        var area = new StoryRegion("safe", "安全区", null, [], null)
+            { DeploymentUnitDefIds = ["unit"], DeploymentExemptMobile = true };
+        var stage = new StoryMapStage("open", map, [area], null);
+        Assert.Empty(StoryDeploymentCells.AllowedCells(stage, board, walker)!);
+        board.Effects.Stats.Add(new(walker.Id, "mobile", 1, "round", "1"));
+        Assert.Null(StoryDeploymentCells.AllowedCells(stage, board, walker));
+        Assert.Empty(StoryDeploymentCells.AllowedCells(stage, board, walker with { Id = "other" })!);
+        var limit = area with { Id = "limit", Cells = [[1, 0]], DeploymentExemptMobile = false };
+        Assert.Single(StoryDeploymentCells.AllowedCells(stage with { Regions = [area, limit] }, board, walker)!);
+        board.Effects.Stats.Clear();
+        Assert.Empty(StoryDeploymentCells.AllowedCells(stage, board, walker)!);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1585,9 +1606,10 @@ public sealed class StoryDeploymentTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DeploymentAreasRestrictFullBasesByUnitWithinTheSameSeat(bool anywhere)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DeploymentAreasRestrictFullBasesByUnitWithinTheSameSeat(bool anywhere, bool closed)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -1606,6 +1628,11 @@ public sealed class StoryDeploymentTests
              {"id":"yard","name":"货场","cells":[[0,0],[2,0],[3,0]],"deploymentUnitDefIds":["p1-unit-1"]},
              {"id":"store","name":"仓库","cells":[[6,0],[7,0]],"deploymentUnitDefIds":["p1-unit-2"]}]
             """);
+        if (closed)
+        {
+            script["regions"]![2]!["cells"] = new JsonArray();
+            script["regions"]![2]!["deploymentExemptMobile"] = true;
+        }
         script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":20}]""");
         script["events"] = JsonNode.Parse("""
             [{"id":"arrival","name":"预备队抵达","when":{"type":"round","timing":"end","rounds":[1]},
@@ -1630,6 +1657,11 @@ public sealed class StoryDeploymentTests
         await officer.Apply(new { type = "round.end" }, token);
         Assert.False((await officer.Do(new { type = "status.deploy", groupId = group.Id, cells = wrong }, token)).Ok);
         var right = new[] { new { x = 6, y = 0 } };
+        if (closed)
+        {
+            Assert.False((await officer.Do(new { type = "status.deploy", groupId = group.Id, cells = right }, token)).Ok);
+            return;
+        }
         var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id, cells = right }, token);
         var second = Assert.Single(deployed.Figures, item => item.GroupId == group.Id);
         Assert.Equal((6, 0), (second.X, second.Y));

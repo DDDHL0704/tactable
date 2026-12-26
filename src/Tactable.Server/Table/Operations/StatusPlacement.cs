@@ -105,7 +105,7 @@ internal sealed partial class BoardActions
             occupied.UnionWith(excluded);
         if (ActionEngine.ForbiddenInterior(room, board, figure) is { } interior)
             occupied.UnionWith(interior);
-        var area = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId, board.Story);
+        var area = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), board, figure);
         if (strict)
             area = area is null ? origins : area.Intersect(origins).ToHashSet();
         // 多格底座还要检查内部边，筛过合法落点再比较到部署点的距离。

@@ -301,9 +301,9 @@ internal sealed partial class StoryEngine
         if (TableGeometry.NeutralCells(board, room.Package) is { } neutral)
             occupied.UnionWith(neutral.Select(cell => (cell.X, cell.Y)));
         var placements = new List<FigureView>();
-        var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, group.UnitDefId, state);
         foreach (var figure in figures)
         {
+            var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, board, figure);
             // 固定部署仍只能使用剧本给出的坐标。巨型棋子与动态部署共用底座和推离校验。
             var legal = massive
                 ? StoryPlacement.Candidates(room, board, new(figure.Owner), cells.Select(c => new Cell(c[0], c[1])).ToHashSet(),

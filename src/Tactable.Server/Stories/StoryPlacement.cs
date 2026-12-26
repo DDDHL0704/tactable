@@ -114,7 +114,7 @@ internal static class StoryPlacement
             .Select(other => (Target: MeasureTarget.ForFigure(other.Id), Geometry: TableGeometry.For(board, room.Package, other)))
             .ToArray();
         var deploymentArea = deploy && figure is not null
-            ? StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId, board.Story)
+            ? StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), board, figure)
             : null;
         var candidates = new List<Cell>();
         var nearestDistance = int.MaxValue;

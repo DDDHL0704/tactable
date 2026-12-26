@@ -17,10 +17,12 @@ internal static class StoryDeploymentCells
         return scenario.Script?.FindMapStage(story.MapStageId, map);
     }
 
-    public static HashSet<Cell>? AllowedCells(StoryMapStage? stage, string unitDefId, StoryState? story = null)
+    public static HashSet<Cell>? AllowedCells(StoryMapStage? stage, BoardState board, FigureView figure)
     {
-        var areas = stage?.Regions?.Where(region => StoryMapReveal.IsVisible(region, story)
-            && region.DeploymentUnitDefIds?.Contains(unitDefId) == true).ToArray();
+        // 没有适用区域时不限制。明确给出空区域时，该阶段没有合法落格。
+        var areas = stage?.Regions?.Where(region => StoryMapReveal.IsVisible(region, board.Story)
+            && region.DeploymentUnitDefIds?.Contains(figure.UnitDefId) == true
+            && !(region.DeploymentExemptMobile && EffectRuntime.IsMobile(board, figure))).ToArray();
         return areas is { Length: > 0 }
             ? areas.SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet()
             : null;
