@@ -26,6 +26,7 @@ internal sealed partial class StoryEngine
         "region" => condition.State == "revealed" && condition.RegionId is { } regionId
             && state.RevealedRegions.Contains(regionId),
         "token" => MatchToken(condition, includeSignals),
+        "occupied" => Occupied(condition),
         "figure" => MatchFigures(condition, timing, includeSignals),
         "compareFigureCounts" => Compare(FigureCount(condition.Left!), condition.Op, FigureCount(condition.Right!)),
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
@@ -363,6 +364,14 @@ internal sealed partial class StoryEngine
     private IEnumerable<TokenView> GroundTokens(string[] refs) =>
         board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
             && state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference && refs.Contains(reference));
+
+    // 占格不分阵营。带席位的 figure 条件仍只统计该方棋子。
+    private bool Occupied(StoryCondition condition)
+    {
+        var cells = PositionCells(condition.RegionId, condition.Refs, 0);
+        return board.Figures.Any(figure => IsAtPosition(figure, cells))
+            || cells.Overlaps(TableGeometry.GroundCells(board, room.Package, def => def.NeutralFigure) ?? []);
+    }
 
     private HashSet<Cell> PositionCells(string? regionId, string[]? refs, int within)
     {
