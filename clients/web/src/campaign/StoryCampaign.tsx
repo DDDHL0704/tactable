@@ -10,7 +10,7 @@ import { MapCover } from "../table/MapThumb";
 import { usePinned, ZoomArt } from "../table/Peek";
 import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
-import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
+import { bookName, cn, reserving, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
 
 export function Sides({ book }: { book: Storybook }) {
@@ -296,10 +296,13 @@ export function BookSetup(props: { book: Storybook; pkg: ContentPackage; busy?: 
   );
 }
 
-type Stop = { id: string; kind: StoryMissionKind; done: boolean; winner?: Seat | null; abandoned?: boolean; x: number; y: number; no: string; beside?: boolean; fork?: number };
+type Stop = { id: string; kind: StoryMissionKind; done: boolean; winner?: Seat | null; abandoned?: boolean; x: number; y: number; no: string; beside?: boolean; fork?: number; later?: boolean };
 
 /** 下一步的候选多于这个数时，一列排不开（标签会互相压住），改成星图上一个分岔点。 */
 const CROWD = 4;
+/** 打完上一关时已经定下、还没轮到的剧情关；轮到它就在 next 或 active 里，照常显示。 */
+const laterMission = (p: CampaignStory) => (p.reservedMissionId && p.reservedMissionId !== p.active && !p.next.includes(p.reservedMissionId) ? p.reservedMissionId : null);
+
 /** 星图上相邻两列至少隔这么宽（标签 160px 宽，再留点空），两头各留 EDGE，标签不出界。放不下就横着滚（审计第 20 条）。 */
 const STEP = 200;
 const EDGE = 100;
@@ -307,12 +310,14 @@ const EDGE = 100;
 /**
  * 按打过的任务和下一步排出星图上的据点。主线沿一条起伏的航线往右走，支线挂在航线上下；
  * 下一步有几个可选时，它们在同一列上下均匀排开，标签放到据点左边免得互相压住，都从最后一个打过的据点连过去。
- * 候选太多（首关后翻出十几个支线）时只放一个分岔点（fork 是候选个数），候选本身由 Journey 列在星图下面。坐标是百分比。
+ * 候选太多（首关后翻出十几个支线）时只放一个分岔点（fork 是候选个数），候选本身由 Journey 列在星图下面。
+ * 已经定下、还没轮到的剧情关排在它们后面一列（later）。坐标是百分比。
  */
 function layout(book: Storybook, progress: CampaignStory, width: number): { stops: Stop[]; lines: [Stop, Stop, boolean][] } {
   const kind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
   const next = progress.active ? [progress.active] : [...progress.next].sort((a, b) => Number(kind(a) === "side") - Number(kind(b) === "side"));
-  const columns = progress.played.length + (next.length ? 1 : 0);
+  const later = laterMission(progress);
+  const columns = progress.played.length + (next.length ? 1 : 0) + (later ? 1 : 0);
   // 量到星图宽度后两头各留 EDGE、中间均分；还没量到时按比例排。
   const xAt = (col: number) =>
     columns <= 1 ? 50 : width > 0 ? ((EDGE + (col * (width - 2 * EDGE)) / (columns - 1)) / width) * 100 : 10 + (col * 80) / (columns - 1);
@@ -344,11 +349,20 @@ function layout(book: Storybook, progress: CampaignStory, width: number): { stop
       const y = many ? 50 + (i - (next.length - 1) / 2) * gap : wave(col);
       stops.push({ id, kind: k, done: false, x: xAt(col), y, no: k === "side" ? "" : `任务${cn(chapter + 1)}`, beside: many });
     });
+  const ahead = stops.filter((s) => !s.done);
   const lines: [Stop, Stop, boolean][] = [];
   const played = stops.filter((s) => s.done);
   for (let i = 1; i < played.length; i++) lines.push([played[i - 1], played[i], false]);
   const from = played[played.length - 1];
-  if (from) for (const s of stops.filter((x) => !x.done)) lines.push([from, s, true]);
+  if (from) for (const s of ahead) lines.push([from, s, true]);
+  if (later) {
+    const at = col + (next.length ? 1 : 0);
+    // 中间隔着强制任务时它要占一个号，支线不占。
+    const no = `任务${cn(chapter + (next.some((id) => kind(id) !== "side") ? 2 : 1))}`;
+    const stop: Stop = { id: later, kind: kind(later), done: false, later: true, x: xAt(at), y: wave(at), no };
+    stops.push(stop);
+    for (const s of ahead) lines.push([s, stop, true]);
+  }
   return { stops, lines };
 }
 
@@ -436,7 +450,7 @@ export function Journey(props: {
     setMapWidth(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const columns = progress.played.length + (progress.active || progress.next.length ? 1 : 0);
+  const columns = progress.played.length + (progress.active || progress.next.length ? 1 : 0) + (laterMission(progress) ? 1 : 0);
   const fieldWidth = mapWidth && Math.max(mapWidth, columns > 1 ? (columns - 1) * STEP + 2 * EDGE : 0);
   const { stops, lines } = layout(book, progress, fieldWidth);
   // 登记的支线都不能打了时 next 也是空的，那不是战役打完了。
@@ -444,6 +458,7 @@ export function Journey(props: {
   const chooser = progress.choicesBy ?? null;
   // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
   // 终局还有延后的奖励没领（#905）：服务器领完才公布胜方和尾声，这期间不算打完，等的一方在星图上面写在等谁。
+  // 打完一关当场定下一关时也是这个样子，只是等的是对方选关。
   const claiming = !activeRoomId && !chooser && progress.next.length === 0 && Boolean(progress.waitingFor || progress.choice);
   const finished = !activeRoomId && !chooser && !claiming && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
@@ -482,7 +497,7 @@ export function Journey(props: {
    */
   const forced = progress.forcedQueue ?? [];
   const nowText = claiming
-    ? progress.waitingFor && `等${sideName(book, progress.waitingFor)}领取奖励`
+    ? progress.waitingFor && `等${sideName(book, progress.waitingFor)}${reserving(progress) ? "选择下一个任务" : "领取奖励"}`
     : activeRoomId || hold
       ? null
       : progress.choice?.id && progress.choice.prompt
@@ -623,7 +638,7 @@ export function Journey(props: {
             </svg>
             <ol className="jr-route">
               {stops.map((st, i) => {
-                const cls = ["jr-stop", st.kind, st.done ? "done" : "next", st.abandoned ? "abandoned" : "", st.winner ? `win-${st.winner}` : "", st.beside ? "beside" : ""]
+                const cls = ["jr-stop", st.kind, st.done ? "done" : st.later ? "later" : "next", st.abandoned ? "abandoned" : "", st.winner ? `win-${st.winner}` : "", st.beside ? "beside" : ""]
                   .filter(Boolean)
                   .join(" ");
                 return (

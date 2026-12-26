@@ -381,7 +381,7 @@ export type CampaignStory = {
    * 固定和强制任务照旧用 next[0] 开房。
    */
   nextKind?: "mission" | "forced" | "choice" | "epilogue" | null;
-  /** 分支待选（整备完成后）：指定座位收到提示和选项（mission:<任务> 或 skip），另一方只有 optionCount。 */
+  /** 分支待选（整备完成后，或打完一关当场定下一关）：指定座位收到提示和选项（mission:<任务> 或 skip），另一方只有 optionCount。 */
   choice?: {
     id?: string;
     kind?: string;
@@ -393,11 +393,20 @@ export type CampaignStory = {
   } | null;
   /** 另一方在选时，是哪一方。 */
   waitingFor?: Seat | null;
+  /** 打完上一关时已经定下、还没轮到的剧情关：双方都有，轮到它时在 next 里。 */
+  reservedMissionId?: string | null;
   /** 还要先打的强制任务，按顺序。 */
   forcedQueue?: string[] | null;
   /** 战役结束的尾声。 */
   epilogue?: StoryText | null;
 };
+
+/**
+ * 正在当场定下一关（关末选关）：选完才开始整备，这期间整备接口一律 409。
+ * 选的一方看待选编号；另一方只拿到选项数，靠“下一步是空的、也没有 nextKind”和整备完成后的选关分开。
+ */
+export const reserving = (story: CampaignStory | null | undefined) =>
+  Boolean(story?.choice && (story.choice.id ? story.choice.id.startsWith("reserve:") : !story.nextKind && story.next.length === 0));
 
 /**
  * 桌面上要标出的部署区：当前地图阶段里启用的。后端发了 deployRegions 就用它；
