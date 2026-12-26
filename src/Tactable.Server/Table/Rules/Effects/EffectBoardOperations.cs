@@ -475,7 +475,8 @@ internal sealed partial class EffectExecution
                 && !Board.Interaction.Carriers.ContainsKey(item.Id)).Select(item => item.Point.Cell).ToHashSet()
             : null;
         // 与剧情推动共用通行规则。跳过表示保持原格，后续效果照常结算。
-        var cells = StoryPlacement.Candidates(rules.Room, Board, placement, null, [], null, movingToken: token)
+        var cells = StoryPlacement.Candidates(rules.Room, Board, placement, null, [], null, movingToken: token,
+                movementSeat: Read<string>("movementSeat"))
             .Where(cell => (cell.X != token.X || cell.Y != token.Y) && blocked?.Contains(cell) != true)
             .Select(cell => Space(cell.X, cell.Y)).ToArray();
         cells = PushDestinations(target, cells, out var canStay);
