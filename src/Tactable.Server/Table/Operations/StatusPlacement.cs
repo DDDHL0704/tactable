@@ -119,7 +119,7 @@ internal sealed partial class BoardActions
             if (strict)
                 return points.OrderBy(c => c.Y).ThenBy(c => c.X).Select(cell => (cell, 0));
             var ranked = geometry.CellsByDistance(points);
-            if (!massive || figure is { W: 1, H: 1 })
+            if (figure is { W: 1, H: 1 })
                 return ranked;
             return ranked.SelectMany(item =>
                 from dy in Enumerable.Range(0, figure.H)
@@ -127,12 +127,14 @@ internal sealed partial class BoardActions
                 select (Cell: new Cell(item.Cell.X - dx, item.Cell.Y - dy), item.Distance)).DistinctBy(item => item.Cell);
         }
 
-        // 增援比较所有点的距离。剧本限定的区域仍作为一个整体处理。
-        var separate = !pending.Reinforce && board.Story?.DeploymentWindow?.RegionId is null && point is null;
+        // 增援每次可另选一点。部署和增援都逐点算最近格，剧本限区才合并计算。
+        var separate = board.Story?.DeploymentWindow?.RegionId is null && point is null;
         IEnumerable<HashSet<Cell>> groups = separate ? origins.Select(cell => new HashSet<Cell> { cell }) : [origins];
-        var ranks = groups.Select(points => Rank(points)
+        var viable = groups.Select(points => Rank(points)
             .Where(item => allowed?.Contains(item.Cell) != false && CanPlace(figure, item.Cell, occupied, area, terrain))
-            .ToArray()).Where(rank => rank.Length > 0).OrderBy(rank => rank[0].Distance).ToArray();
+            .ToArray()).Where(rank => rank.Length > 0);
+        // 自动增援先选有位置的点，不能因为别处有空点就跳过它。
+        var ranks = (pending.Reinforce ? viable : viable.OrderBy(rank => rank[0].Distance)).ToArray();
         return selected =>
         {
             var choices = new HashSet<Cell>();
