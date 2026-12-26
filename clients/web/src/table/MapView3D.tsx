@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, Token, TokenDef, UnitDef } from "
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
@@ -283,6 +283,7 @@ function cornerSprite(plain: THREE.CanvasTexture, color: string, image: string |
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, sizeAttenuation: false }));
   s.renderOrder = 9;
+  s.userData.hexagon = true;
   return s;
 }
 
@@ -1685,12 +1686,15 @@ class Board3D {
     // 屏幕窄时 2 号的编号会压在 1 号的底座上，以前点编号“2”实际选中了 1 号（审计 TAU-025）。
     // 编号先认：生命条贴图四周有透明边，和邻居的编号叠着时按编号算。
     // 再认和棋子同格的标记：画在棋子上面，棋子的点击柱子高，斜着看会挡住它。
+    // three 只按整块方形贴图算命中，六边形外的透明角要自己排除，好让露出来的棋子点得到、拖得动。
     const shown = this.pieceLayer.children.filter((g) => g.visible);
     const huds = shown.map((g) => g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined).filter((h) => h !== undefined);
     const badge =
       this.ray.intersectObjects(huds.map((h) => h.tag), false)[0] ??
       this.ray.intersectObjects(huds.filter((h) => h.bar.visible).map((h) => h.bar), false)[0] ??
-      this.ray.intersectObjects(shown.flatMap((g) => (g.userData.mark as THREE.Group | undefined)?.children ?? []), false)[0];
+      this.ray
+        .intersectObjects(shown.flatMap((g) => (g.userData.mark as THREE.Group | undefined)?.children ?? []), false)
+        .find((h) => !h.object.userData.hexagon || inHexagon(h.uv!.x, h.uv!.y));
     for (let o: THREE.Object3D | null = badge?.object ?? null; o; o = o.parent) if (o.userData.pick) return o.userData.pick as Pick;
     const boxes = this.pieceLayer.children.map((g) => g.userData.hit as THREE.Object3D).filter(Boolean);
     const hit = this.ray.intersectObjects(boxes, false)[0];

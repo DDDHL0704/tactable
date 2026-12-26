@@ -1382,6 +1382,12 @@ export function cornerMark(dx: number, dy: number, turn: number, cellPx: number)
   return { x: dx * cos + dy * sin, z: dy * cos - dx * sin, px: Math.max(14, cellPx * 0.44) };
 }
 
+/** 贴图上的一点（u、v 从 0 到 1）在不在尖角朝上、顶满贴图的六边形里。四个角是透明的，点在那里不算点中标记。 */
+export function inHexagon(u: number, v: number) {
+  const [x, y] = [Math.abs(u - 0.5), Math.abs(v - 0.5)];
+  return x <= Math.sqrt(3) / 4 && y <= 0.5 - x / Math.sqrt(3);
+}
+
 /** 正八角形的顶点，平边朝上下。 */
 function octagon(cx: number, cy: number, radius: number): string {
   return Array.from({ length: 8 }, (_, i) => {
