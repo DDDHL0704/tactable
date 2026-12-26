@@ -104,6 +104,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   now.current = { campaign, edit };
   // 只放出错信息；保存成功看按钮上的"已保存"。
   const [notice, setNotice] = useState<string | null>(null);
+  // 存档一次都没读到的原因，单独放：读到了就清，不碰别的提示。
+  const [readError, setReadError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [, setSkipsRead] = useState(0);
 
@@ -143,14 +145,18 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       const at = epoch.current;
       try {
         const c = await api.campaign(campaignId);
-        if (live && at === epoch.current && !lock.current) adoptRef.current(c);
+        if (live && at === epoch.current && !lock.current) {
+          setReadError(null);
+          adoptRef.current(c);
+        }
       } catch (e) {
         if (!live) return;
         if (e instanceof ApiError && e.status === 403) {
+          setReadError(null);
           // 还没入座：首次绑定发生在对方开的任务房间里入座时（契约第 11 节），这里只能等房间出现。
           const rooms = await api.rooms().catch(() => null);
           if (live && at === epoch.current) setWaiting((w) => (rooms ? rooms.filter((r) => r.campaignId === campaignId) : (w ?? [])));
-        } else if (!now.current.campaign) setNotice(`读不到战役：${e instanceof Error ? e.message : String(e)}`);
+        } else if (!now.current.campaign) setReadError(`读不到战役：${e instanceof Error ? e.message : String(e)}`);
         // 读到过以后偶尔读不到（断网一下）不提示，下一轮再读。
       }
     };
@@ -292,10 +298,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     }
   };
 
-  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice ?? undefined} hint={invite ? inviteHint() : null} />;
+  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice ?? readError ?? undefined} hint={invite ? inviteHint() : null} />;
   // 故事书的名字、星图和整备都在内容包里：没读到之前不先画朴素版，免得打开时闪一下。读不到（有提示）时才退回去。
   if (campaign?.story && !pkg && !pkgError) return <div className="campaign-page"><p className="muted">载入中…</p></div>;
-  if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice}</p> : <p className="muted">载入中…</p>}</div>;
+  if (!campaign || !edit) return <div className="campaign-page">{readError ? <p className="error">{readError}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
