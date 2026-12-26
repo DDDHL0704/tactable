@@ -1146,7 +1146,7 @@ internal sealed partial class EffectExecution
             Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
             Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
             CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id)
-            { Source = ChoiceSource };
+            { Source = ChoiceSource, PartOfPaidAction = state.ActionPayerId == figure.Id };
 
     private string? ResolveAttackWeapon(string? selector) => selector switch
     {

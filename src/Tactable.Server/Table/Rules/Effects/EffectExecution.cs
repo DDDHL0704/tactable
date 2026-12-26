@@ -21,6 +21,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
     public bool CostPaid { get; set; }
+    public string? ActionPayerId { get; set; }
     public bool UseRecorded { get; set; }
     public List<LiftedToken> LiftedTokens { get; init; } = [];
 }
@@ -602,6 +603,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 return;
             CompleteStep();
         }
+        // 插入行动先排队，等移动、攻击和待选都结束才结算付费者的行动。
+        if (state.ActionPayerId is not null && rules.HasPendingInsertedActions)
+        {
+            RecordUse();
+            rules.DeferAfterInsertedActions(InsertedActionsContinuationId, JsonSerializer.SerializeToElement(state, Database.Json));
+            return;
+        }
         // 限次用完会清掉后面的步骤，本来要放回的标记就不放了。
         LogLiftedAsRemoved();
         if (!state.Changed)
@@ -620,6 +628,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             || state.Trigger.Timing == RuleTiming.CommandCardPlay && Definition.Source.Kind == "card"
                 && Source.CardId == state.Window.CardId && ActionCost(Definition.Cost) > 0)
             ActionEngine.EnqueueSpecialAfter(rules, Source.FigureId);
+        if (state.ActionPayerId is { } payer && Board.Figures.Find(f => f.Id == payer) is { } actor)
+            rules.Enqueue(RuleTiming.AfterAction, $"action:{RoomState.NewId()}", JsonSerializer.SerializeToElement(new
+            {
+                seat = actor.Owner, actor.GroupId, figureId = payer, kind = "special", operation = state.Trigger.Timing
+            }, Database.Json));
         if (rules.Room.Mode == "skirmish")
             rules.RequestScoreCheck();
         // 两次弃牌事件和完成响应按原顺序先结算，再询问剩余涌动。

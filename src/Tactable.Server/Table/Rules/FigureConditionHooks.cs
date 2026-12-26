@@ -9,7 +9,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class FigureConditionHooks
 {
-    private sealed record FigureTimingData(string? FigureId, string GroupId, string Seat);
+    private sealed record FigureTimingData(string? FigureId, string GroupId, string Seat, bool PartOfPaidAction = false);
 
     internal static void Register(RuleHooks hooks)
     {
@@ -287,7 +287,10 @@ internal static class FigureConditionHooks
             || context.Board.Figures.Find(item => item.Id == id) is not { Defeated: false, IsWithdrawn: false } figure
             || figure.GroupId != data.GroupId || figure.Owner != data.Seat)
             return;
-        Resolve(context, figure, new(timing) { IsOwnActivation = true });
+        // 激活结束事件入队时桌面的激活已清空。插入行动则要核对原激活的棋子。
+        var own = timing == ConditionTiming.ActivationEnded
+            || !data.PartOfPaidAction && ActionEngine.InOwnActivation(context.Board, id);
+        Resolve(context, figure, new(timing) { IsOwnActivation = own });
     }
 
     private static void Resolve(RuleBatchContext context, FigureView figure, ConditionEvent ruleEvent, string? audience = null)
