@@ -3280,12 +3280,14 @@ public sealed class EffectRuntimeTests
     [InlineData("pushed")]
     [InlineData("skip")]
     [InlineData("remove")]
+    [InlineData("remove-with-ally")]
     public async Task MassiveExitCommandPrecedesMovementAndDisplacement(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
+        var removesOccupant = mode is "remove" or "remove-with-ally";
         var attacksMover = mode is "mover" or "inserted" or "stop";
         var seat = attacksMover ? "p2" : "p1";
         var card = seat + "-card-01";
@@ -3295,7 +3297,7 @@ public sealed class EffectRuntimeTests
                 """{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}"""));
         var room = await Create(http, token, [.. effects], demo =>
         {
-            var configured = NestedAttackPackage(demo, mode == "stop" ? 1 : 20, mode == "remove" ? 1 : 20);
+            var configured = NestedAttackPackage(demo, mode == "stop" ? 1 : 20, removesOccupant ? 1 : 20);
             return configured with
             {
                 Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")],
@@ -3314,6 +3316,8 @@ public sealed class EffectRuntimeTests
         var group = await Place(red, "p1", 1, 1, token);
         var mover = group.FigureIds[0];
         var occupant = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        if (mode == "remove-with-ally")
+            await Place(blue, "p2", 7, 1, token);
         var holder = attacksMover ? blue : red;
         var user = attacksMover ? occupant : mover;
         await holder.Apply(new { type = "card.add", defId = card, zoneId = seat + "-hand" }, token);
@@ -3349,9 +3353,18 @@ public sealed class EffectRuntimeTests
         var actor = view.Figures.Single(f => f.Id == mover);
         var pushed = view.Figures.Single(f => f.Id == occupant);
         Assert.Equal(mode == "stop", actor.Defeated);
-        Assert.Equal(mode == "remove", pushed.Defeated);
-        if (!actor.Defeated)
+        Assert.Equal(removesOccupant, pushed.Defeated);
+        // 离格前的反击已让对方全灭时立即结束。对方还有其他棋子才继续走入空格。
+        if (mode == "remove")
+        {
+            Assert.Equal("p1", view.SkirmishResult?.Winner);
+            Assert.Equal(1, actor.X);
+        }
+        else if (!actor.Defeated)
+        {
+            Assert.Null(view.SkirmishResult);
             Assert.Equal(2, actor.X);
+        }
         if (!pushed.Defeated)
             Assert.Equal(mode == "stop" ? 2 : 3, pushed.X);
         var undone = await red.Apply(new { type = "undo" }, token);

@@ -87,6 +87,10 @@ internal sealed record RuleBatch(string Id)
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
     public bool RoundEndPending { get; set; }
+    public HashSet<string> ScoredGroups { get; init; } = [];
+    public int DamageStep { get; set; }
+    public Dictionary<string, int> DefeatSteps { get; init; } = [];
+    public bool ScorePending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RegionMovement? RegionMovement { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -96,6 +100,7 @@ internal sealed record RuleBatch(string Id)
     public RuleBatch Copy() => this with
     {
         OfferedAllyRewards = [.. OfferedAllyRewards],
+        ScoredGroups = [.. ScoredGroups], DefeatSteps = new(DefeatSteps),
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         DefeatPointReductions = new(DefeatPointReductions),
         HalfVictoryPointGroups = [.. HalfVictoryPointGroups],
