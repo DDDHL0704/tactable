@@ -39,7 +39,8 @@ internal sealed partial class StoryEngine
             : ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
             : SelectPlacement(action, pending.Figures, cell, ref selected)
-                ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing, pending.SelectedOrigin);
+                ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing,
+                    StartsNextGroup(action, pending.Figures, selected.Length) ? null : pending.SelectedOrigin);
         if (entry is not null)
         {
             RecordAction(frame, entry);
@@ -184,6 +185,10 @@ internal sealed partial class StoryEngine
             && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
     }
 
+    // 同组共用起点。手选落格和唯一落格自动放置后，都可能刚好轮到下一组。
+    private static bool StartsNextGroup(StoryAction action, FigureView[] figures, int next) =>
+        action.Placement?.Origin?.PerGroup == true && figures[next - 1].GroupId != figures[next].GroupId;
+
     private StoryLog? ContinuePlacement(StoryAction action, FigureView[] figures, Cell[] selected, string? timing,
         Cell? selectedOrigin = null)
     {
@@ -195,8 +200,13 @@ internal sealed partial class StoryEngine
 
         var area = PlacementArea(placement);
         var deploy = IsDeployment(action);
+        var stepBoard = board with { Figures = [.. board.Figures] };
+        for (var i = 0; i < selected.Length; i++)
+            WritePlacement(stepBoard, figures[i], selected[i]);
+
         if (ChoosesDeploymentOrigin(action) && selectedOrigin is null)
         {
+            var first = figures[selected.Length];
             var originsForChoice = placement.Origin!.RegionIds is { } regions
                 ? Regions.Where(region => regions.Contains(region.Id) && region.Deployment?.Seat == placement.Seat
                         && region.Cells.Length > 0)
@@ -213,14 +223,14 @@ internal sealed partial class StoryEngine
             }
             var points = originsForChoice.Distinct()
                 .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-                .Where(cell => StoryPlacement.Candidates(room, board, placement, area, [cell], figures[0],
+                .Where(cell => StoryPlacement.Candidates(room, stepBoard, placement, area, [cell], first,
                     deploy: true).Length > 0).ToArray();
             if (points.Length == 0)
                 return new(action.Type, placement.Origin.RegionIds is null
                     ? "当前没有可用的启用部署点" : "当前没有可用的指定部署点", placement.Seat);
             if (points.Length > 1)
             {
-                AskPlacement(placement.Seat, $"选择{GroupDisplay.Figure(board, figures[0])}的部署点",
+                AskPlacement(placement.Seat, $"选择{GroupDisplay.Figure(board, first)}的部署点",
                     figures, selected, points, timing);
                 return null;
             }
@@ -228,10 +238,6 @@ internal sealed partial class StoryEngine
         }
 
         var origins = selectedOrigin is { } point ? [point] : PlacementOrigins(placement);
-        var stepBoard = board with { Figures = [.. board.Figures] };
-        for (var i = 0; i < selected.Length; i++)
-            WritePlacement(stepBoard, figures[i], selected[i]);
-
         for (;;)
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
@@ -266,6 +272,8 @@ internal sealed partial class StoryEngine
             var log = SelectPlacement(action, figures, candidates[0], ref selected);
             if (log is not null)
                 return log;
+            if (StartsNextGroup(action, figures, selected.Length))
+                return ContinuePlacement(action, figures, selected, timing);
             WritePlacement(stepBoard, figure!, candidates[0]);
         }
     }

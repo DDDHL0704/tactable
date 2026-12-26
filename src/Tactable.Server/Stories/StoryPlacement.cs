@@ -43,6 +43,8 @@ public sealed record StoryPlacementOrigin(string Kind)
     public string[]? RegionIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NearestToOpenedDoor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PerGroup { get; init; }
 }
 
 internal static class StoryPlacement

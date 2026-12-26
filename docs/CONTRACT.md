@@ -2188,6 +2188,8 @@ type StoryResultDef = {
 
 剧本 `deploy`、`deploy.defeated` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
 
+`deploy.reserved` 使用 `deploymentRegions` 时，可设 `placement.origin.perGroup: true`。每组开始放置时重新选择起点，可以沿用上一组的点。同组所有棋子按该点就近放置，已选格计入占位。整批放完才公开并继续事件。省略时整批共用起点。
+
 `origin.kind: "deploymentRegions"` 可加 `nearestToOpenedDoor: true`。先从本批次刚打开的门两侧数格，只保留距离最近的指定部署点。没有开门信号或所有指定点都数不到时，本动作记作没有可用部署点。距离并列时仍可选择。选定起点后按上述规则找棋子落点。开门事件带的剧情待选解决后，仍可使用同一开门信号。
 
 剧本动作 `deploy.openWindow` 可填 `optionalDeployment: true`，让本窗口触发可选部署专用的能力和 `deploy.optional`。省略时沿用普通剧本窗口。
