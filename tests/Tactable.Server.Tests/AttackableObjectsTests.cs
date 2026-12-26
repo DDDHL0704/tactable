@@ -578,6 +578,41 @@ public sealed class AttackableObjectsTests
     }
 
     [Fact]
+    public async Task EffectDamageDestroysBothObjectsAndTriggersTheirSharedEventOnce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var targets = scenario["tokens"]!.AsArray();
+        targets[1]!["ref"] = "second";
+        foreach (var item in targets.Take(2))
+        {
+            item!["faceUp"] = true;
+            item["attackable"] = JsonNode.Parse("""{"health":8}""");
+        }
+        scenario["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"cleared","name":"清理完毕","story":{"text":"通道已打通"},
+              "when":{"type":"token","refs":["crate","second"],"state":"removed","reason":"destroyed","minCount":2}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"wear","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["mission.start"],"operations":[
+                {"type":"forEachTarget","limit":2,"target":{"kind":"playerChoice","objectKind":"damageable","tokensOnly":true},
+                 "operations":[{"type":"damage","amount":7},{"type":"damage","amount":2}]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "英雄", token);
+        Assert.DoesNotContain(view.Tokens, item => item.Health == 8);
+        Assert.Equal("cleared", Assert.Single(view.Story!.Events).Id);
+    }
+
+    [Fact]
     public async Task SecretTokenDamageAndRollAreVisibleOnlyToCommander()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

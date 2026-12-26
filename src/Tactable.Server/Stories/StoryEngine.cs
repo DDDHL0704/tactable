@@ -162,6 +162,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (!state.AdvanceAfterRoundEnd)
             return false;
 
+        // 临时生命到期可能触发击败替代。保留推进标记，等旧轮的待选和击败事件结清。
+        if (EffectRuntime.ExpireRoundHealth(batch!))
+            return true;
+
         state.AdvanceAfterRoundEnd = false;
         // 轮末效果可能让英雄退出任务。等全部结算后，再由英雄方把标记交给另一名英雄。
         var candidates = ModePreset.ExtraActivationCandidates(board);
