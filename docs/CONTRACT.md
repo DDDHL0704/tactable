@@ -317,7 +317,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attack.replaceTarget` 在确认占格后、`attack.beforeDeclare` 前处理。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。`attackReplacementIgnoreRange: true` 只跳过原攻击射程检查，仍检查目标状态和视线。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
 - `attack.targeting` 在攻击方选定目标和占格后、确认攻击前处理。单位、状态或附属卡牌可用主动效果在此时修改视线或本次攻击。操作 `modifyAttackSight` 可修改视线，后续可横置来源卡或修改本次攻击骰。`modifyAttack` 以 `options` 提供本次攻击的可选 `id`、`label` 和至少一个修正字段，字段可为正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave` 或 `pierce`。也可填与 `addSurge` 相同的 `ability`。选中后仅为本次攻击增加一项可购买的涌动能力，仍须支付涌动才能生效。攻击候选会包含各选项可提供的最大射程，确认前只展示能覆盖当前距离的选项。增加近战射程的选项还会按当前视线检查所选目标和占格。`reach` 至少为当前攻击射程，不会降低射程。伤害和穿透修正用于本次攻击结算，疲劳恢复在攻击结算后应用，`cleave` 增加本次命中可选顺劈伤害。攻击候选会包含视线效果可能合法的目标，确认前再用所选视线复核。`ignoreFigures: true` 忽略挡线棋子，地图边缘、墙、门和阻挡边照常挡线。正整数 `originRange` 允许改从攻击棋子该距离内选定的格子检查视线，攻击距离仍按攻击棋子计算。`forActivation: true` 与 `ignoreFigures: true` 一起使用时，当前攻击及本次激活后续攻击都会忽略棋子遮挡。
 - `attack.beforeDeclare` 在确认攻击声明前。`attack.beforePowerMarker` 在每个参战棋子的强化选择前触发。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。两个窗口均提供 `attack.powerMarker.figure`（使用标记的参战棋子）和 `attack.powerMarker.role`（`attacker` 或 `defender`）。花费后可读 `attack.powerMarker.source`（扣除标记的棋子）、`attack.powerMarker.id`（实际扣除的标记）、`attack.powerMarker.field`（本次加值的字段）和 `attack.powerMarker.count`。累计值按扣除的标记编号计，用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。该时点可用 `addSurgeFromFigure`，按指定范围让玩家选择另一枚友方棋子及其当前面的涌动能力，加入本次攻击的涌动待选。`attack.dicePool` 在掷攻击和防御骰前。`attack.roll` 在掷骰后处理效果。该窗口效果结算后若攻击棋子已离场，整次攻击结束，不再重掷或结算伤害。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 或 `attack.dicePool` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
-- `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
+- `convertRoll` 可在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
+- 加减攻防结果的效果放在 `attack.beforeSurges`，在花涌动之前算完，加闪避会让攻击方少花涌动。规则参考手册第 5、6 页，能改骰子结果的能力只能在这一步用。`defense.resolve` 和 `attack.resolve` 都在花完涌动以后，只留给要看花完结果的效果，比如减穿透、取消关键词、要求最低精度。同一方未指定排序的效果按在包里的位置结算，读取或转换当前结果的排在加减值后面。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - 遭遇战升级牌耗尽后，连同无需支付费用的触发效果一起停用。普通横置仍按各自费用判断。效果选取地图上的棋子时，通用目标选项的 `cell` 给出棋子锚格。
 - 卡牌定义可填 `retainAttachedConditionId`（包内状态编号）。正面启用且未耗尽的附属牌让该组保留指定状态，普通横置不影响。耗尽后即使小组离场，本关也不能重新附属。掷骰后、激活结束、主动弃置和效果移除都保留原状态实例。此字段不授予状态，也不阻止定时状态到期或离场清理。条件 `canDiscardCondition` 以 `ref` 指定棋子、`state` 指定状态编号，仅当棋子持有该状态且没有保留限制时成立。
@@ -738,7 +739,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `spendMarker` 将实际支付的数量存入 `storeAs`，后续操作可以引用该数量。没有可用标记时直接存 0。余额较大时先选数量范围，再选具体数量。确定数量后才扣标记，选择与扣款可以随同一批次续跑或撤销。
 
-`spendMarkerForRoll` 用在 `defense.resolve` 或 `attack.resolve`。常用 `triggered`，按参战角色和武器类型设置条件。指定棋子须归效果所属座位控制且持有该标记，才会询问。每选一个字段就扣一枚标记，并给本次攻击的该字段加 1。用尽余额自动续跑，也可随时选择 `finish` 结束。同一窗口的每次选择沿用 `effect` 待选，重连和撤销沿用普通攻击批次。
+`spendMarkerForRoll` 用在 `attack.beforeSurges`、`defense.resolve` 或 `attack.resolve`。攻防时花标记改结果的能力填 `attack.beforeSurges`。结果锁定后不询问，也不扣标记。常用 `triggered`，按参战角色和武器类型设置条件。指定棋子须归效果所属座位控制且持有该标记，才会询问。每选一个字段就扣一枚标记，并给本次攻击的该字段加 1。用尽余额自动续跑，也可随时选择 `finish` 结束。同一窗口的每次选择沿用 `effect` 待选，重连和撤销沿用普通攻击批次。
 
 补给牌主动或触发效果的 `cost.claimedCrate: true` 消耗当前持有英雄领取的 1 个补给箱。没有可用箱子时不能支付。转交牌不会转交箱子。任务结算只计算剩余箱子。旧桌面中没有领取人记录的箱子照常结算，不能用于付费。
 
@@ -1125,8 +1126,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 在 `attack.roll` 用 `chooseDieFace` 选择一颗攻击骰并指定骰面。指定结果算作该骰已重掷，后续重掷窗口不会再次提供它。在 `attack.beforeSurges` 用 `chooseDieFace` 翻转一颗攻击骰，可用 `attackIcons` 筛选当前骰面，已重掷的骰也能翻。效果所属座位选择一颗骰，再从它的其他面中选一面。选定后按新骰面结算，保留该骰的重掷记录。需要允许跳过时填 `choose: "optional"`。省略 `choose` 时有候选就选一颗。
 
-在 `attack.roll`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.roll`、`compare` 和 `modifyRoll`。`attack.targetHasRanged` 对远程攻击类型使用与近战相同的判断。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
-攻击掷骰、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。
+在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.beforeSurges`、`compare` 和 `modifyRoll`。`attack.targetHasRanged` 对远程攻击类型使用与近战相同的判断。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
+攻击掷骰、花涌动之前、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。
 
 `attack.beforeSurges` 在首次重掷流程全部结束后触发，每次自动攻击触发一次。`attack.result.accuracy`、`attack.result.damage`、`attack.result.surge`、`attack.result.block`、`attack.result.evade`、`attack.result.dodge` 分别读取当前各图标总数。数值包含当前骰面、状态和已生效的结果修正，最低为 0。格挡、闪避和伤害按各自图标读取。
 

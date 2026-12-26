@@ -1867,6 +1867,13 @@ public sealed class AttackPipelineTests
                  {"id":"late-defense","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                   "mode":"activated","timing":["attack.beforeSurges"],"operations":[
                     {"type":"modifyRoll","roll":"current","field":"block","delta":2}]},
+                 {"id":"grant-marker","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["activation.start"],"operations":[
+                    {"type":"changeMarker","markerId":"charge","label":"充能标记","delta":1,
+                      "target":{"kind":"enemy","objectKind":"figure"}}]},
+                 {"id":"late-marker","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["block"]}]},
                  {"id":"late-reroll","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                   "mode":"triggered","timing":["defense.resolve"],"operations":[
                     {"type":"rerollDie","pool":"defense","count":1,"choose":"required"}]},
@@ -1894,6 +1901,74 @@ public sealed class AttackPipelineTests
         var hit = resolved.Figures.Single(figure => figure.Id == target.Id);
         Assert.Equal(expectedDamage, hit.Damage);
         Assert.Equal(expectedDamage > 0, hit.Conditions.Contains("stun"));
+        // 结果锁定后标记换不来加值，不再询问，也不扣标记。
+        Assert.Equal(1, InstanceMarkers.Count(hit.Markers, "charge"));
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 1)]
+    [InlineData(2, 0)]
+    public async Task EvadeBoughtWithMarkersCancelsSurgesBeforeTheyAreSpent(int evades, int surgesLeft)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var guarded = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guarded["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            guarded["health"] = 10;
+            var attackerUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            attackerUnit["surges"] = JsonNode.Parse("""[{"cost":1,"damage":1,"maxUses":2}]""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"grant-marker","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["activation.start"],"operations":[
+                    {"type":"changeMarker","markerId":"charge","label":"充能标记","delta":2,
+                      "target":{"kind":"enemy","objectKind":"figure"}}]},
+                 {"id":"shield","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["evade"]}]},
+                 {"id":"match-evade","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"modifyRoll","roll":"current","field":"block","delta":{"ref":"attack.result.defense.evade"}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "指挥官方", "p1", token);
+        await defender.Join(room, "英雄方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        // 攻击方还没花涌动，先问防守方要不要花标记。
+        var waiting = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+        var defending = await defender.View(view => view.Seq == waiting.Seq && view.Action.Choice?.Options is not null, token);
+        for (var paid = 0; paid < evades; paid++)
+            defending = await defender.Apply(Choose(defending, "evade"), token);
+        if (evades < 2)
+            defending = await defender.Apply(Choose(defending, "finish"), token);
+
+        // 一批内连续花标记共用序号。等防守方结束选择再看涌动。
+        var current = await attacker.View(view => view.Seq == defending.Seq && view.Action.WaitingFor != "p2", token);
+        if (surgesLeft > 0)
+        {
+            Assert.Equal("surge", current.Action.Choice!.Kind);
+            Assert.Contains($"剩余 {surgesLeft} 点涌动", current.Action.Choice.Prompt);
+            for (var i = 0; i < surgesLeft; i++)
+                current = await attacker.Apply(Choose(current, "0"), token);
+        }
+        Assert.Null(current.Action.Choice);
+        var roll = Assert.Single(current.Rolls);
+        Assert.True(roll.Applied);
+        // 后面按闪避数加格挡的效果，读到的是花完标记以后的数。
+        Assert.Equal((evades, evades), (roll.Modifiers.Evade, roll.Modifiers.Block));
+        var hit = current.Figures.Single(figure => figure.Id == target.Id);
+        Assert.Equal(surgesLeft, roll.Modifiers.SurgeSpent);
+        Assert.Equal(Math.Max(0, 3 + surgesLeft - 2 - evades), hit.Damage);
+        Assert.Equal(2 - evades, InstanceMarkers.Count(hit.Markers, "charge"));
     }
 
     [Fact]
@@ -2115,9 +2190,11 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(0, 2)]
-    [InlineData(1, 0)]
-    public async Task DefenseEffectCountsOnlyBlankDefenseFaces(int block, int expectedBlankCount)
+    [InlineData("attack.roll", 0, 2)]
+    [InlineData("attack.roll", 1, 0)]
+    [InlineData("attack.beforeSurges", 0, 2)]
+    [InlineData("attack.beforeSurges", 1, 0)]
+    public async Task DefenseEffectCountsOnlyBlankDefenseFaces(string timing, int block, int expectedBlankCount)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -2140,6 +2217,7 @@ public sealed class AttackPipelineTests
                   "operations":[{"type":"modifyRoll","roll":"current","field":"evade",
                     "delta":{"ref":"attack.blankDice.defense"}}]}]
                 """);
+            package["effects"]![0]!["timing"] = new JsonArray(timing);
         });
         await using var attacker = new TableSession(app);
         await using var defender = new TableSession(app);
@@ -2154,9 +2232,11 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(1, 2)]
-    public async Task DefenseEffectCountsIconsOnlyOnSpecifiedDice(int evade, int expectedBlock)
+    [InlineData("defense.resolve", 0, 0)]
+    [InlineData("defense.resolve", 1, 2)]
+    [InlineData("attack.beforeSurges", 0, 0)]
+    [InlineData("attack.beforeSurges", 1, 2)]
+    public async Task DefenseEffectCountsIconsOnlyOnSpecifiedDice(string timing, int evade, int expectedBlock)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -2184,6 +2264,7 @@ public sealed class AttackPipelineTests
                   "operations":[{"type":"modifyRoll","roll":"current","field":"block",
                     "delta":{"ref":"attack.defenseDie.guard.evade"}}]}]
                 """);
+            package["effects"]![1]!["timing"] = new JsonArray(timing);
         });
         await using var attacker = new TableSession(app);
         await using var defender = new TableSession(app);

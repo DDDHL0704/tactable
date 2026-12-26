@@ -916,9 +916,7 @@ internal sealed partial class EffectExecution
         var rerollFlag = operation.Type == "rerollDie" && ArgText("recordFlag") is { } flag
             ? Source.Flag(flag) : null;
         RecordOutput(operation.Type, arguments, rerollFlag);
-        // 这一步可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
-        if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
-            BoardActions.ApplyBeforeSurgeModifiers(rules, state.Window.AttackId);
+        ApplyBeforeSurgeModifiers();
         if (operation.Type == "modifyRoll")
         {
             var isTest = state.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
@@ -928,6 +926,13 @@ internal sealed partial class EffectExecution
         }
         if (operation.Type == "pierce")
             state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
+    }
+
+    // 花涌动之前可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
+    private void ApplyBeforeSurgeModifiers()
+    {
+        if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
+            BoardActions.ApplyBeforeSurgeModifiers(rules, state.Window.AttackId!);
     }
 
     private void AddSurgeFromFigure()

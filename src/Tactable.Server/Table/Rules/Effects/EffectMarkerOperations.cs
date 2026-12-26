@@ -268,6 +268,7 @@ internal sealed partial class EffectExecution
                 return;
             SpendMarkers(holder, id, label, 1);
             Output("modifyRoll", ("roll", "current"), ("field", selected), ("delta", 1));
+            ApplyBeforeSurgeModifiers();
             state.Details.Add($"本次攻击的{RollFieldLabel(selected)} + 1。");
             remaining--;
         }

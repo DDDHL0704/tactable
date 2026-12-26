@@ -534,7 +534,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private bool AttackResultChangeBlocked(string operation) =>
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
-            or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults";
+            or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults"
+            or "spendMarkerForRoll";
 
     internal ChoiceSource ChoiceSource => new(Rules.ChoiceSource.Of(rules, Source), Audience);
 
@@ -1089,14 +1090,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, "attack", attackIcons));
         if (rerollPool is not null)
             return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, rerollPool));
-        if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
+        if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
             && key is "attack.blankDice.attack" or "attack.blankDice.defense")
         {
             var pool = key == "attack.blankDice.attack" ? "attack" : "defense";
             return JsonSerializer.SerializeToElement(BoardActions.CountBlankAttackDice(rules, state.Window.AttackId, pool));
         }
         const string defenseDiePrefix = "attack.defenseDie.";
-        if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
+        if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.AttackBeforeSurges or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
             && key.StartsWith(defenseDiePrefix, StringComparison.Ordinal)
             && key.LastIndexOf('.') is var iconSeparator && iconSeparator > defenseDiePrefix.Length)
         {

@@ -1224,8 +1224,8 @@ internal sealed partial class EffectValidation
                     args.Check("figure", value => String(value) is "attack.attacker" or "attack.target");
                     args.Check("fields", value => ArrayOf(value, field => String(field) is "damage" or "accuracy" or "block" or "evade")
                         && value.EnumerateArray().Select(String).Distinct(StringComparer.Ordinal).Count() == value.GetArrayLength());
-                    Require(OnlyAt(scope.Timing, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
-                        $"{position}的标记加值需要 defense.resolve 或 attack.resolve 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
+                        $"{position}的标记加值需要 attack.beforeSurges、defense.resolve 或 attack.resolve 时点");
                     break;
                 case ResourceIncrease.Reduction:
                     args.Value("amount", 1);
