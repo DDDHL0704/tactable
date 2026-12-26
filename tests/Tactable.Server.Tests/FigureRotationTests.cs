@@ -15,6 +15,9 @@ public sealed class FigureRotationTests
         var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
         unit["size"] = new JsonObject { ["w"] = 2, ["h"] = 1 };
         unit["figures"] = 1;
+        var terrain = package["maps"]![0]!["terrain"]!;
+        var row = terrain[1]!.GetValue<string>();
+        terrain[1] = ".~" + row[2..];
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
@@ -28,7 +31,10 @@ public sealed class FigureRotationTests
         await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
         var ready = await player.Apply(new { type = "action.move" }, token);
         var movement = Assert.Single(ready.Action.Available, option => option.Type == "figure.move");
-        Assert.Contains(movement.RotationOptions!, cell => cell.SequenceEqual(new[] { 0, 0 }));
+        var costs = Assert.IsType<long[]>(movement.RotationCosts);
+        Assert.Equal(movement.RotationOptions!.Length, costs.Length);
+        Assert.Equal(1, costs[Array.FindIndex(movement.RotationOptions!, cell => cell.SequenceEqual(new[] { 0, 0 }))]);
+        Assert.Equal(2, costs[Array.FindIndex(movement.RotationOptions!, cell => cell.SequenceEqual(new[] { 1, 0 }))]);
 
         var rejected = await player.Do(new
         {

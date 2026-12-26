@@ -343,6 +343,26 @@ internal sealed partial class RuleBatchContext
         SkirmishTrackers.SyncControl(this);
     }
 
+    // 伤害响应可以暂停、再引出新的击败。每次取下一项前，先结清本次伤害和击败替代。
+    private void PrioritizeDefeat()
+    {
+        if (batch.PendingDefeats.Count == 0)
+            return;
+        var queue = batch.Queue;
+        var end = queue.FindIndex(h => h.Continuation && h.EffectId == FigureDamage.DefeatContinuation);
+        if (end < 0)
+            return;
+        var start = end;
+        while (start > 0 && queue[start - 1].Trigger.Timing is
+            RuleTiming.FigureBeforeDefeat or RuleTiming.FigureBeforeWound or RuleTiming.FigureDamageSuffered)
+            start--;
+        if (start == 0)
+            return;
+        var responses = queue.GetRange(start, end - start + 1);
+        queue.RemoveRange(start, responses.Count);
+        queue.InsertRange(0, responses);
+    }
+
     public void Drain()
     {
         if (draining)
@@ -359,6 +379,7 @@ internal sealed partial class RuleBatchContext
             {
                 while (batch.Choice is null && batch.Queue.Count > 0)
                 {
+                    PrioritizeDefeat();
                     var hook = batch.Queue[0];
                     // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
                     if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)
