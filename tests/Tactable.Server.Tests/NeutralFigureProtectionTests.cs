@@ -35,6 +35,32 @@ public sealed class NeutralFigureProtectionTests
     }
 
     [Fact]
+    public void NeutralAttackExceptionIsLimitedToOneSideAndPrimaryDamage()
+    {
+        var room = NewRoom();
+        var board = room.Board;
+        var ally = board.Figures[0];
+        var neutral = board.Figures[1];
+        var guard = board.Figures[2];
+        board.Figures[1] = neutral = neutral with { X = 1, Y = 1 };
+        board.Story!.GroupStats[neutral.GroupId] = new()
+        {
+            NeutralAttackSeat = "p1", ProtectedByHealthyHero = true
+        };
+        var rules = Context(room);
+        Assert.Contains(neutral.Id, new BoardActions(room, board, "p1", default, rules).AttackOptions(guard).Targets);
+        Assert.DoesNotContain(neutral.Id, new BoardActions(room, board, "p2", default, rules).AttackOptions(ally).Targets);
+        Assert.False(FigureRules.CanBeTargeted(board, neutral));
+        Assert.Equal(0, FigureDamage.ApplyDamage(rules, neutral.Id, 2, sourceFigureId: guard.Id).Damage);
+        Execution(room, """{"type":"changeMarker","markerId":"focus","delta":1}""", neutral.Id).Continue();
+        Assert.Equal(0, InstanceMarkers.Count(board.Figures[1].Markers, "focus"));
+        Assert.Equal(0, FigureDamage.ApplyDamage(rules, neutral.Id, 2, primaryAttackSeat: "p2").Damage);
+        Assert.Equal(2, FigureDamage.ApplyDamage(rules, neutral.Id, 2, primaryAttackSeat: "p1").Damage);
+        board.Story.HeroGroups.Add(ally.GroupId);
+        Assert.Equal(2, FigureDamage.ApplyDamage(rules, neutral.Id, 2, primaryAttackSeat: "p1").Damage);
+    }
+
+    [Fact]
     public void ProtectedNeutralCannotBeSubmittedAsAnAttackTarget()
     {
         var room = NewRoom();

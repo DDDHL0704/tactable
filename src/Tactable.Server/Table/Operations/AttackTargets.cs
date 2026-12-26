@@ -46,7 +46,7 @@ internal sealed partial class BoardActions
         attacker.Owner is "p1" or "p2" && seat != attacker.Owner;
 
     private bool IsHostileAttackTarget(FigureView attacker, FigureView target) => target.Id != attacker.Id
-        && FigureRules.CanBeTargeted(board, target)
+        && FigureRules.CanBeAttackTarget(board, target, attacker.Owner)
         && (target.Owner == "neutral" || (ControlsHostileAttacker(attacker)
             ? target.Owner is "p1" or "p2" : target.Owner != attacker.Owner));
 
@@ -329,7 +329,7 @@ internal sealed partial class BoardActions
                 return new(target, GroupDisplay.Figure(board, figure), [], "目标棋子不在场");
             if (figure.IsIncapacitated)
                 return new(target, GroupDisplay.Figure(board, figure), [], "不能攻击失去行动能力的棋子");
-            if (!FigureRules.CanBeTargeted(board, figure))
+            if (!FigureRules.CanBeAttackTarget(board, figure, attacker.Owner))
                 return new(target, GroupDisplay.Figure(board, figure), [], "任务未允许攻击中立棋子");
 
             var cells = AttackCells(figure).ToArray();
@@ -464,7 +464,9 @@ internal sealed partial class BoardActions
         foreach (var figure in board.Figures)
             if (IsHostileAttackTarget(attacker, figure) && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 // 指定原目标时只是在选择顺劈对象，不会宣告新攻击。
-                && (excluded is not null || !DeclarationBlocked(attacker, figure.Id))
+                && (excluded is not null
+                    ? FigureRules.CanBeTargeted(board, figure) // 顺劈不享受主目标特许。
+                    : !DeclarationBlocked(attacker, figure.Id))
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
