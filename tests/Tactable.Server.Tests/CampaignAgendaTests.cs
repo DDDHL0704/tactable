@@ -1397,6 +1397,55 @@ public sealed class CampaignAgendaTests
             .Sum(grant => grant.Amount));
     }
 
+    [Theory]
+    [InlineData("pay")]
+    [InlineData("@skip")]
+    public async Task MissionInfluenceIgnoresOpeningExpenses(string decision)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["scenarios"]![0]!["script"]!["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"value","resource":"influence","name":"完成任务","amount":3}]
+                """);
+            package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"balance-bonus","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.end"],
+                 "conditions":{"type":"compare","ref":"mission.influence","operator":"lt","value":3},
+                 "operations":[{"type":"grantCampaignResource","resource":"influence","amount":1}]}
+                """));
+            package["storybooks"]![0]!["preparation"]!["startingBalances"]!["influence"] = 1;
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"paid-upgrade","name":"付费改造","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}""")!);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"pay-upgrade","schemaVersion":1,"source":{"kind":"card","ref":"paid-upgrade"},
+                 "mode":"triggered","timing":["mission.start"],"cost":{"type":"influence","amount":1,"optional":true},
+                 "operations":[{"type":"changeMarker","card":"source.card","markerId":"upgraded","label":"已改造","delta":1}]}
+                """)!);
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程",
+            addCards = new[] { new { cardDefId = "paid-upgrade" } }
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await hero.Connect(room, "运输队", game.Token);
+        var view = await officer.Connect(room, "守卫", game.Token);
+        view = await Pick(officer, view, decision, game.Token);
+        Assert.Null(view.Action.Choice);
+
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(3, (preview.ResourceGrants ?? [])
+            .Where(grant => grant.Seat == "p1" && grant.Resource == "influence")
+            .Sum(grant => grant.Amount));
+    }
+
     [Fact]
     public async Task MissionInfluenceReferenceIncludesPendingEffectRewards()
     {
