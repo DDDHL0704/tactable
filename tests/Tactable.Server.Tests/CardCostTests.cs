@@ -36,6 +36,38 @@ public sealed class CardCostTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task DepletedCardOnlyFinishesItsOwnMarkedEffect(bool attack, bool sameCard)
+    {
+        await using var app = new TactableApp();
+        var timing = attack ? RuleTiming.AttackAfter : RuleTiming.DeployAfter;
+        var condition = attack
+            ? """{"type":"all","all":[{"type":"compare","ref":"attack.flag.aid","operator":"eq","value":true}]}"""
+            : """{"type":"compare","ref":"source.card","operator":"in","value":{"ref":"deploy.costCards"}}""";
+        var followUp = Read($$$"""
+          {"id":"aid","schemaVersion":1,"source":{"kind":"card","ref":"p2-card-01"},
+           "mode":"triggered","timing":["{{{timing}}}"],"conditions":{{{condition}}},
+           "operations":[{"type":"recover","resource":"damage","amount":1,"target":{"kind":"self"}}]}
+          """);
+        var unrelated = followUp with { Id = "other", Conditions = null };
+        var room = await Game(app, followUp, unrelated);
+        var board = room.Board;
+        board.Interaction.ExhaustedCardIds.Add("gear");
+        var source = sameCard ? "gear" : "other-gear";
+        var rules = new RuleBatchContext(room, board, "p2", null, new RuleHooks(), new("aid"));
+        EffectWindow window = attack
+            ? new(AttackId: "strike", AttackFlags: [new("card", "p2-card-01", source, null, "aid")])
+            : new(Values: new() { ["deploy.costCards"] = JsonSerializer.SerializeToElement(new[] { source }) });
+        EffectRuntime.Enqueue(rules, timing, "aid", window);
+        rules.Drain();
+        Assert.Equal(sameCard ? 10 : 11, board.Figures.Single().Damage);
+        Assert.Contains("gear", board.Interaction.ExhaustedCardIds);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RestAfterDepletion(bool use)

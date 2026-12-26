@@ -52,6 +52,24 @@ internal static partial class EffectRuntime
         timing == RuleTiming.AttackDeclare && effect.Source.Kind == "card" && effect.Mode == "activated"
         && effect.Fallback != "manual" && effect.Cost?.Type != "surge";
 
+    // 只放行必须凭本次结算记录生效的续步。普通条件求值仍会核对牌实例。
+    private static bool RequiresUseRecord(string timing, ConditionExpr? condition)
+    {
+        if (condition is { Type: "all", All: { } terms })
+            return terms.Any(term => RequiresUseRecord(timing, term));
+        if (condition is not { Type: "compare", Value: { } value })
+            return false;
+        return timing switch
+        {
+            RuleTiming.AttackAfter => condition.Ref?.StartsWith("attack.flag.", StringComparison.Ordinal) == true
+                && condition.Operator == "eq" && value.ValueKind == JsonValueKind.True,
+            RuleTiming.DeployAfter => condition.Ref == "source.card" && condition.Operator == "in"
+                && value.ValueKind == JsonValueKind.Object && value.TryGetProperty("ref", out var list)
+                && list.ValueEquals("deploy.costCards"),
+            _ => false
+        };
+    }
+
     internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger,
         bool offerActivated = false, bool offerActivationChoices = false)
     {
@@ -311,6 +329,8 @@ internal static partial class EffectRuntime
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
                             // 规则参考手册第 10 页。本关耗尽后不再提供新效果。已付费的效果仍按原续步结清。
                             if (zone.Kind == "play" && (board.Interaction.ExhaustedCardIds.Contains(card.Id)
+                                && !(definition.Mode == "triggered" && definition.Cost is null
+                                    && RequiresUseRecord(trigger.Timing, definition.Conditions))
                                 || def?.SkirmishUpgrade is not null && !card.FaceUp))
                                 continue;
                             var label = def is null ? "场上牌" : CommandPlay.PlayLabel(rules, card, def);

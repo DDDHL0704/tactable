@@ -321,7 +321,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `convertRoll` 可在 `attack.roll`、`attack.beforeSurges`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - 加减攻防结果的效果放在 `attack.beforeSurges`，在花涌动之前算完，加闪避会让攻击方少花涌动。规则参考手册第 5、6 页，能改骰子结果的能力只能在这一步用。`defense.resolve` 和 `attack.resolve` 都在花完涌动以后，只留给要看花完结果的效果，比如减穿透、取消关键词、要求最低精度。同一方未指定排序的效果按在包里的位置结算，读取或转换当前结果的排在加减值后面。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
-- 本关耗尽的场上牌不再提供主动、触发或被动效果，也不符合 `cardState` 的 `ready` 条件。以耗尽为费用的那次效果继续结算。普通横置仍按各自费用判断。效果选取地图上的棋子时，通用目标选项的 `cell` 给出棋子锚格。
+- 本关耗尽的场上牌不再提供主动、触发或被动效果，也不符合 `cardState` 的 `ready` 条件。以耗尽为费用的那次效果继续结算。无额外费用的触发续步可在 `attack.after` 要求本牌的 `attack.flag.<键>` 为真，或在 `deploy.after` 要求 `source.card` 属于 `deploy.costCards`。这项比较必须是整个条件或 `all` 中的必需条件。普通横置仍按各自费用判断。效果选取地图上的棋子时，通用目标选项的 `cell` 给出棋子锚格。
 - 卡牌定义可填 `retainAttachedConditionId`（包内状态编号）。正面启用且未耗尽的附属牌让该组保留指定状态，普通横置不影响。耗尽后即使小组离场，本关也不能重新附属。掷骰后、激活结束、主动弃置和效果移除都保留原状态实例。此字段不授予状态，也不阻止定时状态到期或离场清理。条件 `canDiscardCondition` 以 `ref` 指定棋子、`state` 指定状态编号，仅当棋子持有该状态且没有保留限制时成立。
 - `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。场上牌也可填 `source.grantTo` 筛选本方在场棋子，使用相同的被动限制。牌须在场且正面朝上，横置不影响保护，停用、任务耗用或离开场上区后不再保护。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
 - `figure.defeatCheck` 与 `damage.recoverCheck` 是只读检查。单位来源填 `mode: "passive"`，时点只填其中一项，操作分别填 `deferDefeatUntilActivation` 或 `blockDamageRecovery`。可用 `source.face` 限定当前面。
