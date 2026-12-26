@@ -172,8 +172,11 @@ internal sealed partial class StoryEngine
         int? maxTotalCost = null, bool optionalDeployment = false, StoryDeploymentDiscount? deploymentDiscount = null,
         bool useRegionOrigin = false, StoryWindowCosts? windowCosts = null, bool queue = false)
     {
+        // 另定费用的窗口可能同时提供免费增援、部署和增加威胁，公开记录只写实际结果。
+        StoryLog Offer(string text) => new("deploy.openWindow", text, windowCosts is null ? null : "p1");
+
         if (state.DeploymentWindowOpen && !queue)
-            return new("deploy.openWindow", "剧本部署窗口已打开");
+            return Offer("剧本部署窗口已打开");
 
         if (regionId is { } id && !Regions.Any(region => region.Id == id
                 && region.Deployment?.Seat == "p1" && (allowInactiveRegion || state.ActiveRegions.Contains(id))))
@@ -187,12 +190,14 @@ internal sealed partial class StoryEngine
         {
             // 一步可以同时揭示几块板，每块各有一次部署，不能并成一个窗口。
             (state.QueuedDeploymentWindows ??= []).Add(window);
-            return new("deploy.openWindow", "本次部署排在当前部署窗口之后");
+            return Offer("本次部署排在当前部署窗口之后");
         }
 
         state.DeploymentWindow = window;
         state.DeploymentWindowOpen = true;
-        return new("deploy.openWindow", allowReinforcement
+        if (windowCosts is not null)
+            return Offer("指挥官方选择本次支援方案");
+        return Offer(allowReinforcement
             ? "指挥官方可以花费威胁部署或增援" : "指挥官方可以花费威胁部署");
     }
 
@@ -207,7 +212,7 @@ internal sealed partial class StoryEngine
         var gain = window is { DeployedGroups: 0, WindowCosts.UnusedThreat: { } amount }
             ? SetTracker(ModePreset.Threat, amount, true) : null;
         batch!.Enqueue(RuleTiming.DeployWindowClosed, "deploy-window-closed");
-        var text = gain is null ? "完成剧本部署" : $"放弃剧本部署。{gain.Text}";
+        var text = gain?.Text ?? "完成剧本部署";
         if (state.QueuedDeploymentWindows is not [var next, ..])
             return text;
 
@@ -216,7 +221,7 @@ internal sealed partial class StoryEngine
             state.QueuedDeploymentWindows = null;
         state.DeploymentWindow = next;
         state.DeploymentWindowOpen = true;
-        return $"{text}，接着处理下一次部署";
+        return next.WindowCosts is null ? $"{text}，接着处理下一次部署" : text;
     }
 
     private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)
