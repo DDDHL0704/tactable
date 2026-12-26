@@ -146,6 +146,7 @@ internal sealed partial class EffectExecution
         }
         if (actions > 0)
         {
+            state.ActionPayerId = active!.FigureId;
             if (cost.CountsAsAttack)
                 ActionEngine.CompleteEffectAttackAction(rules, active!, actions);
             else

@@ -31,6 +31,9 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ChoiceSource? Source { get; init; }
 
+    // 本人特殊行动内的移动或攻击仍发行动后响应，流血由整项行动统一结算。
+    public bool PartOfPaidAction { get; init; }
+
     private bool Unrestricted => ActionKind is "general" or "additional";
     private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
@@ -113,7 +116,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (option == "attack")
         {
             var attack = order.UsesActionWindow ? order with { CountsAsAction = true } : order;
-            attack.StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "attack"));
+            attack.StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", attack.ActionEvent(figure, "attack"));
             return;
         }
 
@@ -281,9 +284,9 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
     }
 
-    private static JsonElement ActionEvent(FigureView figure, string kind) => JsonSerializer.SerializeToElement(new
+    private JsonElement ActionEvent(FigureView figure, string kind) => JsonSerializer.SerializeToElement(new
     {
-        seat = figure.Owner, figure.GroupId, figureId = figure.Id, kind, operation = HandlerId
+        seat = figure.Owner, figure.GroupId, figureId = figure.Id, kind, operation = HandlerId, PartOfPaidAction
     }, Database.Json);
 
     private IEnumerable<MovementReach> Reach(RuleBatchContext rules, FigureView figure)
