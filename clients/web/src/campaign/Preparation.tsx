@@ -87,14 +87,15 @@ export function discountedBuys(log: PreparationState["log"], since: string | nul
 
 /**
  * 英雄方卖牌得多少信用点，和后端同一口径：牌上写了固定售价（sellFor，#915）就用它，否则半价向上取整到倍数，
- * 无标价可卖的给固定数；不能卖返回 null。固定售价只改卖多少，能不能卖照旧。
+ * 无标价可卖的和职业牌里的物品（买的时候花的是经验，不能折成信用点）给固定数；不能卖返回 null。固定售价只改卖多少，能不能卖照旧。
  */
 export function sellPrice(card: CardDef | undefined, config: StoryPreparation): number | null {
   if (!card || !config.shop || card.preparation?.agendaKind) return null;
   const shopCard = config.decks.some((d) => d.kind === "shop" && d.cardIds.includes(card.id));
   if (!(card.preparation?.sellable ?? shopCard)) return null;
   if (card.preparation?.sellFor != null) return card.preparation.sellFor;
-  if (card.preparation?.sellUnpriced) return config.shop.sellUnpricedFor;
+  const classItem = config.decks.some((d) => d.kind === "heroClass" && d.cardIds.includes(card.id));
+  if (card.preparation?.sellUnpriced || classItem) return config.shop.sellUnpricedFor;
   if (card.cost == null || card.cost < 0) return null;
   const step = config.shop.sellRoundUpTo;
   return Math.ceil(card.cost / (2 * step)) * step;
@@ -175,10 +176,11 @@ type Row = { key: string; title: string; resource: Resource; heroId: string | nu
 
 /**
  * 整备台（契约第 12 节）：英雄方先、指挥官方后，轮到谁谁买，另一方看着。
- * 从上往下按规则的先后摆（审计第 19 条）：升级 → 出售 → 购买 → 撤销和完成。
+ * 分两步，由服务器的 classUpgradePending 分开（#1252）：先各自升级职业，点“完成职业升级”以后才抽商店或议程，再买卖。
+ * 抽了牌就不能回头升级，所以每一步只摆这一步的牌；没有买得起的职业牌时服务器自己跳过第一步。
  * 关前整理物品要等两方都整备完才有（契约第 12 节），那时整备台已经收起，所以不在这里。
  * 一行一个钱包：每位英雄的职业升级（经验值）、出售和商店（团队信用点）；指挥官方是职业（经验值）和议程（影响力）。
- * 头一笔买卖会关掉前面的步骤（卖了不能再升级，买了不能再卖和升级）时，先在这一行提醒一次，再点一下才成交。
+ * 头一笔购买会关掉出售：还有东西能卖时，先在这一行提醒一次，再点一下才成交。
  * 钱包余额写在每行左边，指着一张牌时显示买下后还剩多少；买不了的牌按钮变灰并写原因。
  * 能不能买以服务器为准（availableCardIds、议程待选），这里只把原因说清；服务器拒绝时照常显示原话。
  * 整备牌的待选（#333）摆在标题下面；必须先处理时（choiceRequired）下面的牌只看不买，撤销和完成也收起来。
@@ -209,9 +211,10 @@ export function PrepRound(props: {
   onSell: (ownedCardId: string) => void;
   onAgenda: (optionId: string) => void;
   onUndo: () => void;
+  onFinishClass: () => void;
   onFinish: () => void;
 }) {
-  const { book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, discounted, sellBlock, onEffect, onBuy, onSell, onAgenda, onUndo, onFinish } = props;
+  const { book, prep, side, owned, heroes, cards, units, you, busy, agenda, effect, discounted, sellBlock, onEffect, onBuy, onSell, onAgenda, onUndo, onFinishClass, onFinish } = props;
   const { armed, press } = useArm();
   const [receiver, setReceiver] = useState<string | null>(heroes.length === 1 ? heroes[0].id : null);
   // 指着（或用键盘选中）的那张牌；买下后牌变成“已有”，预览自然不再显示。
@@ -221,6 +224,7 @@ export function PrepRound(props: {
   const status = prep.status!;
   const mine = status[you];
   const live = mine === "inProgress";
+  const upgrading = live && Boolean(prep.classUpgradePending);
   // 英雄方完成了、指挥官方还排在后面：服务器把当前席位交给了英雄方回应待选（#741），只有这一种情况会这样。
   const responding = status.p2 === "finished" && status.p1 === "waiting";
   const turnOf = (s: Seat) => (responding && s === "p2" ? "inProgress" : status[s]);
@@ -229,10 +233,8 @@ export function PrepRound(props: {
   const avail = new Set(prep.availableCardIds ?? []);
   const costOf = (id: string) => cards.get(id)?.cost ?? 0;
   const has = (heroId: string | null, id: string) => owned.some((o) => o.seat === you && (o.heroId ?? null) === heroId && o.cardDefId === id);
-  // 本轮开始买卖以后（英雄方卖一件也算，TAU-046），服务器就不再给职业牌（规则：先升级再买卖）。别的原因都排除了还不在候选里，就是这个。
-  const traded = acting && avail.size > 0 && ![...avail].some((id) => config.decks.some((d) => (d.kind === "heroClass" || d.kind === "commanderClass") && d.cardIds.includes(id)));
 
-  /** 一组职业牌，便宜的在前，买得起的一眼就在最左边。起始牌不算升级；已有的标出来，缺前置、经验不够、已转去买物品的写原因。 */
+  /** 一组职业牌，便宜的在前，买得起的一眼就在最左边。起始牌不算升级；已有的标出来，缺前置、经验不够的写原因。 */
   const classTiles = (deck: PreparationDeck | undefined, heroId: string | null, wallet: number): Tile[] =>
     (deck?.cardIds ?? [])
       .filter((id) => !deck?.startingCardIds?.includes(id))
@@ -244,20 +246,23 @@ export function PrepRound(props: {
         const missing = (deck?.prerequisites?.[id] ?? []).filter((req) => !has(heroId, req));
         if (missing.length) return { id, cost, reason: `先要${missing.map((m) => `「${cardName(cards, m)}」`).join("")}` };
         if (cost > wallet) return { id, cost, reason: `差 ${cost - wallet} ${RESOURCE_NAME.xp}` };
-        if (!avail.has(id)) return { id, cost, reason: traded ? (you === "p1" ? "已买议程，撤销后可升级" : "已开始买卖，撤销后可升级") : "现在不能买" };
+        // 别的原因都排除了还不在候选里：是职业物品，卖掉了或者转给了别的英雄。
+        if (!avail.has(id)) return { id, cost, reason: "不再提供" };
         return { id, cost, buy: () => onBuy(id, heroId) };
       });
 
   const rows: Row[] = [];
+  // 还没轮到自己时照样能先看职业牌；升级做完了就收起来（指挥官方做完升级、等英雄方回应时又会排到后面）。
+  const classOpen = upgrading || (mine === "waiting" && !responding);
   if (you === "p2") {
-    for (const h of heroes) {
+    for (const h of classOpen ? heroes : []) {
       const deck = config.decks.find((d) => d.kind === "heroClass" && d.unitDefId === h.unitDefId);
       rows.push({ key: `xp:${h.id}`, title: heroName(h), resource: "xp", heroId: h.id, stage: "upgrade", tiles: classTiles(deck, h.id, balance(side, "xp", h.id)) });
     }
   } else {
     // 指挥官方选的职业组：开局后存档不再给组 ID，按手里的起始牌认。
     const deck = config.decks.find((d) => d.kind === "commanderClass" && (d.startingCardIds ?? []).some((id) => has(null, id)));
-    rows.push({ key: "xp:", title: "职业", resource: "xp", heroId: null, stage: "upgrade", tiles: classTiles(deck, null, balance(side, "xp")) });
+    if (classOpen) rows.push({ key: "xp:", title: "职业", resource: "xp", heroId: null, stage: "upgrade", tiles: classTiles(deck, null, balance(side, "xp")) });
     if (acting && agenda) {
       const wallet = balance(side, "influence");
       rows.push({
@@ -278,7 +283,7 @@ export function PrepRound(props: {
   }
   // 英雄方能卖的物品（团队和各英雄手里的）：一件持有实例一张牌，按谁拿着分组，英雄按出场顺序、团队的放最后。
   // 卖的钱进团队信用点，所以这一行的钱包也是信用点。
-  if (you === "p2" && live) {
+  if (you === "p2" && live && !upgrading) {
     const at = (o: OwnedCard) => {
       const i = heroes.findIndex((h) => h.id === o.heroId);
       return i < 0 ? heroes.length : i;
@@ -363,15 +368,15 @@ export function PrepRound(props: {
     });
   }
 
-  // 头一笔买卖会关掉的前面几步：还有能升级的才提升级，还有能卖的才提卖。
-  const upgradeOpen = rows.some((r) => r.stage === "upgrade" && r.tiles.some((t) => t.buy));
+  // 头一笔购买会关掉出售：还有能卖的才提醒。
   const sellOpen = rows.some((r) => r.stage === "sell" && r.tiles.some((t) => t.buy));
-  const closes = (r: Row) => (r.stage === "upgrade" ? [] : [upgradeOpen && "升级", r.stage === "buy" && sellOpen && "卖东西"].filter((x): x is string => Boolean(x)));
 
   // 整备顺序：英雄方、指挥官方，一步一格。
   const turns: Seat[] = ["p2", "p1"];
   const title = live
-    ? "轮到你整备"
+    ? upgrading
+      ? "轮到你升级职业"
+      : "轮到你整备"
     : responding
       ? you === "p2"
         ? "轮到你回应"
@@ -399,9 +404,15 @@ export function PrepRound(props: {
           <button className="ghost" disabled={busy || prep.canUndo === false} title={prep.canUndo === false ? "现在没有能撤销的买卖" : "退回本方最近一笔买卖"} onClick={onUndo}>
             撤销上一笔
           </button>
-          <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
-            {armed === "finish" ? "再点一次确认" : "完成整备"}
-          </button>
+          {upgrading ? (
+            <button className="primary" disabled={busy} onClick={() => press("finish-class", onFinishClass)}>
+              {armed === "finish-class" ? "之后不能再升级，再点一次" : "完成职业升级"}
+            </button>
+          ) : (
+            <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
+              {armed === "finish" ? "再点一次确认" : "完成整备"}
+            </button>
+          )}
         </footer>
       )}
     </section>
@@ -412,7 +423,7 @@ export function PrepRound(props: {
     const now = r.resource === "credits" && you !== "p2" ? null : balance(side, r.resource, r.heroId);
     const pointed = hover?.row === r.key ? r.tiles.find((t) => (t.key ?? t.id) === hover.id && t.buy) : undefined;
     const after = pointed && now !== null ? now + (pointed.sell ? pointed.cost : -pointed.cost) : null;
-    const lose = closes(r);
+    const lose = r.stage === "buy" && sellOpen;
     return (
       <section key={r.key} className="prep-row">
         <header className="prep-purse">
@@ -428,9 +439,7 @@ export function PrepRound(props: {
         <div className="prep-shelf">
           {r.extra}
           {armed?.startsWith(`${r.key}/`) && (
-            <p className="prep-warn">
-              {r.stage === "sell" ? "卖掉" : "买下"}后，本轮就不能再{lose.join("和")}了
-            </p>
+            <p className="prep-warn">买下后，本轮就不能再卖东西了</p>
           )}
           <FadeList className="prep-cards">
             {r.tiles.map((t, i) => {
@@ -464,7 +473,7 @@ export function PrepRound(props: {
                       disabled={busy}
                       onFocus={() => setHover({ row: r.key, id })}
                       onBlur={() => setHover(null)}
-                      onClick={lose.length ? () => press(arm, t.buy!) : t.buy}
+                      onClick={lose ? () => press(arm, t.buy!) : t.buy}
                     >
                       {armed === arm ? "再点一次确认" : t.sell ? verb : <>{verb}<small>剩 {left}</small></>}
                     </button>

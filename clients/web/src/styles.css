@@ -3916,12 +3916,11 @@ a.button.primary {
 .cp-bar .ed-title:focus {
   border-color: var(--line-2);
 }
-.cp-notice {
-  font-size: 12px;
-  color: var(--muted);
-}
-.cp-notice.bad {
-  color: var(--danger);
+/* 战役页比窗口长，失败提示钉在窗口顶上，不跟着页面滚走。 */
+.cp-bar .toast {
+  position: fixed;
+  top: 12px;
+  z-index: 40;
 }
 .cp-mission {
   display: flex;

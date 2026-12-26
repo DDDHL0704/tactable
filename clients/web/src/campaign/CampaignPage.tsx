@@ -97,7 +97,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const now = useRef({ campaign, edit });
   now.current = { campaign, edit };
   // 只放出错信息；保存成功看按钮上的"已保存"。
-  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [, setSkipsRead] = useState(0);
 
@@ -139,7 +139,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           // 还没入座：首次绑定发生在对方开的任务房间里入座时（契约第 11 节），这里只能等房间出现。
           const rooms = await api.rooms().catch(() => null);
           if (live && at === epoch.current) setWaiting((w) => (rooms ? rooms.filter((r) => r.campaignId === campaignId) : (w ?? [])));
-        } else if (!now.current.campaign) setNotice({ text: `读不到战役：${e instanceof Error ? e.message : String(e)}`, bad: true });
+        } else if (!now.current.campaign) setNotice(`读不到战役：${e instanceof Error ? e.message : String(e)}`);
         // 读到过以后偶尔读不到（断网一下）不提示，下一轮再读。
       }
     };
@@ -162,16 +162,18 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   }, [campaignId]);
 
   const packageId = campaign?.packageId;
+  const storied = Boolean(campaign?.story);
   useEffect(() => {
     if (!packageId) return;
-    api.package(packageId).then(
+    // 按书走的读建档时存下的那份（ZS-030）；自由战役每关现开，用现在安装的包。
+    (storied ? api.campaignPackage(campaignId) : api.package(packageId)).then(
       (p) => {
         setPkg(p);
         setScenarioId(p.scenarios[0]?.id ?? "");
       },
-      (e) => setNotice({ text: e.message, bad: true }),
+      (e) => setNotice(e.message),
     );
-  }, [packageId]);
+  }, [campaignId, packageId, storied]);
 
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
@@ -263,16 +265,16 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       setNotice(null);
       adopt(c);
     } catch (e) {
-      setNotice({ text: e instanceof Error ? e.message : String(e), bad: true });
+      setNotice(e instanceof Error ? e.message : String(e));
     } finally {
       setJoining(false);
     }
   };
 
-  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice?.text} hint={invite ? inviteHint() : null} />;
+  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice ?? undefined} hint={invite ? inviteHint() : null} />;
   // 故事书的名字、星图和整备都在内容包里：没读到之前不先画朴素版，免得打开时闪一下。读不到（有提示）时才退回去。
   if (campaign?.story && !pkg && !notice) return <div className="campaign-page"><p className="muted">载入中…</p></div>;
-  if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
+  if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
@@ -359,7 +361,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       // 版本冲突的回应里带着最新存档，先收下再提示后端的原话。
       const latest = conflictCampaign(e);
       if (latest) adopt(latest);
-      setNotice({ text: e instanceof Error ? e.message : String(e), bad: true });
+      // 断线或代理报 5xx 时服务器没给说法，这一步可能成了也可能没成：别只甩一句英文（ZS-041）。
+      const lost = e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && !e.body?.error);
+      setNotice(lost ? "没连上服务器，刚才这一步可能没成，连上后先核对" : e instanceof Error ? e.message : String(e));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -378,7 +382,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         setCampaign(latest);
         setEdit(r.edit);
         setClash((k) => ({ ...k, ...r.clash }));
-        setNotice({ text: "存档刚被改过，核对后再保存", bad: true });
+        setNotice("存档刚被改过，核对后再保存");
         return null;
       }
       try {
@@ -570,6 +574,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
           onAgenda={choose}
           onUndo={() => void prepare("undo")}
+          onFinishClass={() => void prepare("finish-class")}
           // 轮到指挥官方时议程待选里有“完成整备”选项，走待选完成（服务器洗回没买的议程）；否则走整备接口。
           onFinish={() => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish"))}
         />
@@ -586,7 +591,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         {/* 按故事书走的战役：名字在星图上面的大标题里改，顶栏不再重复一遍。 */}
         {!campaign.story && <input className="ed-title" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
         <span className="spacer" />
-        {notice && <span className={notice.bad ? "cp-notice bad" : "cp-notice"}>{notice.text}</span>}
+        {/* 浮在窗口上：页面长，滚到下面点按钮时失败了也看得见（ZS-041）。内容包没读到时留着，它就是页面空着的原因。 */}
+        {notice && (
+          <div className="toast" role="alert" onClick={() => pkg && setNotice(null)}>
+            {notice}
+          </div>
+        )}
         <MuteButton />
         {!active && (
           // 没有改动时“已保存”只是个状态，不占信号黄。
