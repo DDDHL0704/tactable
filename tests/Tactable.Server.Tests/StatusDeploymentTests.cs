@@ -491,6 +491,46 @@ public sealed class StatusDeploymentTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublicEventShowsOnlyOrdinaryDeploymentOffersToHeroes(bool hasCosts)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        var item = package["scenarios"]![0]!["script"]!["events"]![0]!;
+        item["story"] = JsonNode.Parse("""{"text":"指挥官方处理支援。"}""");
+        if (hasCosts)
+            item["actions"]![0]!["windowCosts"] = JsonNode.Parse("""{"deploy":3,"reinforce":0,"unusedThreat":2}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        var offer = Assert.Single(opened.Story!.Events.Single(e => e.Id == "window").Actions);
+        var before = await hero.View(view => view.Seq == opened.Seq, token);
+        var closed = await commander.Apply(new { type = "status.deployDone" }, token);
+        var after = await hero.View(view => view.Seq == closed.Seq, token);
+        Assert.Equal(Threat(before) + (hasCosts ? 2 : 0), Threat(after));
+        foreach (var view in new[] { before, after })
+        {
+            var actions = view.Story!.Events.Single(e => e.Id == "window").Actions;
+            if (hasCosts)
+            {
+                Assert.Empty(actions);
+                Assert.DoesNotContain(view.Log, entry => entry.Text.Contains(offer) || entry.Text.Contains("放弃剧本部署"));
+            }
+            else
+                Assert.Equal("指挥官方可以花费威胁部署或增援", Assert.Single(actions));
+        }
+    }
+
+    [Theory]
     [InlineData("deploy", 3, 0)]
     [InlineData("reinforce", 0, 0)]
     [InlineData("skip", 2, 4)]

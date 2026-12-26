@@ -2210,7 +2210,7 @@ type StoryResultDef = {
 
 窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。指定 `strictRegion: true` 时必须填写 `regionId`，自动和手选的部署与增援都要求底座每格落在该区。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。要各开一次的填 `queue: true`，例如一步揭示了两块板，每块各有一次部署。新窗口排在后面，前一个关闭后接着打开，顺序随房间保存和撤销，任务结束时清空。示例：`{"type":"deploy.openWindow","regionId":"storage","allowInactiveRegion":true,"strictRegion":true,"queue":true}`。
 
-剧本动作 `deploy.openWindow` 可选填 `windowCosts: {deploy?, reinforce?, unusedThreat?}`，至少填一项。`deploy` 和 `reinforce` 用非负整数指定整组部署和单枚增援的基础费用，省略时沿用单位费用。增援定价需同时启用 `allowReinforcement`。费用响应继续作用于本次基础费用，涌动支付不变。`unusedThreat` 为正整数，须同时填写 `maxGroups`。本窗口一次部署和增援都没成功时，指挥方确认关闭才按此数值增加威胁，先结算资源响应，再触发关窗剧情。免费增援也占名额。可用操作的 `baseCost` 给出指定的基础费用，`label` 也会写明，还会写放弃时可得的威胁。客户端读字段，不要从文字里取数字。
+剧本动作 `deploy.openWindow` 可选填 `windowCosts: {deploy?, reinforce?, unusedThreat?}`，至少填一项。`deploy` 和 `reinforce` 用非负整数指定整组部署和单枚增援的基础费用，省略时沿用单位费用。增援定价需同时启用 `allowReinforcement`。费用响应继续作用于本次基础费用，涌动支付不变。`unusedThreat` 为正整数，须同时填写 `maxGroups`。本窗口一次部署和增援都没成功时，指挥方确认关闭才按此数值增加威胁，先结算资源响应，再触发关窗剧情。免费增援也占名额。可用操作的 `baseCost` 给出指定的基础费用，`label` 也会写明，还会写放弃时可得的威胁。客户端读字段，不要从文字里取数字。带 `windowCosts` 的窗口只向指挥官方提示候选方案，英雄方只看实际部署、增援或威胁变化。普通窗口仍公开部署提示。
 
 依赖部署完成的剧情可监听 `deploy.windowClosed`。关闭窗口产生的剧情动作和待选与关闭共用同一批次，在首轮开始或轮末换轮前完成。
 
