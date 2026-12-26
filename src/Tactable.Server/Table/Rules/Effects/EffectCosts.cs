@@ -66,6 +66,8 @@ internal sealed partial class EffectExecution
                     ? $"{name}支付 {strain} 点疲劳"
                     : $"{name}支付 {strain} 点疲劳（{payer.Strain} → {payer.Strain + strain}/{max}）";
             }
+            if (markerHolder is not null && cost.Marker is { } payment)
+                label = $"花费 {cost.Amount} 个{InstanceMarkers.Label(markerHolder.Markers, payment.Id)}标记，{label}";
             if (cost.ClaimedCrate)
                 label = $"弃掉自己的 1 个补给箱，{label}";
             if (!ConfirmUse(label, "pay"))

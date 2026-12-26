@@ -307,9 +307,9 @@ internal static partial class EffectRuntime
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
-                            // 规则参考手册第 10 页。耗尽后，升级牌上不另付费用的能力也停用。
-                            if (def?.SkirmishUpgrade is not null && zone.Kind == "play"
-                                && (!card.FaceUp || board.Interaction.ExhaustedCardIds.Contains(card.Id)))
+                            // 规则参考手册第 10 页。本关耗尽后不再提供新效果。已付费的效果仍按原续步结清。
+                            if (zone.Kind == "play" && (board.Interaction.ExhaustedCardIds.Contains(card.Id)
+                                || def?.SkirmishUpgrade is not null && !card.FaceUp))
                                 continue;
                             var label = def is null ? "场上牌" : CommandPlay.PlayLabel(rules, card, def);
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
