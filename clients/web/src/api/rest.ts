@@ -107,6 +107,8 @@ export const api = {
   // 写存档的接口带上读到的 version（后端还没有版本时是 undefined，JSON 里就不出现）；被别人先改了返回 409。
   campaigns: () => request<CampaignSummary[]>("/api/campaigns", player()),
   campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player()),
+  /** 按书走的战役用建档时那份内容包（#1254）：安装的包后来换了版本、撤了书，旧存档照旧能打。自由战役没有这一份，404。 */
+  campaignPackage: (id: string) => request<ContentPackage>(`/api/campaigns/${encodeURIComponent(id)}/package`, player()),
   /** 故事书任务里正在等本人选择的存档和房间（#672），见 campaign/activeChoices.ts。 */
   activeChoices: () => request<ActiveChoice[]>("/api/campaigns/active-choices", player()),
   createCampaign: (body: NewCampaign) => request<Campaign>("/api/campaigns", player(json(body))),
@@ -145,6 +147,6 @@ export const api = {
   deletePlan: (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
 };
 
-export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish" | "adjust" | "resolve-agenda" | "side-deck";
+export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish-class" | "finish" | "adjust" | "resolve-agenda" | "side-deck";
 
 export const assetUrl = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`;

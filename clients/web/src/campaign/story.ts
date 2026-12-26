@@ -144,6 +144,8 @@ export type PreparationState = {
   /** searchOnly：任务结果检索单开的档位（#1158），只有检索出来的那一张，不算整档开放；省略即 false。 */
   shopOffers?: { tier: string; cardDefIds: string[]; searchOnly?: boolean }[] | null;
   availableCardIds?: string[] | null;
+  /** 轮到本席、还在升级职业（#1252）：这时只能买职业牌，商店和议程还没抽。点“完成职业升级”或没有买得起的牌时变 false。 */
+  classUpgradePending?: boolean;
   /** 本席有必须先处理的整备牌待选（story.choice，kind 为 campaign.preparation）：处理完之前买卖、撤销、完成整备都会被拒。 */
   choiceRequired?: boolean | null;
   /** 英雄方本轮第一笔物品购买能减多少信用点（整备牌往商店加牌时给的）；买过物品就不再给，撤销那笔又回来。 */
