@@ -54,7 +54,9 @@ public sealed class SkirmishRoundWindowTests
             }).ToArray()
         });
         await Place(game, "p1", 3, 1);
-        await Place(game, "p1", 4, 3);
+        // 第二组是双格底座。只有排序用例需要它，不能让它争夺另一方的计分标记。
+        if (scenario == "order")
+            await Place(game, "p1", 4, 3);
         await Place(game, "p2", 3, 5);
         var token = game.Token;
         if (scenario == "offer")
@@ -64,6 +66,8 @@ public sealed class SkirmishRoundWindowTests
         var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, token);
         if (!opening)
             view = await game.Red.Apply(new { type = "round.end" }, token);
+        if (scenario == "offer")
+            Assert.Equal(8, view.Trackers.Single(t => t.Id == "vp-p2").Value);
         var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
         if (scenario == "control")
         {
