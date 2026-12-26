@@ -50,6 +50,8 @@ internal static class StoryBatch
             context.Story!.ResumeAllyReservation(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.GroundTokenChoiceKind, (context, option, data) =>
             context.Story!.ResumeGroundToken(option, data!.Value));
+        hooks.RegisterChoice(StoryEngine.DoorPushKind, (context, option, data) =>
+            context.Story!.ResumeDoorPush(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.CarrierChoiceKind, (context, option, data) =>
             context.Story!.ResumeCarrierChoice(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.HeroRoleChoiceKind, (context, option, data) =>

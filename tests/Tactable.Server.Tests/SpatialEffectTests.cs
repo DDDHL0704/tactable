@@ -986,6 +986,43 @@ public sealed class SpatialEffectTests
         Assert.Empty(Options());
     }
 
+    [Theory]
+    [InlineData("door.set")]
+    [InlineData("door.restore")]
+    public async Task StoryWaitsForTheOwnerToClearTheDoorBeforeTheNextAction(string action)
+    {
+        var room = await Create("""
+            {"id":"open-yard","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+             "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+             "operations":[{"type":"closeDoor","target":{"kind":"range","range":3,"anchor":"source.figure","objectKind":"door"}}]}
+            """, edges: [new("v:2,1", "door", true), new("v:2,2", "door", true), new("v:4,1", "door", true)],
+            doors: [new("yard", ["v:2,1", "v:2,2"]), new("exit", ["v:4,1"])],
+            events: [new("lock", "封门", null, new("manual"), null, "manual", null, null, null,
+                [new(action) { DoorId = "yard", State = "closed" }, new("door.set") { DoorId = "exit", State = "closed" }])]);
+        var board = room.Board;
+        board.Figures.Add(Figure("cart", 1, 1, "p2", "p2-unit-1") with { W = 2 });
+        var hooks = new RuleHooks();
+        StoryBatch.Register(hooks);
+        RuleBatchContext Begin(RuleBatch batch) => new(room, board, "p1", new StoryEngine(room, board, room.Seq), hooks, batch);
+        var batch = new RuleBatch("lock");
+        var rules = Begin(batch);
+        rules.Story!.Trigger("lock", default);
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Equal([new Cell(1, 0), new Cell(0, 1), new Cell(2, 1)], choice.Options.Select(option => option.Cell!.Value));
+        Assert.All(board.Map.Edges, edge => Assert.True(edge.Open));
+        batch = RoundTrip(batch);
+        rules = Begin(batch);
+        rules.Resolve("cell:2:1");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.All(board.Map.Edges, edge => Assert.False(edge.Open));
+        var cart = Assert.Single(board.Figures);
+        Assert.Equal((2, 1), (cart.X, cart.Y));
+    }
+
     [Fact]
     public async Task ClosingGroupedDoorOffersOnlyOpenDoorsAndLetsTheDisplacedFiguresControllerChoose()
     {

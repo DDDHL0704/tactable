@@ -2126,7 +2126,7 @@ type StoryResultDef = {
 | `token.settleGroup` | `groupRef, index?, refs, damage, reason?`。移除该组上匹配的全部挂标，默认记录 `removed`。用枚数乘以非负整数 `damage`，给指定在场棋子一次伤害。单棋子组可省略 `index`，如棋子已离场则只移除挂标。 |
 | `token.move` | `ref, placement`。为已摆在地图上且选择方可见的标记物选新格。标记物被携带、已移除或不可见时，本动作记失败，后续动作照常执行。移动保留原实例和状态。 |
 | `object.set` | `target, attackable?, locked?, healthDelta?`。对可攻击物件累加生命时，`healthDelta` 可用整数或 `{trackerId, multiplier}`。生命最低为 1，保留已有伤害、阵营限制和防御。 |
-| `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
+| `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。剧情关闭或恢复门时，跨门棋子推到最近合法空位。多个空位由归属席通过 `story.doorPush` 选格，选完接着执行后续动作。 |
 | `door.restore` | `doorId?` 指定一扇门，省略时处理当前地图的全部门。补回已拆除门的地图边及初始属性，伤害从 0 开始。在场门保留已有伤害、锁定和攻防属性。可用 `state: "open" \| "closed"` 同时设置目标门的开关。省略时在场门保留当前开关，补回的门使用地图初值。补回的门沿用本场首开记录。 |
 | `map.edge.set` | `edgeId, state: "present" \| "removed"`。移除当前地图上的非门边，或按剧本地图初始属性恢复。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。`tracker.adjust` 也可用 `figureCount: {where, weightBy?}` 或 `cardCount: {zoneId?, decks?, cardDefIds?, side?, multiplier?}` 代替 `delta`。`figureCount` 按棋盘上的符合条件棋子数增加计数器。`where` 使用棋子条件。`weightBy: "heroActivationTokens"` 时，每名战役英雄按其部署组的激活标记数计入，其他棋子各计 1。`weightBy: "figureCost"` 时，单棋子组按部署费用，多棋子组按每枚匹配棋子的增援费用累计，同伴和缺少费用的棋子计 0。`cardCount` 按当前启用牌区中符合定义筛选的牌数增加计数器，未指定 `zoneId` 时统计所有牌区。`decks`、`cardDefIds` 和 `side` 是定义筛选，`multiplier` 默认为 1。停用牌和没有定义的牌不计入。 |
