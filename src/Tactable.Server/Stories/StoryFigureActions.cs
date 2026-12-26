@@ -105,13 +105,17 @@ internal sealed partial class StoryEngine
         var cell = new Cell(target.X ?? source?.X ?? sourceToken!.X, target.Y ?? source?.Y ?? sourceToken!.Y);
         var occupied = board.Figures.Where(figure => figure.Id != source?.Id && figure.Id != target.Id && IsDeployed(figure))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
+        // 被替换的中立标记会离场，不能挡住接替它的棋子。
+        var landing = sourceToken is null ? board : board with { Tokens = [.. board.Tokens.Where(token => token.Id != sourceToken.Id)] };
+        if (TableGeometry.NeutralCells(landing, room.Package) is { } neutral)
+            occupied.UnionWith(neutral.Select(cell => (cell.X, cell.Y)));
         if (Footprint(target, cell.X, cell.Y).Any(point =>
                 !PackageValidation.IsPlayableCell(board.Map, point.X, point.Y) || occupied.Contains(point)))
         {
             // 落点站着别的棋子时改放最近的空格。规则参考手册第 19 页，一样近的由控制这枚棋子的玩家选。
             if (selected is null)
             {
-                var others = board with { Figures = [.. board.Figures.Where(figure => figure.Id != source?.Id)] };
+                var others = landing with { Figures = [.. board.Figures.Where(figure => figure.Id != source?.Id)] };
                 var nearest = StoryPlacement.NearestDeploymentCells(room, others, target with { Owner = targetOwner }, [cell], [], 0);
                 if (nearest.Length == 0)
                     throw new OperationError("替换的棋子无法放入指定位置");

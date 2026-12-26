@@ -1090,13 +1090,9 @@ internal static class ActionEngine
                        .Select(step => new Cell(step[0], step[1])).ToHashSet())).ToArray()
             : [];
 
-        // 只限制主动落点，不改变经过格的地形、费用和入格触发。
-        var noStopCells = voluntary && room.Package.Tokens.Any(def => def.PreventVoluntaryStop)
-            ? board.Tokens.Where(token => token.FaceUp && token.CarrierFigureId is null
-                && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null))
-                && room.Package.Tokens.Any(def => def.Id == token.DefId && def.PreventVoluntaryStop))
-                .Select(token => new Cell(token.X, token.Y)).ToHashSet()
-            : null;
+        // 中立单位也限制推动落点。两种限制都不额外收取经过费用。
+        var noStopCells = TableGeometry.GroundCells(board, room.Package,
+            def => def.NeutralFigure || voluntary && def.PreventVoluntaryStop)?.ToHashSet();
         var blocksExit = voluntary ? ExitRestriction(room, board, figure, figures, mobile) : null;
         var traversal = TableGeometry.TraversalOverride(board, figure, moving: true);
         // 仅在自愿移动的路径图中放行。门仍阻挡视线、计距和推动。

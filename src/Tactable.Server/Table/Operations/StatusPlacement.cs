@@ -99,6 +99,8 @@ internal sealed partial class BoardActions
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .Where(other => !massive || !ActionEngine.CanBePushed(room, board, other))
             .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
+        if (TableGeometry.NeutralCells(board, room.Package) is { } neutral)
+            occupied.UnionWith(neutral);
         if (pending.OptionalDeployment && StoryDeploymentCells.NearHeroes(room, board, figure) is { } excluded)
             occupied.UnionWith(excluded);
         if (ActionEngine.ForbiddenInterior(room, board, figure) is { } interior)
