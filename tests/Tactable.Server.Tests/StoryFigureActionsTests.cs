@@ -15,14 +15,17 @@ public sealed class StoryFigureActionsTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var scenario = package["scenarios"]![0]!;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!["health"] = 3;
         scenario["tokens"]![0]!["x"] = 3;
         scenario["tokens"]![0]!["y"] = 3;
         var script = scenario["script"]!;
         script["setup"]!["groups"] = JsonNode.Parse("""
-            [{"ref":"courier","unitDefId":"p2-unit-3","seat":"p2","reserve":true}]
+            [{"ref":"courier","unitDefId":"p2-unit-3","seat":"p2","reserve":true,
+              "stats":{"healthBonus":{"trackerId":"threat-level","multiplier":1}}}]
             """);
         script["setup"]!["actions"] = JsonNode.Parse("""
-            [{"type":"figure.replace","groupRef":"courier","sourceTokenRef":"crate","owner":"p2"}]
+            [{"type":"tracker.set","id":"threat-level","value":4},
+             {"type":"figure.replace","groupRef":"courier","sourceTokenRef":"crate","owner":"p2"}]
             """);
         script["events"] = JsonNode.Parse("""
             [{"id":"deactivate","name":"恢复标记","when":{"type":"figure",
@@ -54,6 +57,7 @@ public sealed class StoryFigureActionsTests
         await officer.Join(room, "守卫", "p1", token);
         var figure = Assert.Single(initial.Figures, item => item.UnitDefId == "p2-unit-3" && item.X == 3);
         Assert.Equal("p2", figure.Owner);
+        Assert.Equal(7, figure.Health);
         Assert.Equal((3, 3), (figure.X, figure.Y));
         Assert.DoesNotContain(initial.Tokens, item => item.DefId == "crate" && item.X == 3 && item.Y == 3);
 
