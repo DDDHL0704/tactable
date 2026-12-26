@@ -139,6 +139,11 @@ internal static class MissionInteractions
             || rule.RequireSameSpace && !BoardActions.OccupiedCells(board, actor).Any(cells.Contains)
             || rule.When is { } when && !StoryEngine.MatchesBoard(room, board, when))
             return false;
+        // 相邻排除同格，范围 1 则包含同格。
+        if (rule.NoAdjacent is { } adjacent && board.Figures.Any(figure =>
+            IsOnBoard(figure) && Matches(board, room.Package, figure, adjacent)
+            && cells.Any(cell => geometry.IsAdjacent(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id)))))
+            return false;
         if (rule.NoNearby is not { } nearby)
             return true;
         return !board.Figures.Any(figure => IsOnBoard(figure) && Matches(board, room.Package, figure, nearby.Figure)

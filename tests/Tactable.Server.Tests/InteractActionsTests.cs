@@ -509,6 +509,26 @@ public sealed class InteractActionsTests
         Assert.True(Assert.Single(room.Board.Map.Edges).Open);
     }
 
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(1, true, false)]
+    [InlineData(2, true, true)]
+    [InlineData(0, false, false)]
+    public void GuardOnTokenBlocksRangeButNotAdjacency(int guardX, bool adjacentOnly, bool allowed)
+    {
+        var restriction = adjacentOnly
+            ? "\"noAdjacent\":{\"seat\":\"p1\"}"
+            : "\"noNearby\":{\"distance\":1,\"figure\":{\"seat\":\"p1\"}}";
+        var rule = JsonSerializer.Deserialize<StoryInteraction>($$"""
+            {"id":"inspect","target":{"kind":"token","ref":"controls"},{{restriction}}}
+            """, JsonSerializerOptions.Web)!;
+        var room = WithMissionRules(NewRoom(surge: 1), rule);
+        var actor = room.Board.Figures[0];
+        room.Board.Figures.Add(actor with { Id = "guard", Owner = "p1", X = guardX, Y = 1 });
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.Equal(allowed, actions.InteractionTargetIds(actor).Contains(room.Board.Tokens[0].Id));
+    }
+
     [Fact]
     public async Task MissionInteractionRequiresAnExistingRegion()
     {

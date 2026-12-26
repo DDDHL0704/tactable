@@ -126,7 +126,8 @@ internal sealed partial class BoardActions
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && (token is not null
                     ? AttackParts(token).Any(part =>
-                        geometry.IsAdjacent(MeasureTarget.At(new(part.X, part.Y)), MeasureTarget.ForFigure(figure.Id)))
+                        bonus.IncludeSameSpace && Occupies(figure, new(part.X, part.Y))
+                        || geometry.IsAdjacent(MeasureTarget.At(new(part.X, part.Y)), MeasureTarget.ForFigure(figure.Id)))
                     : doorCells.Any(cell => Occupies(figure, cell))));
             var count = bonus.PerFigure ? guards.Count() : guards.Take(1).Count();
             block = (int)Math.Min(int.MaxValue, block + (long)count * bonus.Block);
