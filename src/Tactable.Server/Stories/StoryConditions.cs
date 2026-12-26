@@ -293,7 +293,8 @@ internal sealed partial class StoryEngine
                 && (condition.Selector is not { Heroes: true, Match: "all" } || batch?.CanStopHere(figure) != false),
             "entered" => EnteredPosition(figure, AtPosition),
             "adjacent" when condition.RegionId is not null => geometry is not null && IsDeployed(figure)
-                && DistanceToRegion(geometry, figure, cells) == 1,
+                && !AtPosition(figure)
+                && cells.Any(cell => geometry.IsAdjacent(MeasureTarget.ForFigure(figure.Id), MeasureTarget.At(cell))),
             "adjacent" => geometry is not null && IsDeployed(figure)
                 && adjacentTargets.Any(target => geometry.IsAdjacent(target, MeasureTarget.ForFigure(figure.Id))),
             "lineOfSight" => geometry is not null && IsDeployed(figure)
@@ -328,8 +329,7 @@ internal sealed partial class StoryEngine
         return board.Figures.Any(figure => IsDeployed(figure) && MissionInteractions.Matches(board, room.Package, figure, nearby.Figure)
             && (figure.Id == figureId
                 ? includeSelf
-                : geometry.Distance(MeasureTarget.ForFigure(figureId), MeasureTarget.ForFigure(figure.Id))
-                    is { } distance && distance <= nearby.Distance));
+                : geometry.IsWithin(MeasureTarget.ForFigure(figureId), MeasureTarget.ForFigure(figure.Id), nearby.Distance)));
     }
 
     private bool SelectsFigure(FigureSelector selector, FigureView figure)
@@ -369,8 +369,7 @@ internal sealed partial class StoryEngine
         var cells = origins.ToHashSet();
         if (within == 0 || cells.Count == 0)
             return cells;
-        cells.UnionWith(TableGeometry.For(board, room.Package).CellsByDistance(cells)
-            .TakeWhile(item => item.Distance <= within).Select(item => item.Cell));
+        cells.UnionWith(TableGeometry.For(board, room.Package).CellsWithin(cells.ToArray(), within));
         return cells;
     }
 

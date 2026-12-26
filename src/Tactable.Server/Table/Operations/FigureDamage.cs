@@ -196,6 +196,11 @@ internal static class FigureDamage
         return CampaignSupply.StoreStrain(context.Room, context.Board, context, before, after);
     }
 
+    // 只算承受这些疲劳会转成多少伤害，不改局面。
+    internal static int StrainDamage(RoomState room, BoardState board, FigureView figure, int amount) =>
+        ChangeStrain(room, board, figure, StrainMode.Suffer, amount,
+            SufferedDamage(board, figure, room.Package, int.MaxValue)).Damage - figure.Damage;
+
     // 手动修正保留待确认流程。规则效果走带批次的重载。
     internal static FigureView AdjustStrain(RoomState room, BoardState board, RuleBatchContext? rules,
         FigureView figure, StrainMode mode, int amount)

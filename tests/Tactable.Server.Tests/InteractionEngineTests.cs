@@ -65,6 +65,25 @@ public sealed class InteractionEngineTests
         Assert.Empty(InteractionEngine.LegalInteractions(geometry, new("后备步兵", "p1", []), targets, rules));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LookoutSpacesDoNotAllowInteractingThroughAWall(bool useTokenEndpoint)
+    {
+        var figure = new Figure("步兵", "p1", [new(0, 0)]);
+        var geometry = new BoardGeometry(2, 2, ["..", ".."], [new("v:1,0", "wall"), new("v:1,1", "wall")], [figure],
+            lookoutCells: [new(0, 0)]);
+        InteractionTarget Crate(string id, Cell cell) => new(id, InteractionTargetKind.Crate, [cell],
+            TokenEndpoint: useTokenEndpoint ? MeasureTarget.At(cell) : null);
+        InteractionTarget[] targets = [Crate("隔墙的箱子", new(1, 0)), Crate("脚下的箱子", new(0, 0)), Crate("旁边的箱子", new(0, 1))];
+        InteractionRule[] rules = [new("补给互动", InteractionTargetKind.Crate, "领取补给")];
+
+        Assert.Equal([("脚下的箱子", 0), ("旁边的箱子", 1)],
+            InteractionEngine.LegalInteractions(geometry, figure, targets, rules).Select(option => (option.TargetId, option.Distance)));
+        // 加长互动距离的能力按数格，可以隔着墙够到。
+        Assert.Equal(3, InteractionEngine.LegalInteractions(geometry, figure, targets, rules, objectRange: 2).Count);
+    }
+
     [Fact]
     public void ResolvesTheCurrentAttributePoolAndCarriesFailedSuccessesToTheNextAttempt()
     {

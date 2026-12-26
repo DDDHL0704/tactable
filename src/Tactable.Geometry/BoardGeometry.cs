@@ -140,8 +140,15 @@ public sealed partial class BoardGeometry
         CountSpaces(Resolve(from), Resolve(to), from, to);
 
     // 瞭望格只改数格和视线。隔着墙的格仍不相邻。
-    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) =>
-        CountSpaces(Resolve(from), Resolve(to), from, to, overWalls: false) == 1;
+    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => NearDistance(from, to) == 1;
+
+    // 1 格以内就是同格或相邻，所以隔着墙的瞭望格不算。2 格以上按数格。
+    public bool IsWithin(MeasureTarget from, MeasureTarget to, int spaces) =>
+        spaces == 1 ? NearDistance(from, to) is not null : Distance(from, to) <= spaces;
+
+    // 同格是 0，相邻是 1，再远就没有值。
+    private int? NearDistance(MeasureTarget from, MeasureTarget to) =>
+        CountSpaces(Resolve(from), Resolve(to), from, to, nearOnly: true);
 
     public MeasureResult Measure(MeasureTarget from, MeasureTarget to, bool ignoreTargetCellOccupants = false)
     {
@@ -200,7 +207,7 @@ public sealed partial class BoardGeometry
         target.IsMobileObject ? TerrainAt(cell) == '#' : MobileEndpoint(cell, target.FigureId);
 
     private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, MeasureTarget source,
-        MeasureTarget target, bool overWalls = true)
+        MeasureTarget target, bool nearOnly = false)
     {
         var mobile = sources.Where(cell => IsDistanceEndpointInBlockingTerrain(cell, source))
             .Concat(targets.Where(cell => IsDistanceEndpointInBlockingTerrain(cell, target))).ToHashSet();
@@ -210,9 +217,11 @@ public sealed partial class BoardGeometry
             return null;
         }
 
-        foreach (var (cell, distance) in overWalls
-                     ? CellsByDistance(sources, mobile.Contains) : Spread(sources, mobile.Contains))
+        foreach (var (cell, distance) in nearOnly
+                     ? Spread(sources, mobile.Contains) : CellsByDistance(sources, mobile.Contains))
         {
+            if (nearOnly && distance > 1)
+                return null;
             if (goal.Contains(cell))
                 return distance;
         }
@@ -222,6 +231,10 @@ public sealed partial class BoardGeometry
 
     public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(MeasureTarget source) =>
         CellsByDistance(Resolve(source), cell => IsDistanceEndpointInBlockingTerrain(cell, source));
+
+    public IEnumerable<Cell> CellsWithin(IEnumerable<Cell> sources, int spaces) =>
+        (spaces == 1 ? Spread(sources, allowTerrainCell: null) : CellsByDistance(sources))
+            .TakeWhile(item => item.Distance <= spaces).Select(item => item.Cell);
 
     public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources) =>
         CellsByDistance(sources, allowTerrainCell: null);

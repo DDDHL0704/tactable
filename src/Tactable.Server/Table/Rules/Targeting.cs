@@ -43,7 +43,7 @@ internal static class Targeting
             if (!allFiguresHostile && candidate.Owner == attacker.Owner)
                 return new(candidate.Id, null, "不能攻击友方棋子");
 
-            // 普通近战只需相邻。参考规则第 21 页，延伸近战还要求视线，无需精度。
+            // 普通近战只需相邻，隔着墙的瞭望格不算。参考规则第 21 页，延伸近战按数格，还要求视线，无需精度。
             var needsSight = ranged || meleeReach > 1;
             var distance = geometry.Distance(from, candidate.Location);
             var hasSight = needsSight && (candidate.InSight
@@ -52,7 +52,7 @@ internal static class Targeting
                 && geometry.Distance(candidate.Location, candidate.Location) is null)
                 return new(candidate.Id, null, "目标不在场");
 
-            if (!ranged && (distance is null || distance > meleeReach))
+            if (!ranged && !geometry.IsWithin(from, candidate.Location, meleeReach))
                 return new(candidate.Id, distance, meleeReach == 1 ? "目标不相邻" : "目标超出近战范围");
             if (needsSight && !hasSight)
                 return new(candidate.Id, distance, "没有视线");

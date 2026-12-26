@@ -26,7 +26,7 @@ internal sealed partial class EffectExecution
         {
             var geometry = Geometry(null);
             var figures = Candidates(adjacent, limit: false);
-            int Count(EffectTarget from) => figures.Count(figure => geometry.Distance(from.Point, figure.Point) == 1);
+            int Count(EffectTarget from) => figures.Count(figure => geometry.IsAdjacent(from.Point, figure.Point));
             var counts = cells.Select(cell => (Cell: cell, Count: Count(cell))).ToArray();
             var here = Count(token);
             var most = counts.Select(item => item.Count).Append(here).Max();

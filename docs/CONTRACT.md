@@ -36,7 +36,7 @@
 - `wall` 墙、`blocking` 阻挡边和关闭的 `door` 门都挡移动、数格和视线。`door` 的 `open` 为 `true` 时放行。`impassable` 不可通行边只挡移动和推动，数格、相邻和视线可跨过。
 - 地图可加 `tileCells?: Record<string, [number, number][]>`。每个键是地图上一个板块实例的显示名，重名板块须各自编号。每块至少有一个有效格，同一格不能重复归属。选项同时标明该板块第一个格子的位置。
 - 地图可加 `interiorCells: [[x,y], ...]` 标出室内格。坐标必须是图内有效格。战役中巨型棋子的完整底座不得进入这些格，遭遇战不受此限制。没标的格按室外处理。
-- 地图可加 `lookoutCells: [[x,y], ...]` 标出瞭望格。视线或数格的任一端在瞭望格上时，忽略墙和沿途棋子。门、阻挡边和阻挡地形照常。只影响视线和距离，隔着墙的格仍不相邻，也走不过去。
+- 地图可加 `lookoutCells: [[x,y], ...]` 标出瞭望格。视线或数格的任一端在瞭望格上时，忽略墙和沿途棋子。门、阻挡边和阻挡地形照常。只影响视线和距离，隔着墙的格仍不相邻，也走不过去。普通近战、默认互动、爆破、标记控制，以及内容里写 1 格的距离，都按“同格或相邻”判，不能隔墙。延伸近战、远程和写 2 格以上的按数格。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
 - 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, adjacentGroup?, tokenDefIds?, movementOnly?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`trackerId` 指双方各一份的计数器时，看发起棋子那一方的数值。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - 多段门可在各段的 `passThrough` 中填写相同的 `adjacentGroup`（本图内非空分组名），仅限 `kind: "door"` 且 `adjacent: true`。发起棋子贴着组内任一段，即满足相邻要求。阵营、标记物等其他限制仍按所穿过的门段判定。省略时只看本段。
@@ -63,7 +63,7 @@
 
 都是提示，不强制。
 
-- **移动**从棋子所在格出发，可走 8 个方向。进入一格花 1 点。困难地形加 1，格子里有敌方棋子再加 1。有其他棋子的格子不能停留，进入后至少要剩 1 点。不能进 `#` `x` `_`，不能跨墙、关门、阻挡边和不可通行边。
+- **移动**从棋子所在格出发，可走 8 个方向。进入一格花 1 点。困难地形加 1，格子里有敌方棋子再加 1。大底座只看这一步新进的格，已经压着的不再收，同一步每类只收一次。离开后再进去照常收。有其他棋子的格子不能停留，进入后至少要剩 1 点。不能进 `#` `x` `_`，不能跨墙、关门、阻挡边和不可通行边。
 - **数格**同样走 8 个方向，每步 1。不能跨墙、关门和阻挡边，不能穿 `#` `_`。棋子、困难地形和 `x` 不影响计步。
 - 数格距离为 1 时，双方**相邻**。
 - 测**视线**时，从攻击方所占某格的一个角，向目标所占某格两个相邻的角各画一条线。两条线及其中间区域都要畅通。墙、关门、阻挡边、`#` 和 `_` 格的内部、攻防双方以外的棋子占格内部都挡线。连接两目标角的边也会挡线，条件是该边挡路且起点与目标格在该边两侧。
@@ -498,7 +498,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
 - `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
 - `figure.defeated` 可用 `defeat.figure.cost` 读取被击败棋子的单体费用：单棋子单位取部署费，多棋子单位取补员费，同伴为 0。用 `defeat.figure.unitDefId` 认出是哪个单位，例如 `{"type":"compare","ref":"defeat.figure.unitDefId","operator":"eq","value":"guard"}`。同样受部署组可见性限制。
-- `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
+- `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含同格和相邻的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
 - `minDamage` 按棋子当前已承受的伤害筛选 `figure` 或 `hero`。下限为非负整数，填 1 可只列出有伤害的棋子。
 - `minStrain` 筛选当前疲劳达到指定下限的 `figure` 或 `hero`。`strainBelowEndurance: true` 要求目标有耐力，且疲劳严格少于含属性修正的当前耐力。
@@ -559,7 +559,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `removeToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物、清理互动记录，剧本原因记为 `removed`。移除物资箱时不抽补给牌，领取计数不增加。 |
 | `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。通常每张抵消 1 点疲劳。对方场上区有公开生效的 `skirmishUpgrade.doubleEnemyStrainDiscard: true` 时，每两张抵消 1 点，不叠加。只列牌堆顶连续可弃的完整组数对应的张数与抵消点数，选项编号为弃牌张数，确认后公开弃置。凑不足一组或跳过时不弃，剩余疲劳转为伤害。 |
 | `cleave` | `amount` ≥ 0、`target` |
-| `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、净伤害为零或顺劈被禁止时均不询问。 |
+| `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、主目标没有实际受伤或顺劈被禁止时均不询问。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成，疲劳按翻面后的耐力（含持续效果加成）裁剪。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
@@ -762,7 +762,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `forceAttackMiss` | 无参数。用于 `attack.declare`、`attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。骰池、掷骰、花费涌动和独立于命中的效果照常结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
 | `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
-| `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
+| `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。替代后主目标没有受伤时，爆破和顺劈不触发。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?`（`selection` 或方向）。默认按实例编号处理。`order` 填 `north`、`south`、`east` 或 `west` 时，从最靠这一边的目标开始，占多格的看最靠边的一格。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
@@ -942,7 +942,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
-| `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y,rotate?}`，从起点后的第一步开始，最后一步是目标格。长方形两格和六格底座可在一步里给 `rotate: true`，坐标是转向后的左上格。转向花 1 点，交换宽高，至少保留一半原占格，检查地形、墙、关门和棋子。其余步按当前朝向平移。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图。直接上场时，多格底座按当前朝向检查完整占格和内部各条边，不能越界、跨墙或跨关闭的门。普通棋子不能推离占格者。战役状态阶段，指挥官方从备战区上场须走整组部署，手动摆放须填修正理由 |
+| `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y,rotate?}`，从起点后的第一步开始，最后一步是目标格。长方形两格和六格底座可在一步里给 `rotate: true`，坐标是转向后的左上格。转向花 1 点，新压上困难地形时再加 1 点，交换宽高，至少保留一半原占格，检查地形、墙、关门和棋子。其余步按当前朝向平移。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图。直接上场时，多格底座按当前朝向检查完整占格和内部各条边，不能越界、跨墙或跨关闭的门。普通棋子不能推离占格者。战役状态阶段，指挥官方从备战区上场须走整组部署，手动摆放须填修正理由 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | 手动修正，不花行动。`amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
 | `figure.rest` | `figureId` | 休息行动。当前行动的本方战役英雄花 1 个行动，以当前面的耐力为恢复量。先清疲劳，余量按任务设置治伤 |
@@ -1043,7 +1043,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
-精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆破和顺劈按命中且替代前净伤害大于 0 判定。涌动附带状态要求主目标实际受伤。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。
+精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆破、顺劈和涌动附带状态都要求主目标实际受到至少 1 点伤害，按伤害替代以后的结果算。伤害被改成 0，或改成疲劳后没有溢出成伤害，都不触发，也不再问顺劈目标。牌面单独写明的效果照常。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 

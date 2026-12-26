@@ -125,7 +125,7 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
-    public void LargeFootprintChecksEveryCellAndChargesEachSurchargeOnce()
+    public void LargeFootprintPaysSurchargesOnlyForNewlyEnteredCells()
     {
         Cell[] start = [new(0, 0), new(1, 0), new(0, 1), new(1, 1)];
         var engine = Engine(["..~..", "..~..", "....."], start, figures:
@@ -137,12 +137,37 @@ public sealed class MovementEngineTests
         Cell third = new(3, 0);
         Assert.False(engine.ValidatePath([new(1, 1)], 5).IsLegal);
         Assert.False(engine.ValidatePath([first, second, third, new(4, 0)], 6).IsLegal);
-        Assert.Equal(new MovementPathValidation(6, "不能停在其他棋子上"), engine.ValidatePath([first, second], 6));
-        var reach = engine.Reach(7).Single(entry => entry.Cell == third);
+        // 规则参考手册第 11、16 页。第一步进两格，困难地形和敌人各加 1 点。第二步还压着这两格，不再加。
+        Assert.Equal(new MovementPathValidation(4, "不能停在其他棋子上"), engine.ValidatePath([first, second], 4));
+        var reach = engine.Reach(5).Single(entry => entry.Cell == third);
         Assert.True(reach.CanEnd);
-        Assert.Equal(7, reach.Cost);
+        Assert.Equal(5, reach.Cost);
         Assert.Equal(new Cell[] { first, second, third }, reach.Path);
-        Assert.Equal(new MovementPathValidation(7, null), engine.ValidatePath(reach.Path, 7));
+        Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath(reach.Path, 5));
+        Assert.Equal("移动点不足", engine.ValidatePath(reach.Path, 4).Reason);
+    }
+
+    [Fact]
+    public void LargeFootprintPaysAgainAfterLeavingAndReentering()
+    {
+        Cell[] start = [new(0, 0), new(1, 0)];
+        var engine = Engine(["..~..."], start);
+        int[] costs = new int[6];
+
+        Assert.True(engine.ValidatePath([new(1, 0), new(2, 0), new(3, 0), new(2, 0), new(1, 0), new(2, 0)], 9, stepCosts: costs).IsLegal);
+        // 离开困难地形格以后再进去，照样多花 1 点。
+        Assert.Equal([2, 1, 1, 2, 1, 1], costs);
+    }
+
+    [Theory]
+    [InlineData(new[] { "..", "~." }, 2)]
+    [InlineData(new[] { "~.", ".." }, 1)]
+    public void RotationPaysForDifficultTerrainItNewlyEnters(string[] terrain, int cost)
+    {
+        var engine = Engine(terrain, [new(0, 0), new(1, 0)]);
+
+        Assert.Equal(new MovementRotationValidation(cost, null), engine.ValidateRotation([new(0, 0), new(0, 1)], cost));
+        Assert.Equal("移动点不足", engine.ValidateRotation([new(0, 0), new(0, 1)], cost - 1).Reason);
     }
 
     [Fact]

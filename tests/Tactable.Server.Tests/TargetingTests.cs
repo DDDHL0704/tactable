@@ -42,6 +42,22 @@ public sealed class TargetingTests
     }
 
     [Fact]
+    public void PlainMeleeCannotReachAcrossAWallFromALookoutSpace()
+    {
+        var attacker = new Figure("步兵", "p1", [new(0, 0)]);
+        var opponent = new Figure("突击兵", "p2", [new(1, 0)]);
+        var board = new BoardGeometry(2, 1, [".."], [new("v:1,0", "wall")], [attacker, opponent], lookoutCells: [new(0, 0)]);
+
+        TargetAssessment Assess(bool ranged, int reach = 1) =>
+            Assert.Single(Targeting.Evaluate(board, attacker, [Candidate(opponent)], ranged, reach));
+
+        Assert.Equal(new TargetAssessment(opponent.Id, 1, "目标不相邻"), Assess(ranged: false));
+        // 延伸近战和远程按数格，仍能打到。
+        Assert.True(Assess(ranged: false, reach: 2).IsLegal);
+        Assert.True(Assess(ranged: true).IsLegal);
+    }
+
+    [Fact]
     public void RangedReportsTheMinimumCountingDistanceForLargeFigures()
     {
         var attacker = new Figure("装甲车", "p1", [new(0, 0), new(1, 0)]);

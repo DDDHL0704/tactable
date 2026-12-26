@@ -91,8 +91,10 @@ internal sealed partial class EffectExecution
     }
 
     private static bool IsWithin(BoardGeometry geometry, EffectTarget space, EffectTarget figure, TargetSpec nearby) =>
-        Points(figure).Select(cell => geometry.Distance(space.Point, cell)).Min() is { } distance
-            && (nearby.Kind == "adjacent" ? distance == 1 : distance <= nearby.Range);
+        nearby.Kind == "adjacent"
+            ? Points(figure).Any(cell => geometry.IsAdjacent(space.Point, cell))
+                && !Points(figure).Any(cell => geometry.IsWithin(space.Point, cell, 0))
+            : nearby.Range is { } range && Points(figure).Any(cell => geometry.IsWithin(space.Point, cell, range));
 
     // 隔着墙量不出距离也算远离。
     private bool IsAwayFrom(EffectTarget target, AwayFromSpec away)

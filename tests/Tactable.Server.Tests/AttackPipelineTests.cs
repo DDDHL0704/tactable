@@ -311,12 +311,12 @@ public sealed class AttackPipelineTests
     [Theory]
     [InlineData(3, false, false, false, 0)]
     [InlineData(2, true, false, false, 0)]
-    [InlineData(2, false, true, false, 2)]
+    [InlineData(2, false, true, false, 0)]
     [InlineData(2, false, false, false, 2)]
     [InlineData(2, false, false, true, 3)]
     [InlineData(3, false, false, true, 0)]
     [InlineData(2, true, false, true, 0)]
-    public async Task AttackModifierCleaveUsesNetDamageAndSuppression(int guardBlock, bool suppress,
+    public async Task AttackModifierCleaveRequiresActualDamageAndHonorsSuppression(int guardBlock, bool suppress,
         bool replaceDamage, bool addOnDeclare, int expectedAdjacentDamage)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -4110,13 +4110,17 @@ public sealed class AttackPipelineTests
         current = await player.Apply(Choose(current, "1"), token);
         current = await player.Apply(Choose(current, "0"), token);
         current = await player.Apply(Choose(current, "1"), token);
-        Assert.Equal("attack.cleave", current.Action.Choice!.Kind);
-        Assert.DoesNotContain(RuleTiming.AfterAction, stages);
-        current = await player.Apply(Choose(current, "0"), token);
+        if (!replaceDamage)
+        {
+            Assert.Equal("attack.cleave", current.Action.Choice!.Kind);
+            Assert.DoesNotContain(RuleTiming.AfterAction, stages);
+            current = await player.Apply(Choose(current, "0"), token);
+        }
+        // 规则参考手册第 7、8 页。主目标的伤害被改为 0，爆破和顺劈都不触发，也不再问顺劈目标。
         Assert.Null(current.Action.Choice);
         Assert.Equal(RuleTiming.AfterAction, stages[^1]);
         Assert.Equal(replaceDamage ? 0 : 2, Damage(primary));
-        Assert.Equal(7, Damage(adjacent));
+        Assert.Equal(replaceDamage ? 0 : 7, Damage(adjacent));
         Assert.Equal(0, Damage(distant));
         Assert.Equal(0, Damage(flank));
         var roll = Assert.Single(current.Rolls);
@@ -4190,6 +4194,7 @@ public sealed class AttackPipelineTests
             defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
             defender["strain"] = endurance;
             defender["health"] = health;
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"]![0]!["blast"] = 1;
             package["effects"] = JsonNode.Parse("""
                 [{"id":"practice-fatigue","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                   "mode":"triggered","timing":["attack.damage"],
@@ -4204,6 +4209,7 @@ public sealed class AttackPipelineTests
         await heroes.Join(room, "运输队", "p2", token);
         var attacker = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
         var defender = await Deploy(heroes, "p2-unit-1", "p2", 2, 1, token);
+        var bystander = await Deploy(heroes, "p2-unit-3", "p2", 3, 1, token);
         await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
         await heroes.Apply(new { type = "activation.end" }, token);
         await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
@@ -4218,7 +4224,7 @@ public sealed class AttackPipelineTests
             if (expectedDamage == 0)
                 Assert.Equal(0, damagedFigures.GetArrayLength());
             else
-                Assert.Equal(defender.Id, Assert.Single(damagedFigures.EnumerateArray()).GetString());
+                Assert.Contains(defender.Id, damagedFigures.EnumerateArray().Select(item => item.GetString()));
             observed = true;
         });
 
@@ -4231,6 +4237,8 @@ public sealed class AttackPipelineTests
         Assert.Equal(expectedStrain, target.Strain);
         Assert.Equal(wounded, target.IsWounded);
         Assert.Equal(wounded ? 0 : expectedDamage, target.Damage);
+        // 疲劳没有溢出成伤害时，爆破不触发。
+        Assert.Equal(expectedDamage > 0 ? 1 : 0, settled.Figures.Single(figure => figure.Id == bystander.Id).Damage);
         if (!wounded)
             Assert.Equal(expectedDamage > 0, target.Conditions.Contains("stun"));
     }

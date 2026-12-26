@@ -542,8 +542,8 @@ internal sealed partial class BoardActions
             var penalty = check.Penalty is { } modifier && board.Figures.Any(figure =>
                 figure.Id != actor.Id && MissionInteractions.IsOnBoard(figure)
                 && MissionInteractions.Matches(board, room.Package, figure, modifier.Figure)
-                && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
-                    is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
+                && geometry.IsWithin(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id), modifier.Distance))
+                ? modifier.Successes : 0;
             // 每项只算一次，先合并同一掷骰的增减，负值不扣掉之前保留的成功数。
             var adjacent = check.TargetAdjacentModifiers?.Where(item => board.Figures.Any(other =>
                 other.Id != actor.Id && MissionInteractions.IsOnBoard(other)
