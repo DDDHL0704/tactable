@@ -517,7 +517,7 @@ internal sealed partial class BoardActions
         if (state.Completion is not null)
             return;
         var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
-        if (attacker is null || !CanBeAttacked(attacker) || FigureConditionHooks.AttackBlocked(room.Package, attacker) is not null)
+        if (attacker is null || !CanBeAttacked(attacker) || FigureConditionHooks.AttackBlocked(room.Package, board, attacker) is not null)
         {
             EndAttackWithoutDamage(rules, "攻击棋子已无法攻击，攻击结束");
             return;

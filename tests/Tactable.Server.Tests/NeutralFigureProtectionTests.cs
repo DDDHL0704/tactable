@@ -11,6 +11,32 @@ namespace Tactable.Server.Tests;
 public sealed class NeutralFigureProtectionTests
 {
     [Theory]
+    [InlineData("move")]
+    [InlineData(null)]
+    public void GroupWaitsForEventEvenWhenGivenAnInsertedAction(string? kind)
+    {
+        var room = NewRoom();
+        var board = room.Board;
+        var actor = board.Figures[2];
+        var rules = Context(room);
+        board.Story!.GroupStats[actor.GroupId] = JsonSerializer.Deserialize<StoryGroupStats>(
+            """{"preventMoveAndAttackUntilEventId":"online"}""", Database.Json)!;
+        var order = new InsertedAction(actor.Id, kind, 2, null);
+        order.Offer(rules);
+        Assert.False(rules.IsPaused);
+        Assert.False(order.CanAttack(rules, actor));
+        Assert.NotNull(ActionEngine.MoveBlocked(room, board, actor));
+        Assert.Contains(actor.Id, new BoardActions(room, board, "p2", default, rules)
+            .AttackOptions(board.Figures[0]).Targets);
+
+        board.Story.Events.Add(new("online", 1, []));
+        Assert.Null(ActionEngine.MoveBlocked(room, board, actor));
+        Assert.True(order.CanAttack(rules, actor));
+        order.Offer(rules);
+        Assert.True(rules.IsPaused);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

@@ -1267,7 +1267,7 @@ internal sealed partial class EffectExecution
         string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers)
     {
         if (candidate.Figure is not { IsIncapacitated: false } attacker
-            || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
+            || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is not null)
             return false;
         var actions = new BoardActions(rules.Room, Board, AttackControllerSeat(attacker, Read<bool>("controlAttacker")),
             default, attackSourceEffectId: Definition.Id);

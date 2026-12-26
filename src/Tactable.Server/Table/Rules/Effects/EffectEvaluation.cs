@@ -93,7 +93,7 @@ internal sealed partial class EffectExecution
         // 攻击候选本身会发现被动规则和视线能力，避免候选检查再次发起攻击预检。
         if (state.Trigger.Timing is RuleTiming.AttackTargetCheck or RuleTiming.AttackTargeting or RuleTiming.VisibilityCheck
             || Board.Figures.Find(figure => figure.Id == attackerId) is not { IsIncapacitated: false } attacker
-            || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
+            || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is not null)
             return false;
 
         var attackSeat = AttackControllerSeat(attacker, controlAttacker);

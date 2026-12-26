@@ -122,7 +122,7 @@ internal static class ActionEngine
         {
             if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
                     figure.Id == input.OptionalText("attackerFigureId")) is { } attacker
-                && StoryVisibility.CanSeeFigure(rules.Board, attacker.Id, rules.Seat) && FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is { } blocked)
+                && StoryVisibility.CanSeeFigure(rules.Board, attacker.Id, rules.Seat) && FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is { } blocked)
                 throw new OperationError(blocked);
             return null;
         }
@@ -136,7 +136,7 @@ internal static class ActionEngine
             throw new OperationError(reason);
         var blockedReason = kind switch
         {
-            "attack" => FigureConditionHooks.AttackBlocked(rules.Room.Package, figure),
+            "attack" => FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, figure),
             "move" => MoveBlocked(rules.Room, rules.Board, figure),
             _ => null
         };
@@ -906,7 +906,7 @@ internal static class ActionEngine
             // 例如攻击后不能再移动的单位，手里没花完的移动点也不能用。
             : board.Activation?.FigureId == figure.Id && board.ActionState.BlockedActions.Contains("move")
                 ? "本次激活不能执行移动"
-            : FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true);
+            : FigureConditionHooks.MoveBlocked(room.Package, board, figure, voluntary: true);
 
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
         MoveBlocked(room, board, figure)

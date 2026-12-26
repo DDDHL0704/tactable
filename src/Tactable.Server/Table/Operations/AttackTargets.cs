@@ -59,7 +59,7 @@ internal sealed partial class BoardActions
             throw new OperationError("只能用自己的棋子攻击");
         if (!IsAttackFigure(attacker))
             throw new OperationError("攻击棋子不在场");
-        if (FigureConditionHooks.AttackBlocked(room.Package, attacker) is { } blocked)
+        if (FigureConditionHooks.AttackBlocked(room.Package, board, attacker) is { } blocked)
             throw new OperationError(blocked);
         return attacker;
     }

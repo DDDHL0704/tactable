@@ -263,7 +263,7 @@ internal sealed partial class EffectExecution
         if (Definition.Cost?.CountsAsAttack == true &&
             (ActionEngine.CurrentFigure(Board) is not { } figure || figure.Id != Source.FigureId
              || ActionEngine.ActionReason(rules.Room, Board, active, figure, "attack") is not null
-             || FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is not null))
+             || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, figure) is not null))
             return false;
         if (active.FigureId is not { } actor || Board.Effects.ActivationLimits.GetValueOrDefault(actor)?.AllowedEffects is not { } allowed)
             return true;

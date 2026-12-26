@@ -548,14 +548,14 @@ public sealed class FigureWiringTests
         FigureConditionHooks.Register(hooks);
         var rules = new RuleBatchContext(room, board, "p1", null, hooks, new("状态"));
 
-        Assert.Equal("眩晕不能攻击", FigureConditionHooks.AttackBlocked(package, figure));
-        Assert.Equal("眩晕不能主动离格", FigureConditionHooks.MoveBlocked(package, figure, voluntary: true));
-        Assert.Null(FigureConditionHooks.MoveBlocked(package, figure, voluntary: false));
+        Assert.Equal("眩晕不能攻击", FigureConditionHooks.AttackBlocked(package, board, figure));
+        Assert.Equal("眩晕不能主动离格", FigureConditionHooks.MoveBlocked(package, board, figure, voluntary: true));
+        Assert.Null(FigureConditionHooks.MoveBlocked(package, board, figure, voluntary: false));
         Assert.Equal(new[] { "stun", "bleed" }, FigureConditionHooks.Discardable(board, package, figure));
         Assert.Equal("这个状态不能用特殊行动弃置",
             Assert.Throws<OperationError>(() => FigureConditionHooks.Discard(board, package, figure, "focus")).Message);
         figure = FigureConditionHooks.Discard(board, package, figure, "stun");
-        Assert.Null(FigureConditionHooks.AttackBlocked(package, figure));
+        Assert.Null(FigureConditionHooks.AttackBlocked(package, board, figure));
 
         var roll = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Attack);
         var saved = JsonSerializer.SerializeToElement(roll, Database.Json).Deserialize<ConditionRollSnapshot>(Database.Json)!;
