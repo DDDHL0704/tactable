@@ -503,7 +503,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.defeated` 的 `context` 目标可用 `selector: "defeat.observers"`。从击败前能看到该棋子的其他在场棋子中选择。视线从各观察者出发，按当时的遮挡和视线能力计算。响应时仍须在场且对效果座位可见，可继续按座位等条件筛选。旧存档没有记录时没有候选。
 - `figure.defeated` 可用 `defeat.figure.reinforceCost` 读取被击败棋子单位定义的增援费用。用 `defeat.figure.unique` 读取同一单位是否独特，返回布尔值。两者均受部署组可见性限制。`source.attachedGroup` 指来源牌当前所附的可见部署组。可比较 `defeat.groupId` 和 `source.attachedGroup`，并用 `defeat.lastInGroup` 确认全组被击败，再用 `finishAgenda` 处理牌。
 - `figure.defeated` 可用 `defeat.figure.cost` 读取被击败棋子的单体费用：单棋子单位取部署费，多棋子单位取补员费，同伴为 0。用 `defeat.figure.unitDefId` 认出是哪个单位，例如 `{"type":"compare","ref":"defeat.figure.unitDefId","operator":"eq","value":"guard"}`。同样受部署组可见性限制。
-- `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含同格和相邻的目标，`adjacent` 只选相邻对象。
+- `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。设 `ignoreFigures: true` 时只忽略挡线棋子，地图遮挡照常判定。`includeSelf: true` 将来源棋子加入友方候选。要求 `lineOfSight: true` 时，明确设置 `includeSelf: true` 也允许视线起点选中场上的自己，适用于不限阵营的选人。其他筛选仍生效。`range: 1` 包含同格和相邻的目标，`adjacent` 只选相邻对象。
 - `minFigureCost` 和 `maxFigureCost` 可为 `figure` 或 `hero` 设置费用下限和上限，均包含边界。两项都接受非负整数或数值表达式，也可放在 `nearFigure` 内筛选相邻棋子。单棋子组按部署费，多棋子组按增援费，同伴按零计算。用 `{ ref: "threat-level" }` 可按当前威胁等级判断。
 - `minDamage` 按棋子当前已承受的伤害筛选 `figure` 或 `hero`。下限为非负整数，填 1 可只列出有伤害的棋子。
 - `minStrain` 筛选当前疲劳达到指定下限的 `figure` 或 `hero`。`strainBelowEndurance: true` 要求目标有耐力，且疲劳严格少于含属性修正的当前耐力。
@@ -548,6 +548,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 遭遇战中，地图 `tileCells` 的每个实例和剧本标有 `controlTile: true` 的区域都可单独选择。编号冲突时只使用剧本定义，未揭示的区域不会从地图补回。选择范围包含同格和相邻格，判定板块控制只算实际占格。未标注板块时提供手动结算选项，不从背景图推算。标记按实例编号处理，仅选未被携带的正面标记或可计分的背面任务标记。先排除不参与控制的棋子再扣减，双方都还有人就继续争夺。轮末效果、控制计分和补抽完成后，换轮清除控制修正。
 - `{"type":"regionControlled","ref":"dock","value":"p1"}` 判断指定剧本区域是否已揭示且由该方独占。`value` 可填 `p1`、`p2`，或相对当前结算方的 `owner`、`opponent`。遭遇战的 `ref` 也可填场景 `regions` 的编号、内建部署区 `zone.self` 和 `zone.opponent`，或地图 `tileCells` 的实例编号。任一底座占格落在区域内才参与，邻格不算。双方都有或都没有参与时无人控制。区域和标记的控制都不计中立、失能和被 `control.check` 排除的棋子。区域随剧本通过 ZIP 导入。此条件不可用于 `control.check` 本身。
 - `{"type":"sourceControlsToken","ref":"panel"}` 要求来源棋子本人参与控制指定剧本标记，且该标记归本方独占。只认公开、正面、在场、未被携带且未失能的标记。`ref` 填剧本引用。和区域归属一样，不能在 `control.check` 条件内反查。
+- `{"type":"hasInteractionCandidate","ref":"source.figure","asHero":true}` 按棋子当前位置检查是否有合法互动目标。可选的 `asHero` 与 `chooseInteract` 相同，默认关闭。不能用于 `interact.check`。
 - `{"type":"canInteract","ref":"source.figure"}` 判断棋子当前能否互动，遵守 `blockInteraction` 限制。任务用 `source.activationActor` 提供互动时要加这个条件，因为它不走 `action.interact`，也不触发 `interact.*` 时点。不能在 `interact.check` 里使用。
 - `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`sharedTag` 需要 `ref` 和 `otherRef`，两者可引用可见棋子或本效果刚展示的部署组 `revealedGroup`；至少有一个单位特性同时存在于两项引用时成立。`otherRef` 仅用于 `sharedTag`。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
@@ -2125,7 +2126,7 @@ type StoryResultDef = {
 | `token.settleGroup` | `groupRef, index?, refs, damage, reason?`。移除该组上匹配的全部挂标，默认记录 `removed`。用枚数乘以非负整数 `damage`，给指定在场棋子一次伤害。单棋子组可省略 `index`，如棋子已离场则只移除挂标。 |
 | `token.move` | `ref, placement`。为已摆在地图上且选择方可见的标记物选新格。标记物被携带、已移除或不可见时，本动作记失败，后续动作照常执行。移动保留原实例和状态。 |
 | `object.set` | `target, attackable?, locked?, healthDelta?`。对可攻击物件累加生命时，`healthDelta` 可用整数或 `{trackerId, multiplier}`。生命最低为 1，保留已有伤害、阵营限制和防御。 |
-| `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
+| `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。剧情关闭或恢复门时，跨门棋子推到最近合法空位。多个空位由归属席通过 `story.doorPush` 选格，选完接着执行后续动作。 |
 | `door.restore` | `doorId?` 指定一扇门，省略时处理当前地图的全部门。补回已拆除门的地图边及初始属性，伤害从 0 开始。在场门保留已有伤害、锁定和攻防属性。可用 `state: "open" \| "closed"` 同时设置目标门的开关。省略时在场门保留当前开关，补回的门使用地图初值。补回的门沿用本场首开记录。 |
 | `map.edge.set` | `edgeId, state: "present" \| "removed"`。移除当前地图上的非门边，或按剧本地图初始属性恢复。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。`tracker.adjust` 也可用 `figureCount: {where, weightBy?}` 或 `cardCount: {zoneId?, decks?, cardDefIds?, side?, multiplier?}` 代替 `delta`。`figureCount` 按棋盘上的符合条件棋子数增加计数器。`where` 使用棋子条件。`weightBy: "heroActivationTokens"` 时，每名战役英雄按其部署组的激活标记数计入，其他棋子各计 1。`weightBy: "figureCost"` 时，单棋子组按部署费用，多棋子组按每枚匹配棋子的增援费用累计，同伴和缺少费用的棋子计 0。`cardCount` 按当前启用牌区中符合定义筛选的牌数增加计数器，未指定 `zoneId` 时统计所有牌区。`decks`、`cardDefIds` 和 `side` 是定义筛选，`multiplier` 默认为 1。停用牌和没有定义的牌不计入。 |

@@ -3939,12 +3939,11 @@ a.button.primary {
 .cp-bar .ed-title:focus {
   border-color: var(--line-2);
 }
-.cp-notice {
-  font-size: 12px;
-  color: var(--muted);
-}
-.cp-notice.bad {
-  color: var(--danger);
+/* 战役页比窗口长，失败提示钉在窗口顶上，不跟着页面滚走。 */
+.cp-bar .toast {
+  position: fixed;
+  top: 12px;
+  z-index: 40;
 }
 .cp-mission {
   display: flex;
@@ -5817,6 +5816,10 @@ button:disabled .deploy-cost {
   gap: 8px;
   max-width: 100%;
   margin-left: auto;
+}
+/* 排在牌前面的选项靠左，牌跟在后面。 */
+.choice-options.ahead {
+  margin-left: 0;
 }
 /* 涌动花法这类选项文字很长：允许折行、不超过状态条宽度，否则会伸出地图右沿被截掉。 */
 .choice-options button {

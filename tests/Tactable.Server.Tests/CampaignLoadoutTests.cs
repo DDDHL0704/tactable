@@ -841,7 +841,7 @@ public sealed class CampaignLoadoutTests
                 [
                   {"id":"grant-signal","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                    "mode":"triggered","timing":["activation.start"],
-                   "operations":[{"type":"changeMarker","target":{"kind":"self"},"markerId":"signal","delta":1}]},
+                   "operations":[{"type":"changeMarker","target":{"kind":"self"},"label":"信号标记","markerId":"signal","delta":1}]},
                   {"id":"signal-attack","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
                    "mode":"triggered","timing":["attack.declare"],"completion":{},
                    "conditions":{"type":"compare","ref":"attack.attacker.owner","operator":"eq","value":{"ref":"source.seat"}},
@@ -884,6 +884,7 @@ public sealed class CampaignLoadoutTests
 
         table = await hero.Apply(attack, game.Token);
         Assert.Equal("effect", table.Action.Choice?.Kind);
+        Assert.Equal("花费 1 枚信号标记并使用", table.Action.Choice!.Options!.Single(option => option.Id == "pay").Label);
         table = await hero.Apply(ResolveChoice(table, useSetup ? "pay" : "@skip"), game.Token);
         if (useSetup)
         {
