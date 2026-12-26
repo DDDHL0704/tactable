@@ -90,6 +90,20 @@ internal sealed class PackageStore(Database database)
         var scripts = (previous?.Scenarios ?? []).Where(scenario => scenario.Script is not null).ToDictionary(scenario => scenario.Id);
         PackageValidation.Require(scripts.Keys.All(id => package.Scenarios!.Any(scenario => scenario?.Id == id)),
             "含剧本的场景只能通过 ZIP 移除");
+        // 用本事务的原包重建公开地图。只恢复完全没改过的投影，避免覆盖真实地图编辑。
+        if (previous is not null && package.Maps is not null
+            && previous.Scenarios.Any(scene => scene.Script?.Regions?.Any(region => region.Hidden) == true))
+        {
+            var shown = StoryMapReveal.PublicMaps(previous).ToDictionary(map => map.Id);
+            var originals = previous.Maps.ToDictionary(map => map.Id);
+            package = package with
+            {
+                Maps = package.Maps.Select(map => map?.Id is { } id && shown.TryGetValue(id, out var visible)
+                    && !ReferenceEquals(visible, originals[id])
+                    && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(visible, Database.Json),
+                        JsonSerializer.SerializeToElement(map, Database.Json)) ? originals[id] : map!).ToArray()
+            };
+        }
         var editedBooks = (package.Storybooks ?? []).ToLookup(book => book?.Id);
         package = package with
         {
