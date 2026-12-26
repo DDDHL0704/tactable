@@ -722,6 +722,51 @@ public sealed class EffectRuntimeTests
         }));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneSpaceMeansAdjacentEvenFromALookoutSpace(bool wall)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = TestRoom((await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!);
+        var map = room.Board.Map with
+        {
+            LookoutCells = [[1, 1]],
+            Edges = wall ? [new("v:2,0", "wall", false), new("v:2,1", "wall", false), new("v:2,2", "wall", false)] : []
+        };
+        room = room with { Board = room.Board with { Map = map } };
+        room.Board.Figures.AddRange([
+            NoticeFigure("scout", "scouts", "p1", Unit, 1, 1), NoticeFigure("rival", "rivals", "p2", Enemy, 2, 1)
+        ]);
+        var effect = Effect("reach", "unit", Unit, RuleTiming.ActivationStart);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", "scout");
+        var values = new Dictionary<string, JsonElement> { ["attack.target"] = JsonSerializer.SerializeToElement("rival") };
+        var execution = new EffectExecution(new(room, room.Board, "p1", null, new RuleHooks(), new("reach")),
+            new(source, new(RuleTiming.ActivationStart, "activation", null), new("p1", "scout", Values: values)));
+        bool Has(TargetSpec target) => execution.Matches(new("hasTargets") { Target = target });
+        bool Near(int spaces) => execution.Matches(new("distance") { Ref = "attack.target", Distance = spaces });
+        TargetSpec rival = new("range") { ObjectKind = "figure", Relation = "enemy" };
+
+        Assert.Equal(!wall, Has(rival with { Range = 1 }));
+        Assert.Equal(!wall, Has(new("adjacent") { ObjectKind = "figure", Relation = "enemy" }));
+        Assert.Equal(!wall, Near(1));
+        Assert.True(Has(rival with { Range = 2 }));
+        Assert.True(Near(2));
+
+        // 爆破也只到相邻的格。写明 2 格以上的按数格。
+        var actions = new BoardActions(room, room.Board, "p1", default);
+        List<AttackTarget> Blast(int radius) => [.. actions.BlastTargets(new("figure", "scout"), new(1, 1), radius)];
+        Assert.Equal(!wall, Blast(1).Contains(new("figure", "rival")));
+        Assert.Contains(new("figure", "rival"), Blast(2));
+
+        // 标记物的控制权同样看同格或相邻。
+        var beacon = new TokenView("beacon", null, "信标", "#806040", 1, 1, true, null);
+        room.Board.Tokens.Add(beacon);
+        room.Board.Figures.RemoveAll(figure => figure.Id == "scout");
+        Assert.Equal(wall ? null : "p2", TableGeometry.TokenController(room, room.Board, beacon, TableGeometry.For(room.Board, room.Package)));
+    }
+
     [Fact]
     public async Task TargetSpecFiltersCurrentConditionCategoryAndAdjustedEndurance()
     {
