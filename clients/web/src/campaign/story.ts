@@ -312,7 +312,7 @@ export type MissionResult = {
 export type StoryState = {
   storybookId: string;
   missionId: string;
-  /** 第几个任务（从 1 数），简报上用。 */
+  /** 这场战役打到第几场（从 1 数，支线也算），简报上用。星图上的“任务几”只数剧情关，两个数对不上，所以叫法分开。 */
   missionNo: number;
   briefing: StoryText;
   /** 故事书的开场，只在第一个任务有。 */

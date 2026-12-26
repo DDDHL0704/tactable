@@ -13,7 +13,6 @@ import { MapThumb } from "../table/MapThumb";
 import { origName, zhName } from "../table/labels";
 import {
   bookName,
-  cn,
   sideName,
   storyOrig,
   storyZh,
@@ -138,7 +137,7 @@ export function Briefing(props: {
           <div className="brief-titles">
             {(no || book) && (
               <p className="brief-meta">
-                {no ? <span>任务{cn(no)}</span> : null}
+                {no ? <span>{`第 ${no} 场`}</span> : null}
                 {book && <span>{bookName(book)}</span>}
               </p>
             )}
