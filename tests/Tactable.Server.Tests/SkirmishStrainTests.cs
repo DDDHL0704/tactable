@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Game = Tactable.Server.Tests.SkirmishOpeningTests.Game;
@@ -30,7 +33,11 @@ public sealed class SkirmishStrainTests
             Conditions = [new("bleed", "流血", "#cc0000")],
             Cards = [.. demo.Cards, new CardDef("pressure", "压制", "upgrade", 1, null, null, null)
                 { SkirmishUpgrade = new(null, "regular") { DoubleEnemyStrainDiscard = true } }],
-            Effects = []
+            Effects =
+            [
+                new("refund", 1, new("card", "p1-card-01"), "triggered", [RuleTiming.CardDiscard],
+                    [JsonSerializer.Deserialize<EffectOp>("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""", Database.Json)!])
+            ]
         });
         var group = await game.Group("p1", 1);
         var ally = await game.Group("p1", 3);
@@ -42,6 +49,8 @@ public sealed class SkirmishStrainTests
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         for (var i = 1; i <= deck; i++)
             await game.Red.Apply(new { type = "card.add", defId = $"p1-card-0{i}", zoneId = "p1-deck" }, game.Token);
+        // 已在弃牌区的同名牌不响应新一次弃置。
+        await game.Red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-discard" }, game.Token);
         if (doubled)
             await game.Blue.Apply(new { type = "card.add", defId = "pressure", zoneId = "p2-play" }, game.Token);
         await game.Red.Apply(new { type = "figure.adjust", figureId = id, conditionsAdd = new[] { "bleed" } }, game.Token);
@@ -74,7 +83,8 @@ public sealed class SkirmishStrainTests
         Assert.Null(view.Action.Choice);
         Assert.Equal(defeated, Figure(view).Defeated);
         var discarded = option is null or "@skip" ? 0 : deck;
-        Assert.Equal(discarded, Cards(view, "p1-discard").Length);
+        Assert.Equal(1 + discarded, Cards(view, "p1-discard").Length);
+        Assert.Equal(discarded > 0 ? 1 : 0, view.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
         Assert.All(Cards(view, "p1-discard"), card => Assert.True(card.FaceUp));
         Assert.Equal(deck - discarded, view.Zones.Single(z => z.Id == "p1-deck").Count);
         if (!defeated)
@@ -108,7 +118,7 @@ public sealed class SkirmishStrainTests
             Assert.False(Figure(undone).Defeated);
             Assert.Equal(0, Figure(undone).Damage);
             Assert.Equal(deck, undone.Zones.Single(z => z.Id == "p1-deck").Count);
-            Assert.Empty(Cards(undone, "p1-discard"));
+            Assert.Single(Cards(undone, "p1-discard"));
         }
 
         FigureView Figure(TableView v) => v.Figures.Single(f => f.Id == id);

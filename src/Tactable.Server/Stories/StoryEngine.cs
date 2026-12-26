@@ -684,7 +684,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         logs.Add(StoryVisibility.CanSeeEvent(item, details, "p2") ? title
             : title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") });
         RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId,
-            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves));
+            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves, state.Events.Count));
     }
 
     private StoryLog EventTitle(StoryEventDef item, string? timing)
@@ -745,8 +745,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             {
                 if (batch is not null)
                 {
-                    var key = frame.Timing == StoryBatch.SignalTiming
-                        ? $"mission-event:{item.Id}:{signalEventStart}" : $"mission-event:{item.Id}";
+                    // 同一批次可以多次购买同一选项。事件序号随动作帧保存，续跑时不变。
+                    var key = $"mission-event:{item.Id}:{frame.EventNumber}";
                     EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, key,
                         new(Seat: StoryVisibility.SeatOf(item.Audience) ?? interactionSeat ?? batch.Seat,
                             Values: EffectRuntime.Fields(("mission.id", state.MissionId),

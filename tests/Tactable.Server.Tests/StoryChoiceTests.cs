@@ -87,6 +87,14 @@ public sealed class StoryChoiceTests
                 "actions":[{"type":"tracker.adjust","id":"panic","delta":1}]}
             ]
             """);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"]!.AsArray().Add(JsonNode.Parse("""{"id":"bonus","name":"奖励","value":0}"""));
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"bonus","schemaVersion":1,"source":{"kind":"scenario"},"mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"spend-one"},
+              "operations":[{"type":"resource","target":"p1","resourceId":"bonus","delta":1}]}]
+            """);
+        package["effects"]![0]!["source"]!["ref"] = package["scenarios"]![0]!["id"]!.GetValue<string>();
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
@@ -106,6 +114,8 @@ public sealed class StoryChoiceTests
         var finished = await officer.Apply(Resolve(second, "spend-one", "repeat-spend-second"), token);
         Assert.Null(finished.Action.Choice);
         Assert.Equal(0, finished.Trackers.Single(tracker => tracker.Id == "supplies").Value);
+        Assert.Equal(2, finished.Story!.Events.Count(entry => entry.Id == "spend-one"));
+        Assert.Equal(2, finished.Trackers.Single(tracker => tracker.Id == "bonus").Value);
         Assert.Equal(2, finished.Trackers.Single(tracker => tracker.Id == "panic").Value);
     }
 
