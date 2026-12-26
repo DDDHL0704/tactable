@@ -899,6 +899,8 @@ internal static class StoryValidation
                 && options.All(o => o is not null && Has(tokenRefs, o.Ref)
                     && (o.When is null || ValidCondition(o.When) && IsBoardCondition(o.When)))
                 && options.Select(o => o.Ref).Distinct().Count() == options.Length,
+            "token.dropOn" => Has(tokenRefs, action.Ref) && ValidTokenRefs(action.Refs)
+                && !action.Refs!.Contains(action.Ref!) && action.ChooseSeat is null && action.Selector is null,
             "token.consume" => ValidTokenRefs(action.Refs)
                 && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason)
                 && (action.ChooseSeat is null || IsSeat(action.ChooseSeat)) && action.Damage is null or >= 0,

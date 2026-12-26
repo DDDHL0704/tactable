@@ -63,6 +63,7 @@ internal sealed partial class StoryEngine
         "token.assign" => AssignTokenFaces(action),
         "token.reveal" => RevealTokenFace(action.Ref),
         "token.carry" => CarryToken(action),
+        "token.dropOn" => DropOnToken(action),
         "token.consume" => ConsumeToken(action),
         "token.attachToGroup" => AttachTokenToGroup(action),
         "token.settleGroup" => SettleGroupTokens(action),
