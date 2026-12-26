@@ -21,6 +21,8 @@ internal sealed partial class RuleBatchContext
         IsPreview = preview;
         this.hooks = hooks;
         this.batch = batch;
+        // 旧存档只保留了整批记录，不能反推出上次玩家回答的位置。
+        batch.HookCountStart ??= batch.Scheduled.Count;
         story?.BindBatch(this);
     }
     // 只用来拦住互相触发的死循环。回合末几个单位各走几格，“进入一格”的效果正常就会触发二十多次。
@@ -242,9 +244,9 @@ internal sealed partial class RuleBatchContext
     private void Schedule(RuleTrigger trigger, string effectId, bool samePushPath = false)
     {
         // 清场的路线在进队前已确定。每格仍独立去重、结算，同一路线同一效果和时点只占一次防循环额度。
-        if (!samePushPath && (batch.Scheduled.Count(item => !item.SamePushPath) >= MaxHooksPerBatch ||
-            batch.Scheduled.Count(item => !item.SamePushPath && item.EffectId == effectId
-                && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming))
+        var recent = batch.Scheduled.Skip(batch.HookCountStart.GetValueOrDefault()).Where(item => !item.SamePushPath);
+        if (!samePushPath && (recent.Count() >= MaxHooksPerBatch ||
+            recent.Count(item => item.EffectId == effectId && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming))
             throw new OperationError("规则效果触发次数超过上限");
 
         batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key, samePushPath));
@@ -360,6 +362,8 @@ internal sealed partial class RuleBatchContext
     {
         var choice = batch.Choice!;
         batch.Choice = null;
+        // 玩家回答打断了自动连锁。只重置防循环计数，去重仍查整批。
+        batch.HookCountStart = batch.Scheduled.Count;
         // 另一方只代为作出响应，后续规则仍按原行动方执行。
         Seat = choice.ResumeSeat ?? Seat;
         var previous = Story?.CaptureHookState();

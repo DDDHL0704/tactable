@@ -1408,6 +1408,37 @@ public sealed class SpatialEffectTests
             Assert.IsType<PendingChoice>(pending.Choice).Options.Select(option => option.Id);
     }
 
+    [Theory]
+    [InlineData(1, 64)]
+    [InlineData(4, 256)]
+    public async Task AutomaticHookLimitsSurviveSaveAndResume(int effects, int limit)
+    {
+        var room = await Create(AttackFollowUpEffect);
+        var hooks = new RuleHooks();
+        for (var i = 0; i < effects; ++i)
+            hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, i, $"check-{i}", (_, _) => { });
+        hooks.Register(RuleTiming.AfterAction, RuleHookScope.Mission, 0, "extra", (_, _) => { });
+        RuleBatchContext Begin(RuleBatch b) => new(room, room.Board, "p1", null, hooks, b);
+        var batch = new RuleBatch("chain");
+        var rules = Begin(batch);
+        for (var i = 0; i < 64; ++i)
+            rules.Enqueue(RuleTiming.RoundStatus, $"step-{i}");
+        Assert.Equal(limit, batch.Scheduled.Count);
+
+        batch = RoundTrip(batch);
+        rules = Begin(batch);
+        // 整段上限用另一个时点验证，避免同时撞到单项上限。
+        var timing = effects == 1 ? RuleTiming.RoundStatus : RuleTiming.AfterAction;
+        var error = Assert.Throws<OperationError>(() => rules.Enqueue(timing, "more"));
+        Assert.Equal("规则效果触发次数超过上限", error.Message);
+
+        var legacy = RoundTrip(batch with { HookCountStart = null });
+        var restored = Begin(legacy);
+        Assert.False(restored.Enqueue(RuleTiming.RoundStatus, "step-0"));
+        Assert.True(restored.Enqueue(timing, "more"));
+        Assert.Equal(limit + 1, legacy.Scheduled.Count);
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 

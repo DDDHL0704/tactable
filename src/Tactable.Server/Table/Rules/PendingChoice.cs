@@ -56,6 +56,7 @@ internal sealed record RuleBatch(string Id)
     public PendingChoice? Choice { get; set; }
     public List<QueuedRuleHook> Queue { get; set; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
+    public int? HookCountStart { get; set; }
     public StatusDeploymentOrder? PendingDeployment { get; set; }
     public List<PendingGroupAttachment> PendingGroupAttachments { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
