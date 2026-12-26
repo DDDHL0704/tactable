@@ -601,7 +601,8 @@ internal static class StoryValidation
         }
 
         private bool ValidDynamicPlacement(StoryPlacementDef placement, IEnumerable<StoryMapStage> allowedStages,
-            bool deploy = false, bool placeToken = false, int? deploymentSize = null, bool placeFigures = false)
+            bool deploy = false, bool placeToken = false, int? deploymentSize = null, bool placeFigures = false,
+            bool reserved = false)
         {
             if (!IsSeat(placement.Seat)
                 || placement.StrictRegion && placement.RegionId is null
@@ -611,6 +612,7 @@ internal static class StoryValidation
                 || (placement.Origin?.Kind == "deploymentRegions") != (placement.Origin?.RegionIds is not null)
                 || placement.Origin is { Cells: not null, Kind: not ("figureCells" or "splitCells") }
                 || placement.Origin is { NearestToOpenedDoor: true, Kind: not "deploymentRegions" }
+                || placement.Origin is { PerGroup: true } origin && (!reserved || origin.Kind != "deploymentRegions")
                 || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
 
@@ -795,7 +797,7 @@ internal static class StoryValidation
             "deploy.reserved" => !string.IsNullOrWhiteSpace(action.ReservationId)
                 && action.Cells is null && (action.Placement is { } placement
                     ? action.RegionId is null && placement is { Seat: "p1", AllowOccupied: false }
-                        && ValidDynamicPlacement(placement, allowedStages, deploy: true)
+                        && ValidDynamicPlacement(placement, allowedStages, deploy: true, reserved: true)
                     : allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true)),
             "deploy.openWindow" => action.MaxGroups is null or > 0
                 && (action.WindowCosts is not { } costs

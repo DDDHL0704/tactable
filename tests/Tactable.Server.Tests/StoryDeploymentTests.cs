@@ -787,8 +787,10 @@ public sealed class StoryDeploymentTests
             .Select(figure => figure.X!.Value));
     }
 
-    [Fact]
-    public async Task ReservedBatchUsesOnePointAndRetainsItsInteractionAndDeploymentRestrictions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReservedBatchChoosesPointOnceOrPerGroupAndRetainsRestrictions(bool perGroup)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -817,6 +819,8 @@ public sealed class StoryDeploymentTests
                "regionId":"yard","origin":{"kind":"deploymentRegions","regionIds":["west","east"]},"nearest":true}},
                {"type":"region.setActive","regionId":"east","active":true}]}]
             """);
+        if (perGroup)
+            script["events"]![0]!["actions"]![0]!["placement"]!["origin"]!["perGroup"] = true;
         script["interactions"] = JsonNode.Parse("""
             [{"id":"take-crate","target":{"kind":"token","ref":"crate"},"actor":{"seat":"p2"},
               "noNearby":{"distance":4,"figure":{"reservationIds":["scout-team","backup-team"]}}}]
@@ -852,9 +856,18 @@ public sealed class StoryDeploymentTests
         Assert.Null(hidden.Action.Choice?.Options);
         Assert.False((await hero.Do(Resolve(point, "8,0"), token)).Ok);
         var placed = await officer.Apply(Resolve(point, "8,0"), token);
+        if (perGroup)
+        {
+            Assert.Equal("story.placeCell", placed.Action.Choice?.Kind);
+            Assert.Equal(new[] { "2,0", "8,0" }, placed.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.DoesNotContain("east", placed.Story!.ActiveRegions!);
+            var pending = await hero.View(view => view.Seq == placed.Seq, token);
+            Assert.DoesNotContain(pending.Groups, group => group.Owner == "p1");
+            placed = await officer.Apply(Resolve(placed, "2,0"), token);
+        }
         Assert.Null(placed.Action.Choice);
         Assert.Contains("east", placed.Story!.ActiveRegions!);
-        Assert.Equal(new[] { 8, 9, 10 }, placed.Figures.Where(figure =>
+        Assert.Equal(new[] { 8, 9, perGroup ? 2 : 10 }, placed.Figures.Where(figure =>
             figure.GroupId == scoutGroup.Id || figure.GroupId == techGroup.Id).Select(figure => figure.X!.Value));
         Assert.All(placed.Figures.Where(figure => figure.GroupId == backup.Id), figure => Assert.Null(figure.X));
 
