@@ -155,9 +155,8 @@ internal sealed partial class BoardActions
             targetActions.AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
                 previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true,
                     FigureSightRegionId: modifiers?.FigureSightRegionId),
-                suppressAbilities: modifiers?.SuppressAbilities == true)
-                .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true
-                    && (required is null || candidate.Target == required))
+                suppressAbilities: modifiers?.SuppressAbilities == true, required: required)
+                .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true)
                 .Select(candidate => candidate.Target.Id).ToArray();
 
         AttackDef WeaponAttack(AttackWeapon weapon) => weaponAttackType is null ? weapon.Profile.Attack
@@ -459,10 +458,13 @@ internal sealed partial class BoardActions
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,
         AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false, AttackWeapon? weapon = null,
-        bool previewSight = false, AttackSight sight = default, bool suppressAbilities = false)
+        bool previewSight = false, AttackSight sight = default, bool suppressAbilities = false, AttackTarget? required = null)
     {
+        // 插入攻击会逐个预检目标，先排除其余对象，避免反复计算全场视线和攻击位置。
+        bool Matches(string kind, string id) => required is null || (required.Kind == kind && required.Id == id);
+
         foreach (var figure in board.Figures)
-            if (IsHostileAttackTarget(attacker, figure) && CanBeAttacked(figure) && figure.Id != excluded?.Id
+            if (Matches("figure", figure.Id) && IsHostileAttackTarget(attacker, figure) && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 // 指定原目标时只是在选择顺劈对象，不会宣告新攻击。
                 && (excluded is not null
                     ? FigureRules.CanBeTargeted(board, figure) // 顺劈不享受主目标特许。
@@ -471,18 +473,22 @@ internal sealed partial class BoardActions
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
 
-        if (figuresOnly)
+        if (figuresOnly || required?.Kind == "figure")
             yield break;
 
         foreach (var token in board.Tokens)
-            if (token.Health.HasValue && !token.IsIncapacitated && !IsCarriedInSkirmish(token.Id) && (excluded?.Kind != "token" || token.Id != excluded.Id)
+            if (Matches("token", token.Id) && token.Health.HasValue && !token.IsIncapacitated && !IsCarriedInSkirmish(token.Id)
+                && (excluded?.Kind != "token" || token.Id != excluded.Id)
                 && (board.Story is null ? TokenFaces.CanSee(room, board, token, seat) : StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
                 yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
 
+        if (required is not null && required.Kind != "door")
+            yield break;
+
         var doors = DoorObjects.Groups(room, board);
         foreach (var (id, state) in board.DoorObjects)
-            if (state.Health.HasValue && !state.IsIncapacitated && (excluded?.Kind != "door" || id != excluded.Id)
+            if (Matches("door", id) && state.Health.HasValue && !state.IsIncapacitated && (excluded?.Kind != "door" || id != excluded.Id)
                 && DoorObjects.Find(board, doors, id) is { } door && !DoorObjects.IsOpen(board, door))
                 yield return AssessTarget(geometry, attacker, attack, new("door", id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
