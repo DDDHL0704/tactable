@@ -43,7 +43,7 @@ test("出错也放开", async () => {
   assert.equal(s.sent.length, 2);
 });
 
-test("参数不同是另一个操作；只有 requestId 不同算同一个", () => {
+test("参数不同是另一个操作；只有 requestId、seq 不同算同一个", () => {
   const s = sender();
   void s.send({ type: "activation.start", groupId: "a" });
   void s.send({ type: "activation.start", groupId: "b" });
@@ -51,6 +51,9 @@ test("参数不同是另一个操作；只有 requestId 不同算同一个", () 
   void s.send({ type: "effect.activate", effectId: "e", requestId: "1" });
   void s.send({ type: "effect.activate", effectId: "e", requestId: "2" });
   assert.equal(s.sent.length, 3);
+  void s.send({ type: "door.toggle", edgeId: "d", seq: 1 });
+  void s.send({ type: "door.toggle", edgeId: "d", seq: 2 });
+  assert.equal(s.sent.length, 4);
 });
 
 test("计分和掷骰结果的加减每点都发，花涌动不算加减", () => {
