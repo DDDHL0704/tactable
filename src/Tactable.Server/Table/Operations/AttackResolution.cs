@@ -442,6 +442,20 @@ internal sealed partial class BoardActions
         var resolution = FinalAttackResolution();
         var roll = CurrentAttackRoll;
         UpdateAttackRoll(WithAttackTally(roll, resolution, SurgeAbilities(roll.Target!.Kind == "figure")));
+        // 相邻英雄可能把物件伤害完全抵消。先检定，再决定是否询问顺劈和结算爆破。
+        var state = CurrentAttack;
+        var target = state.Position!.Target;
+        if (target.Kind != "figure" && state.DamageReplacement is null && resolution.Outcome!.Damage > 0)
+        {
+            var token = target.Kind == "token" ? board.Tokens.Find(t => t.Id == target.Id) : null;
+            var door = target.Kind == "door" ? DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) : null;
+            var defense = (token?.AttackRules ?? board.DoorObjects.GetValueOrDefault(target.Id)?.AttackRules)?.Defense;
+            if (defense?.AdjacentHeroTest is { } attribute
+                && QueueObjectGuard(rules, token, door, target, resolution.Outcome.Damage, "攻击",
+                    StoryVisibility.Intersect(roll.TargetAudience, AttackAudience(state.AttackerId, target)),
+                    state.AttackerId, state.Id, attribute))
+                return;
+        }
         OfferCleave(rules, resolution);
     }
 

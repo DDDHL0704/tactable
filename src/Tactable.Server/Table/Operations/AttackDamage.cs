@@ -44,6 +44,8 @@ internal sealed partial class BoardActions
             {
                 "zero" => 0,
                 "strain" => ApplyAttackStrain(rules, target, outcome.Damage, audience),
+                _ when state.GuardedDamage is { } amount => ApplyObjectAttackDamage(rules, target, amount, "攻击",
+                    StoryVisibility.Intersect(audience, AttackAudience(state.AttackerId, target)), state.AttackerId, guarded: true),
                 _ => ApplyAttackDamage(rules, target, outcome.Damage, "攻击", audience, damagedFigures, state.Id)
             };
             if (state.DamageReplacement is { } replacement)
@@ -98,9 +100,8 @@ internal sealed partial class BoardActions
         var target = CurrentAttack.Position!.Target;
         if (outcome.Damage <= 0 || CurrentAttack.DamageReplacement == "zero")
             return false;
-        // 物件的伤害可能还要等相邻英雄检定，这里只看有没有被替代。
         if (target.Kind != "figure")
-            return CurrentAttack.DamageReplacement is null;
+            return CurrentAttack.DamageReplacement is null && CurrentAttack.GuardedDamage != 0;
         return board.Figures.Find(figure => figure.Id == target.Id) is { } figure && CanBeAttacked(figure)
             && (CurrentAttack.DamageReplacement == "strain"
                 ? FigureDamage.StrainDamage(room, board, figure, outcome.Damage)
