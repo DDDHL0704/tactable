@@ -18,6 +18,8 @@ const SEATS: Seat[] = ["p1", "p2"];
 const POLL_MS = 4000;
 /** 页面藏着时几次才读一次：轮到自己整备要能提醒，但不用那么勤。 */
 const HIDDEN_EVERY = 5;
+/** 断线或代理报 5xx，服务器没给说法：别把一句英文甩给玩家（ZS-041）。 */
+const noAnswer = (e: unknown) => e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && !e.body?.error);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** 草稿和它依据的存档。base 是开始改时存档的样子，用来分清哪部分是自己改的。 */
@@ -87,6 +89,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 读存档被挡住时是这个战役正开着的房间（可能还没有），否则是 null。
   const [waiting, setWaiting] = useState<RoomSummary[] | null>(null);
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
+  // 内容包没读到的原因，和 notice 分开放：补读到了只清这一条。pkgLost 给轮询看，补读一次就放下，再失败再记。
+  const [pkgError, setPkgError] = useState<string | null>(null);
+  const [pkgTry, setPkgTry] = useState(0);
+  const pkgLost = useRef(false);
   const [scenarioId, setScenarioId] = useState("");
   const [busy, setBusy] = useState(false);
   // 连点"开始任务"会建出两个房间；busy 要等重渲染，用 ref 当场挡住。
@@ -123,6 +129,11 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     let skipped = 0;
     const tick = async () => {
       if (document.hidden && ++skipped % HIDDEN_EVERY) return;
+      // 上次没读到内容包（多半是断网），跟着轮询和切回窗口补读，不然星图和整备台一直出不来（ZS-136）。
+      if (pkgLost.current) {
+        pkgLost.current = false;
+        setPkgTry((n) => n + 1);
+      }
       // 只读、不碰草稿，存档锁着（正在提交）时照读。读失败留着上一份。
       api.activeChoices().then(
         (l) => live && setChoices(l),
@@ -165,15 +176,25 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const storied = Boolean(campaign?.story);
   useEffect(() => {
     if (!packageId) return;
+    let live = true;
     // 按书走的读建档时存下的那份（ZS-030）；自由战役每关现开，用现在安装的包。
     (storied ? api.campaignPackage(campaignId) : api.package(packageId)).then(
       (p) => {
+        if (!live) return;
         setPkg(p);
+        setPkgError(null);
         setScenarioId(p.scenarios[0]?.id ?? "");
       },
-      (e) => setNotice(e.message),
+      (e) => {
+        if (!live) return;
+        pkgLost.current = true;
+        setPkgError(noAnswer(e) ? "没连上服务器，战役内容还没读到，连上后会自动补读" : e.message);
+      },
     );
-  }, [campaignId, packageId, storied]);
+    return () => {
+      live = false;
+    };
+  }, [campaignId, packageId, storied, pkgTry]);
 
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
@@ -273,7 +294,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
 
   if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice ?? undefined} hint={invite ? inviteHint() : null} />;
   // 故事书的名字、星图和整备都在内容包里：没读到之前不先画朴素版，免得打开时闪一下。读不到（有提示）时才退回去。
-  if (campaign?.story && !pkg && !notice) return <div className="campaign-page"><p className="muted">载入中…</p></div>;
+  if (campaign?.story && !pkg && !pkgError) return <div className="campaign-page"><p className="muted">载入中…</p></div>;
   if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
@@ -361,9 +382,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       // 版本冲突的回应里带着最新存档，先收下再提示后端的原话。
       const latest = conflictCampaign(e);
       if (latest) adopt(latest);
-      // 断线或代理报 5xx 时服务器没给说法，这一步可能成了也可能没成：别只甩一句英文（ZS-041）。
-      const lost = e instanceof TypeError || (e instanceof ApiError && e.status >= 500 && !e.body?.error);
-      setNotice(lost ? "没连上服务器，刚才这一步可能没成，连上后先核对" : e instanceof Error ? e.message : String(e));
+      // 没等到服务器回话，这一步可能成了也可能没成。
+      setNotice(noAnswer(e) ? "没连上服务器，刚才这一步可能没成，连上后先核对" : e instanceof Error ? e.message : String(e));
     } finally {
       lock.current = false;
       setBusy(false);
@@ -591,10 +611,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         {/* 按故事书走的战役：名字在星图上面的大标题里改，顶栏不再重复一遍。 */}
         {!campaign.story && <input className="ed-title" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
         <span className="spacer" />
-        {/* 浮在窗口上：页面长，滚到下面点按钮时失败了也看得见（ZS-041）。内容包没读到时留着，它就是页面空着的原因。 */}
-        {notice && (
-          <div className="toast" role="alert" onClick={() => pkg && setNotice(null)}>
-            {notice}
+        {/* 浮在窗口上：页面长，滚到下面点按钮时失败了也看得见（ZS-041）。内容包没读到的那条点不掉，它就是页面空着的原因，补读到了自己消失。 */}
+        {(notice ?? pkgError) && (
+          <div className="toast" role="alert" onClick={() => setNotice(null)}>
+            {notice ?? pkgError}
           </div>
         )}
         <MuteButton />
