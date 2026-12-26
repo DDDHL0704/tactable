@@ -275,12 +275,13 @@ internal sealed partial class StoryEngine
         return group;
     }
 
-    private GroupView FinishDeployment(GroupView group)
+    private GroupView FinishDeployment(GroupView group, bool newlyDeployed)
     {
         state.UnrevealedReserveGroups.Remove(group.Id);
-        if (!group.SetAside)
-            return group;
+        // 规则参考手册第 10 页。整组重新部署时就绪，补员不能刷新本轮激活。
         var placed = group with { SetAside = false };
+        if (newlyDeployed)
+            placed = placed.WithActivations(group.ActivationTokens, 0);
         board.Groups[board.Groups.IndexOf(group)] = placed;
         return placed;
     }
@@ -333,7 +334,7 @@ internal sealed partial class StoryEngine
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
             BoardActions.DeploymentPush(batch, figure);
         }
-        group = FinishDeployment(group);
+        group = FinishDeployment(group, !wasDeployed);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");

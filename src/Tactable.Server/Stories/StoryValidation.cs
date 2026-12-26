@@ -44,6 +44,18 @@ internal static class StoryValidation
                     $"故事书 {book.Id} 的流程节点 {step.Id} 的跳过目标无效");
                 Require(step.SkipStory is null || step.SkipTo is not null && ValidText(step.SkipStory),
                     $"故事书 {book.Id} 的流程节点 {step.Id} 的跳过剧情无效");
+                if (step.ReserveStepId is { } reserve)
+                {
+                    var target = flow.Steps.FirstOrDefault(candidate => candidate.Id == reserve);
+                    // 跨一步只允许越过固定去向的支线，否则选中的任务可能永远到不了。
+                    Require(book.Preparation is not null && step.Id != flow.Start && target is { Kind: "choice" }
+                        && (reserve == step.Id && (!sideChoice || book.Preparation?.SideDeck is null)
+                            || sideChoice && step.Next == reserve && step.SkipTo is null
+                            && step.ByResult is not { Count: > 0 } && target.ReserveStepId is null
+                            && target.MissionIds is { Length: > 0 } ids
+                            && ids.All(id => id is not null && missions.GetValueOrDefault(id)?.Kind is "story" or "finale")),
+                        $"故事书 {book.Id} 的流程节点 {step.Id} 关末选关目标无效");
+                }
                 var stepMissions = step.MissionIds ?? [step.MissionId!];
                 foreach (var (resultId, route) in step.ByResult ?? [])
                 {

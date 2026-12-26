@@ -134,7 +134,9 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (version is null)
             throw PreparationRules.BadRequest("请提交存档版本");
         CheckVersion(campaign, version, player);
-        if (campaign.Story!.Book.Preparation is null)
+        if (campaign.Story!.NeedsReservation)
+            throw PreparationRules.Conflict(PreparationRules.ReservationBlock);
+        if (campaign.Story.Book.Preparation is null)
             throw PreparationRules.Conflict("本故事书未启用整备");
         try
         {
@@ -224,6 +226,27 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
+    public Campaign ReserveMission(string id, ChooseStoryBranch request, Guid? player)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var campaign = RequireIdle(transaction, id, player, request.Version);
+        if (campaign.Story is not { NeedsReservation: true } story)
+            throw PreparationRules.Conflict("关末选关已过期，请刷新战役");
+        var branch = CampaignBranch.Require(campaign, request, player);
+        story = request.OptionId == "skip"
+            ? story.Skip(story.Step!, branch.Seat, campaign.Tasks.Length)
+            : story with { Reservation = new(branch.StepId, request.OptionId["mission:".Length..]) };
+        campaign = campaign with { Story = story, UpdatedAt = DateTimeOffset.UtcNow };
+        // 跳过可选任务可能立刻需要选主线。所有关末选择完毕后只开一次原有整备。
+        if (!story.NeedsReservation && story.Forced.Length == 0 && story.DeferredPreparation is { } round)
+            campaign = PreparationRules.StartRound(campaign with { Story = story with { DeferredPreparation = null } }, round);
+        campaign = Save(transaction, campaign);
+        transaction.Commit();
+        logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 关末选择节点 {StepId}", id, branch.Seat, branch.StepId);
+        return campaign;
+    }
+
     public Campaign SkipStep(string id, SkipStoryStepRequest request, Guid? player)
     {
         using var connection = database.Open();
@@ -237,12 +260,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw new CampaignException(StatusCodes.Status403Forbidden, "仅选择任务的座位可以跳过");
         campaign = campaign with
         {
-            Story = story with
-            {
-                SideChoices = null,
-                Skipped = [.. story.Skipped, new(step.Id, seat, campaign.Tasks.Length) { Story = step.SkipStory }],
-                StepId = step.SkipTo
-            },
+            Story = story.Skip(step, seat, campaign.Tasks.Length),
             UpdatedAt = DateTimeOffset.UtcNow
         };
         campaign = Save(transaction, campaign);
@@ -261,6 +279,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var campaign = RequireIdle(transaction, id, player, request.Version);
         if (campaign.Story?.SeatOf(player) != "p2")
             throw PreparationRules.Forbidden("仅英雄方可以报告正在整理物品");
+        if (campaign.Story.NeedsReservation)
+            throw PreparationRules.Conflict(PreparationRules.ReservationBlock);
         if (!CampaignLoadout.HasFixedMission(campaign))
             throw PreparationRules.Conflict("当前没有可整理物品的固定任务");
 
@@ -582,10 +602,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             };
             if (story.StepId is null && resolved.NextStepId is not null)
                 story = story with { PendingWinner = null, PendingEpilogue = null };
-            story = story.Advance(resolved, campaign.Tasks, room.MissionId) with
-            {
-                DeferredPreparation = resolved.Forced.Length > 0 ? round : null
-            };
+            story = story.Advance(resolved, campaign.Tasks, room.MissionId);
+            story = story with { DeferredPreparation = story.NeedsReservation || resolved.Forced.Length > 0 ? round : null };
         }
 
         if (settlement is not null)
@@ -603,7 +621,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         };
         if (abandonedStart?.AgendaPool is { } pool && campaign.Preparation is { } currentPreparation)
             campaign = campaign with { Preparation = currentPreparation with { AgendaPool = [.. pool] } };
-        if (round is not null && story is { Forced.Length: 0, Finished: false }
+        if (round is not null && story is { Forced.Length: 0, Finished: false, NeedsReservation: false }
             && campaign.Preparation?.Round is not { InProgress: true })
             campaign = PreparationRules.StartRound(campaign, round);
         if (settlement is null)

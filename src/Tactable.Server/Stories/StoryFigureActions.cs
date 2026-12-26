@@ -89,12 +89,8 @@ internal sealed partial class StoryEngine
         if (transfersActivation && active!.Seat != targetOwner)
             throw new OperationError("只能把剩余行动交给同方棋子");
 
-        if (destination is null)
-        {
-            var unit = room.Package.Units.Single(unit => unit.Id == definition.UnitDefId);
-            destination = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
-            state.Groups[definition.Ref] = destination.Id;
-        }
+        // 替换也可能首次创建预留组，要一起登记剧情属性并刷新生命。
+        destination ??= GetOrCreateStoryGroup(definition);
 
         var targetIndex = board.Figures.FindIndex(figure => figure.Id == destination.FigureIds.Single());
         var target = board.Figures[targetIndex];
