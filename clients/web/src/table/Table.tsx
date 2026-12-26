@@ -2560,12 +2560,48 @@ function ChoicePanel({
     const picks = faces.filter((f) => !sameCard(f));
     const shared = faces.filter((f, i) => sameCard(f) && faces.findIndex((g) => g.key === f.key) === i).map((f) => f.def);
     const plain = picks.length ? shown.filter((o) => !picks.some((f) => f.o === o)) : shown;
+    // 能力和指令牌合在一个待选里时（#1253）服务器先列能力再列牌：排在牌前面的选项就摆在牌前面，不自己重排。
+    const firstCard = picks.length ? shown.indexOf(picks[0].o) : 0;
+    const [ahead, rest] = [plain.filter((o) => shown.indexOf(o) < firstCard), plain.filter((o) => shown.indexOf(o) >= firstCard)];
+    const optionButton = (o: (typeof plain)[number]) => {
+      const die = rolled(o) ?? faceOf(o);
+      const color = dieColor(o);
+      return (
+        <button
+          key={o.id}
+          className={armed === o.id ? "armed" : undefined}
+          disabled={sending}
+          onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
+          onMouseEnter={() => hover(o.id)}
+          onFocus={() => hover(o.id)}
+          onClick={() => {
+            if (touch.current && o.preview && armed !== o.id) {
+              setArmed(o.id);
+              hover(o.id);
+              return;
+            }
+            onResolve(o.id);
+          }}
+        >
+          {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
+          {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
+          {/* 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。 */}
+          {o.source && o.source.label !== choice.source?.label && !o.label.includes(o.source.label) && <small className="choice-src">{o.source.label}</small>}
+          {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : label(o)}
+        </button>
+      );
+    };
     return (
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">
           {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} onPeek={setPeek} />}
           {choice.prompt}
         </p>
+        {ahead.length > 0 && (
+          <div className="choice-options ahead" onMouseLeave={() => hover(null)}>
+            {ahead.map(optionButton)}
+          </div>
+        )}
         {faces.length > 0 && (
           <div className="choice-cards" onMouseLeave={() => setPeek(null)}>
             {shared.map((def) => (
@@ -2605,34 +2641,7 @@ function ChoicePanel({
         {peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} />}
         <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
-          {plain.map((o) => {
-            const die = rolled(o) ?? faceOf(o);
-            const color = dieColor(o);
-            return (
-              <button
-                key={o.id}
-                className={armed === o.id ? "armed" : undefined}
-                disabled={sending}
-                onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
-                onMouseEnter={() => hover(o.id)}
-                onFocus={() => hover(o.id)}
-                onClick={() => {
-                  if (touch.current && o.preview && armed !== o.id) {
-                    setArmed(o.id);
-                    hover(o.id);
-                    return;
-                  }
-                  onResolve(o.id);
-                }}
-              >
-                {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
-                {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
-                {/* 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。 */}
-                {o.source && o.source.label !== choice.source?.label && !o.label.includes(o.source.label) && <small className="choice-src">{o.source.label}</small>}
-                {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : label(o)}
-              </button>
-            );
-          })}
+          {rest.map(optionButton)}
         </div>
         {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
             放在按钮下面单独一行、常驻占位：估算变长只往下撑，按钮不挪位（审计 TAU-067）。 */}
