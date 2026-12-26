@@ -654,19 +654,23 @@ export function CardRow(p: {
 
 /**
  * 卡旁边的放大层，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。
- * 悬停时只看；点开时（tools）大图下面放这张牌的按钮，能点。
+ * 悬停时只看；点开时（tools）大图下面放这张牌的按钮，能点。手机横屏时说明和按钮排到牌的右边（peek-side）。
  */
 export function CardPeek({ def, rect, seat, manual, copyOf, weapon, tools }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean; copyOf?: CardDef; weapon?: string | null; tools?: ReactNode }) {
   return (
-    <Peek rect={rect} width={220} pinned={tools !== undefined}>
+    <Peek rect={rect} width={220} wide={508} pinned={tools !== undefined}>
       <div className={`card-peek mini-card ${seat}`}>
         <CardFace def={def} />
       </div>
-      <ZhNote name={def.name} nameZh={def.nameZh} text={def.textZh} />
-      {manual && <p className="peek-manual">平台不替这张牌结算，用的时候按牌面自己处理。</p>}
-      {weapon && <p className="peek-manual">装在「{weapon}」上。</p>}
-      {copyOf && <p className="peek-manual">实体牌是「{zhName(copyOf)}」，按上面这张结算。</p>}
-      {tools && <div className="peek-tools">{tools}</div>}
+      <div className="peek-side">
+        <div className="peek-notes">
+          <ZhNote name={def.name} nameZh={def.nameZh} text={def.textZh} />
+          {manual && <p className="peek-manual">平台不替这张牌结算，用的时候按牌面自己处理。</p>}
+          {weapon && <p className="peek-manual">装在「{weapon}」上。</p>}
+          {copyOf && <p className="peek-manual">实体牌是「{zhName(copyOf)}」，按这张结算。</p>}
+        </div>
+        {tools && <div className="peek-tools">{tools}</div>}
+      </div>
     </Peek>
   );
 }

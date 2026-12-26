@@ -1817,6 +1817,51 @@ select {
 .peek.pinned {
   pointer-events: auto;
 }
+.peek-side,
+.peek-notes {
+  display: contents;
+}
+/* 点开的比屏幕还高：在里面滚，按钮贴着底边，不用滚也点得到。 */
+.peek.tall {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.peek.tall .card-peek,
+.peek.tall .unit-peek {
+  flex: none;
+}
+.peek.tall .peek-tools {
+  position: sticky;
+  bottom: 0;
+}
+/* 手机横屏：牌在左，说明和按钮在右。说明太长时只滚说明那一块。 */
+.peek.side {
+  display: flex;
+}
+.peek.side .card-peek {
+  flex: none;
+  align-self: flex-start;
+  width: min(220px, calc(var(--peek-max) * 5 / 7));
+}
+.peek.side .peek-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.peek.side .peek-notes {
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.peek.side .peek-tools {
+  flex: none;
+}
 /* 指令牌的使用者（#901）：大图按钮上面单独一行，选中的那枚按下去。 */
 .command-users {
   display: flex;
