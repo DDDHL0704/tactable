@@ -41,16 +41,28 @@ internal sealed partial class BoardActions
         }
     }
 
+    private void ResumeGuardedAttack(RuleBatchContext rules, int damage)
+    {
+        board.Attack = CurrentAttack with { GuardedDamage = damage };
+        OfferCleave(rules, FinalAttackResolution());
+    }
+
     internal static void BeginObjectGuard(RuleBatchContext context, RuleTrigger trigger) =>
         ContinueObjectGuard(context, trigger.Data!.Value.Deserialize<ObjectGuard>(Database.Json)!, null);
 
     internal static void ContinueObjectGuard(RuleBatchContext context, ObjectGuard guard, bool? passed)
     {
         var board = context.Board;
+        var primary = board.Attack is { Completion: null } current && current.Id == guard.PrimaryAttackId;
+        var actions = new BoardActions(context.Room, board, guard.Seat, default, context);
         if (guard.Target.Kind == "token"
             ? !board.Tokens.Any(t => t.Id == guard.Target.Id && !t.IsIncapacitated)
             : board.DoorObjects.GetValueOrDefault(guard.Target.Id)?.InstanceId != guard.DoorInstance)
+        {
+            if (primary)
+                actions.ResumeGuardedAttack(context, 0);
             return;
+        }
 
         if (passed == true)
         {
@@ -72,7 +84,11 @@ internal sealed partial class BoardActions
             return;
         }
 
-        var actions = new BoardActions(context.Room, board, guard.Seat, default, context);
+        if (primary)
+        {
+            actions.ResumeGuardedAttack(context, guard.Damage);
+            return;
+        }
         var actual = actions.ApplyObjectAttackDamage(context, guard.Target, guard.Damage, guard.Source,
             guard.Audience, guard.Attacker, guarded: true);
         // 只改本次攻击主目标的实伤。爆破和顺劈不能覆盖主目标，也不改骰面合计。

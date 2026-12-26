@@ -112,11 +112,12 @@ public sealed class StoryTokenFacesTests
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, null)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic, bool? guardPasses)
+    [InlineData(false, null, 2)]
+    [InlineData(true, null, 2)]
+    [InlineData(true, true, 4)]
+    [InlineData(true, true, 3)]
+    [InlineData(true, false, 4)]
+    public async Task RandomTargetsHideFromBothSeatsUntilAttackedOrHurt(bool automatic, bool? guardPasses, int rolled)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -158,7 +159,7 @@ public sealed class StoryTokenFacesTests
             var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
             foreach (var face in die["faces"]!.AsArray())
             {
-                face!["damage"] = guardPasses is null ? 2 : 4;
+                face!["damage"] = rolled;
                 face["accuracy"] = 8;
                 face["surge"] = 0;
             }
@@ -214,11 +215,14 @@ public sealed class StoryTokenFacesTests
             Assert.Equal(direct.Label, attack.TargetLabel);
             if (guardPasses is { } passed)
             {
-                Assert.Equal(4, attack.Tally!.NetDamage);
-                Assert.Equal(passed ? 1 : 4, attack.DamageSuffered);
+                Assert.Equal(rolled, attack.Tally!.NetDamage);
+                Assert.Equal(passed ? rolled - 3 : rolled, attack.DamageSuffered);
                 Assert.Equal(attack.DamageSuffered, direct.Damage);
                 var checks = seat.Rolls.Where(r => r.Test is not null).ToArray();
-                Assert.Equal(4, checks.Length);
+                // 主目标实伤为零时，不应让相邻物件再做一轮爆破减伤检定。
+                Assert.Equal(attack.DamageSuffered == 0 ? 2 : 4, checks.Length);
+                if (attack.DamageSuffered == 0)
+                    Assert.All(seat.Figures.Where(f => f.UnitDefId == "p2-unit-3"), f => Assert.Equal(0, f.Damage));
                 Assert.All(checks, r => Assert.Equal(passed, r.Test!.Passed));
             }
             else
