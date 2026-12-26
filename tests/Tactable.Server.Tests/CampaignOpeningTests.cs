@@ -75,7 +75,7 @@ public sealed class CampaignOpeningTests
     public async Task UndoAllHeroPlacements(bool restart)
     {
         await using var storage = new TactableApp();
-        string room, owner;
+        string room, owner, heroId;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(80));
         var token = timeout.Token;
         await using (var app = new TactableApp(storage.DataPath))
@@ -85,6 +85,7 @@ public sealed class CampaignOpeningTests
                 p["scenarios"]![0]!["script"]!["chooseOpeningHeroPlacement"] = true);
             await game.JoinHero();
             owner = game.OfficerId;
+            heroId = game.HeroId;
             room = await game.Open("first");
             await using var hero = new TableSession(app, game.HeroId);
             var view = await hero.Connect(room, "英雄方", token);
@@ -101,18 +102,20 @@ public sealed class CampaignOpeningTests
             Assert.All(view.Figures.Where(f => f.Owner == "p2"), f => Assert.NotNull(f.X));
             if (!restart)
             {
-                await Check(hero);
+                Check(await hero.Apply(new { type = "undo" }, token));
                 return;
             }
         }
         await using var reloaded = new TactableApp(storage.DataPath);
         await using var officer = new TableSession(reloaded, owner);
         await officer.Connect(room, "指挥官方", token);
-        await Check(officer);
+        // 指挥官方可以撤销，但只有英雄方能看到恢复的待选内容。
+        await officer.Apply(new { type = "undo" }, token);
+        await using var returned = new TableSession(reloaded, heroId);
+        Check(await returned.Connect(room, "英雄方", token));
 
-        async Task Check(TableSession seat)
+        static void Check(TableView undone)
         {
-            var undone = await seat.Apply(new { type = "undo" }, token);
             Assert.Equal("story.chooseOpeningHero", undone.Action.Choice!.Kind);
             Assert.All(undone.Figures.Where(f => f.Owner == "p2"), f => Assert.Null(f.X));
         }
