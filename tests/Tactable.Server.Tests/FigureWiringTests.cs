@@ -186,17 +186,27 @@ public sealed class FigureWiringTests
         long seq;
         await using (var app = new TactableApp(storage.DataPath))
         {
-            RegisterBleedingBatch(app, out var target);
             using var http = app.CreateClient();
-            roomId = await TableSession.Create(http, token, "campaign");
+            // 真实行动在本人的激活内支付。用行动中的待选暂停，重启后接着结算流血。
+            var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            var order = new EffectDef("order", 1, new("unit", "p1-unit-1"), "activated", [RuleTiming.EffectActivate],
+                JsonSerializer.Deserialize<EffectOp[]>("""
+                    [{"type":"choose","choiceId":"route","prompt":"选择路线","required":true,
+                      "source":[{"id":"continue","label":"前进"},{"id":"hold","label":"留守"}]}]
+                    """, Database.Json)!) { Cost = new("action", 1) };
+            var package = demo with { Id = "resume-order", Effects = [order] };
+            using var imported = await http.PutAsJsonAsync("/api/packages/resume-order", package, token);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            roomId = await TableSession.Create(http, token, "campaign", package.Id);
             await using var player = new TableSession(app, playerId);
             await player.Join(roomId, "指挥官", "p1", token);
             var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
             figureId = created.Figures[^1].Id;
-            target.FigureId = figureId;
             await player.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
             await player.Apply(new { type = "figure.adjust", figureId, damage = 2, strain = 1, conditionsAdd = new[] { "bleed" } }, token);
-            var paused = await player.Apply(new { type = "round.end" }, token);
+            var active = await player.Apply(new { type = "activation.start", groupId = created.Groups[^1].Id, figureId }, token);
+            var action = Assert.Single(active.Action.Available, option => option.Type == "effect.activate");
+            var paused = await player.Apply(new { type = "effect.activate", effectId = action.Id }, token);
             choiceId = paused.Action.Choice!.Id!;
             seq = paused.Seq;
             Assert.False(paused.Figures.Single(figure => figure.Id == figureId).Defeated);
@@ -210,7 +220,6 @@ public sealed class FigureWiringTests
         }
 
         await using var restarted = new TactableApp(storage.DataPath);
-        RegisterBleedingBatch(restarted, out _);
         await using var restored = new TableSession(restarted, playerId);
         Assert.Equal(choiceId, (await restored.Connect(roomId, "指挥官", token)).Action.Choice!.Id);
         var finished = await restored.Apply(new { type = "choice.resolve", choiceId, optionId = "continue", seq, requestId = "继续行动" }, token);
@@ -223,7 +232,7 @@ public sealed class FigureWiringTests
         Assert.Equal(0, defeated.Strain);
         Assert.Empty(defeated.Conditions);
         Assert.Null(finished.PendingDefeat);
-        Assert.Contains(finished.Log, entry => entry.Seq == seq && entry.Text == "击败事件已处理");
+        Assert.Contains(finished.Log, entry => entry.Seq == seq && entry.Text.Contains("流血"));
 
         var undone = await restored.Apply(new { type = "undo" }, token);
         var original = undone.Figures.Single(figure => figure.Id == figureId);
@@ -629,27 +638,5 @@ public sealed class FigureWiringTests
             if (trigger.Data is { } data && data.TryGetProperty("operation", out var actual) && actual.GetString() == operation)
                 rules.Ask(rules.Seat, key, "继续结算行动", [new("continue", "继续")], key);
         });
-    }
-
-    private static void RegisterBleedingBatch(TactableApp app, out BleedingTarget target)
-    {
-        var fixture = new BleedingTarget();
-        target = fixture;
-        var hooks = app.Services.GetRequiredService<RuleHooks>();
-        hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "test.bleeding", (rules, _) =>
-        {
-            var figure = rules.Board.Figures.Single(figure => figure.Id == fixture.FigureId);
-            rules.Enqueue(RuleTiming.AfterAction, "已结算行动",
-                JsonSerializer.SerializeToElement(new { figureId = figure.Id, figure.GroupId, seat = figure.Owner }, Database.Json));
-            rules.Ask("p1", "test.bleeding", "继续结算行动", [new("continue", "继续")], "test.bleeding");
-        });
-        hooks.RegisterChoice("test.bleeding", (_, _, _) => { });
-        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat", (rules, _) =>
-            rules.Log("test.defeat", "击败事件已处理"));
-    }
-
-    private sealed class BleedingTarget
-    {
-        public string? FigureId { get; set; }
     }
 }
