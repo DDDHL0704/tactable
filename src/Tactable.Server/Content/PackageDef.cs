@@ -503,6 +503,8 @@ public sealed record AdjacentBlockDef(string Seat, int Block)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PerFigure { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IncludeSameSpace { get; init; }
 }
 
 public sealed record TokenEntryCost(string Seat, int Points, string? Attribute);

@@ -3942,7 +3942,11 @@ public sealed class AttackPipelineTests
     [InlineData(2, false, false, 2)]
     [InlineData(2, true, false, 3)]
     [InlineData(2, false, true, 3)]
-    public async Task ObjectAttackUsesAllowedSeatsAndAutomaticDefense(int guards, bool useDefenseDie, bool perFigure, int block)
+    [InlineData(1, false, false, 1, true, false)]
+    [InlineData(1, false, false, 2, true, true)]
+    [InlineData(2, false, false, 2, true, true)]
+    public async Task ObjectAttackUsesAllowedSeatsAndAutomaticDefense(int guards, bool useDefenseDie, bool perFigure, int block,
+        bool onTarget = false, bool includeSameSpace = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -3960,6 +3964,8 @@ public sealed class AttackPipelineTests
         original["attackable"] = JsonNode.Parse("""
             {"health":4,"attackerSeats":["p2"],"defense":{"block":1,"adjacentBlock":{"seat":"p1","block":1}}}
             """);
+        if (includeSameSpace)
+            original["attackable"]!["defense"]!["adjacentBlock"]!["includeSameSpace"] = true;
         if (perFigure)
             original["attackable"]!["defense"]!["adjacentBlock"]!["perFigure"] = true;
         if (useDefenseDie)
@@ -3995,7 +4001,7 @@ public sealed class AttackPipelineTests
         var stored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
         Assert.Equal(new[] { "p2" }, stored.Board.Tokens.Single(item => item.Id == target.id).AttackRules!.AttackerSeats);
         var attacker = await Deploy(hero, "p2-unit-1", "p2", 6, 2, token);
-        var opponent = await Deploy(commander, "p1-unit-1", "p1", guards == 0 ? 3 : 5, 1, token);
+        var opponent = await Deploy(commander, "p1-unit-1", "p1", onTarget ? 6 : guards == 0 ? 3 : 5, 1, token);
         if (guards > 1)
             await Deploy(commander, "p1-unit-1", "p1", 7, 1, token);
 

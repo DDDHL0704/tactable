@@ -398,6 +398,7 @@ internal static class StoryValidation
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
                         && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
+                    && (item.NoAdjacent is null || ValidInteractionFigure(item.NoAdjacent))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
                     && (item.Check is not { SharedProgress: true }
