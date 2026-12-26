@@ -79,7 +79,7 @@ internal sealed partial class EffectExecution
         // 待选可跨座位。收齐落点后一次应用，恢复待选时仍从原盘面重算。
         Board.Map = closedMap;
         foreach (var (figure, move) in placements)
-            MoveAlongPath(figure, [.. move.Path], push: true, trackRegions: false);
+            MoveAlongPath(figure, [.. move.Path], push: true);
         rules.Log("door.close", $"关闭{DoorLabel.For(Board.Map, door)}", Audience);
         state.Changed = true;
 

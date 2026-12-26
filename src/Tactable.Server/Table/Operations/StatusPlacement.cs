@@ -106,8 +106,10 @@ internal sealed partial class BoardActions
         var area = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId, board.Story);
         if (strict)
             area = area is null ? origins : area.Intersect(origins).ToHashSet();
-        var terrain = massive ? null : TableGeometry.Terrain(board, room.Package, figure, moving: true);
-        var allowed = massive ? StoryPlacement.Candidates(room, board, new(figure.Owner), area, [],
+        // 多格底座还要检查内部边，筛过合法落点再比较到部署点的距离。
+        var checkBase = massive || figure.W > 1 || figure.H > 1;
+        var terrain = checkBase ? null : TableGeometry.Terrain(board, room.Package, figure, moving: true);
+        var allowed = checkBase ? StoryPlacement.Candidates(room, board, new(figure.Owner), area, [],
             figure, deploy: true).ToHashSet() : null;
         var geometry = TableGeometry.For(board, room.Package);
         IEnumerable<(Cell Cell, int Distance)> Rank(HashSet<Cell> points)

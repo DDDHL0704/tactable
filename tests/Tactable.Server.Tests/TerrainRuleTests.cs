@@ -464,6 +464,47 @@ public sealed class TerrainRuleTests
         Assert.False(view.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
     }
 
+    [Theory]
+    [InlineData("voluntary", 6)]
+    [InlineData("voluntary", 5)]
+    [InlineData("push", 6)]
+    public async Task EffectMovementTriggersPassedRegionOnce(string mode, int destination)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var map = package["maps"]![0]!;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""[{"id":"hall","name":"走廊","cells":[[5,3],[5,4],[5,5]]}]""");
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"access","name":"通行许可","value":0}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"crossed","name":"经过走廊","story":{"text":"经过走廊"},"when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"hall"}}]
+            """);
+        map["edges"] = new JsonArray();
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"march","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},"mode":"triggered","timing":["activation.start"],
+              "conditions":{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"activation.figure"}},
+              "operations":[{"type":"move","target":{"kind":"self"},"points":2,"destination":{"x":6,"y":4}}]}]
+            """);
+        var move = package["effects"]![0]!["operations"]![0]!;
+        move["mode"] = mode;
+        move["destination"]!["x"] = destination;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "起点" }, token);
+
+        var arrived = await hero.Apply(new { type = "activation.start", groupId = mover.GroupId, figureId = mover.Id }, token);
+        Assert.Equal(destination, arrived.Figures.Single(figure => figure.Id == mover.Id).X);
+        Assert.Single(arrived.Story!.Events, entry => entry.Id == "crossed");
+    }
+
     [Fact]
     public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
     {
