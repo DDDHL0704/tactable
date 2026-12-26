@@ -1014,7 +1014,7 @@ public sealed class SpatialEffectTests
 
         var choice = Assert.IsType<PendingChoice>(batch.Choice);
         Assert.Equal("p2", choice.Seat);
-        Assert.Equal([new Cell(0, 1), new Cell(2, 1)], choice.Options.Select(option => option.Cell!.Value));
+        Assert.Equal([new Cell(1, 0), new Cell(0, 1), new Cell(2, 1)], choice.Options.Select(option => option.Cell!.Value));
         Assert.Equal(2, board.Map.Edges.Count(edge => edge.Open));
         Assert.Equal(1, board.Activation.ActionsLeft);
 
