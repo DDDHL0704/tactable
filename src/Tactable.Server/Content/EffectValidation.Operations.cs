@@ -545,14 +545,14 @@ internal sealed partial class EffectValidation
                 case "addCleave":
                     args.Value("amount", 0);
                     args.Check("separate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
-                        $"{position}的追加顺劈需要 attack.declare、attack.surgeSpend 或 attack.surgeResolve 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackBeforeSurges, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                        $"{position}的追加顺劈需要 attack.declare、attack.beforeSurges、attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;
                 case "addBlast":
                     args.Value("amount", 1);
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool,
-                        RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve),
-                        $"{position}的增加爆炸需要攻击宣告、攻击骰池、涌动或攻击结算时点");
+                        RuleTiming.AttackBeforeSurges, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve),
+                        $"{position}的增加爆炸需要攻击宣告、攻击骰池、花费涌动前、涌动或攻击结算时点");
                     break;
                 case "reduceBlast":
                     args.Value("amount", 0, optional: true);

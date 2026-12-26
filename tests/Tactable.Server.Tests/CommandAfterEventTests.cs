@@ -39,7 +39,8 @@ public sealed class CommandAfterEventTests
         var far = await game.Group("p2", 1);
         await game.Red.Apply(new { type = "figure.move", figureId = red.FigureIds[0], x = 1, y = 1 }, game.Token);
         await game.Blue.Apply(new { type = "figure.move", figureId = blue.FigureIds[0], x = 2, y = 1 }, game.Token);
-        await game.Blue.Apply(new { type = "figure.move", figureId = far.FigureIds[0], x = 9, y = 8 }, game.Token);
+        for (var i = 0; i < far.FigureIds.Length; i++)
+            await game.Blue.Apply(new { type = "figure.move", figureId = far.FigureIds[i], x = 9 - i, y = 8 }, game.Token);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         await game.Red.Apply(new { type = "card.add", defId = "strike", zoneId = "p1-hand" }, game.Token);
         var view = await (seat == "p1" ? game.Red : game.Blue).Apply(
@@ -58,11 +59,13 @@ public sealed class CommandAfterEventTests
     private static Task<TableView> Play(Game game, TableSession player, TableView view) =>
         game.Choose(player, view, view.Action.Choice!.Options!.First(o => !o.Id.StartsWith('@')).Id);
 
-    [Fact]
-    public async Task GroupCanReadyAfterItsActivationEnds()
+    [Theory]
+    [InlineData("activation.end")]
+    [InlineData("activation.groupEnd")]
+    public async Task GroupCanReadyAfterItsActivationEnds(string timing)
     {
         await using var game = new Game();
-        var (red, _, cardId) = await Start(game, "p1", Response("activation.groupEnd", "",
+        var (red, _, cardId) = await Start(game, "p1", Response(timing, "",
             """{"type":"readyGroup","target":{"kind":"self","objectKind":"figure"}}"""));
         var view = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
         var early = await game.Red.Do(new { type = "card.playCommands", plays = new[] { new { cardId, figureId = red.FigureIds[0] } },
@@ -80,6 +83,36 @@ public sealed class CommandAfterEventTests
         await game.Restart();
         view = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.DoesNotContain(view.Zones.Single(z => z.Id == "p1-discard").Cards, c => c.Id == cardId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SupportAtFigureEndDoesNotTakeTheRestOfTheOpposingGroupTurn(bool play)
+    {
+        await using var game = new Game();
+        var (red, _, _) = await Start(game, "p1", Response("activation.end", "",
+            """{"type":"readyGroup","target":{"kind":"self","objectKind":"figure"}}"""));
+        var view = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        view = await game.Red.Apply(new { type = "activation.end" }, game.Token);
+        view = await game.Choose(game.Red, view, "@skip");
+        Assert.Null(view.Action.Choice);
+
+        var group = view.Groups.Single(g => g.Owner == "p2" && g.FigureIds.Length == 3);
+        await game.Blue.Apply(new { type = "activation.start", groupId = group.Id, figureId = group.FigureIds[0] }, game.Token);
+        for (var i = 0; i < group.FigureIds.Length; i++)
+        {
+            if (i > 0)
+                await game.Blue.Apply(new { type = "activation.figure", figureId = group.FigureIds[i] }, game.Token);
+            view = await game.Blue.Apply(new { type = "activation.end" }, game.Token);
+            if (!play || i == 0)
+            {
+                var asked = await game.Pending(game.Red, view);
+                view = play ? await Play(game, game.Red, asked) : await game.Choose(game.Red, asked, "@skip");
+            }
+            Assert.Null(view.Action.Choice);
+            Assert.Equal(!play, view.Groups.Single(g => g.Id == red.Id).Activated);
+        }
     }
 
     [Fact]

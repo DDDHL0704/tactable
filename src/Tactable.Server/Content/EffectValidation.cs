@@ -184,7 +184,7 @@ internal sealed partial class EffectValidation
                             || role == "support" && effect.Timing is [RuleTiming.DiceRoll or RuleTiming.TestRoll
                                 or RuleTiming.DiceReroll or RuleTiming.FigureEnterSpace or RuleTiming.AttackReplaceTarget
                                 or RuleTiming.FigureBeforeLeaveSpace or RuleTiming.FigureBeforeDefeat
-                                or RuleTiming.ActivationGroupEnd or RuleTiming.FigureDefeated or RuleTiming.FigureDamageSuffered])),
+                                or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd or RuleTiming.FigureDefeated or RuleTiming.FigureDamageSuffered])),
                 $"{label}的 commandResponse 需要匹配的使用者、响应时点和操作");
             Require(effect.Timing is [var responseTiming] && effects.Count(e => e?.Source?.CommandResponse is not null
                 && e.Source.Ref == effect.Source.Ref && e.Timing is [var timing] && (timing == responseTiming
