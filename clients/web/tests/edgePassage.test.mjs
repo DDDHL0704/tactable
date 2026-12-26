@@ -50,12 +50,11 @@ test("同组的门段贴着任一段就行，单独的边要贴着它自己", ()
   assert.deepEqual(texts(door({})), ["所有棋子可以穿过（要贴着这条边）"]);
 });
 
-test("2D 里指着门的点击区能看到通行说明，没有例外的门和关了标注时不带", () => {
+test("2D 里指着门的点击区能看到通行说明，没有例外的门不带", () => {
   const passThrough = [{ seat: "p2", adjacent: true, adjacentGroup: "gate" }];
   const map = { terrain: ["...", "...", "..."], edges: [{ id: "h:1,1", kind: "door", passThrough }, { id: "h:2,1", kind: "door", passThrough }, { id: "v:1,2", kind: "door" }] };
-  const titles = (hints) =>
-    [...renderToStaticMarkup(createElement("svg", null, createElement(DoorHits, { map, hints }))).matchAll(/data-door="([^"]+)"[^>]*>(?:<title>([^<]*)<\/title>)?/g)].map((m) => [m[1], m[2] ?? null]);
+  const html = renderToStaticMarkup(createElement("svg", null, createElement(DoorHits, { map, hints: mapHints(map, [], defs, names) })));
+  const titles = [...html.matchAll(/data-door="([^"]+)"[^>]*>(?:<title>([^<]*)<\/title>)?/g)].map((m) => [m[1], m[2] ?? null]);
   const text = "英雄方可以穿过（要贴着这扇门任一段）";
-  assert.deepEqual(titles(mapHints(map, [], defs, names)), [["h:1,1", text], ["h:2,1", text], ["v:1,2", null]]);
-  assert.deepEqual(titles(undefined), [["h:1,1", null], ["h:2,1", null], ["v:1,2", null]]);
+  assert.deepEqual(titles, [["h:1,1", text], ["h:2,1", text], ["v:1,2", null]]);
 });

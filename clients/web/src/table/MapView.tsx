@@ -645,8 +645,6 @@ export function MapView(props: MapViewProps) {
     />
   );
   const showMarks = !artMode || props.overlay;
-  // 门的点击区和小牌盖住了通行提示那一层，说明要挂在它们自己身上；地形标注关着时不出。
-  const doorHints = showMarks ? props.hints : undefined;
 
   return (
     <div
@@ -691,7 +689,7 @@ export function MapView(props: MapViewProps) {
           {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
-          {props.onDoorClick && <DoorHits map={map} hints={doorHints} />}
+          {props.onDoorClick && <DoorHits map={map} hints={props.hints} />}
           {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
@@ -718,7 +716,7 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} hints={doorHints} />}
+          {props.doors && <DoorBadges doors={props.doors} hints={props.hints} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.hurt.map((h) => (
@@ -984,6 +982,7 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
 /**
  * 门的点击区：沿门画一条透明粗线，比门本身宽，好点中。画在棋子和标记物下面，压在门上的棋子照样先被点到。
  * 有板块贴图、门的标注藏起来时也能点，和 3D 一样。
+ * 它和门中间的小牌盖住了通行提示那一层，谁能穿过要由它们自己说。
  */
 export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
   return (
