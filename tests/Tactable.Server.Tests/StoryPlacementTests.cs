@@ -713,6 +713,38 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task NeutralPushMayPassThroughFiguresButMustStopOnFreeSpace()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"push","name":"护送旅客","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[
+               {"type":"token.move","ref":"guest","placement":{"seat":"p2","pushSpaces":1}},
+               {"type":"token.move","ref":"guest","placement":{"seat":"p2","pushSpaces":1}}]}
+            """, """
+            {"type":"token.place","ref":"guest","defId":"beacon","x":3,"y":4},
+            {"type":"token.place","ref":"other","defId":"beacon","x":4,"y":3}
+            """, configure: package =>
+                package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "beacon")!["neutralFigure"] = true);
+        var heroId = Guid.NewGuid().ToString();
+        var room = await StoryEngineTests.Start(http, heroId, token);
+        await using var hero = new TableSession(app, heroId);
+        var initial = await hero.Connect(room, "运输队", token);
+        var actor = initial.Figures.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 4, y = 4, reason = "站在过道" }, token);
+        var first = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        Assert.Contains(first.Action.Choice!.Options!, item => item.Id == "4,4");
+        Assert.Contains(first.Action.Choice.Options!, item => item.Id == "3,4");
+        var last = await hero.Apply(Resolve(first, "4,4"), token);
+        Assert.DoesNotContain(last.Action.Choice!.Options!, item => item.Id is "4,4" or "4,3");
+        var end = await hero.Apply(Resolve(last, "5,4"), token);
+        Assert.Contains(end.Tokens, item => item.DefId == "beacon" && item.X == 5 && item.Y == 4);
+    }
+
+    [Fact]
     public async Task PushingMarkerUsesMovementEdgesAndCountsDifficultTerrainAsOneSpace()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

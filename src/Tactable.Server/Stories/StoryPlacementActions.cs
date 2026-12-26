@@ -250,10 +250,12 @@ internal sealed partial class StoryEngine
                     return new(action.Type, "部署棋子没有对应的起点", placement.Seat);
                 origins = [new(cells[index][0], cells[index][1])];
             }
+            var furtherSteps = movingToken is not null && placement == new StoryPlacementDef(placement.Seat) { PushSpaces = 1 }
+                ? FollowingPushes(action).TakeWhile(next => next.Placement == placement).Count() : 0;
             var candidates = placement.Origin?.Kind == "splitCells"
                 ? SplitCandidates(placement, area, figures, selected)
                 : StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
-                    deploy: deploy);
+                    deploy: deploy, furtherPushSteps: furtherSteps);
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
