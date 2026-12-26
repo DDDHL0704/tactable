@@ -2,7 +2,7 @@
 
 ## 项目是什么
 
-一个让两个人远程玩方格战术桌游的网页平台。平台负责记账、掷骰、测距离和视线，规则判断由玩家手动处理。需求见 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)，前后端接口见 [docs/CONTRACT.md](docs/CONTRACT.md)，任务清单见 [docs/BACKLOG.md](docs/BACKLOG.md)。
+一个让两个人远程玩方格战术桌游的网页平台。服务端自动结算攻击、移动和能力效果，玩家选择目标、路径和可选能力。手动修正只用于补救，须填写理由。需求见 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)，前后端接口见 [docs/CONTRACT.md](docs/CONTRACT.md)，任务清单见 [docs/BACKLOG.md](docs/BACKLOG.md)。
 
 ## 分工
 
