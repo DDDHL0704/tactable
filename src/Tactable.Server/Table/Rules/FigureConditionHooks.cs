@@ -25,10 +25,18 @@ internal static class FigureConditionHooks
     internal static bool PreventsSurgeAbilities(PackageDef package, FigureView? figure) =>
         figure is { Conditions.Length: > 0 } && package.Conditions.Any(c => c.PreventSurgeAbilities && figure.Conditions.Contains(c.Id));
 
-    internal static string? AttackBlocked(PackageDef package, FigureView figure) =>
+    // 跳过常规激活的组仍可获赠行动。单独检查任务限制，事件内给的行动立即可用。
+    private static bool WaitingForEvent(BoardState board, FigureView figure) =>
+        board.Story is { } story
+        && story.GroupStats.GetValueOrDefault(figure.GroupId)?.PreventMoveAndAttackUntilEventId is { } id
+        && !story.Events.Any(reveal => reveal.Id == id);
+
+    internal static string? AttackBlocked(PackageDef package, BoardState board, FigureView figure) =>
+        WaitingForEvent(board, figure) ? "任务规定该组暂时不能攻击" :
         ConditionEngine.CanAttack(ForQuery(figure), Definitions(package, figure)) ? null : "眩晕不能攻击";
 
-    internal static string? MoveBlocked(PackageDef package, FigureView figure, bool voluntary) =>
+    internal static string? MoveBlocked(PackageDef package, BoardState board, FigureView figure, bool voluntary) =>
+        voluntary && WaitingForEvent(board, figure) ? "任务规定该组暂时不能移动" :
         ConditionEngine.CanLeaveSpace(ForQuery(figure), Definitions(package, figure), voluntary)
             ? null : "眩晕不能主动离格";
 
@@ -177,7 +185,7 @@ internal static class FigureConditionHooks
             return;
         var movement = ActionEngine.Movement(rules.Room, rules.Board, mover, allowMassivePush: path.Order is not null,
             allowMovementLinks: !path.Push, voluntary: !path.Push, mobileTransit: path.MobileTransit);
-        if (MoveBlocked(rules.Room.Package, mover, voluntary: !path.Push) is not null
+        if (MoveBlocked(rules.Room.Package, rules.Board, mover, voluntary: !path.Push) is not null
             || movement.ValidatePath(path.Steps, int.MaxValue).Reason is not null)
         {
             path.Order?.CompleteMove(rules, mover);

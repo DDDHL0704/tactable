@@ -81,7 +81,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         (!CountsAsAttack && !CountsAsAction || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
         // 计为行动时还要付得起。和开始攻击时用同一套检查，避免列出后又拒绝。
         && (!CountsAsAction || ActionEngine.ActionReason(rules.Room, rules.Board, rules.Board.Activation!, figure, "attack") is null)
-        && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
+        && FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, figure) is null
         && new BoardActions(rules.Room, rules.Board, figure.Owner, default, attackSourceEffectId: SourceEffectId)
             .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
                 weaponAttackType: WeaponAttackType, modifiers: Modifiers)
@@ -210,7 +210,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var actions = new BoardActions(room, board, figure.Owner, default, attackSourceEffectId: SourceEffectId);
         bool CanDo(string kind) => ActionEngine.ActionReason(room, board, active, figure, kind) is null;
 
-        if (CanDo("attack") && FigureConditionHooks.AttackBlocked(room.Package, figure) is null
+        if (CanDo("attack") && FigureConditionHooks.AttackBlocked(room.Package, board, figure) is null
             && actions.AttackOptions(figure, Target, modifiers: Modifiers).Targets.Length > 0)
             yield return new("attack", "攻击");
         if (ActionKind != "attackSpecial" && CanDo("move"))

@@ -97,7 +97,7 @@ internal sealed partial class EffectExecution
             if (Read<bool>("requireCandidate") && Board.ActionState.BlockedActions.Contains("move"))
                 return "本次激活不能执行移动";
         }
-        return FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: mode != "push");
+        return FigureConditionHooks.MoveBlocked(rules.Room.Package, rules.Board, figure, voluntary: mode != "push");
     }
 
     private int MovementPoints(FigureView figure)
@@ -436,7 +436,7 @@ internal sealed partial class EffectExecution
         if (!MovementFootprint.Of(figure).Cells().Any(excluded.Contains))
             return;
 
-        var blocked = FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: false);
+        var blocked = FigureConditionHooks.MoveBlocked(rules.Room.Package, rules.Board, figure, voluntary: false);
         if (blocked is not null)
             throw new OperationError(blocked);
         var moves = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false, voluntary: false)

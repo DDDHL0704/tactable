@@ -362,6 +362,8 @@ public sealed record StoryGroupStats
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PreventExitAdjacentTo { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreventMoveAndAttackUntilEventId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SuppressedEffectIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Health { get; init; }
