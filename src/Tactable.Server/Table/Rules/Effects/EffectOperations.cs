@@ -1487,11 +1487,13 @@ internal sealed partial class EffectExecution
             var center = centerOnTarget && primary is not null && Reference("attack.targetKind") is { } kind
                 ? new AttackTarget(kind, primary) : selected is null ? null : AsAttackTarget(selected);
             var blastCell = centerOnTarget ? SpatialAnchor("attack.targetCell")?.Point.Cell : selected?.Point.Cell;
-            if (center is null || blastCell is null)
+            var doorCells = center?.Kind == "door" && Value("attack.doorCells") is { ValueKind: JsonValueKind.Array } saved
+                ? saved.Deserialize<Cell[]>(Database.Json) : null;
+            if (center is null || blastCell is null && doorCells is null)
                 return;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
                 center, blastCell, Number("radius", 1), Number("amount"), Audience, null, false, state.Window.FigureId,
-                mobileOrigin: centerOnTarget && Value("attack.mobileBlastOrigin").ValueKind == JsonValueKind.True);
+                mobileOrigin: centerOnTarget && Value("attack.mobileBlastOrigin").ValueKind == JsonValueKind.True, doorCells: doorCells);
             state.Changed = true;
             return;
         }
