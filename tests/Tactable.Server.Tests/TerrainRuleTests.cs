@@ -858,14 +858,19 @@ public sealed class TerrainRuleTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task GroundNeutralMarkerOccupiesSpaceWithoutAddingMovementCost(bool voluntary)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task GroundNeutralMarkerOccupiesSpaceWithoutAddingMovementCost(bool voluntary, bool transparent)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!.Deserialize<PackageDef>(Database.Json)!;
-        package = package with { Tokens = [JsonSerializer.Deserialize<TokenDef>("""{"id":"screen","name":"旅客","neutralFigure":true}""", Database.Json)!] };
+        var marker = JsonSerializer.Deserialize<TokenDef>($$"""
+            {"id":"screen","name":"旅客","neutralFigure":true,"transparentToSight":{{(transparent ? "true" : "false")}}}
+            """, Database.Json)!;
+        package = package with { Tokens = [marker] };
         var map = new MapDef("hall", "走廊", 4, 1, ["...."], [], null);
         var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "步兵", 0, 0, 1, 1, 0, 0, [], [], false);
         var board = new BoardState(map, 1, "p2") { Figures = [mover] };
@@ -877,7 +882,7 @@ public sealed class TerrainRuleTests
         Assert.False(movement.CanEnd(new Cell(1, 0)));
         Assert.Contains(movement.Reach(3), c => c.Cell == new Cell(3, 0) && c.Cost == 3 && c.CanEnd);
         var geometry = TableGeometry.For(board, package);
-        Assert.False(geometry.HasSight(from, end));
+        Assert.Equal(transparent, geometry.HasSight(from, end));
         Assert.True(geometry.HasSight(from, end, ignoreFigures: true));
         Assert.True(geometry.HasSight(from, MeasureTarget.At(new(1, 0))));
         board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
