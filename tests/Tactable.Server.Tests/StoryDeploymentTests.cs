@@ -1551,6 +1551,47 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task RegionOriginFillsBothCellsThenOffersOnlyNearestSpaceOutside()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 3;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[0,0],[1,0]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrival","name":"预备队抵达","when":{"type":"round","timing":"end","rounds":[1]},
+              "actions":[{"type":"deploy","groupRef":"guard",
+                "placement":{"seat":"p1","origin":{"kind":"region","ref":"yard"},"nearest":true}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var placed = await officer.Apply(new { type = "round.statusDone" }, token);
+        var first = placed.Action.Choice!;
+        Assert.Equal("story.placeCell", first.Kind);
+        Assert.Equal(new[] { "0,0", "1,0" }, first.Options!.Select(item => item.Id).Order());
+        var outside = await officer.Apply(new { type = "choice.resolve", choiceId = first.Id, optionId = "1,0",
+            seq = placed.Seq, requestId = Guid.NewGuid().ToString() }, token);
+        var last = outside.Action.Choice!;
+        Assert.Contains(last.Options!, option => option.Id == "2,0");
+        Assert.DoesNotContain(last.Options!, option => option.Id == "3,0");
+        var done = await officer.Apply(new { type = "choice.resolve", choiceId = last.Id, optionId = "2,0",
+            seq = outside.Seq, requestId = Guid.NewGuid().ToString() }, token);
+        Assert.Equal(new[] { (0,0), (1,0), (2,0) }, done.Figures.Where(f => f.UnitDefId == "p1-unit-1")
+            .Select(f => (f.X!.Value, f.Y!.Value)).Order());
+    }
+
+    [Fact]
     public async Task StrictStoryPlacementOnlyOffersAnchorsThatFitTheFullBase()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

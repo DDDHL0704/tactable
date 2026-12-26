@@ -625,6 +625,9 @@ internal static class StoryValidation
                         placeFigures && placement.Nearest && ValidCells(stage.Map, cells),
                     { Kind: "activeDeployment", Ref: null, Cell: null } =>
                         deploy && placement.Nearest || placeToken && placement.Within.HasValue && !placement.Nearest,
+                    { Kind: "region", Ref: { } regionId, Cell: null } =>
+                        deploy && placement.Nearest && placement.RegionId is null && placement.ActiveDeployment != true
+                        && stage.Regions?.Any(region => region.Id == regionId && region.Cells.Length > 0) == true,
                     { Kind: "deploymentRegions", Ref: null, Cell: null, RegionIds: { Length: > 0 } regionIds } =>
                         deploy && placement.Nearest && ValidNonEmptyIds(regionIds)
                         && regionIds.All(id => stage.Regions?.Any(region => region.Id == id
