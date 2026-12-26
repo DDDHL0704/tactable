@@ -41,11 +41,12 @@ internal static partial class TableGeometry
             GroundCells(board, package, def => def.NeutralFigure && !def.TransparentToSight));
     }
 
-    internal static IEnumerable<Cell>? GroundCells(BoardState board, PackageDef package, Func<TokenDef, bool> applies)
+    internal static IEnumerable<Cell>? GroundCells(BoardState board, PackageDef package, Func<TokenDef, bool> applies,
+        string? ignoredTokenId = null)
     {
         var blockingIds = package.Tokens.Where(applies).Select(def => def.Id).ToHashSet();
         return blockingIds.Count == 0 ? null : board.Tokens.Where(token =>
-                token.FaceUp && token.DefId is { } id && blockingIds.Contains(id)
+                token.Id != ignoredTokenId && token.FaceUp && token.DefId is { } id && blockingIds.Contains(id)
                 && token.CarrierFigureId is null && !board.Interaction.Carriers.ContainsKey(token.Id)
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))
             .Select(token => new Cell(token.X, token.Y));

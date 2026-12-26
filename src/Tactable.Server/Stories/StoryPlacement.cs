@@ -78,7 +78,7 @@ internal static class StoryPlacement
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
         bool deploy = false, bool measureFootprint = false, HashSet<Cell>? excluded = null,
-        string? movementSeat = null)
+        string? movementSeat = null, int furtherPushSteps = 0)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
@@ -88,8 +88,9 @@ internal static class StoryPlacement
         // 用标记表示的单位也只能穿过中立单位，不能停在其上。普通物件仍可共格。
         var movingUnit = movementSeat is not null || movingToken is { DefId: { } id }
             && room.Package.Tokens.Any(def => def.Id == id && def.NeutralFigure);
-        var neutral = figure is not null || movingUnit && !placement.AllowOccupied
-            ? TableGeometry.NeutralCells(board, room.Package) : null;
+        var neutral = figure is null ? null : TableGeometry.NeutralCells(board, room.Package);
+        if (movingUnit && !placement.AllowOccupied)
+            occupied.UnionWith(TableGeometry.GroundCells(board, room.Package, def => def.NeutralFigure, movingToken?.Id) ?? []);
         var interior = ActionEngine.ForbiddenInterior(room, board, figure);
         var massiveDeployment = deploy && figure is not null && ActionEngine.IsMassive(room, figure);
         var ignoreLandingTerrain = placement.IgnoreTerrain || massiveDeployment;
@@ -139,7 +140,13 @@ internal static class StoryPlacement
                     || placement.StrictRegion && area?.Contains(point) == false))
                 continue;
             if (occupied.Overlaps(footprint) && (!deploy || figure is null || !BoardActions.CanDeployOver(room, board, figure, cell)))
-                continue;
+            {
+                // 逐格推中立人物时，可以经过有人格，但不能在这里停，也不能走进余步内没有空格的死路。
+                if (furtherPushSteps == 0 || !movingUnit || movingToken is null || cell == new Cell(movingToken.X, movingToken.Y)
+                    || !PushDestinations(room, board, terrain, movingToken with { X = x, Y = y }, furtherPushSteps, ignoreEdge, movementSeat)
+                        .Any(end => !occupied.Contains(end) && TableGeometry.IsDeployableTerrain(terrain[end.Y][end.X])))
+                    continue;
+            }
             if (placement.VisibleFromSeat is not null && !observers.Any(observer =>
                     observer.Geometry.Measure(observer.Target, MeasureTarget.At(cell), ignoreTargetCellOccupants: true).Los))
                 continue;
