@@ -1099,6 +1099,11 @@ public sealed class StatusDeploymentTests
               "mode":"triggered","timing":["deploy.cost"],
               "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"deploy"},
               "operations":[
+                {"type":"choose","choiceId":"first","required":false,"prompt":"是否使用额外减费",
+                 "source":[{"id":"reduce","label":"减少三点"}]},
+                {"type":"if","condition":{"type":"compare","ref":"choice.first","operator":"eq","value":"reduce"},
+                 "then":[{"type":"modifyCost","costKind":"deploy","delta":-3,"limit":3,
+                          "target":{"kind":"context","selector":"deploy.figure"}}]},
                 {"type":"choose","choiceId":"size","required":false,"prompt":"选择先行人数",
                  "source":[{"id":"one","label":"一人"},{"id":"two","label":"两人"}]},
                 {"type":"if","condition":{"type":"compare","ref":"choice.size","operator":"eq","value":"one"},
@@ -1121,6 +1126,13 @@ public sealed class StatusDeploymentTests
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 * count }, token);
         Assert.Contains(group.Id, funded.StatusDeployment!.DeployableGroupIds);
         var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        // 首次跳过仍有便宜的方案，第二次跳过则无法足额支付。
+        Assert.Contains(waiting.Action.Choice!.Options!, option => option.Id == "reduce");
+        Assert.Contains(waiting.Action.Choice.Options!, option => option.Id == "@skip");
+        waiting = await commander.Apply(new { type = "choice.resolve", choiceId = waiting.Action.Choice.Id,
+            optionId = "@skip", seq = waiting.Seq, requestId = Guid.NewGuid() }, token);
+        Assert.Equal(count == 1 ? new[] { "one" } : new[] { "one", "two" },
+            waiting.Action.Choice!.Options!.Select(option => option.Id));
         var deployed = await commander.Apply(new { type = "choice.resolve", choiceId = waiting.Action.Choice!.Id,
             optionId = count == 1 ? "one" : "two", seq = waiting.Seq, requestId = Guid.NewGuid() }, token);
         Assert.Equal(0, Threat(deployed));
@@ -1139,6 +1151,8 @@ public sealed class StatusDeploymentTests
             undone = await commander.Apply(new { type = "figure.defeat", figureId = figure.Id }, token);
         Assert.Contains(group.Id, undone.StatusDeployment!.DeployableGroupIds);
         var again = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        again = await commander.Apply(new { type = "choice.resolve", choiceId = again.Action.Choice!.Id,
+            optionId = "@skip", seq = again.Seq, requestId = Guid.NewGuid() }, token);
         var full = await commander.Apply(new { type = "choice.resolve", choiceId = again.Action.Choice!.Id,
             optionId = "@skip", seq = again.Seq, requestId = Guid.NewGuid() }, token);
         Assert.Equal(0, Threat(full));
