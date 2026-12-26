@@ -190,6 +190,63 @@ public sealed class RuleChoiceTests
     }
 
     [Fact]
+    public async Task RoundChoicesRestartHookLimitsButKeepDeduplicationAcrossRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        var executed = 0;
+
+        void Register(TactableApp app)
+        {
+            var hooks = app.Services.GetRequiredService<RuleHooks>();
+            for (var i = 0; i < 3; ++i)
+                hooks.Register(RuleTiming.AfterAction, RuleHookScope.Mission, i, $"check-{i}", (_, _) => ++executed);
+            hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "start", (rules, _) =>
+                Stage(rules, "deploy", "attack"));
+            hooks.RegisterChoice("attack", (rules, _, _) => Stage(rules, "attack", "inspect"));
+            hooks.RegisterChoice("inspect", (rules, _, _) => Stage(rules, "inspect", null));
+        }
+
+        static void Stage(RuleBatchContext rules, string stage, string? next)
+        {
+            // 每段 120 次，跨段重复登记首个触发，仍只应执行一次。
+            rules.Enqueue(RuleTiming.AfterAction, "deploy-0");
+            for (var i = 0; i < 40; ++i)
+                rules.Enqueue(RuleTiming.AfterAction, $"{stage}-{i}");
+            if (next is not null)
+                rules.Ask("p1", next, "选择下一步", [new("go", "继续")], next);
+        }
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            Register(app);
+            using var http = app.CreateClient();
+            roomId = await TableSession.Create(http, token, "campaign");
+            await using var player = new TableSession(app, playerId);
+            await player.Join(roomId, "守卫", "p1", token);
+            var paused = await player.Apply(new { type = "round.end" }, token);
+            var attack = Assert.IsType<ChoiceView>(paused.Action.Choice);
+            Assert.Equal("attack", attack.Kind);
+            var next = await player.Apply(Resolve(attack.Id!, paused.Seq, "go", "attack-step").Operation(), token);
+            Assert.Equal("inspect", next.Action.Choice?.Kind);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        Register(restarted);
+        await using var restored = new TableSession(restarted, playerId);
+        var resumed = await restored.Connect(roomId, "守卫", token);
+        var inspect = Assert.IsType<ChoiceView>(resumed.Action.Choice);
+        var status = await restored.Apply(Resolve(inspect.Id!, resumed.Seq, "go", "check-step").Operation(), token);
+        Assert.Null(status.Action.Choice);
+        Assert.Equal(360, executed);
+        var finished = await restored.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(resumed.Round + 1, finished.Round);
+    }
+
+    [Fact]
     public async Task ExcessiveHooksDiscardTheCurrentOperation()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
