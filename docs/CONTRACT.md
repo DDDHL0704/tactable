@@ -362,6 +362,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `commandUser.duringActivation: true` 只允许当前激活的使用者打出，插入行动不算，不能与 `commandWindow` 同用。`commandUser.adjacentEnemy: true` 要求至少一枚在场、未失能的敌方棋子与使用者相邻。两者均在公开前校验。
 - `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
+- 遭遇战的 `skirmish.setupComplete`、`round.start` 和 `round.end` 先结任务效果。轮末再依次结算交付、控制、危害。然后由该时点开始时的先手方先选，再由另一方选。双方都结清后才让本轮临时生命到期。战役仍按任务、指挥官方、英雄方结算。
+- 同方的 `orderBy: "controller"` 能力和当前可打的指令牌合并为 `effect` 待选。每次结算后重查条件、目标和费用。只有一项时沿用原提示。选择能力会直接接受单项发动提示，需要选目标或付款时仍会询问。只有可选项时可选 `@skip` 都不用，已跳过的本次不再询问。列表有手牌时，非本方视图的 `optionCount` 为 0，不含选项、提示和来源。重连和撤销沿用原批次。
+
 - 指令牌可填 `cards[].commandWindow`。填 `round.start` 时在遭遇战开场发牌后及后续回合开始时询问，填 `round.status` 时在状态阶段开始、自动抽牌前询问。填 `round.end` 时在复位和自动抽牌后、交接先手前询问。插入行动结算完毕才进入下一轮。双方按先手顺序各自收到私有 `effect` 待选，列法见下条。选 `@skip` 保留手牌。不能另行主动打出，也不能与 `commandCancel` 或 `commandResponse` 并用。
 - 同一时点能打的指令牌一次列完，阶段窗口（`commandWindow`）和手牌响应（`commandResponse`）相同。阶段窗口不列公开前检查通不过的牌（没有合法目标、不满足条件或付不起费用）。
   - 有两张以上时，每张牌一项，选项编号是手牌实例编号。复制牌当成另一张牌打时，编号是 `<实例编号>:<牌定义编号>`。只有一枚棋子能打时，`label` 带上这枚棋子。末项 `@skip` 是“都不打”，选了就结束该方本时点的询问。
@@ -1417,7 +1420,7 @@ type Roll = {
 
 轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
 
-遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末待选结束后、判胜前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
+遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末任务效果结清后、控制计分前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 
 遭遇战的场景标记可填 `zone: "p1" | "p2"`，表示它属于选了该部署区的一方，例如“与己方部署区同色”的标记。选区后写进 `TokenView.owner`，轮换先手不影响。场景要有双方部署区，不能和剧本同时使用。省略时没有归属。
 
@@ -1504,7 +1507,7 @@ type Roll = {
             { "tokenDefIds": ["heavy-crate"], "noAttackBaseSize": { "w": 1, "h": 1 } }] }
 ```
 
-遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末待选全部结清后、判胜和交换先手前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。遭遇战的标记处于阻挡地形时，都可作为互动和判断控制的量距端点，效果里的 `controlledBy` 也一样，不能借此穿过阻挡格。以下两种选项互斥。
+遭遇战场景可填 `skirmishControl: {tokenDefId: string, points: number, backPoints?: number, markers?: {count: number, initiativeLabel: string, opponentLabel: string}}`。选用实际抽到的场景。编号须对应场景中公开摆放的标记。轮末交付后、危害和双方能力前，按终端同样的同格或相邻独占规则逐枚计分。正面给 `points`（正整数）。配置的计分标记不允许拾取或手动翻面。遭遇战的标记处于阻挡地形时，都可作为互动和判断控制的量距端点，效果里的 `controlledBy` 也一样，不能借此穿过阻挡格。以下两种选项互斥。
 
 - `backPoints` 为非负整数。棋子可通过 `interact` 翻转该类标记，每方每轮合计一次。反面也参与控制，按 `backPoints` 计分。
 - `markers` 让双方开局各领 `count` 枚标记（正整数）。首轮先手和对手分别使用两个不同的非空标签。只读计数器 `control-p1`、`control-p2` 记录余量。每方在同一目标上只得分一次，须有余量。得分后将一枚本方标记移到目标的 `markers`，编号与该方计数器相同。交换先手不交换标记。

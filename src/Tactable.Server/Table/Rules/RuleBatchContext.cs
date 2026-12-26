@@ -231,18 +231,25 @@ internal sealed partial class RuleBatchContext
         return true;
     }
 
-    private int EnqueueHooks(RuleTrigger trigger, int next)
+    private void Schedule(RuleTrigger trigger, string effectId)
+    {
+        if (batch.Scheduled.Count >= MaxHooksPerBatch ||
+            batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming)
+            throw new OperationError("规则效果触发次数超过上限");
+
+        batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key));
+    }
+
+    private int EnqueueHooks(RuleTrigger trigger, int next, RuleHookScope? filter = null)
     {
         var missionNext = trigger.ParentTiming is null ? next : HookInsertionIndex(trigger.ParentTiming);
         foreach (var (effectId, scope, orderBy) in hooks.Effects(this, trigger))
         {
+            if (filter is not null && scope != filter)
+                continue;
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == trigger.Timing && item.TriggerKey == trigger.Key))
                 continue;
-            if (batch.Scheduled.Count >= MaxHooksPerBatch ||
-                batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming)
-                throw new OperationError("规则效果触发次数超过上限");
-
-            batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key));
+            Schedule(trigger, effectId);
             if (trigger.ParentTiming is not null && scope == RuleHookScope.Mission)
             {
                 batch.Queue.Insert(missionNext++, new(effectId, trigger, OrderBy: orderBy));
@@ -453,7 +460,7 @@ internal sealed partial class RuleBatchContext
             while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
                 || ContinueMovement() || CompleteStatusDeployment() || ContinueInsertedActions()
                 || ContinueAfterInsertedActions() || CompleteGeneralAction() || StartMission()
-                || ContinueRoundStartActivation() || Story?.AfterRules() == true || EnqueueAfterAction()));
+                || ContinueRoundStartActivation() || Story?.AfterRules() == true || EnqueueAfterAction() || ContinueRoundWindow()));
             Board.TrimRollHistory(this);
         }
         finally
