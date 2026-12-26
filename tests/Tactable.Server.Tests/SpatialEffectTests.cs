@@ -843,6 +843,155 @@ public sealed class SpatialEffectTests
         Assert.Equal(1, Assert.Single(board.Figures).Damage);
     }
 
+    private static async Task<RoomState> RegionPushRoom(string[] terrain, int[][] interior, int[][] region,
+        FigureView mover, EdgeDef[]? edges = null)
+    {
+        var room = await Create("""
+            {"id":"clear-yard","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+             "mode":"triggered","timing":["mission.event"],"operations":[
+               {"type":"forEachTarget","target":{"kind":"region","selector":"yard","objectKind":"figure","seat":"p1"},
+                "limit":4,"operations":[{"type":"pushOutsideRegion","regionId":"yard"},{"type":"damage","amount":1}]}]}
+            """, regions: [new("yard", "场地", null, region, null)]);
+        room.Board.Map = room.Board.Map with
+        {
+            Width = terrain[0].Length, Height = terrain.Length, Terrain = terrain,
+            InteriorCells = interior, Edges = edges ?? []
+        };
+        room.Board.Figures.Add(mover);
+        var units = room.Package.Units.Select(unit => unit.Id == mover.UnitDefId ? unit with { Massive = true } : unit);
+        return room with { Package = room.Package with { Units = units.ToArray() } };
+    }
+
+    [Theory]
+    [InlineData("door", true)]
+    [InlineData("door", false)]
+    [InlineData("wall", false)]
+    public async Task ForcedRegionExitCanTurnThroughInteriorButNotCrossSealedEdges(string edge, bool open)
+    {
+        // 两格宽的弯廊。直走过不了弯，整块底座也不能停在门内。
+        var mover = Figure("truck", 0, 5) with { W = 2, H = 3 };
+        var room = await RegionPushRoom(["____..", "____..", "____..", "......", "......", "..____", "..____", "..____"],
+            [.. from y in new[] { 3, 4 } from x in Enumerable.Range(0, 6) select new[] { x, y }],
+            [[0,5],[1,5],[0,6],[1,6],[0,7],[1,7]], mover, [new("h:4,3", edge, open)]);
+        var ordinary = ActionEngine.Movement(room, room.Board, mover);
+        Assert.Empty(ordinary.ClosestPushPaths([new(0, 5)]));
+        Assert.False(ordinary.CanPlaceAt(new(0, 4)));
+        Assert.False(ordinary.ValidatePath([new(0, 4)], 5).IsLegal);
+        var batch = new RuleBatch("clear-yard");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        if (!open)
+        {
+            Assert.Contains("没有可推离", Assert.Throws<OperationError>(() => rules.Drain()).Message);
+            return;
+        }
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        var truck = Assert.Single(room.Board.Figures);
+        Assert.Equal((4, 0, 2, 3, 1), (truck.X, truck.Y, truck.W, truck.H, truck.Damage));
+        Assert.Contains(rules.RegionMovement!.Footprints!, step => step.W == 3 && step.H == 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForcedRegionExitPrefersOrdinaryRouteThenOffersAllNearestLegalBases(bool ordinaryRoute)
+    {
+        var mover = Figure("truck", 3, 0) with { W = 2, H = 2 };
+        var room = await RegionPushRoom([".........", "........."],
+            ordinaryRoute ? [[2,1]] : [[2,1],[5,1]],
+            ordinaryRoute ? [[3,0],[4,0],[5,0],[6,0]] : [[3,0],[4,0]], mover);
+        var batch = new RuleBatch("clear-yard");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        rules.Drain();
+        if (!ordinaryRoute)
+        {
+            var choice = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Equal("p1", choice.Seat);
+            Assert.Equal([new Cell(0, 0), new Cell(6, 0)], choice.Options.Select(option => option.Cell!.Value));
+            rules.Resolve(choice.Options[0].Id);
+            rules.Drain();
+        }
+        Assert.Null(batch.Choice);
+        var truck = Assert.Single(room.Board.Figures);
+        Assert.Equal((ordinaryRoute ? 7 : 0, 0, 1), (truck.X, truck.Y, truck.Damage));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForcedRegionExitChecksEveryOccupiedCellAndStillBlocksAnotherMassive(bool massive)
+    {
+        var mover = Figure("truck", 3, 0) with { W = 2, H = 2 };
+        var room = await RegionPushRoom(["........", "........"], [[2,1],[5,1]], [[3,0],[4,0]], mover);
+        // 左边落点的右下格有人。右边路上若是另一台巨型，就不能过去。
+        room.Board.Figures.Add(Figure("left", 1, 1, "p2", "p2-unit-1"));
+        room.Board.Figures.Add(Figure("right", 5, 0, "p2", massive ? "p1-unit-1" : "p2-unit-1"));
+        var batch = new RuleBatch("clear-yard");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        if (massive)
+        {
+            Assert.Contains("没有可推离", Assert.Throws<OperationError>(() => rules.Drain()).Message);
+            return;
+        }
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(6, room.Board.Figures.Single(f => f.Id == mover.Id).X);
+    }
+
+    [Fact]
+    public async Task ForcedRegionExitCanTurnANonMassiveBaseBetweenStaggeredBarriers()
+    {
+        var room = await Create("""
+            {"id":"clear-yard","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+             "mode":"triggered","timing":["mission.event"],"operations":[
+               {"type":"forEachTarget","target":{"kind":"region","selector":"yard","objectKind":"figure"},
+                "limit":4,"operations":[{"type":"pushOutsideRegion","regionId":"yard"}]}]}
+            """, regions: [new("yard", "场地", null, [[0,0],[1,0],[2,0],[3,0],[4,0],[2,1],[3,1],[4,1]], null)]);
+        room.Board.Map = room.Board.Map with
+        {
+            Width = 5, Height = 2, Terrain = [".....", "....."],
+            Edges = [new("v:2,0", "blocking", false), new("v:3,1", "blocking", false)]
+        };
+        var cart = Figure("cart", 3, 0) with { W = 2 };
+        room.Board.Figures.Add(cart);
+        var movement = ActionEngine.Movement(room, room.Board, cart);
+        Assert.Empty(movement.ClosestPushPaths([new(2, 0), new(3, 0), new(4, 0), new(2, 1), new(3, 1), new(4, 1)]));
+        var rules = Batch(room, new RuleBatch("clear-yard"));
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        rules.Drain();
+
+        var landed = Assert.Single(room.Board.Figures);
+        Assert.Equal((0, 1, 2, 1), (landed.X, landed.Y, landed.W, landed.H));
+        Assert.Contains(rules.RegionMovement!.Footprints!, step => step.W == 1 && step.H == 2);
+    }
+
+    [Fact]
+    public async Task ForcedRegionExitDispatchesEveryStepAcrossSeveralLongPaths()
+    {
+        var room = await RegionPushRoom([new string('.', 22)], [],
+            Enumerable.Range(0, 18).Select(x => new[] { x, 0 }).ToArray(), Figure("truck", 0, 0));
+        for (var x = 1; x < 4; x++)
+            room.Board.Figures.Add(Figure($"guard-{x}", x, 0, unitDefId: "p2-unit-1"));
+        var hooks = new RuleHooks();
+        var entries = new List<string>();
+        hooks.Register(RuleTiming.FigureEnterSpace, RuleHookScope.Mission, 0, "watch-steps",
+            (_, trigger) => entries.Add(trigger.Key));
+        var batch = new RuleBatch("clear-yard");
+        var rules = new RuleBatchContext(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p2"));
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        Assert.Equal([18, 19, 20, 21], room.Board.Figures.Select(f => f.X!.Value).Order());
+        Assert.Equal(72, entries.Count);
+        Assert.Equal(72, entries.Distinct().Count());
+        Assert.Equal(4, RoundTrip(batch).Scheduled.Count(k => k.EffectId == "watch-steps" && !k.SamePushPath));
+        Assert.All(room.Board.Figures, f => Assert.Equal(1, f.Damage));
+    }
+
     [Fact]
     public async Task RegionPushOffersOnlyTheNearestLandingsToTheFigureController()
     {

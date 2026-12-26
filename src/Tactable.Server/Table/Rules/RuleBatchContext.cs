@@ -231,16 +231,27 @@ internal sealed partial class RuleBatchContext
         return true;
     }
 
-    private void Schedule(RuleTrigger trigger, string effectId)
+    internal void EnqueueMovementStep(string key, EffectWindow window,
+        HashSet<(string Timing, string Effect)>? regionPush)
     {
-        if (batch.Scheduled.Count >= MaxHooksPerBatch ||
-            batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming)
-            throw new OperationError("规则效果触发次数超过上限");
-
-        batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key));
+        var data = JsonSerializer.SerializeToElement(window, Storage.Database.Json);
+        EnqueueHooks(new(RuleTiming.FigureLeaveSpace, key + ":leave", data, Seat), AppendedHookIndex, regionPush: regionPush);
+        EnqueueHooks(new(RuleTiming.FigureEnterSpace, key + ":enter", data, Seat), AppendedHookIndex, regionPush: regionPush);
     }
 
-    private int EnqueueHooks(RuleTrigger trigger, int next, RuleHookScope? filter = null)
+    private void Schedule(RuleTrigger trigger, string effectId, bool samePushPath = false)
+    {
+        // 清场的路线在进队前已确定。每格仍独立去重、结算，同一路线同一效果和时点只占一次防循环额度。
+        if (!samePushPath && (batch.Scheduled.Count(item => !item.SamePushPath) >= MaxHooksPerBatch ||
+            batch.Scheduled.Count(item => !item.SamePushPath && item.EffectId == effectId
+                && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming))
+            throw new OperationError("规则效果触发次数超过上限");
+
+        batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key, samePushPath));
+    }
+
+    private int EnqueueHooks(RuleTrigger trigger, int next, RuleHookScope? filter = null,
+        HashSet<(string Timing, string Effect)>? regionPush = null)
     {
         var missionNext = trigger.ParentTiming is null ? next : HookInsertionIndex(trigger.ParentTiming);
         foreach (var (effectId, scope, orderBy) in hooks.Effects(this, trigger))
@@ -249,7 +260,7 @@ internal sealed partial class RuleBatchContext
                 continue;
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == trigger.Timing && item.TriggerKey == trigger.Key))
                 continue;
-            Schedule(trigger, effectId);
+            Schedule(trigger, effectId, regionPush?.Add((trigger.Timing, effectId)) == false);
             if (trigger.ParentTiming is not null && scope == RuleHookScope.Mission)
             {
                 batch.Queue.Insert(missionNext++, new(effectId, trigger, OrderBy: orderBy));

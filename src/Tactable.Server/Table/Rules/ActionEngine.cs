@@ -1063,8 +1063,7 @@ internal static class ActionEngine
             // 只用本次测算可见的棋子，避免预览暴露隐藏的部署组。
             var otherIds = board.Figures.Where(other => other.Id != figure.Id && IsMassive(room, other))
                 .Select(other => other.Id).ToHashSet();
-            forbidden = ForbiddenInterior(room, board, figure) ?? [];
-            forbidden.UnionWith(figures.Where(other => otherIds.Contains(other.Id)).SelectMany(other => other.Cells));
+            forbidden = figures.Where(other => otherIds.Contains(other.Id)).SelectMany(other => other.Cells).ToHashSet();
         }
         bool IgnoresCost(string cost) => exemptions?.Contains(cost) == true
             || EffectRuntime.HasModifier(board, figure.Id, $"ignoreMovementCost:{cost}");
@@ -1108,6 +1107,7 @@ internal static class ActionEngine
             pushableIds: pushableIds,
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: mobile, forbiddenCells: forbidden,
+            massiveInterior: massive ? ForbiddenInterior(room, board, figure) : null,
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board, figure.Owner) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
             blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
