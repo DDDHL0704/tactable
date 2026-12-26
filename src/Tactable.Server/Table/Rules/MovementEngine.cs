@@ -15,13 +15,25 @@ internal sealed record MovementFootprint(Cell Cell, int W, int H)
                select new MovementFootprint(new(destination.X - dx, destination.Y - dy), size.W, size.H);
     }
 
+    public IEnumerable<MovementFootprint> Turns()
+    {
+        if (W == H || W * H is not (2 or 6))
+            yield break;
+        for (var y = Cell.Y - W + 1; y < Cell.Y + H; y++)
+        for (var x = Cell.X - H + 1; x < Cell.X + W; x++)
+            yield return new(new(x, y), H, W);
+    }
+
     public Cell[] Cells() =>
         [.. from dy in Enumerable.Range(0, H)
             from dx in Enumerable.Range(0, W)
             select new Cell(Cell.X + dx, Cell.Y + dy)];
 }
 
-internal sealed record MovementReach(Cell Cell, int Cost, bool CanEnd, IReadOnlyList<Cell> Path);
+internal sealed record MovementReach(Cell Cell, int Cost, bool CanEnd, IReadOnlyList<Cell> Path)
+{
+    public MovementFootprint[]? Footprints { get; init; }
+}
 
 internal sealed record MovementPathValidation(long? Cost, string? Reason)
 {
@@ -50,6 +62,7 @@ internal sealed class MovementEngine
     private readonly bool _restrictTerrainEnd;
     private readonly bool _mobile;
     private readonly HashSet<Cell>? _forbiddenCells;
+    private readonly HashSet<Cell>? _massiveInterior;
     private readonly HashSet<Cell> _startingCells;
     private readonly HashSet<string> _terrainEdges;
     private readonly HashSet<Cell>? _noStopCells;
@@ -67,7 +80,8 @@ internal sealed class MovementEngine
         IReadOnlyList<HashSet<Cell>>? noExitRegions = null,
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
         HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null,
-        bool restrictTerrainEnd = false, HashSet<string>? companionIds = null, Dictionary<Cell, int>? entryCosts = null)
+        bool restrictTerrainEnd = false, HashSet<string>? companionIds = null, Dictionary<Cell, int>? entryCosts = null,
+        HashSet<Cell>? massiveInterior = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -79,6 +93,7 @@ internal sealed class MovementEngine
         _restrictTerrainEnd = restrictTerrainEnd;
         _mobile = mobile;
         _forbiddenCells = forbiddenCells;
+        _massiveInterior = massiveInterior;
         _ignoreEdge = ignoreEdge;
         _noExitRegions = noExitRegions ?? [];
         _directionRegions = directionRegions ?? [];
@@ -253,12 +268,10 @@ internal sealed class MovementEngine
         if (current.W == current.H || _offsets.Length is not (2 or 6) || movementPoints < 0)
             return [];
 
-        return [.. from y in Enumerable.Range(current.Cell.Y - current.W + 1, current.W + current.H - 1)
-                   from x in Enumerable.Range(current.Cell.X - current.H + 1, current.W + current.H - 1)
-                   let turned = new MovementFootprint(new(x, y), current.H, current.W)
+        return [.. from turned in current.Turns()
                    let result = ValidateRotation(turned.Cells(), movementPoints, allowPush: true)
                    where result.Reason is null
-                   select (new[] { x, y }, result.Cost!.Value)];
+                   select (new[] { turned.Cell.X, turned.Cell.Y }, result.Cost!.Value)];
     }
 
     public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints, bool allowPush = false,
@@ -374,6 +387,68 @@ internal sealed class MovementEngine
         return [];
     }
 
+    // 只有整区强制清场且普通推法无解时，战役巨型才可经过室内。落点仍检查整副底座。
+    public MovementReach[] RegionExitPaths(MovementFootprint origin, HashSet<Cell> excluded)
+    {
+        var ordinary = ClosestPushPaths(excluded);
+        if (ordinary.Length > 0 || _massiveInterior is not { Count: > 0 } || _start is null)
+            return ordinary;
+
+        // 弯廊可能必须转向。把朝向也计入搜索状态，每步平移或转向都保留真实占格。
+        var frontier = new List<MovementFootprint> { origin };
+        var previous = new Dictionary<MovementFootprint, MovementFootprint?> { [origin] = null };
+        while (frontier.Count > 0)
+        {
+            var exits = (from fit in frontier
+                         let cells = fit.Cells()
+                         where !excluded.Overlaps(cells) && CanEnd(cells)
+                         orderby fit.Cell.Y, fit.Cell.X, fit.W
+                         select Route(fit)).ToArray();
+            if (exits.Length > 0)
+                return exits;
+
+            var next = new List<MovementFootprint>();
+            foreach (var from in frontier)
+            {
+                var before = from.Cells();
+                var translations = Neighbors(from.Cell, before)
+                    .Where(cell => before.Length == 1 || from.Cell.X == cell.X || from.Cell.Y == cell.Y)
+                    .Select(cell => new MovementFootprint(cell, from.W, from.H));
+                foreach (var to in translations.Concat(from.Turns()))
+                {
+                    if (previous.ContainsKey(to))
+                        continue;
+                    var after = to.Cells();
+                    if (!StaysInRequiredRegions(before, after) || !CanOccupy(after, transitInterior: true))
+                        continue;
+                    if (from.W == to.W)
+                    {
+                        if (before.Zip(after).Any(pair => !Neighbors(pair.First, before).Contains(pair.Second)))
+                            continue;
+                    }
+                    else if (after.Intersect(before).Count() * 2 < before.Length)
+                        continue;
+                    previous.Add(to, from);
+                    next.Add(to);
+                }
+            }
+            frontier = next;
+        }
+        return [];
+
+        MovementReach Route(MovementFootprint end)
+        {
+            var path = new Stack<MovementFootprint>();
+            var step = end;
+            while (previous[step] is { } parent)
+            {
+                path.Push(step);
+                step = parent;
+            }
+            return new(end.Cell, path.Count, true, path.Select(fit => fit.Cell).ToArray()) { Footprints = path.ToArray() };
+        }
+    }
+
     private long? StepCost(Cell from, Cell to, bool countSpaces = false, bool voluntary = true)
     {
         // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
@@ -389,7 +464,7 @@ internal sealed class MovementEngine
             return null;
         if (!StaysInRequiredRegions(before, after)
             || before.Zip(after).Any(pair => !MovementNeighbors(pair.First, before).Contains(pair.Second))
-            || ((_offsets.Length > 1 || _forbiddenCells is not null) && !CanOccupy(after, leavingOrigin: true)))
+            || ((_offsets.Length > 1 || _forbiddenCells is not null || _massiveInterior is not null) && !CanOccupy(after, leavingOrigin: true)))
             return null;
         if (countSpaces)
             return 1;
@@ -419,12 +494,12 @@ internal sealed class MovementEngine
     private bool StaysInRequiredRegions(Cell[] before, Cell[] after) =>
         _noExitRegions.All(region => !region.Overlaps(before) || region.Overlaps(after));
 
-    private bool CanOccupy(Cell[] cells, bool leavingOrigin = false)
+    private bool CanOccupy(Cell[] cells, bool leavingOrigin = false, bool transitInterior = false)
     {
         // 路过时按机动处理，落地时检查整个底座，包括原本就有机动的棋子。
         if (_restrictTerrainEnd && !leavingOrigin && cells.Any(cell => TerrainAt(cell) is '#' or 'x'))
             return false;
-        if (_forbiddenCells?.Overlaps(cells) == true)
+        if (_forbiddenCells?.Overlaps(cells) == true || !transitInterior && _massiveInterior?.Overlaps(cells) == true)
             return false;
         if (cells.Any(cell => TerrainAt(cell) is not ('.' or '~')
             && !AllowTerrain(cell, leavingOrigin)))

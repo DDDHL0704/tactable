@@ -135,7 +135,7 @@ internal static class FigureConditionHooks
         InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null);
 
     internal static void MoveAlongPath(RuleBatchContext rules, FigureView figure, Cell[] path,
-        bool push, bool mobileTransit, Action<Cell> arrived)
+        bool push, bool mobileTransit, Action<Cell> arrived, MovementFootprint[]? footprints = null)
     {
         var board = rules.Board;
         var end = path[^1];
@@ -146,11 +146,19 @@ internal static class FigureConditionHooks
                 arrived(end);
             return;
         }
-        board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = end.X, Y = end.Y };
+        var landing = footprints?[^1];
+        board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with
+        {
+            X = end.X, Y = end.Y, W = landing?.W ?? figure.W, H = landing?.H ?? figure.H
+        };
         arrived(end);
         if (rules.Story is not null)
-            rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);
-        FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
+            rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path)
+            {
+                StartFootprint = footprints is null ? null : MovementFootprint.Of(figure),
+                Footprints = footprints
+            };
+        FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary", footprints);
     }
 
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。

@@ -283,12 +283,13 @@ internal sealed partial class EffectExecution
             WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
     }
 
-    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool mobileTransit = false)
+    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool mobileTransit = false,
+        MovementFootprint[]? footprints = null)
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         FigureConditionHooks.MoveAlongPath(rules, figure, path, push, mobileTransit,
-            end => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end)));
+            end => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end)), footprints);
         state.Changed = true;
     }
 
@@ -426,18 +427,19 @@ internal sealed partial class EffectExecution
         if (blocked is not null)
             throw new OperationError(blocked);
         var moves = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false, voluntary: false)
-            .ClosestPushPaths(excluded).ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
+            .RegionExitPaths(MovementFootprint.Of(figure), excluded)
+            .ToDictionary(move => move.Footprints?[^1] is { } fit
+                ? $"cell:{move.Cell.X}:{move.Cell.Y}:{fit.W}:{fit.H}" : $"cell:{move.Cell.X}:{move.Cell.Y}");
         if (moves.Count == 0)
             throw new OperationError("棋子没有可推离到区域外的合法格");
 
-        var options = moves.Select(item => new ChoiceOptionView(item.Key, CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y))
-        {
-            Cell = item.Value.Cell
-        }).ToArray();
+        var options = moves.Select(item => new ChoiceOptionView(item.Key, item.Value.Footprints?[^1] is { } fit
+            ? string.Join("、", fit.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))
+            : CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)) { Cell = item.Value.Cell }).ToArray();
         var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
-            MoveAlongPath(figure, [.. moves[id].Path], push: true);
+            MoveAlongPath(figure, [.. moves[id].Path], push: true, footprints: moves[id].Footprints);
     }
 
     private void PushToken()
