@@ -46,6 +46,8 @@ internal static class PreparationEffects
                 HeldAgendas(campaign).Select(card => new ChoiceOptionView(card.Id, Name(campaign, card.CardDefId))));
         if (round.Start is { } start)
             return StartChoice(campaign, start);
+        if (round.ClassSeat == seat)
+            return null;
         if (round.PendingSearch is { } search)
         {
             var options = SearchCandidates(campaign, round, search)

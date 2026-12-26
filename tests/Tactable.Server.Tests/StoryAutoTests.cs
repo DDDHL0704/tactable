@@ -526,7 +526,8 @@ public sealed class StoryAutoTests
         using var officerHttp = restarted.CreateClient();
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officerId);
         var finishPath = $"/api/campaigns/{campaignId}/preparation/finish";
-        var heroFinished = await Post(httpAfter, finishPath, new { version = (int)campaignAfter["version"]! }, token);
+        var upgraded = await Post(httpAfter, finishPath + "-class", new { version = (int)campaignAfter["version"]! }, token);
+        var heroFinished = await Post(httpAfter, finishPath, new { version = (int)upgraded["version"]! }, token);
         var prepared = await Post(officerHttp, finishPath, new { version = (int)heroFinished["version"]! }, token);
         var nextRoom = await Post(officerHttp, "/api/rooms", new
         {

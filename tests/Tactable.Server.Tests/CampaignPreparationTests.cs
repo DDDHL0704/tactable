@@ -233,7 +233,7 @@ public sealed class CampaignPreparationTests
         Assert.DoesNotContain("secret-reward", heroAfter.ToJsonString());
         Assert.DoesNotContain("secret-agenda", heroAfter.ToJsonString());
         Assert.DoesNotContain("密封奖励提示", heroAfter.ToJsonString());
-        Assert.Equal("shop-item", (string?)Assert.Single(heroAfter["preparation"]!["shopOffers"]![0]!["cardDefIds"]!.AsArray()));
+        Assert.Empty(heroAfter["preparation"]!["shopOffers"]!.AsArray());
         using var blocked = await Open("next");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
@@ -266,25 +266,33 @@ public sealed class CampaignPreparationTests
             values = new[] { new { resource = "credits", heroId = (string?)null, value = 5 }, new { resource = "xp", heroId = (string?)"scout", value = 1 } }
         });
         Assert.Contains(adjustedBefore["preparation"]!["log"]!.AsArray(), line => (string?)line!["reason"] == "更正任务结算");
-        await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "信用点不足");
+        await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "不在本轮可购的商店牌中");
         await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "经验值不足");
         var correctedRewards = await Change(heroHttp, "adjust", new
         {
             version, reason = "补登任务奖励",
-            values = new[] { new { resource = "credits", heroId = (string?)null, value = 75 }, new { resource = "xp", heroId = (string?)"scout", value = 4 } },
+            values = new[] { new { resource = "xp", heroId = "scout", value = 4 } },
             addCards = new[] { new { cardDefId = "shop-reserve", heroId = "scout" } }
         });
         var reserveId = (string)correctedRewards["ownedCards"]!.AsArray().Single(card =>
             (string?)card!["cardDefId"] == "shop-reserve")!["id"]!;
-        var soldReserve = await Change(heroHttp, "sell", new { version, ownedCardId = reserveId });
-        Assert.Equal(100, Balance(soldReserve, "p2", "credits"));
-        await Change(heroHttp, "undo", new { version });
         await Change(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" });
         var upgraded = await Change(heroHttp, "buy", new { version, cardDefId = "hero-veteran", heroId = "scout" });
         Assert.Equal(1, Balance(upgraded, "p2", "xp", "scout"));
         await Change(heroHttp, "undo", new { version });
         await Change(heroHttp, "undo", new { version });
 
+        await Reject(heroHttp, "sell", new { version, ownedCardId = reserveId }, "请先完成职业升级");
+        var shop = await Change(heroHttp, "finish-class", new { version });
+        Assert.Equal("shop-item", (string?)Assert.Single(shop["preparation"]!["shopOffers"]![0]!["cardDefIds"]!.AsArray()));
+        await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "信用点不足");
+        await Change(heroHttp, "adjust", new
+        {
+            version, reason = "补登信用点", values = new[] { new { resource = "credits", value = 75 } }
+        });
+        var soldReserve = await Change(heroHttp, "sell", new { version, ownedCardId = reserveId });
+        Assert.Equal(100, Balance(soldReserve, "p2", "credits"));
+        await Change(heroHttp, "undo", new { version });
         var starterId = (string)setup["ownedCards"]!.AsArray().Single(card =>
             (string?)card!["cardDefId"] == "hero-start" && (string?)card["heroId"] == "scout")!["id"]!;
         var sold = await Change(heroHttp, "sell", new { version, ownedCardId = starterId });
@@ -300,7 +308,7 @@ public sealed class CampaignPreparationTests
         var purchased = await Change(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" });
         Assert.Equal(35, Balance(purchased, "p2", "credits"));
         var itemId = (string)purchased["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "shop-item")!["id"]!;
-        await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "请先完成职业升级");
+        await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "已经完成职业升级");
         await Reject(heroHttp, "sell", new { version, ownedCardId = starterId }, "请在本轮购买物品前出售");
         await Reject(heroHttp, "sell", new { version, ownedCardId = itemId }, "请在本轮购买物品前出售");
         var adjusted = await Change(heroHttp, "adjust", new { version, reason = "更正英雄方余额", values = new[] { new { resource = "credits", value = 45 } } });
@@ -427,6 +435,7 @@ public sealed class CampaignPreparationTests
         heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
         var package = await PreparationPackage(http);
         var book = package["storybooks"]![0]!;
+        book["preparation"]!["startingBalances"]!["heroXp"] = 0;
         book["preparation"]!["startingBalances"]!["creditsPerHero"] = 30;
         book["preparation"]!["startingUpgrade"] = JsonNode.Parse("""{"shopTiers":["1"]}""");
         if (drawPerTier is not null)
@@ -456,6 +465,7 @@ public sealed class CampaignPreparationTests
         var setup = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
         var heroView = (await heroHttp.GetFromJsonAsync<JsonObject>($"/api/campaigns/{id}"))!;
 
+        Assert.False((bool)heroView["preparation"]!["classUpgradePending"]!);
         Assert.Equal(135, Balance(setup, "p2", "credits"));
         Assert.True((bool)setup["preparation"]!["setupComplete"]!);
         Assert.Equal("p2", (string?)setup["story"]!["waitingFor"]);
@@ -487,6 +497,7 @@ public sealed class CampaignPreparationTests
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
         var package = await PreparationPackage(officerHttp);
+        package["storybooks"]![0]!["preparation"]!["decks"]![1]!["cardIds"] = new JsonArray("hero-start");
         var book = package["storybooks"]![0]!;
         foreach (var missionId in new[] { "forced-a", "forced-b", "last-forced" })
             book["missions"]!.AsArray().Add(new JsonObject { ["id"] = missionId, ["scenarioId"] = "supplies", ["kind"] = "forced" });

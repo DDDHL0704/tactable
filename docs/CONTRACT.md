@@ -2452,7 +2452,7 @@ type OwnedCard = {
 
 - 启用整备的故事书由 `p1` 或 `p2` 建档。创建者绑定到 `seat` 所选的座位，并选好有英雄职业组的英雄。只有绑定的 `p1` 能在战役页选指挥官职业组和议程套组。`preparation.setupComplete` 为 `false` 时须等指挥官方完成设置。如果 `story.seats.p1` 也为 `false`，英雄方先邀请指挥官方入席。服务器检查套组和数量，一次写入初始余额、起始牌、人数奖励及议程牌库。完成设置后才能开第一关。存档保留选择和发放状态，重复设置请求或重开首关都只发一次。开房沿用第 11 节的座位绑定。整备分工依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
 - 故事书存档使用存档 ID 作为入席邀请。受邀者用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/join`，无须正文。入席检查和绑定在同一次写入完成，返回调用者所在座位的存档详情。已绑定的玩家重试时取回本席详情，版本保持原值。两席已绑定时其他人收到 403。缺少有效的玩家 UUID 返回 400，无此存档返回 404，未启用故事书的存档返回 409。
-- 起始团队信用点为 `startingBalances.credits` 加上开场登记英雄人数乘以 `creditsPerHero`。省略 `creditsPerHero` 时按零计算。设置 `startingUpgrade.shopTiers` 时，设置请求会开一轮首关前整备，按配置抽取商店，双方可购买职业牌。首关前保留完整议程牌库。两方都完成整备后才可开首关。省略 `startingUpgrade` 时设置完成后可直接开首关。
+- 起始团队信用点为 `startingBalances.credits` 加上开场登记英雄人数乘以 `creditsPerHero`。省略 `creditsPerHero` 时按零计算。设置 `startingUpgrade.shopTiers` 时，设置请求会开一轮首关前整备，英雄方完成职业升级后按配置抽取商店，指挥官方仍可购买职业牌。首关前保留完整议程牌库。两方都完成整备后才可开首关。省略 `startingUpgrade` 时设置完成后可直接开首关。
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[], drawPerTier?: number}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。结算排入剧情强制任务时，先按第 11 节的队列与威胁等级完成全部强制任务，再开启原定整备。排队期间不显示整备轮次和商店。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 节点的 `preparationAfter.shopSearch` 可写 `{tier, discount, resultIds}`。指定已有商店档位、正整数信用点和不重复的非空结果编号列表。结果须在本节点 `byResult` 中有后续节点。命中结果后，英雄方在这次整备通过 `campaign.preparation` 选择 `card:<牌编号>` 或 `skip`。候选排除本轮已发、已持有及已停售的牌。若有强制任务，选择随整备延后。开局整备不支持该字段。
 - 选中的物品加入公开的 `preparation.shopOffers`。单独开放的档位标记 `searchOnly: true`，不会扩大其他整备牌可用的档位。英雄方看到 `preparation.itemDiscount: {cardDefId, amount}`，仅该牌本轮减价，与首笔物品折扣可叠加，最低零价。购买后该字段消失，撤销购买后恢复。
@@ -2472,7 +2472,7 @@ type OwnedCard = {
   - `{op: "addShopOffer", creditsPerHero}` 用于不可出售的英雄方牌。英雄方本轮尚未购买物品时，可从当前档位选择一张未发出、未持有且可售的牌加入商店，并弃置此持有实例。团队本轮第一笔物品购买减免 `creditsPerHero` 乘以本战役登记英雄人数，实际价格最低为零。多个减免相加。撤销该笔购买时恢复折扣。
   - `{op: "drawExtraShopOffer", amount}` 用于英雄方持有牌。在生成本轮商店候选时，按持有实例累加额外张数。多档位时按本轮 `shopTiers` 的顺序从各档的余牌补足这笔总量。额外牌沿用普通商店候选的保存与购买流程。本轮新增的持有牌从下次生成商店候选起生效。
 - 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前，`p1` 收到职业组 `commanderDeckIds`、议程套组 `agendaSetIds` 和服务器要求的 `agendaSetsToChoose`。议程套组也出现在本席的 `story.choice`，类别为 `campaign.agendaSetup`。提交前端暂选的套组时一次送齐。套组名称按 `nameZh`、`name`、ID 的顺序取值。
-- 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
+- 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。当前席的 `classUpgradePending` 为真时只可买职业牌，先处理强制待选。没有可买的职业牌或经验不足会自动跳过。旧存档已抽好的候选沿用，视为已完成职业升级。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 英雄方的 `preparation.shopModificationTargets?` 按在售改装的牌定义 ID 给出 `{heroId, weaponOwnedCardIds}[]`。只列同类型、有空槽且与目前已装改装的特性不重复的武器持有实例。改装可暂存，候选为空仍可购买。
 - 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
 - `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
@@ -2485,8 +2485,9 @@ type OwnedCard = {
 | 方法与相对路径 | 请求 | 判定与效果 |
 |---|---|---|
 | `POST /setup` | `{version, commanderDeckId, agendaSetIds, choiceId?}` | `p1` 开第一关前一次性选组并发放。书未配置议程时用空数组。 `choiceId` 取自 `campaign.agendaSetup`。 |
+| `POST /finish-class` | `{version}` | 当前席确认完成职业升级，之后不能购买或撤销职业牌。英雄方此时才抽商店，指挥官方此时才开始抽议程前的效果和抽牌。确认前不生成或展示本席随机候选，不能直接完成整备。 |
 | `POST /buy` | `{version, cardDefId, heroId?}` | 核对可购候选或已选职业组中的未购卡、付费人和余额。英雄职业牌给对应英雄，商店物品由英雄方指定接收英雄。扣款并按牌种登记持有。 |
-| `POST /sell` | `{version, ownedCardId}` | 英雄方须在本轮首次购买物品前出售已有的可售物品。开始买物品后，出售返回 HTTP 409。撤销本轮全部物品购买可恢复出售。可售物品的 `preparation.sellFor` 是非负整数，指定固定售价，不改变出售资格和购入价。省略时仍按原价一半向上取整至指定倍数，标有 `sellUnpriced` 的物品走无标价默认值。基础战役分别为 25 的倍数和 50。售出移出本战役并增加团队信用点。 |
+| `POST /sell` | `{version, ownedCardId}` | 英雄方须在本轮首次购买物品前出售已有的可售物品。开始买物品后，出售返回 HTTP 409。撤销本轮全部物品购买可恢复出售。可售物品的 `preparation.sellFor` 是非负整数，指定固定售价，不改变出售资格和购入价。省略时仍按原价一半向上取整至指定倍数，标有 `sellUnpriced` 的物品和用经验购买的职业物品走无标价默认值。售出的职业物品本战役不再提供，撤销出售时恢复。基础战役分别为 25 的倍数和 50。售出移出本战役并增加团队信用点。 |
 | `POST /undo` | `{version}` | 本方点完成前，依次撤销本方最后一笔买卖。以反向增量恢复本方余额、持有卡和候选。撤销议程购买时同时撤销该牌本轮加入的任务。强制任务仍未开房时可撤销其购买。结算后这笔交易不能撤销。 |
 | `POST /finish` | `{version}` | 当前座位确认本方完成，由服务器洗回本方未购牌。两方均完成后解除选关限制。 |
 | `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 可为旧存档或手动补登的任务型议程登记任务。购买时已经自动登记。同一张牌只确认一次。 |

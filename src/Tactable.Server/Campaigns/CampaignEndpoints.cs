@@ -65,6 +65,8 @@ internal static class CampaignEndpoints
             Prepare(id, http, store, request.Version, "preparation.sell", (campaign, seat) => PreparationRules.Sell(campaign, seat, request)));
         preparation.MapPost("/undo", (string id, VersionPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.undo", PreparationRules.Undo));
+        preparation.MapPost("/finish-class", (string id, VersionPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.finish-class", PreparationRules.FinishClass));
         preparation.MapPost("/finish", (string id, VersionPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.finish", PreparationRules.Finish));
         preparation.MapPost("/resolve-agenda", (string id, ResolveAgendaPreparation request, HttpRequest http, CampaignStore store) =>

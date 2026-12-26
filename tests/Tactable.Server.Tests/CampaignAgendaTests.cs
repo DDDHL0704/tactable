@@ -3326,7 +3326,7 @@ public sealed class CampaignAgendaTests
         public int Version { get; set; }
         public string Path => $"/api/campaigns/{id}";
 
-        public async Task Setup(bool agendaMissions = false, Action<JsonObject>? configure = null)
+        public async Task Setup(bool agendaMissions = false, Action<JsonObject>? configure = null, bool offerUpgrades = false)
         {
             OfficerHttp.DefaultRequestHeaders.Add("X-Player-Id", OfficerId);
             HeroHttp.DefaultRequestHeaders.Add("X-Player-Id", HeroId);
@@ -3376,6 +3376,9 @@ public sealed class CampaignAgendaTests
                 """);
             package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
             configure?.Invoke(package);
+            // 只测议程、商店或整备效果时，英雄职业组仅配初始牌，直接进入商店。
+            if (!offerUpgrades)
+                decks[1]!["cardIds"] = decks[1]!["startingCardIds"]!.DeepClone();
             using var imported = await StoryDataTests.Import(OfficerHttp, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));
 

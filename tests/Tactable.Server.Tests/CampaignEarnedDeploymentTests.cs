@@ -126,7 +126,8 @@ public sealed class CampaignEarnedDeploymentTests
             Assert.Null(rewardRecord!["sourceCardId"]);
             Assert.Contains(settled.Log, entry => entry.Text.Contains("永久取得单位「支援队」"));
         }
-        var heroFinished = await Change(heroHttp, "preparation/finish", new { version = settled.CampaignVersion });
+        var upgraded = await Change(heroHttp, "preparation/finish-class", new { version = settled.CampaignVersion });
+        var heroFinished = await Change(heroHttp, "preparation/finish", new { version = (int)upgraded["version"]! });
         var bought = await Buy(heroFinished);
         Assert.True((bool)bought["preparation"]!["choiceRequired"]!);
         Assert.Equal(new[] { "p1-unit-3" }, Options(bought));
@@ -137,7 +138,8 @@ public sealed class CampaignEarnedDeploymentTests
         await Choose(repurchased, "p1-unit-3");
 
         var restored = (await officerHttp.GetFromJsonAsync<JsonObject>(path, token))!;
-        await Change(officerHttp, "preparation/finish", new { version = (int)restored["version"]! });
+        var officerUpgraded = await Change(officerHttp, "preparation/finish-class", new { version = (int)restored["version"]! });
+        await Change(officerHttp, "preparation/finish", new { version = (int)officerUpgraded["version"]! });
         var secondRoom = await RoomId("next");
         var next = await officer.Invoke<TableView>("JoinRoom", [secondRoom, officer.PlayerId, "守卫"], token);
         var nextExtra = await Resolve(next, "unit:p1-unit-1");
