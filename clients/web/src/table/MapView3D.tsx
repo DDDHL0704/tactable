@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitD
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
@@ -241,6 +241,49 @@ function setHud(s: THREE.Sprite, m: THREE.SpriteMaterial, inv: number) {
   s.userData.px = m.userData.px;
   s.userData.inv = inv;
   sizeBadge(s);
+}
+
+/**
+ * 和棋子同格（或被棋子带着）的标记：一块朝向镜头的六边形小图，画在棋子上面、编号和生命条下面。
+ * 平放的圆片缩小以后被底座盖住，只露出几个像素。plain 是没配图时的顶面；ring 是携带者的座位色，掉在地上的没有。
+ */
+function cornerSprite(plain: THREE.CanvasTexture, color: string, image: string | null | undefined, ring: string | null) {
+  const S = 128;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  // 尖角朝上，和 2D 的标记一样。
+  const hex = (r: number) => {
+    g.beginPath();
+    for (let i = 0; i < 6; i++) g.lineTo(S / 2 + r * Math.sin((i * Math.PI) / 3), S / 2 - r * Math.cos((i * Math.PI) / 3));
+    g.closePath();
+  };
+  const paint = (face: CanvasImageSource, w: number, h: number) => {
+    g.fillStyle = ring ?? "rgba(10,14,19,0.9)";
+    hex(S / 2);
+    g.fill();
+    g.save();
+    hex(S / 2 - (ring ? 14 : 8));
+    g.clip();
+    g.fillStyle = color;
+    g.fillRect(0, 0, S, S);
+    const k = S / Math.min(w, h);
+    g.drawImage(face, (S - w * k) / 2, (S - h * k) / 2, w * k, h * k);
+    g.restore();
+  };
+  paint(plain.image as HTMLCanvasElement, S, S);
+  const map = canvasTexture(c);
+  if (image) {
+    const tex = texture(assetUrl(image));
+    whenLoaded(tex, () => {
+      const img = tex.image as HTMLImageElement;
+      paint(img, img.width, img.height);
+      map.needsUpdate = true;
+    });
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, sizeAttenuation: false }));
+  s.renderOrder = 9;
+  return s;
 }
 
 /** 大型棋子的转向钮（#252）：深色圆片加顺时针弯箭头，屏幕上固定大小；hot 是鼠标指着时的反色。 */
@@ -672,18 +715,32 @@ class Board3D {
   /**
    * 棋子头顶的生命条和编号按镜头远近缩小：生命条不宽过棋子在屏幕上的宽度，相邻棋子的就不会叠在一起。
    * 拉近到一格比生命条宽时用原大小；拉得很远时最小缩到四成，数字看不清但条还认得出是谁的。
+   * 和棋子同格的标记也在这里按镜头摆位置、定大小（cornerMark）。
    * 每帧算一次：几十枚棋子，只是几次矩阵乘法。
    */
   private fitHuds() {
     const p5 = this.camera.projectionMatrix.elements[5];
     const at = new THREE.Vector3();
+    // 一个世界单位（一格）在这个物体的深度上占多少屏幕像素。
+    const cellPx = (o: THREE.Object3D) => (this.viewHeight * p5) / (2 * Math.max(0.1, -o.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse).z));
+    const turn = this.controls.getAzimuthalAngle();
     for (const g of this.pieces.values()) {
+      const mark = g.userData.mark as THREE.Group | undefined;
+      if (mark) {
+        const [dx, dy] = g.userData.corner as [number, number];
+        const { x, z, px } = cornerMark(dx, dy, turn, cellPx(g));
+        // 抬到底座顶面的高度。
+        mark.position.set(x, 0.07, z);
+        const [face, badge] = mark.children as THREE.Sprite[];
+        face.userData.px = [px, px];
+        sizeBadge(face);
+        // 剩余生命和标记枚数的小牌贴在图标下沿。
+        if (badge) badge.center.y = 1 + px / 2 / (badge.userData.px as [number, number])[1];
+      }
       const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
       if (!hud) continue;
-      hud.tag.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse);
-      const depth = Math.max(0.1, -at.z);
-      // 一个世界单位（一格）在这个深度上占多少屏幕像素；乘上棋子占的格数和所在组的缩放。
-      const widthPx = ((this.viewHeight * p5) / (2 * depth)) * ((g.userData.cells as number | undefined) ?? 1) * g.scale.x;
+      // 乘上棋子占的格数和所在组的缩放。
+      const widthPx = cellPx(hud.tag) * ((g.userData.cells as number | undefined) ?? 1) * g.scale.x;
       const zoom = Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
       if (hud.tag.userData.zoom === zoom) continue;
       hud.tag.userData.zoom = zoom;
@@ -1010,26 +1067,29 @@ class Board3D {
         }
       }
     }
-    // 和棋子同格的标记物缩到格角，和 2D 一样（tokenLayout）；点选时优先认它们（pick）。
+    // 和棋子同格的标记物摆在格角、画在棋子上面，和 2D 一样（tokenLayout）；角上的位置跟着镜头转，由 fitHuds 每帧摆。
     const places = tokenLayout(p.tokens, p.figures);
     for (const t of p.tokens) {
       const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
       const st = places.get(t.id);
-      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, markerTotal(t.markers), st?.s ?? 1].join("|");
+      const held = st?.held ? colors[st.held as Owner] : null;
+      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, markerTotal(t.markers), st?.s ?? 1, st?.top ?? "", held ?? ""].join("|");
       alive.add(t.id);
       let g = this.pieces.get(t.id);
       if (!g || this.pieceKeys.get(t.id) !== key) {
         if (g) clearGroup(wrapOne(this.pieceLayer, g));
-        g = this.token(t, def, st?.s ?? 1);
+        g = st?.top ? this.cornerToken(t, def, held) : this.token(t, def, st?.s ?? 1);
         this.pieces.set(t.id, g);
         this.pieceKeys.set(t.id, key);
         this.pieceLayer.add(g);
       }
-      g.userData.top = Boolean(st?.top);
-      const at = new THREE.Vector3(t.x + 0.5 + (st?.dx ?? 0), FLOOR, t.y + 0.5 + (st?.dy ?? 0));
+      // 同格的标记组摆在格子正中，格角的偏移留给 fitHuds；大小按屏幕像素定，组不缩。
+      g.userData.corner = [st?.dx ?? 0, st?.dy ?? 0];
+      const [dx, dy] = st && !st.top ? [st.dx, st.dy] : [0, 0];
+      const at = new THREE.Vector3(t.x + 0.5 + dx, FLOOR, t.y + 0.5 + dy);
       g.userData.at = at;
       if (this.down?.pick?.id !== t.id) g.position.copy(at);
-      g.scale.setScalar(st?.s ?? 1);
+      g.scale.setScalar(st && !st.top ? st.s : 1);
     }
     for (const [id, g] of this.pieces)
       if (!alive.has(id)) {
@@ -1118,24 +1178,51 @@ class Board3D {
     return g;
   }
 
+  /** 标记的顶面。底色和 2D 一样取 tokenLook；背面配了图就贴背面图，默认背面写名字的头一个字，不贴正面图和模型（3D 贴图不好去色）。 */
+  private tokenFace(t: Token, def: TokenDef | undefined) {
+    const { color, known } = tokenLook(t, def, "#aaaaaa");
+    const label = def && t.label === def.name ? zhName(def) : t.label;
+    const icon = known && t.faceUp ? tokenIconKind(def) : null;
+    return {
+      color,
+      image: t.faceUp ? def?.image : t.backImage,
+      plain: () => (icon ? iconFace(color, TOKEN_ICONS[icon]) : glyphFace(color, known ? label : "?")),
+    };
+  }
+
+  private tokenBadge(t: Token, scale = 1) {
+    const markers = markerTotal(t.markers);
+    return t.health != null || markers ? objectBadge(false, t.health != null ? Math.max(0, t.health - (t.damage ?? 0)) : null, t.health ?? 0, scale, markers) : null;
+  }
+
+  /** 和棋子同格的标记：角上的小图，有剩余生命或标记枚数再带一块小牌。没有点击柱子，点的就是画出来的这两块。 */
+  private cornerToken(t: Token, def: TokenDef | undefined, ring: string | null) {
+    const g = new THREE.Group();
+    g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
+    const { color, image, plain } = this.tokenFace(t, def);
+    const mark = new THREE.Group();
+    mark.add(cornerSprite(plain(), color, image, ring));
+    const badge = this.tokenBadge(t);
+    if (badge) {
+      badge.renderOrder = 9;
+      mark.add(badge);
+    }
+    g.userData.mark = mark;
+    g.add(mark);
+    return g;
+  }
+
   private token(t: Token, def: TokenDef | undefined, scale: number) {
     const g = new THREE.Group();
-    const markers = markerTotal(t.markers);
-    if (t.health != null || markers) {
-      const s = objectBadge(false, t.health != null ? Math.max(0, t.health - (t.damage ?? 0)) : null, t.health ?? 0, scale, markers);
-      s.position.y = 0.3;
-      g.add(s);
+    const badge = this.tokenBadge(t, scale);
+    if (badge) {
+      badge.position.y = 0.3;
+      g.add(badge);
     }
     g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
-    // 底色和 2D 一样取 tokenLook。背面配了图就贴背面图；默认背面写名字的头一个字，不贴正面图和模型（3D 贴图不好去色）。
-    const look = tokenLook(t, def, "#aaaaaa");
-    const color = look.color;
-    const label = def && t.label === def.name ? zhName(def) : t.label;
+    const { color, image, plain } = this.tokenFace(t, def);
     const hit = hitBox(g, 0.36, 0.36, 0.2);
     const disc = () => {
-      const image = t.faceUp ? def?.image : t.backImage;
-      const icon = look.known && t.faceUp ? tokenIconKind(def) : null;
-      const plain = () => (icon ? iconFace(color, TOKEN_ICONS[icon]) : glyphFace(color, look.known ? label : "?"));
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.6 });
       const top = new THREE.MeshStandardMaterial({ roughness: 0.6 });
       if (image) setFace(top, assetUrl(image), plain);
@@ -1586,18 +1673,16 @@ class Board3D {
     // 头顶的编号和生命条也画在最上层、模型挡不住，指着它就认它所属的棋子。
     // 屏幕窄时 2 号的编号会压在 1 号的底座上，以前点编号“2”实际选中了 1 号（审计 TAU-025）。
     // 编号先认：生命条贴图四周有透明边，和邻居的编号叠着时按编号算。
-    const huds = this.pieceLayer.children
-      .filter((g) => g.visible)
-      .map((g) => g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined)
-      .filter((h) => h !== undefined);
+    // 再认和棋子同格的标记：画在棋子上面，棋子的点击柱子高，斜着看会挡住它。
+    const shown = this.pieceLayer.children.filter((g) => g.visible);
+    const huds = shown.map((g) => g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined).filter((h) => h !== undefined);
     const badge =
       this.ray.intersectObjects(huds.map((h) => h.tag), false)[0] ??
-      this.ray.intersectObjects(huds.filter((h) => h.bar.visible).map((h) => h.bar), false)[0];
+      this.ray.intersectObjects(huds.filter((h) => h.bar.visible).map((h) => h.bar), false)[0] ??
+      this.ray.intersectObjects(shown.flatMap((g) => (g.userData.mark as THREE.Group | undefined)?.children ?? []), false)[0];
     for (let o: THREE.Object3D | null = badge?.object ?? null; o; o = o.parent) if (o.userData.pick) return o.userData.pick as Pick;
     const boxes = this.pieceLayer.children.map((g) => g.userData.hit as THREE.Object3D).filter(Boolean);
-    const hits = this.ray.intersectObjects(boxes, false);
-    // 缩在格角、和棋子同格的标记物先认：棋子的点击柱子高，斜着看会挡住它。
-    const hit = hits.find((h) => h.object.parent?.userData.top) ?? hits[0];
+    const hit = this.ray.intersectObjects(boxes, false)[0];
     if (hit?.object.parent?.userData.pick) return hit.object.parent.userData.pick as Pick;
     if (this.latest.current.onDoorClick) {
       const door = this.ray.intersectObjects(this.doorLayer.children, false).find((h) => h.object.userData.pick);

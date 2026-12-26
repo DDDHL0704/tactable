@@ -1362,6 +1362,16 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
   return out;
 }
 
+/**
+ * 3D 里和棋子同格的标记怎么摆。dx、dy 是 tokenLayout 给的格角偏移，turn 是镜头绕竖轴转过的角度，cellPx 是一格在屏幕上的宽。
+ * 偏移跟着镜头转：转到哪边都落在屏幕上的同一个角，不会躲到棋子的编号和生命条后面。
+ * 大小按格子算，留出棋子中间能点；镜头拉远时不小于 14 像素，图标还认得出。
+ */
+export function cornerMark(dx: number, dy: number, turn: number, cellPx: number) {
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  return { x: dx * cos + dy * sin, z: dy * cos - dx * sin, px: Math.max(14, cellPx * 0.44) };
+}
+
 /** 正八角形的顶点，平边朝上下。 */
 function octagon(cx: number, cy: number, radius: number): string {
   return Array.from({ length: 8 }, (_, i) => {
