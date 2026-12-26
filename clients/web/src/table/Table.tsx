@@ -99,9 +99,11 @@ const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
 const CONTROL_TRACKERS = new Set(["control-p1", "control-p2"]);
 
 export function Table({ view: live, pkg, actions, connection, pings }: Props) {
-  // 战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
+  // 分出胜负或战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
+  // 判胜后、结算前服务器只收撤销，所以撤销、结局页还按自己的座位（live）给；撤回结局，操作入口跟着回来。
   const settled = live.campaignTaskStatus === "settled";
-  const view = useMemo(() => (settled ? { ...live, you: null } : live), [live, settled]);
+  const over = settled || Boolean(live.skirmishResult || live.story?.result);
+  const view = useMemo(() => (over ? { ...live, you: null } : live), [live, over]);
   const [settling, setSettling] = useState(false);
   // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
   const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
@@ -124,7 +126,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     if (moments.round) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
-  const awaiting = awaitingMe(view);
+  const awaiting = awaitingMe(live);
   useAttention(awaiting ? [{ key: "table", text: awaiting, name: live.mode === "campaign" && scenario ? zhName(scenario) : live.name }] : [], connection === "online");
   // 选中的棋子存在本标签页，刷新后还选着；棋子不在了 selected 自然是空。
   const selKey = `table-sel:${live.roomId}`;
@@ -256,7 +258,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   );
   const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
   // 对方刚做的最后一步：切回来一眼看到谁动了、打了谁。自己一动手就收起。
-  const foeStep = useMemo(() => lastFoeStep(view.log, view.you), [view.log, view.you]);
+  const foeStep = useMemo(() => lastFoeStep(live.log, settled ? null : live.you), [live.log, live.you, settled]);
   const foeTrail = useFoeTrail(view, foeStep, moments, doors);
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated && !noOwnActivation(g)).map((g) => g.id)), [view.groups]);
   // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
@@ -447,6 +449,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     if (doorId || tokenId) setInteracting(null);
   }, [doorId, tokenId]);
+  // 分出胜负时正开着的选目标、选互动对象、写理由也一起收掉（ZS-137）：再点下去服务器都不收。
+  useEffect(() => {
+    if (!over) return;
+    setTargeting(null);
+    setInteracting(null);
+    setAsk(null);
+    setFigurePick(null);
+  }, [over]);
   useEffect(() => setInteracting(null), [activationId, actingFigureId]);
   // 离开状态阶段或剧本部署窗口（确认完成、撤销）就不再等落点。
   const statusNow = inStatusPhase(view) || storyDeployWindow(view);
@@ -929,10 +939,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     const seatKey = `table-seat:${view.roomId}`;
     const seat = sessionStorage.getItem(seatKey) as Seat | null;
-    if (!seat || view.you !== null) return;
+    if (!seat || live.you !== null) return;
     sessionStorage.removeItem(seatKey);
     if (!view.seats[seat].playerId) takeSeat(seat);
-  }, [view.roomId, view.you]);
+  }, [view.roomId, live.you]);
 
   const showReach = (f: Figure) => {
     if (reach) return dropReach();
@@ -1024,7 +1034,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     // 没连上（重连中、进房被拒）时整桌只看不能点：这时发的操作结果没法确认。
     <div className="table" inert={connection !== "online"}>
       <TopBar
-        view={view}
+        view={settled ? view : live}
         // 剧本任务要等有结局才能结算（后端会拒），没结局前不给这个入口；要提前收场由指挥官在侧栏“结束任务”里选结局。
         onSettle={
           view.campaignId && view.campaignTaskStatus === "active" && (!live.story || live.story.result)
@@ -1098,8 +1108,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             regions: mapRegions,
             hints: hints.length ? hints : undefined,
             routeFigureId: movingId,
-            // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。
-            dragLocked: Boolean(view.action?.choice),
+            // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。旁观和打完了也一样。
+            dragLocked: Boolean(view.action?.choice) || view.you === null,
             viewKey: live.roomId,
             zonesPinned: storyZones !== null,
             overlay,
@@ -1284,7 +1294,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             setInteracting(null);
             setDoorPick(doorPick === mode ? null : mode);
           }}
-          onTakeSeat={settled ? undefined : takeSeat}
+          onTakeSeat={settled || live.you ? undefined : takeSeat}
           askReason={askReason}
           pin={pin}
           choiceSending={choiceSending !== null}
@@ -1335,7 +1345,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onClose={() => setSettling(false)}
           />
         )}
-        {winner && winner !== winSeen && <SkirmishEnd view={view} units={units} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
+        {winner && winner !== winSeen && <SkirmishEnd view={live} units={units} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
         {ask && (
           <ReasonAsk
             label={ask.label}
@@ -1443,7 +1453,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       </main>
       <SeatPanel side="near" planning={planning} onPlanning={setPlanning} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
-        <Log view={view} online={connection === "online"} onChat={actions.chat} />
+        <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
     </div>
   );
@@ -2077,7 +2087,7 @@ function StatusHud({
           {name(skirmishWinner)}获胜
         </button>
       )}
-      {view.activation ? (
+      {view.activation && !ended ? (
         <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} doorPick={doorPick} onDoor={onDoor} onSwitchNext={onSwitchNext} />
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
@@ -2149,7 +2159,7 @@ function StatusHud({
           手动修正
         </button>
       )}
-      {manual && !view.action?.choice && (
+      {manual && view.you !== null && !view.action?.choice && (
         <div className="hud-manual-row">
           {[...trackers, ...bonusOf(view.you)].map((t) => (
             <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} paused={choosing} run={run} />
@@ -4041,8 +4051,9 @@ function Inspector(p: {
   const [manualOn, setManual] = useState(false);
   // 已退出任务的战役英雄只读：服务器不收对它的任何修正，开关点了也一定被拒。要回退就用顶栏撤销（审计 TAU-106）。
   const settled = hero && withdrawn;
-  const manual = manualOn && !paused && !settled;
   const seated = view.you !== null;
+  // 分出胜负时已经展开的也一起收掉（ZS-137）；撤回结局再回来。
+  const manual = manualOn && seated && !paused && !settled;
   // 英雄的公开牌（审计 TAU-102）：点详情里的英雄名，就在这里展开这名英雄公开区（<座位>-hero-<英雄ID>）的牌。
   // 只读，点牌看大图；牌被转交、挪走或撤销时跟着桌面变。没有公开牌的英雄名字照旧不能点。
   const heroSeat = figure.owner === "neutral" ? null : figure.owner;
@@ -4221,7 +4232,8 @@ function Inspector(p: {
               {startReason}
             </span>
           )}
-          {busy && (
+          {/* 有待选时服务器不给结束激活这一项，点了必被拒，不摆（ZS-035）；旧服务器没有选项列表，照旧能点。 */}
+          {busy && (endOption || !view.action) && (
             <button
               disabled={endOption ? !endOption.enabled : false}
               title={endOption && !endOption.enabled ? (endOption.reason ?? "") : "正在行动的棋子到此为止；这一组等下次轮到本方时再激活"}
@@ -4259,6 +4271,12 @@ function Inspector(p: {
               <button className={p.placeOn ? "on" : ""} aria-pressed={p.placeOn} title="点了以后再到地图上点要放的格子" onClick={p.onPlace}>
                 放到地图
               </button>
+            ) : figure.w * figure.h > 1 ? (
+              // 大底座能走到哪要连转向一起算，服务器只在它行动时给落点，这里查出来总是空的（ZS-034）。
+              <span className="act-wait">
+                <button disabled>看移动范围</button>
+                大底座激活后看
+              </span>
             ) : (
               <button className={p.reachOn ? "on" : ""} title="在地图上标出这一步能走到的格子" onClick={p.onReach} disabled={figure.x === null}>
                 {p.reachOn ? "收起移动范围" : "看移动范围"}
