@@ -225,6 +225,11 @@ internal sealed partial class EffectValidation
                     args.Check("reservationIds", value => ArrayOf(value, item => Text(String(item)))
                         && value.GetArrayLength() > 1
                         && ValidStrings(value.EnumerateArray().Select(String).ToArray()!));
+                    args.Check("maxCopiesByUnitDefId", value => value.ValueKind == JsonValueKind.Object
+                        && ValidStrings(value.EnumerateObject().Select(item => item.Name).ToArray())
+                        && value.EnumerateObject().All(item => Integer(item.Value, 1) && item.Value.GetInt32() <= 256
+                            && args["unitDefIds"].EnumerateArray().Any(id => String(id) == item.Name)
+                            && units.Any(unit => unit.Id == item.Name && !unit.Unique)), optional: true);
                     args.Check("minBatchCost", value => Integer(value, 1));
                     args.Check("maxBatchCost", value => Integer(value, args["minBatchCost"].GetInt32()));
                     args.Check("maxTotalCost", value => Integer(value, 1)

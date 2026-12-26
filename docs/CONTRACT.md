@@ -799,7 +799,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addEarnedVillainOpenGroup` | `prompt`、`factions?`。在 `mission.openDeployment` 从已取得且符合本关开放组资格的单位中为指挥官方秘密补一组。填 `factions` 时只列指定阵营。已有同定义组、同名唯一单位和无资格的候选会被排除。单一候选自动加入，无候选时跳过。首次落位才公开。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`，可选 `sharedSlotUnitDefIds`、`maxCopies`、`maxCopiesByUnitDefId`。在 `mission.start` 由 p1 私下选自选部署组。名单内的非唯一单位共占一个名额。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
-| `reserveDeploymentBatches` | `reservationIds`（至少两项且互不重复）、`unitDefIds`、`minBatchCost`、`maxBatchCost`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 分批秘密预留部署组。 |
+| `reserveDeploymentBatches` | `reservationIds`（至少两项且互不重复）、`unitDefIds`、`minBatchCost`、`maxBatchCost`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`、`maxCopiesByUnitDefId`。在 `mission.start` 给 p1 分批秘密预留部署组。 |
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`、`maxTotalCost?`、`optionalDeployment?`、`deploymentDiscount?`。从效果时点打开 p1 的剧本部署窗口。原有字段沿用 `deploy.openWindow`。开窗时将 `maxTotalCost` 数值表达式求值为非负整数，例如指挥官方效果可读 `{"sum":[{"ref":"threat-level"},2]}`。候选按费用响应后的可支付结果筛选。每次完整落位累计实际扣除的威胁。花费上限适用于窗口内的部署及允许的增援，随窗口保存和撤销。`optionalDeployment: true` 将本窗口的整组部署标为可选部署，默认 false。`deploymentDiscount` 填 `{"amount":1,"tagsAny":["侦察","守卫"]}` 这样的对象。减费点数为正整数，标签数组至少一项。每个符合任一标签的整组部署在本窗口内减费一次。与其他费用修正合计后最低为 0。增援和涌动支付沿用各自费用。 |
 | `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。附属牌在 `group.attached` 时只填 `groupRef: "source.attachedGroup"` 和 `duration: {"type":"attachment"}` 指定对象和周期，离开该组后失效。 |
 | `showDeploymentRoster` | 无参数。战役中在 `interact.supplyDraw` 或 `card.draw` 通过公开日志一次性展示指挥方部署手牌及预备组的单位名，保留同名副本。已上场组不展示，牌位、部署资格和可见范围不变。 |
@@ -2090,7 +2090,7 @@ type StoryResultDef = {
 
 `reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。`noReinforce: true` 禁止为这批组增援，`noRedeploy: true` 禁止这批组被全灭后再次部署。两项默认关闭，按组实例记录。
 
-`reserveDeploymentBatches` 沿用同一候选规则，按 `reservationIds` 的顺序逐批选择。同一单位定义及同名唯一单位在整次操作中至多选一次。每一批的费用须落在单批上下限内，各批合计不得超过总费用。候选只包含选中后仍能完成所有批次的单位。达到下限且后续批次可完成时可确认本批。如果当前批次已达下限且没有合法增选，自动进入下一批。若没有任何合法组合，开场会报告配置错误。全部选完才登记，之后可分别引用各批编号整批部署。
+`reserveDeploymentBatches` 沿用同一候选规则，按 `reservationIds` 的顺序逐批选择。默认同一单位定义及同名唯一单位在整次操作中至多选一次。可用 `maxCopiesByUnitDefId` 给候选中的非唯一单位指定总份数（每种 1 至 256）。扣掉已编组和布置预留的份数后，同批和各批共用余量。同种牌只列一项，每选一次扣一份。每一批的费用须落在单批上下限内，各批合计不得超过总费用。候选只包含选中后仍能完成所有批次的单位。达到下限且后续批次可完成时可确认本批。如果当前批次已达下限且没有合法增选，自动进入下一批。若没有任何合法组合，开场会报告配置错误。全部选完才登记，之后可分别引用各批编号整批部署。
 
 | 动作 `type` | 字段与效果 |
 |---|---|
