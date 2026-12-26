@@ -1491,15 +1491,18 @@ public sealed class EffectRuntimeTests
             package.Units.Single(unit => unit.Id == Unit), [figure]).Deploy);
     }
 
-    [Fact]
-    public async Task DeploymentGroupRestrictionEffectResolvesGroupReference()
+    [Theory]
+    [InlineData(RuleTiming.MissionStart)]
+    [InlineData(RuleTiming.MissionEvent)]
+    public async Task DeploymentGroupRestrictionEffectResolvesGroupReference(string timing)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
-        var effect = Effect("restrict-group", "scenario", "supplies", RuleTiming.MissionStart,
+        var effect = Effect("restrict-group", "scenario", "supplies", timing,
             """{"type":"setDeploymentGroupRestrictions","groupRef":"restricted","noRedeploy":true,"duration":{"type":"task"}}""");
         var room = TestRoom(package with { Effects = [effect] }) with { Mode = "campaign" };
+        EffectValidation.Validate(room.Package, package.Dice.ToDictionary(die => die.Id));
         var group = new GroupView("restricted", "p1", Unit, "演习部署组", false, ["restricted-figure"]);
         var figure = new FigureView("restricted-figure", group.Id, "p1", Unit, "演习棋子",
             null, null, 1, 1, 0, 0, [], [], true);
@@ -1507,7 +1510,7 @@ public sealed class EffectRuntimeTests
         room.Board.Figures.Add(figure);
 
         var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("restrict-group"));
-        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, "mission-start");
+        EffectRuntime.Enqueue(rules, timing, "restrict-group");
         rules.Drain();
 
         Assert.False(StatusDeployment.Options(room.Board, package, group,

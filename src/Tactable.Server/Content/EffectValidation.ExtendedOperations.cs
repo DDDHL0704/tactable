@@ -262,8 +262,8 @@ internal sealed partial class EffectValidation
             case "setDeploymentGroupRestrictions":
                 var attachmentRestriction = OnlyAt(scope.Timing, RuleTiming.GroupAttached) && scope.GroupAttachment == "attached";
                 Require(attachmentRestriction || OnlyAt(scope.Timing, RuleTiming.FigureDefeated, RuleTiming.MissionStart,
-                    RuleTiming.RoundStart, RuleTiming.ActivationEnd),
-                    $"{args.Label}只能用于附属、击败、任务开始、轮开始或激活结束时点");
+                    RuleTiming.MissionEvent, RuleTiming.RoundStart, RuleTiming.ActivationEnd),
+                    $"{args.Label}只能用于附属、击败、任务开始、任务事件、轮开始或激活结束时点");
                 if (args.Has("groupRef"))
                 {
                     args.String("groupRef");
