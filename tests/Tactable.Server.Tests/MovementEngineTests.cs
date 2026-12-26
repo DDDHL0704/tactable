@@ -96,6 +96,10 @@ public sealed class MovementEngineTests
         var confined = new MovementEngine(3, 3, terrain, [], mover, [mover, other],
             noExitRegions: [original.Cells().ToHashSet()]);
         Assert.Empty(confined.NearestPlacements(original));
+
+        var blocked = new MovementEngine(3, 3, terrain, [], mover, [mover, other],
+            noStopCells: [new(1, 2)]);
+        Assert.Empty(blocked.NearestPlacements(original));
     }
 
     [Fact]
@@ -293,6 +297,10 @@ public sealed class MovementEngineTests
         var engine = Engine(["..x", ".~."], [new(0, 0)], figures: [new("友军", "p1", [new(1, 0)])]);
 
         Assert.True(engine.CanPlaceAt(new(2, 1)));
+        HashSet<Cell> neutral = [new(2, 1)];
+        Assert.False(engine.CanPlaceAt(new(2, 1), neutral));
+        Assert.False(engine.CanPlaceFootprint(new(new(1, 1), 2, 1), neutral));
+        Assert.True(engine.CanPlaceFootprint(new(new(0, 1), 2, 1), neutral));
         Assert.False(engine.CanPlaceAt(new(1, 0)));
         Assert.False(engine.CanPlaceAt(new(2, 0)));
     }

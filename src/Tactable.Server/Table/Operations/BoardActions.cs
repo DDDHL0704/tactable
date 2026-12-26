@@ -256,6 +256,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 throw new OperationError(massiveDeployment
                     ? "指定的部署格放不下完整底座或无法推离其他棋子" : "指定的部署格放不下完整底座");
         }
+        else if (deploying && TableGeometry.NeutralCells(board, room.Package)?.Contains(new(x!.Value, y!.Value)) == true)
+            throw new OperationError("部署格已被中立单位占用");
         board.Figures[index] = figure with { X = x, Y = y };
         if (massiveDeployment)
             DeploymentPush(rules, figure);
