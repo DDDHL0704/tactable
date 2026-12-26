@@ -170,7 +170,7 @@ internal sealed record PreparationView(bool SetupComplete)
                 !round.Trades.Any(trade => trade.Bought && trade.Resource == "credits") ? round.FirstShopDiscount : 0,
             AvailableCardIds = round.CurrentSeat == seat && !choiceRequired ? PreparationRules.Available(campaign, config, seat)
                 .Where(option => option.MissingPrerequisites is null
-                    && (option.Resource != "xp" || !PreparationRules.IsTrading(round, seat)))
+                    && (option.Resource == "xp") == (round.ClassSeat == seat))
                 .Select(option => option.CardDefId).Distinct().ToArray() : []
         };
     }
@@ -433,9 +433,6 @@ internal static class PreparationRules
         }
     }
 
-    public static bool IsTrading(PreparationRound round, string seat) =>
-        round.ClassSeat != seat;
-
     public static Campaign Buy(Campaign campaign, string seat, BuyPreparation request)
     {
         var round = ActiveRound(campaign, seat);
@@ -450,8 +447,8 @@ internal static class PreparationRules
                     : "这张牌当前不可购买，请核对接收英雄和候选");
         if (offer.Resource != "xp" && round.ClassSeat == seat)
             throw Conflict("请先完成职业升级");
-        if (offer.Resource == "xp" && IsTrading(round, seat))
-            throw Conflict("请先完成职业升级，再买卖物品或购买议程");
+        if (offer.Resource == "xp" && round.ClassSeat != seat)
+            throw Conflict("本方已经完成职业升级，不能再购买职业牌");
         if (offer.MissingPrerequisites is { } missing)
             throw Conflict($"须先持有职业牌「{string.Join("」「", missing.Select(id => CardName(story, id)))}」");
         var definition = story.Package.Cards.Single(card => card.Id == offer.CardDefId);

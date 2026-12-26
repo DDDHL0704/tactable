@@ -271,7 +271,7 @@ public sealed class CampaignPreparationTests
         var correctedRewards = await Change(heroHttp, "adjust", new
         {
             version, reason = "补登任务奖励",
-            values = new[] { new { resource = "credits", heroId = (string?)null, value = 75 }, new { resource = "xp", heroId = (string?)"scout", value = 4 } },
+            values = new[] { new { resource = "xp", heroId = "scout", value = 4 } },
             addCards = new[] { new { cardDefId = "shop-reserve", heroId = "scout" } }
         });
         var reserveId = (string)correctedRewards["ownedCards"]!.AsArray().Single(card =>
@@ -285,6 +285,11 @@ public sealed class CampaignPreparationTests
         await Reject(heroHttp, "sell", new { version, ownedCardId = reserveId }, "请先完成职业升级");
         var shop = await Change(heroHttp, "finish-class", new { version });
         Assert.Equal("shop-item", (string?)Assert.Single(shop["preparation"]!["shopOffers"]![0]!["cardDefIds"]!.AsArray()));
+        await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "信用点不足");
+        await Change(heroHttp, "adjust", new
+        {
+            version, reason = "补登信用点", values = new[] { new { resource = "credits", value = 75 } }
+        });
         var soldReserve = await Change(heroHttp, "sell", new { version, ownedCardId = reserveId });
         Assert.Equal(100, Balance(soldReserve, "p2", "credits"));
         await Change(heroHttp, "undo", new { version });
@@ -303,7 +308,7 @@ public sealed class CampaignPreparationTests
         var purchased = await Change(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" });
         Assert.Equal(35, Balance(purchased, "p2", "credits"));
         var itemId = (string)purchased["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "shop-item")!["id"]!;
-        await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "请先完成职业升级");
+        await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "已经完成职业升级");
         await Reject(heroHttp, "sell", new { version, ownedCardId = starterId }, "请在本轮购买物品前出售");
         await Reject(heroHttp, "sell", new { version, ownedCardId = itemId }, "请在本轮购买物品前出售");
         var adjusted = await Change(heroHttp, "adjust", new { version, reason = "更正英雄方余额", values = new[] { new { resource = "credits", value = 45 } } });
