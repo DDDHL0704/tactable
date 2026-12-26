@@ -115,11 +115,12 @@ internal static class StoryVisibility
                 return excluded;
             if (story.IgnoreOpenDeploymentRosterExclusions)
                 excluded = null;
-            if (story.SetAsideAllies.Count == 0 && script.OpenDeploymentExcludedTags is null
+            if (story.UnearnedUniqueUnits is not { Count: > 0 } && story.SetAsideAllies.Count == 0
+                && script.OpenDeploymentExcludedTags is null
                 && script.OpenDeploymentExcludedFactions is null)
                 return excluded;
 
-            var ids = (excluded ?? []).Concat(room.Package.Units.Where(unit => unit.Side is null or "p1"
+            var ids = (excluded ?? []).Concat(story.UnearnedUniqueUnits ?? []).Concat(room.Package.Units.Where(unit => unit.Side is null or "p1"
                 && (unit.Mode is null || unit.Mode == room.Mode)
                 && StoryEngine.ExcludedByOpenDeploymentRules(unit, script, story)).Select(unit => unit.Id))
                 .Distinct().ToArray();
