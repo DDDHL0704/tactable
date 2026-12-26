@@ -246,7 +246,7 @@ internal sealed class MovementEngine
         return new(cost, null);
     }
 
-    public int[][] RotationOptions(MovementFootprint current, int movementPoints)
+    public (int[] Cell, long Cost)[] RotationOptions(MovementFootprint current, int movementPoints)
     {
         if (current.W == current.H || _offsets.Length is not (2 or 6) || movementPoints < 0)
             return [];
@@ -254,8 +254,9 @@ internal sealed class MovementEngine
         return [.. from y in Enumerable.Range(current.Cell.Y - current.W + 1, current.W + current.H - 1)
                    from x in Enumerable.Range(current.Cell.X - current.H + 1, current.W + current.H - 1)
                    let turned = new MovementFootprint(new(x, y), current.H, current.W)
-                   where ValidateRotation(turned.Cells(), movementPoints, allowPush: true).Reason is null
-                   select new[] { x, y }];
+                   let result = ValidateRotation(turned.Cells(), movementPoints, allowPush: true)
+                   where result.Reason is null
+                   select (new[] { x, y }, result.Cost!.Value)];
     }
 
     public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints, bool allowPush = false,

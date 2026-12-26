@@ -140,7 +140,11 @@ internal static class ActionProjection
             Option("move", "移动行动", ActionReason("move") ?? leaveReason),
             Option("figure.move", "花费移动点", leaveReason ?? (cells.Length != 0 || rotations.Length != 0
                 ? null : points == 0 ? "没有可用移动点" : "没有可达格"), cells: cells)
-                with { RotationOptions = rotations.Length == 0 ? null : rotations },
+                with
+                {
+                    RotationOptions = rotations.Length == 0 ? null : rotations.Select(r => r.Cell).ToArray(),
+                    RotationCosts = rotations.Length == 0 ? null : rotations.Select(r => r.Cost).ToArray()
+                },
             Option("action.strainMove", "支付疲劳换移动点",
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),

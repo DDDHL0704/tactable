@@ -1217,6 +1217,7 @@ type ActionOption = {
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
+  rotationCosts?: number[];
   baseCost?: number; description?: string; cost?: string;
 };
 type ChoiceView = {
@@ -1266,7 +1267,7 @@ type Roll = {
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
 
-`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门、标记物、棋子和剧本区域。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。`rotationOptions` 列出当前可一步转向的左上格。转向后用棋子的 `w,h` 画底座。英雄可以显式提交 `action.strainMove`。
+`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门、标记物、棋子和剧本区域。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。`rotationOptions` 列出当前可一步转向的左上格。`rotationCosts` 按相同下标给出各落点要花的移动点，无转向选项时两者都省略。转向后用棋子的 `w,h` 画底座。英雄可以显式提交 `action.strainMove`。
 
 效果的“发动 / 跳过”待选标题和 `effect.activate` 按钮标签依次取 `hint.textZh`、`hint.text`、效果名和来源名称。
 

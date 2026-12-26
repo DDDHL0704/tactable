@@ -130,6 +130,8 @@ public sealed record ActionOptionView(
     public InteractionRegionView[]? TargetRegions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[][]? RotationOptions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long[]? RotationCosts { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackWeaponOption[]? Weapons { get; init; }
