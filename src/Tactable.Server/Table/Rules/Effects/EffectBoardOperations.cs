@@ -1216,7 +1216,8 @@ internal static partial class EffectRuntime
     internal static string? Period(BoardState board, string scope, string? attackId = null) => scope switch
     {
         "attack" => attackId ?? board.Attack?.Id,
-        "activation" => board.Activation?.Id,
+        // 激活间的插入攻击共用一段限次。下一枚棋子开始激活时，旧段随其他激活效果一起失效。
+        "activation" => board.Activation?.Id ?? $"between:{board.Effects.Activations.LastOrDefault()?.ActivationId}",
         "round" => board.Round.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "task" => board.Story is { ResultId: not null } ? null : "task",
         _ => null
