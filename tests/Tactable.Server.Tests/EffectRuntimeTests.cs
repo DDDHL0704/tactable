@@ -14871,6 +14871,7 @@ public sealed class EffectRuntimeTests
     [InlineData("direct")]
     [InlineData("move")]
     [InlineData("stay")]
+    [InlineData("enter")]
     [InlineData("ranged")]
     public async Task BeforeLossCommandResumesTheOriginalAttack(string mode)
     {
@@ -14879,7 +14880,7 @@ public sealed class EffectRuntimeTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         const string card = "p2-card-01";
-        var counter = mode is "move" or "stay" or "ranged";
+        var counter = mode is "enter" or "move" or "stay" or "ranged";
         var response = counter
             ? Effect("counter", "card", card, RuleTiming.FigureBeforeDefeat,
                 """
@@ -14901,7 +14902,9 @@ public sealed class EffectRuntimeTests
         response = response with { Source = new("card", card) { CommandResponse = "support" } };
         var direct = Effect("loss", "card", "p1-card-01", RuleTiming.CommandCardPlay,
             """{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy"}}""");
-        var room = await Create(http, token, [response, direct], demo =>
+        var entry = Effect("entry", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""");
+        var room = await Create(http, token, mode == "enter" ? [response, direct, entry] : [response, direct], demo =>
         {
             var configured = NestedAttackPackage(demo, blueHealth: 4);
             return configured with
@@ -14950,7 +14953,7 @@ public sealed class EffectRuntimeTests
             done = await red.Apply(Choose(cancel, cancel.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
         }
         if (counter)
-            done = await blue.Apply(Choose(done, mode == "move" ? "cell:1:2" : "@skip"), token);
+            done = await blue.Apply(Choose(done, mode is "enter" or "move" ? "cell:1:2" : "@skip"), token);
         Assert.Null(done.Action.Choice);
         var saved = mode is "self" or "ally";
         var figure = done.Figures.Single(f => f.Id == victim);
@@ -14958,7 +14961,9 @@ public sealed class EffectRuntimeTests
         if (saved)
             Assert.Equal(1, figure.Damage);
         Assert.Equal(saved ? 0 : 5, done.Trackers.Single(t => t.Id == "vp-p1").Value);
-        Assert.Equal(mode is "move" or "stay" ? 2 : 1, done.Rolls.Count);
+        if (mode == "enter")
+            Assert.Equal(1, done.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.Equal(mode is "move" or "stay" or "enter" ? 2 : 1, done.Rolls.Count);
         Assert.All(done.Rolls, roll => Assert.True(roll.Applied));
         Assert.Equal(mode == "skip" ? 0 : 1, done.Zones.Single(z => z.Id == "p2-discard").Cards.Length);
         var undo = await red.Apply(new { type = "undo" }, token);

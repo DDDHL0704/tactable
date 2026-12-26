@@ -10,7 +10,9 @@ internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data,
     string? ParentTiming = null);
 internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger, bool Continuation = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? OrderBy = null);
+    string? OrderBy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool DefeatPrioritized = false);
 
 internal sealed class RuleHooks
 {

@@ -350,8 +350,10 @@ internal sealed partial class RuleBatchContext
             return;
         var queue = batch.Queue;
         var end = queue.FindIndex(h => h.Continuation && h.EffectId == FigureDamage.DefeatContinuation);
-        if (end < 0)
+        if (end < 0 || queue[end].DefeatPrioritized)
             return;
+        // 只在首次取队时提前。后续插在它前面的移动、伤害及续跑都属于正在结算的响应。
+        queue[end] = queue[end] with { DefeatPrioritized = true };
         var start = end;
         while (start > 0 && queue[start - 1].Trigger.Timing is
             RuleTiming.FigureBeforeDefeat or RuleTiming.FigureBeforeWound or RuleTiming.FigureDamageSuffered)

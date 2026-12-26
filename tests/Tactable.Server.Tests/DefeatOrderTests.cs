@@ -12,7 +12,8 @@ public sealed class DefeatOrderTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ResolveLethalDamageBeforeTheNextRoundEndAbility(bool observer, bool chain)
+    [InlineData(true, true, true)]
+    public async Task ResolveLethalDamageBeforeTheNextRoundEndAbility(bool observer, bool chain, bool nested = false)
     {
         await using var game = new Game();
         var demo = await game.Demo();
@@ -40,8 +41,14 @@ public sealed class DefeatOrderTests
         if (chain)
         {
             effects.Add(Effect("last", "p1-unit-4", RuleTiming.FigureBeforeDefeat,
-                """[{"type":"blast","target":{"kind":"context","selector":"source.figure","objectKind":"space"},"radius":1,"amount":1}]""")
+                nested ? """
+                [{"type":"damage","target":{"kind":"playerChoice","relation":"ally"},"amount":1,"resolveDamageHooks":true},
+                 {"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]
+                """ : """[{"type":"blast","target":{"kind":"context","selector":"source.figure","objectKind":"space"},"radius":1,"amount":1}]""")
                 with { Conditions = dying });
+            if (nested)
+                effects.Add(Effect("respond", "p1-unit-2", RuleTiming.FigureBeforeDefeat,
+                    """[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}]""") with { Conditions = dying });
             effects.Add(Effect("third", "p1-unit-2", RuleTiming.RoundEnd, blast) with { Conditions = onMap });
         }
         await game.Join(demo with { Effects = [.. effects] });
@@ -52,10 +59,15 @@ public sealed class DefeatOrderTests
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         var first = await game.Red.Apply(new { type = "round.end" }, game.Token);
         var result = await game.Choose(game.Red, first, first.Action.Choice!.Options!.First().Id);
+        if (nested)
+        {
+            result = await game.Choose(game.Red, result, third);
+            Assert.Equal(3, result.Trackers.Single(t => t.Id == "vp-p1").Value);
+        }
         Assert.Null(result.Action.Choice);
         Assert.True(result.Figures.Single(f => f.Id == second).Defeated);
         Assert.Equal(chain, result.Figures.Single(f => f.Id == third).Defeated);
-        Assert.Equal(chain ? 2 : 1, result.Figures.Single(f => f.Id == enemy).Damage);
+        Assert.Equal(chain && !nested ? 2 : 1, result.Figures.Single(f => f.Id == enemy).Damage);
 
         static EffectDef Effect(string id, string unit, string timing, string operations) =>
             new(id, 1, new("unit", unit), "triggered", [timing], JsonSerializer.Deserialize<EffectOp[]>(operations, Database.Json)!);
