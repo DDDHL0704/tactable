@@ -577,6 +577,76 @@ public sealed class AttackableObjectsTests
         Assert.Equal(1, Assert.Single(view.Tokens, item => item.Health == 4).Damage);
     }
 
+    [Theory]
+    [InlineData("object.set")]
+    [InlineData("token.flip")]
+    [InlineData("token.remove")]
+    public async Task StoryBatchSkipsDestroyedTokenButSingleTargetStillWarnsCommander(string operation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var targets = scenario["tokens"]!.AsArray();
+        targets[1]!["ref"] = "second";
+        foreach (var item in targets.Take(2))
+        {
+            item!["faceUp"] = true;
+            item["attackable"] = JsonNode.Parse("""{"health":4}""");
+        }
+        string ActionFor(string id) => operation == "object.set"
+            ? $$$"""{"type":"object.set","target":{"kind":"token","ref":"{{{id}}}"},"attackable":{"health":7}}"""
+            : $$$"""{"type":"{{{operation}}}","ref":"{{{id}}}"}""";
+        scenario["script"]!["events"] = JsonNode.Parse($$$"""
+            [{"id":"alarm","name":"仓库警报","when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"},
+              "choice":{"seat":"p1","options":["all"],"optional":true}},
+             {"id":"all","name":"处理所有补给箱","mode":"manual","when":{"type":"manual"},"hint":{"text":"全选"},
+              "actions":[{{{ActionFor("crate")}}},{{{ActionFor("second")}}}]},
+             {"id":"single","name":"处理第一箱","mode":"manual","when":{"type":"manual"},"hint":{"text":"单选"},
+              "actions":[{{{ActionFor("crate")}}}]}]
+            """);
+        // 同一事件给不同标记设不同生命，也要保留单独点名时的提醒。
+        if (operation == "object.set")
+            scenario["script"]!["events"]![2]!["actions"]!.AsArray().Add(JsonNode.Parse("""
+                {"type":"object.set","target":{"kind":"token","ref":"second"},"attackable":{"health":5}}
+                """));
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await commander.Join(room, "守卫", "p1", token);
+        var boxes = initial.Tokens.Where(item => item.Health == 4).ToArray();
+        Assert.Equal(2, boxes.Length);
+        var pending = await commander.Apply(new { type = "token.remove", tokenId = boxes[0].Id, reason = "destroyed" }, token);
+        Assert.Equal("story.event", pending.Action.Choice!.Kind);
+        var done = await commander.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
+            optionId = "all", seq = pending.Seq, requestId = "all-boxes" }, token);
+        const string missing = "标记物当前不在桌上";
+        Assert.DoesNotContain(done.Log, entry => entry.Text.Contains(missing));
+        Assert.DoesNotContain(done.Tokens, item => item.Id == boxes[0].Id);
+        var remaining = done.Tokens.SingleOrDefault(item => item.Id == boxes[1].Id);
+        if (operation == "object.set")
+        {
+            Assert.Equal(7, remaining!.Health);
+            Assert.Single(done.Log, entry => entry.Seq == done.Seq && entry.Text.Contains("生命 7"));
+        }
+        else if (operation == "token.flip")
+            Assert.False(remaining!.FaceUp);
+        else
+            Assert.Null(remaining);
+
+        var single = await commander.Apply(new { type = "story.trigger", eventId = "single" }, token);
+        Assert.Single(single.Log, entry => entry.Seq == single.Seq && entry.Text.Contains(missing));
+        if (operation == "object.set")
+            Assert.Equal(5, single.Tokens.Single(item => item.Id == boxes[1].Id).Health);
+        var publicView = await hero.View(view => view.Seq == single.Seq, token);
+        Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains(missing));
+    }
+
     [Fact]
     public async Task EffectDamageDestroysBothObjectsAndTriggersTheirSharedEventOnce()
     {
