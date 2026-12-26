@@ -245,7 +245,7 @@ function setHud(s: THREE.Sprite, m: THREE.SpriteMaterial, inv: number) {
 
 /**
  * 和棋子同格（或被棋子带着）的标记：一块朝向镜头的六边形小图，画在棋子上面、编号和生命条下面。
- * 平放的圆片缩小以后被底座盖住，只露出几个像素。plain 是没配图时的顶面；ring 是携带者的座位色，掉在地上的没有。
+ * 平放的圆片缩小以后被底座盖住，只露出几个像素。plain 是没配图时的顶面；ring 是外圈的颜色，没有就只描一道深色边。
  */
 function cornerSprite(plain: THREE.CanvasTexture, color: string, image: string | null | undefined, ring: string | null) {
   const S = 128;
@@ -1072,13 +1072,14 @@ class Board3D {
     for (const t of p.tokens) {
       const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
       const st = places.get(t.id);
-      const held = st?.held ? colors[st.held as Owner] : null;
-      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, markerTotal(t.markers), st?.s ?? 1, st?.top ?? "", held ?? ""].join("|");
+      // 外圈：轮到移动的用强调色（和 setMarks 里平放的那圈同色），被带着的用携带者的座位色。
+      const ring = !st?.top ? null : t.id === p.movingTokenId ? "#d8b169" : st.held ? colors[st.held as Owner] : null;
+      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, markerTotal(t.markers), st?.s ?? 1, st?.top ?? "", ring ?? ""].join("|");
       alive.add(t.id);
       let g = this.pieces.get(t.id);
       if (!g || this.pieceKeys.get(t.id) !== key) {
         if (g) clearGroup(wrapOne(this.pieceLayer, g));
-        g = st?.top ? this.cornerToken(t, def, held) : this.token(t, def, st?.s ?? 1);
+        g = st?.top ? this.cornerToken(t, def, ring) : this.token(t, def, st?.s ?? 1);
         this.pieces.set(t.id, g);
         this.pieceKeys.set(t.id, key);
         this.pieceLayer.add(g);
@@ -1252,8 +1253,9 @@ class Board3D {
   setMarks({ selectedId, reach, losLines: los, figures, movingTokenId }: MapViewProps) {
     clearGroup(this.markLayer);
     // 轮末逐枚移动危险标记（#1060）：轮到的那枚外面描一圈，和 2D 的 .token-ring 一样（ZS-031）。
+    // 和棋子同格的画在小图标自己的外圈上（setPieces），这里不画，免得套住棋子底座，像是选中了棋子。
     const moving = movingTokenId && this.pieces.get(movingTokenId);
-    if (moving) {
+    if (moving && !moving.userData.mark) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.46, 48), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
       ring.scale.setScalar(moving.scale.x);
@@ -1924,7 +1926,7 @@ export function MapView3D(props: MapViewProps) {
 
   useEffect(() => {
     if (ready) boardRef.current?.setPieces(latest.current);
-  }, [ready, props.figures, props.tokens, props.units, props.tokenDefs, props.groupsActivated, props.conditions, props.deployZones, props.zonesPinned]);
+  }, [ready, props.figures, props.tokens, props.units, props.tokenDefs, props.groupsActivated, props.conditions, props.deployZones, props.zonesPinned, props.movingTokenId]);
 
   useEffect(() => {
     if (ready) boardRef.current?.setMarks(latest.current);
