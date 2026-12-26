@@ -22,7 +22,7 @@ const GUARDED = new Set([
   "roll.modify",
 ]);
 
-/** 已经带了序号的不改：写理由、二次确认的操作带的是点开那一刻的。 */
+/** 已经带了序号的不改：写理由的带的是点开那一刻的，两步确认的带的是点确认那一刻的。 */
 export const pinned = (op: Op, seq: number): Op => (op.seq === undefined && GUARDED.has(op.type) && !stepping(op) ? { ...op, seq } : op);
 
 export type Seen = { seq: number; before: number; at: number };

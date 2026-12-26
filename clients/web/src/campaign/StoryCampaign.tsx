@@ -582,8 +582,9 @@ export function Journey(props: {
                   </button>
                 ))}
               {skipId && (
-                <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
-                  {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
+                // 确认认的是这个任务：对方抢先跳过了，换成下一个可选任务时要从头再点。
+                <button className="story-quiet" disabled={busy} onClick={() => press(`skip:${skipId}`, () => onSkip!(skipId))}>
+                  {armed === `skip:${skipId}` ? "再点一次确认跳过" : "跳过这个可选任务"}
                 </button>
               )}
             </>
