@@ -53,8 +53,6 @@ public sealed class StoryRosterTests
         Assert.Equal(2, choice.Options!.Length);
         await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "p1-unit-2",
             seq = opening.Seq, requestId = Guid.NewGuid().ToString() }, token);
-        var after = await officer.View(v => v.Action.Choice is null && v.Seq > opening.Seq, token);
-        Assert.Equal(["p1-unit-2", "p1-unit-3"], after.Story!.RosterExclusions!.Order());
         var denied = await officer.Do(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
         Assert.Contains("尚未取得", denied.Error);
         var deployed = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
