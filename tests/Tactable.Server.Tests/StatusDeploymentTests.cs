@@ -674,6 +674,77 @@ public sealed class StatusDeploymentTests
         Assert.Null(closed.Action.DeploymentWindowSeat);
     }
 
+    [Theory]
+    [InlineData(0, null, false, false)]
+    [InlineData(2, null, false, true)]
+    [InlineData(3, null, true, true)]
+    [InlineData(0, "deploy", true, false)]
+    [InlineData(0, "reinforce", false, true)]
+    public async Task OrdinaryWindowOffersOnlyAffordableOrders(int threat, string? discount, bool canDeploy, bool canReinforce)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await SupportWindowPackage(http);
+        package["units"]![0]!["cost"] = 3;
+        if (discount is not null)
+            package["effects"] = JsonNode.Parse($$$"""
+                [{"id":"free-order","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                  "mode":"triggered","timing":["deploy.cost"],"limits":{"perTask":1},
+                  "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"{{{discount}}}"},
+                  "operations":[{"type":"modifyCost","costKind":"{{{discount}}}","delta":-3,"limit":3,
+                    "target":{"kind":"context","selector":"deploy.figure"}}]}]
+                """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        await commander.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = staging.Groups.Last(group => group.Owner == "p1");
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = threat }, token);
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+
+        static void Check(TableView view, string type, string? target)
+        {
+            var option = Assert.Single(view.Action.Available, action => action.Type == type);
+            Assert.Equal(target is not null, option.Enabled);
+            if (target is null)
+                Assert.Empty(option.TargetIds!);
+            else
+                Assert.Equal(target, Assert.Single(option.TargetIds!));
+        }
+
+        Check(opened, "status.deploy", canDeploy ? reserve.Id : null);
+        Check(opened, "status.reinforce", canReinforce ? guard.Id : null);
+        Assert.Equal(threat, Threat(opened));
+        Assert.True(Assert.Single(opened.Action.Available, item => item.Type == "status.deployDone").Enabled);
+        var waiting = await hero.View(view => view.Seq == opened.Seq, token);
+        Assert.Null(waiting.StatusDeployment);
+        Assert.DoesNotContain(waiting.Action.Available, item => item.Type.StartsWith("status."));
+        Assert.DoesNotContain(waiting.Groups, group => group.Id == reserve.Id);
+        if (canDeploy || canReinforce)
+        {
+            var paid = await commander.Apply(new
+            {
+                type = canDeploy ? "status.deploy" : "status.reinforce", groupId = canDeploy ? reserve.Id : guard.Id
+            }, token);
+            Assert.Equal(0, Threat(paid));
+            Check(paid, "status.deploy", null);
+            Check(paid, "status.reinforce", null);
+            var undone = await commander.Apply(new { type = "undo" }, token);
+            Check(undone, "status.deploy", canDeploy ? reserve.Id : null);
+            Check(undone, "status.reinforce", canReinforce ? guard.Id : null);
+        }
+        var closed = await commander.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+    }
+
     [Fact]
     public async Task StoryWindowCanReinforceAndExhaustAffectedGroups()
     {
