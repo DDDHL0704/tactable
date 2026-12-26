@@ -231,8 +231,8 @@ internal sealed partial class RoomService
         if (batch.PendingDeployment is not { } order || batch.Choice is not { } choice)
             return;
 
-        // 跳过前一道减费后，后面的方案可能全都付不起。逐项从当前待选继续试算，不动真实费用和牌。
-        var preview = order with { PreviewCostOnly = true };
+        // 跳过前一道减费后，后面的方案可能付不起或放不下。逐项从当前待选继续试算，不动真实费用和牌。
+        var preview = order with { PreviewWithoutPlacement = true };
         var options = choice.Options.Where(option =>
             CanCompleteDeployment(room, preview, board, batch, option.Id)).ToArray();
         if (options.Length == 0)
@@ -260,7 +260,7 @@ internal sealed partial class RoomService
                     rules.Resolve(optionId);
                 rules.Drain();
                 if (batch.Choice is not { } choice || batch.PendingDeployment is null)
-                    return order.PreviewCostOnly
+                    return order.PreviewWithoutPlacement
                         ? batch.Choice is null && board.Story?.ResultId is null
                         : StatusDeployment.Placed(room.Board, board, order);
                 foreach (var option in choice.Options)

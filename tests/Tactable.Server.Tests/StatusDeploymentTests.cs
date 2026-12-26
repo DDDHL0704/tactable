@@ -793,6 +793,97 @@ public sealed class StatusDeploymentTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StrictWindowOffersLargeGroupOnlyWhenTheWholeBaseFits(bool indoor)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]![0]!;
+        unit["figures"] = 1;
+        unit["massive"] = true;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":3}""");
+        unit["cost"] = 9;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]],
+              "deployment":{"seat":"p1","active":true}}]
+            """);
+        if (indoor)
+            package["maps"]![0]!["interiorCells"] = script["regions"]![0]!["cells"]!.DeepClone();
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":9},
+             {"type":"deploy.openWindow","regionId":"depot","strictRegion":true}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = Assert.Single(view.Groups, g => g.Owner == "p1");
+        var deploy = Assert.Single(view.Action.Available, option => option.Type == "status.deploy");
+        Assert.Equal(!indoor, deploy.TargetIds!.Contains(group.Id));
+        Assert.Equal(!indoor, deploy.Enabled);
+        if (!indoor)
+        {
+            var placed = await commander.Apply(new { type = "status.deploy", groupId = group.Id,
+                cells = new[] { new { x = 1, y = 0 } } }, token);
+            Assert.Equal(0, Threat(placed));
+            Assert.Equal(1, Assert.Single(placed.Figures, f => f.GroupId == group.Id).X);
+        }
+    }
+
+    [Fact]
+    public async Task StrictWindowKeepsOnlyCostOptionsWhoseActualFigureCountFits()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":20},
+             {"type":"deploy.openWindow","regionId":"depot","strictRegion":true}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"advance","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["deploy.cost"],
+              "operations":[
+                {"type":"choose","choiceId":"size","required":false,"prompt":"选择先行人数",
+                 "source":[{"id":"one","label":"一人"},{"id":"two","label":"两人"}]},
+                {"type":"if","condition":{"type":"compare","ref":"choice.size","operator":"eq","value":"one"},
+                 "then":[{"type":"modifyCost","costKind":"deploy","delta":-2,"limit":2,"figureCount":1,
+                          "target":{"kind":"context","selector":"deploy.figure"}}]},
+                {"type":"if","condition":{"type":"compare","ref":"choice.size","operator":"eq","value":"two"},
+                 "then":[{"type":"modifyCost","costKind":"deploy","delta":-1,"limit":1,"figureCount":2,
+                          "target":{"kind":"context","selector":"deploy.figure"}}]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = Assert.Single(view.Groups, g => g.Owner == "p1");
+        Assert.Contains(group.Id, view.Action.Available.Single(x => x.Type == "status.deploy").TargetIds!);
+        var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        var choice = waiting.Action.Choice!;
+        Assert.Equal("one", Assert.Single(choice.Options!).Id);
+        var placed = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            seq = waiting.Seq, requestId = Guid.NewGuid(), optionId = "one" }, token);
+        Assert.Single(placed.Figures, f => f.GroupId == group.Id && f.X is not null);
+        Assert.Equal(17, Threat(placed));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StrictStoryWindowKeepsFullBasesInsideArea(bool reinforce)
