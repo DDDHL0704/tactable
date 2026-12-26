@@ -1112,7 +1112,7 @@ internal static class ActionEngine
             pushableIds: pushableIds,
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: mobile, forbiddenCells: forbidden,
-            movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
+            movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board, figure.Owner) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
             blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
             entryCosts: voluntary ? TokenEntryCosts.Costs(room, board, figure) : null,

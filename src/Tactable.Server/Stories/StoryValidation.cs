@@ -277,9 +277,9 @@ internal static class StoryValidation
 
             Require(script.CarrierStats?.All(entry => tokenRefs.Contains(entry.Key) && entry.Value is not null) != false,
                 $"场景 {scenario.Id} 的携带属性修正引用了无效标记物");
-            Require(script.MovementLinks?.All(link => link is not null && link.FromRef != link.ToRef
+            Require(script.MovementLinks?.All(link => link is { Seat: null or "p1" or "p2" } && link.FromRef != link.ToRef
                 && Has(tokenRefs, link.FromRef) && Has(tokenRefs, link.ToRef)) != false,
-                $"场景 {scenario.Id} 的跨区移动必须引用两个不同的标记物");
+                $"场景 {scenario.Id} 的跨区移动必须引用两个不同的标记物，阵营限 p1 或 p2");
             if (script.RangedAttackLinks is { } links)
                 Require(links.All(link => link is { Accuracy: not null } && link.FromRegionId != link.ToRegionId
                         && link.AttackerRef != link.DefenderRef

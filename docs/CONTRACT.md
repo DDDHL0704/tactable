@@ -1172,7 +1172,7 @@ type TableView = {
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
-  movementLinks?: { from: { x: number; y: number }, to: { x: number; y: number } }[];
+  movementLinks?: { seat?: "p1" | "p2", from: { x: number; y: number }, to: { x: number; y: number } }[];
   activationTurn: Seat | null;
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   pendingDefeat?: { figureId: string };
@@ -1936,7 +1936,7 @@ type StoryRoute = {
 - 暂离时保留组和棋子编号，`groups[].setAside` 为真，棋子无坐标且 `defeated` 为假。此时不能通过普通部署返场。事件可用 `figure` 的 `state: "setAside"` 检查，再以 `deploy` 免费部署原组。实际放置后才解除搁置。未配置时沿用普通击败流程。
 - `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
-- `script.movementLinks` 可填 `[{fromRef, toRef}]`。每项引用两个不同的任务标记物，两端都在地图上、公开朝上、未被携带且未失去功能时，单格棋子移动可从任一端直接走到另一端。跨区一步照常检查落格地形、占位和移动花费。可达格和提交的移动路线都用标记当前坐标。`TableView.movementLinks` 也发当前坐标，一条双向连接分别给出两个方向，可用于拼接拖动路径。没有可用连接时省略。具体棋子能否走这一步、能否停在终点，仍由服务端按该棋子的移动规则判断。数格、视线、互动和推动仍按地图本身判断。
+- `script.movementLinks` 可填 `[{fromRef, toRef, seat?}]`。可选的 `seat` 限制移动棋子的归属方（`p1` 或 `p2`），不填则双方通用。快照两个方向都带上同一限制。每项引用两个不同的任务标记物，两端都在地图上、公开朝上、未被携带且未失去功能时，单格棋子移动可从任一端直接走到另一端。跨区一步照常检查落格地形、占位和移动花费。可达格和提交的移动路线都用标记当前坐标。`TableView.movementLinks` 也发当前坐标，一条双向连接分别给出两个方向，可用于拼接拖动路径。没有可用连接时省略。具体棋子能否走这一步、能否停在终点，仍由服务端按该棋子的移动规则判断。数格、视线、互动和推动仍按地图本身判断。
 - `script.rangedAttackLinks` 可填 `[{fromRegionId, toRegionId, attackerRef?, defenderRef?, accuracy, optional?}]`。两个区域要不同且在同一地图阶段存在，方向不可重复。按顺序匹配当前可见区域，攻击方和目标各有一格在对应区域即命中，取第一条。仅远程攻击生效。至少填一端标记引用，两端都填时必须不同。攻击方可借位攻击棋子、标记物或门，目标借位只适用于棋子。
   - 借位的一方按对应公开标记的当前格计算视线和距离，标记可用条件同跨区移动。`accuracy` 必填整数，表示本次攻击的精度净修正，可为 0。只影响本次攻击，棋子实际位置不变。掷骰记录的 `targetCell` 是测距所用的目标格。
   - 默认必须借位，标记不可用时不能走这条路线。`optional: true` 同时保留合法的原位攻击。有多个合法位置时沿用 `attack.cell`，按选项编号提交，即使目标格相同也要区分借位和原位。
