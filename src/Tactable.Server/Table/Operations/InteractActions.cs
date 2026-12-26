@@ -506,7 +506,7 @@ internal sealed partial class BoardActions
             var normallyAllowed = MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition);
             if (!normallyAllowed && !MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition, allowHero: true))
                 continue;
-            var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
+            var ruleId = MissionInteractions.ProgressId(definition.Id);
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
             var actionLabel = definition.Label ?? (definition.KeepDoorClosed ? closedDoorLabel! : label);
             // 费用不是一个行动时写进名字。有些内容自己已经写了，不重复写。

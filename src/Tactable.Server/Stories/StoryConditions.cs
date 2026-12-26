@@ -30,6 +30,10 @@ internal sealed partial class StoryEngine
         "compareFigureCounts" => Compare(FigureCount(condition.Left!), condition.Op, FigureCount(condition.Right!)),
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
             && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
+        // 结算只认当前实例上尚未用掉的进度，后续检定可能已将它清空。
+        "retainedSuccesses" => ObjectToken(condition.Target!.Ref!) is { } token
+            && Compare(board.Interaction.RetainedSuccesses.GetValueOrDefault(token.Id)
+                ?.GetValueOrDefault(MissionInteractions.ProgressId(condition.Id!)) ?? 0, condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
         "figureDamage" => MatchFigureDamage(condition),
         "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!, timing)
