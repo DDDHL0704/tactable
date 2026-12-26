@@ -1278,6 +1278,8 @@ public sealed class StoryDeploymentTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[0,0]]");
+        script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
         script["setup"]!["actions"] = JsonNode.Parse("""
             [{"type":"tracker.set","id":"threat","value":7},{"type":"deploy.openWindow"}]
             """);
@@ -1304,7 +1306,7 @@ public sealed class StoryDeploymentTests
         var invalid = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 1, y = 0 } };
         Assert.Contains("指定的部署格不可用",
             (await officer.Do(new { type = "status.deploy", groupId, cells = invalid }, token)).Error);
-        var cells = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 2, y = 0 } };
+        var cells = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 0, y = 1 } };
         var deploy = new { type = "status.deploy", groupId, cells };
         Assert.False((await hero.Do(deploy, token)).Ok);
         var deployed = await officer.Apply(deploy, token);

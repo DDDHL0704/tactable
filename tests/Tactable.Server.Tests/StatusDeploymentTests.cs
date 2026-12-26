@@ -222,7 +222,7 @@ public sealed class StatusDeploymentTests
         var package = await StoryDataTests.StoryPackage(http);
         package["units"]![0]!["reinforceCost"] = 2;
         package["units"]![0]!["movementCostExemptions"] = JsonNode.Parse("""["difficultTerrain"]""");
-        package["maps"]![0]!["terrain"]![0] = "......~.....";
+        package["maps"]![0]!["terrain"]![0] = ".~..........";
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"] = JsonNode.Parse("""
             [
@@ -272,6 +272,20 @@ public sealed class StatusDeploymentTests
         Assert.False((await commander.Do(new { type = "status.deploy", groupId, regionId = "yard" }, token)).Ok);
         var overlap = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 1, y = 0 } };
         Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells = overlap }, token)).Ok);
+        foreach (var columns in new[] { new[] { 4, 5, 6 }, new[] { 11, 10, 0 }, new[] { 11, 10, 8 } })
+        {
+            var cells = columns.Select(x => new { x, y = 0 }).ToArray();
+            Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells }, token)).Ok);
+        }
+        var choice = await commander.Apply(new { type = "status.deploy", groupId, chooseCells = true }, token);
+        Assert.Equal(new[] { "0,0", "11,0" }, choice.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var next = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Action.Choice.Id, seq = choice.Seq, requestId = Guid.NewGuid(), optionId = "11,0" }, token);
+        Assert.Equal(new[] { "10,0", "10,1", "11,1" }, next.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var last = await commander.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id, seq = next.Seq, requestId = Guid.NewGuid(), optionId = "10,1" }, token);
+        Assert.Equal(new[] { "10,0", "11,1" }, last.Action.Choice!.Options!.Select(o => o.Id).Order());
+        var placed = await commander.Apply(new { type = "choice.resolve", choiceId = last.Action.Choice.Id, seq = last.Seq, requestId = Guid.NewGuid(), optionId = "11,1" }, token);
+        Assert.Equal(3, Threat(placed));
+        await commander.Apply(new { type = "undo" }, token);
         var deployed = await commander.Apply(deploy, token);
         Assert.Equal(3, Threat(deployed));
         var figures = deployed.Figures.Where(figure => figure.GroupId == groupId).ToArray();
@@ -288,16 +302,17 @@ public sealed class StatusDeploymentTests
         var figureId = figures[0].Id;
         var afterDefeat = await commander.Apply(new { type = "figure.defeat", figureId }, token);
         Assert.Equal(groupId, Assert.Single(afterDefeat.StatusDeployment!.ReinforceableGroupIds));
-        var reinforce = new { type = "status.reinforce", groupId, cell = new { x = 5, y = 0 } };
+        Assert.False((await commander.Do(new { type = "status.reinforce", groupId, cell = new { x = 5, y = 0 } }, token)).Ok);
+        var reinforce = new { type = "status.reinforce", groupId, cell = new { x = 0, y = 0 } };
         var reinforced = await commander.Apply(reinforce, token);
         Assert.Equal(1, Threat(reinforced));
         Assert.Contains(reinforced.Log, entry => entry.Text.Contains("基础费用 2") && entry.Text.Contains("3 → 1"));
         Assert.Empty(reinforced.StatusDeployment!.ReinforceableGroupIds);
         var returned = Assert.Single(reinforced.Figures, figure => figure.Id == figureId);
         Assert.False(returned.Defeated);
-        Assert.Equal(5, returned.X);
+        Assert.Equal(0, returned.X);
         var reach = await commander.Invoke<ReachView>("QueryReach", [figureId, 1], token);
-        Assert.Contains(reach.Cells, cell => cell is { X: 6, Y: 0, Cost: 1, CanEnd: true });
+        Assert.Contains(reach.Cells, cell => cell is { X: 1, Y: 0, Cost: 1, CanEnd: true });
         var undone = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(3, Threat(undone));
         Assert.True(Assert.Single(undone.Figures, figure => figure.Id == figureId).Defeated);
@@ -714,7 +729,7 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
-    public async Task AutomaticDeploymentRequiresAvailableRegionButExplicitCellsStillWork()
+    public async Task BothAutomaticAndExplicitPlacementRequireAnActivePoint()
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -741,8 +756,9 @@ public sealed class StatusDeploymentTests
         Assert.Contains("没有可用部署区", result.Error);
 
         var cells = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 2, y = 0 } };
-        var deployed = await commander.Apply(new { type = "status.deploy", groupId, cells }, token);
-        Assert.Equal(3, Threat(deployed));
+        var manual = await commander.Do(new { type = "status.deploy", groupId, cells }, token);
+        Assert.False(manual.Ok);
+        Assert.Contains("没有可用部署区", manual.Error);
     }
 
     [Fact]
