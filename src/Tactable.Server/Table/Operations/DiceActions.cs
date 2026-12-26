@@ -200,9 +200,10 @@ internal sealed partial class BoardActions
             var figureIndex = Index(board.Figures, figureId, figure => figure.Id, "目标棋子");
             var figure = board.Figures[figureIndex];
             CheckManualTarget(figure, allowReserve: roll.Target is null);
-            if (!FigureRules.CanBeTargeted(board, figure))
+            var attackerSeat = board.Figures.Find(f => f.Id == roll.AttackerFigureId)?.Owner;
+            if (!FigureRules.CanBeAttackTarget(board, figure, attackerSeat))
                 throw new OperationError("任务未允许攻击中立棋子");
-            if (!FigureDamage.CanSufferDamage(board, figure, room.Package))
+            if (!FigureDamage.CanSufferDamage(board, figure, room.Package, primaryAttackSeat: attackerSeat))
                 damage = 0;
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
             label = figure.Label;

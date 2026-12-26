@@ -231,6 +231,8 @@ internal static class StoryValidation
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
                 Require(setup.Groups.All(group => group.Stats is not { } stats ||
                     (stats.PreventExitAdjacentTo is null || IsSeat(stats.PreventExitAdjacentTo))
+                    && (stats.NeutralAttackSeat is null || group.Seat == "neutral" && IsSeat(stats.NeutralAttackSeat)
+                        && !stats.AllowNeutralTargeting && !stats.AllowNeutralDamage)
                     && (stats.Health.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.Health))
                     && (stats.HealthBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.HealthBonus))
                     && (stats.SpeedBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.SpeedBonus))),

@@ -105,8 +105,11 @@ internal sealed partial class BoardActions
         return board.Figures.Find(figure => figure.Id == target.Id) is { } figure && CanBeAttacked(figure)
             && (CurrentAttack.DamageReplacement == "strain"
                 ? FigureDamage.StrainDamage(room, board, figure, outcome.Damage)
-                : FigureDamage.SufferedDamage(board, figure, room.Package, outcome.Damage)) > 0;
+                : FigureDamage.SufferedDamage(board, figure, room.Package, outcome.Damage,
+                    primaryAttackSeat: AttackingSeat)) > 0;
     }
+
+    private string? AttackingSeat => board.Figures.Find(f => f.Id == CurrentAttack.AttackerId)?.Owner;
 
     internal static bool CompleteAttack(RuleBatchContext rules)
     {
@@ -126,7 +129,7 @@ internal sealed partial class BoardActions
         if (completion.DamageSuffered > 0)
         {
             if (target.Kind == "figure" && board.Figures.Find(figure => figure.Id == target.Id) is { } defender
-                && CanBeAttacked(defender))
+                && CanBeAttacked(defender) && FigureRules.CanBeTargeted(board, defender))
             {
                 targetConditionsApplied.AddRange(ApplyDeferredAttackConditions(rules, defender, audience));
                 targetConditionsApplied.AddRange(AddAttackConditions(FigureDamage.RequireFigure(board, defender.Id),
@@ -190,7 +193,8 @@ internal sealed partial class BoardActions
         {
             // 只算和门共边的格子。跨多格的棋子或物件只受伤一次。
             foreach (var figure in board.Figures)
-                if (figure.Id != excludedId && CanBeAttacked(figure) && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
+                if (figure.Id != excludedId && CanBeAttacked(figure) && FigureDamage.AllowsNeutralDamage(board, figure)
+                    && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                     && doorCells.Any(c => Occupies(figure, c)))
                     yield return new("figure", figure.Id);
             foreach (var token in board.Tokens)
@@ -213,7 +217,7 @@ internal sealed partial class BoardActions
             ? MeasureTarget.ForFigureCell(center.Id, cell.Value) : MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
             if (figure.Id != excludedId && (includeCenter || center.Kind != "figure" || figure.Id != center.Id)
-                && CanBeAttacked(figure)
+                && CanBeAttacked(figure) && FigureDamage.AllowsNeutralDamage(board, figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && (centerTokenId is not null && Occupies(figure, cell.Value)
                     || InRange(geometry, MeasureTarget.ForFigure(figure.Id))))
@@ -379,13 +383,15 @@ internal sealed partial class BoardActions
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
 
-        var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage);
+        var primarySeat = primaryAttackId is null ? null : AttackingSeat;
+        var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage, primaryAttackSeat: primarySeat);
         if (suffered == 0)
             return 0;
 
         rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{source}伤害", audience);
         damagedFigures.Add(figure.Id);
-        FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId);
+        FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId,
+            primaryAttackSeat: primarySeat);
         return suffered;
     }
 

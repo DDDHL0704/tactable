@@ -10,6 +10,13 @@ internal static class FigureRules
         figure.Owner != "neutral"
         || board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.AllowNeutralTargeting == true;
 
+    internal static bool AllowsNeutralAttack(BoardState board, FigureView figure, string? attackerSeat) =>
+        figure.Owner == "neutral" && attackerSeat is not null
+        && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NeutralAttackSeat == attackerSeat;
+
+    internal static bool CanBeAttackTarget(BoardState board, FigureView figure, string? attackerSeat) =>
+        CanBeTargeted(board, figure) || AllowsNeutralAttack(board, figure, attackerSeat);
+
     // 负伤面只覆盖有填写的项，空数组也是显式覆盖。返回值中的定义集合只读使用。
     internal static UnitDef CurrentFace(UnitDef unit, bool wounded)
     {

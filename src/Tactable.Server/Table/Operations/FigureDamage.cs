@@ -28,11 +28,11 @@ internal static class FigureDamage
 
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
         string? audience = null, bool fromInteractionCheck = false, string? sourceFigureId = null,
-        bool halfVictoryPoints = false, bool directDefeat = false)
+        bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        if (amount == 0 || !CanSufferDamage(context.Board, figure, context.Room.Package, fromInteractionCheck))
+        if (amount == 0 || !CanSufferDamage(context.Board, figure, context.Room.Package, fromInteractionCheck, primaryAttackSeat))
             return figure;
 
         var suffered = CappedDamage(figure, context.Room.Package, amount);
@@ -41,10 +41,10 @@ internal static class FigureDamage
     }
 
     internal static int SufferedDamage(BoardState board, FigureView figure, PackageDef package, int amount,
-        bool fromInteractionCheck = false)
+        bool fromInteractionCheck = false, string? primaryAttackSeat = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return CanSufferDamage(board, figure, package, fromInteractionCheck) ? CappedDamage(figure, package, amount) : 0;
+        return CanSufferDamage(board, figure, package, fromInteractionCheck, primaryAttackSeat) ? CappedDamage(figure, package, amount) : 0;
     }
 
     private static int CappedDamage(FigureView figure, PackageDef package, int amount) =>
@@ -63,8 +63,9 @@ internal static class FigureDamage
     }
 
     internal static bool CanSufferDamage(BoardState board, FigureView figure, PackageDef package,
-        bool fromInteractionCheck = false) =>
-        !figure.IsIncapacitated && AllowsNeutralDamage(board, figure)
+        bool fromInteractionCheck = false, string? primaryAttackSeat = null) =>
+        !figure.IsIncapacitated
+        && (AllowsNeutralDamage(board, figure) || FigureRules.AllowsNeutralAttack(board, figure, primaryAttackSeat))
         && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
         && (fromInteractionCheck || AllowsOrdinaryDamage(board, figure))
         && !ProtectedByHero(board, figure, package);
