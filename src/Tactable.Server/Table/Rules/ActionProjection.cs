@@ -29,9 +29,9 @@ internal static class ActionProjection
                     var window = board.Story?.DeploymentWindow;
                     var checkDistance = window?.OptionalDeployment == true && room.Package.Scenarios
                         .Single(item => item.Id == room.ScenarioId).Script?.OptionalDeploymentMinHeroDistance is not null;
-                    // 普通窗口也可能有费用响应。只在整组部署有距离限制时试放，保留手选落点。
+                    // 普通窗口也可能有费用响应。有距离限制时完整试放，其他限区只检查能否摆下。
                     var deployment = StatusDeployment.View(room, canCompleteDeployment is null ? null
-                        : order => canCompleteDeployment(order with { PreviewCostOnly = !checkDistance || order.Reinforce }));
+                        : order => canCompleteDeployment(order with { PreviewWithoutPlacement = !checkDistance || order.Reinforce }));
                     var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
                     var costs = window?.WindowCosts;

@@ -11,7 +11,7 @@ internal sealed record StatusDeploymentOrder(string GroupId, bool Reinforce, Jso
 {
     public string CostKind => Reinforce ? "reinforce" : "deploy";
     public bool ChooseCells { get; init; }
-    public bool PreviewCostOnly { get; init; }
+    public bool PreviewWithoutPlacement { get; init; }
 
     internal static StatusDeploymentOrder Automatic(string groupId, bool reinforce) => new(groupId, reinforce, default, null);
 }
@@ -140,8 +140,14 @@ internal sealed partial class BoardActions
             throw new OperationError($"威胁值不足，需要 {cost}，当前 {threat.Value}");
         if (!surgeFunded && window?.MaxTotalCost is { } maximum && cost > maximum - window.SpentThreat)
             throw new OperationError($"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
-        if (order.PreviewCostOnly)
+        var pending = new StatusPlacementOrder(group.Id, placing, reinforce, cost, [], OptionalDeployment: optionalDeployment);
+        if (order.PreviewWithoutPlacement)
+        {
+            // 减费可能改变人数。首格候选已保证其余棋子也放得下，不必替玩家选落点。
+            if (requiredRegion is not null && RankedStatusCells(pending, requiredRegion, automatic: true)([]).Length == 0)
+                throw new OperationError("指定部署区放不下全部棋子");
             return "";
+        }
 
         var requested = order.Cells;
         // 旧客户端先选整组落点，费用待选随后才确定人数。
@@ -165,7 +171,6 @@ internal sealed partial class BoardActions
                 optionalDeployment, Ranked: true), requested);
         }
 
-        var pending = new StatusPlacementOrder(group.Id, placing, reinforce, cost, [], OptionalDeployment: optionalDeployment);
         var cells = RankedStatusCells(pending, requiredRegion ?? regionId, deploymentPoint, automatic: true);
         var selected = new List<Cell>();
         while (selected.Count < placing.Length)
