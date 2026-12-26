@@ -56,9 +56,9 @@ export type MapViewProps = {
   picked?: { x: number; y: number; n: number }[];
   /**
    * 大型棋子能一步转向的落点（#252）：每个画一圈转向后的底座虚线，(cx, cy) 处一个转向钮（格为单位），点钮调 onRotate(key)。
-   * 几个落点的底座会叠在一起，所以只有钮能点，鼠标停在钮上时那圈底座加亮。
+   * 几个落点的底座会叠在一起，所以只有钮能点，鼠标停在钮上时那圈底座加亮，并提示要花几点（title）。
    */
-  rotations?: { key: string; x: number; y: number; w: number; h: number; cx: number; cy: number }[];
+  rotations?: { key: string; x: number; y: number; w: number; h: number; cx: number; cy: number; title: string }[];
   onRotate?: (key: string) => void;
   /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
   fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
@@ -711,7 +711,7 @@ export function MapView(props: MapViewProps) {
                 <g key={r.key} className="rotate-mark" data-rotate={r.key}>
                   <rect className="rotate-foot" x={r.x * CELL + 3} y={r.y * CELL + 3} width={r.w * CELL - 6} height={r.h * CELL - 6} rx={6} pointerEvents="none" />
                   <g className="rotate-knob" transform={`translate(${r.cx * CELL} ${r.cy * CELL})`}>
-                    <title>转向到这里（花 1 点移动）</title>
+                    <title>{r.title}</title>
                     <circle r={13} />
                     {/* 顺时针的弯箭头 */}
                     <path d="M 2.75 -4.76 A 5.5 5.5 0 1 1 -2.75 -4.76" />

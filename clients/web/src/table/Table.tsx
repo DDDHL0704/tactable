@@ -891,14 +891,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     : undefined;
   // 转向钮摆在转向后新占的那几格中间：几个落点的钮各在不同的地方，也看得出往哪边转。
   const rotations = rotating
-    ? moveOption!.rotationOptions!.map(([x, y]) => {
+    ? moveOption!.rotationOptions!.map(([x, y], i) => {
         const own = figureCells(rotating);
         const cells = Array.from({ length: rotating.w * rotating.h }, (_, i) => ({ x: x + (i % rotating.h), y: y + Math.floor(i / rotating.h) }));
         const added = cells.filter((c) => !own.some((o) => o.x === c.x && o.y === c.y));
         const pick = added.length ? added : cells;
         const cx = pick.reduce((s, c) => s + c.x + 0.5, 0) / pick.length;
         const cy = pick.reduce((s, c) => s + c.y + 0.5, 0) / pick.length;
-        return { key: `${x},${y}`, x, y, w: rotating.h, h: rotating.w, cx, cy };
+        const cost = moveOption!.rotationCosts?.[i];
+        const title = `转向到这里${cost === undefined ? "" : cost ? `（花 ${cost} 点移动）` : "（不花移动点）"}`;
+        return { key: `${x},${y}`, x, y, w: rotating.h, h: rotating.w, cx, cy, title };
       })
     : undefined;
 
