@@ -36,7 +36,7 @@ internal static class CampaignLoadout
         && campaign.Story!.FlowAvailable(campaign.Tasks, prep.SideDeck).Next.Length > 0;
 
     public static bool HasFixedMission(Campaign campaign) => Available(campaign)
-        && campaign.Story is { Step.Kind: "mission", Forced.Length: 0 };
+        && campaign.Story is { Step.Kind: "mission", Forced.Length: 0 } or { ReservedHere: true };
 
     public static DateTimeOffset? EditingUntil(Campaign campaign) =>
         campaign.LoadoutEditingUntil > DateTimeOffset.UtcNow && HasFixedMission(campaign)
