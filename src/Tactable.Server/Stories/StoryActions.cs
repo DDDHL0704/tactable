@@ -59,8 +59,8 @@ internal sealed partial class StoryEngine
         "region.reveal" => RevealRegion(action.RegionId!),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience,
             action.Attackable, action.Name, action.NameZh),
-        "object.set" => SetObject(action),
-        "token.remove" or "token.flip" => ChangeToken(action.Ref, action.Type, action.Reason, action.ByActor),
+        "object.set" => SetObject(action, item),
+        "token.remove" or "token.flip" => ChangeToken(action, item),
         "token.assign" => AssignTokenFaces(action),
         "token.reveal" => RevealTokenFace(action.Ref),
         "token.carry" => CarryToken(action),
@@ -427,14 +427,31 @@ internal sealed partial class StoryEngine
     private TokenView? ObjectToken(string reference) =>
         board.Tokens.Find(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference);
 
-    private StoryLog SetObject(StoryAction action)
+    private StoryLog? MissingToken(StoryAction action, StoryEventDef? item)
+    {
+        // 剧本把统一处理多枚标记写成逐枚动作。已离场的跳过，单独点名的仍提醒指挥官。
+        var actions = item is null ? script.Setup?.Actions : item.Actions;
+        var hasOtherTarget = actions?.Any(other => other.Type == action.Type && (action.Type switch
+        {
+            "object.set" => other.Target is { Kind: "token" } target && target.Ref != action.Target!.Ref
+                && Same(other.Attackable, action.Attackable) && Same(other.HealthDelta, action.HealthDelta),
+            _ => action.Ref is not null && other.Ref is not null && other.Ref != action.Ref
+                && (other.Reason ?? "removed") == (action.Reason ?? "removed")
+        })) == true;
+        return hasOtherTarget ? null : new(action.Type, "标记物当前不在桌上", "p1");
+
+        static bool Same(JsonElement a, JsonElement b) => a.ValueKind == b.ValueKind
+            && (a.ValueKind == JsonValueKind.Undefined || JsonElement.DeepEquals(a, b));
+    }
+
+    private StoryLog? SetObject(StoryAction action, StoryEventDef? item)
     {
         var target = action.Target!;
         if (target.Kind == "token")
         {
             var token = ObjectToken(target.Ref!);
             if (token is null)
-                return new("object.set", "标记物当前不在桌上", "p1");
+                return MissingToken(action, item);
             var (health, attackRules) = AttackableOptions.Update(action.Attackable, token.Health, token.AttackRules);
             health = AdjustObjectHealth(health, action.HealthDelta);
             board.Tokens[board.Tokens.IndexOf(token)] = token with { Health = health, AttackRules = attackRules, Damage = token.Damage ?? 0 };
@@ -488,11 +505,12 @@ internal sealed partial class StoryEngine
         return (int)Math.Clamp(health.Value + Amount(delta), 1, int.MaxValue);
     }
 
-    private StoryLog ChangeToken(string? reference, string action, string? reason, bool byActor)
+    private StoryLog? ChangeToken(StoryAction action, StoryEventDef? source)
     {
+        var reference = action.Ref;
         var tokenId = interacted;
         string? actorSeat = null;
-        if (action == "token.remove" && reference is null && byActor)
+        if (action.Type == "token.remove" && reference is null && action.ByActor)
         {
             tokenId = tokenCheck?.TokenId ?? interacted;
             actorSeat = tokenCheck?.Seat ?? interactionSeat;
@@ -502,24 +520,24 @@ internal sealed partial class StoryEngine
         var index = board.Tokens.FindIndex(item => reference is null
             ? item.Id == tokenId : state.Tokens.GetValueOrDefault(item.Id)?.Ref == reference);
         if (index < 0)
-            return new(action, "标记物当前不在桌上", "p1");
+            return MissingToken(action, source);
         var token = board.Tokens[index];
         var audience = state.Tokens[token.Id].Audience;
         var label = token.FaceUp ? token.Label : "暗面标记";
-        if (action == "token.remove")
+        if (action.Type == "token.remove")
         {
             // 领取后物件已离场。只记实际互动者，不从当前激活组或座位反推。
-            var claimant = byActor && reference is null && reason == "claimed"
+            var claimant = action.ByActor && reference is null && action.Reason == "claimed"
                 ? tokenCheck?.FigureId ?? interactingFigureId : null;
-            RemoveStoryToken(token, reason ?? "removed", actorSeat, claimant);
-            return new(action, $"{BoardActions.TokenRemovalVerb(reason)}标记物 {label}", audience);
+            RemoveStoryToken(token, action.Reason ?? "removed", actorSeat, claimant);
+            return new(action.Type, $"{BoardActions.TokenRemovalVerb(action.Reason)}标记物 {label}", audience);
         }
 
         board.Tokens[index] = token with { FaceUp = !token.FaceUp };
         if (token.FaceUp)
             state.Tokens[token.Id] = state.Tokens[token.Id] with { FaceKnownToHeroes = false };
         flipped[token.Id] = null;
-        return new(action, $"翻面标记物 {label}", audience);
+        return new(action.Type, $"翻面标记物 {label}", audience);
     }
 
     private void RecordRemoval(string id, string reason, string? seat, TokenView? token = null, string? claimant = null)
