@@ -9,6 +9,8 @@ namespace Tactable.Server.Stories;
 
 internal static class MissionInteractions
 {
+    internal static string ProgressId(string id) => $"mission:{id.Length}:{id}";
+
     private static StoryInteraction[] Rules(RoomState room, BoardState board) => board.Story is null ? []
         : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.Interactions ?? [];
 

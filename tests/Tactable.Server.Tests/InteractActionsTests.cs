@@ -624,6 +624,31 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void MissionRewardReadsOnlySuccessesStillOnTheToken()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("work", new("token", "controls"), null, null, new(["skill"], 2)));
+        var request = new
+        {
+            figureId = room.Board.Figures[0].Id,
+            target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        };
+        var condition = new StoryCondition("retainedSuccesses")
+        {
+            Id = "work", Target = new("token", "controls", null),
+            Op = "gte", Value = JsonSerializer.SerializeToElement(1)
+        };
+        bool HasProgress() => StoryEngine.MatchesBoard(room, room.Board, condition);
+
+        Assert.False(HasProgress());
+        Apply(room, "interact", request);
+        room = Restore(room);
+        Assert.True(HasProgress());
+        Apply(room, "interact", request);
+        Assert.False(HasProgress());
+    }
+
+    [Fact]
     public void MissionDoorRetainsSuccessesForNextAttempt()
     {
         const string doorId = "v:1,0";

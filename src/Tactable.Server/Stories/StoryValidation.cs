@@ -727,6 +727,13 @@ internal static class StoryValidation
             "tracker" => Has(trackers, condition.Id) && condition.Op is "eq" or "gte" or "lte" && condition.Number is not null,
             "figureDamage" => ValidSelector(condition.Selector)
                 && condition.Op is "eq" or "gte" or "lte" && condition.Number is >= 0,
+            "retainedSuccesses" => condition.Target is { Kind: "token", Ref: { } reference }
+                && ValidObjectTarget(condition.Target, stages.Values)
+                && condition.Op is "eq" or "gte" or "lte" && condition.Number is >= 0
+                && script.Interactions?.Any(item => item.Id == condition.Id && item.Target.Kind == "token"
+                    && (item.Target.Ref == reference || item.Target.Refs?.Contains(reference) == true)
+                    && item.Check is { SharedProgress: false, OncePerTarget: false, DamagePerSuccess: null,
+                        RetainSuccesses: not false }) == true,
             "objectDamage" => ValidObjectTarget(condition.Target, stages.Values)
                 && (condition.Number is >= 0 && condition.Op is "eq" or "gte" or "lte"
                     || condition.UsesHealth && condition.Op == "gte"),
