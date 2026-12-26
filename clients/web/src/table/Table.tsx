@@ -299,14 +299,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   }, [winner]);
 
   // 状态一变，旧的可达格和测量就可能不对了，清掉让玩家重新查。
-  const lastSeq = useRef(view.seq);
+  // 待选接着往下走时服务器沿用原来的 seq，棋子却可能已经被推开（ZS-036），所以待选、棋子位置和门也一起比。
+  const desk = useMemo(
+    () => [view.seq, view.action?.choice?.id, ...view.figures.map((f) => `${f.x},${f.y},${f.w}`), ...doors.map((d) => `${d.id}${d.open}`)].join("|"),
+    [view, doors],
+  );
+  const lastDesk = useRef(desk);
   useEffect(() => {
-    if (view.seq !== lastSeq.current) {
-      lastSeq.current = view.seq;
+    if (desk !== lastDesk.current) {
+      lastDesk.current = desk;
       setReach(null);
       setMeasure(null);
     }
-  }, [view.seq]);
+  }, [desk]);
 
   // 对方把结局撤销了：开着的结算弹窗跟着收起。
   const noResult = Boolean(live.story && !live.story.result);
@@ -535,14 +540,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 可达格和测距要等服务器回话。回来时换了棋子、换了图、桌面往前走了一步，或者同一种查询又发了一次，
   // 这次的结果就丢掉，免得 A 的可达格晚到、画在已经选中的 B 身上（界面检查第 27 条）。
   const asked = useRef({ reach: 0, measure: 0 });
-  const scope = useRef({ figure: selectedId, map: view.map.id, seq: view.seq });
-  scope.current = { figure: selectedId, map: view.map.id, seq: view.seq };
+  const scope = useRef({ figure: selectedId, map: view.map.id, desk });
+  scope.current = { figure: selectedId, map: view.map.id, desk };
   const query = <T,>(kind: "reach" | "measure", figureId: string, send: () => Promise<T>, done: (result: T) => void) => {
     const n = ++asked.current[kind];
-    const at = { map: view.map.id, seq: view.seq };
+    const at = scope.current;
     const current = () => {
       const now = scope.current;
-      return asked.current[kind] === n && now.figure === figureId && now.map === at.map && now.seq === at.seq;
+      return asked.current[kind] === n && now.figure === figureId && now.map === at.map && now.desk === at.desk;
     };
     send().then(
       (result) => {
@@ -707,17 +712,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       }),
     [myChoice],
   );
-  const choiceAt = (cells: { x: number; y: number }[]) => {
-    const hits = [...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y));
-    // 一格对着几个选项时不猜，等玩家点标记本身或待选区的按钮：同格几枚标记（#666），
-    // 大型棋子推离时同一左上格的横竖两种放法（#885）。
-    if (new Set(hits.map((m) => m.key)).size > 1) return undefined;
-    return hits[0]?.key;
-  };
-  /** 点中标记物时选哪项：选项指着这枚标记就选它；别的选项只按格子认，指着同格另一枚标记的不算（#666）。 */
+  // 一格对着几个选项时不猜，等玩家点标记本身或待选区的按钮：同格几枚标记（#666），
+  // 大型棋子推离时同一左上格的横竖两种放法（#885）。
+  const onlyChoice = (hits: { key: string }[]) => (new Set(hits.map((m) => m.key)).size === 1 ? hits[0].key : undefined);
+  const choiceAt = (cells: { x: number; y: number }[]) =>
+    onlyChoice([...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y)));
+  /** 点中标记物时选哪项：选项指着这枚标记就选它；别的选项只按格子认，指着同格另一枚标记的不算（#666），和点空格一样不猜（ZS-040）。 */
   const choiceOnToken = (t: Token) =>
     choiceMarks.find((m) => "tokenId" in m && m.tokenId === t.id)?.key ??
-    [...choiceMarks, ...choiceCells].find((m) => !("tokenId" in m) && m.x === t.x && m.y === t.y)?.key;
+    onlyChoice([...choiceMarks, ...choiceCells].filter((m) => !("tokenId" in m) && m.x === t.x && m.y === t.y));
   const figureCells = (f: Figure) =>
     f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
   // 区域名字避开棋子和地上的标记：名字写在区域上沿，会压住那格棋子的血条，有棋子时挪到区域里别的空处。
@@ -740,9 +743,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const cells = figureCells(f);
     const hits = [...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y));
     const exact = at ? hits.filter((m) => m.x === at.x && m.y === at.y) : [];
-    const one = (list: typeof hits) => (new Set(list.map((m) => m.key)).size === 1 ? list[0].key : undefined);
-    if (exact.length) return one(exact);
-    return one(hits);
+    return onlyChoice(exact.length ? exact : hits);
   };
   // 攻击的骰卡摆着时，攻防双方要露在骰卡和详情外面（审计第 6 条）。位置按这张骰卡记一次，之后棋子挪动、倒下都不再跟着挪地图；
   // 打完轮到别的棋子行动（骰卡收起）就不再管，和骰卡一样收起过的不再翻出来。

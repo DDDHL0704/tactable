@@ -619,6 +619,7 @@ class Board3D {
     box.addEventListener("pointerdown", this.onDown, { capture: true });
     box.addEventListener("pointermove", this.onMove);
     box.addEventListener("pointerup", this.onUp);
+    box.addEventListener("lostpointercapture", this.onLost);
     box.addEventListener("contextmenu", this.onContext);
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -634,6 +635,7 @@ class Board3D {
     this.box.removeEventListener("pointerdown", this.onDown, { capture: true });
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
+    this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
     for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
@@ -1645,8 +1647,32 @@ class Board3D {
     this.ghost.position.set(cell[0] + w / 2, 0.06, cell[1] + h / 2);
   }
 
+  /** 把棋子、标记摆回桌面上的位置，同格散开的偏移也算在内。正被拖着的不动。 */
+  private settle(id: string) {
+    const g = this.pieces.get(id);
+    if (g && this.down?.pick?.id !== id) g.position.copy(g.userData.at as THREE.Vector3);
+  }
+
+  /** 这次按下不算数：拖起来的放回去，不交落点，也不当点击。 */
+  private cancelDrag() {
+    const id = this.down?.pick?.id;
+    this.down = null;
+    this.showGhost(null);
+    this.showTrail(null);
+    this.updateZones();
+    if (id) this.settle(id);
+  }
+
+  /** 系统手势、来电打断时没有 pointerup。 */
+  private onLost = () => {
+    this.cancelDrag();
+    this.controls.enabled = true;
+  };
+
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
+    // 第二根手指落下就不拖了，和 2D 一样（ZS-033）。先按住的是空地时镜头没停，接着就能双指缩放。
+    if (this.down || !e.isPrimary) return this.cancelDrag();
     const pick = this.pick(e);
     this.down = { x: e.clientX, y: e.clientY, pick, moved: false, cell: null };
     // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点（和 2D 一样）。
@@ -1742,13 +1768,7 @@ class Board3D {
     }
     // 服务器不接受这一步时位置不会变，过一会儿按最新状态摆回去。
     const id = d.pick.id;
-    window.setTimeout(() => {
-      const f = this.latest.current.figures.find((x) => x.id === id);
-      const t = this.latest.current.tokens.find((x) => x.id === id);
-      const g = this.pieces.get(id);
-      if (g && f && f.x !== null && f.y !== null) g.position.set(f.x + f.w / 2, FLOOR, f.y + f.h / 2);
-      if (g && t) g.position.set(t.x + 0.5, FLOOR, t.y + 0.5);
-    }, 1200);
+    window.setTimeout(() => this.settle(id), 1200);
   };
 }
 
