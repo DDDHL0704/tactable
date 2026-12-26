@@ -105,11 +105,14 @@ internal static class FigureDamage
         if (health <= 0)
             throw new OperationError("英雄健康面生命上限必须大于零");
 
-        var restored = Store(context.Board, figure with
+        var healthy = figure with
         {
             Health = figure.Health is null ? null : health,
-            Strain = unit.Strain is { } limit ? Math.Min(figure.Strain, limit) : figure.Strain,
             Flags = new Dictionary<string, bool>(figure.Flags) { ["wounded"] = false }
+        };
+        var restored = Store(context.Board, healthy with
+        {
+            Strain = Math.Min(figure.Strain, Endurance(context.Room, context.Board, healthy) ?? figure.Strain)
         });
         return remainingHealth is { } limitHealth && limitHealth < health
             ? ApplyDamage(context, restored.Id, health - limitHealth, audience)
@@ -419,8 +422,9 @@ internal static class FigureDamage
         FigureDefeatResult result;
         try
         {
+            var wounded = figure with { Flags = new Dictionary<string, bool>(figure.Flags) { ["wounded"] = true } };
             result = DamageEngine.ResolveDefeat(figure, Unit(room.Package, figure), hero ?? IsHero(room, board, figure),
-                board.Activation?.FigureId);
+                board.Activation?.FigureId, Endurance(room, board, wounded));
         }
         catch (InvalidOperationException error)
         {

@@ -180,37 +180,12 @@ internal sealed partial class EffectExecution
 
     private int PreventSkirmishStrain(FigureView figure, int amount)
     {
-        var deck = Board.Zones.Find(zone => zone.Id == $"{figure.Owner}-deck" && !zone.Disabled);
-        var discard = Board.Zones.Find(zone => zone.Id == $"{figure.Owner}-discard" && !zone.Disabled);
-        if (deck is null || discard is null || amount == 0)
-            return 0;
-
-        // 只展示张数。不能查看牌堆顶的牌，也不能跳过不符合条件的牌。
-        var commandCards = rules.Room.Package.Cards.Where(card => card.Deck == "command")
-            .Select(card => card.Id).ToHashSet();
-        var cost = SkirmishRoster.HasUpgrade(rules, EffectRuntime.Opponent(figure.Owner), u => u.DoubleEnemyStrainDiscard) ? 2 : 1;
-        var cards = deck.Cards.Take((int)Math.Min(deck.Cards.Count, (long)amount * cost))
-            .TakeWhile(card => !card.Disabled && card.DefId is { } defId && commandCards.Contains(defId)).ToArray();
-        var limit = cards.Length / cost;
-        if (limit == 0)
-            return 0;
-
-        var options = Enumerable.Range(1, limit)
-            .Select(points => new ChoiceOptionView((points * cost).ToString(), $"弃置 {points * cost} 张，抵消 {points} 点")).ToArray();
-        var option = Pick("preventStrain", options, $"{GroupDisplay.Figure(Board, figure)} 承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。",
-            optional: true, choosingSeat: figure.Owner, figureId: figure.Id);
-        if (option is null)
+        if (Pick("preventStrain", SkirmishStrain.Options(rules, figure, amount), SkirmishStrain.Prompt(rules, figure, amount),
+            optional: true, choosingSeat: figure.Owner, figureId: figure.Id) is not { } option)
             return 0;
 
         var count = int.Parse(option);
-        for (var index = 0; index < count; index++)
-        {
-            var card = cards[index];
-            Remember(deck, index, card);
-            discard.Cards.Add(card with { FaceUp = true, SecretOwner = null, AttachedToGroupId = null });
-        }
-        deck.Cards.RemoveRange(0, count);
-        var prevented = count / cost;
+        var prevented = SkirmishStrain.Discard(rules, figure, count);
         LogFigureResult(figure, $"从牌堆顶弃置 {count} 张指令牌，抵消 {prevented} 点疲劳。");
         return prevented;
     }

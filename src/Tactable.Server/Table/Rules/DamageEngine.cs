@@ -20,7 +20,7 @@ internal static class DamageEngine
         && figure.Damage >= FigureRules.CurrentHealth(figure, unit);
 
     internal static FigureDefeatResult ResolveDefeat(
-        FigureView figure, UnitDef unit, bool isHero, string? activeFigureId = null)
+        FigureView figure, UnitDef unit, bool isHero, string? activeFigureId = null, int? woundedEndurance = null)
     {
         if (!IsDefeatPending(figure, unit))
             throw new InvalidOperationException("这个棋子没有待确认的击败");
@@ -39,7 +39,8 @@ internal static class DamageEngine
             {
                 Damage = 0,
                 Health = unit.Wounded?.Health is not null || figure.Health is not null ? health : null,
-                Strain = face.Strain is { } limit ? Math.Min(figure.Strain, limit) : figure.Strain,
+                // 规则参考手册第 23 页。只弃掉超过负伤后耐力的部分，补给和持续效果的加成由调用方算好传入。
+                Strain = (woundedEndurance ?? face.Strain) is { } limit ? Math.Min(figure.Strain, limit) : figure.Strain,
                 Flags = new Dictionary<string, bool>(figure.Flags) { ["wounded"] = true }
             };
             return new(wounded, FigureDefeatKind.Wounded, activeFigureId == figure.Id, false)
