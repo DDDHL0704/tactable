@@ -45,9 +45,20 @@ public sealed class CampaignReservationTests
             steps.Add(side);
         });
         await game.JoinHero();
+        async Task CheckPublicMission(string? expected)
+        {
+            foreach (var seat in new[] { game.OfficerHttp, game.HeroHttp })
+            {
+                var view = (await game.Read(seat))["story"]!.AsObject();
+                Assert.Equal(expected is not null, view.ContainsKey("reservedMissionId"));
+                Assert.Equal(expected, (string?)view["reservedMissionId"]);
+            }
+        }
+
         async Task Play(string mission, HttpClient client)
         {
             var room = await game.Open(mission, client);
+            await CheckPublicMission(mission == "first" ? null : intervening ? "other" : mission);
             await using var officer = new TableSession(app, game.OfficerId);
             await officer.Connect(room, "守卫", game.Token);
             if (mission == "first")
@@ -64,6 +75,7 @@ public sealed class CampaignReservationTests
 
         async Task Reserve(HttpClient client, string selected)
         {
+            await CheckPublicMission(null);
             var before = await game.Read(client);
             var choice = Assert.IsType<JsonObject>(before["story"]!["choice"]);
             Assert.Equal("campaign.preparation", (string?)choice["kind"]);
@@ -76,6 +88,9 @@ public sealed class CampaignReservationTests
             var other = client == game.HeroHttp ? game.OfficerHttp : game.HeroHttp;
             var waiting = (await game.Read(other))["story"]!;
             Assert.Equal(client == game.HeroHttp ? "p2" : "p1", (string?)waiting["waitingFor"]);
+            Assert.Empty(waiting["next"]!.AsArray());
+            Assert.False(waiting.AsObject().ContainsKey("nextKind"));
+            Assert.Single(waiting["choice"]!.AsObject());
             Assert.Null(waiting["choice"]!["options"]);
             Assert.Null(waiting["choice"]!["id"]);
             Assert.Equal(2, (int)waiting["choice"]!["optionCount"]!);
@@ -96,6 +111,9 @@ public sealed class CampaignReservationTests
             Assert.Equal(++game.Version, (int)saved["version"]!);
             Assert.True(JsonNode.DeepEquals(before["sides"], saved["sides"]));
             Assert.True(JsonNode.DeepEquals(before["tasks"], saved["tasks"]));
+            var expected = selected == "skip" ? null : selected["mission:".Length..];
+            Assert.Equal(expected, (string?)saved["story"]!["reservedMissionId"]);
+            await CheckPublicMission(expected);
             if (selected == "skip")
             {
                 Assert.Single(saved["story"]!["skipped"]!.AsArray());
@@ -133,13 +151,16 @@ public sealed class CampaignReservationTests
         using var changed = await game.TryOpen(game.OfficerHttp, "next");
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
         var last = await game.Open("other");
+        await CheckPublicMission("other");
         using var abandoned = await game.OfficerHttp.PostAsync($"/api/rooms/{last}/archive", null, game.Token);
         abandoned.EnsureSuccessStatusCode();
         var restored = await game.Read(game.OfficerHttp);
         game.Version = (int)restored["version"]!;
         Assert.Null(restored["story"]!["choice"]);
         Assert.Equal("other", (string?)Assert.Single(restored["story"]!["next"]!.AsArray()));
-        await game.Open("other");
+        await CheckPublicMission("other");
+        await Play("other", game.OfficerHttp);
+        await CheckPublicMission(null);
     }
 
     [Fact]
@@ -167,6 +188,7 @@ public sealed class CampaignReservationTests
         await game.Change(game.OfficerHttp, "finish");
         var story = (await game.Read(game.HeroHttp))["story"]!;
         Assert.Equal("campaign.nextMission", (string?)story["choice"]!["kind"]);
+        Assert.False(story.AsObject().ContainsKey("reservedMissionId"));
         Assert.Equal(2, story["next"]!.AsArray().Count);
         await game.Open("next", game.HeroHttp);
     }

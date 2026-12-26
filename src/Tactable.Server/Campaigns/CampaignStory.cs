@@ -205,6 +205,8 @@ internal sealed record CampaignStoryView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NextKind { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReservedMissionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ChoiceView? Choice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WaitingFor { get; init; }
@@ -231,6 +233,7 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
+            ReservedMissionId = story.Reservation?.MissionId,
             Choice = story.NeedsReservation ? branch?.View(seat)
                 : PreparationEffects.Choice(campaign, seat) ?? PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
             WaitingFor = story.NeedsReservation ? (branch?.Seat == seat ? null : branch?.Seat)

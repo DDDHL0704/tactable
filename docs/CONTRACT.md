@@ -2265,6 +2265,7 @@ type StoryResultDef = {
 - 沿用 `POST /api/campaigns/{id}/story/choice` 提交 `{version,choiceId,optionId}`。选任务和跳过均返回更新后的战役存档，不开房。按返回值继续显示待选，直到整备或强制任务出现。跳过不发奖励、不多开整备。已选任务跨支线和强制任务保留，到达该节点后按固定任务开房。
 - 待选期间整备写接口返回 HTTP 409，正文 `{"error":"请先完成关末选关"}`。版本过期仍按原冲突格式返回。开房也被挡住。普通支线和未标记的选关沿用原行为。
 - 未在关末定下的任务，整备完成后由指定座位选择。`story.choice` 给出 `id, kind, prompt, optionCount, options`。支线为 `campaign.sideMission`，主线分支为 `campaign.nextMission`。另一方收到 `story.waitingFor` 和选项数量。用 `POST /api/campaigns/{id}/story/choice` 提交 `{version, choiceId, optionId}`。任务选项直接开房并返回 `{roomId, code}`。有 `skip` 选项时，提交该项推进节点并返回更新后的存档。刷新或重启后从存档读取当前待选，版本过期时重新读取。旧开房和跳过入口沿用原校验。
+- 关末选定后，双方的 `story.reservedMissionId` 都返回选定的任务编号。中间打支线、强制任务、进入选定的任务或放弃后重开时保留，直到该任务结算。未选定、跳过或没有登记选择的旧存档省略此字段。等待对方选关时，`story.choice` 只有 `optionCount`，`next` 为空且没有 `nextKind`。等待对方领取终局延后奖励时不发 `story.choice`。
 - 最后一个节点和强制队列结束后，存档进入尾声。优先用路线给出的 `campaignWinner`，否则沿用终局路线对应任务的胜方。尾声正文用 `story.epilogue` 返回，由路线提供。
 - `campaign.settle` 在写存档和房间快照的同一事务里执行 `RuleTiming.CampaignSettle`。钩子日志共用结算的 `seq` 和 `batchId`。钩子失败则回滚。跨任务选择在结算完成后由战役页处理。
 
