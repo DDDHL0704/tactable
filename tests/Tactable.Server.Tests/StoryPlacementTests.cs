@@ -308,12 +308,17 @@ public sealed class StoryPlacementTests
         Assert.Equal("story.event", response.Action.Choice!.Kind);
         var point = await guard.Apply(Resolve(response, "dispatch"), token);
         Assert.Equal("story.placeCell", point.Action.Choice!.Kind);
+        Assert.Contains(point.Log, entry => entry.Text.Contains("守卫选择了「派遣守卫」。"));
+        var waiting = await hero.View(view => view.Seq == point.Seq, token);
+        Assert.DoesNotContain(waiting.Log, entry => entry.Text.Contains("派遣守卫"));
         Assert.Null(point.Action.Choice.Placement);
         Assert.Equal(new[] { "4,4", "7,4" }, point.Action.Choice.Options!.Select(option => option.Id));
         Assert.Equal("choiceOption", (await guard.Do(Resolve(point, "1,4"), token)).Code);
 
         var placed = await guard.Apply(Resolve(point, "7,4"), token);
         Assert.Null(placed.Action.Choice);
+        var visible = await hero.View(view => view.Seq == placed.Seq, token);
+        Assert.Single(visible.Log, entry => entry.Text.Contains("守卫选择了「派遣守卫」。"));
         var figure = Assert.Single(placed.Figures, figure => figure.Owner == "p1" && figure.X is not null);
         Assert.Equal((7, 4), (figure.X, figure.Y));
         Assert.DoesNotContain("east", placed.Story!.ActiveRegions!);
