@@ -56,6 +56,12 @@ internal sealed partial class StoryEngine
             RunStoryChoiceOption(option, continuation);
         if (batch!.IsPaused)
             return;
+        if (state.OpeningRulesPending && script.Setup?.BeforeHeroPlacementEventId is { } opening
+            && continuation.ParentId == opening)
+        {
+            BeginOpeningHeroes(batch);
+            return;
+        }
         if (continuation.Timing is { } timing)
             RunStoryTiming(timing);
         else

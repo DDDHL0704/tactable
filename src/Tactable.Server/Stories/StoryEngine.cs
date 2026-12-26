@@ -211,13 +211,11 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 ("agenda.cardDefId", agenda.CardDefId));
         batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
             JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
-        // 固定部署格先占位，其他英雄再按入口规则选格或自动落位。
-        var remainingHeroes = OpeningHeroPlacement.PlaceFixed(rules, engine.script.Setup?.FixedHeroPlacements);
-        if (!OpeningHeroPlacement.Begin(rules, remainingHeroes))
-        {
-            engine.PlaceOpeningHeroesFallback(remainingHeroes);
-            engine.RunOpeningSetupActions();
-        }
+        // 私下分配标记时还不能看到英雄落点。若有待选，等选完再继续部署。
+        if (engine.script.Setup?.BeforeHeroPlacementEventId is { } id)
+            engine.RunEvent(engine.script.Events.Single(item => item.Id == id), offerChoice: true);
+        if (!rules.IsPaused)
+            engine.BeginOpeningHeroes(rules);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "mission.start");
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();
@@ -226,6 +224,15 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             Audience = entry.Audience
         }).ToList();
         return room with { Log = log, InitialStoryLogs = entries };
+    }
+
+    private void BeginOpeningHeroes(RuleBatchContext rules)
+    {
+        var remainingHeroes = OpeningHeroPlacement.PlaceFixed(rules, script.Setup?.FixedHeroPlacements);
+        if (OpeningHeroPlacement.Begin(rules, remainingHeroes))
+            return;
+        PlaceOpeningHeroesFallback(remainingHeroes);
+        RunOpeningSetupActions();
     }
 
     private void Setup(Campaign campaign)

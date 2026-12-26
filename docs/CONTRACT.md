@@ -2528,6 +2528,7 @@ type OwnedCard = {
 
 #### 英雄开局部署
 
+- 剧本可用 `script.setup.beforeHeroPlacementEventId` 指定一个开局事件。在初始组就位后、固定英雄落位和英雄选格前运行一次。事件用 `when.type=manual`，不设手动模式。可用 `story.event` 让指定席选择一次，主事件及手动选项只允许固定格放标记、分配标记、由指定组携带标记，不支持付费或循环待选。选择结束才部署英雄，原有 `setup.actions` 仍在英雄部署后执行。省略该字段时流程不变。
 - 剧本可用 `script.setup.fixedHeroPlacements: [{ unitDefId, cell: [x, y] }]` 在入口部署前指定开局格。每种单位只能配置一次，且其英雄只有一枚棋子。按战役阵容顺序匹配第一名同单位英雄。阵容中没有该英雄时跳过。固定格须满足整个底座的部署规则，全部固定落位完成后再布置其余英雄。
 - 开局有公开朝上且未被携带的 `entrance` 标记时，默认由英雄方部署。首次确认英雄时建立撤销快照，整批英雄及落点共用。任一席可撤回到首次选择。`p2` 用 `story.chooseOpeningHero` 选下一名英雄，用 `story.placeCell` 选落点。显式设 `script.chooseOpeningHeroPlacement: true` 也会开启选格。依次使用公开朝上的 `entrance` 标记、可见的 `entrance` 区域、启用的英雄方部署点、场景英雄方部署区作为入口。
 - 落点须符合整个底座的地形、占位和剧本部署限制。入口格可用时先占入口。离入口最近的合法格有多个时由英雄方选择，唯一时自动采用。待选和落点随桌面存档恢复。全部英雄落位后才结算开场剧情动作和 `mission.start`。

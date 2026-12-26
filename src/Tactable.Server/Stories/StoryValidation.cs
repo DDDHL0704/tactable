@@ -1067,6 +1067,20 @@ internal static class StoryValidation
                 choiceEvents.Add(item.Id);
                 options.UnionWith(choice.Options!);
             }
+            if (script.Setup?.BeforeHeroPlacementEventId is { } opening)
+            {
+                // 选项返回后直接布置英雄，前置动作本身不能再发起待选。
+                static bool MarkerEvent(StoryEventDef item) =>
+                    item.When is { Type: "manual" } && item.Repeat is null or "once"
+                    && item.ThreatCost is null && item.ResourceCost is null
+                    && (item.Actions ?? []).All(action => action is { Type: "token.assign" }
+                        or { Type: "token.place", Placement: null } or { Type: "token.carry", GroupRef: not null });
+                Require(definitions.TryGetValue(opening, out var first) && first.Mode != "manual" && MarkerEvent(first)
+                    && (first.Choice is null || first.Choice is { ExtraThreatCost: null, RepeatResourceId: null } choice
+                        && choice.Options.All(key => MarkerEvent(definitions[key]))),
+                    $"场景 {scenario.Id} 的 setup.beforeHeroPlacementEventId 须引用只放置、分配或携带标记的一次性开局事件");
+                choiceEvents.Add(opening);
+            }
             choiceEvents.UnionWith(options);
             foreach (var item in script.Events.Where(item => item.MaxUses.HasValue))
                 Require(item.MaxUses > 0 && options.Contains(item.Id),
