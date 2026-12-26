@@ -476,7 +476,11 @@ internal sealed partial class EffectExecution
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
                     && (spec.Range is null || distance <= spec.Range && (spec.Range != 1 || !AcrossLookoutWall(item)))
                     && (spec.MinRange is null || distance >= spec.MinRange)) &&
-                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
+                (spec.LineOfSight is not { } los ||
+                    // 显式允许看见自己只影响正向选人，不改变攻击视线。
+                    los && spec.IncludeSelf == true && anchor!.Figure is { } origin &&
+                        origin.Id == item.Figure?.Id && StatusDeployment.IsOnMap(origin) ||
+                    HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
                 (sightDestination is null || item.Figure is { } observer
                     && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&
                 (spec.AttackableBy is null || item.Figure is not null

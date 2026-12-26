@@ -84,6 +84,42 @@ public sealed class SpatialEffectTests
         Assert.All(room.Board.Figures, figure => Assert.Equal(0, figure.Damage));
     }
 
+    [Theory]
+    [InlineData("ally", false)]
+    [InlineData("ally", true)]
+    [InlineData("playerChoice", false)]
+    [InlineData("playerChoice", true)]
+    public async Task SightMayIncludeTheObserverOnlyByRequest(string kind, bool includeSelf)
+    {
+        var target = $$"""{"kind":"{{kind}}","objectKind":"figure","lineOfSight":true,"includeSelf":{{JsonSerializer.Serialize(includeSelf)}}}""";
+        var room = await Create($$"""
+            {
+              "id":"signal","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["attack.after"],
+              "conditions":{"type":"hasTargets","target":{{target}}},
+              "operations":[{"type":"choose","choiceId":"receiver","required":true,"prompt":"选择接收者","source":{{target}}},
+                            {"type":"damage","target":{"kind":"context","selector":"choice.receiver"},"amount":1}]
+            }
+            """);
+        room.Board.Figures.AddRange([
+            Figure("sender", 1, 1),
+            Figure("friend", 1, 2, "p1", "p1-unit-2"),
+            Figure("other", 1, 0, "p2", "p2-unit-1"),
+            Figure("blocker", 3, 1, "p1", "p1-unit-2"),
+            Figure("hidden", 4, 1, "p1", "p1-unit-2")
+        ]);
+        var batch = new RuleBatch("signal");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(Seat: "p1", FigureId: "sender", AttackId: "attack"));
+        rules.Drain();
+
+        var options = batch.Choice!.Options!.Select(option => option.Id).ToArray();
+        Assert.Equal(includeSelf, options.Contains("sender"));
+        Assert.Contains("friend", options);
+        Assert.Equal(kind == "playerChoice", options.Contains("other"));
+        Assert.DoesNotContain("hidden", options);
+    }
+
     [Fact]
     public async Task TargetChoiceCanIgnoreFigureObstaclesWhileCheckingSight()
     {
