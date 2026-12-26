@@ -890,7 +890,7 @@ public sealed class SkirmishOpeningTests
         static CardDef Form(string id) => new(id, id == "scout-form" ? "侦察形态" : "突击形态", "形态", null, null, null, "p1");
         var shapes = new[] { "p1", "p2" }.Select(seat => JsonSerializer.Deserialize<EffectDef>($$"""
             {"id":"{{seat}}-shape","schemaVersion":1,"source":{"kind":"unit","ref":"{{seat}}-unit-3"},"mode":"triggered",
-             "timing":["deploy.after","round.start"],"operations":[{"type":"chooseGroupAttachment","cardDefIds":["scout-form","raid-form"]}]}
+             "timing":["deploy.after","skirmish.setupComplete","round.start"],"operations":[{"type":"chooseGroupAttachment","cardDefIds":["scout-form","raid-form"]}]}
             """, Database.Json)!);
         await game.Join(demo with { Units = demo.Units.Select(u => u.Id == "p1-unit-3" ? u with { Cost = 1 } : u).ToArray(),
             Cards = [.. demo.Cards, Form("scout-form"), Form("raid-form")], Effects = [.. demo.Effects ?? [], .. shapes] });
@@ -911,10 +911,16 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(new[] { "scout-form", "raid-form", "@skip" }, view.Action.Choice!.Options!.Select(o => o.Id));
         Assert.All(view.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(0, hand.Count));
         view = await game.Choose(game.Blue, view, "raid-form");
+        // 首轮在起手发完后可换一次，后手也可以保留原选择。
+        view = await game.Pending(game.Red, view);
+        Assert.All(view.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(3, hand.Count));
+        Assert.Equal(new[] { "scout-form", "@skip" }, view.Action.Choice!.Options!.Select(o => o.Id));
+        view = await game.Pending(game.Blue, await game.Choose(game.Red, view, "scout-form"));
+        view = await game.Choose(game.Blue, view, "@skip");
         Assert.Null(view.Action.Choice);
         Assert.All(view.Zones.Where(z => z.Kind == "hand"), hand => Assert.Equal(3, hand.Count));
         foreach (var group in new[] { red, blue })
-            Assert.Equal(("raid-form", group.Id), view.Zones.Single(z => z.Id == $"{group.Owner}-play").Cards
+            Assert.Equal((group == red ? "scout-form" : "raid-form", group.Id), view.Zones.Single(z => z.Id == $"{group.Owner}-play").Cards
                 .Select(c => (c.DefId, c.AttachedToGroupId)).Single());
 
         view = await game.Red.Apply(new { type = "undo" }, game.Token);
