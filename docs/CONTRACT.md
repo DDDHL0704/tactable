@@ -1418,7 +1418,7 @@ type Roll = {
 
 遭遇战场景可填 `skirmishHazard: {tokenDefId: string, damage: number, movement: number, defeatPoints: number, deployRegionId?: string}`。`deployRegionId` 填场景 `regions` 里的区域编号，轮末增援只能放在该区域能站的格子；省略时由先手在全图任选。例：`{ "tokenDefId": "sensor", "damage": 1, "movement": 2, "defeatPoints": 6, "deployRegionId": "camp" }`。需要双方部署区和公开、可摧毁、不在击败后保留的同类标记，不能与控制或运送共用定义。三个数值均为正整数。棋子通过攻击或带棋子来源的伤害摧毁标记时，其所属座位获得 `defeatPoints`，手动移除不计分。
 
-轮末响应后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后交换先手，撤销恢复整个轮末批次。
+轮末任务效果、交付和控制计分后，按每枚正面危险标记的视线选最近在场棋子，含并列和同格，合并去重后各承受 `damage` 点伤害。结算相关响应后由本轮先手通过 `skirmish.hazardAction` 选择逐枚移动或增援一枚。每次 `skirmish.hazardCell` 通过 `choice.resolve` 提交选格。逐枚移动时，只有选择方收到 `action.choice.movingTokenId`，对应本次正在移动的 `tokens[].id`。进入下一枚时更新，增援选格时省略。`options[].cell` 是各候选目的格。移动允许留在原格，最多走 `movement` 格，遵守墙、关门和地形边界。增援格由先手按场景说明手动指定，服务端只校验底图是普通或困难格，不核对专用增援区。全部选完后处理双方能力和指令牌。全部结清且尚未分胜负才交换先手，撤销恢复整个轮末批次。
 
 遭遇战场景可填 `skirmishDelivery: {tokenDefId: string, points: number, speedPenalty?: number}`。须有双方部署区和公开摆放的 `kind: "objective"` 任务标记，不能与控制计分共用同一标记定义。携带至少一个指定标记的棋子速度减去 `speedPenalty`（非负整数，默认 0），同类不叠加。轮末任务效果结清后、控制计分前，每枚占格与本方部署区重叠的在场携带者给本方增加一次 `points`（正整数），并移除该棋子携带的全部指定标记。部署区沿用开局实际选择，先手变化不影响归属。
 
