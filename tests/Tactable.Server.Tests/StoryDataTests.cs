@@ -90,6 +90,37 @@ public sealed class StoryDataTests
         reimported.EnsureSuccessStatusCode();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublicUnitEditKeepsOriginalMap(bool hidden)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryPackage(http);
+        if (hidden)
+            package["scenarios"]![0]!["script"]!["regions"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"wing","name":"侧厅","cells":[[1,2]],"hidden":true}
+                """));
+        using var imported = await Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        const string path = "/api/packages/story-test";
+        using var read = await http.GetAsync(path);
+        var visible = (await read.Content.ReadFromJsonAsync<JsonObject>())!;
+        if (hidden)
+            Assert.Equal('_', ((string)visible["maps"]![0]!["terrain"]![2]!)[1]);
+        visible["units"]![0]!["nameZh"] = "前锋";
+        visible["version"] = (int)visible["version"]! + 1;
+        http.DefaultRequestHeaders.Add("X-Package-Revision", read.Headers.GetValues("X-Package-Revision").Single());
+        using var saved = await http.PutAsJsonAsync(path, visible);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        var full = app.Services.GetRequiredService<PackageStore>().Get("story-test")!;
+        Assert.Equal("前锋", full.Units[0].NameZh);
+        Assert.Equal((string?)package["maps"]![0]!["terrain"]![2], full.Maps[0].Terrain[2]);
+        var next = await http.GetFromJsonAsync<JsonObject>(path);
+        Assert.True(JsonNode.DeepEquals(visible["maps"], next!["maps"]));
+    }
+
     [Fact]
     public async Task PackageSourcesRoundTripAndEmptySourcesAreOmitted()
     {
