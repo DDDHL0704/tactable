@@ -67,6 +67,7 @@ public sealed class StoryChoiceTests
         Assert.Equal(second.Seq, finished.Seq);
         Assert.Equal(2, finished.Round);
         Assert.Single(finished.Story!.Events, e => e.Id == "receive");
+        Assert.Single(finished.Log, entry => entry.Text.Contains("运输队选择了「领取补给」。"));
     }
 
     [Fact]
@@ -333,10 +334,10 @@ public sealed class StoryChoiceTests
         Assert.Null(finished.Action.Choice);
         Assert.Equal(paused.Seq, finished.Seq);
         Assert.Contains(finished.Story!.Events, item => item.Id == "after-lock");
-        Assert.Contains(finished.Log, entry => entry.Text.Contains("剧情选择，触发剧情「锁门」"));
+        Assert.Contains(finished.Log, entry => entry.Text.Contains("守卫选择了「锁门」。"));
         Assert.DoesNotContain(finished.Log, entry => entry.Text.Contains("手动触发，触发剧情「锁门」"));
         var visible = await hero.View(view => view.Seq == finished.Seq && view.Story?.Events.Any(item => item.Id == "lock") == true, token);
-        Assert.Contains(visible.Log, entry => entry.Text.Contains("剧情选择，触发剧情「锁门」"));
+        Assert.Contains(visible.Log, entry => entry.Text.Contains("守卫选择了「锁门」。"));
         var inspected = await officer.Apply(new { type = "story.trigger", eventId = "inspect" }, token);
         Assert.Contains(inspected.Story!.Events, item => item.Id == "inspect");
         Assert.Contains(inspected.Log, entry => entry.Text.Contains("手动触发，触发剧情「检查补给箱」"));
