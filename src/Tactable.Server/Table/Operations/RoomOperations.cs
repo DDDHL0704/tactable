@@ -162,8 +162,9 @@ internal sealed partial class RoomService
         if (!choice.Options.Any(option => option.Id == optionId))
             return Remember(room, player, requestId, new(false, "这个待选没有该选项", Code: "choiceOption"));
 
-        // 开场待选来自开房。选盟友时建立可撤销的一步，后面的选格和费用沿用这一步。
-        var startsDeployment = choice.HandlerId == OpeningAllies.ChooseAlly;
+        // 开场待选没有发起操作。只在第一名英雄确认时保存一次，后续英雄和选格共用快照。
+        var startsDeployment = choice.HandlerId == OpeningAllies.ChooseAlly
+            || choice.HandlerId == OpeningHeroPlacement.ChooseHero && room.UndoSnapshots.LastOrDefault()?.BatchId != pending.Id;
         var seq = startsDeployment ? room.Seq + 1 : room.Seq;
         var batch = pending.Copy();
         var board = CopyBoard(room.Board);
@@ -188,7 +189,7 @@ internal sealed partial class RoomService
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
             batchId: batch.Id, continuing: !startsDeployment);
         room = Save(WithReplay(resumed, requestId, player, result),
-            startsDeployment ? OpeningAllies.ChooseAlly : null, storyActions: storyActions);
+            startsDeployment ? choice.HandlerId : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");
         if (storyActions.Any(action => action.Type == "map.switch"))
             Log(room, seat, "map.switch");
@@ -400,7 +401,7 @@ internal sealed partial class RoomService
                 throw new OperationError("找不到方案");
             var text = actions.ApplyPlan(plan);
             engine?.AfterOperation(room.Board, seat, movement: rules.RegionMovement);
-            return (text, null);
+            return (text, actions.RosterAudience);
         }
 
         var audience = StoryTargetAudience(board, type, input, seat);
@@ -433,7 +434,7 @@ internal sealed partial class RoomService
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
         engine?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat, tokenTarget, reason, destroyedDoor,
             rules.RegionMovement);
-        return (description, actions.CardAudience ?? audience);
+        return (description, actions.CardAudience ?? actions.RosterAudience ?? audience);
     }
 
     private static string? StoryTargetAudience(BoardState board, string type, OperationInput input, string seat)

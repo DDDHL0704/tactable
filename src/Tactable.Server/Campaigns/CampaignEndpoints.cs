@@ -21,6 +21,12 @@ internal static class CampaignEndpoints
             var player = Player(http);
             return store.Get(id, player) is { } campaign ? Results.Ok(CampaignView.Create(campaign, player)) : Results.NotFound();
         }));
+        endpoints.MapGet("/{id}/package", (string id, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            http.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            return store.Get(id, Player(http))?.Story is { } story
+                ? Results.Ok(Content.PackageEndpoints.PublicPackage(story.Package)) : Results.NotFound();
+        }));
         endpoints.MapPost("", (CreateCampaign request, HttpRequest http, CampaignStore store) => Run(() =>
         {
             var player = Player(http);
