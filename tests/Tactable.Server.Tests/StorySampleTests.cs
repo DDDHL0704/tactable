@@ -31,7 +31,11 @@ public sealed class StorySampleTests
         {
             name = "补给路线", packageId = "story-demo", storybookId = "supply-route", seat = "p2",
             sides = new { p1 = side, p2 = side },
-            heroes = StoryDataTests.Heroes(unitDefId: "scout", firstName: "侦察员")
+            heroes = new[]
+            {
+                new { id = "scout", unitDefId = "scout", name = "侦察员" },
+                new { id = "porter", unitDefId = "porter", name = "搬运员" }
+            }
         }, token);
         created.EnsureSuccessStatusCode();
         var campaign = (await created.Content.ReadFromJsonAsync<JsonObject>(token))!;
@@ -59,6 +63,8 @@ public sealed class StorySampleTests
         Assert.Equal(3, joined.Groups.Count);
         var scout = joined.Figures.Single(figure => figure.Label == "侦察员 1");
         Assert.Equal((0, 2), (scout.X, scout.Y));
+        var porter = joined.Figures.Single(figure => figure.UnitDefId == "porter");
+        Assert.Equal((0, 3), (porter.X, porter.Y));
         Assert.DoesNotContain(joined.Groups, group => group.UnitDefId == "heavy");
 
         if (recover)
@@ -128,8 +134,7 @@ public sealed class StorySampleTests
         else
         {
             await officer.Apply(new { type = "figure.defeat", figureId = scout.Id }, token);
-            var otherHero = joined.Figures.Single(figure => figure.Owner == "p2" && figure.Id != scout.Id);
-            var held = await officer.Apply(new { type = "figure.defeat", figureId = otherHero.Id }, token);
+            var held = await officer.Apply(new { type = "figure.defeat", figureId = porter.Id }, token);
             Assert.Equal("held", held.Story?.Result?.Id);
             await Confirm(held);
             using var denied = await http.PostAsJsonAsync("/api/rooms",
