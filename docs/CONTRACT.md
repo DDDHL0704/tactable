@@ -780,6 +780,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `placeHiddenTokens` | 只用于任务来源。`tokenDefIds`（1 到 8 个标记定义编号，可重复）、`destination`（格子筛选）、`apart?`（这批标记彼此要超过几格，默认 0）、`storeAs?`。当前座位逐枚选格，全部选完一起暗放上桌，归属当前座位。对手只看得到位置和归属，看不到正面和选择过程，上桌顺序也会打乱 |
 | `tokenToUnit` | 只用于任务来源。`target`（一枚标记）、`unitDefId`、`companion?`。拿掉标记，在原处放一枚棋子，归当前座位。原处被占时由当前座位选最近的空位。单位须是单棋子、`hasDeploymentCard: false`、不限于战役。默认是普通部署组，能激活，参与全灭判负。`companion: true` 时不算部署组：不激活，不参与全灭判负，被击败也没有击败分 |
 | `removeMissionUnit` | 只用于任务来源。`target` 选一枚以 `companion: true` 加入的棋子，移出地图，不算击败。普通部署组不能移出 |
+| `discardFigure` | 只用于战役任务。`target` 选场上指挥官方非唯一部署组的一枚棋子。弃置该棋子，掉落仍携带的标记。无需击败确认，不触发击败效果。空位可按原规则补员，最后一枚离场时收回部署牌。 |
 | `flipToken` | `target`（标记筛选）、`side?`（`front` 或 `back`，指翻完朝上的一面，已经是这一面的不列入候选；省略时翻到另一面）、`optional?`。只用于任务来源，有剧本的桌面不执行，剧本用 `token.flip`。翻回背面后没有人单独知道正面，双面标记除外。 |
 | `drawPoolToken` | `pool`（随机堆编号）、`previous?`（`keep` 默认，`hide`、`discard`）、`cases?`（`{标记定义编号: 操作[]}`）。只用于任务来源。从堆里面朝下的标记中随机翻开一枚，再按 `previous` 把原来亮着的留下、翻回背面或移出堆，然后执行翻出那种标记对应的 `cases`。刚翻回去的标记这次抽不到。没有面朝下的标记时只记日志。 |
 | `hidePoolTokens` | `pool`。只用于任务来源。把堆里亮着的标记全部翻回背面。 |

@@ -407,6 +407,29 @@ internal static class FigureDamage
         return result.Figure;
     }
 
+    // 弃置留下可补员的空位。不能走击败流程，也不能像暂离那样扣住部署牌。
+    internal static void Discard(RuleBatchContext context, FigureView figure)
+    {
+        var board = context.Board;
+        var carried = BoardActions.CarriedTokens(board, figure.Id);
+        if (carried.Length > 0)
+            BoardActions.QueueCarriedDrop(context, figure, carried);
+        RemoveLinkedFigures(board, figure.Id);
+        board.FigureConditions.Instances.Remove(figure.Id);
+        board.StoredMovementPoints.Remove(figure.Id);
+        Store(board, figure with
+        {
+            X = null, Y = null, Damage = 0, Strain = 0, Conditions = [], Flags = [], Markers = null,
+            AwaitingReinforcement = true
+        });
+        if (GroupAttachments.LastDefeated(board, figure.GroupId))
+            GroupAttachments.Return(board, figure.GroupId);
+        else if (GroupAttachments.OffMap(board, figure.GroupId))
+            GroupAttachments.ReturnSupply(board, figure.GroupId);
+        if (board.Activation is { } active && active.FigureId == figure.Id)
+            ActionEngine.EndActivation(context, active);
+    }
+
     // 剧本组暂离不产生击败事件。保留原组和实例，等剧本再次部署。
     internal static FigureView? SetAsideInsteadOfDefeat(RoomState room, BoardState board, FigureView figure)
     {
