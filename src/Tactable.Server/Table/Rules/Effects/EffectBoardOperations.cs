@@ -882,8 +882,11 @@ internal sealed partial class EffectExecution
     private void ReserveDeploymentGroups()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
-        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!);
-        var selected = ChooseOpeningDeploymentGroups(available, Number("maxTotalCost"));
+        // 前一队选完才建立组。每次预留重算余量，队内仍逐组扣费。
+        var remainingCopies = story.RemainingOpeningDeploymentCopies(
+            Read<Dictionary<string, int>>("maxCopiesByUnitDefId") ?? []);
+        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!, remainingCopies);
+        var selected = ChooseOpeningDeploymentGroups(available, Number("maxTotalCost"), sharedSlot: remainingCopies);
         if (rules.IsPaused || selected.Count == 0)
             return;
         foreach (var entry in story.ReserveDeploymentGroups(ArgText("reservationId")!, selected,

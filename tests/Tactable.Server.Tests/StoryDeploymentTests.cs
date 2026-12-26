@@ -726,7 +726,11 @@ public sealed class StoryDeploymentTests
     [InlineData("p1-unit-2", 257, false)]
     [InlineData("p1-unit-3", 2, false)]
     [InlineData("p1-unit-2", 2, true)]
-    public async Task OpeningBatchesRejectInvalidCopyLimits(string unitId, int copies, bool unique)
+    [InlineData("p1-unit-2", 0, false, true)]
+    [InlineData("p1-unit-2", 257, false, true)]
+    [InlineData("p1-unit-3", 2, false, true)]
+    [InlineData("p1-unit-2", 2, true, true)]
+    public async Task OpeningBatchesRejectInvalidCopyLimits(string unitId, int copies, bool unique, bool single = false)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -739,7 +743,16 @@ public sealed class StoryDeploymentTests
                   "prompt":"选择预留部署组","unitDefIds":["p1-unit-2"],
                   "minBatchCost":1,"maxBatchCost":5,"maxTotalCost":10}]}]
             """);
-        package["effects"]![0]!["operations"]![0]!["maxCopiesByUnitDefId"] = new JsonObject { [unitId] = copies };
+        var operation = package["effects"]![0]!["operations"]![0]!.AsObject();
+        if (single)
+        {
+            operation["type"] = "reserveDeploymentGroups";
+            operation["reservationId"] = "patrol";
+            operation.Remove("reservationIds");
+            operation.Remove("minBatchCost");
+            operation.Remove("maxBatchCost");
+        }
+        operation["maxCopiesByUnitDefId"] = new JsonObject { [unitId] = copies };
         using var imported = await StoryDataTests.Import(http, package);
         Assert.False(imported.IsSuccessStatusCode);
         Assert.Contains("maxCopiesByUnitDefId", await imported.Content.ReadAsStringAsync());
@@ -1203,6 +1216,46 @@ public sealed class StoryDeploymentTests
             var group = Assert.Single(visible.Groups, g => g.UnitDefId == unit);
             Assert.Equal(group.FigureIds.Length, visible.Figures.Count(f => f.GroupId == group.Id && f.X is null));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SequentialReservationsDeductOpenAndEarlierCopies(bool openUsesCopy)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        foreach (var unit in package["units"]!.AsArray().Where(unit => (string?)unit!["side"] == "p1"))
+            unit!["cost"] = 5;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-roster","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"selectOpenDeploymentGroups","prompt":"选自选组","unitDefIds":["p1-unit-2","p1-unit-4"],"count":1},
+               {"type":"reserveDeploymentGroups","reservationId":"north","prompt":"选北队",
+                "unitDefIds":["p1-unit-2","p1-unit-3"],"maxTotalCost":5,"maxCopiesByUnitDefId":{"p1-unit-2":2}},
+               {"type":"reserveDeploymentGroups","reservationId":"south","prompt":"选南队",
+                "unitDefIds":["p1-unit-2","p1-unit-3"],"maxTotalCost":5,"maxCopiesByUnitDefId":{"p1-unit-2":2}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "指挥员", "p1", token);
+        var north = await Choose(initial, openUsesCopy ? "unit:p1-unit-2" : "unit:p1-unit-4");
+        Assert.Contains(north.Action.Choice!.Options!, option => option.Id == "unit:p1-unit-2");
+        var south = await Choose(north, "unit:p1-unit-2");
+        Assert.Equal(!openUsesCopy, south.Action.Choice!.Options!.Any(option => option.Id == "unit:p1-unit-2"));
+        var reserved = await Choose(south, openUsesCopy ? "unit:p1-unit-3" : "unit:p1-unit-2");
+        Assert.Equal(2, reserved.Groups.Count(group => group.UnitDefId == "p1-unit-2"));
+
+        Task<TableView> Choose(TableView view, string id) =>
+            officer.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+                optionId = id, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
     }
 
     [Fact]
