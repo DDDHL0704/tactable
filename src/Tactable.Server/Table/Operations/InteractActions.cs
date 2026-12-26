@@ -507,23 +507,30 @@ internal sealed partial class BoardActions
             if (!normallyAllowed && !MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition, allowHero: true))
                 continue;
             var ruleId = MissionInteractions.ProgressId(definition.Id);
+            var once = definition.OncePerActivation || definition.Check?.OncePerActivation == true;
+            var free = false;
+            if ((once || definition.FirstFreePerActivation)
+                && board.Activation is { Id: { } activationId, FigureId: var figureId } && figureId == actor.Id)
+            {
+                var used = board.Interaction.ActivationUses.GetValueOrDefault(ActivationUseKey(actor.Id, ruleId)) == activationId;
+                if (once && used)
+                    continue;
+                free = definition.FirstFreePerActivation && !used;
+            }
+            // 只列当前应付的费用。首次免费也在开始互动时记次，检定失败后再试就要付费。
+            var movementCost = free ? 0 : definition.MovementPointCost;
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
             var actionLabel = definition.Label ?? (definition.KeepDoorClosed ? closedDoorLabel! : label);
             // 费用不是一个行动时写进名字。有些内容自己已经写了，不重复写。
-            if (definition.MovementPointCost is { } cost && !actionLabel.Contains("移动点", StringComparison.Ordinal))
+            if (movementCost is { } cost && !actionLabel.Contains("移动点", StringComparison.Ordinal))
                 actionLabel += cost == 0 ? "（不花行动）" : $"（{cost} 移动点）";
             if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
                 continue;
             var rule = new InteractionRule(ruleId, position.Kind, action, target.Id,
-                MissionInteractionId: definition.Id, MovementPointCost: definition.MovementPointCost,
+                MissionInteractionId: definition.Id, MovementPointCost: movementCost,
                 ActorInTargetRegion: definition.ActorRegionId is { } regionId
                     && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId),
-                OncePerActivation: definition.OncePerActivation || definition.Check?.OncePerActivation == true);
-            var activationId = board.Activation is { Id: { } id, FigureId: var figureId }
-                && figureId == actor.Id ? id : null;
-            if (rule.OncePerActivation && activationId is not null
-                && board.Interaction.ActivationUses.GetValueOrDefault(ActivationUseKey(actor.Id, ruleId)) == activationId)
-                continue;
+                OncePerActivation: once || free);
             if (definition.Check is not { } check)
             {
                 if (normallyAllowed || asHero)

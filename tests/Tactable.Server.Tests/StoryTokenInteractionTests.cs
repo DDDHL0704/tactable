@@ -34,6 +34,9 @@ public sealed class StoryTokenInteractionTests
     [InlineData("mixedRules")]
     [InlineData("carriedOnGround")]
     [InlineData("conflictingRange")]
+    [InlineData("freeWithCost")]
+    [InlineData("freeWithLimit")]
+    [InlineData("freeWithCheckLimit")]
     [InlineData("unknownGroup")]
     [InlineData("sharedOnReference")]
     [InlineData("unknownClaim")]
@@ -61,6 +64,18 @@ public sealed class StoryTokenInteractionTests
             rule["carriedByActor"] = true;
         if (error == "conflictingRange")
             rule["requireSameSpace"] = true;
+        if (error is "freeWithCost" or "freeWithLimit" or "freeWithCheckLimit")
+        {
+            rule["firstFreePerActivation"] = true;
+            if (error == "freeWithCost")
+                rule["movementPointCost"] = 1;
+            else if (error == "freeWithLimit")
+                rule["oncePerActivation"] = true;
+            else
+                rule["check"] = JsonNode.Parse("""
+                    {"attributes":["skill"],"requiredSuccesses":1,"oncePerActivation":true}
+                    """);
+        }
         if (error == "sharedOnReference")
             rule["check"] = JsonNode.Parse("""
                 {"attributes":["skill"],"requiredSuccesses":2,"sharedProgress":true}
