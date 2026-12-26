@@ -353,6 +353,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const op = pin(raw);
     // 新操作先清掉上一次的失败原因：互动这类常被拒的操作，旧原因留着会被当成这一次的结果。
     setError(null);
+    // 上一次操作指着的格子也作废，要接着用的由 runAimed 在提交后再记（ZS-135）。
+    aimed.current = null;
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功");
@@ -447,16 +449,25 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   const [planning, setPlanning] = useState(false);
   // 在地图上点的是大型单位的哪一格，或者把备战区的棋子拖到了哪一格：服务器接着问占格、落点时用（见下面的 useEffect）。
-  const aimed = useRef<{ x: number; y: number; seq: number } | null>(null);
+  // 只算给这一次提交：没成功就清掉，又提交了别的操作也清掉（见 run）。部署另记是哪一组，免得旧落点放到别的组上。
+  const aimed = useRef<{ x: number; y: number; seq: number; groupId?: string } | null>(null);
+  const runAimed = (op: Op, cell?: { x: number; y: number }, groupId?: string) => {
+    const sent = run(op);
+    if (!cell) return;
+    const aim = { ...cell, seq: view.seq, groupId };
+    aimed.current = aim;
+    void sent.then((ok) => {
+      if (!ok && aimed.current === aim) aimed.current = null;
+    });
+  };
   const attack = (attackerId: string, target: AttackTarget, cell?: { x: number; y: number }) => {
-    aimed.current = cell ? { ...cell, seq: view.seq } : null;
     const a = view.figures.find((f) => f.id === attackerId);
     const t = target.kind === "figure" ? view.figures.find((f) => f.id === target.id) : undefined;
     if (!a || (target.kind === "figure" && !t)) return;
     setTargeting(null);
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
     if (view.action && attackerId === view.action.figureId) {
-      void run({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(liveWeapon ? { weaponCardId: liveWeapon } : {}) });
+      runAimed({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(liveWeapon ? { weaponCardId: liveWeapon } : {}) }, cell);
       return;
     }
     void run({
@@ -597,8 +608,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const cell = aimed.current;
     if (!myChoice) return;
     aimed.current = null;
-    // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步，不留到以后的部署。
-    const dropAt = cell && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
+    // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
+    const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
+    const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
     if (dropAt) return resolveChoice(dropAt);
     if (!cell || myChoice.kind !== "attack.cell") return;
     const far = (o: { label: string }) => Number(/距离 (\d+)/.exec(o.label)?.[1] ?? Infinity);
@@ -637,8 +649,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   };
   const deployGroup = (g: Group, first?: { x: number; y: number }) => {
     setBenchPick(null);
-    aimed.current = first ? { ...first, seq: view.seq } : null;
-    void run({ type: "status.deploy", groupId: g.id, chooseCells: true });
+    runAimed({ type: "status.deploy", groupId: g.id, chooseCells: true }, first, g.id);
   };
   const benchOn = benchPick ? view.figures.find((f) => f.id === benchPick.id && (benchPick.reason ? statusReserve(f) : benchable(f))) : undefined;
   useEffect(() => {
