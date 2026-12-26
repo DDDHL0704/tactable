@@ -77,14 +77,19 @@ internal static class StoryPlacement
 
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
-        bool deploy = false, bool measureFootprint = false, HashSet<Cell>? excluded = null)
+        bool deploy = false, bool measureFootprint = false, HashSet<Cell>? excluded = null,
+        string? movementSeat = null)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
             ? []
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
-        var neutral = figure is null ? null : TableGeometry.NeutralCells(board, room.Package);
+        // 用标记表示的单位也只能穿过中立单位，不能停在其上。普通物件仍可共格。
+        var movingUnit = movementSeat is not null || movingToken is { DefId: { } id }
+            && room.Package.Tokens.Any(def => def.Id == id && def.NeutralFigure);
+        var neutral = figure is not null || movingUnit && !placement.AllowOccupied
+            ? TableGeometry.NeutralCells(board, room.Package) : null;
         var interior = ActionEngine.ForbiddenInterior(room, board, figure);
         var massiveDeployment = deploy && figure is not null && ActionEngine.IsMassive(room, figure);
         var ignoreLandingTerrain = placement.IgnoreTerrain || massiveDeployment;
@@ -98,7 +103,7 @@ internal static class StoryPlacement
             ? placement.IgnoreTerrain
                 ? geometry.CellsByDistance([new Cell(movingToken.X, movingToken.Y)])
                     .TakeWhile(item => item.Distance <= spaces).Select(item => item.Cell).ToHashSet()
-                : PushDestinations(room, board, terrain, movingToken, spaces, ignoreEdge)
+                : PushDestinations(room, board, terrain, movingToken, spaces, ignoreEdge, movementSeat)
             : null;
         // 巨型底座落位时能跨地形边，不能跨墙和关闭的门。部署点测距仍按原地图。
         var landingGeometry = massiveDeployment && !placement.IgnoreTerrain
@@ -161,16 +166,19 @@ internal static class StoryPlacement
     }
 
     private static HashSet<Cell> PushDestinations(RoomState room, BoardState board, string[] terrain,
-        TokenView token, int spaces, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge)
+        TokenView token, int spaces, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge, string? movementSeat)
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
-        var marker = new Figure(token.Id, token.Owner ?? "", [new(token.X, token.Y)]);
-        // 标记物沿普通通行路线按格推动，占位限制由候选落点检查处理。
+        var marker = new Figure(token.Id, movementSeat ?? token.Owner ?? "", [new(token.X, token.Y)]);
+        // 按点移动要算穿过敌人的费用，按格推动只在落点检查占位。
+        Figure[] figures = movementSeat is null ? [] : board.Figures.Where(StatusDeployment.IsOnMap)
+            .Select(other => new Figure(other.Id, other.Owner, MovementFootprint.Of(other).Cells())
+            { Incapacitated = other.IsIncapacitated }).ToArray();
         var movement = new MovementEngine(map.Width, map.Height, terrain,
-            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), marker, [],
+            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), marker, figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute"), ignoreEdge: ignoreEdge);
-        return movement.Reach(spaces, countSpaces: true).Where(item => item.CanEnd).Select(item => item.Cell).ToHashSet();
+        return movement.Reach(spaces, countSpaces: movementSeat is null).Where(item => item.CanEnd).Select(item => item.Cell).ToHashSet();
     }
 
     private static bool FitsAcrossEdges(BoardGeometry geometry, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge,

@@ -721,6 +721,11 @@ internal sealed partial class EffectValidation
                         args.Label + "的 target 必须筛选门");
                     break;
                 case "pushToken":
+                    args.Check("movementSeat", value => String(value) is "p1" or "p2", optional: true);
+                    if (args.Has("movementSeat"))
+                        Require(!(args.Has("ignoreTerrain") && args["ignoreTerrain"].ValueKind == JsonValueKind.True
+                            || args.Has("allowOccupied") && args["allowOccupied"].ValueKind == JsonValueKind.True),
+                            $"{args.Label}按移动点移动不能忽略地形或允许共格");
                     args.Check("ignoreTerrain", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     ValidateBranch(args, "onMoved", scope, depth, optional: true);

@@ -627,6 +627,43 @@ public sealed class SpatialEffectTests
     }
 
     [Theory]
+    [InlineData("~", null, true, false)]
+    [InlineData("~", null, false, true)]
+    [InlineData(".", "p1", true, false)]
+    [InlineData(".", "p2", true, true)]
+    public async Task TokenMovementPaysTerrainAndEnemyCosts(string terrain, string? occupant, bool byPoints, bool canReach)
+    {
+        var cost = byPoints ? "\"movementSeat\":\"p2\"," : "";
+        var room = await Create($$$"""
+            {
+              "id":"delivery","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "operations":[{"type":"pushToken","spaces":2,{{{cost}}}
+                "target":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["guide"]}}]
+            }
+            """, tokenDefs: [new("guide", "向导", "#aabbcc", null) { NeutralFigure = true }]);
+        var board = room.Board;
+        board.Map.Terrain[0] = board.Map.Terrain[2] = "#######";
+        board.Map.Terrain[1] = $"...{terrain}...";
+        board.Tokens.Add(new("guide-1", "guide", "向导", null, 2, 1, true, null));
+        board.Tokens.Add(new("guide-2", "guide", "向导", null, 1, 1, true, null));
+        if (occupant is not null)
+            board.Figures.Add(Figure("unit", 3, 1, occupant));
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+        rules.Resolve("guide-1");
+        rules.Drain();
+
+        var ids = Assert.IsType<PendingChoice>(batch.Choice).Options.Select(item => item.Id).ToArray();
+        Assert.Contains("cell:0:1", ids);
+        Assert.DoesNotContain("cell:1:1", ids);
+        Assert.Equal(occupant is null, ids.Contains("cell:3:1"));
+        Assert.Equal(canReach, ids.Contains("cell:4:1"));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task TokenPushCanExcludeVisibleMatchingGroundDestinations(bool excludeSameDef)
