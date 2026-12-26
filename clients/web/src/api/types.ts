@@ -18,8 +18,11 @@ export type Attackable = { health: number };
  * trackerId 加 minValue 是公开计数器到了阈值才启用。判定全在服务器，前端只拿来在地图上提示。
  */
 export type ExceptionScope = { seat?: Seat | null; unitDefIds?: string[] | null; trackerId?: string | null; minValue?: number | null };
-/** 边的通行例外：任一条匹配就能穿过这条边；adjacent 要求发起的棋子贴着这条边。 */
-export type EdgePassage = ExceptionScope & { adjacent?: boolean | null };
+/**
+ * 边的通行例外：任一条匹配就能穿过这条边。adjacent 要求发起的棋子贴着这条边，带 adjacentGroup 时贴着同组任一段门就行；
+ * tokenDefIds 要求边两侧各有一枚同一种（数组里任一种）公开正面标记；movementOnly 只放行移动和推动，数格和视线照挡。
+ */
+export type EdgePassage = ExceptionScope & { adjacent?: boolean | null; adjacentGroup?: string | null; tokenDefIds?: string[] | null; movementOnly?: boolean | null };
 /** 格子的地形覆盖：对匹配的棋子按 terrain 算；movementOnly 只影响移动，不影响数格和视线。 */
 export type TerrainOverride = ExceptionScope & { cells: [number, number][]; terrain: "." | "~" | "x" | "#"; movementOnly?: boolean | null };
 /**
@@ -424,6 +427,8 @@ export type CardInstance = {
   fallback?: "manual";
   /** 牌上的标记（#276），没有就省略；暗牌的只发给能看见这张牌的座位。 */
   markers?: InstanceMarker[];
+  /** 战役改装牌装在哪件武器上：武器牌的 ownedCardId，见 weapons.ts。 */
+  attachedToOwnedCardId?: string | null;
   /** 附在哪个部署组上（#288），只发给看得见那一组的座位；解除附属后省略。 */
   attachedToGroupId?: string;
   /** 小组效果拿来的供应附属牌：换和还都由那个效果做，服务器不收挪走、移除。 */
@@ -557,8 +562,9 @@ export type TableView = {
   /**
    * 剧本的跨区移动连接（#663）：当前可用的每条连接按两个方向各给一项，坐标是两端标记物现在的格子；没有可用连接时省略。
    * 只用来把跨区一步拼进拖动路线，这一步能不能走、能不能停由服务器按棋子判断。
+   * 带 seat 的（#1273）只给归这一方的棋子用，看棋子的 owner，不看是谁在操作；不带就是双方通用。
    */
-  movementLinks?: { from: { x: number; y: number }; to: { x: number; y: number } }[];
+  movementLinks?: { seat?: Seat; from: { x: number; y: number }; to: { x: number; y: number } }[];
   /**
    * 现在点撤销会退回的那一步（#671），只发给入座且有东西可撤的玩家，任务结算后没有。
    * 看得到的一步带发起座位、批次号和序号，用它们在本席日志里找那一步；对方的私有操作和旧操作只有确认用的 id。

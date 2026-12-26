@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { assetUrl } from "../api/rest";
-import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
+import type { ConditionDef, Figure, MapDef, MapImage, Owner, ReachCell, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
@@ -140,6 +140,7 @@ function cornerOpen(map: MapDef, a: [number, number], c: [number, number]) {
  * 就拉直成一步斜走，免得白花移动点；故意拖进格子中间的照样留着（比如要经过某个区域）。返回新的路线，不改原来的。
  * 跨区连接（#663）：鼠标进了某条连接的终点，而路线（含起点）经过它的起点，就退回到起点、一步跳到终点，
  * 中间鼠标划过的格子都不要；鼠标回到走过的格子就退回到那里；终点就在末端旁边时照常走一格。能不能跳由服务器判断。
+ * owner 是这枚棋子归哪一方：只给另一方用的连接（#1273）不拿来跳。
  */
 export function extendRoute(
   map: MapDef,
@@ -148,6 +149,7 @@ export function extendRoute(
   to: [number, number],
   firm: Set<string>,
   links?: TableView["movementLinks"],
+  owner?: Owner,
 ): [number, number][] {
   const out = [...route];
   let [x, y] = out.at(-1) ?? from;
@@ -159,7 +161,7 @@ export function extendRoute(
     // 从最近走过的连接起点跳，绕回去再跳也只留最后一段。
     let at = -1;
     for (const l of links) {
-      if (l.to.x !== to[0] || l.to.y !== to[1]) continue;
+      if ((l.seat && l.seat !== owner) || l.to.x !== to[0] || l.to.y !== to[1]) continue;
       for (let i = path.length - 1; i > at; i--) if (path[i][0] === l.from.x && path[i][1] === l.from.y) at = i;
     }
     if (at >= 0) return [...out.slice(0, at), [to[0], to[1]]];
@@ -547,7 +549,8 @@ export function MapView(props: MapViewProps) {
       d.cell = cellAt(e.clientX, e.clientY);
       setGhost(d.cell);
       if (d.from && d.route && d.firm && d.cell) {
-        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm, props.movementLinks);
+        const owner = props.figures.find((f) => f.id === d.id)?.owner;
+        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm, props.movementLinks, owner);
         // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
         const [fx, fy] = cellFraction(e.clientX, e.clientY);
         if (Math.hypot(fx - d.cell[0] - 0.5, fy - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);

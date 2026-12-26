@@ -121,6 +121,16 @@ export function storyDeploySeat(view: TableView): Seat | null {
 export const storyDeployWindow = (view: TableView) => storyDeploySeat(view) !== null;
 
 /**
+ * 剧本部署窗口开着时，等待的一方（和旁观者）在状态条上看到的话；没开窗、或者自己就是部署方时返回 null。
+ * 这个窗口可能是几选一（部署、增援或者拿威胁），快照不告诉等待方是哪种，所以一律不提部署，免得说破对方的选项；
+ * 真部署了，棋子上场和操作记录会说。
+ */
+export function storyWindowWait(view: TableView, name: (s: Seat) => string): string | null {
+  const seat = storyDeploySeat(view);
+  return seat === null || option(view, "status.deployDone") ? null : `等${name(seat)}选择`;
+}
+
+/**
  * 棋子当前这一面的单位数据：负伤的英雄用单位的 wounded 覆盖健康面（填了的字段整项替换），其余照原样。
  * 生命上限另外优先读 figures[].health（服务器已算好补偿和负伤面）。
  */
