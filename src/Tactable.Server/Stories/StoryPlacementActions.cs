@@ -395,6 +395,9 @@ internal sealed partial class StoryEngine
             .Where(id => board.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"))
             .SelectMany(CellsAtDoor).Distinct().ToArray(),
         { Kind: "openedDoor" } origin => OpenedDoorCells(origin.Ref),
+        // 剧本指定整块区域时，所有格同时作为距离零的起点，不限制最终落点。
+        { Kind: "region", Ref: { } reference } => Regions.Where(region => region.Id == reference)
+            .SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToArray(),
         { Kind: "activeDeployment" } => [.. StoryDeploymentCells.ActivePoints(room, board, placement.Seat)],
         { Kind: "defeatedGroup", Ref: { } reference } => (previousFigures ?? [])
             .Where(figure => figure.GroupId == state.Groups.GetValueOrDefault(reference) && IsDeployed(figure)
