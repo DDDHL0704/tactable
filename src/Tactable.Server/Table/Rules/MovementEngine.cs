@@ -207,12 +207,14 @@ internal sealed class MovementEngine
         return reached.Contains(start) ? route : [];
     }
 
-    // Placement effects skip route costs but still respect map terrain and occupied footprints.
-    public bool CanPlaceAt(Cell cell) => CanPlaceCells(Footprint(cell));
+    // 放置跳过路径和自愿移动的禁停限制，仍要给中立单位留出占格。
+    public bool CanPlaceAt(Cell cell, HashSet<Cell>? neutral = null) => CanPlaceCells(Footprint(cell), neutral);
 
-    public bool CanPlaceFootprint(MovementFootprint footprint) => CanPlaceCells(footprint.Cells());
+    public bool CanPlaceFootprint(MovementFootprint footprint, HashSet<Cell>? neutral) =>
+        CanPlaceCells(footprint.Cells(), neutral);
 
-    private bool CanPlaceCells(Cell[] cells) => cells.Length > 0 && CanOccupy(cells) && !cells.Any(_occupied.Contains);
+    private bool CanPlaceCells(Cell[] cells, HashSet<Cell>? neutral) =>
+        cells.Length > 0 && CanOccupy(cells) && !cells.Any(_occupied.Contains) && neutral?.Overlaps(cells) != true;
 
     public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints, bool requireEnd = true,
         bool countSpaces = false, int[]? stepCosts = null)
@@ -325,7 +327,7 @@ internal sealed class MovementEngine
             foreach (var placement in original.Covering(cell))
             {
                 var after = placement.Cells();
-                if (!CanPlaceCells(after) || !StaysInRequiredRegions(before, after))
+                if (!CanPlaceCells(after, _noStopCells) || !StaysInRequiredRegions(before, after))
                     continue;
                 nearest = distance;
                 found.Add(placement);

@@ -12,6 +12,81 @@ namespace Tactable.Server.Tests;
 public sealed class TerrainRuleTests
 {
     [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public async Task AbilityPlacementChecksNeutralOccupancyOnly(bool neutral, bool transparent, bool fit)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        MarkGroundSpace(package, neutral, transparent);
+        package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-3","seat":"p1","cells":[[4,2]]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"jump","name":"跳跃","source":{"kind":"unit","ref":"p1-unit-3"},"schemaVersion":1,
+              "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+              "operations":[{"type":"place","target":{"kind":"self"},"requireCandidate":true,
+                "destination":{"kind":"playerChoice","objectKind":"space","anchor":"source.figure","range":1}}]}]
+            """);
+        package["effects"]![0]!["operations"]![0]!["fitAroundDestination"] = fit;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "英雄方", token);
+        await using var commander = new TableSession(app);
+        var joined = await commander.Join(room, "指挥官方", "p1", token);
+        await hero.Apply(new { type = "activation.start", groupId = joined.Groups.First(g => g.Owner == "p2").Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var group = joined.Groups.Single(g => g.UnitDefId == "p1-unit-3");
+        var view = await commander.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var option = view.Action.Available.Single(o => o.Type == "effect.activate");
+        view = await commander.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        var choices = view.Action.Choice!.Options!;
+        Assert.NotEmpty(choices);
+        Assert.Equal(!neutral, choices.Any(o => o.Id == "cell:5:2"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BenchDeploymentCannotCoverNeutralMarkerWithoutCorrection(bool transparent)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        MarkGroundSpace(package, true, transparent);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "英雄方", token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥官方", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var figureId = staging.Groups[^1].FigureIds[0];
+        var op = new { type = "figure.move", figureId, x = 5, y = 2 };
+        Assert.False((await commander.Do(op, token)).Ok);
+        var corrected = await commander.Apply(new { op.type, figureId, op.x, op.y, reason = "修正位置" }, token);
+        Assert.Contains(corrected.Figures, f => f.Id == figureId && f.X == 5 && f.Y == 2);
+    }
+
+    private static void MarkGroundSpace(JsonObject package, bool neutral, bool transparent)
+    {
+        var marker = package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "crate")!;
+        marker["neutralFigure"] = neutral;
+        marker["transparentToSight"] = transparent;
+        marker["preventVoluntaryStop"] = !neutral;
+        package["scenarios"]![0]!["tokens"]![0]!["faceUp"] = true;
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task MassiveDeploymentRequiresEntireBaseInsideMapWithoutWallOrClosedDoor(bool vertical) =>

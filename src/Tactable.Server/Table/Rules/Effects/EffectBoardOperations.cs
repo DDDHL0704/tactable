@@ -405,6 +405,7 @@ internal sealed partial class EffectExecution
     private Dictionary<string, MovementFootprint[]> PlacementOptions(FigureView figure)
     {
         var movement = ActionEngine.Movement(rules.Room, Board, figure);
+        var neutral = TableGeometry.NeutralCells(Board, rules.Room.Package);
         var fitAroundDestination = Read<bool>("fitAroundDestination");
         var current = MovementFootprint.Of(figure);
         var currentCells = current.Cells().ToHashSet();
@@ -416,10 +417,10 @@ internal sealed partial class EffectExecution
         MovementFootprint[] FootprintsAt(Cell destination)
         {
             if (!fitAroundDestination)
-                return movement.CanPlaceAt(destination) ? [current with { Cell = destination }] : [];
+                return movement.CanPlaceAt(destination, neutral) ? [current with { Cell = destination }] : [];
             if (currentCells.Contains(destination))
                 return [];
-            return [.. current.Covering(destination).Where(movement.CanPlaceFootprint)];
+            return [.. current.Covering(destination).Where(baseCells => movement.CanPlaceFootprint(baseCells, neutral))];
         }
     }
 
