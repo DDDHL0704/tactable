@@ -1,0 +1,43 @@
+// 小卡上的快捷按钮只在鼠标指着时才有（走查 11）：平时页面里根本没有这些按钮，触屏轻点不会点中“弃掉”。
+// 跑法：cd clients/web && npm test
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  // 只转用到的文件，不用扫依赖做预打包（扫到一半关服务会报错）。
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { CardRow } = await vite.ssrLoadModule("/src/table/CardArea.tsx");
+
+const defs = new Map([
+  ["order", { id: "order", name: "指令", nameZh: "集火" }],
+  ["plan", { id: "plan", name: "议程", nameZh: "增援", preparation: { agendaKind: "secret" } }],
+]);
+const card = (id, defId, more = {}) => ({ id, defId, faceUp: false, exhausted: false, ...more });
+const noop = () => {};
+const row = (kind, cards, more = {}) =>
+  renderToStaticMarkup(createElement(CardRow, { kind, cards, defs, seat: "p1", mine: true, onMove: noop, onExhaust: noop, onRemove: noop, ...more }));
+
+test("手牌、议程、场上的牌、英雄的物品：没有鼠标指着就不画按钮", () => {
+  const rows = [
+    row("hand", [card("a", "order"), card("b", "order")]),
+    row("hand", [card("c", "plan", { ownedCardId: "own" })], { onAgenda: noop }),
+    row("play", [card("d", "order", { faceUp: true })]),
+    row("play", [card("e", "order", { faceUp: true })], { hero: true }),
+    row("discard", [card("f", "order", { faceUp: true })]),
+  ];
+  for (const html of rows) {
+    assert.match(html, /data-card=/);
+    assert.doesNotMatch(html, /<button|card-tools/);
+  }
+});

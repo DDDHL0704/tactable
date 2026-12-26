@@ -1566,6 +1566,31 @@ select {
   overflow-x: auto;
   scrollbar-width: thin;
 }
+/* 场上的牌多、牌区放不下时先挤手牌这一格：再挤也露出一整张。 */
+.seat-area.near .card-row.hand {
+  min-width: 80px;
+}
+/*
+ * 手机竖屏：牌区跟着座位条一起横滑，里面不再套滚动。一屏放不下牌堆加手牌，套两层时手牌只剩一条细缝，怎么滑都看不全（走查 12）。
+ * 战役里部署卡那一格收到 216，右边露出牌的一角，看得出还能往右滑。
+ */
+@media (max-width: 600px) {
+  .seat-strip > .card-zone {
+    max-width: none;
+    overflow: visible;
+  }
+  .card-row.hand {
+    max-width: none;
+    overflow: visible;
+  }
+  .seat-strip.campaign,
+  .seat-area.near .seat-strip.campaign:has(.card-hero ~ .card-hero) {
+    grid-template-columns: 104px max-content max-content;
+  }
+  .seat-strip.campaign > .unit-cards {
+    max-width: 216px;
+  }
+}
 /* 本轮借来的对手指令牌（#1034）：紧跟手牌，虚线框是对手的颜色，一眼看出不是自己的手牌。 */
 .card-row.borrowed {
   padding: 4px 4px 6px;
@@ -1786,19 +1811,17 @@ select {
 .card-flag.copy {
   color: var(--text);
 }
+/* 鼠标指着小卡时才画（CardRow 按 pointerType 判断，不用 :hover：触屏轻点也会触发 :hover）。 */
 .card-tools {
   position: absolute;
   inset: 0;
   z-index: 2;
-  display: none;
+  display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
   padding: 6px;
   background: rgba(14, 16, 20, 0.82);
-}
-.mini-card:hover .card-tools {
-  display: flex;
 }
 .card-tools button {
   padding: 3px 4px;

@@ -410,6 +410,9 @@ export function CardFace({ def }: { def: CardDef | undefined }) {
   );
 }
 
+/** 补给牌的效果由玩家按牌面自己处理（服务器标 fallback: "manual"；旧服务器没这个字段，补给牌一律算）。 */
+const isManual = (c: CardInstance) => c.fallback === "manual" || Boolean(c.supply);
+
 /** 一排小卡：悬停放大，点开大图；mine 为假时没有按钮，只能看（英雄详情里看公开牌也用它）。 */
 export function CardRow(p: {
   kind: Shown;
@@ -430,11 +433,14 @@ export function CardRow(p: {
   /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
   disabled?: boolean;
 }) {
-  const [peek, setPeek] = useState<{ id: string; def: CardDef; rect: DOMRect; manual: boolean; copyOf?: CardDef; weapon: string | null } | null>(null);
-  // 悬停着的牌被挪出这一排（打出、弃掉、放回牌库）时收不到 mouseleave，悬停放大层也要跟着关。
+  // 鼠标指着的牌：旁边放大，小卡上盖快捷按钮。只认真鼠标：触屏轻点会先补一串假的鼠标事件，按 :hover 或 mouseenter 弹按钮，
+  // 同一下就点中“弃掉”，暗牌给对方看见（走查 11）；放大层也会在点开的大图关掉后留在地图上（走查 13）。
+  const [peek, setPeek] = useState<{ id: string; rect: DOMRect } | null>(null);
+  const peekCard = peek ? p.cards.find((c) => c.id === peek.id) : undefined;
+  // 指着的牌被挪出这一排（打出、弃掉、放回牌库）时收不到离开事件，放大层也要跟着关。
   useEffect(() => {
-    if (peek && !p.cards.some((c) => c.id === peek.id)) setPeek(null);
-  }, [p.cards, peek]);
+    if (peek && !peekCard) setPeek(null);
+  }, [peek, peekCard]);
   // 点开的大图：按钮都在大图里，触屏也能用；牌被挪出这一排（打出、弃掉、撤销）大图就跟着关。
   const [pinned, setPinned] = useState<{ id: string; rect: DOMRect } | null>(null);
   const openCard = pinned ? p.cards.find((c) => c.id === pinned.id) : undefined;
@@ -539,7 +545,7 @@ export function CardRow(p: {
       </>
     );
   };
-  /** 一张牌能做的事：悬停时盖在小卡上，点开时放在大图下面，两处同一组按钮。没有能做的就是 null。 */
+  /** 一张牌能做的事：鼠标指着时盖在小卡上，点开时放在大图下面，两处同一组按钮。没有能做的就是 null。 */
   const toolsFor = (c: CardInstance, big = false): ReactNode => {
     const def = c.defId ? p.defs.get(c.defId) : undefined;
     const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
@@ -576,7 +582,22 @@ export function CardRow(p: {
       </>
     );
   };
-  const openDef = openCard?.defId ? p.defs.get(openCard.defId) : undefined;
+  const bigCard = (c: CardInstance, rect: DOMRect, tools?: ReactNode) => {
+    const def = c.defId ? p.defs.get(c.defId) : undefined;
+    return (
+      def && (
+        <CardPeek
+          def={def}
+          rect={rect}
+          seat={p.seat}
+          manual={isManual(c)}
+          copyOf={c.commandOriginalDefId ? p.defs.get(c.commandOriginalDefId) : undefined}
+          weapon={weaponOf(p.cards, p.defs, c)}
+          tools={tools}
+        />
+      )
+    );
+  };
   return (
     <>
       <ul className={p.borrowed ? `card-row ${p.kind} borrowed ${p.seat}` : `card-row ${p.kind}`}>
@@ -584,16 +605,14 @@ export function CardRow(p: {
           const def = c.defId ? p.defs.get(c.defId) : undefined;
           const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
           const off = p.disabled || c.disabled;
-          // 补给牌的效果由玩家按牌面自己处理（服务器标 fallback: "manual"；旧服务器没这个字段，补给牌一律算）。
-          const manual = c.fallback === "manual" || Boolean(c.supply);
           // 横置（这一轮用过，激活开始时自动复位）和本任务用掉（到任务结束都不能再用）分开画。
           const spent = Boolean(c.exhaustedForTask);
           // 借来打出、还在本方场上的牌（#1034）照原属方的颜色画。
           const color = c.commandReturnSeat ?? p.seat;
           // 复制别的指令牌打出的（#1048）：牌面画被复制的那张，按它结算；角上标“复制”，放大时写明实体牌。
           const copyOf = c.commandOriginalDefId ? p.defs.get(c.commandOriginalDefId) : undefined;
-          const tools = toolsFor(c);
-          // 点牌开大图（再点一下关）；点的是小卡上悬停出来的按钮就只做那件事。暗牌没有牌面，不开。
+          const tools = peek?.id === c.id && pinned?.id !== c.id && toolsFor(c);
+          // 点牌开大图（再点一下关）；鼠标点的是小卡上的快捷按钮就只做那件事。暗牌没有牌面，不开。
           const toggle = (el: HTMLElement) => def && setPinned(pinned?.id === c.id ? null : { id: c.id, rect: el.getBoundingClientRect() });
           return (
             <li
@@ -604,8 +623,10 @@ export function CardRow(p: {
                 .join(" ")}
               tabIndex={def ? 0 : undefined}
               aria-expanded={def ? pinned?.id === c.id : undefined}
-              onMouseEnter={(e) => def && setPeek({ id: c.id, def, rect: e.currentTarget.getBoundingClientRect(), manual, copyOf, weapon: weaponOf(p.cards, p.defs, c) })}
-              onMouseLeave={() => setPeek(null)}
+              onPointerEnter={(e) => e.pointerType === "mouse" && setPeek({ id: c.id, rect: e.currentTarget.getBoundingClientRect() })}
+              onPointerLeave={() => setPeek(null)}
+              // 触屏笔记本：鼠标停在牌上、快捷按钮还盖着时用手指点，也只开大图。按下就先撤掉按钮，抬手那一下点到的是牌。
+              onPointerDown={(e) => e.pointerType !== "mouse" && setPeek(null)}
               onClick={(e) => !(e.target instanceof Element && e.target.closest("button")) && toggle(e.currentTarget)}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), toggle(e.currentTarget))}
             >
@@ -623,31 +644,19 @@ export function CardRow(p: {
               ) : null}
               {spent ? (
                 <i className="card-stamp">本任务已用</i>
-              ) : manual ? (
+              ) : isManual(c) ? (
                 <i className="card-flag" title="效果按牌面自己处理">
                   手动
                 </i>
               ) : (
                 copyOf && <i className="card-flag copy">复制</i>
               )}
-              {tools && pinned?.id !== c.id && <span className="card-tools">{tools}</span>}
+              {tools && <span className="card-tools">{tools}</span>}
             </li>
           );
         })}
       </ul>
-      {openCard && openDef && pinned ? (
-        <CardPeek
-          def={openDef}
-          rect={pinned.rect}
-          seat={p.seat}
-          manual={openCard.fallback === "manual" || Boolean(openCard.supply)}
-          copyOf={openCard.commandOriginalDefId ? p.defs.get(openCard.commandOriginalDefId) : undefined}
-          weapon={weaponOf(p.cards, p.defs, openCard)}
-          tools={toolsFor(openCard, true)}
-        />
-      ) : (
-        peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} copyOf={peek.copyOf} weapon={peek.weapon} />
-      )}
+      {openCard && pinned ? bigCard(openCard, pinned.rect, toolsFor(openCard, true)) : peekCard && peek && bigCard(peekCard, peek.rect)}
     </>
   );
 }

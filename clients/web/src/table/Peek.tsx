@@ -58,11 +58,16 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
   const [gone, setGone] = useState<DOMRect | null>(null);
   useEffect(() => {
     if (pinned) return;
-    const onMove = (e: PointerEvent) => {
+    // 触屏点别处没有移动，按下也算（走查 13）。
+    const onAway = (e: PointerEvent) => {
       if (e.clientX < rect.left - 1 || e.clientX > rect.right + 1 || e.clientY < rect.top - 1 || e.clientY > rect.bottom + 1) setGone(rect);
     };
-    document.addEventListener("pointermove", onMove);
-    return () => document.removeEventListener("pointermove", onMove);
+    document.addEventListener("pointermove", onAway);
+    document.addEventListener("pointerdown", onAway);
+    return () => {
+      document.removeEventListener("pointermove", onAway);
+      document.removeEventListener("pointerdown", onAway);
+    };
   }, [rect, pinned]);
   if (gone === rect) return null;
   // 挂到 body 上：检视面板这类带毛玻璃（backdrop-filter）的祖先会让 fixed 定位跟着它走。
