@@ -161,7 +161,10 @@ public sealed class FigureDefeatTests
         using var heroHttp = app.CreateClient();
         heroHttp.DefaultRequestHeaders.Add("X-Player-Id", heroes.PlayerId);
         var finishPath = $"/api/campaigns/{campaignId}/preparation/finish";
-        using var heroFinished = await heroHttp.PostAsJsonAsync(finishPath, new { version = (int)campaign["version"]! }, token);
+        using var upgrade = await heroHttp.PostAsJsonAsync(finishPath + "-class", new { version = (int)campaign["version"]! }, token);
+        upgrade.EnsureSuccessStatusCode();
+        var upgraded = (await upgrade.Content.ReadFromJsonAsync<JsonObject>(token))!;
+        using var heroFinished = await heroHttp.PostAsJsonAsync(finishPath, new { version = (int)upgraded["version"]! }, token);
         heroFinished.EnsureSuccessStatusCode();
         var heroFinishedCampaign = (await heroFinished.Content.ReadFromJsonAsync<JsonObject>(token))!;
         using var officerFinished = await http.PostAsJsonAsync(finishPath,

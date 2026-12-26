@@ -1544,7 +1544,7 @@ public sealed class CampaignLoadoutTests
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: package =>
+        await game.Setup(offerUpgrades: true, configure: package =>
         {
             ConfigureWeapons(package);
             foreach (var id in new[] { "hero-advance", "shop-reserve" })
@@ -1564,6 +1564,7 @@ public sealed class CampaignLoadoutTests
         await officer.Connect(room, "守卫", game.Token);
         game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
         await game.Change(game.HeroHttp, "buy", new { cardDefId = "hero-advance", heroId = "scout" });
+        await game.Change(game.HeroHttp, "finish-class");
         var bought = await game.Change(game.HeroHttp, "buy", new { cardDefId = "shop-reserve", heroId = "scout" });
 
         var spare = (string)Owned(bought, "shop-reserve", "scout")["id"]!;
