@@ -103,9 +103,10 @@ public sealed partial class BoardGeometry
             {
                 var cell = new Cell(x, y);
                 var figureBlocks = !ignoreFigures && !(ignoreTargetCellOccupants && cell == target)
-                    && !(ignoreSourceCellOccupants && cell == source) &&
-                    _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != from.FigureId && figure.Id != to.FigureId
-                        && ignoredFigureIds?.Contains(figure.Id) != true);
+                    && !(ignoreSourceCellOccupants && cell == source)
+                    && (cell != source && cell != target && _neutralCells?.Contains(cell) == true
+                        || _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != from.FigureId && figure.Id != to.FigureId
+                            && ignoredFigureIds?.Contains(figure.Id) != true));
                 if ((BlocksSight(cell) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {

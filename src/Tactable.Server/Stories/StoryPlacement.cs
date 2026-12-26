@@ -82,6 +82,7 @@ internal static class StoryPlacement
             ? []
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
+        var neutral = figure is null ? null : TableGeometry.NeutralCells(board, room.Package);
         var interior = ActionEngine.ForbiddenInterior(room, board, figure);
         var massiveDeployment = deploy && figure is not null && ActionEngine.IsMassive(room, figure);
         var ignoreLandingTerrain = placement.IgnoreTerrain || massiveDeployment;
@@ -122,7 +123,7 @@ internal static class StoryPlacement
             if (area?.Contains(cell) == false || pushDestinations?.Contains(cell) == false)
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
-            if (excluded?.Overlaps(footprint) == true)
+            if (excluded?.Overlaps(footprint) == true || neutral?.Overlaps(footprint) == true)
                 continue;
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
                     || (ignoreLandingTerrain ? terrain[point.Y][point.X] == '_'

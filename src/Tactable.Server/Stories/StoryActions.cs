@@ -298,6 +298,8 @@ internal sealed partial class StoryEngine
         var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure)
                 && (!massive || !ActionEngine.CanBePushed(room, board, figure)))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
+        if (TableGeometry.NeutralCells(board, room.Package) is { } neutral)
+            occupied.UnionWith(neutral.Select(cell => (cell.X, cell.Y)));
         var placements = new List<FigureView>();
         var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, group.UnitDefId, state);
         foreach (var figure in figures)

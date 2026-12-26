@@ -857,6 +857,34 @@ public sealed class TerrainRuleTests
         Assert.Contains((await Reach()).Cells, item => item is { X: 5, Y: 4, CanEnd: true });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GroundNeutralMarkerOccupiesSpaceWithoutAddingMovementCost(bool voluntary)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!.Deserialize<PackageDef>(Database.Json)!;
+        package = package with { Tokens = [JsonSerializer.Deserialize<TokenDef>("""{"id":"screen","name":"旅客","neutralFigure":true}""", Database.Json)!] };
+        var map = new MapDef("hall", "走廊", 4, 1, ["...."], [], null);
+        var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "步兵", 0, 0, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(map, 1, "p2") { Figures = [mover] };
+        var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        var from = MeasureTarget.ForFigure(mover.Id);
+        var end = MeasureTarget.At(new(3, 0));
+        board.Tokens.Add(new("first", "screen", "旅客", null, 1, 0, true, null));
+        var movement = ActionEngine.Movement(room, board, mover, voluntary: voluntary);
+        Assert.False(movement.CanEnd(new Cell(1, 0)));
+        Assert.Contains(movement.Reach(3), c => c.Cell == new Cell(3, 0) && c.Cost == 3 && c.CanEnd);
+        var geometry = TableGeometry.For(board, package);
+        Assert.False(geometry.HasSight(from, end));
+        Assert.True(geometry.HasSight(from, end, ignoreFigures: true));
+        Assert.True(geometry.HasSight(from, MeasureTarget.At(new(1, 0))));
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
+        Assert.True(ActionEngine.Movement(room, board, mover).CanEnd(new Cell(1, 0)));
+        Assert.True(TableGeometry.For(board, package).HasSight(from, end));
+    }
+
     [Fact]
     public async Task PublicGroundMarkersBlockSightOnlyBetweenEndpoints()
     {

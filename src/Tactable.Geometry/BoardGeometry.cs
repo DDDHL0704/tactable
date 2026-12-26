@@ -19,6 +19,7 @@ public sealed partial class BoardGeometry
     private readonly HashSet<Cell>? _sightBlockers;
     private readonly HashSet<Cell>? _distanceBlockers;
     private readonly bool _requireBothRoutes;
+    private readonly HashSet<Cell>? _neutralCells;
     private readonly HashSet<Cell>? _lookouts;
     private readonly BoardGeometry? _withoutWalls;
 
@@ -30,7 +31,7 @@ public sealed partial class BoardGeometry
         IEnumerable<Figure> figures,
         GeometrySettings? settings = null,
         IEnumerable<Cell>? sightBlockers = null, IEnumerable<Cell>? distanceBlockers = null,
-        IEnumerable<Cell>? lookoutCells = null)
+        IEnumerable<Cell>? lookoutCells = null, IEnumerable<Cell>? neutralCells = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         ArgumentOutOfRangeException.ThrowIfNegative(height);
@@ -48,11 +49,12 @@ public sealed partial class BoardGeometry
         };
 
         // 从瞭望格往外看、往外数，或反过来，都当作没有墙。门和阻挡边不是墙，照常挡住。
+        _neutralCells = neutralCells?.ToHashSet();
         if (lookoutCells is not null)
         {
             _lookouts = lookoutCells.ToHashSet();
             _withoutWalls = new(width, height, terrain, edges.Where(edge => edge.Kind != "wall"), figures, settings,
-                sightBlockers, distanceBlockers);
+                sightBlockers, distanceBlockers, neutralCells: _neutralCells);
         }
 
         foreach (var edge in edges)
@@ -91,7 +93,7 @@ public sealed partial class BoardGeometry
         var start = figure.Cells[0];
         var reached = new Dictionary<Cell, ReachCell>
         {
-            [start] = new(start.X, start.Y, 0, !_occupants[start].Any(other => other.Id != figure.Id))
+            [start] = new(start.X, start.Y, 0, _neutralCells?.Contains(start) != true && !_occupants[start].Any(other => other.Id != figure.Id))
         };
         var queue = new PriorityQueue<Cell, int>();
         queue.Enqueue(start, 0);
@@ -105,7 +107,7 @@ public sealed partial class BoardGeometry
 
             foreach (var next in Neighbors(cell, moving: true))
             {
-                var occupied = false;
+                var occupied = _neutralCells?.Contains(next) == true;
                 var hostile = false;
                 foreach (var other in _occupants[next])
                 {
