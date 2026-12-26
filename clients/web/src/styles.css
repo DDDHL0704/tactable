@@ -5755,6 +5755,10 @@ button:disabled .deploy-cost {
   max-width: 100%;
   margin-left: auto;
 }
+/* 排在牌前面的选项靠左，牌跟在后面。 */
+.choice-options.ahead {
+  margin-left: 0;
+}
 /* 涌动花法这类选项文字很长：允许折行、不超过状态条宽度，否则会伸出地图右沿被截掉。 */
 .choice-options button {
   min-width: 96px;
