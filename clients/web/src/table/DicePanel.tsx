@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, RollTest, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
+import { useReveal } from "../ui/reveal";
 import { figureFace } from "./activation";
 import { hintsFor } from "./conditionHints";
 import { attributeName, figureName, zhName } from "./labels";
@@ -197,9 +198,12 @@ function Die({
   }, [landAt, token]);
   const shown = def?.faces[flash ?? die.face];
   const name = def ? zhName(def) : die.dieId;
+  // 触屏第一下只把按钮露出来，第二下才重掷或去掉。
+  const [tools, bindTools] = useReveal(true);
   return (
     <span
       ref={ref}
+      {...bindTools}
       className={["die-face", die.rerolled && "rerolled", die.resultRemoved && "removed", isLight(def?.color) && "light"].filter(Boolean).join(" ")}
       style={{ ["--die" as string]: def?.color ?? "#777" }}
       title={flash === null ? `${name}：${faceText(shown)}${die.rerolled ? "（重掷过）" : ""}${die.resultRemoved ? "，结果已移除" : ""}` : name}
@@ -207,8 +211,8 @@ function Die({
       <span className="die-symbols">
         <FaceView face={shown} />
       </span>
-      {!disabled && (
-        <span className="die-tools">
+      {!disabled && tools && (
+        <span className={`die-tools ${tools}`}>
           <button title="重掷这颗" onClick={onReroll}>
             ⟳
           </button>

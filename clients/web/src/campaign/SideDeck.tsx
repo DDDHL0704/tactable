@@ -190,7 +190,7 @@ export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckCon
           ))}
         </ol>
         <button className="primary" disabled={busy || picked.length !== need} onClick={() => onChoose(picked)}>
-          放进牌堆
+          放进牌堆 {picked.length}/{need}
         </button>
       </footer>
     </section>

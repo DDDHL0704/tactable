@@ -11,6 +11,7 @@ import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
 import { MapCover, MapThumb } from "../table/MapThumb";
 import { useAttention } from "./attention";
+import { firstWithBooks } from "./startPackage";
 import { MuteButton } from "./sound";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
@@ -82,6 +83,18 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const sorted = [...(campaignList.items ?? [])].sort((a, b) => Number(Boolean(b.activeRoomId)) - Number(Boolean(a.activeRoomId)) || b.updatedAt.localeCompare(a.updatedAt));
   const hero = sorted[0];
   const others = sorted.slice(1);
+  // 新对局默认用带故事书的内容包（演示包没有，默认选它就看不到战役），有几个时先看最近那场战役用的。
+  const recent = hero?.packageId;
+  const [start, setStart] = useState<string | null>(null);
+  useEffect(() => {
+    if (!packageList.items?.length) return;
+    let live = true;
+    const ids = packageList.items.map((p) => p.id).sort((a, b) => Number(b === recent) - Number(a === recent));
+    void firstWithBooks(ids, api.package).then((id) => live && setStart(id));
+    return () => {
+      live = false;
+    };
+  }, [recent, packageList.items]);
   // 自己战役正在打的房间，上面的战役那一条已经能直接进，不再列第二遍。
   const mine = new Set(sorted.map((c) => c.activeRoomId));
   // 战役列表没回来前先不列，免得自己的房间闪一下又换成上面那条；读不到战役时照列，还有路进房间。
@@ -145,13 +158,12 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           ))}
         </ul>
       )}
-      {/* 新开一局接在“继续”下面，不用再点开；上面什么都没有时不写标题。
-          不等战役列表回来就摆：默认选最近那场战役的内容包，只有它和现在选的不是同一个时才重来。 */}
+      {/* 新开一局接在“继续”下面，不用再点开；上面什么都没有时不写标题。不等战役列表回来就摆。 */}
       {packages.length > 0 && (
         <section className="lobby-new">
           {!(campaignList.items?.length === 0 && open.length === 0) && <h2>新对局</h2>}
-          <NewCampaign key={hero?.packageId ?? packages[0].id} packages={packages} preferred={hero?.packageId} onFailure={setFailure} />
-          <CreateRoom packages={packages} onCreated={onEnter} />
+          <NewCampaign packages={packages} start={start} onFailure={setFailure} />
+          <CreateRoom packages={packages} start={start} onCreated={onEnter} />
         </section>
       )}
       {/* 内容包是做内容的人用的，收在最下面。 */}
@@ -377,43 +389,60 @@ function StoryVeil(props: { pkg: ContentPackage; books: Storybook[]; initial?: S
   );
 }
 
-// 书架和遭遇战都要读整包。换包时马上撤掉旧内容，迟到的结果和报错都不再接收。
-function useLobbyPackage(initialId: string) {
-  const [packageId, setPackageId] = useState(initialId);
-  const [pkg, setPkg] = useState<ContentPackage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/**
+ * 书架和遭遇战各自选的内容包，都要读整包。自己在下拉里选过的优先，记在这个浏览器里，两个下拉分开记；没选过跟着 start，它没定下来前先空着。
+ * 换包时马上撤掉旧内容，迟到的结果和报错都不再接收。
+ */
+function useLobbyPackage(kind: Mode, packages: PackageSummary[], start: string | null) {
+  const key = `lobby-package:${kind}`;
+  const [picked, setPicked] = useState(() => localStorage.getItem(key));
+  // 选过的包可能已经不在了。
+  const packageId = packages.some((p) => p.id === picked) ? picked : start;
+  const [read, setRead] = useState<{ id: string; pkg?: ContentPackage; error?: string } | null>(null);
   const select = (id: string) => {
-    setPkg(null);
-    setError(null);
-    setPackageId(id);
+    localStorage.setItem(key, id);
+    setPicked(id);
   };
   useEffect(() => {
+    if (!packageId) return;
     let live = true;
     api.package(packageId).then(
-      (p) => {
-        if (live) setPkg(p);
-      },
-      (e) => {
-        if (live) setError(e.message);
-      },
+      (pkg) => live && setRead({ id: packageId, pkg }),
+      (e) => live && setRead({ id: packageId, error: e.message }),
     );
     return () => {
       live = false;
     };
   }, [packageId]);
-  return { packageId, pkg, error, select };
+  const now = read?.id === packageId ? read : null;
+  return { packageId, pkg: now?.pkg ?? null, error: now?.error ?? null, select };
+}
+
+/** 选内容包的下拉；默认的还没定下来时先空着。 */
+function PackageSelect(props: { packages: PackageSummary[]; packageId: string | null; busy: boolean; onSelect: (id: string) => void }) {
+  if (props.packages.length < 2) return null;
+  return (
+    <select value={props.packageId ?? ""} disabled={props.busy} onChange={(e) => props.onSelect(e.target.value)}>
+      {!props.packageId && <option value="" hidden />}
+      {props.packages.map((p) => (
+        <option key={p.id} value={p.id} title={origName(p)}>
+          {zhName(p)}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 /**
  * 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。
  * 内容包里有故事书时先选一本（也可以不按故事书），再选自己扮演哪一方、带哪些英雄；战役名默认用书名。
  */
-function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSummary[]; preferred?: string; onFailure: (text: string) => void }) {
-  // 默认选最近那场战役用的内容包（多半就是要接着开新战役的那一个）。
-  const { packageId, pkg, error, select } = useLobbyPackage(packages.find((p) => p.id === preferred)?.id ?? packages[0].id);
+function NewCampaign({ packages, start, onFailure }: { packages: PackageSummary[]; start: string | null; onFailure: (text: string) => void }) {
+  const { packageId, pkg, error, select } = useLobbyPackage("campaign", packages, start);
   const [busy, setBusy] = useState(false);
   const [book, setBook] = useState<Storybook | null>(null);
   const create = (story?: StoryChoice) => {
+    if (!packageId) return;
     setBusy(true);
     createCampaign(packageId, story).catch((e) => {
       setBusy(false);
@@ -423,22 +452,7 @@ function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSumm
   const books = pkg?.storybooks ?? [];
   return (
     <div className="new-campaign">
-      {packages.length > 1 && (
-        <select
-          value={packageId}
-          disabled={busy}
-          onChange={(e) => {
-            setBook(null);
-            select(e.target.value);
-          }}
-        >
-          {packages.map((p) => (
-            <option key={p.id} value={p.id} title={origName(p)}>
-              {zhName(p)}
-            </option>
-          ))}
-        </select>
-      )}
+      <PackageSelect packages={packages} packageId={packageId} busy={busy} onSelect={select} />
       {error && <p className="error">读不到内容包：{error}</p>}
       {books.length > 0 ? (
         <BookPicker books={books} pkg={pkg} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={() => create()} />
@@ -449,7 +463,8 @@ function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSumm
       ) : (
         !error && <p className="muted">载入中…</p>
       )}
-      {book && pkg && <StoryVeil pkg={pkg} books={books} initial={book} busy={busy} onClose={() => setBook(null)} onCreate={create} />}
+      {/* 换了内容包，上一个包的书就不再开着。 */}
+      {book && pkg && books.includes(book) && <StoryVeil pkg={pkg} books={books} initial={book} busy={busy} onClose={() => setBook(null)} onCreate={create} />}
     </div>
   );
 }
@@ -490,11 +505,11 @@ function scenariosFor(pkg: ContentPackage, mode: Mode): ScenarioDef[] {
   return free.length ? free : pkg.scenarios;
 }
 
-function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCreated: (roomId: string) => void }) {
+function CreateRoom({ packages, start, onCreated }: { packages: PackageSummary[]; start: string | null; onCreated: (roomId: string) => void }) {
   const [name, setName] = useState("");
   // 战役统一从旁边的“建战役”进书架，这里只开遭遇战。
   const mode: Mode = "skirmish";
-  const { packageId, pkg, error, select } = useLobbyPackage(packages[0].id);
+  const { packageId, pkg, error, select } = useLobbyPackage("skirmish", packages, start);
   const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -503,11 +518,11 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
   const list = pkg ? scenariosFor(pkg, mode) : [];
   // 先摆一张有板块图的，个别场景的地图还没有图，不拿灰格子当门面。
   const mapOf = (s?: ScenarioDef) => pkg?.maps.find((m) => m.id === s?.mapId);
-  const scenario = picked ? list.find((s) => s.id === picked) : (list.find((s) => mapOf(s)?.images?.length) ?? list[0]);
+  const scenario = list.find((s) => s.id === picked) ?? list.find((s) => mapOf(s)?.images?.length) ?? list[0];
   const map = mapOf(scenario);
 
   const create = async () => {
-    if (!scenario) return;
+    if (!packageId || !scenario) return;
     setBusy(true);
     try {
       const r = await api.createRoom({ name: name.trim() || "新对局", mode, packageId, scenarioId: scenario.id });
@@ -522,23 +537,16 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
     <section className="create">
       <div className="create-preview">{map && <MapThumb map={map} />}</div>
       <input placeholder="对局名称" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
-      {packages.length > 1 && (
-        <select
-          value={packageId}
-          disabled={busy}
-          onChange={(e) => {
-            setPicked("");
-            setFailure(null);
-            select(e.target.value);
-          }}
-        >
-          {packages.map((p) => (
-            <option key={p.id} value={p.id} title={origName(p)}>
-              {zhName(p)}
-            </option>
-          ))}
-        </select>
-      )}
+      <PackageSelect
+        packages={packages}
+        packageId={packageId}
+        busy={busy}
+        onSelect={(id) => {
+          setPicked("");
+          setFailure(null);
+          select(id);
+        }}
+      />
       {pkg && (
         <select value={scenario?.id ?? ""} onChange={(e) => setPicked(e.target.value)}>
           {list.map((s) => (

@@ -406,7 +406,7 @@ export function PrepRound(props: {
           </button>
           {upgrading ? (
             <button className="primary" disabled={busy} onClick={() => press("finish-class", onFinishClass)}>
-              {armed === "finish-class" ? "之后不能再升级，再点一次" : "完成职业升级"}
+              {armed === "finish-class" ? "这次整备不能再升级，再点一次" : "完成职业升级"}
             </button>
           ) : (
             <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
