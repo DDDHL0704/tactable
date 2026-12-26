@@ -336,7 +336,9 @@ public sealed class StoryAutoTests
         Assert.Equal(new ChoiceView(choice.OptionCount) { Source = choice.Source }, waiting.Action.Choice);
         Assert.Equal("activation", paused.Phase);
         Assert.Equal(before.Trackers, paused.Trackers);
-        Assert.True(paused.Groups.Single(item => item.Id == group.Id).Activated);
+        // 未部署的组只有指挥官方能看到。两席都要核对暂停、恢复和撤销。
+        Assert.DoesNotContain(paused.Groups, item => item.Id == group.Id);
+        Assert.True(waiting.Groups.Single(item => item.Id == group.Id).Activated);
         Assert.Equal("choicePending", (await guard.Do(new { type = "round.statusDone" }, token)).Code);
 
         var result = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
@@ -347,7 +349,9 @@ public sealed class StoryAutoTests
         var level = before.Trackers.Single(tracker => tracker.Id == "threat-level").Value;
         Assert.Equal(before.Trackers.Single(tracker => tracker.Id == "threat").Value + level,
             result.Trackers.Single(tracker => tracker.Id == "threat").Value);
-        Assert.False(result.Groups.Single(item => item.Id == group.Id).Activated);
+        Assert.DoesNotContain(result.Groups, item => item.Id == group.Id);
+        var ready = await guard.View(view => view.Seq == result.Seq && view.Phase == "status", token);
+        Assert.False(ready.Groups.Single(item => item.Id == group.Id).Activated);
         var log = result.Log.Where(entry => entry.Seq == result.Seq).Select(entry => entry.Text).ToList();
         Assert.Single(log, entry => entry.Contains("按威胁等级增加"));
         var effectIndex = log.FindIndex(entry => entry.Contains("已检查信号"));
@@ -356,7 +360,9 @@ public sealed class StoryAutoTests
         var undone = await hero.Apply(new { type = "undo" }, token);
         Assert.Equal("activation", undone.Phase);
         Assert.Equal(before.Trackers, undone.Trackers);
-        Assert.True(undone.Groups.Single(item => item.Id == group.Id).Activated);
+        Assert.DoesNotContain(undone.Groups, item => item.Id == group.Id);
+        var restored = await guard.View(view => view.Seq == undone.Seq, token);
+        Assert.True(restored.Groups.Single(item => item.Id == group.Id).Activated);
     }
 
     [Fact]

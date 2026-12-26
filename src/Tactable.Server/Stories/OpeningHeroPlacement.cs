@@ -9,7 +9,7 @@ namespace Tactable.Server.Stories;
 
 internal static class OpeningHeroPlacement
 {
-    private const string ChooseHero = "story.chooseOpeningHero";
+    internal const string ChooseHero = "story.chooseOpeningHero";
     private const string PlaceHero = "story.placeOpeningHero";
     private const string Seat = "p2";
 

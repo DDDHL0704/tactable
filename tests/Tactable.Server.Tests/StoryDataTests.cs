@@ -236,12 +236,17 @@ public sealed class StoryDataTests
             using var openWrong = await http.PostAsJsonAsync("/api/rooms", Start(campaignId, "missing"), token);
             Assert.Equal(HttpStatusCode.Conflict, openWrong.StatusCode);
 
+            var publicBook = await http.GetFromJsonAsync<JsonObject>("/api/packages/story-test", token);
             var replacement = await StoryPackage(http);
             replacement["storybooks"] = new JsonArray();
             replacement["scenarios"]![0]!.AsObject().Remove("script");
             using var replaced = await Import(http, replacement);
             replaced.EnsureSuccessStatusCode();
 
+            var savedBook = await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}/package", token);
+            Assert.True(JsonNode.DeepEquals(publicBook, savedBook));
+            using var denied = await visitor.GetAsync($"/api/campaigns/{campaignId}/package", token);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
             using var started = await http.PostAsJsonAsync("/api/rooms", Start(campaignId), token);
             started.EnsureSuccessStatusCode();
             roomId = (string)(await started.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;

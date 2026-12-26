@@ -1740,6 +1740,7 @@ type Roll = {
 | GET | `/api/campaigns/active-choices` | 返回当前等本人选择的故事书任务，每项含 `campaignId, roomId` |
 | POST | `/api/campaigns` | 提交 `{name, packageId, sides}`，返回新存档，初始 `tasks: []` |
 | GET | `/api/campaigns/{id}` | 返回存档详情，包括历次任务记录 |
+| GET | `/api/campaigns/{id}/package` | 按存档详情的权限读取建档时的故事包。沿用公开包的地图、剧本和标记过滤。没有存档或没有故事包快照时返回 404。 |
 | PUT | `/api/campaigns/{id}` | 提交 `{name, sides}` 覆盖资料并返回更新后的存档。任务进行中时返回 HTTP 409 |
 | DELETE | `/api/campaigns/{id}` | 删除存档及任务记录，成功返回 HTTP 204。任务进行中时返回 HTTP 409 |
 | POST | `/api/rooms` | 建房可加 `campaignId`，返回仍为 `{roomId, code}` |
@@ -2156,7 +2157,7 @@ type StoryResultDef = {
 效果的条件查询、计数和空间锚点可以读取中立棋子。剧情授权的移动沿用 `figure.grantMovement`。带理由的手动 `figure.adjust` 可直接裁定修正数值。
 固定暗面分配可以由 `p1` 剧情待选决定。把分配动作写入各选项事件，并为选项事件设置 `audience: "p1"`。分配结果沿用暗面投影，随房间保存和撤销。随机分配批次撤销后再执行时重新抽取。
 
-剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
+剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。指挥官方手动或用方案准备的开放组、棋子及建组日志只对本席可见。第一枚棋子落位时整组公开，任务明确公开部署手牌时例外。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
 
 剧本各地图阶段的静态区域可设 `preventMovementExit: true`。平移、转向、移动连线和推动逐步检查底座。若一步开始时有任一占格在该区内，走完这一步仍须有至少一格留在区内。`QueryReach` 和插入移动按相同规则筛选。带理由的手动修正以及剧本指定的换图迁移沿用其原有校验。
 
@@ -2516,7 +2517,7 @@ type OwnedCard = {
 #### 英雄开局部署
 
 - 剧本可用 `script.setup.fixedHeroPlacements: [{ unitDefId, cell: [x, y] }]` 在入口部署前指定开局格。每种单位只能配置一次，且其英雄只有一枚棋子。按战役阵容顺序匹配第一名同单位英雄。阵容中没有该英雄时跳过。固定格须满足整个底座的部署规则，全部固定落位完成后再布置其余英雄。
-- 开局有公开朝上且未被携带的 `entrance` 标记时，默认由英雄方部署。`p2` 用 `story.chooseOpeningHero` 选下一名英雄，用 `story.placeCell` 选落点。显式设 `script.chooseOpeningHeroPlacement: true` 也会开启选格。依次使用公开朝上的 `entrance` 标记、可见的 `entrance` 区域、启用的英雄方部署点、场景英雄方部署区作为入口。
+- 开局有公开朝上且未被携带的 `entrance` 标记时，默认由英雄方部署。首次确认英雄时建立撤销快照，整批英雄及落点共用。任一席可撤回到首次选择。`p2` 用 `story.chooseOpeningHero` 选下一名英雄，用 `story.placeCell` 选落点。显式设 `script.chooseOpeningHeroPlacement: true` 也会开启选格。依次使用公开朝上的 `entrance` 标记、可见的 `entrance` 区域、启用的英雄方部署点、场景英雄方部署区作为入口。
 - 落点须符合整个底座的地形、占位和剧本部署限制。入口格可用时先占入口。离入口最近的合法格有多个时由英雄方选择，唯一时自动采用。待选和落点随桌面存档恢复。全部英雄落位后才结算开场剧情动作和 `mission.start`。
 - 可用 `script.setup.openingSplit` 指定两个优先于入口的部署点，例如 `{"regionIds":["west","east"],"includeAllies":true}`。两个区域必须在开局地图上可见、已启用、属于 `p2`，且各自首格不同。此设置自动开启选格，不能同时关闭 `chooseOpeningHeroPlacement`。
 - 固定部署完成后，其余英雄按棋子数尽量均分。只要最终两侧能相差至多一枚，就能连续选同一侧。两侧分别取最近合法格，重叠的格优先计入人数少的一侧。一侧无可用格时用另一侧。英雄先均分，`includeAllies` 为真时开场盟友接着补齐人数差。省略时盟友照常部署。开场动作换图或停用其中一点后，盟友也按普通规则部署。
