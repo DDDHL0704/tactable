@@ -328,6 +328,9 @@ public sealed record StorySetup(
     public StoryCardCount? RoundCardCount { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BeforeHeroPlacementEventId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryFixedHeroPlacement[]? FixedHeroPlacements { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

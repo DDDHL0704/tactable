@@ -7,6 +7,67 @@ namespace Tactable.Server.Tests;
 
 public sealed class OpeningHeroPlacementTests
 {
+    [Fact]
+    public async Task PrivateMarkerChoicePrecedesHeroCellsAndOrdinarySetup()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"opening-beacon","name":"信标"}"""));
+            var script = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!["script"]!;
+            script["chooseOpeningHeroPlacement"] = true;
+            script["setup"]!["beforeHeroPlacementEventId"] = "deal";
+            script["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"token.place","ref":"public","defId":"opening-beacon","x":3,"y":1}]
+                """);
+            var events = script["events"]!.AsArray();
+            events.Add(JsonNode.Parse("""
+                {"id":"deal","name":"选择信标","audience":"p1","when":{"type":"manual"},
+                 "choice":{"seat":"p1","options":["east","west"]}}
+                """));
+            events.Add(JsonNode.Parse("""
+                {"id":"east","name":"东","audience":"p1","mode":"manual","when":{"type":"manual"},
+                 "hint":{"text":"东"},"actions":[{"type":"token.place","ref":"east-mark","defId":"opening-beacon","x":2,"y":1,"audience":"p1"}]}
+                """));
+            events.Add(JsonNode.Parse("""
+                {"id":"west","name":"西","audience":"p1","mode":"manual","when":{"type":"manual"},
+                 "hint":{"text":"西"},"actions":[{"type":"token.place","ref":"west-mark","defId":"opening-beacon","x":1,"y":1,"audience":"p1"}]}
+                """));
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var first = await officer.Connect(room, "守卫", game.Token);
+        Assert.Equal("story.event", first.Action.Choice?.Kind);
+        Assert.All(first.Figures.Where(f => f.Owner == "p2"), f => Assert.Null(f.X));
+        var selected = await Pick(officer, first, "east", game.Token);
+        Assert.Equal(2, Assert.Single(selected.Tokens, t => t.DefId == "opening-beacon").X);
+        await using var hero = new TableSession(app, game.HeroId);
+        var view = await hero.Connect(room, "运输队", game.Token);
+        Assert.DoesNotContain(view.Tokens, t => t.DefId == "opening-beacon");
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal("story.chooseOpeningHero", view.Action.Choice?.Kind);
+            view = await Pick(hero, view, view.Action.Choice!.Options![0].Id, game.Token);
+            view = await PlaceRemaining(hero, view, game.Token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(3, Assert.Single(view.Tokens, t => t.DefId == "opening-beacon").X);
+    }
+
+    [Fact]
+    public async Task MissingOpeningMarkerEventIsRejected()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["setup"]!["beforeHeroPlacementEventId"] = "missing";
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains("beforeHeroPlacementEventId", await response.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(true)]
