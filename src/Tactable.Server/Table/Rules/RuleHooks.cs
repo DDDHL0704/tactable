@@ -51,6 +51,7 @@ internal sealed class RuleHooks
         RegisterContinuation(SkirmishCommandCards.AfterDraw, SkirmishCommandCards.FinishDraw);
         SkirmishAttachments.Register(this);
         SkirmishHazards.Register(this);
+        SkirmishStrain.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
         continuations.Add(ModePreset.AllyThreatContinuation, ModePreset.AfterRegularThreat);
         continuations.Add(ModePreset.StatusReadyContinuation, ModePreset.ReadyAfterStatusThreat);
