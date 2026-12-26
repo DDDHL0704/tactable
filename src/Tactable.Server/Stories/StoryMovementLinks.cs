@@ -7,13 +7,15 @@ internal static class StoryMovementLinks
 {
     public static MovementLinkView[]? View(RoomState room)
     {
-        var links = Resolve(room, room.Board);
-        return links is { Count: > 0 }
-            ? links.SelectMany(destinations => destinations.Select(to => new MovementLinkView(destinations.Key, to))).ToArray()
-            : null;
+        var links = Steps(room, room.Board);
+        return links is { Count: > 0 } ? links.ToArray() : null;
     }
 
-    public static ILookup<Cell, Cell>? Resolve(RoomState room, BoardState board)
+    public static ILookup<Cell, Cell>? Resolve(RoomState room, BoardState board, string owner) =>
+        Steps(room, board)?.Where(link => link.Seat is null || link.Seat == owner)
+            .ToLookup(link => link.From, link => link.To);
+
+    private static HashSet<MovementLinkView>? Steps(RoomState room, BoardState board)
     {
         if (board.Story is not { } story
             || room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.MovementLinks
@@ -23,17 +25,17 @@ internal static class StoryMovementLinks
         // 每次读取桌面坐标，换图、移动或撤销都不需要维护另一份状态。
         // 两端都公开时才提供路径，避免通过可达格泄露暗面的规则。
         var cells = PublicPoints(story, board);
-        var steps = new HashSet<(Cell From, Cell To)>();
+        var steps = new HashSet<MovementLinkView>();
         foreach (var link in links)
         {
             if (cells.TryGetValue(link.FromRef, out var from) && cells.TryGetValue(link.ToRef, out var to) && from != to)
             {
-                steps.Add((from, to));
-                steps.Add((to, from));
+                steps.Add(new(from, to) { Seat = link.Seat });
+                steps.Add(new(to, from) { Seat = link.Seat });
             }
         }
 
-        return steps.ToLookup(step => step.From, step => step.To);
+        return steps;
     }
 
     internal static Dictionary<string, Cell> PublicPoints(StoryState story, BoardState board)

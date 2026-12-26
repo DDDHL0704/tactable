@@ -141,7 +141,11 @@ public sealed record MissionScript(
         : MapStages?.FirstOrDefault(stage => stage.Id == id);
 }
 public sealed record StoryDamageRecoveryLimit(int ThroughRound, string[] CardDefIds);
-public sealed record StoryMovementLink(string FromRef, string ToRef);
+public sealed record StoryMovementLink(string FromRef, string ToRef)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+}
 public sealed record StoryRangedAttackLink(string FromRegionId, string ToRegionId,
     string? AttackerRef, string? DefenderRef, int? Accuracy, bool Optional = false);
 public sealed record StoryMapStage(string Id, MapDef Map, StoryRegion[]? Regions, StoryDoor[]? Doors)

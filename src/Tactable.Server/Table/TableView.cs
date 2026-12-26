@@ -54,7 +54,11 @@ public sealed record UndoTargetView(string Id,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BatchId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? Seq = null);
 
-public sealed record MovementLinkView(Cell From, Cell To);
+public sealed record MovementLinkView(Cell From, Cell To)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+}
 
 public sealed record SkirmishResult(string Winner, string Reason);
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);

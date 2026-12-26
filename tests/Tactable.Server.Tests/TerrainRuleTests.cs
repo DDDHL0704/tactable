@@ -550,6 +550,48 @@ public sealed class TerrainRuleTests
         Assert.Equal(4, view.Figures.Single(figure => figure.Id == mover.Id).X);
     }
 
+    [Theory]
+    [InlineData("p1", false)]
+    [InlineData("p2", true)]
+    public async Task MovementLinkChecksMovingSideAndAllowsTransitThroughAnAlly(string seat, bool allowed)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var script = scenario["script"]!;
+        var first = scenario["tokens"]![0]!;
+        var second = scenario["tokens"]![1]!;
+        first["ref"] = "west";
+        first["faceUp"] = true;
+        first["x"] = 4;
+        first["y"] = 4;
+        second["ref"] = "east";
+        second["x"] = 10;
+        second["faceUp"] = true;
+        second["y"] = 8;
+        script["movementLinks"] = JsonNode.Parse("""[{"fromRef":"west","toRef":"east","seat":"other"}]""");
+        using var invalid = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, invalid.StatusCode);
+        script["movementLinks"]![0]!["seat"] = seat;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        Assert.Equal([seat, seat], view.MovementLinks!.Select(link => link.Seat));
+        var allies = view.Figures.Where(figure => figure.Owner == "p2").Take(2).ToArray();
+        await hero.Apply(new { type = "figure.move", figureId = allies[0].Id, x = 4, y = 4, reason = "布置起点" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = allies[1].Id, x = 10, y = 8, reason = "布置出口" }, token);
+        var reach = await hero.Invoke<ReachView>("QueryReach", [allies[0].Id, 2], token);
+        Assert.Equal(allowed, reach.Cells.Any(item => item is { X: 10, Y: 8, Cost: 1, CanEnd: false }));
+        Assert.Equal(allowed, reach.Cells.Any(item => item is { X: 9, Y: 8, Cost: 2, CanEnd: true }));
+        Assert.DoesNotContain(reach.Cells, item => item is { X: 10, Y: 8, CanEnd: true });
+    }
+
     [Fact]
     public async Task MovementLinksFollowPublicMarkersAndValidateTheSubmittedPath()
     {
