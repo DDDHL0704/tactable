@@ -50,7 +50,7 @@ import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats"
 import { mapHints, tokenRules } from "./hints";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
-import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
+import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
@@ -1162,8 +1162,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (!view.you) return;
               const f = view.figures.find((g) => g.id === figureId);
               // 拖着正在行动的棋子走（#184）：按拖过的格子交路线，经过哪些剧本区域就按这条路算；
-              // 只走一步的和点格子一样，由服务器挑省点的路线。路线走不通服务器会说。
-              const path = figureId === movingId && route && route.length > 1 ? route.map(([px, py]) => ({ x: px, y: py })) : undefined;
+              // 只走一步的和点格子一样，由服务器挑省点的路线。页面看得出走不通的路线（穿墙之类）也不交，让服务器找路。
+              const path =
+                figureId === movingId && f && f.x !== null && f.y !== null && route && route.length > 1 && routeOpen(drawnMap, [f.x, f.y], route, f, view.movementLinks)
+                  ? route.map(([px, py]) => ({ x: px, y: py }))
+                  : undefined;
               const op: Op = { type: "figure.move", figureId, x, y, ...(path ? { path } : {}) };
               // 战役状态阶段指挥官方从备战区拖进地图（#669）：整组都在备战区就从这一格开始点整组落点；
               // 不能整组部署的只能手动修正，先问理由（旧服务器不收理由时也一样问，状态阶段服务器要理由）。

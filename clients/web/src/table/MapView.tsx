@@ -189,6 +189,36 @@ export function extendRoute(
   return out;
 }
 
+/**
+ * 拖出来的路线走不走得通，只挑页面自己就看得出的：有一步跨过墙、关着的门、阻挡或不可通行的边，或者踩进阻挡、不可通行的格和没有板块的地方，就是走不通。
+ * 走不通的不画轨迹，松手也不交路线，只交落点，由服务器找路。鼠标一格一格拖过去的和跳格补出来的一样算。
+ * 拿不准的都当走得通，照旧由服务器判断：有通行例外的边、另按能走的地形算的格、跨区连接那一跳。
+ * 有机动的棋子不受阻挡、不可通行的格和边限制，墙和关着的门照挡。斜走一步看拐角，和拉直用同一个判断。
+ */
+export function routeOpen(
+  map: MapDef,
+  from: [number, number],
+  route: [number, number][],
+  mover?: Pick<Figure, "owner" | "mobile">,
+  links?: TableView["movementLinks"],
+): boolean {
+  const eased = new Set((map.terrainOverrides ?? []).filter((o) => o.terrain === "." || o.terrain === "~").flatMap((o) => o.cells.map(String)));
+  // 先把拿不准的边和格去掉，剩下的才是真挡路的，后面几处判断都看它。
+  const solid: MapDef = {
+    ...map,
+    edges: map.edges.filter((e) => !(e.kind === "door" && e.open) && !e.passThrough?.length && !(mover?.mobile && (e.kind === "blocking" || e.kind === "impassable"))),
+    terrain: map.terrain.map((row, y) => [...row].map((c, x) => (c !== "_" && (mover?.mobile || eased.has(`${x},${y}`)) ? "." : c)).join("")),
+  };
+  return route.every((b, i) => {
+    const a = i ? route[i - 1] : from;
+    if (links?.some((l) => (!l.seat || l.seat === mover?.owner) && l.from.x === a[0] && l.from.y === a[1] && l.to.x === b[0] && l.to.y === b[1])) return true;
+    if ("#x_".includes(solid.terrain[b[1]]?.[b[0]] ?? "_")) return false;
+    if (a[0] !== b[0] && a[1] !== b[1]) return cornerOpen(solid, a, b);
+    const id = a[0] === b[0] ? `h:${b[0]},${Math.max(a[1], b[1])}` : `v:${Math.max(a[0], b[0])},${b[1]}`;
+    return !solid.edges.some((e) => e.id === id);
+  });
+}
+
 /** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
 /**
  * 按住 Alt 标点，或有选中棋子时按住 Shift 测距：这是在看，不能开门、转向，那两样会花行动或移动点（审计 TAU-026）。
@@ -549,12 +579,12 @@ export function MapView(props: MapViewProps) {
       d.cell = cellAt(e.clientX, e.clientY);
       setGhost(d.cell);
       if (d.from && d.route && d.firm && d.cell) {
-        const owner = props.figures.find((f) => f.id === d.id)?.owner;
-        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm, props.movementLinks, owner);
+        const f = props.figures.find((g) => g.id === d.id);
+        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm, props.movementLinks, f?.owner);
         // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
         const [fx, fy] = cellFraction(e.clientX, e.clientY);
         if (Math.hypot(fx - d.cell[0] - 0.5, fy - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
-        setTrail([d.from, ...d.route]);
+        setTrail(routeOpen(map, d.from, d.route, f, props.movementLinks) ? [d.from, ...d.route] : null);
       }
     }
   };
