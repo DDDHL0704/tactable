@@ -627,6 +627,52 @@ public sealed class SpatialEffectTests
     }
 
     [Theory]
+    [InlineData("public", true)]
+    [InlineData("unit", true)]
+    [InlineData("hidden", false)]
+    [InlineData("private", false)]
+    [InlineData("carried", false)]
+    [InlineData("marker", false)]
+    public async Task StoryAndEmptySpaceChoicesAgreeOnOccupancy(string mode, bool occupied)
+    {
+        var room = await Create("""
+            {
+              "id":"delivery","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "operations":[{"type":"choose","choiceId":"spot","prompt":"选择空格","required":true,
+                "source":{"kind":"playerChoice","objectKind":"space","emptySpaceOnly":true}}]
+            }
+            """, regions: [new("pad", "出口", null, [[2, 1]], null)], tokenDefs: [
+                new("guide", "向导", null, null) { NeutralFigure = true, TransparentToSight = true },
+                new("sign", "路标", null, null)]);
+        var board = room.Board;
+        board.Tokens.Add(new("exit", "sign", "路标", null, 2, 1, true, null));
+        board.Story!.Tokens.Add("exit", new("sign", null));
+        if (mode == "unit")
+            board.Figures.Add(Figure("guard", 2, 1));
+        else if (mode != "marker")
+        {
+            board.Tokens.Add(new("guest", "guide", "向导", null, 2, 1, mode != "hidden", null));
+            board.Story.Tokens.Add("guest", new("guide", mode == "private" ? "p1" : null));
+            if (mode == "carried")
+            {
+                board.Figures.Add(Figure("guard", 3, 1));
+                board.Interaction.Carriers.Add("guest", "guard");
+            }
+        }
+
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+        var ids = Assert.IsType<PendingChoice>(batch.Choice).Options.Select(item => item.Id).ToArray();
+        Assert.Contains("cell:1:1", ids);
+        Assert.Equal(!occupied, ids.Contains("cell:2:1"));
+        Assert.Equal(occupied, StoryEngine.MatchesBoard(room, board, new("occupied") { Refs = ["sign"] }));
+        Assert.Equal(occupied, StoryEngine.MatchesBoard(room, board, new("occupied") { RegionId = "pad" }));
+    }
+
+    [Theory]
     [InlineData("~", null, true, false)]
     [InlineData("~", null, false, true)]
     [InlineData(".", "p1", true, false)]

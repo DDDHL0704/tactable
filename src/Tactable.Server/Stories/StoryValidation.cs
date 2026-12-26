@@ -709,6 +709,7 @@ internal static class StoryValidation
                     "flipped" or "removed" or "present" or "faceUp" => true,
                     _ => false
                 }),
+            "occupied" => condition.Within is null && ValidPosition(condition.RegionId, condition.Refs, null),
             "figure" => ValidSelector(condition.Selector)
                 && (condition.ByActor != true || condition.State == "inside" && condition.Op is null
                     && condition.Selector!.Match != "all")

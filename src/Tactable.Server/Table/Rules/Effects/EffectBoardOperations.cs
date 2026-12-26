@@ -497,9 +497,10 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>("onMoved") ?? []);
     }
 
-    // 空格按在场棋子的完整底座判断。标记物可以共格。
+    // 公开在地的中立人物也占格，普通标记物可以共格。
     private HashSet<Cell> OccupiedFigureCells() => Board.Figures.Where(EffectRuntime.InPlay)
-        .SelectMany(figure => MovementFootprint.Of(figure).Cells()).ToHashSet();
+        .SelectMany(figure => MovementFootprint.Of(figure).Cells())
+        .Concat(TableGeometry.GroundCells(Board, rules.Room.Package, def => def.NeutralFigure) ?? []).ToHashSet();
 
     private void PlaceToken()
     {
