@@ -10,7 +10,19 @@ internal static partial class CommandPlay
     internal const string EndAfterStatus = "command.endAfterStatus";
     private const string PhaseChoice = "command.phase";
     // CardId 为空时列出 Timing 能打的全部手牌。升级前存档里排着的是单张牌，没有 Timing，仍按单张问完。
-    private sealed record PhaseCard(string Seat, string? CardId, string? DefId = null, string? Timing = null, string[]? Played = null);
+    private sealed record PhaseCard(string Seat, string? CardId, string? DefId = null, string? Timing = null, string[]? Played = null, bool Round = false);
+
+    private static PhaseCard RoundCard(SkirmishRoundWindow window) =>
+        new(window.Seat, null, Timing: window.CommandTiming, Played: window.Played, Round: true);
+
+    internal static List<CommandOffer> RoundOffers(RuleBatchContext rules, SkirmishRoundWindow window) =>
+        PhaseOffers(rules, RoundCard(window));
+
+    internal static void AskRoundCards(RuleBatchContext rules, SkirmishRoundWindow window) =>
+        AskPhase(rules, RoundCard(window));
+
+    internal static void ResolveRoundCard(RuleBatchContext rules, SkirmishRoundWindow window, string option) =>
+        ResolvePhase(rules, option, JsonSerializer.SerializeToElement(RoundCard(window), Database.Json));
 
     internal static bool Blocked(BoardState board, string seat) =>
         board.Effects.CommandPlayBlockedRound.TryGetValue(seat, out var round) && round == board.Round;
@@ -169,13 +181,18 @@ internal static partial class CommandPlay
 
     private static void ResolvePhase(RuleBatchContext rules, string option, JsonElement? data)
     {
-        if (option == "@skip")
-            return;
         var window = data!.Value.Deserialize<PhaseCard>(Database.Json)!;
+        if (option == "@skip")
+        {
+            if (window.Round)
+                rules.AdvanceRoundSide();
+            return;
+        }
         var list = window with { CardId = null, DefId = null };
         if (option == CommandOffer.Back)
         {
-            AskPhase(rules, list);
+            if (!window.Round)
+                AskPhase(rules, list);
             return;
         }
         if (window.CardId is null)
@@ -193,7 +210,9 @@ internal static partial class CommandPlay
         }
         var defId = window.DefId ?? HandCard(rules, Zone(rules, window.Seat, "hand"), window.CardId!)!.DefId;
         // 这张牌的响应、效果和弃置都结完，再列一次还能打的牌。
-        if (window.Timing is not null)
+        if (window.Round)
+            rules.RecordRoundCard(rules.Room.Package.Cards.Single(c => c.Id == defId).Name);
+        else if (window.Timing is not null)
             rules.EnqueueContinuationNext(PhaseChoice, JsonSerializer.SerializeToElement(list with
                 { Played = [.. window.Played ?? [], rules.Room.Package.Cards.Single(c => c.Id == defId).Name] }, Database.Json));
         SelectPhysical(rules, window.Seat, window.CardId!, option == "play" ? null : option, defId, null);

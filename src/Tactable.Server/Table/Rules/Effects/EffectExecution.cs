@@ -210,6 +210,14 @@ internal static partial class EffectRuntime
         return raw with { Seat = raw.Seat ?? trigger.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
     }
 
+    // 仅把开头的单项可选确认并入排序。选目标、选费用等仍由原处理器询问。
+    internal static bool HasOptionalStart(EffectContinuation state) =>
+        state.Source.Definition.Cost is null && state.Steps is [{ Operation.Type: "choose" } first, ..]
+        && first.Operation.Arguments is { } args && !args.ContainsKey("chooseSeat")
+        && args.GetValueOrDefault("required").ValueKind == JsonValueKind.False
+        && args.GetValueOrDefault("source") is { ValueKind: JsonValueKind.Array } options
+        && options.GetArrayLength() == 1 && options[0].ValueKind == JsonValueKind.String;
+
     internal static void Run(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
     {
         var state = Prepare(rules, hook, onlyRecordDefeat);
@@ -228,6 +236,13 @@ internal static partial class EffectRuntime
             return;
         }
 
+        if (hook.Chosen)
+        {
+            if (state.Awaiting == "$response")
+                state.Awaiting = null;
+            else if (HasOptionalStart(state))
+                state.Selections["choose"] = state.Steps[0].Operation.Arguments!["source"][0].GetString()!;
+        }
         if (state.Awaiting == "$response")
         {
             rules.Ask(source.Seat, "effect", source.PromptLabel,

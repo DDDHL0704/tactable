@@ -20,12 +20,11 @@ internal static class SkirmishSetup
         SkirmishControl.Setup(rules);
         if (!SkirmishCommandCards.Draw(rules, opening: true))
             AfterDraw(rules);
-        return rules.AppendedHookIndex != start;
+        return rules.AppendedHookIndex != start || rules.HasRoundWindow;
     }
 
     internal static void AfterDraw(RuleBatchContext rules)
     {
-        rules.Enqueue(RuleTiming.SkirmishSetupComplete, RuleTiming.SkirmishSetupComplete);
-        CommandPlay.QueueWindow(rules, RuleTiming.RoundStart);
+        rules.BeginRoundWindow(RuleTiming.SkirmishSetupComplete, RuleTiming.SkirmishSetupComplete);
     }
 }

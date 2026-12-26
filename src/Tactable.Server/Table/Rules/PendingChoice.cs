@@ -86,6 +86,8 @@ internal sealed record RuleBatch(string Id)
     public HashSet<string> DoubleVictoryPointGroups { get; init; } = [];
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SkirmishRoundWindow? RoundWindow { get; set; }
     public bool RoundEndPending { get; set; }
     public HashSet<string> ScoredGroups { get; init; } = [];
     public int DamageStep { get; set; }

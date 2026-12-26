@@ -342,8 +342,7 @@ internal static class ActionEngine
             {
                 round = board.Round;
                 EffectRuntime.Expire(rules.Room, board);
-                rules.Enqueue(RuleTiming.RoundStart, $"round-start:{round}");
-                CommandPlay.QueueWindow(rules, RuleTiming.RoundStart);
+                rules.BeginRoundWindow(RuleTiming.RoundStart, $"round-start:{round}");
             }
 
             var active = board.ActionState.IsInsertedAction ? null : board.Activation ?? previous;
@@ -438,7 +437,6 @@ internal static class ActionEngine
                     return;
                 if (rules.Room.Mode == "skirmish")
                 {
-                    SkirmishControl.Score(rules);
                     rules.SettleScore();
                     if (board.SkirmishResult is not null)
                         return;
@@ -801,12 +799,7 @@ internal static class ActionEngine
     internal static void QueueRoundEnd(RuleBatchContext rules)
     {
         rules.RoundEndPending = true;
-        rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
-        if (rules.Board.SkirmishSetupCompleted)
-        {
-            CommandPlay.QueueWindow(rules, RuleTiming.RoundEnd);
-            SkirmishHazards.Queue(rules);
-        }
+        rules.BeginRoundWindow(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
     }
 
     private static string FinishSkirmishStatus(RuleBatchContext rules)

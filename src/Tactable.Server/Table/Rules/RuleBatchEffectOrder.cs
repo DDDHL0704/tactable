@@ -13,11 +13,17 @@ internal sealed partial class RuleBatchContext
         hooks.RegisterChoice(EffectOrder, (rules, option, data) =>
         {
             // 只交换本窗口内两个待执行位置，不移动内置钩子和续步。选中的这次不再询问。
-            var index = data!.Value[int.Parse(option, CultureInfo.InvariantCulture)].GetInt32();
             var queue = rules.batch.Queue;
+            if (option == EffectRuntime.Skip)
+            {
+                foreach (var position in data!.Value.EnumerateArray().Reverse())
+                    queue.RemoveAt(position.GetInt32());
+                return;
+            }
+            var index = data!.Value[int.Parse(option, CultureInfo.InvariantCulture)].GetInt32();
             var selected = queue[index];
             queue[index] = queue[0];
-            queue[0] = selected with { OrderBy = null };
+            queue[0] = selected with { OrderBy = null, Chosen = selected.OrderBy == "controller" };
         });
 
     private bool AskEffectOrder(QueuedRuleHook first)
@@ -26,6 +32,7 @@ internal sealed partial class RuleBatchContext
         var mission = first.OrderBy == "mission";
         var options = new List<ChoiceOptionView>();
         var positions = new List<int>();
+        var optional = first.OrderBy == "controller";
         string? chooser = interrupts ? ActivePlayer() : mission ? MissionChooser : null;
         for (var i = 0; i < batch.Queue.Count; i++)
         {
@@ -46,17 +53,15 @@ internal sealed partial class RuleBatchContext
                 continue;
             }
 
-            var source = candidate.Source;
-            var label = source.PromptLabel;
-            if (Board.Figures.Find(item => item.Id == source.FigureId) is { } figure)
-                label = $"{GroupDisplay.Figure(Board, figure)} · {label}";
-            options.Add(new(options.Count.ToString(CultureInfo.InvariantCulture), label)
-                { Source = ChoiceSource.Of(this, source) });
+            options.Add(OrderOption(candidate, options.Count));
+            optional &= CanSkip(candidate);
             positions.Add(i);
         }
         if (options.Count < 2 || chooser is null)
             return false;
 
+        if (optional)
+            options.Add(new(EffectRuntime.Skip, "都不用"));
         Ask(chooser, "effect", interrupts ? "选择先结算的攻击中断" : "选择先结算的效果",
             [.. options], EffectOrder, JsonSerializer.SerializeToElement(positions), resumeSeat: Seat);
         return true;
@@ -73,10 +78,27 @@ internal sealed partial class RuleBatchContext
             if (source.Definition.Visibility is "p1" or "p2" && source.Definition.Visibility != seat
                 || source.FigureId is { } id && !StoryVisibility.CanSeeFigure(Board, id, seat))
                 return false;
-            var execution = new EffectExecution(this, state);
-            return execution.CanStart() && execution.CanPayPreviewCosts();
+            return EligibleForOrder(state);
         }
     }
+
+    private bool EligibleForOrder(EffectContinuation state)
+    {
+        var execution = new EffectExecution(this, state);
+        return execution.CanStart() && execution.CanPayPreviewCosts();
+    }
+
+    private ChoiceOptionView OrderOption(EffectContinuation state, int index)
+    {
+        var source = state.Source;
+        var label = source.PromptLabel;
+        if (Board.Figures.Find(item => item.Id == source.FigureId) is { } figure)
+            label = $"{GroupDisplay.Figure(Board, figure)} · {label}";
+        return new(index.ToString(CultureInfo.InvariantCulture), label) { Source = ChoiceSource.Of(this, source) };
+    }
+
+    private static bool CanSkip(EffectContinuation state) => state.Awaiting == "$response"
+        || state.Source.Definition.Cost?.Optional == true || EffectRuntime.HasOptionalStart(state);
 
     private string? ActivePlayer()
     {

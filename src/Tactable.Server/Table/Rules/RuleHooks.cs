@@ -12,7 +12,9 @@ internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger, bool
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? OrderBy = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool DefeatPrioritized = false);
+    bool DefeatPrioritized = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool Chosen = false);
 
 internal sealed class RuleHooks
 {
@@ -28,6 +30,7 @@ internal sealed class RuleHooks
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
         RuleBatchContext.RegisterEffectOrder(this);
+        RuleBatchContext.RegisterRoundOrder(this);
         RuleBatchContext.RegisterCommandOffers(this);
         RegisterContinuation(FigureConditionHooks.ResumePath, FigureConditionHooks.ResumeInterruptedPath);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
