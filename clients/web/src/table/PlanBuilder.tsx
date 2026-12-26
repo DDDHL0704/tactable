@@ -116,6 +116,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   );
   const unitPeek = useUnitPeek();
   const [deckOpen, setDeckOpen] = useState(decks[0] ?? "");
+  // 按牌名找（ZS-043）：填了就在列出的牌堆里一起找，点牌堆回到只看那一堆。
+  const [query, setQuery] = useState("");
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [first] = useState(() => blank(pkg.id));
@@ -251,36 +253,36 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
     });
   };
 
-  const cardGrid = (d: string) => (
+  const find = query.trim().toLowerCase();
+  const found = find ? cards.filter((c) => decks.includes(c.deck) && `${zhName(c)}\n${c.name}`.toLowerCase().includes(find)) : [];
+  const cardGrid = (list: CardDef[]) => (
     <ul className="db-grid">
-      {cards
-        .filter((c) => c.deck === d)
-        .map((c) => {
-          const n = cardCount(c.id);
-          return (
-            <li
-              key={c.id}
-              className={n ? `mini-card ${seat} picked` : `mini-card ${seat}`}
-              onClick={() => addCard(c.id, 1)}
-              onMouseEnter={(e) => setPeek({ def: c, rect: e.currentTarget.getBoundingClientRect() })}
-              onMouseLeave={() => setPeek(null)}
-            >
-              <CardFace def={c} />
-              {n > 0 && (
-                <button
-                  className="db-count"
-                  title="减一张"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addCard(c.id, -1);
-                  }}
-                >
-                  {n}
-                </button>
-              )}
-            </li>
-          );
-        })}
+      {list.map((c) => {
+        const n = cardCount(c.id);
+        return (
+          <li
+            key={c.id}
+            className={n ? `mini-card ${seat} picked` : `mini-card ${seat}`}
+            onClick={() => addCard(c.id, 1)}
+            onMouseEnter={(e) => setPeek({ def: c, rect: e.currentTarget.getBoundingClientRect() })}
+            onMouseLeave={() => setPeek(null)}
+          >
+            <CardFace def={c} />
+            {n > 0 && (
+              <button
+                className="db-count"
+                title="减一张"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  addCard(c.id, -1);
+                }}
+              >
+                {n}
+              </button>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 
@@ -361,21 +363,24 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
           )}
           {decks.length > 1 ? (
             <div className="pb-cards">
-              <nav className="pb-decks">
-                {decks.map((d) => {
-                  const n = pickedIn(d);
-                  return (
-                    <button key={d} className={d === deckOpen ? "on" : ""} onClick={() => setDeckOpen(d)}>
-                      <span>{d === "command" ? "指令牌" : d}</span>
-                      {n > 0 && <b>{n}</b>}
-                    </button>
-                  );
-                })}
-              </nav>
-              {cardGrid(deckOpen)}
+              <div className="pb-side">
+                <input type="search" aria-label="按牌名找" placeholder="牌名" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <nav className="pb-decks">
+                  {decks.map((d) => {
+                    const n = pickedIn(d);
+                    return (
+                      <button key={d} className={!find && d === deckOpen ? "on" : ""} onClick={() => (setDeckOpen(d), setQuery(""))}>
+                        <span>{d === "command" ? "指令牌" : d}</span>
+                        {n > 0 && <b>{n}</b>}
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+              {find && found.length === 0 ? <p className="muted">没有这个名字的牌</p> : cardGrid(find ? found : cards.filter((c) => c.deck === deckOpen))}
             </div>
           ) : (
-            decks.map((d) => <section key={d}>{cardGrid(d)}</section>)
+            decks.map((d) => <section key={d}>{cardGrid(cards.filter((c) => c.deck === d))}</section>)
           )}
         </div>
         {army.length > 0 && (

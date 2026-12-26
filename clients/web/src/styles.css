@@ -4926,11 +4926,20 @@ a.button.primary {
   gap: 14px;
   align-items: start;
 }
-.pb-decks {
+.pb-side {
   position: sticky;
   top: 0;
   max-height: calc(100vh - 200px);
   overflow: auto;
+  display: grid;
+  gap: 8px;
+}
+/* 外层会滚动，焦点框画在里面才不被裁掉。 */
+.pb-side input {
+  width: 100%;
+  outline-offset: -2px;
+}
+.pb-decks {
   display: grid;
   gap: 2px;
 }
@@ -4979,6 +4988,37 @@ a.button.primary {
   color: #fff;
   font-size: 11px;
   text-align: center;
+}
+/* 手机上牌堆列会占掉一多半宽度，只剩一列牌（ZS-043）：找牌框和牌堆搬到牌上面，牌堆排成一行横着滚，两样都停在顶上；弹窗也放宽，牌一排三张。 */
+@media (max-width: 600px) {
+  .plan-builder.wide {
+    width: calc(100vw - 16px);
+  }
+  .plan-builder .db-body {
+    padding: 12px;
+  }
+  .plan-builder .db-grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+  .pb-cards {
+    display: block;
+    min-width: 0;
+  }
+  .pb-side {
+    z-index: 3;
+    margin-bottom: 8px;
+    padding: 8px 0;
+    overflow: visible;
+    grid-template-columns: minmax(0, 1fr);
+    background: var(--panel);
+  }
+  .pb-decks {
+    display: flex;
+    overflow-x: auto;
+  }
+  .pb-decks button {
+    flex: none;
+  }
 }
 
 /* ---- 3D 桌面 ---- */
@@ -6169,8 +6209,22 @@ button:disabled .deploy-cost {
 /* 手机宽度的对局顶栏：收紧间距，房间名先缩成省略号，简报、目标和右边的按钮不再叠在一起。 */
 @media (max-width: 600px) {
   .topbar {
-    gap: 8px;
+    gap: 6px;
     padding: 0 10px;
+  }
+  /* 按钮多得一行放不下时（任务待结算多一个“结算任务”），靠右的几个折到第二行，不让简报、目标压到旋转键上（ZS-042）。
+     只在房间名已经收起时折：名字还在时先缩成省略号。 */
+  .topbar:has(.brief-open) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-block: 6px;
+  }
+  /* 撤销按钮可能折到第二行中间，确认框改挂在顶栏右边，不伸出屏幕左沿。 */
+  .undo-wrap {
+    position: static;
+  }
+  .undo-pop {
+    right: 10px;
   }
   .topbar > .brand {
     gap: 6px;
