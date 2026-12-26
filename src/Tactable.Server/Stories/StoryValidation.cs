@@ -397,6 +397,8 @@ internal static class StoryValidation
                                 ? !item.RequireAdjacent && !item.RequireSameSpace && item.CarryLimit is null
                                 : item.CarryLimit > 0))
                     && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
+                    && (!item.FirstFreePerActivation || item.MovementPointCost is null
+                        && !item.OncePerActivation && item.Check?.OncePerActivation != true)
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
                         && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))

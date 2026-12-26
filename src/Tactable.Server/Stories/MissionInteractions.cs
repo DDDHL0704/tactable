@@ -17,14 +17,14 @@ internal static class MissionInteractions
     public static bool PaysOnSelection(RoomState room, BoardState board) =>
         ActionEngine.CurrentFigure(board) is { } actor && TokenEntryCosts.Active(room, board, actor)
             .Any(item => item.Definition.EntryCost!.Attribute is not null)
-        || Rules(room, board).Any(rule => rule.MovementPointCost is not null
+        || Rules(room, board).Any(rule => rule.MovementPointCost is not null || rule.FirstFreePerActivation
             || rule.Check?.ThreatResponse is not null || rule.Check?.StrainBonus is not null);
 
     public static bool HasMovementCosts(RoomState room, BoardState board) =>
         Rules(room, board).Any(rule => rule.MovementPointCost is not null);
 
     public static bool HasFreeInteractions(RoomState room, BoardState board) =>
-        Rules(room, board).Any(rule => rule.MovementPointCost == 0);
+        Rules(room, board).Any(rule => rule.MovementPointCost == 0 || rule.FirstFreePerActivation);
 
     public static IEnumerable<StoryInteraction> For(RoomState room, BoardState board, string kind, string? reference,
         string? tokenId = null) => Rules(room, board).Where(rule => rule.Target.Kind == kind

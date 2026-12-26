@@ -1682,6 +1682,57 @@ public sealed class InteractActionsTests
         Assert.Equal(0, room.Board.Rolls[^1].Test!.Penalty);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void FirstInteractionIsFreeEvenIfCheckFailsAndRetryCostsOneAction(int successes)
+    {
+        var interaction = JsonSerializer.Deserialize<StoryInteraction>(
+            """
+            {"id":"inspect","target":{"kind":"token","ref":"controls"},"firstFreePerActivation":true,
+             "check":{"attributes":["skill"],"requiredSuccesses":1,"retainSuccesses":false}}
+            """, Database.Json)!;
+        var room = WithMissionRules(NewRoom(successes), interaction);
+        var actor = room.Board.Figures[0];
+        var target = new { kind = "token", id = room.Board.Tokens[0].Id };
+        object Request(string id) => new { type = "interact", figureId = id, target };
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 1, []) { Id = "first" };
+        room.Board.ActionState = new() { BaseActions = 2 };
+        bool HasFree() => new BoardActions(room, room.Board, "p2", default).HasFreeInteraction(actor);
+        string Label()
+        {
+            new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor, out _, out var labels);
+            return labels![target.id];
+        }
+
+        Assert.True(HasFree());
+        Assert.Contains("不花行动", Label());
+        InteractInStory(room, Request(actor.Id));
+        Assert.Equal(successes == 1, Assert.Single(room.Board.Rolls).Test!.Passed);
+        Assert.Equal(1, room.Board.Activation!.ActionsLeft);
+        room = Restore(room);
+        Assert.False(HasFree());
+        Assert.DoesNotContain("不花行动", Label());
+        InteractInStory(room, Request(actor.Id), seq: 2);
+        Assert.Equal(2, room.Board.Rolls.Count);
+        Assert.Equal(0, room.Board.Activation!.ActionsLeft);
+        Assert.Throws<OperationError>(() => InteractInStory(room, Request(actor.Id), seq: 3));
+
+        BoardActions.AddGroup(room.Board, room.Package.Units[0], "p2", "同伴");
+        var other = room.Board.Figures[1] = room.Board.Figures[1] with { X = 1, Y = 1 };
+        room.Board.Activation = new(other.GroupId, "p2", other.Id, 2, []) { Id = "second" };
+        room.Board.ActionState = new() { BaseActions = 2 };
+        InteractInStory(room, Request(other.Id), seq: 4);
+        Assert.Equal(2, room.Board.Activation!.ActionsLeft);
+
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 0, []) { Id = "third" };
+        room.Board.ActionState = new() { BaseActions = 2, ActionsSpent = true };
+        Assert.True(HasFree());
+        InteractInStory(room, Request(actor.Id), seq: 5);
+        Assert.Equal(4, room.Board.Rolls.Count);
+        Assert.False(HasFree());
+    }
+
     [Fact]
     public void MissionCheckCanBeUsedOncePerFigureActivation()
     {
