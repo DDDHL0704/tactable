@@ -1050,6 +1050,72 @@ public sealed class StoryEngineTests
             opened.Story!.Events.Select(item => item.Id).Order());
     }
 
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, false)]
+    [InlineData(6, false)]
+    [InlineData(7, false)]
+    [InlineData(7, true)]
+    public async Task CampaignRoundHealthExpiryResolvesDefeatBeforeAdvancing(int damage, bool rescue)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["health"] = 5;
+        unit["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        var group = script["setup"]!["groups"]![0]!;
+        group["reserve"] = false;
+        group["regionId"] = "depot";
+        script["events"] = JsonNode.Parse("""
+            [{"id":"lost","name":"失守","story":{"text":"守卫倒下"},
+              "when":{"type":"figure","selector":{"groupRef":"guard"},"state":"defeated"}}]
+            """);
+        var effects = JsonNode.Parse("""
+            [{"id":"boost","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["round.end"],"operations":[
+                {"type":"modifyStat","target":{"kind":"self"},"stat":"health","delta":3,"duration":{"type":"round"}},
+                {"type":"damage","target":{"kind":"self"},"amount":1}]}]
+            """)!.AsArray();
+        effects[0]!["operations"]![1]!["amount"] = damage;
+        if (rescue)
+            effects.Add(JsonNode.Parse("""
+                {"id":"rescue","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                 "mode":"replacement","timing":["figure.beforeDefeat"],"operations":[
+                   {"type":"choose","choiceId":"save","source":[{"id":"yes","label":"恢复"}],"required":false,"prompt":"是否恢复"},
+                   {"type":"if","condition":{"type":"compare","ref":"choice.save","operator":"eq","value":"yes"},
+                    "then":[{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":3}]}]}]}
+                """));
+        package["effects"] = effects;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var opening = await hero.Connect(room, "英雄", token);
+        await guard.Join(room, "指挥官", "p1", token);
+        var id = Assert.Single(opening.Figures, figure => figure.Owner == "p1" && figure.X is not null).Id;
+        await hero.Apply(new { type = "round.end" }, token);
+        var view = await guard.Apply(new { type = "round.statusDone" }, token);
+        if (rescue)
+        {
+            Assert.Equal(1, view.Round);
+            view = await guard.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+                optionId = "yes", seq = view.Seq, requestId = "recover" }, token);
+        }
+        Assert.Equal(2, view.Round);
+        var figure = view.Figures.Single(item => item.Id == id);
+        var defeated = damage >= 5 && !rescue;
+        Assert.Equal(defeated, figure.Defeated);
+        if (!defeated)
+            Assert.Equal(4, figure.Damage);
+        Assert.Equal(defeated ? 1 : 0, view.Story!.Events.Count(item => item.Id == "lost"));
+    }
+
     [Fact]
     public async Task RoundEndTrackerAdjustmentCountsMatchingFiguresByHeroActivationTokens()
     {

@@ -2748,15 +2748,18 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    public async Task CoverUnderTheAttackSightAddsADefenseDieAndTakesItsBlocks(int row, bool covered)
+    [InlineData(1, true, 0, 2)]
+    [InlineData(1, true, 7, 1)]
+    [InlineData(1, true, 7, 2)]
+    [InlineData(2, false, 0, 2)]
+    public async Task CoverUnderTheAttackSightAddsADefenseDieAndTakesItsBlocks(int row, bool covered, int previous, int block)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, customize: package =>
         {
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!, block: block);
             var units = package["units"]!.AsArray();
             units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
             var target = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
@@ -2787,7 +2790,10 @@ public sealed class AttackPipelineTests
         await defender.Join(roomId, "运输队", "p2", token);
         var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(defender, "p2-unit-1", "p2", 5, 1, token);
-        await attacker.Apply(new { type = "token.place", defId = "beacon", x = 3, y = row }, token);
+        var placed = await attacker.Apply(new { type = "token.place", defId = "beacon", x = 3, y = row }, token);
+        var cover = Assert.Single(placed.Tokens, item => item.DefId == "beacon");
+        if (previous > 0)
+            await attacker.Apply(new { type = "object.adjust", target = new { kind = "token", id = cover.Id }, damage = previous }, token);
         await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
 
         var view = await attacker.Apply(Attack(patrol.Id, target.Id), token);
@@ -2802,7 +2808,11 @@ public sealed class AttackPipelineTests
         Assert.Null(view.Action.Choice);
         Assert.True(Assert.Single(view.Rolls).Applied);
         Assert.Equal(covered ? 1 : 0, view.Rolls[0].Dice.Count(die => die.Pool == "defense"));
-        Assert.Equal(covered ? 2 : 0, Assert.Single(view.Tokens, item => item.DefId == "beacon").Damage ?? 0);
+        var damage = previous + (covered ? block : 0);
+        if (damage >= cover.Health)
+            Assert.DoesNotContain(view.Tokens, item => item.Id == cover.Id);
+        else
+            Assert.Equal(damage, Assert.Single(view.Tokens, item => item.Id == cover.Id).Damage ?? 0);
     }
 
     [Fact]
