@@ -48,6 +48,7 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
+import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
@@ -337,10 +338,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     void run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: crypto.randomUUID(), seq: view.seq }).finally(() => setChoiceSending(null));
   };
 
-  /** 手动修正：服务器给了 action（A 包起要理由）就先问理由；旧服务器不收理由，直接发。 */
-  const askReason = (label: string, op: Op) => (view.action ? setAsk({ label, op }) : void run(op));
+  // 两人都能点的切换和推进带上玩家看到的桌面序号，同时点也只生效一次（见 seen.ts）。
+  const seen = useRef<Seen | null>(null);
+  seen.current = watch(seen.current, view, performance.now());
+  const pin = (op: Op) => pinned(op, seenSeq(seen.current!, performance.now()));
 
-  const run: Run = async (op) => {
+  /** 手动修正：服务器给了 action（A 包起要理由）就先问理由；旧服务器不收理由，直接发。写理由期间桌面变了，按点开时的算。 */
+  const askReason = (label: string, op: Op) => (view.action ? setAsk({ label, op: pin(op) }) : void run(op));
+
+  const run: Run = async (raw) => {
+    const op = pin(raw);
     // 新操作先清掉上一次的失败原因：互动这类常被拒的操作，旧原因留着会被当成这一次的结果。
     setError(null);
     try {
@@ -1270,6 +1277,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           }}
           onTakeSeat={settled ? undefined : takeSeat}
           askReason={askReason}
+          pin={pin}
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
@@ -1835,6 +1843,7 @@ function StatusHud({
   onDoor,
   onTakeSeat,
   askReason,
+  pin,
   choiceSending,
   onResolveChoice,
   onHoverChoice,
@@ -1868,6 +1877,8 @@ function StatusHud({
   onShowResult?: () => void;
   onPlan?: () => void;
   askReason: (label: string, op: Op) => void;
+  /** 给操作记上点这一下时看到的桌面序号；要二次确认的在第一下就记。 */
+  pin: (op: Op) => Op;
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
   onHoverChoice: (optionId: string | null) => void;
@@ -1890,6 +1901,7 @@ function StatusHud({
   const canSwap = view.you !== null && view.mode === "skirmish";
   // 先手按钮紧挨着选组的按钮，点错一下就换了先手：点两下才交出去（第一下只换成提示）。
   const swapArm = useArm();
+  const swapOp = useRef<Op | null>(null);
   const turn = whoseTurn(view);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
   const startLabels = option(view, "activation.start")?.targetLabels;
@@ -2022,7 +2034,10 @@ function StatusHud({
             className={`initiative ${view.initiative}`}
             title="点两下把先手交给对方"
             disabled={choosing}
-            onClick={() => swapArm.press("swap", () => void run({ type: "initiative.set", seat: otherSeat(view.initiative) }))}
+            onClick={() => {
+              if (swapArm.armed !== "swap") swapOp.current = pin({ type: "initiative.set", seat: otherSeat(view.initiative) });
+              swapArm.press("swap", () => void run(swapOp.current!));
+            }}
           >
             {swapArm.armed === "swap" ? `再点交给${name(otherSeat(view.initiative))}` : name(view.initiative)}
           </button>
@@ -2132,7 +2147,7 @@ function StatusHud({
           ))}
           {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
           {!status && !ended && turn && (
-            <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} onConfirm={() => void run({ type: "round.end" })} />
+            <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} arm={() => pin({ type: "round.end" })} run={run} />
           )}
         </div>
       )}
@@ -2729,16 +2744,16 @@ function Notices({ view }: { view: TableView }) {
   );
 }
 
-/** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。 */
-function ArmButton({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
-  const [armed, setArmed] = useState(false);
+/** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。发的是第一下时定好的操作，之后桌面变了服务器会拒绝。 */
+function ArmButton({ label, confirm, arm, run }: { label: string; confirm: string; arm: () => Op; run: Run }) {
+  const [armed, setArmed] = useState<Op | null>(null);
   useEffect(() => {
     if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 4000);
+    const t = setTimeout(() => setArmed(null), 4000);
     return () => clearTimeout(t);
   }, [armed]);
   return (
-    <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}>
+    <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => (armed ? (setArmed(null), void run(armed)) : setArmed(arm()))}>
       {armed ? confirm : label}
     </button>
   );

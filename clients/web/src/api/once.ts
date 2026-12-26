@@ -11,8 +11,8 @@ export function once(send: (op: Op) => Promise<Result>) {
   const waiting = new Map<string, Promise<Result>>();
   return (op: Op): Promise<Result> => {
     if (stepping(op)) return send(op);
-    // requestId 每次点都新生成，不算在内。
-    const key = JSON.stringify({ ...op, requestId: undefined });
+    // requestId 每次点都新生成；自己这一步的推送常比回话先到，seq 已经变了。两样都不算在内。
+    const key = JSON.stringify({ ...op, requestId: undefined, seq: undefined });
     const same = waiting.get(key);
     if (same) return same;
     const reply = send(op).finally(() => waiting.delete(key));
