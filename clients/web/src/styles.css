@@ -5021,7 +5021,7 @@ a.button.primary {
     padding: 12px;
   }
   .plan-builder .db-grid {
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .pb-cards {
     display: block;
