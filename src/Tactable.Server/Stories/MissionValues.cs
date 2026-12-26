@@ -73,16 +73,13 @@ internal static class MissionValues
 
     internal static void RefreshHealth(RoomState room, BoardState board, string trackerId)
     {
-        if (board.Story is not { GroupStats.Count: > 0 } story)
-            return;
-
-        foreach (var figure in board.Figures.ToArray())
-        {
-            if (story.GroupStats.TryGetValue(figure.GroupId, out var stats)
-                && (UsesTracker(stats.Health, trackerId) || UsesTracker(stats.HealthBonus, trackerId)))
-                EffectRuntime.RefreshHealth(room, board, figure.Id);
-        }
+        foreach (var figure in board.Figures.Where(f => HealthUsesTracker(board, f, trackerId)).ToArray())
+            EffectRuntime.RefreshHealth(room, board, figure.Id);
     }
+
+    internal static bool HealthUsesTracker(BoardState board, FigureView figure, string trackerId) =>
+        board.Story?.GroupStats.GetValueOrDefault(figure.GroupId) is { } stats
+        && (UsesTracker(stats.Health, trackerId) || UsesTracker(stats.HealthBonus, trackerId));
 
     private static bool UsesTracker(JsonElement amount, string id) =>
         amount.ValueKind == JsonValueKind.Object && amount.GetProperty("trackerId").GetString() == id;

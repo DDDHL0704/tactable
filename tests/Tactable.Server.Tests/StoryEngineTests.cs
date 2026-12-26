@@ -1056,7 +1056,10 @@ public sealed class StoryEngineTests
     [InlineData(6, false)]
     [InlineData(7, false)]
     [InlineData(7, true)]
-    public async Task CampaignRoundHealthExpiryResolvesDefeatBeforeAdvancing(int damage, bool rescue)
+    [InlineData(7, false, 3)]
+    [InlineData(7, true, 3)]
+    [InlineData(4, false, -1)]
+    public async Task CampaignRoundHealthExpiryResolvesDefeatBeforeAdvancing(int damage, bool rescue, int levelDelta = 0)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -1080,7 +1083,19 @@ public sealed class StoryEngineTests
                 {"type":"modifyStat","target":{"kind":"self"},"stat":"health","delta":3,"duration":{"type":"round"}},
                 {"type":"damage","target":{"kind":"self"},"amount":1}]}]
             """)!.AsArray();
-        effects[0]!["operations"]![1]!["amount"] = damage;
+        var operations = effects[0]!["operations"]!.AsArray();
+        operations[1]!["amount"] = damage;
+        if (levelDelta != 0)
+        {
+            package["storybooks"]![0]!["flow"]!["steps"]![0]!["threatLevel"] = 5;
+            group["stats"] = JsonNode.Parse("""{"health":{"trackerId":"threat-level","multiplier":1}}""");
+            if (levelDelta > 0)
+                operations.RemoveAt(0);
+            operations.Insert(0, JsonNode.Parse("""
+                {"type":"modifyThreatLevel","delta":1,"duration":{"type":"round"}}
+                """));
+            operations[0]!["delta"] = levelDelta;
+        }
         if (rescue)
             effects.Add(JsonNode.Parse("""
                 {"id":"rescue","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},

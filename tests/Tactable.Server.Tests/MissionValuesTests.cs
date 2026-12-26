@@ -5,6 +5,82 @@ namespace Tactable.Server.Tests;
 
 public sealed class MissionValuesTests
 {
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    public async Task LowerThreatLevelImmediatelyChecksDefeatAndRestoresSurvivors(int secondDamage, bool rescue)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        Unit(package, "p1-unit-1")["figures"] = 2;
+        Unit(package, "p1-unit-1")["health"] = 5;
+        package["storybooks"]![0]!["flow"]!["steps"]![0]!["threatLevel"] = 3;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1],[2,1]],
+              "stats":{"health":{"trackerId":"threat-level","multiplier":1}}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"hit","name":"落石","when":{"type":"manual"},"mode":"manual","hint":{"text":"落石"},
+              "actions":[{"type":"figure.adjust","groupRef":"guard","index":1,"damage":2},
+                         {"type":"figure.adjust","groupRef":"guard","index":2,"damage":1}]},
+             {"id":"lost","name":"失守","story":{"text":"有守卫倒下"},
+              "when":{"type":"all","conditions":[{"type":"timing","timing":"figure.defeated"},
+                {"type":"figure","selector":{"groupRef":"guard"},"state":"defeated"}]}}]
+            """);
+        script["events"]![0]!["actions"]![1]!["damage"] = secondDamage;
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p2","story":{"text":"守卫全部败退"},
+              "when":{"type":"figure","selector":{"groupRef":"guard","match":"all"},"state":"defeated"}}]
+            """);
+        var effects = JsonNode.Parse("""
+            [{"id":"reduce","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["round.beforeStatus"],
+              "operations":[{"type":"modifyThreatLevel","delta":-1,"duration":{"type":"round"}}]}]
+            """)!.AsArray();
+        if (rescue)
+            effects.Add(JsonNode.Parse("""
+                {"id":"rescue","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                 "mode":"replacement","timing":["figure.beforeDefeat"],"operations":[
+                   {"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":1}]}]}
+                """));
+        package["effects"] = effects;
+        await Import(http, package, token);
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var hit = await officer.Apply(new { type = "story.trigger", eventId = "hit" }, token);
+        var guards = hit.Figures.Where(f => f.Owner == "p1").ToArray();
+        Assert.Equal(2, guards.Length);
+        Assert.All(guards, f => Assert.Equal(3, f.Health));
+        var status = await hero.Apply(new { type = "round.end" }, token);
+        if (secondDamage == 2)
+        {
+            Assert.All(status.Figures.Where(f => f.Owner == "p1"), f => Assert.True(f.Defeated));
+            Assert.Equal("done", status.Story!.Result?.Id);
+            return;
+        }
+
+        var first = guards.Single(f => f.Damage == 2).Id;
+        var second = guards.Single(f => f.Damage == 1).Id;
+        Assert.Equal(!rescue, status.Figures.Single(f => f.Id == first).Defeated);
+        Assert.Equal(rescue ? 0 : 1, status.Story!.Events.Count(item => item.Id == "lost"));
+        Assert.Equal(2, status.Figures.Single(f => f.Id == second).Health);
+        Assert.Null(status.Story.Result);
+        var next = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(2, next.Round);
+        Assert.Equal(!rescue, next.Figures.Single(f => f.Id == first).Defeated);
+        Assert.Equal(3, next.Figures.Single(f => f.Id == second).Health);
+        Assert.Equal(1, next.Figures.Single(f => f.Id == second).Damage);
+    }
+
     [Fact]
     public async Task GroupStatsFollowTrackersAcrossDeploymentRestartAndUndo()
     {
