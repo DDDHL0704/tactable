@@ -1505,6 +1505,8 @@ type Roll = {
 - `backPoints` 为非负整数。棋子可通过 `interact` 翻转该类标记，每方每轮合计一次。反面也参与控制，按 `backPoints` 计分。
 - `markers` 让双方开局各领 `count` 枚标记（正整数）。首轮先手和对手分别使用两个不同的非空标签。只读计数器 `control-p1`、`control-p2` 记录余量。每方在同一目标上只得分一次，须有余量。得分后将一枚本方标记移到目标的 `markers`，编号与该方计数器相同。交换先手不交换标记。
 
+遭遇战每项效果结清后立即入账并判胜，胜负已定就不再执行下一项。同一项任务规则给双方的分一起结算。击败替代和击败分响应先结清，同一组在同一批次不重复计分。双方在不同步骤全灭时，先全灭的一方输。同一次范围伤害同时全灭沿用原判定。
+
 除上述固定写法外，任务计分可写成来源为 `scenario` 的 `round.end` 效果，用 `forEachSeat` 和 `score` 组合。它在 `skirmishDelivery`、`skirmishControl` 之前结算，双方都算完且待选结清后才判胜。第一轮不触发 `round.start`，每轮开始时的任务效果要把 `skirmish.setupComplete` 和 `round.start` 都写进 `timing`。例如每控制一个补给箱得 5 分：
 
 ```json

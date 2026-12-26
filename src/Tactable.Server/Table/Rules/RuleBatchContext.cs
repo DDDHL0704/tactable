@@ -52,6 +52,21 @@ internal sealed partial class RuleBatchContext
     internal HashSet<string> DoubleVictoryPointGroups => batch.DoubleVictoryPointGroups;
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
     internal Dictionary<string, InstanceMarkerView[]> DefeatedMarkers => batch.DefeatedMarkers;
+    internal HashSet<string> ScoredGroups => batch.ScoredGroups;
+    internal Dictionary<string, int> DefeatSteps => batch.DefeatSteps;
+    internal void BeginDamageStep() => batch.DamageStep++;
+    internal void RecordLethalDamage(string id) => batch.DefeatSteps[id] = batch.DamageStep;
+    internal void RequestScoreCheck() => batch.ScorePending = true;
+
+    internal void SettleScore()
+    {
+        if (Room.Mode != "skirmish" || !Board.SkirmishSetupCompleted || Board.SkirmishResult is not null)
+            return;
+        var before = Room.UndoSnapshots.LastOrDefault() is { } undo && undo.BatchId == batch.Id ? undo.Board : Room.Board;
+        SkirmishScoring.Update(this, before);
+        batch.ScorePending = false;
+    }
+
     internal bool HasInterruptedAttack => batch.SuspendedAttacks is { Length: > 0 };
 
     // 插入攻击有独立的掷骰编号。限次按仍在等待的最外层攻击计算。
@@ -365,6 +380,29 @@ internal sealed partial class RuleBatchContext
         queue.InsertRange(0, responses);
     }
 
+    private bool WinnerDecided()
+    {
+        // 一次操作内可多次暂停。先处理掉落、击败分替代和攻击收尾，再让下一项读分数。
+        if (!batch.ScorePending || Board.Attack is not null || HasInterruptedAttack
+            || batch.Queue.Any(h => h.Continuation && h.EffectId == CommandPlay.Discard)
+            || batch.PendingDefeats.Count != 0 || HasPendingInsertedActions || batch.AfterInsertedActions is { Count: > 0 })
+            return false;
+        var index = batch.Queue.FindIndex(h => h.Trigger.Timing == RuleTiming.FigureDefeated);
+        if (index >= 0)
+        {
+            if (index > 0)
+            {
+                var count = batch.Queue.Skip(index).TakeWhile(h => h.Trigger.Timing == RuleTiming.FigureDefeated).Count();
+                var responses = batch.Queue.GetRange(index, count);
+                batch.Queue.RemoveRange(index, count);
+                batch.Queue.InsertRange(0, responses);
+            }
+            return false;
+        }
+        SettleScore();
+        return Board.SkirmishResult is not null;
+    }
+
     public void Drain()
     {
         if (draining)
@@ -379,9 +417,13 @@ internal sealed partial class RuleBatchContext
                 batch.Choice = null;
             do
             {
-                while (batch.Choice is null && batch.Queue.Count > 0)
+                while (batch.Choice is null)
                 {
                     PrioritizeDefeat();
+                    if (WinnerDecided())
+                        return;
+                    if (batch.Queue.Count == 0)
+                        break;
                     var hook = batch.Queue[0];
                     // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
                     if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)

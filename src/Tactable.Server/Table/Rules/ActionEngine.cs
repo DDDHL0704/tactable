@@ -356,6 +356,8 @@ internal static class ActionEngine
             previous = wasInserted ? null : board.Activation;
 
             rules.Drain();
+            if (board.SkirmishResult is not null)
+                return;
             if (board.ActionState.IsInsertedAction)
                 return;
             if (wasInserted)
@@ -436,11 +438,8 @@ internal static class ActionEngine
                     return;
                 if (rules.Room.Mode == "skirmish")
                 {
-                    var room = rules.Room;
-                    var before = room.PendingBatch is { } batch && room.UndoSnapshots.LastOrDefault() is { } undo
-                        && undo.BatchId == batch.Id ? undo.Board : room.Board;
                     SkirmishControl.Score(rules);
-                    SkirmishScoring.Update(rules, before, onlyIfEnding: true);
+                    rules.SettleScore();
                     if (board.SkirmishResult is not null)
                         return;
                 }

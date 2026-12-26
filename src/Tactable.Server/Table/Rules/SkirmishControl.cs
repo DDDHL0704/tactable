@@ -78,7 +78,12 @@ internal static class SkirmishControl
         if (!board.SkirmishSetupCompleted || Scenario(rules.Room, board) is not { } scenario)
             return;
         if (scenario.SkirmishDelivery is { } delivery)
+        {
             ScoreDeliveries(rules, scenario, delivery);
+            rules.SettleScore();
+            if (board.SkirmishResult is not null)
+                return;
+        }
         if (scenario.SkirmishControl is not { } rule)
             return;
 

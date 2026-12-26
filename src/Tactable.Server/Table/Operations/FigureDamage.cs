@@ -346,6 +346,8 @@ internal static class FigureDamage
             return after;
         }
         deferred.Remove(after.Id);
+        if (context.Room.Mode == "skirmish")
+            context.RecordLethalDamage(after.Id);
         // 英雄第一次被击败只翻到负伤面，用单独的时点，免得只针对退场的替代效果提前生效。
         var timing = after.IsWounded || !IsHero(context.Room, context.Board, after)
             ? RuleTiming.FigureBeforeDefeat : RuleTiming.FigureBeforeWound;
@@ -525,7 +527,10 @@ internal static class FigureDamage
         string? audience, int? activationTokens, string? sourceFigureId, string[]? observers, bool halfVictoryPoints)
     {
         if (result.Kind == FigureDefeatKind.Defeated && context.Room.Mode == "skirmish")
+        {
             ActionEngine.RecordDefeat(context.Board, before.Owner);
+            context.RequestScoreCheck();
+        }
         var lastDefeated = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
         // 只有实际造成全灭的这次击败能改分。替代击败或先失去其他组员不应影响后续计分。
         if (lastDefeated && context.Room.Mode == "skirmish")

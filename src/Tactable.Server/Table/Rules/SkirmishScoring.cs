@@ -4,7 +4,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class SkirmishScoring
 {
-    internal static void Update(RuleBatchContext rules, BoardState previous, bool onlyIfEnding = false)
+    internal static void Update(RuleBatchContext rules, BoardState previous)
     {
         var room = rules.Room;
         var board = rules.Board;
@@ -12,10 +12,11 @@ internal static class SkirmishScoring
             return;
         SkirmishBonusPoints.Refresh(rules);
 
-        // 待选可分多次续跑。响应全部完成后才和操作开始时的快照比较，撤销时计分随桌面一起回退。
+        // 多次待选共用批次开始时的快照。已经结清的组不重复入账。
         var fallen = board.Figures.Where(f => f.Defeated).Select(f => f.Id).ToHashSet();
         fallen.ExceptWith(previous.Figures.Where(f => f.Defeated).Select(f => f.Id));
-        var awards = board.Groups.Where(group => !group.IsCompanion && group.FigureIds.Any(fallen.Contains)
+        var awards = board.Groups.Where(group => !group.IsCompanion && !rules.ScoredGroups.Contains(group.Id)
+                && group.FigureIds.Any(fallen.Contains)
                 && GroupAttachments.LastDefeated(board, group.Id))
             .Select(group =>
             {
@@ -40,6 +41,17 @@ internal static class SkirmishScoring
 
         var redLost = Eliminated("p1");
         var blueLost = Eliminated("p2");
+        if (redLost && blueLost)
+        {
+            // 只算替代结束后确实离场的棋子。同一步全灭仍沿用平分规则。
+            int LastLoss(string seat) => board.Groups.Where(g => g.Owner == seat && !g.IsCompanion && !g.SetAside)
+                .SelectMany(g => g.FigureIds).Where(fallen.Contains)
+                .Select(id => rules.DefeatSteps.GetValueOrDefault(id)).DefaultIfEmpty().Max();
+            var redStep = LastLoss("p1");
+            var blueStep = LastLoss("p2");
+            redLost = redStep < blueStep;
+            blueLost = blueStep < redStep;
+        }
         // 额外胜利分只参与判胜，不写进已得分。
         long Score(string seat) => (long)EffectRuntime.TrackerValue(board, $"vp-{seat}") + SkirmishBonusPoints.Total(board, seat)
             + awards.Where(a => a.Seat == seat).Sum(a => (long)a.Points);
@@ -50,14 +62,12 @@ internal static class SkirmishScoring
         var decided = redLost != blueLost;
         var redWins = Wins("p1", decided ? blueLost : red >= 40);
         var blueWins = Wins("p2", decided ? redLost : blue >= 40);
-        // 在交换先手前判断轮末是否已决胜。尚未结束时留给批次收尾统一入账，避免重复计分。
-        if (onlyIfEnding && !redWins && !blueWins)
-            return;
         // 旧房间第一次记账时按操作前仍保留的全灭组补记。此后删组或改分都不改击败费用。
         board.SkirmishDefeatedCosts ??= previous.SkirmishSetupCompleted
             ? PreviousCosts(room, previous) : [];
         foreach (var (group, opponent, cost, points) in awards)
         {
+            rules.ScoredGroups.Add(group.Id);
             board.SkirmishDefeatedCosts[opponent] = board.SkirmishDefeatedCosts.GetValueOrDefault(opponent) + cost;
             var index = board.Trackers.FindIndex(t => t.Id == $"vp-{opponent}");
             var score = board.Trackers[index];

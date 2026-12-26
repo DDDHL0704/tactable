@@ -592,7 +592,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             if (!AttackResultChangeBlocked(step.Operation.Type))
+            {
+                // 同一步里的范围伤害同时结算，随后单独击败来源则是下一步。
+                if (rules.Room.Mode == "skirmish")
+                    rules.BeginDamageStep();
                 execute(this);
+            }
             if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
             CompleteStep();
@@ -615,6 +620,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             || state.Trigger.Timing == RuleTiming.CommandCardPlay && Definition.Source.Kind == "card"
                 && Source.CardId == state.Window.CardId && ActionCost(Definition.Cost) > 0)
             ActionEngine.EnqueueSpecialAfter(rules, Source.FigureId);
+        if (rules.Room.Mode == "skirmish")
+            rules.RequestScoreCheck();
         // 两次弃牌事件和完成响应按原顺序先结算，再询问剩余涌动。
         if (exchangeStart >= 0)
             rules.PrioritizeAppendedHooks(exchangeStart);
