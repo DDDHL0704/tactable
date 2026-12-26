@@ -102,6 +102,7 @@ internal sealed partial class RoomService
                         EffectRuntime.AfterOperation(rules, type, input, action);
                     ActionEngine.CompleteAction(rules, type, input, action);
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
+                    FilterDeploymentChoices(room, board, batch);
                     EffectRuntime.Expire(room, board);
                     pending = batch.Choice is null ? null : batch;
                     if (pending is null)
@@ -171,6 +172,7 @@ internal sealed partial class RoomService
         var rules = CreateRules(room, board, seat, seq, batch);
         rules.Resolve(optionId!);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
+        FilterDeploymentChoices(room, board, batch);
         EffectRuntime.Expire(room, board);
         if (batch.Choice is null && room.UndoSnapshots.LastOrDefault() is { } start && start.BatchId == batch.Id)
             SkirmishScoring.Update(rules, start.Board);
@@ -224,11 +226,28 @@ internal sealed partial class RoomService
     private TableView View(RoomState room, Guid player, HashSet<Guid> connected) =>
         room.View(player, connected, order => CanCompleteDeployment(room, order));
 
-    private bool CanCompleteDeployment(RoomState room, StatusDeploymentOrder order)
+    private void FilterDeploymentChoices(RoomState room, BoardState board, RuleBatch batch)
     {
-        // Live effects can pause for a choice. Explore its options on independent copies.
+        if (batch.PendingDeployment is not { } order || batch.Choice is not { } choice)
+            return;
+
+        // 跳过前一道减费后，后面的方案可能全都付不起。逐项从当前待选继续试算，不动真实费用和牌。
+        var preview = order with { PreviewCostOnly = true };
+        var options = choice.Options.Where(option =>
+            CanCompleteDeployment(room, preview, board, batch, option.Id)).ToArray();
+        if (options.Length == 0)
+            throw new OperationError("没有可结算的部署费用方案");
+        batch.Choice = choice with { Options = options };
+    }
+
+    private bool CanCompleteDeployment(RoomState room, StatusDeploymentOrder order,
+        BoardState? current = null, RuleBatch? pending = null, string? selected = null)
+    {
         var remainingOptions = 256;
-        return CanFinish(CopyBoard(room.Board), new RuleBatch("deployment-preview"), optionId: null);
+        var start = pending?.Copy() ?? new RuleBatch("deployment-preview");
+        if (pending is not null)
+            start.PendingDeployment = order;
+        return CanFinish(CopyBoard(current ?? room.Board), start, selected);
 
         bool CanFinish(BoardState board, RuleBatch batch, string? optionId)
         {
