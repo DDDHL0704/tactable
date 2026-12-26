@@ -282,7 +282,8 @@ internal sealed partial class RoomService
     private TableResult Remember(RoomState room, Guid player, string? requestId, TableResult result)
     {
         if (requestId is not null)
-            Save(WithReplay(room, requestId, player, result));
+            // 只保存失败回执，不能把旧房间排到大厅最前。
+            Save(WithReplay(room, requestId, player, result), updateTime: false);
         return result;
     }
 

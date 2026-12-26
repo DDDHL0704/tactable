@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Table;
@@ -7,6 +8,37 @@ namespace Tactable.Server.Tests;
 
 public sealed class RuleChoiceTests
 {
+    [Fact]
+    public async Task RejectedChoiceFromAnotherTabKeepsLobbyOrder()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await TableSession.Create(http, token, "campaign");
+        await using var officer = new TableSession(app);
+        await using var otherTab = new TableSession(app, officer.PlayerId);
+        await using var hero = new TableSession(app);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Join(room, "运输队", "p2", token);
+        await otherTab.Connect(room, "守卫", token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var paused = await officer.Apply(new { type = "round.statusDone", askConfirmation = true }, token);
+        var older = await otherTab.View(view => view.Seq == paused.Seq && view.Action.Choice != null, token);
+        var late = Resolve(older.Action.Choice!.Id!, older.Seq, "finish", "late-review");
+        await officer.Apply(Resolve(paused.Action.Choice!.Id!, paused.Seq, "finish", "round-review").Operation(), token);
+
+        var newer = await TableSession.Create(http, token, "campaign");
+        async Task<RoomSummary[]> Lobby() => (await http.GetFromJsonAsync<RoomSummary[]>("/api/rooms", token))!;
+        var before = await Lobby();
+        Assert.Equal(newer, before.First().RoomId);
+        var refused = await otherTab.Do(late.Operation(), token);
+        Assert.Equal("choiceExpired", refused.Code);
+        var after = await Lobby();
+        Assert.Equal(before.Single(item => item.RoomId == room).UpdatedAt, after.Single(item => item.RoomId == room).UpdatedAt);
+        Assert.Equal(newer, after.First().RoomId);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
