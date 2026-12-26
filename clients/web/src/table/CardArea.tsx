@@ -5,6 +5,7 @@ import { useArm, useEsc } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
 import { figureName, markerText, origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
+import { weaponOf } from "./weapons";
 
 type Run = (op: Op) => Promise<unknown>;
 
@@ -429,7 +430,7 @@ export function CardRow(p: {
   /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
   disabled?: boolean;
 }) {
-  const [peek, setPeek] = useState<{ id: string; def: CardDef; rect: DOMRect; manual: boolean; copyOf?: CardDef } | null>(null);
+  const [peek, setPeek] = useState<{ id: string; def: CardDef; rect: DOMRect; manual: boolean; copyOf?: CardDef; weapon: string | null } | null>(null);
   // 悬停着的牌被挪出这一排（打出、弃掉、放回牌库）时收不到 mouseleave，悬停放大层也要跟着关。
   useEffect(() => {
     if (peek && !p.cards.some((c) => c.id === peek.id)) setPeek(null);
@@ -603,7 +604,7 @@ export function CardRow(p: {
                 .join(" ")}
               tabIndex={def ? 0 : undefined}
               aria-expanded={def ? pinned?.id === c.id : undefined}
-              onMouseEnter={(e) => def && setPeek({ id: c.id, def, rect: e.currentTarget.getBoundingClientRect(), manual, copyOf })}
+              onMouseEnter={(e) => def && setPeek({ id: c.id, def, rect: e.currentTarget.getBoundingClientRect(), manual, copyOf, weapon: weaponOf(p.cards, p.defs, c) })}
               onMouseLeave={() => setPeek(null)}
               onClick={(e) => !(e.target instanceof Element && e.target.closest("button")) && toggle(e.currentTarget)}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), toggle(e.currentTarget))}
@@ -641,10 +642,11 @@ export function CardRow(p: {
           seat={p.seat}
           manual={openCard.fallback === "manual" || Boolean(openCard.supply)}
           copyOf={openCard.commandOriginalDefId ? p.defs.get(openCard.commandOriginalDefId) : undefined}
+          weapon={weaponOf(p.cards, p.defs, openCard)}
           tools={toolsFor(openCard, true)}
         />
       ) : (
-        peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} copyOf={peek.copyOf} />
+        peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} copyOf={peek.copyOf} weapon={peek.weapon} />
       )}
     </>
   );
@@ -654,7 +656,7 @@ export function CardRow(p: {
  * 卡旁边的放大层，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。
  * 悬停时只看；点开时（tools）大图下面放这张牌的按钮，能点。
  */
-export function CardPeek({ def, rect, seat, manual, copyOf, tools }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean; copyOf?: CardDef; tools?: ReactNode }) {
+export function CardPeek({ def, rect, seat, manual, copyOf, weapon, tools }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean; copyOf?: CardDef; weapon?: string | null; tools?: ReactNode }) {
   return (
     <Peek rect={rect} width={220} pinned={tools !== undefined}>
       <div className={`card-peek mini-card ${seat}`}>
@@ -662,6 +664,7 @@ export function CardPeek({ def, rect, seat, manual, copyOf, tools }: { def: Card
       </div>
       <ZhNote name={def.name} nameZh={def.nameZh} text={def.textZh} />
       {manual && <p className="peek-manual">平台不替这张牌结算，用的时候按牌面自己处理。</p>}
+      {weapon && <p className="peek-manual">装在「{weapon}」上。</p>}
       {copyOf && <p className="peek-manual">实体牌是「{zhName(copyOf)}」，按上面这张结算。</p>}
       {tools && <div className="peek-tools">{tools}</div>}
     </Peek>

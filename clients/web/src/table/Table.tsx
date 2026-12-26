@@ -39,7 +39,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
+import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
 import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -50,13 +50,14 @@ import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats"
 import { mapHints, tokenRules } from "./hints";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
-import { MapView, regionLabelAt, type MapViewProps, type Ping } from "./MapView";
+import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
+import { weaponLabel } from "./weapons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
 const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
@@ -247,6 +248,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
   const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
+  const bothRoutes = pkg.settings?.geometry?.diagonal === "bothRoutes";
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
     // seatName 每次渲染都是新函数，它只看战役书和座位名，按这两样算。
@@ -961,7 +963,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               title={w.targetIds.length === 0 ? "这件武器够不到任何目标" : undefined}
               onClick={() => setWeapon(w.cardId === liveWeapon ? null : w.cardId)}
             >
-              {w.label}
+              {weaponLabel(w.label, view.zones, pkg.cards, w.cardId)}
             </button>
           ))}
         </span>
@@ -1047,6 +1049,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           const mapProps: MapViewProps = {
             map: drawnMap,
             movementLinks: view.movementLinks,
+            bothRoutes,
             figures: view.figures,
             tokens: mapTokens,
             movingTokenId: view.action?.choice?.movingTokenId ?? null,
@@ -1154,8 +1157,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (!view.you) return;
               const f = view.figures.find((g) => g.id === figureId);
               // 拖着正在行动的棋子走（#184）：按拖过的格子交路线，经过哪些剧本区域就按这条路算；
-              // 只走一步的和点格子一样，由服务器挑省点的路线。路线走不通服务器会说。
-              const path = figureId === movingId && route && route.length > 1 ? route.map(([px, py]) => ({ x: px, y: py })) : undefined;
+              // 只走一步的和点格子一样，由服务器挑省点的路线。页面看得出走不通的路线（穿墙之类）也不交，让服务器找路。
+              const path =
+                figureId === movingId && f && f.x !== null && f.y !== null && route && route.length > 1 && routeOpen(drawnMap, [f.x, f.y], route, f, view.movementLinks, bothRoutes)
+                  ? route.map(([px, py]) => ({ x: px, y: py }))
+                  : undefined;
               const op: Op = { type: "figure.move", figureId, x, y, ...(path ? { path } : {}) };
               // 战役状态阶段指挥官方从备战区拖进地图（#669）：整组都在备战区就从这一格开始点整组落点；
               // 不能整组部署的只能手动修正，先问理由（旧服务器不收理由时也一样问，状态阶段服务器要理由）。
@@ -1986,7 +1992,7 @@ function StatusHud({
             </button>
           </span>
         ) : (
-          <span className={`hud-phase status ${deploySeat}`}>剧本部署：等{name(deploySeat)}部署</span>
+          <span className={`hud-phase status ${deploySeat}`}>{storyWindowWait(view, name)}</span>
         ))}
       {status &&
         (view.you === "p1" && !ended ? (
@@ -2209,7 +2215,7 @@ function StatusHud({
  * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment；剧本部署窗口（#181）里来自
  * available 的 status.deploy，允许增援的窗口另有 status.reinforce（#461）（候选没按默认落点筛过，多半要点地图）。服务器已经按减费后的费用和默认落点
  * 筛过（#183），列出来的就是“自动摆放”付得起、放得下的，按钮上的数字只是基础费用。选中一组后：自动摆放
- * （只提交组 ID，后端从第一个启用的部署区由近到远摆）、指定另一个启用的部署区，或者在地图上点落点；
+ * （只提交组 ID，落点由服务器在所有启用的部署区里选）、指定另一个启用的部署区，或者在地图上点落点；
  * 后两种由服务器校验落点，放不下时把它的错误原样显示。
  */
 function StatusDeploy({
@@ -2328,7 +2334,7 @@ function DeployWhere({
   };
   return (
     <span className="deploy-where">
-      <button className="primary" title="在第一个启用的部署区由近到远摆" onClick={() => onSend({})}>
+      <button className="primary" title={`由服务器选合法位置，想指定地点就${regions.length > 1 ? "选部署区或" : ""}自己点格子`} onClick={() => onSend({})}>
         自动摆放
       </button>
       {regions.length > 1 &&
@@ -2480,8 +2486,13 @@ function ChoicePanel({
     const hotPreview = choice.options.find((o) => o.id === hot)?.preview;
     // 选地图板块（#1018 选项编号是板块名，#1019 是 "tile:板块名"）：指着哪项地图上就描出哪块，
     // 按钮只写板块名，服务器附的“第几行第几列”去掉，一屏摆得下二十多块。
+    // 选武器（选项编号是武器牌实例）：武器名后面带上它的改装，两把枪分得清哪把装了什么。
     const label = (o: { id: string; label: string }) =>
-      view.map.tileCells?.[o.id.replace(/^tile:/, "")] ? o.label.replace(/（第 \d+ 行第 \d+ 列）/, "") : o.label;
+      choice.kind === "attack.weapon"
+        ? weaponLabel(o.label, view.zones, cards, o.id)
+        : view.map.tileCells?.[o.id.replace(/^tile:/, "")]
+          ? o.label.replace(/（第 \d+ 行第 \d+ 列）/, "")
+          : o.label;
     // 要打的指令牌（#1125）：选项带手牌实例编号，在本方手牌区找牌面；借来的牌在对手公开弃牌区里，一起找。
     // 带牌面的选项画成一排小牌，太多时横着滚，不往下撑，免得盖住地图；指着放大，触屏第一下放大、再点才选。
     const cardOf = (cardId?: string | null) => {

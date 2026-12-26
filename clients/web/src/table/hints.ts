@@ -1,7 +1,7 @@
 // 地图上的地形和通行例外提示（#184）：哪些格对哪些棋子按别的地形算、哪些墙和门谁能穿过。
 // 只拼提示文字，判定（移动范围、数格、视线、合法目标）全按服务器的查询，前端不重算。
 
-import type { ExceptionScope, MapDef, Seat, TerrainOverride, Token, TokenDef, Tracker, UnitDef } from "../api/types";
+import type { EdgePassage, ExceptionScope, MapDef, Seat, TerrainOverride, Token, TokenDef, Tracker, UnitDef } from "../api/types";
 import { attributeName, tokenName, zhName } from "./labels";
 import type { MapHint } from "./MapView";
 import { isTerrainNow } from "./terrain";
@@ -33,6 +33,27 @@ function when(r: ExceptionScope, n: Names) {
 const exception = (o: TerrainOverride, n: Names) =>
   `${who(o, n)}在这里按${TERRAIN_NAMES[o.terrain] ?? o.terrain}算${o.movementOnly ? "，只影响移动" : ""}${when(o, n)}`;
 
+/** 边两侧的格子：h 是上下两格，v 是左右两格（编号写法见契约第 2 节）。 */
+function edgeCells(id: string): [number, number][] {
+  const [x, y] = id.slice(2).split(",").map(Number);
+  return [[x, y], id[0] === "h" ? [x, y - 1] : [x - 1, y]];
+}
+
+/** 一条边的通行例外写成一句。要靠两侧标记才能过的，标记没凑齐时现在就过不去，返回 null，不画。 */
+function passage(p: EdgePassage, edgeId: string, tokens: Token[], tokenDefs: Map<string, TokenDef>, n: Names) {
+  const notes: string[] = [];
+  if (p.tokenDefIds) {
+    // 两侧要是同一种标记，各出一种不算。
+    const id = p.tokenDefIds.find((d) => edgeCells(edgeId).every(([x, y]) => tokens.some((t) => t.defId === d && t.faceUp && t.x === x && t.y === y)));
+    if (!id) return null;
+    const def = tokenDefs.get(id);
+    notes.push(`两侧各要一枚${def ? zhName(def) : id}`);
+  }
+  if (p.movementOnly) notes.push("只限移动和推动");
+  if (p.adjacent) notes.push(p.adjacentGroup ? "要贴着这扇门任一段" : "要贴着这条边");
+  return `${who(p, n)}可以穿过${notes.length ? `（${notes.join("，")}）` : ""}${when(p, n)}`;
+}
+
 export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, TokenDef>, n: Names): MapHint[] {
   const out: MapHint[] = [];
   // 公开正面、放在地上的标记物（路障之类）让所在格多一层地形限制，有的还收入格费、挡数格。
@@ -53,9 +74,8 @@ export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, To
   });
   if (map.lookoutCells?.length) out.push({ key: "lookout", cells: map.lookoutCells, text: "瞭望格：从这里看出去、从外面看进来，视线和距离都不受墙和棋子阻挡" });
   for (const e of map.edges) {
-    if (!e.passThrough?.length) continue;
-    const text = e.passThrough.map((p) => `${who(p, n)}可以穿过${p.adjacent ? "（要贴着这条边）" : ""}${when(p, n)}`).join("；");
-    out.push({ key: `e${e.id}`, edgeId: e.id, text });
+    const text = (e.passThrough ?? []).flatMap((p) => passage(p, e.id, tokens, tokenDefs, n) ?? []).join("；");
+    if (text) out.push({ key: `e${e.id}`, edgeId: e.id, text });
   }
   return [...out, ...onTokens];
 }

@@ -7,7 +7,7 @@ import type { Figure, MapDef, MapImage, Owner, Token, TokenDef, UnitDef } from "
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, doorSpan, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
@@ -1713,11 +1713,12 @@ class Board3D {
     const g = this.pieces.get(d.pick.id);
     if (g && d.cell) g.position.set(d.cell[0] + w / 2, 0.25, d.cell[1] + h / 2);
     if (d.from && d.route && d.firm && d.cell) {
-      d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm, this.latest.current.movementLinks);
+      d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm, this.latest.current.movementLinks, f?.owner);
       // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
       const at = this.groundAt(e);
       if (at && Math.hypot(at[0] - d.cell[0] - 0.5, at[1] - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
-      this.showTrail([d.from, ...d.route]);
+      const { map, movementLinks, bothRoutes } = this.latest.current;
+      this.showTrail(routeOpen(map, d.from, d.route, f, movementLinks, bothRoutes) ? [d.from, ...d.route] : null);
     }
   };
 
