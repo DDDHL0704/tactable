@@ -1901,7 +1901,13 @@ public sealed class InteractActionsTests
         var context = Context(room, batch);
         Assert.DoesNotContain(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
 
-        new EffectExecution(context, state).Continue();
+        var execution = new EffectExecution(context, state);
+        var candidate = new ConditionExpr("hasInteractionCandidate") { Ref = "source.figure", AsHero = true };
+        room.Board.Figures[0] = actor with { X = 3 };
+        Assert.False(execution.Matches(candidate));
+        room.Board.Figures[0] = actor;
+        Assert.True(execution.Matches(candidate));
+        execution.Continue();
         Assert.Equal("interact.choose", batch.Choice!.Kind);
         var option = Assert.Single(batch.Choice.Options, choice => choice.Label.Contains("终端"));
         var resumed = Context(room, Restore(batch));

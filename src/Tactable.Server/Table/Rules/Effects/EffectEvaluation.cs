@@ -32,6 +32,9 @@ internal sealed partial class EffectExecution
             "hasTargets" => Candidates(expression.Target!, limit: false).Length >= (expression.Target!.MinCount ?? 1),
             "canAttack" => CanAttack(expression),
             "canInteract" => CanInteract(expression.Ref!),
+            "hasInteractionCandidate" => Reference(expression.Ref!) is { } actorId
+                && new BoardActions(rules.Room, Board, Seat, default, rules)
+                    .HasEffectInteractionCandidate(actorId, expression.AsHero == true),
             "markerCount" => MarkerCountMatches(expression),
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),

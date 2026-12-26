@@ -112,6 +112,8 @@ public sealed record EffectSource(string Kind, string Ref)
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record ConditionExpr(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AsHero { get; init; }
     public ConditionExpr[]? All { get; init; }
     public ConditionExpr[]? Any { get; init; }
     public ConditionExpr? Not { get; init; }
