@@ -844,9 +844,13 @@ public sealed class CampaignSupplyTests
         {
             package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"travel-kit","name":"行路包","deck":"补给","side":"p2"}"""));
             package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = JsonNode.Parse("""["field-kit","travel-kit"]""");
+            package["scenarios"]![0]!["script"]!["setup"]!["trackers"] = JsonNode.Parse(
+                """[{"id":"scrap","name":"弃置记录","value":0}]""");
             package["effects"] = JsonNode.Parse("""
                 [{"id":"intercept-supply","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
-                  "mode":"activated","timing":["interact.supplyDraw"],"operations":[{"type":"discardSupplyDraw"}]}]
+                  "mode":"activated","timing":["interact.supplyDraw"],"operations":[{"type":"discardSupplyDraw"}]},
+                 {"id":"count","schemaVersion":1,"source":{"kind":"mission","ref":"first"},"mode":"triggered","timing":["card.discard"],
+                  "operations":[{"type":"resource","target":"p2","resourceId":"scrap","delta":1}]}]
                 """);
         });
         var scout = Hero(start, "scout");
@@ -875,6 +879,7 @@ public sealed class CampaignSupplyTests
 
         Assert.Equal(firstCard, Assert.Single(HeroZone(resolved).Cards, card => card.Supply == true));
         Assert.Equal(secondCard, Assert.Single(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards));
+        Assert.Equal(1, resolved.Trackers.Single(tracker => tracker.Id == "scrap").Value);
         Assert.Equal(2, game.SavedBoard().ClaimedSupplyCrates);
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(firstCard, Assert.Single(HeroZone(undone).Cards, card => card.Supply == true));

@@ -47,7 +47,9 @@ internal static class SkirmishStrain
         {
             var card = deck.Cards[index];
             rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(deck.Id, index, card.SecretOwner));
-            discard.Cards.Add(card with { FaceUp = true, SecretOwner = null, AttachedToGroupId = null });
+            var moved = card with { FaceUp = true, SecretOwner = null, AttachedToGroupId = null };
+            discard.Cards.Add(moved);
+            EffectRuntime.EnqueueDiscard(rules, figure.Owner, moved, deck.Id);
         }
         deck.Cards.RemoveRange(0, count);
         return count / CardsPerPoint(rules, figure);

@@ -87,11 +87,13 @@ internal static partial class EffectRuntime
         var definitions = package.Effects ?? [];
         var includeCopies = rules.Room.Mode == "skirmish" && definitions.Any(e =>
             e.Source.CommandResponse is not null && e.Timing.Contains(trigger.Timing));
-        var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
-                zone.Kind == "hand"))
+        // 弃牌区只提供本次刚弃的实例，不能唤醒之前弃掉的同名牌。
+        var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind is "play" or "hand"
+                || zone.Kind == "discard" && trigger.Timing == RuleTiming.CardDiscard))
             .SelectMany(zone => (includeCopies && zone.Kind == "hand"
                 ? CommandPlay.WithCopies(rules, CommandPlay.PlayableCards(rules, zone)) : CommandPlay.PlayableCards(rules, zone))
-                .Where(card => !card.Disabled && card.DefId is not null)
+                .Where(card => !card.Disabled && card.DefId is not null
+                    && (zone.Kind != "discard" || card.Id == window.CardId))
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         IReadOnlyList<OwnedCard>? ownedCards = null;
         HashSet<(string Seat, string Name)>? responses = null;

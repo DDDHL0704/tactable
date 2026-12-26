@@ -207,6 +207,7 @@ internal sealed partial class EffectExecution
         var discard = Board.Zones.Single(zone => zone.Id == "p2-discard");
         zone.Cards.RemoveAt(index);
         discard.Cards.Add(card);
+        EffectRuntime.EnqueueDiscard(rules, "p2", card, zone.Id);
         state.Changed = true;
     }
 
@@ -1001,6 +1002,7 @@ internal sealed partial class EffectExecution
                 card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = card.FaceUp || card.SecretOwner == "p2" };
             }
             destination.Cards.Add(card);
+            EffectRuntime.EnqueueCardMove(rules, deck, destination, card);
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
             EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
         }
@@ -1049,12 +1051,14 @@ internal sealed partial class EffectExecution
         var card = deck.Cards[index];
         Remember(deck, index, card);
         deck.Cards.RemoveAt(index);
-        destination.Cards.Add(card with
+        var moved = card with
         {
             FaceUp = destination.Visibility == "all",
             SecretOwner = HiddenOwner(destination, card),
             AttachedToGroupId = null
-        });
+        };
+        destination.Cards.Add(moved);
+        EffectRuntime.EnqueueCardMove(rules, deck, destination, moved);
         if (ArgText("returnUnselected") == "bottom")
         {
             var returned = cards.Where(item => item.Id != selected).ToArray();
