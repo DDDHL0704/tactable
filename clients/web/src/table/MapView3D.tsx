@@ -1436,11 +1436,11 @@ class Board3D {
     }
   }
 
-  /** 鼠标停在提示上：说明写进地图的悬停提示（浏览器原生的 title），离开就清掉。 */
-  private hoverHint(at: { clientX: number; clientY: number }) {
+  /** 鼠标停在提示上：说明写进地图的悬停提示（浏览器原生的 title），离开就清掉。指着转向钮时写它要花几点（knob），盖过下面那格的提示。 */
+  private hoverHint(at: { clientX: number; clientY: number }, knob?: string) {
     this.ray.setFromCamera(this.ndc(at), this.camera);
     const hit = this.ray.intersectObjects(this.hintLayer.children.filter((o) => o.userData.hint), false)[0];
-    const text = (hit?.object.userData.hint as string | undefined) ?? "";
+    const text = knob ?? (hit?.object.userData.hint as string | undefined) ?? "";
     if (this.box.title !== text) this.box.title = text;
   }
 
@@ -1698,7 +1698,7 @@ class Board3D {
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
       this.hoverSlot(pick?.kind === "slot" ? pick.id : null);
-      this.hoverHint(at);
+      this.hoverHint(at, pick?.kind === "rotate" ? this.latest.current.rotations?.find((r) => r.key === pick.id)?.title : undefined);
     });
   }
 

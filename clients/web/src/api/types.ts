@@ -690,6 +690,8 @@ export type ActionOption = {
   cellOptions?: [number, number][] | null;
   /** 花费移动点项里大型棋子能一步转向的落点（#252），坐标是转向后的左上格。 */
   rotationOptions?: [number, number][] | null;
+  /** 上面每个落点要花的移动点，下标一一对应；检定减费后可能是 0。旧服务器没有。 */
+  rotationCosts?: number[] | null;
   /** 战役英雄攻击项按武器分的合法目标（#274），cardId 是房间里的武器牌实例；targetIds 是各武器的汇总。 */
   weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
   /** 剧本部署窗口另定的基础费用（#1114），只在部署、增援两项上：对这一项的所有候选组都适用，0 是免费；没另定就不带，按各组卡上的费用。 */
