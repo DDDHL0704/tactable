@@ -66,6 +66,49 @@ public sealed class SkirmishSettlementTests
         Assert.Equal(38, result.Trackers.Single(t => t.Id == "vp-p2").Value);
     }
 
+    [Theory]
+    [InlineData(false, 35, "p1", "elimination")]
+    [InlineData(false, 36, "p2", "points")]
+    [InlineData(true, 35, "p2", "elimination")]
+    [InlineData(true, 36, "p2", "elimination")]
+    public async Task CounterattackSettlesBeforeOriginalDefeat(bool finalTarget, int start, string winner, string reason)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var hit = Effect("pulse", "unit", "p1-unit-3", """
+            [{"type":"blast","radius":1,"amount":1,"target":{"kind":"context","selector":"source.figure","objectKind":"space"}}]
+            """);
+        var reply = Effect("reply", "unit", "p2-unit-3", """
+            [{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"melee"}]
+            """) with { Timing = [RuleTiming.FigureBeforeDefeat], Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                """{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}""", Database.Json)! };
+        await game.Join(demo with
+        {
+            Effects = [hit, reply],
+            Units = demo.Units.Select(u => u with { Cost = 4, Health = 1, Figures = 1, Size = new(1, 1),
+                Attack = new("melee", ["strike"]), Defense = [], Surges = [] }).ToArray(),
+            Dice = demo.Dice.Select(d => d with { Faces = d.Faces.Select(face => face with { Damage = 1 }).ToArray() }).ToArray()
+        });
+        var red = await Place(game, "p1", 3, 1);
+        var blue = await Place(game, "p2", 3, 2);
+        if (!finalTarget) await Place(game, "p1", 4, 6);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = start }, game.Token);
+        var result = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        if (result.Action.Choice is not null)
+        {
+            var choice = await game.Pending(game.Blue, result);
+            result = await game.Choose(game.Blue, choice, choice.Action.Choice!.Options!.First(o => o.Id != "@skip").Id);
+        }
+        Assert.Null(result.Action.Choice);
+        Assert.Contains(result.Rolls, roll => roll.AttackerFigureId == blue);
+        Assert.True(result.Figures.Single(f => f.Id == red).Defeated);
+        Assert.Equal(start + 4, result.Trackers.Single(t => t.Id == "vp-p2").Value);
+        Assert.Equal(winner == "p1", result.Figures.Single(f => f.Id == blue).Defeated);
+        Assert.Equal(winner, result.SkirmishResult?.Winner);
+        Assert.Equal(reason, result.SkirmishResult?.Reason);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string operations) =>
         new(id, 1, new(kind, source), "triggered", [RuleTiming.RoundEnd],
             JsonSerializer.Deserialize<EffectOp[]>(operations, Database.Json)!);

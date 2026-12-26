@@ -389,6 +389,13 @@ internal sealed partial class RuleBatchContext
 
     private bool WinnerDecided()
     {
+        // 击败前的插入攻击已结清，外层受伤者还没离场。先判这次攻击是否已结束对局。
+        if (batch.ScorePending && Board.Attack is null && batch.Queue.Count == 0
+            && batch.SuspendedAttacks is { Length: > 0 } stack && stack[^1].OuterPendingDefeats.Length > 0)
+        {
+            SettleScore();
+            return Board.SkirmishResult is not null;
+        }
         // 一次操作内可多次暂停。先处理掉落、击败分替代和攻击收尾，再让下一项读分数。
         if (!batch.ScorePending || Board.Attack is not null || HasInterruptedAttack
             || batch.Queue.Any(h => h.Continuation && h.EffectId == CommandPlay.Discard)
