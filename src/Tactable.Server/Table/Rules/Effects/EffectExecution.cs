@@ -776,15 +776,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (campaign?.Preparation is null)
             return 0;
 
-        var current = campaign.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? 0;
-        var start = campaign.TaskStart?.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? current;
-        var unsynced = Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount)
+        // 房间保留整关的变更，撤销也会回退这份记录。已同步和本批新增的收入都只算一次。
+        var granted = Board.AgendaEffects
             .Where(change => change.Action == "grantInfluence")
             .Sum(change => -change.Influence);
         var pending = Board.Story?.EffectRewards
             .Where(reward => reward.Seat == "p1" && reward.Resource == "influence")
             .Sum(reward => reward.Amount ?? 0) ?? 0;
-        var gained = current - start + unsynced + pending + rules.Story!.PendingScriptInfluence();
+        var gained = (long)granted + pending + rules.Story!.PendingScriptInfluence();
         return gained is >= int.MinValue and <= int.MaxValue ? (int)gained : throw new OperationError("任务期影响力累计值超出整数范围");
     }
 
