@@ -114,7 +114,7 @@ public sealed class StoryDataTests
         http.DefaultRequestHeaders.Add("X-Package-Revision", read.Headers.GetValues("X-Package-Revision").Single());
         using var saved = await http.PutAsJsonAsync(path, visible);
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
-        var full = app.Services.GetRequiredService<PackageStore>().Get("story-test")!.Package;
+        var full = app.Services.GetRequiredService<PackageStore>().Get("story-test")!;
         Assert.Equal("前锋", full.Units[0].NameZh);
         Assert.Equal((string?)package["maps"]![0]!["terrain"]![2], full.Maps[0].Terrain[2]);
         var next = await http.GetFromJsonAsync<JsonObject>(path);
