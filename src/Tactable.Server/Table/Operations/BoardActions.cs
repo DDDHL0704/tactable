@@ -125,6 +125,15 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             throw new OperationError($"当前模式不能加入 {ContentName.Display(unit.Name, unit.NameZh)}");
         if (board.Story is null)
             return;
+        if (owner == "p1" && unit.Unique && room.CampaignId is not null)
+        {
+            var unavailable = board.Story.UnearnedUniqueUnits;
+            // 旧房间没有开场快照，按同一战役的存档判断。
+            if (unavailable is null && rules?.Story?.TryActiveCampaign() is { } campaign)
+                unavailable = StoryEngine.UnearnedUniqueUnits(campaign);
+            if (unavailable?.Contains(unit.Id) == true)
+                throw new OperationError($"本战役尚未取得 {ContentName.Display(unit.Name, unit.NameZh)} 的部署资格");
+        }
         if (owner == "p1" && board.Story.OpenDeploymentGroups is not null)
             throw new OperationError("本任务的指挥官方阵容由剧本选定");
         var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script;

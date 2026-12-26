@@ -985,9 +985,9 @@ internal sealed partial class EffectExecution
     private void AddEarnedVillainOpenGroup()
     {
         var story = rules.Story;
-        if (story?.TryActiveCampaign()?.Story is not { } campaign || story.IsEnded)
+        if (story?.TryActiveCampaign() is not { Story: not null } campaign || story.IsEnded)
             return;
-        var earned = campaign.EarnedVillains.Select(item => item.UnitDefId).ToHashSet();
+        var earned = StoryEngine.EarnedDeploymentUnits(campaign);
         var factions = Read<string[]>("factions");
         var ids = rules.Room.Package.Units.Where(unit => earned.Contains(unit.Id)
             && (factions is null || factions.Contains(unit.Faction))).Select(unit => unit.Id).ToArray();

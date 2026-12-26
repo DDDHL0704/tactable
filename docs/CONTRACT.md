@@ -2079,6 +2079,8 @@ type StoryResultDef = {
 
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 后，等轮末激活全部完成才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 
+绑定战役时，指挥官方通过 `group.create` 和 `plan.apply` 自选唯一单位，须已取得该单位的永久部署资格或持有其 `cardId` 对应的牌。未取得的单位列入指挥官方的 `rosterExclusions`，整份不合格方案会被拒绝。剧本指定的初始组、预留组和效果直接授予的组不受这项限制。
+
 `script.setup.sharedOpenSlotLimits` 可按指挥方非唯一单位定义编号填写正整数总份数。启用时必须指定 `openGroupCount`。指挥方通过 `group.create` 和 `plan.apply` 添加的名单内各组共占一个开放名额，其他组各占一个。初始组、预备组和额外组只占份数。移除手动组释放相应份数，移除共享名额内最后一组才释放该名额。整份方案超限时不生效。未配置时保留原手动建组流程。使用 `selectOpenDeploymentGroups` 的剧本仍由剧本选定阵容。
 
 `script.rosterExclusions` 按座位列出本任务不能自行加入阵容的单位定义编号。服务器在 `group.create` 按目标座位校验，在 `plan.apply` 按提交座位校验。方案含受限单位时整份拒绝。英雄方开场选择盟友时，也按 `p2` 的限制分别筛选普通和精英单位。全部受限时跳过盟友待选。剧本布置、剧情部署和存档已登记英雄沿用各自入口。各座位从 `story.rosterExclusions` 读取自己的限制，用于筛选加组和载入方案。省略字段时沿用原操作权限。

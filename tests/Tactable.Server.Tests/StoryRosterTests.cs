@@ -20,7 +20,7 @@ public sealed class StoryRosterTests
     }
 
     [Fact]
-    public async Task SelectedAllyExcludesOnlyItsUnitAndDeploysOnceForHeroes()
+    public async Task SelectedAllyDeploysOnceAndOtherUnearnedUniqueUnitStaysUnavailable()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -53,13 +53,14 @@ public sealed class StoryRosterTests
         Assert.Equal(2, choice.Options!.Length);
         await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "p1-unit-2",
             seq = opening.Seq, requestId = Guid.NewGuid().ToString() }, token);
-        var after = await officer.View(v => v.Story?.RosterExclusions?.Length == 1, token);
-        Assert.Equal("p1-unit-2", Assert.Single(after.Story!.RosterExclusions!));
-        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
+        var after = await officer.View(v => v.Action.Choice is null && v.Seq > opening.Seq, token);
+        Assert.Equal(["p1-unit-2", "p1-unit-3"], after.Story!.RosterExclusions!.Order());
+        var denied = await officer.Do(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
+        Assert.Contains("尚未取得", denied.Error);
         var deployed = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
         var ally = Assert.Single(deployed.Figures, f => f.UnitDefId == "p1-unit-2");
         Assert.Equal(("p2", 1, 1), (ally.Owner, ally.X, ally.Y));
-        Assert.Equal("p1-unit-2", Assert.Single(deployed.Story!.RosterExclusions!));
+        Assert.Equal(["p1-unit-2", "p1-unit-3"], deployed.Story!.RosterExclusions!.Order());
         Assert.Null(deployed.Action.Choice);
     }
 
