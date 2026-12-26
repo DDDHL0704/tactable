@@ -8,7 +8,9 @@ internal sealed partial class EffectExecution
     private void ReserveDeploymentBatches()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
-        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!);
+        var copies = story.RemainingOpeningDeploymentCopies(Read<Dictionary<string, int>>("maxCopiesByUnitDefId") ?? []);
+        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!, copies)
+            .SelectMany(unit => Enumerable.Repeat(unit, copies.GetValueOrDefault(unit.Id, 1))).ToList();
         var batches = Read<string[]>("reservationIds")!;
         var selected = new List<UnitDef>[batches.Length];
         var min = Number("minBatchCost");
@@ -22,8 +24,10 @@ internal sealed partial class EffectExecution
             var remainingBatches = batches.Length - index;
             while (true)
             {
-                var options = available.Where(unit => unit.Cost <= max - spent && unit.Cost <= budget - spent
-                    && CanFundDeploymentBatches(available.Where(other => !SameDeploymentCard(unit, other)),
+                // 同种牌只显示一个选项，试算和实际选择都只扣掉这一张。
+                var options = available.DistinctBy(unit => unit.Id)
+                    .Where(unit => unit.Cost <= max - spent && unit.Cost <= budget - spent
+                    && CanFundDeploymentBatches(AfterPicking(available, unit),
                         remainingBatches, spent + unit.Cost, min, max, budget))
                     .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
                         $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
@@ -47,10 +51,10 @@ internal sealed partial class EffectExecution
                 if (choice == done)
                     break;
 
-                var unit = available.Single(item => item.Id == choice![5..]);
+                var unit = available.First(item => item.Id == choice![5..]);
                 units.Add(unit);
                 spent += unit.Cost;
-                available.RemoveAll(item => SameDeploymentCard(unit, item));
+                available = AfterPicking(available, unit);
             }
 
             budget -= spent;
@@ -68,8 +72,15 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private static bool SameDeploymentCard(UnitDef first, UnitDef second) =>
-        first.Id == second.Id || first.Unique && second.Unique && first.Name == second.Name;
+    private static List<UnitDef> AfterPicking(List<UnitDef> available, UnitDef picked)
+    {
+        var remaining = new List<UnitDef>(available);
+        if (picked.Unique)
+            remaining.RemoveAll(unit => unit.Unique && unit.Name == picked.Name);
+        else
+            remaining.Remove(picked);
+        return remaining;
+    }
 
     private static bool CanFundDeploymentBatches(IEnumerable<UnitDef> available, int count,
         int current, int min, int max, int budget)
@@ -82,7 +93,8 @@ internal sealed partial class EffectExecution
         // 同名唯一牌的不同定义占同一个名额。已达到下限的批次不必再放牌。
         var costs = available.Where(unit => unit.Cost > 0 && unit.Cost <= max)
             .GroupBy(unit => (unit.Unique, Key: unit.Unique ? unit.Name : unit.Id))
-            .Select(group => group.Select(unit => unit.Cost).Distinct().OrderDescending().ToArray())
+            .SelectMany(group => Enumerable.Repeat(group.Select(unit => unit.Cost).Distinct().OrderDescending().ToArray(),
+                group.Key.Unique ? 1 : group.Count()))
             .OrderByDescending(group => group[0]).ToArray();
         var visited = new HashSet<(int Index, string Totals)>();
         var initial = new int[count];

@@ -652,6 +652,78 @@ public sealed class StoryDeploymentTests
         Assert.Contains(visible.Groups, group => group.Id == selectedId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningBatchesShareCardCopiesWithSetup(bool alreadyReserved)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        foreach (var unit in package["units"]!.AsArray().Where(unit => (string?)unit!["side"] == "p1"))
+            unit!["cost"] = 5;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-batches","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner",
+              "timing":["mission.start"],"operations":[
+                {"type":"reserveDeploymentBatches","reservationIds":["patrol","backup"],
+                  "prompt":"选择预留部署组","unitDefIds":["p1-unit-2"],"maxCopiesByUnitDefId":{"p1-unit-2":2},
+                  "minBatchCost":5,"maxBatchCost":5,"maxTotalCost":10}]}]
+            """);
+        if (alreadyReserved)
+        {
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-2","seat":"p1","reserve":true}]
+                """);
+            package["effects"]![0]!["operations"]![0]!["unitDefIds"]!.AsArray().Add("p1-unit-3");
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        Assert.Single(initial.Action.Choice!.Options!, option => option.Id == "unit:p1-unit-2");
+        var next = await Choose(initial, "unit:p1-unit-2");
+        var last = Assert.Single(next.Action.Choice!.Options!);
+        Assert.Equal(alreadyReserved ? "unit:p1-unit-3" : "unit:p1-unit-2", last.Id);
+        var reserved = await Choose(next, last.Id);
+        // 布置中预留的组已占用份数，到实际部署时才建立组。这里只能看到两批选出的牌。
+        Assert.Equal(alreadyReserved ? 1 : 2, reserved.Groups.Count(group => group.UnitDefId == "p1-unit-2"));
+        Assert.Equal(alreadyReserved ? 1 : 0, reserved.Groups.Count(group => group.UnitDefId == "p1-unit-3"));
+
+        Task<TableView> Choose(TableView view, string id) =>
+            officer.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+                optionId = id, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+    }
+
+    [Theory]
+    [InlineData("p1-unit-2", 0, false)]
+    [InlineData("p1-unit-2", 257, false)]
+    [InlineData("p1-unit-3", 2, false)]
+    [InlineData("p1-unit-2", 2, true)]
+    public async Task OpeningBatchesRejectInvalidCopyLimits(string unitId, int copies, bool unique)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == unitId)!["unique"] = unique;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-batches","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+                {"type":"reserveDeploymentBatches","reservationIds":["patrol","backup"],
+                  "prompt":"选择预留部署组","unitDefIds":["p1-unit-2"],
+                  "minBatchCost":1,"maxBatchCost":5,"maxTotalCost":10}]}]
+            """);
+        package["effects"]![0]!["operations"]![0]!["maxCopiesByUnitDefId"] = new JsonObject { [unitId] = copies };
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.False(imported.IsSuccessStatusCode);
+        Assert.Contains("maxCopiesByUnitDefId", await imported.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task OpeningReservationBatchesKeepEnoughBudgetAndCardsForEveryBatch()
     {
