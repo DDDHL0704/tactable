@@ -38,7 +38,7 @@ internal static partial class TableGeometry
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
             GroundCells(board, package, def => def.BlocksSight), GroundCells(board, package, def => def.BlocksDistance),
             map.LookoutCells?.Select(cell => new Cell(cell[0], cell[1])),
-            GroundCells(board, package, def => def.NeutralFigure));
+            GroundCells(board, package, def => def.NeutralFigure && !def.TransparentToSight));
     }
 
     internal static IEnumerable<Cell>? GroundCells(BoardState board, PackageDef package, Func<TokenDef, bool> applies)
