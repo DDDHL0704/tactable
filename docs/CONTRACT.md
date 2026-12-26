@@ -1915,6 +1915,7 @@ type StoryRoute = {
 - `oncePerTarget: true` 每条规则对同一目标实例只允许一次检定。无论通过或失败，都在检定和重掷全部结算后停用，失败不保留成功数。不同棋子共用该目标的尝试次数。另一个同定义的目标仍可检定。尝试次数随桌面恢复和整批撤销。
 - 棋子目标的 `check.damagePerSuccess` 可设为正整数。通过检定后，用本次最终成功数乘以该值，给目标造成伤害。重掷和成功数修正全部完成后只结算一次，失败不累计进度。伤害接入原有击败响应和整批撤销。
 - `oncePerActivation: true` 在同一棋子的同一次激活中最多允许开始一次检定，无论检定成功与否。下一次激活可再次检定。
+- 门互动可用 `target.refs` 代替 `target.ref`，填写一组不重复的门编号。每次选一扇门。若设 `oncePerActivation: true`，同一棋子在一次激活内只能尝试其中一扇，失败也算用过。
 - 没有检定的互动把 `oncePerActivation: true` 直接写在互动规则上（与 `check` 平级）。同一棋子在同一次激活里只能用一次这条规则，用 `target.defId` 匹配多枚标记时合计一次。有检定的规则写在哪一层效果相同。
 - 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。双方的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
 - `script.setup` 写 `{groups, openGroupCount?, sharedOpenSlotLimits?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?, rotateOnSetup?}`。普通组和预备组的长方形底座都可用 `rotateOnSetup: true`。首次建组时交换宽高，再次部署沿用当前朝向，坐标仍指旋转后的左上格。只影响该组，不改变单位定义或消耗移动点。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value, hidden?}`，可覆盖战役预设计数器。`hidden: true` 标明只给剧本判断用（如记一件事做没做过）：不发到 `trackers`，变动不进双方的日志和事件动作，手动调整也会拒绝，条件和数值引用照常可用。玩家要看的进度不要标。地图的 `terrainOverrides`、`passThrough` 要按数值画在图上，引用标了 `hidden` 的计数器会校验失败。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
@@ -2529,7 +2530,7 @@ type OwnedCard = {
 
 - 可选的 `script.openingAlly` 仅改变本场开场盟友流程。可用 `storybookId` 限定所属故事书，其他故事书仍按默认流程。`disabled: true` 关闭选择。`requiredUnitDefIds` 为非空且不重复的英雄方战役单位编号列表，设置后必须从已获得的名单交集中选择一组，不能跳过。二者互斥。
 - 只有指定必选名单时才能设置 `loanIfUnowned` 和 `unusedOnly`。前者在未获得名单内任何单位时临时开放整份名单，不发放永久奖励。后者排除本战役已结算任务的 `tasks[].openingAllyUnitDefId`。旧档缺字段时不计。最后仍按阵容限制和落位筛选。必选但无合法候选时明确报错。
-- `splitCost: true` 时，盟友实际部署费用的一半向上取整立即入账，指挥方获得可选部署窗口。另一半向下取整为追加次数。每次状态阶段常规增威胁结算后消耗一次，独立增加 2 威胁，来源为 `allyStatus`。该组全灭后清空剩余次数。禁带盟友时不能开启此项。
+- `splitCost: true` 时，盟友实际部署费用的一半向上取整立即入账，指挥方获得可选部署窗口。另一半向下取整为追加次数。每次状态阶段常规增威胁结算后消耗一次，独立增加 2 威胁，来源为 `allyStatus`。该组全灭后清空剩余次数。禁带盟友时不能开启此项。若仅分期限于某本故事书，填 `splitCostStorybookId` 并省略 `storybookId`。其他书保留相同的盟友选择规则，部署时一次付清。
 
 - 英雄方奖励牌或单位自身的部署牌（该单位的 `cardId` 指向本牌）可设 `preparation.deploymentOnly: true` 和 `allyUnitDefId`。填英雄方可用于战役的普通单位 ID。可用 `allyEliteUnitDefId` 指定对应的精英单位。战役已持有两张关联同一普通单位的奖励时，精英也可进入候选。
 - 布置完毕后，`p2` 在 `story.openingAlly` 待选中选择一组或跳过。按剧本的英雄方入口计算距离，没有入口时用英雄方部署区。逐枚从最近且能容纳剩余组员的合法格中选择，沿用 `story.placeCell`，唯一合法落点直接采用。

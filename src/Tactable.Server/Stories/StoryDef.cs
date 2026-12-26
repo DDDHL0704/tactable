@@ -59,7 +59,16 @@ public sealed record Objective(string Id, string Seat, string? Audience, string 
 public sealed record StoryOpeningAlly(string[]? RequiredUnitDefIds = null, bool UnusedOnly = false,
     bool LoanIfUnowned = false, bool Disabled = false, bool SplitCost = false, string? StorybookId = null)
 {
-    internal StoryOpeningAlly? ForBook(string id) => StorybookId is null || StorybookId == id ? this : null;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SplitCostStorybookId { get; init; }
+
+    internal StoryOpeningAlly? ForBook(string id)
+    {
+        if (StorybookId is not null && StorybookId != id)
+            return null;
+        // 同一场景可跨书使用，费用分期的范围可以比必带名单窄。
+        return SplitCostStorybookId is null || SplitCostStorybookId == id ? this : this with { SplitCost = false };
+    }
 }
 
 public sealed record MissionScript(
@@ -218,6 +227,8 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
 }
 public sealed record StoryInteractionTarget(string Kind, string? Ref)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Refs { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DefId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

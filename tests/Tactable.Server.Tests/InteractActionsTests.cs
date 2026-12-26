@@ -577,6 +577,32 @@ public sealed class InteractActionsTests
         Assert.Empty(room.Board.Interaction.RetainedSuccesses);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void FreeDoorCheckSharesOneAttemptAcrossDoors(int successes)
+    {
+        var target = JsonSerializer.Deserialize<StoryInteractionTarget>(
+            """{"kind":"door","refs":["v:1,0","h:0,1"]}""", Database.Json)!;
+        var room = WithMissionRules(NewRoom(successes), new("unlock", target, null, null,
+            new(["skill"], 1) { OncePerActivation = true }) { MovementPointCost = 0 });
+        var board = room.Board;
+        board.Map = board.Map with { Edges = [.. board.Map.Edges, new("h:0,1", "door", false)] };
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "first" };
+        board.ActionState = new() { BaseActions = 2 };
+        string[] Targets() => [.. new BoardActions(room, board, "p2", default).InteractionTargetIds(actor)];
+
+        Assert.Contains("h:0,1", Targets());
+        InteractInStory(room, new { figureId = actor.Id, target = new { kind = "door", id = "v:1,0" } });
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+        Assert.Single(board.Rolls);
+        Assert.Equal(successes == 1, board.Map.Edges[0].Open);
+        Assert.DoesNotContain("h:0,1", Targets());
+        board.Activation = board.Activation with { Id = "second" };
+        Assert.Contains("h:0,1", Targets());
+    }
+
     [Fact]
     public void MissionDoorRetainsSuccessesForNextAttempt()
     {

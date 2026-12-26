@@ -28,7 +28,7 @@ internal static class MissionInteractions
         string? tokenId = null) => Rules(room, board).Where(rule => rule.Target.Kind == kind
             && (rule.Target.DefId is { } defId
                 ? kind == "token" && board.Tokens.Any(token => token.Id == tokenId && token.FaceUp && token.DefId == defId)
-                : reference is not null && rule.Target.Ref == reference));
+                : reference is not null && (rule.Target.Ref == reference || rule.Target.Refs?.Contains(reference) == true)));
 
     public static IEnumerable<StoryInteraction> ForFigure(RoomState room, BoardState board, FigureView figure) =>
         Rules(room, board).Where(rule => rule.Target.Kind == "figure"
