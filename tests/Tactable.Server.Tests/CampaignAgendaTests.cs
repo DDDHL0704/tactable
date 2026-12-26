@@ -432,10 +432,11 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task RequiredOpeningAllyOnlyLoansWhenNoneOwnedAndSplitsCost(bool owned, bool disabled)
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task RequiredOpeningAllyOnlyLoansWhenNoneOwnedAndSplitsCost(bool owned, bool disabled, bool split)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -445,6 +446,15 @@ public sealed class CampaignAgendaTests
             scenario["script"]!["openingAlly"] = JsonNode.Parse(disabled ? """{"disabled":true}""" : """
                 {"requiredUnitDefIds":["p2-unit-2","p2-unit-4"],"loanIfUnowned":true,"splitCost":true,"storybookId":"depot"}
                 """);
+            if (!disabled && !split)
+            {
+                var ally = scenario["script"]!["openingAlly"]!.AsObject();
+                ally.Remove("storybookId");
+                ally["splitCostStorybookId"] = "other";
+                var other = package["storybooks"]![0]!.DeepClone();
+                other["id"] = "other";
+                package["storybooks"]!.AsArray().Add(other);
+            }
             package["cards"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"scout-pass","name":"巡查许可","deck":"部署","side":"p2",
                  "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2"}}
@@ -473,7 +483,7 @@ public sealed class CampaignAgendaTests
         table = await Pick(hero, table, expected[0], game.Token);
         while (table.Action.Choice is { Kind: "story.placeCell" } cell)
             table = await Pick(hero, table, cell.Options![0].Id, game.Token);
-        Assert.Equal(3, Threat(table));
+        Assert.Equal(split ? 3 : 5, Threat(table));
         await officer.Connect(room, "守卫", game.Token);
         await officer.Apply(new { type = "status.deployDone" }, game.Token);
         await hero.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 1 }, game.Token);

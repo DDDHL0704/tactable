@@ -154,6 +154,8 @@ internal static class StoryValidation
                 $"场景 {scenario.Id} 的阵容限制座位或单位无效");
             if (script.OpeningAlly is { } ally)
                 Require((ally.StorybookId is null || Has(books, ally.StorybookId))
+                    && (ally.SplitCostStorybookId is null || ally.SplitCost && ally.StorybookId is null
+                        && Has(books, ally.SplitCostStorybookId))
                     && (ally.RequiredUnitDefIds is { } ids
                     ? !ally.Disabled && ValidNonEmptyIds(ids)
                         && ids.All(id => units.TryGetValue(id, out var unit) && unit is { Side: "p2", Mode: not "skirmish" })
@@ -362,11 +364,15 @@ internal static class StoryValidation
             Ids(interactions, item => item.Id);
             foreach (var item in interactions)
             {
+                bool ValidDoor(string id) => stages.Values.Any(stage => HasDoor(stage, id)
+                    && (item.ActorRegionId is null || stage.Regions?.Any(region =>
+                        region.Id == item.ActorRegionId && region.Cells.Length > 0) == true));
                 var validTarget = item.Target switch
                 {
-                    { Kind: "door", DefId: null, Ref: { } doorRef } => stages.Values.Any(stage => HasDoor(stage, doorRef)
-                        && (item.ActorRegionId is null || stage.Regions?.Any(region =>
-                            region.Id == item.ActorRegionId && region.Cells.Length > 0) == true)),
+                    { Kind: "door", DefId: null, Ref: null, Figure: null, Refs: { } doors }
+                        => ValidNonEmptyIds(doors) && doors.All(ValidDoor),
+                    { Refs: not null } => false,
+                    { Kind: "door", DefId: null, Ref: { } doorRef } => ValidDoor(doorRef),
                     { Kind: "region", DefId: null, Figure: null, Ref: { } regionId } => regions.Contains(regionId),
                     { Kind: "token", DefId: null } target => Has(tokenRefs, target.Ref),
                     { Kind: "token", Ref: null, DefId: { } defId } => tokenDefs.Contains(defId),
