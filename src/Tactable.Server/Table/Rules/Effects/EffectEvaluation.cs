@@ -32,6 +32,9 @@ internal sealed partial class EffectExecution
             "hasTargets" => Candidates(expression.Target!, limit: false).Length >= (expression.Target!.MinCount ?? 1),
             "canAttack" => CanAttack(expression),
             "canInteract" => CanInteract(expression.Ref!),
+            "hasInteractionCandidate" => Reference(expression.Ref!) is { } actorId
+                && new BoardActions(rules.Room, Board, Seat, default, rules)
+                    .HasEffectInteractionCandidate(actorId, expression.AsHero == true),
             "markerCount" => MarkerCountMatches(expression),
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
@@ -476,7 +479,11 @@ internal sealed partial class EffectExecution
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
                     && (spec.Range is null || distance <= spec.Range && (spec.Range != 1 || !AcrossLookoutWall(item)))
                     && (spec.MinRange is null || distance >= spec.MinRange)) &&
-                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
+                (spec.LineOfSight is not { } los ||
+                    // 显式允许看见自己只影响正向选人，不改变攻击视线。
+                    los && spec.IncludeSelf == true && anchor!.Figure is { } origin &&
+                        origin.Id == item.Figure?.Id && StatusDeployment.IsOnMap(origin) ||
+                    HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
                 (sightDestination is null || item.Figure is { } observer
                     && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&
                 (spec.AttackableBy is null || item.Figure is not null

@@ -427,8 +427,9 @@ internal sealed partial class EffectValidation
                 allowControlQuery: !effectTimings.Contains(RuleTiming.ControlCheck));
 
         // 互动限制若反查能否互动，会无限递归。
-        Require(!effectTimings.Contains(RuleTiming.InteractCheck) || !UsesCondition(effect.Conditions, "canInteract"),
-            $"{label}的 interact.check 不能再用 canInteract 条件");
+        Require(!effectTimings.Contains(RuleTiming.InteractCheck)
+            || (!UsesCondition(effect.Conditions, "canInteract") && !UsesCondition(effect.Conditions, "hasInteractionCandidate")),
+            $"{label}的 interact.check 不能再用 canInteract 或 hasInteractionCandidate 条件");
 
         var missionSource = effect.Source.Kind is "scenario" or "mission" or "storybook";
         if (effect.OrderBy is not null)
@@ -770,7 +771,7 @@ internal sealed partial class EffectValidation
             "moreTargets" => expression.Target is not null && expression.Than is not null,
             "selectedZone" => expression.Value is { } zone && String(zone) is "p1" or "p2",
             "poolToken" => Text(expression.Ref) && expression.Value is { } face && Text(String(face)),
-            "canInteract" => Text(expression.Ref),
+            "canInteract" or "hasInteractionCandidate" => Text(expression.Ref),
             "canAttack" => Text(expression.Ref) && (expression.TargetRef is null || Text(expression.TargetRef)),
             "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
                 && (expression.Target is { } markerTarget

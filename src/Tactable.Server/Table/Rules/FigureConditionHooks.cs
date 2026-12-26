@@ -134,6 +134,25 @@ internal static class FigureConditionHooks
     private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push,
         InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null);
 
+    internal static void MoveAlongPath(RuleBatchContext rules, FigureView figure, Cell[] path,
+        bool push, bool mobileTransit, Action<Cell> arrived)
+    {
+        var board = rules.Board;
+        var end = path[^1];
+        if (FigureConditionHooks.InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit))
+        {
+            // 被离格响应打断时还没走到，走完剩下的路再写。
+            if (board.Figures.Find(item => item.Id == figure.Id) is { } moved && moved.X == end.X && moved.Y == end.Y)
+                arrived(end);
+            return;
+        }
+        board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = end.X, Y = end.Y };
+        arrived(end);
+        if (rules.Story is not null)
+            rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);
+        FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
+    }
+
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
     internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
         bool push, InsertedAction? order = null, bool resuming = false, bool mobileTransit = false, Cell[]? walked = null)
