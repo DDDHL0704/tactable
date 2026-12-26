@@ -689,7 +689,7 @@ export function MapView(props: MapViewProps) {
           {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
-          {props.onDoorClick && <DoorHits map={map} />}
+          {props.onDoorClick && <DoorHits map={map} hints={props.hints} />}
           {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
@@ -716,7 +716,7 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} />}
+          {props.doors && <DoorBadges doors={props.doors} hints={props.hints} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.hurt.map((h) => (
@@ -982,8 +982,9 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
 /**
  * 门的点击区：沿门画一条透明粗线，比门本身宽，好点中。画在棋子和标记物下面，压在门上的棋子照样先被点到。
  * 有板块贴图、门的标注藏起来时也能点，和 3D 一样。
+ * 它和门中间的小牌盖住了通行提示那一层，谁能穿过要由它们自己说。
  */
-function DoorHits({ map }: { map: MapDef }) {
+export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
   return (
     <g>
       {map.edges
@@ -992,7 +993,12 @@ function DoorHits({ map }: { map: MapDef }) {
           const s = edgeSegment(e.id);
           if (!s) return null;
           const [x1, y1, x2, y2] = s.map((v) => v * CELL);
-          return <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2} />;
+          const hint = edgeHint(hints, e.id);
+          return (
+            <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2}>
+              {hint && <title>{hint}</title>}
+            </line>
+          );
         })}
     </g>
   );
@@ -1003,7 +1009,7 @@ function DoorHits({ map }: { map: MapDef }) {
  * 门边常站着棋子，小牌压在棋子上面画，免得被挡住。
  * 开着的门不能攻击、锁也不起作用，不标。
  */
-function DoorBadges({ doors }: { doors: DoorObject[] }) {
+function DoorBadges({ doors, hints }: { doors: DoorObject[]; hints?: MapHint[] }) {
   return (
     <g>
       {doors
@@ -1011,8 +1017,10 @@ function DoorBadges({ doors }: { doors: DoorObject[] }) {
         .map((d) => {
           const hp = d.health === null ? null : Math.max(0, d.health - d.damage);
           const w = (d.shut ? 14 : 0) + (hp === null ? 0 : 16) + (d.shut && hp !== null ? 2 : 0);
+          const hint = edgeHint(hints, d.edgeIds[0]);
           return (
             <g key={d.id} className="door-badge" data-door={d.edgeIds[0]} transform={`translate(${d.cx * CELL} ${d.cy * CELL})`}>
+              {hint && <title>{hint}</title>}
               <rect x={-w / 2 - 3} y={-8} width={w + 6} height={16} rx={8} />
               {d.shut && <LockGlyph x={-w / 2 + 7} />}
               {hp !== null && (
@@ -1168,7 +1176,9 @@ function CellHints({ hints }: { hints: MapHint[] }) {
   );
 }
 
-/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门。 */
+const edgeHint = (hints: MapHint[] | undefined, edgeId: string) => hints?.find((h) => h.edgeId === edgeId)?.text;
+
+/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门；门上的说明由点击区自己带。 */
 function EdgeHints({ hints }: { hints: MapHint[] }) {
   return (
     <g className="map-hints">
@@ -1360,6 +1370,22 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
     }
   }
   return out;
+}
+
+/**
+ * 3D 里和棋子同格的标记怎么摆。dx、dy 是 tokenLayout 给的格角偏移，turn 是镜头绕竖轴转过的角度，cellPx 是一格在屏幕上的宽。
+ * 偏移跟着镜头转：转到哪边都落在屏幕上的同一个角，不会躲到棋子的编号和生命条后面。
+ * 大小按格子算，留出棋子中间能点；镜头拉远时不小于 14 像素，图标还认得出。
+ */
+export function cornerMark(dx: number, dy: number, turn: number, cellPx: number) {
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  return { x: dx * cos + dy * sin, z: dy * cos - dx * sin, px: Math.max(14, cellPx * 0.44) };
+}
+
+/** 贴图上的一点（u、v 从 0 到 1）在不在尖角朝上、顶满贴图的六边形里。四个角是透明的，点在那里不算点中标记。 */
+export function inHexagon(u: number, v: number) {
+  const [x, y] = [Math.abs(u - 0.5), Math.abs(v - 0.5)];
+  return x <= Math.sqrt(3) / 4 && y <= 0.5 - x / Math.sqrt(3);
 }
 
 /** 正八角形的顶点，平边朝上下。 */

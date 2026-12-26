@@ -1,0 +1,48 @@
+// 点开的牌面大图多大、摆在哪（走查 10）：手机横屏左图右文，转屏后不出屏幕，桌面和平板照旧。
+// 跑法：cd clients/web && npm test
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  // 只转用到的文件，不用扫依赖做预打包（扫到一半关服务会报错）。
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { peekAt, peekBox } = await vite.ssrLoadModule("/src/table/Peek.tsx");
+
+const card = (left, top) => ({ left, top, right: left + 75, width: 75, height: 105 });
+const inScreen = (at, width, height, view) => at.left >= 8 && at.top >= 8 && at.left + width <= view.w - 8 && at.top + height <= view.h - 8;
+
+test("手机横屏点开的牌左图右文，不超过屏幕高", () => {
+  const view = { w: 844, h: 390 };
+  assert.deepEqual(peekBox(view, true, 220, 508), { side: true, width: 508, max: 374 });
+  // 走查那张手牌的位置。
+  assert.ok(inScreen(peekAt(card(745, 147), 508, 308, view, true), 508, 308, view));
+  assert.deepEqual(peekBox({ w: 568, h: 320 }, true, 220, 508), { side: true, width: 472, max: 304 });
+});
+
+test("又矮又窄排不下两列，悬停预览和只有一张图的，都不并排", () => {
+  assert.deepEqual(peekBox({ w: 390, h: 400 }, true, 220, 508), { side: false, width: 220, max: 384 });
+  assert.equal(peekBox({ w: 844, h: 390 }, false, 220, 508).side, false);
+  // 原图最宽 720，矮屏上旁边留出能点的空。
+  assert.deepEqual(peekBox({ w: 667, h: 375 }, true, 720), { side: false, width: 571, max: 359 });
+});
+
+test("宽屏点开后转成横屏，按原来的位置也收得进屏幕", () => {
+  const view = { w: 844, h: 390 };
+  assert.ok(inScreen(peekAt(card(1100, 600), 508, 308, view, true), 508, 308, view));
+});
+
+test("桌面和平板照旧：宽 220，贴着那张牌；悬停底边那排的放正上方", () => {
+  for (const view of [{ w: 1280, h: 720 }, { w: 768, h: 1024 }, { w: 390, h: 844 }]) assert.deepEqual(peekBox(view, true, 220, 508), { side: false, width: 220, max: view.h - 16 });
+  const view = { w: 1280, h: 720 };
+  assert.deepEqual(peekAt(card(900, 560), 220, 480, view, true), { left: 668, top: 232 });
+  assert.deepEqual(peekAt(card(900, 560), 220, 480, view, false), { left: 900, top: 68 });
+});

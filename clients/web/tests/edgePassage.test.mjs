@@ -2,6 +2,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const vite = await createServer({
@@ -14,6 +16,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { mapHints } = await vite.ssrLoadModule("/src/table/hints.ts");
+const { DoorHits } = await vite.ssrLoadModule("/src/table/MapView.tsx");
 
 const defs = new Map(["rubble", "crate"].map((id, i) => [id, { id, name: id, nameZh: ["碎石", "木箱"][i] }]));
 const token = (x, y, extra) => ({ id: `${x},${y}`, defId: "rubble", label: "碎石", x, y, faceUp: true, ...extra });
@@ -45,4 +48,13 @@ test("同组的门段贴着任一段就行，单独的边要贴着它自己", ()
   const door = (rule) => ({ id: "h:1,1", kind: "door", passThrough: [{ adjacent: true, ...rule }] });
   assert.deepEqual(texts(door({ adjacentGroup: "gate" })), ["所有棋子可以穿过（要贴着这扇门任一段）"]);
   assert.deepEqual(texts(door({})), ["所有棋子可以穿过（要贴着这条边）"]);
+});
+
+test("2D 里指着门的点击区能看到通行说明，没有例外的门不带", () => {
+  const passThrough = [{ seat: "p2", adjacent: true, adjacentGroup: "gate" }];
+  const map = { terrain: ["...", "...", "..."], edges: [{ id: "h:1,1", kind: "door", passThrough }, { id: "h:2,1", kind: "door", passThrough }, { id: "v:1,2", kind: "door" }] };
+  const html = renderToStaticMarkup(createElement("svg", null, createElement(DoorHits, { map, hints: mapHints(map, [], defs, names) })));
+  const titles = [...html.matchAll(/data-door="([^"]+)"[^>]*>(?:<title>([^<]*)<\/title>)?/g)].map((m) => [m[1], m[2] ?? null]);
+  const text = "英雄方可以穿过（要贴着这扇门任一段）";
+  assert.deepEqual(titles, [["h:1,1", text], ["h:2,1", text], ["v:1,2", null]]);
 });

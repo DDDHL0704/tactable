@@ -62,6 +62,29 @@
   box-sizing: border-box;
 }
 
+/* Windows 的系统滚动条又粗又亮还带箭头，写了 scrollbar-width: thin 箭头也还在：换成和面板同色的细条，main.tsx 只在 Windows 上加 own-bars。
+   写了标准属性的元素不认下面的自绘样式，所以先还原。Firefox 没有这套自绘样式，不动它。 */
+@supports selector(::-webkit-scrollbar) {
+  .own-bars * {
+    scrollbar-width: auto !important;
+  }
+  .own-bars ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .own-bars ::-webkit-scrollbar-track,
+  .own-bars ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  .own-bars ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--muted) 45%, transparent);
+    border-radius: 4px;
+  }
+  .own-bars ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--muted) 70%, transparent);
+  }
+}
+
 html,
 body,
 #root {
@@ -1793,6 +1816,51 @@ select {
 /* 点开的大图能点，下面一排是这张牌的按钮。 */
 .peek.pinned {
   pointer-events: auto;
+}
+.peek-side,
+.peek-notes {
+  display: contents;
+}
+/* 点开的比屏幕还高：在里面滚，按钮贴着底边，不用滚也点得到。 */
+.peek.tall {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.peek.tall .card-peek,
+.peek.tall .unit-peek {
+  flex: none;
+}
+.peek.tall .peek-tools {
+  position: sticky;
+  bottom: 0;
+}
+/* 手机横屏：牌在左，说明和按钮在右。说明太长时只滚说明那一块。 */
+.peek.side {
+  display: flex;
+}
+.peek.side .card-peek {
+  flex: none;
+  align-self: flex-start;
+  width: min(220px, calc(var(--peek-max) * 5 / 7));
+}
+.peek.side .peek-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.peek.side .peek-notes {
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.peek.side .peek-tools {
+  flex: none;
 }
 /* 指令牌的使用者（#901）：大图按钮上面单独一行，选中的那枚按下去。 */
 .command-users {
@@ -4997,7 +5065,7 @@ a.button.primary {
     padding: 12px;
   }
   .plan-builder .db-grid {
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .pb-cards {
     display: block;

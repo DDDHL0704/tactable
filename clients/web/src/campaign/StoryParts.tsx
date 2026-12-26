@@ -13,7 +13,6 @@ import { MapThumb } from "../table/MapThumb";
 import { origName, zhName } from "../table/labels";
 import {
   bookName,
-  cn,
   sideName,
   storyOrig,
   storyZh,
@@ -138,7 +137,7 @@ export function Briefing(props: {
           <div className="brief-titles">
             {(no || book) && (
               <p className="brief-meta">
-                {no ? <span>任务{cn(no)}</span> : null}
+                {no ? <span>{`第 ${no} 场`}</span> : null}
                 {book && <span>{bookName(book)}</span>}
               </p>
             )}
@@ -344,17 +343,21 @@ export function RewardMath({ items, className }: { items?: RewardCalculation[] |
   );
 }
 
-/** 两下确认：第一下变成“确认…”，3 秒内再点才生效。 */
-export function useArm() {
-  const [armed, setArmed] = useState<string | null>(null);
+/**
+ * 两下确认：第一下变成“确认…”，几秒内再点才生效。
+ * 问句跟着桌面变的（交给谁、结束哪个阶段）把桌面序号传进来：序号一变，第一下就不算数，要从头再点。
+ */
+export function useArm(seq?: number, ms = 3000) {
+  const [first, setFirst] = useState<{ id: string; seq?: number } | null>(null);
   useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(null), 3000);
+    if (!first) return;
+    const t = setTimeout(() => setFirst(null), ms);
     return () => clearTimeout(t);
-  }, [armed]);
+  }, [first, ms]);
+  const armed = first && first.seq === seq ? first.id : null;
   const press = (id: string, go: () => void) => {
-    if (armed !== id) return setArmed(id);
-    setArmed(null);
+    if (armed !== id) return setFirst({ id, seq });
+    setFirst(null);
     go();
   };
   return { armed, press };

@@ -308,6 +308,15 @@ const STEP = 200;
 const EDGE = 100;
 
 /**
+ * 星图变窄时，x 处的据点是不是被挤出了画面：原来看得到、现在看不到，或者原来整个看得到、现在只剩一部分。
+ * 玩家自己滑开、原来就看不到的不算。变宽只会多露出来，挤不掉。
+ */
+export function pushedOut(x: number, left: number, before: number, after: number) {
+  const seen = (width: number, room: number) => x - room >= left && x + room <= left + width;
+  return [0, EDGE].some((room) => seen(before, room) && !seen(after, room));
+}
+
+/**
  * 按打过的任务和下一步排出星图上的据点。主线沿一条起伏的航线往右走，支线挂在航线上下；
  * 下一步有几个可选时，它们在同一列上下均匀排开，标签放到据点左边免得互相压住，都从最后一个打过的据点连过去。
  * 候选太多（首关后翻出十几个支线）时只放一个分岔点（fork 是候选个数），候选本身由 Journey 列在星图下面。
@@ -467,10 +476,17 @@ export function Journey(props: {
   // 星图的底：正在打或刚打完那一关的地图。还没开打的不用，免得提前看到地形；首关除外，书架封面上已经是它。
   const backdrop = missionMap(book, pkg, progress.active ?? progress.played[progress.played.length - 1]?.missionId ?? (progress.next.length === 1 ? progress.next[0] : undefined));
   const hereX = here && fieldWidth ? (here.x / 100) * fieldWidth : null;
-  useLayoutEffect(() => {
+  const toHere = () => {
     const el = mapRef.current;
     if (el && hereX !== null) el.scrollLeft = Math.max(0, hereX - el.clientWidth / 2);
-  }, [hereX]);
+  };
+  useLayoutEffect(toHere, [hereX]);
+  // 转屏、缩窗口把当前这一站挤出去了，也滚回来；玩家自己滑到哪就留在哪。
+  const lastWidth = useRef(0);
+  useLayoutEffect(() => {
+    if (hereX !== null && pushedOut(hereX, mapRef.current!.scrollLeft, lastWidth.current, mapWidth)) toHere();
+    lastWidth.current = mapWidth;
+  }, [mapWidth]);
   const mayStart = (!chooser || chooser === progress.you) && !hold;
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
   const waitText = typeof hold === "string" ? hold : hold ? null : chooser ? `等${sideName(book, chooser)}选择` : null;
@@ -582,8 +598,9 @@ export function Journey(props: {
                   </button>
                 ))}
               {skipId && (
-                <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
-                  {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
+                // 确认认的是这个任务：对方抢先跳过了，换成下一个可选任务时要从头再点。
+                <button className="story-quiet" disabled={busy} onClick={() => press(`skip:${skipId}`, () => onSkip!(skipId))}>
+                  {armed === `skip:${skipId}` ? "再点一次确认跳过" : "跳过这个可选任务"}
                 </button>
               )}
             </>

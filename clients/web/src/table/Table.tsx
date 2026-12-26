@@ -1894,8 +1894,7 @@ function StatusHud({
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   // 先手按钮紧挨着选组的按钮，点错一下就换了先手：点两下才交出去（第一下只换成提示）。
-  const swapArm = useArm();
-  const swapOp = useRef<Op | null>(null);
+  const swapArm = useArm(view.seq);
   const turn = whoseTurn(view);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
   const startLabels = option(view, "activation.start")?.targetLabels;
@@ -2028,10 +2027,7 @@ function StatusHud({
             className={`initiative ${view.initiative}`}
             title="点两下把先手交给对方"
             disabled={choosing}
-            onClick={() => {
-              if (swapArm.armed !== "swap") swapOp.current = pin({ type: "initiative.set", seat: otherSeat(view.initiative) });
-              swapArm.press("swap", () => void run(swapOp.current!));
-            }}
+            onClick={() => swapArm.press("swap", () => void run(pin({ type: "initiative.set", seat: otherSeat(view.initiative) })))}
           >
             {swapArm.armed === "swap" ? `再点交给${name(otherSeat(view.initiative))}` : name(view.initiative)}
           </button>
@@ -2141,7 +2137,7 @@ function StatusHud({
           ))}
           {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
           {!status && !ended && turn && (
-            <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} arm={() => pin({ type: "round.end" })} run={run} />
+            <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} seq={view.seq} onConfirm={() => void run(pin({ type: "round.end" }))} />
           )}
         </div>
       )}
@@ -2707,16 +2703,11 @@ function Notices({ view }: { view: TableView }) {
   );
 }
 
-/** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。发的是第一下时定好的操作，之后桌面变了服务器会拒绝。 */
-function ArmButton({ label, confirm, arm, run }: { label: string; confirm: string; arm: () => Op; run: Run }) {
-  const [armed, setArmed] = useState<Op | null>(null);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(null), 4000);
-    return () => clearTimeout(t);
-  }, [armed]);
+/** 点一下变成确认问句，再点一次才执行；过几秒没点，或者桌面变了，就复原。 */
+function ArmButton({ label, confirm, seq, onConfirm }: { label: string; confirm: string; seq: number; onConfirm: () => void }) {
+  const { armed, press } = useArm(seq, 4000);
   return (
-    <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => (armed ? (setArmed(null), void run(armed)) : setArmed(arm()))}>
+    <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => press("go", onConfirm)}>
       {armed ? confirm : label}
     </button>
   );

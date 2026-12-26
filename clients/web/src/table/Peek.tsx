@@ -1,28 +1,59 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Owner, UnitDef } from "../api/types";
 import { cardImage, UnitSurges } from "./UnitStats";
 
+type Size = { w: number; h: number };
+
+/** 窗口大小，转屏、缩窗口时跟着变。 */
+function useWindowSize(): Size {
+  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return size;
+}
+
+/**
+ * 放大层多宽、最多多高。手机横屏（高度不到 500）点开的牌改成左图右文，wide 是并排时的宽度；太窄排不下两列的照旧上下排。
+ * 矮屏上大图会占满高度，旁边至少留出一条，点那里能关掉。
+ */
+export function peekBox(view: Size, pinned: boolean, width: number, wide?: number) {
+  const short = pinned && view.h < 500;
+  const side = short && wide !== undefined && view.w >= 500;
+  return { side, width: Math.min(side ? wide : width, view.w - (short ? 96 : 16)), max: view.h - 16 };
+}
+
+/** 放大层摆在哪：贴着那块往屏幕中间那一侧弹出，四边都收进屏幕。 */
+export function peekAt(rect: Pick<DOMRect, "left" | "right" | "top" | "width" | "height">, width: number, height: number, view: Size, pinned: boolean) {
+  const inside = (x: number) => Math.max(8, Math.min(x, view.w - width - 8));
+  const middle = rect.top + rect.height / 2 - height / 2;
+  // 贴着窗口底边的一排（座位条、组军底栏）：放旁边会盖住同一排的邻居，上面放得下就放正上方。
+  const above = rect.top - 12 - height;
+  if (!pinned && middle + height > view.h - 8 && above >= 8) return { left: inside(rect.left), top: above };
+  const toRight = rect.left + rect.width / 2 < view.w / 2;
+  return { left: inside(toRight ? rect.right + 12 : rect.left - 12 - width), top: Math.max(8, Math.min(middle, view.h - height - 8)) };
+}
+
 /**
  * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出；贴着窗口底边的放正上方。
- * 高度随中文说明长短变化，先按顶端对齐画一次，量出实际高度后再收进屏幕里；左右也收进屏幕，窄屏上不出界。
- * pinned 是点开的大图（里面有按钮）：能点，样式上和悬停的一样。
+ * 高度随中文说明长短变化，量出实际高度后再收进屏幕里；左右也收进屏幕，窄屏上不出界。
+ * pinned 是点开的大图（里面有按钮）：能点，样式上和悬停的一样；比屏幕还高时在里面滚，按钮一直贴着底边。
  */
-export function Peek({ rect, width, pinned, children }: { rect: DOMRect; width: number; pinned?: boolean; children: ReactNode }) {
+export function Peek({ rect, width, wide, pinned = false, children }: { rect: DOMRect; width: number; wide?: number; pinned?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
-  const inside = (x: number) => Math.max(8, Math.min(x, window.innerWidth - width - 8));
-  const beside = inside(toRight ? rect.right + 12 : rect.left - 12 - width);
-  const [at, setAt] = useState({ left: beside, top: rect.top });
+  const view = useWindowSize();
+  const box = peekBox(view, pinned, width, wide);
+  const [at, setAt] = useState({ left: 0, top: 0, tall: false });
+  // 每次重画都量一遍：转屏、按钮多出一行都会变高，不重摆就会有一截到屏幕外面。位置没变就不再画。
   useLayoutEffect(() => {
-    const h = ref.current?.offsetHeight ?? 0;
-    const middle = rect.top + rect.height / 2 - h / 2;
-    // 贴着窗口底边的一排（座位条、组军底栏）：放旁边会盖住同一排的邻居，上面放得下就放正上方。
-    const above = rect.top - 12 - h;
-    if (!pinned && middle + h > window.innerHeight - 8 && above >= 8) setAt({ left: inside(rect.left), top: above });
-    else setAt({ left: beside, top: Math.max(8, Math.min(middle, window.innerHeight - h - 8)) });
-  }, [rect]);
+    const h = ref.current?.scrollHeight ?? 0;
+    const next = { ...peekAt(rect, box.width, Math.min(h, box.max), view, pinned), tall: pinned && h > box.max };
+    setAt((cur) => (cur.left === next.left && cur.top === next.top && cur.tall === next.tall ? cur : next));
+  });
   // 悬停的那块在鼠标底下被重画掉时，浏览器不发“离开”，放大层会一直盖在地图上：鼠标出了那块的范围就收，再悬停（换了 rect）才重开。
   const [gone, setGone] = useState<DOMRect | null>(null);
   useEffect(() => {
@@ -36,7 +67,11 @@ export function Peek({ rect, width, pinned, children }: { rect: DOMRect; width: 
   if (gone === rect) return null;
   // 挂到 body 上：检视面板这类带毛玻璃（backdrop-filter）的祖先会让 fixed 定位跟着它走。
   return createPortal(
-    <div ref={ref} className={pinned ? "peek pinned" : "peek"} style={{ ...at, width }}>
+    <div
+      ref={ref}
+      className={["peek", pinned && "pinned", box.side && "side", at.tall && "tall"].filter(Boolean).join(" ")}
+      style={{ left: at.left, top: at.top, width: box.width, ...(pinned && { maxHeight: box.max, "--peek-max": `${box.max}px` }) } as CSSProperties}
+    >
       {children}
     </div>,
     document.body,
@@ -125,7 +160,7 @@ export function ZoomArt({ src, className, seat = "p2" }: { src: string; classNam
         <img src={assetUrl(src)} alt="" draggable={false} />
       </button>
       {zoom && (
-        <Peek rect={zoom.rect} width={Math.min(zoom.width, 720, window.innerWidth - 16)} pinned>
+        <Peek rect={zoom.rect} width={Math.min(zoom.width, 720)} pinned>
           <div className={`unit-peek ${seat}`}>
             <img src={assetUrl(src)} alt="" />
           </div>

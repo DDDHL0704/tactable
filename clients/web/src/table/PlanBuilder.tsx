@@ -119,6 +119,14 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   // 按牌名找（ZS-043）：填了就在列出的牌堆里一起找，点牌堆回到只看那一堆。
   const [query, setQuery] = useState("");
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
+  // 换牌堆、改找牌的字都会换掉列表。原来那张牌撤走时等不到鼠标移出，放大图要自己收，不然会挡住找牌框。
+  const browse = (d: string, q: string) => {
+    setDeckOpen(d);
+    setQuery(q);
+    setPeek(null);
+  };
+  // 列表换了以后，别的牌可能正好落到没动的指针下面，浏览器也报移入：记下位置，指针真动了才放大。
+  const pointer = useRef("");
   const [plans, setPlans] = useState<Plan[]>([]);
   const [first] = useState(() => blank(pkg.id));
   const [plan, setPlan] = useState<Plan>(first);
@@ -264,7 +272,12 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
             key={c.id}
             className={n ? `mini-card ${seat} picked` : `mini-card ${seat}`}
             onClick={() => addCard(c.id, 1)}
-            onMouseEnter={(e) => setPeek({ def: c, rect: e.currentTarget.getBoundingClientRect() })}
+            onMouseMove={(e) => {
+              const at = `${e.clientX},${e.clientY}`;
+              if (at === pointer.current) return;
+              pointer.current = at;
+              if (peek?.def !== c) setPeek({ def: c, rect: e.currentTarget.getBoundingClientRect() });
+            }}
             onMouseLeave={() => setPeek(null)}
           >
             <CardFace def={c} />
@@ -364,12 +377,12 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
           {decks.length > 1 ? (
             <div className="pb-cards">
               <div className="pb-side">
-                <input type="search" aria-label="按牌名找" placeholder="牌名" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <input type="search" aria-label="按牌名找" placeholder="牌名" value={query} onChange={(e) => browse(deckOpen, e.target.value)} />
                 <nav className="pb-decks">
                   {decks.map((d) => {
                     const n = pickedIn(d);
                     return (
-                      <button key={d} className={!find && d === deckOpen ? "on" : ""} onClick={() => (setDeckOpen(d), setQuery(""))}>
+                      <button key={d} className={!find && d === deckOpen ? "on" : ""} onClick={() => browse(d, "")}>
                         <span>{d === "command" ? "指令牌" : d}</span>
                         {n > 0 && <b>{n}</b>}
                       </button>
