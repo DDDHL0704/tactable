@@ -18,7 +18,8 @@ public sealed class CardCostTests
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
         var pack = demo with
         {
-            Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Health = 14, Strain = 4 } : u).ToArray(),
+            Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Health = 14, Strain = 4,
+                Attributes = new() { ["strength"] = ["strike"] } } : u).ToArray(),
             Effects = effects
         };
         PackageValidation.Validate(pack);
@@ -87,11 +88,16 @@ public sealed class CardCostTests
              {"type":"compare","ref":"test.attribute","operator":"eq","value":"strength"}]},
            "operations":[{"type":"addDie","pool":"test","die":"strike","count":1}]}
           """);
-        var room = await Game(app, extra);
+        var training = Read("""
+          {"id":"training","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+           "mode":"triggered","timing":["activation.start"],
+           "operations":[{"type":"test","attribute":"strength","target":{"kind":"self"},"difficulty":1,
+             "onSuccess":[{"type":"recover","resource":"damage","amount":1,"target":{"kind":"self"}}]}]}
+          """);
+        var room = await Game(app, training, extra);
         var batch = new RuleBatch("test");
         var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
-        EffectRuntime.Enqueue(rules, RuleTiming.TestBeforeRoll, "test", new("p2", "actor",
-            Values: EffectRuntime.Fields(("test.attribute", "strength"))));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "actor", new(FigureId: "actor"));
         rules.Drain();
         var question = Assert.IsType<PendingChoice>(batch.Choice);
         var payment = Assert.Single(question.Options, option => option.Id != "@skip");
@@ -100,6 +106,7 @@ public sealed class CardCostTests
         rules.Resolve(pay ? payment.Id : "@skip");
         rules.Drain();
         Assert.Null(batch.Choice);
+        Assert.Equal(pay ? 2 : 1, Assert.Single(room.Board.Rolls).Dice.Length);
         Assert.Equal(pay ? 1 : 0, room.Board.Figures[0].Strain);
     }
 }
