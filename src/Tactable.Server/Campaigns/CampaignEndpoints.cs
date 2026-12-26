@@ -108,12 +108,9 @@ internal static class CampaignEndpoints
             if (request.ChoiceId?.StartsWith("preparation:", StringComparison.Ordinal) == true)
                 return Prepare(id, http, store, request.Version, "preparation.effect-choice",
                     (current, seat) => PreparationEffects.Choose(current, seat, request));
-            if (campaign.Story?.PendingBranch(campaign) is not { } branch || branch.Id != request.ChoiceId)
-                throw new CampaignException(StatusCodes.Status409Conflict, "选关待选已过期，请刷新战役");
-            if (campaign.Story.SeatOf(player) != branch.Seat)
-                throw new CampaignException(StatusCodes.Status403Forbidden, "仅指定座位可以选择任务");
-            if (!branch.Options.Any(option => option.Id == request.OptionId))
-                throw new CampaignException(StatusCodes.Status400BadRequest, "选关待选没有这个选项");
+            if (campaign.Story?.NeedsReservation == true)
+                return Results.Ok(CampaignView.Create(store.ReserveMission(id, request, player), player));
+            var branch = CampaignBranch.Require(campaign, request, player);
 
             // 跳过和开房都在写事务中再检查版本，两个并发请求只能成功一个。
             if (request.OptionId == "skip")

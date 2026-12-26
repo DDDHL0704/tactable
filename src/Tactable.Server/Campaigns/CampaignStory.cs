@@ -14,9 +14,21 @@ internal sealed record CampaignSkippedStep(string StepId, string By, int AfterTa
     public StoryText? Story { get; init; }
 }
 
+internal sealed record CampaignReservation(string StepId, string? MissionId = null);
+
 internal sealed record CampaignStory(
     string StorybookId, PackageDef Package, Dictionary<string, Guid> Players, CampaignHero[] Heroes, string? StepId)
 {
+    // 结算时才登记待选。旧档即使已经停在这个节点，也不补发关末选择。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CampaignReservation? Reservation { get; init; }
+    [JsonIgnore]
+    public bool NeedsReservation => Reservation is { MissionId: null };
+    [JsonIgnore]
+    public StoryStep? ReservationTarget => NeedsReservation
+        ? Book.Flow!.Steps.Single(step => step.Id == Reservation!.StepId) : null;
+    [JsonIgnore]
+    public bool ReservedHere => Forced.Length == 0 && Reservation is { MissionId: not null } saved && saved.StepId == StepId;
     public string[]? SideChoices { get; init; }
     public CampaignSkippedStep[] Skipped { get; init; } = [];
     public ForcedMission[] Forced { get; init; } = [];
@@ -39,9 +51,9 @@ internal sealed record CampaignStory(
     [JsonIgnore]
     public bool Finished => StepId is null && Forced.Length == 0;
     [JsonIgnore]
-    public bool CanRegisterSideChoices => Forced.Length == 0 && Step is { Kind: "choice" } choice && IsSideChoice(choice);
+    public bool CanRegisterSideChoices => !NeedsReservation && !ReservedHere && Forced.Length == 0 && Step is { Kind: "choice" } choice && IsSideChoice(choice);
     [JsonIgnore]
-    public StoryStep? SkippableStep => Forced.Length == 0 && Step is { SkipTo: not null } step ? step : null;
+    public StoryStep? SkippableStep => !NeedsReservation && !ReservedHere && Forced.Length == 0 && Step is { SkipTo: not null } step ? step : null;
     [JsonIgnore]
     public string? SkipSeat => UsesDeckAtSideChoice ? "p2" : SkippableStep?.ChooseBy;
 
@@ -65,6 +77,10 @@ internal sealed record CampaignStory(
 
     public (string[] Next, string? ChooseBy) FlowAvailable(CampaignTask[] tasks, CampaignSideDeck? deck = null)
     {
+        if (NeedsReservation)
+            return ([], null);
+        if (ReservedHere)
+            return ([Reservation!.MissionId!], null);
         if (Forced.FirstOrDefault() is { } forced)
             return ([forced.MissionId], null);
         if (Step is { Kind: "mission" } step)
@@ -83,11 +99,13 @@ internal sealed record CampaignStory(
 
     public CampaignBranch? PendingBranch(Campaign campaign)
     {
-        if (campaign.ActiveRoomId is not null || Forced.Length != 0 || Step is not { Kind: "choice" } step
-            || PreparationRules.ReadyBlock(campaign) is not null)
+        if (campaign.ActiveRoomId is not null || (ReservationTarget ?? Step) is not { Kind: "choice" } step)
             return null;
-
-        var (next, seat) = FlowAvailable(campaign.Tasks, campaign.Preparation?.SideDeck);
+        if (!NeedsReservation && (Forced.Length != 0 || PreparationRules.ReadyBlock(campaign) is not null))
+            return null;
+        var (next, seat) = NeedsReservation
+            ? (step.MissionIds!.Where(id => !CampaignTask.IsSettled(campaign.Tasks, id)).ToArray(), step.ChooseBy)
+            : FlowAvailable(campaign.Tasks, campaign.Preparation?.SideDeck);
         if (seat is null)
             return null;
 
@@ -97,16 +115,31 @@ internal sealed record CampaignStory(
             var scenario = Package.Scenarios.Single(scenario => scenario.Id == mission.ScenarioId);
             return new ChoiceOptionView($"mission:{id}", ContentName.Display(scenario.Name, scenario.NameZh));
         }).ToList();
-        if (step.SkipTo is not null && seat == SkipSeat)
-            options.Add(new("skip", "跳过支线"));
+        if (step.SkipTo is not null && (NeedsReservation || seat == SkipSeat))
+            options.Add(new("skip", NeedsReservation ? "跳过" : "跳过支线"));
         if (options.Count == 0)
             return null;
 
+        if (NeedsReservation)
+            return new($"reserve:{campaign.Version}:{step.Id}", seat, step.Id, "campaign.preparation",
+                step.SkipTo is null ? "请选择下一张剧情任务，选定后不能更改" : "请选择要插入的任务，或跳过", [.. options]);
         var side = IsSideChoice(step);
         return new($"campaign:{campaign.Version}:{step.Id}", seat, step.Id,
             side ? "campaign.sideMission" : "campaign.nextMission",
             side ? "请选择支线任务" : "请选择下一关", [.. options]);
     }
+
+    private CampaignReservation? NewReservation(string? nextStepId) =>
+        Book.Flow!.Steps.FirstOrDefault(step => step.Id == nextStepId)?.ReserveStepId is { } target
+            ? new(target) : null;
+
+    public CampaignStory Skip(StoryStep step, string seat, int afterTasks) => this with
+    {
+        Skipped = [.. Skipped, new(step.Id, seat, afterTasks) { Story = step.SkipStory }],
+        StepId = step.SkipTo,
+        SideChoices = null,
+        Reservation = NeedsReservation ? NewReservation(step.SkipTo) : Reservation
+    };
 
     public CampaignStory Advance(CampaignResolution resolved, CampaignTask[] history, string? missionId)
     {
@@ -121,6 +154,9 @@ internal sealed record CampaignStory(
         return this with
         {
             StepId = resolved.NextStepId,
+            // 支线和强制任务不消费后续节点的选择。
+            Reservation = resolved.StepId is null || (Reservation is { } saved && saved.StepId == resolved.NextStepId)
+                ? Reservation : NewReservation(resolved.NextStepId),
             Forced = resolved.Forced,
             AgendaSides = AgendaSides.Where(task => task.MissionId != missionId).ToArray(),
             SideChoices = resolved.StepId is null ? SideChoices : null,
@@ -195,12 +231,15 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
-            Choice = PreparationEffects.Choice(campaign, seat) ?? PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
-            WaitingFor = PreparationEffects.HasEarnedVillainChoice(campaign) ? "p1"
+            Choice = story.NeedsReservation ? branch?.View(seat)
+                : PreparationEffects.Choice(campaign, seat) ?? PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
+            WaitingFor = story.NeedsReservation ? (branch?.Seat == seat ? null : branch?.Seat)
+                : PreparationEffects.HasEarnedVillainChoice(campaign) ? "p1"
                 : PreparationRules.VisibleRound(campaign)?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
             ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
-            NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"
+            NextKind = campaign.ActiveRoomId is not null || story.NeedsReservation ? null : story.Finished ? "epilogue"
+                : story.ReservedHere ? "mission"
                 : story.Forced.Length > 0 ? "forced" : story.Step?.Kind,
             AgendaSideMissionIds = story.Forced.Length == 0 && agendaIds.Length > 0 ? agendaIds : null,
             ResolvedAgendaCardIds = campaign.Preparation is { } preparation
@@ -227,6 +266,17 @@ internal sealed record SkipStoryStepRequest(string StepId, int? Version = null);
 internal sealed record CampaignBranch(string Id, string Seat, string StepId, string Kind, string Prompt,
     ChoiceOptionView[] Options)
 {
+    public static CampaignBranch Require(Campaign campaign, ChooseStoryBranch request, Guid? player)
+    {
+        if (campaign.Story?.PendingBranch(campaign) is not { } branch || branch.Id != request.ChoiceId)
+            throw new CampaignException(StatusCodes.Status409Conflict, "选关待选已过期，请刷新战役");
+        if (campaign.Story.SeatOf(player) != branch.Seat)
+            throw new CampaignException(StatusCodes.Status403Forbidden, "仅指定座位可以选择任务");
+        if (!branch.Options.Any(option => option.Id == request.OptionId))
+            throw new CampaignException(StatusCodes.Status400BadRequest, "选关待选没有这个选项");
+        return branch;
+    }
+
     public ChoiceView View(string seat) => seat == Seat
         ? new(Options.Length, Id, Kind, Prompt, Options)
         : new(Options.Length);
