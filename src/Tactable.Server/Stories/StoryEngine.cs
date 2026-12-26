@@ -9,13 +9,32 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
-internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq, Func<Campaign?>? loadCampaign = null)
+internal sealed partial class StoryEngine
 {
-    private readonly Lazy<Campaign?>? activeCampaign = loadCampaign is null ? null : new(loadCampaign);
-    private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
-    private readonly StoryState state = board.Story!;
-    private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, room.Package.Maps.Single(map =>
-        map.Id == room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!;
+    private readonly RoomState room;
+    private readonly BoardState board;
+    private readonly long seq;
+    private readonly Func<Campaign?>? loadCampaign;
+    private readonly Lazy<Campaign?>? activeCampaign;
+    private readonly MissionScript script;
+    private readonly MapDef initialMap;
+    private readonly StoryState state;
+
+    public StoryEngine(RoomState room, BoardState board, long seq, Func<Campaign?>? loadCampaign = null)
+    {
+        this.room = room;
+        this.board = board;
+        this.seq = seq;
+        this.loadCampaign = loadCampaign;
+        activeCampaign = loadCampaign is null ? null : new(loadCampaign);
+        state = board.Story!;
+        var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        script = scenario.Script!;
+        initialMap = room.Package.Maps.Single(map => map.Id == scenario.MapId);
+    }
+
+    // 同一局可能换阶段，基础地图不变。
+    private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, initialMap)!;
     private StoryRegion[] Regions => StoryDeploymentCells.ResolveRegions(CurrentStage, board);
     private StoryDoor[] Doors => StoryMapReveal.VisibleDoors(CurrentStage, state);
     private readonly List<StoryLog> logs = [];
