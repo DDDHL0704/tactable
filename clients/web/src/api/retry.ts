@@ -38,14 +38,18 @@ export function installNetworkRetry() {
       const el = ev.target;
       const isImg = el instanceof HTMLImageElement;
       if (!isImg && !(el instanceof SVGImageElement)) return;
-      const src = isImg ? el.getAttribute("src") : el.getAttribute("href");
+      const attr = isImg ? "src" : "href";
+      const src = el.getAttribute(attr);
       if (!src?.startsWith("/api/assets/")) return;
-      const tries = Number(el.dataset.retry ?? 0);
+      // 次数记在地址里：同一个节点换了图，次数跟着从头算。
+      const tries = Number(/\?retry=(\d+)$/.exec(src)?.[1] ?? 0);
       if (tries >= DELAYS.length) return;
-      el.dataset.retry = String(tries + 1);
       const next = `${src.split("?")[0]}?retry=${tries + 1}`;
       console.warn(`图片加载失败，${DELAYS[tries]}ms 后重试`, src);
-      setTimeout(() => (isImg ? el.setAttribute("src", next) : el.setAttribute("href", next)), DELAYS[tries]);
+      setTimeout(() => {
+        // 等的时候这个节点可能已经换了图（撤销换图就会），再写就把旧图贴了回去（ZS-039）。
+        if (el.getAttribute(attr) === src) el.setAttribute(attr, next);
+      }, DELAYS[tries]);
     },
     true,
   );

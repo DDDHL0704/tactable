@@ -118,7 +118,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const [deckOpen, setDeckOpen] = useState(decks[0] ?? "");
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [plan, setPlan] = useState<Plan>(() => blank(pkg.id));
+  const [first] = useState(() => blank(pkg.id));
+  const [plan, setPlan] = useState<Plan>(first);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // 方案已经放到桌面、只差洗牌或抽到场上时某一步失败了：记下还差哪几步，重试从失败的那步接着做。
@@ -128,7 +129,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   useEffect(() => {
     api.plans(pkg.id).then((list) => {
       setPlans(list);
-      if (list[0]) setPlan(list[0]);
+      // 列表回来前已经动手选了的，留着他选的（ZS-037）。每次改动都换新对象，还是同一个就是没动过。
+      setPlan((p) => (p === first && list[0] ? list[0] : p));
     }, (e) => setFailure(e.message));
   }, [pkg.id]);
 
@@ -210,7 +212,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const save = async (base = plan) => {
     const stored = await api.savePlan({ ...base, name: base.name.trim() || "开局方案" });
     setPlans((list) => [...list.filter((p) => p.id !== stored.id), stored]);
-    setPlan(stored);
+    // 保存途中又改了、或者换去看别的方案，就不动他手上的这份；编号没变，再点保存还是存到同一份。
+    setPlan((p) => (p === plan ? stored : p));
     return stored;
   };
   // 载入总是把卡按方案顺序追加到牌库底。洗进牌库就紧接着洗一次；

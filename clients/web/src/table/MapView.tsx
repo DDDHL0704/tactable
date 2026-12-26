@@ -501,8 +501,18 @@ export function MapView(props: MapViewProps) {
     dropped.current = null;
   }, [props.moments]);
 
+  /** 这次按下不算数：不交落点，也不当点击。 */
+  const cancelDrag = () => {
+    drag.current = null;
+    setGhost(null);
+    setTrail(null);
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    // 第二根手指落下就不是在拖棋子了（ZS-033）：以前会改成拖它按到的标记，第一根手指一松就把标记挪走。
+    // 手指全部离开之前 isPrimary 一直是 false，中途换手指也不会又拖起来。
+    if (drag.current || !e.isPrimary) return cancelDrag();
     const target = (e.target as Element).closest("[data-figure],[data-token],[data-door],[data-rotate],[data-slot]");
     const figureId = target?.getAttribute("data-figure");
     const tokenId = target?.getAttribute("data-token");
@@ -548,9 +558,7 @@ export function MapView(props: MapViewProps) {
 
   const onPointerUp = (e: React.PointerEvent) => {
     const d = drag.current;
-    drag.current = null;
-    setGhost(null);
-    setTrail(null);
+    cancelDrag();
     if (!d) return;
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
@@ -602,6 +610,8 @@ export function MapView(props: MapViewProps) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      // 系统手势、来电打断时没有 pointerup。
+      onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
       onContextMenu={(e) => e.preventDefault()}
       // 从侧栏备战区把棋子拖进地图（HTML 拖放，和地图内的指针拖动分开）。
@@ -625,7 +635,7 @@ export function MapView(props: MapViewProps) {
         <g transform={`translate(${view.tx},${view.ty}) scale(${view.k})`}>
           <TileBase map={map} />
           {map.background && <TileImage image={map.background} />}
-          {map.images?.map((img, i) => <TileImage key={i} image={img} />)}
+          {map.images?.map((img, i) => <TileImage key={`${i}:${img.assetId}`} image={img} />)}
           {artMode ? showMarks && <TerrainMarks map={map} /> : <Terrain map={map} />}
           {!artMode && <Lighting map={map} />}
           {(props.zonesPinned || ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
