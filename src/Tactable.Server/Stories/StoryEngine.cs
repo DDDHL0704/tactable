@@ -579,7 +579,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var open = DoorOpen(door, board);
         if (!open)
             DoorObjects.RequireManualOpening(room, board, door, seat);
-        var entry = SetDoor(id, open ? "closed" : "open");
+        var entry = SetDoor(id, open ? "closed" : "open", null)!;
         CheckOutsideBatch();
         return entry.Text;
     }

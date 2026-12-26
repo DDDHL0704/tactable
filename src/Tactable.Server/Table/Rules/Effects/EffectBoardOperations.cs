@@ -287,23 +287,9 @@ internal sealed partial class EffectExecution
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
-        var end = path[^1];
-        if (FigureConditionHooks.InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit))
-        {
-            // 被离格响应打断时还没走到，走完剩下的路再写。
-            if (Board.Figures.Find(item => item.Id == figure.Id) is { } moved && moved.X == end.X && moved.Y == end.Y)
-                LogArrival();
-            state.Changed = true;
-            return;
-        }
-        ReplaceFigure(figure with { X = end.X, Y = end.Y });
-        LogArrival();
-        if (rules.Story is not null)
-            rules.RegionMovement = new(Board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);
-        FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
+        FigureConditionHooks.MoveAlongPath(rules, figure, path, push, mobileTransit,
+            end => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end)));
         state.Changed = true;
-
-        void LogArrival() => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end));
     }
 
     private static Cell ReadCell(JsonElement value)

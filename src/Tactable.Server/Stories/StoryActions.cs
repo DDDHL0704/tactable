@@ -67,8 +67,8 @@ internal sealed partial class StoryEngine
         "token.consume" => ConsumeToken(action),
         "token.attachToGroup" => AttachTokenToGroup(action),
         "token.settleGroup" => SettleGroupTokens(action),
-        "door.set" => SetDoor(action.DoorId!, action.State!),
-        "door.restore" => RestoreDoors(action),
+        "door.set" => SetDoor(action.DoorId!, action.State!, timing),
+        "door.restore" => RestoreDoors(action, timing),
         "map.edge.set" => SetMapEdge(action.EdgeId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, action.FigureCount is { } count
@@ -550,13 +550,78 @@ internal sealed partial class StoryEngine
         flipped[tokenId] = seat;
     }
 
-    private StoryLog SetDoor(string id, string target)
+    internal const string DoorPushKind = "story.doorPush";
+    private sealed record DoorPushChoice(PlacementFrame[] Frames, ChoiceContinuation Signals, string[] Selected);
+
+    private List<(FigureView Figure, MovementReach Move)>? PlanDoorPush(MapDef map, IEnumerable<string> edges,
+        string? timing, List<string> selected)
+    {
+        var index = 0;
+        return DoorClosure.Plan(room, board, map, edges, (figure, options) =>
+        {
+            if (batch is null || placementFrames.Count == 0)
+                throw new OperationError("请先移开横跨门的棋子");
+            if (index < selected.Count)
+                return selected[index++];
+            if (options.Length == 1)
+            {
+                selected.Add(options[0].Id);
+                index++;
+                return options[0].Id;
+            }
+            var data = new DoorPushChoice([.. placementFrames], SaveChoiceSignals(timing), [.. selected]);
+            var owner = figure.Owner is "p1" or "p2" ? figure.Owner : batch.Seat;
+            batch.Ask(owner, DoorPushKind, $"为 {GroupDisplay.Figure(board, figure)} 选择最近空位", options,
+                DoorPushKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
+            return null;
+        });
+    }
+
+    public void ResumeDoorPush(string option, JsonElement data)
+    {
+        var pending = data.Deserialize<DoorPushChoice>(Database.Json)!;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        var frame = placementFrames[^1];
+        var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
+        var action = actions![frame.NextAction - 1];
+        List<string> selected = [.. pending.Selected, option];
+        var entry = action.Type == "door.restore" ? RestoreDoors(action, frame.Timing, selected)
+            : SetDoor(action.DoorId!, action.State!, frame.Timing, selected);
+        if (entry is not null)
+        {
+            RecordAction(frame, entry);
+            CheckResult(frame.Timing);
+        }
+        ResumeActionFrames(pending.Signals.Timing);
+    }
+
+    private void PushFromDoors(List<(FigureView Figure, MovementReach Move)> moves)
+    {
+        foreach (var (figure, move) in moves)
+            FigureConditionHooks.MoveAlongPath(batch!, figure, [.. move.Path], true, false,
+                end => batch!.Log("door.push", $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}"));
+    }
+
+    private StoryLog? SetDoor(string id, string target, string? timing, List<string>? selected = null)
     {
         var door = Doors.FirstOrDefault(item => item.Id == id) ?? throw new OperationError("找不到门");
         var edges = board.Map.Edges;
         var wasOpen = DoorOpen(door, board);
         var replaced = DoorObjects.Replaced(board, door);
-        if (target == "removed")
+        if (target == "closed" && !replaced && wasOpen)
+        {
+            var map = board.Map with
+            {
+                Edges = edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = false } : edge).ToArray()
+            };
+            var moves = PlanDoorPush(map, door.EdgeIds, timing, selected ?? []);
+            if (moves is null)
+                return null;
+            board.Map = map;
+            PushFromDoors(moves);
+        }
+        else if (target == "removed")
         {
             if (!replaced)
                 DoorObjects.Remove(board, door);
@@ -576,7 +641,7 @@ internal sealed partial class StoryEngine
         return new("door.set", $"{verb}{DoorLabel.For(board.Map, door)}");
     }
 
-    private StoryLog RestoreDoors(StoryAction action)
+    private StoryLog? RestoreDoors(StoryAction action, string? timing, List<string>? selected = null)
     {
         var stage = CurrentStage;
         var groups = Doors;
@@ -591,13 +656,15 @@ internal sealed partial class StoryEngine
             throw new OperationError("当前地图找不到要恢复的门");
 
         var restoredEdges = targets.SelectMany(door => door.EdgeIds).ToHashSet();
-        foreach (var placed in state.PlacedDoors.Values.Where(door => door.EdgeIds.Any(restoredEdges.Contains)).ToArray())
-        {
-            DoorObjects.Remove(board, placed);
-            ChangeDoorReserve(script.DoorPlacement!.ReserveTrackerId, 1);
-        }
+        // 恢复门时先推演最终地图，等待选格期间不拆门、不退库存。
+        var placedDoors = state.PlacedDoors.Values.Where(door => door.EdgeIds.Any(restoredEdges.Contains)).ToArray();
         var edges = board.Map.Edges.ToDictionary(edge => edge.Id);
+        foreach (var placed in placedDoors)
+            foreach (var edge in placed.EdgeIds)
+                edges.Remove(edge);
         var kept = board.DoorObjects.Keys.ToHashSet();
+        var closing = new List<string>();
+        var opening = new List<string>();
         foreach (var door in targets)
         {
             var present = door.EdgeIds.All(edges.ContainsKey);
@@ -611,11 +678,25 @@ internal sealed partial class StoryEngine
             }
             // 补回地图初值属于布置。已有门改为开启时照常触发开门事件。
             if (present && !wasOpen && action.State == "open")
-                Opened(door.Id);
+                opening.Add(door.Id);
+            if ((!present || wasOpen) && door.EdgeIds.Any(id => !edges[id].Open))
+                closing.AddRange(door.EdgeIds);
         }
 
-        board.Map = board.Map with { Edges = edges.Values.ToArray() };
+        var map = board.Map with { Edges = edges.Values.ToArray() };
+        var moves = PlanDoorPush(map, closing, timing, selected ?? []);
+        if (moves is null)
+            return null;
+        foreach (var placed in placedDoors)
+        {
+            DoorObjects.Remove(board, placed);
+            ChangeDoorReserve(script.DoorPlacement!.ReserveTrackerId, 1);
+        }
+        board.Map = map;
+        foreach (var id in opening)
+            Opened(id);
         DoorObjects.Initialize(board, [.. groups, .. state.PlacedDoors.Values], kept);
+        PushFromDoors(moves);
         var label = action.DoorId is null ? "地图上的门" : DoorLabel.For(board.Map, targets[0]);
         return new("door.restore", $"恢复{label}");
     }
