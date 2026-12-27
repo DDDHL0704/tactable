@@ -945,7 +945,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 |---|---|---|
 | `group.create` | `unitDefId, owner, label?` | 建部署组，按单位卡的 `figures` 生成棋子，放在备战区（坐标为 null） |
 | `group.remove` | `groupId` | 删组和它的棋子 |
-| `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
+| `group.setActivated` | `groupId, activated, reason?` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数。可填修正理由，双方日志可见 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
@@ -989,8 +989,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `roll.modify` | `rollId, damage?, surge?, accuracy?, block?, evade?, dodge?, pierce?, surgeSpent?, note?` | 手动修正，都是增减量 |
 | `attack.apply` | `rollId` | 把净伤害记到目标身上，标记已结算 |
 | `tracker.create` | `name, owner?, value` | |
-| `tracker.set` | `trackerId, value` | |
-| `tracker.adjust` | `trackerId, delta` | |
+| `tracker.set` | `trackerId, value, reason?` | 可填修正理由，双方日志可见。私有计数器的名称和数值仍保密 |
+| `tracker.adjust` | `trackerId, delta, reason?` | 修正理由同 `tracker.set`，省略时沿用原日志 |
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
