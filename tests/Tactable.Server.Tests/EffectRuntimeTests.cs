@@ -15971,6 +15971,107 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("p1", "attack")]
+    [InlineData("p2", "attack")]
+    [InlineData("p1", "skip")]
+    [InlineData("p2", "skip")]
+    [InlineData("p1", "pair")]
+    [InlineData("p2", "pair")]
+    [InlineData("p1", "inserted")]
+    [InlineData("p2", "inserted")]
+    [InlineData("p1", "ability")]
+    [InlineData("p2", "ability")]
+    public async Task CommandResumesAfterOpponent(string seat, string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var other = seat == "p1" ? "p2" : "p1";
+        var unit = seat + "-unit-1";
+        var first = seat + "-card-01";
+        var second = seat + "-card-02";
+        var effects = new List<EffectDef>
+        {
+            Effect("respond", "unit", other + "-unit-1", RuleTiming.CommandCardPlay,
+                """{"type":"choose","choiceId":"reply","required":false,"prompt":"是否回应？","source":[{"id":"yes","label":"回应"}]}""",
+                $$"""
+                {"type":"if","condition":{"type":"compare","ref":"choice.reply","operator":"eq","value":"yes"},
+                 "then":[{"type":"resource","target":"{{other}}","resourceId":"vp-{{other}}","delta":1}]}
+                """),
+            Effect("signal", "unit", unit, RuleTiming.EffectActivate,
+                """{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}""",
+                $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":2}""") with { Mode = "activated" }
+        };
+        if (mode == "inserted")
+            effects.Add(Effect("order", "unit", unit, RuleTiming.ActivationStart,
+                """{"type":"insertAction","actionKind":"attackSpecial","target":{"kind":"self"}}"""));
+        string[] cards = mode == "pair" ? [first, second] : [first];
+        foreach (var card in cards)
+        {
+            var condition = card == first ? "stalled" : "alert";
+            effects.Add(Effect("apply-" + card, "card", card, RuleTiming.CommandCardPlay,
+                $$"""{"type":"applyCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"{{condition}}"}""") with
+            {
+                Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+            });
+            effects.Add(Effect("clear-" + card, "condition", condition, RuleTiming.AttackAfter,
+                $$"""{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"{{condition}}"}"""));
+        }
+        var room = await Create(http, token, [.. effects], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("alert", "警觉", "#ffcc33")],
+            Cards = demo.Cards.Select(c => cards.Contains(c.Id) ? c with
+            {
+                CommandUser = new(null, null, null) { AnyFigure = true,
+                    DeclareAttack = mode == "ability" ? null : "ranged",
+                    DeclareAbility = mode == "ability" ? "signal" : null }
+            } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Health = 20,
+                Attack = new("ranged", ["strike"]), Surges = [], Defense = [] }).ToArray()
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "甲", seat, token);
+        await opponent.Join(room, "乙", other, token);
+        var actor = await Place(player, seat, 1, 1, token);
+        var target = await Place(opponent, other, 3, 1, token);
+        await player.Apply(new { type = "initiative.set", seat }, token);
+        var hand = seat + "-hand";
+        foreach (var card in cards)
+            await player.Apply(new { type = "card.add", defId = card, zoneId = hand }, token);
+        var view = await player.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var plays = view.Zones.Single(z => z.Id == hand).Cards.Select(c =>
+            new { cardId = c.Id, figureId = actor.FigureIds[0] }).ToArray();
+        if (mode == "inserted")
+        {
+            view = await player.Apply(Choose(view, "attack"), token);
+            view = await player.Apply(Choose(view, Assert.Single(plays).cardId), token);
+        }
+        else
+            view = await player.Apply(new { type = "card.playCommands", plays }, token);
+        view = await opponent.View(v => v.Seq == view.Seq && v.Action.Choice?.Id is not null, token);
+        foreach (var _ in cards)
+        {
+            Assert.Equal("是否回应？", view.Action.Choice!.Prompt);
+            view = await opponent.Apply(Choose(view, mode == "skip" ? "@skip" : "yes"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(cards.Length, view.Zones.Single(z => z.Id == seat + "-discard").Cards.Length);
+        Assert.Equal(mode == "skip" ? 0 : cards.Length, view.Trackers.Single(t => t.Id == "vp-" + other).Value);
+        if (mode == "ability")
+            Assert.Equal(2, view.Trackers.Single(t => t.Id == "vp-" + seat).Value);
+        else
+        {
+            var roll = Assert.Single(view.Rolls);
+            Assert.Equal(actor.FigureIds[0], roll.AttackerFigureId);
+            Assert.Equal(target.FigureIds[0], roll.TargetFigureId);
+        }
+        Assert.Empty(view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
+    }
+
+    [Theory]
     [InlineData("attack")]
     [InlineData("wrongType")]
     [InlineData("inserted")]

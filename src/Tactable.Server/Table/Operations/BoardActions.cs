@@ -500,7 +500,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             }
             var owner = figure.Owner is "p1" or "p2" ? figure.Owner : context.Seat;
             context.Ask(owner, DoorPush, $"为 {GroupDisplay.Figure(board, figure)} 选择最近空位", options, DoorPush,
-                JsonSerializer.SerializeToElement(new DoorPushChoice(door.Id, [.. selected]), Database.Json), figureId: figure.Id);
+                JsonSerializer.SerializeToElement(new DoorPushChoice(door.Id, [.. selected]), Database.Json),
+                resumeSeat: context.Seat, figureId: figure.Id);
             return null;
         });
         if (moves is null)
