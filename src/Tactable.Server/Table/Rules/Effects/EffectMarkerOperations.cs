@@ -64,12 +64,18 @@ internal sealed partial class EffectExecution
     {
         if (FindCard(reference) is not { } entry)
             return null;
-        var definition = rules.Room.Package.Cards.FirstOrDefault(definition => definition.Id == entry.Card.DefId);
+        return MarkerCard(entry.Zone, entry.Index);
+    }
+
+    private MarkerHolder MarkerCard(ZoneState zone, int index)
+    {
+        var card = zone.Cards[index];
+        var definition = rules.Room.Package.Cards.FirstOrDefault(definition => definition.Id == card.DefId);
         var label = definition is null ? "牌" : ContentName.Display(definition.Name, definition.NameZh);
-        var owner = entry.Card.SecretOwner ?? entry.Zone.Owner;
-        var audience = entry.Card.SecretOwner is not null || entry.Zone.Visibility != "all"
+        var owner = card.SecretOwner ?? zone.Owner;
+        var audience = card.SecretOwner is not null || zone.Visibility != "all"
             ? StoryVisibility.Only(owner ?? Seat) : null;
-        return new(entry.Card.Id, label, owner, audience, entry.Card.Markers, entry.Index, entry.Zone);
+        return new(card.Id, label, owner, audience, card.Markers, index, zone);
     }
 
     private MarkerHolder? FindDefeatedMarkers(string? id)
@@ -281,6 +287,49 @@ internal sealed partial class EffectExecution
         Pick(choiceKey, options, $"{Source.PromptLabel}，{holder.Label}可花费{label}（剩余 {remaining} 枚）");
     }
 
+    private IEnumerable<MarkerHolder> PlacedMarkers(string id)
+    {
+        foreach (var figure in Board.Figures)
+            if (InstanceMarkers.Count(figure.Markers, id) > 0 && FindMarkerFigure(figure.Id) is { } actor)
+                yield return actor;
+        foreach (var group in Board.Groups)
+            if (InstanceMarkers.Count(group.Markers, id) > 0 && FindMarkerGroup(group.Id) is { } deployment)
+                yield return deployment;
+        foreach (var token in Board.Tokens)
+            if (InstanceMarkers.Count(token.Markers, id) > 0 && FindMarkerToken(token.Id) is { } tokenHolder)
+                yield return tokenHolder;
+        foreach (var zone in Board.Zones.Where(zone => zone.Kind == "play"))
+            for (var index = 0; index < zone.Cards.Count; index++)
+                if (InstanceMarkers.Count(zone.Cards[index].Markers, id) > 0)
+                    yield return MarkerCard(zone, index);
+    }
+
+    private bool TakeFromSupply(MarkerHolder target, string id, string label, int limit)
+    {
+        // 全场共用供应。不可见的持有者也占用实物，但不能列进待选。
+        var used = Board.Figures.Where(EffectRuntime.InPlay).Sum(f => (long)InstanceMarkers.Count(f.Markers, id))
+            + Board.Groups.Sum(g => (long)InstanceMarkers.Count(g.Markers, id))
+            + Board.Tokens.Sum(t => (long)InstanceMarkers.Count(t.Markers, id))
+            + Board.Zones.Where(z => z.Kind == "play").SelectMany(z => z.Cards)
+                .Sum(c => (long)InstanceMarkers.Count(c.Markers, id));
+        if (used < limit)
+            return true;
+        if (!Read<bool>("moveExisting"))
+            return false;
+
+        // 已放置的标记只换位置。确认来源前不扣除，也不触发弃置响应。
+        var sources = PlacedMarkers(id).Where(item => item.Id != target.Id && StoryVisibility.Allows(item.Audience, Seat)
+            && (item.Zone is null || item.Zone.Cards[item.Index].FaceUp)).ToArray();
+        var selected = Pick("markerSupply", sources.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+            $"没有剩余的{label}。可从一处挪到{target.Label}。", optional: true);
+        if (selected is null)
+            return false;
+        var source = sources.Single(item => item.Id == selected);
+        StoreMarkers(source, InstanceMarkers.Change(source.Markers, id, label, -1));
+        LogMarkerChange(source, id, label, -1);
+        return true;
+    }
+
     private void ChangeMarker()
     {
         var holder = SelectMarkerHolder("target", "card");
@@ -297,6 +346,8 @@ internal sealed partial class EffectExecution
         if (delta == 0)
             return;
         var label = InstanceMarkers.Label(holder.Markers, id, ArgText("label"));
+        if (Read<int?>("supplyLimit") is { } limit && !TakeFromSupply(holder, id, label, limit))
+            return;
         var updated = InstanceMarkers.Change(holder.Markers, id, label, delta);
         if (holder.IsFigure && InstanceMarkers.IsPower(id))
             updated = LimitPower(holder, updated);

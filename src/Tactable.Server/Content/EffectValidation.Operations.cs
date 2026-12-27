@@ -1217,6 +1217,11 @@ internal sealed partial class EffectValidation
                     {
                         args.String("label", optional: true);
                         args.Value("delta", String(args["markerId"]) == "power" ? 1 : int.MinValue);
+                        args.Check("supplyLimit", value => Integer(value, 1) && String(args["markerId"]) != "power"
+                            && !PowerMarkerId(args["markerId"]) && Integer(args["delta"], 1) && args["delta"].GetInt32() == 1,
+                            optional: true);
+                        args.Check("moveExisting", value => args.Has("supplyLimit") && value.ValueKind == JsonValueKind.True,
+                            optional: true);
                     }
                     break;
                 case "distributeDamage":

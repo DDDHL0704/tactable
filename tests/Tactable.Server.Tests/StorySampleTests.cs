@@ -90,7 +90,8 @@ public sealed class StorySampleTests
             Assert.DoesNotContain(blocked.Groups, group => group.UnitDefId == "heavy");
             Assert.DoesNotContain(blocked.Figures, figure => figure.Id == waiting.Id);
             Assert.False((await hero.Do(new { type = "figure.move", figureId = waiting.Id, x = 4, y = 1 }, token)).Ok);
-            var deployed = await officer.Apply(new { type = "figure.move", figureId = waiting.Id, x = 4, y = 1 }, token);
+            Assert.False((await officer.Do(new { type = "figure.move", figureId = waiting.Id, x = 4, y = 1 }, token)).Ok);
+            var deployed = await officer.Apply(new { type = "figure.move", figureId = waiting.Id, x = 4, y = 1, reason = "补记剧本布置" }, token);
             Assert.Contains((await hero.View(view => view.Seq == deployed.Seq, token)).Figures, figure => figure.Id == waiting.Id);
             await hero.Apply(new { type = "undo" }, token);
             await hero.Apply(new { type = "undo" }, token);

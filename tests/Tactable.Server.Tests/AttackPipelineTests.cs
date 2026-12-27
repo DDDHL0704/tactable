@@ -5161,7 +5161,8 @@ public sealed class AttackPipelineTests
     {
         var created = await player.Apply(new { type = "group.create", unitDefId, owner }, token);
         var figure = created.Figures.Single(figure => figure.Id == created.Groups[^1].FigureIds[0]);
-        var placed = await player.Apply(new { type = "figure.move", figureId = figure.Id, x, y }, token);
+        var placed = await player.Apply(new { type = "figure.move", figureId = figure.Id, x, y,
+            reason = created.Story is not null && owner == "p1" ? "补记攻击演练站位" : null }, token);
         return placed.Figures.Single(item => item.Id == figure.Id);
     }
 

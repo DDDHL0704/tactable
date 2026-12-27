@@ -344,8 +344,8 @@ public sealed class StoryMapStageTests
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, cancellation);
         var wide = group.Figures.Single(figure => figure.W == 2).Id;
         var figures = group.Figures.Where(figure => figure.W == 1).Select(figure => figure.Id).ToArray();
-        var wideMoved = await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1 }, cancellation);
-        Assert.EndsWith($"移动 {group.Figures.Single(figure => figure.Id == wide).Label} 到第 2 行第 7 列",
+        var wideMoved = await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1, reason = "补记剧本布置" }, cancellation);
+        Assert.EndsWith($"手动修正 {group.Figures.Single(figure => figure.Id == wide).Label} 到 第 2 行第 7 列，理由：补记剧本布置",
             wideMoved.Log[^1].Text);
         await officer.Apply(new { type = "figure.adjust", figureId = wide, damage = 2 }, cancellation);
         await officer.Apply(new { type = "figure.move", figureId = figures[0], x = 1, y = 2, reason = "布置换图前棋子" }, cancellation);
@@ -583,7 +583,7 @@ public sealed class StoryMapStageTests
 
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, cancellation);
         var figureId = group.Figures.First(figure => figure.UnitDefId == "p1-unit-1").Id;
-        var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+        var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3, reason = "补记剧本布置" }, cancellation);
         string? wideId = null;
         if (regionOnly)
         {
@@ -821,7 +821,7 @@ public sealed class StoryMapStageTests
         await officer.Join(roomId, "守卫", "p1", cancellation);
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
         var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
-        var before = await officer.Apply(new { type = "figure.move", figureId, x = 3, y = 3 }, cancellation);
+        var before = await officer.Apply(new { type = "figure.move", figureId, x = 3, y = 3, reason = "补记剧本布置" }, cancellation);
 
         var failed = await officer.Do(new { type = "story.trigger", eventId = "reveal" }, cancellation);
         Assert.False(failed.Ok);
@@ -898,7 +898,7 @@ public sealed class StoryMapStageTests
         var before = await officer.Join(roomId, "守衛", "p1", cancellation);
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, cancellation);
         var figureId = group.Figures.First(figure => figure.UnitDefId == "p1-unit-1").Id;
-        before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+        before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3, reason = "补记剧本布置" }, cancellation);
 
         var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
 
@@ -1355,7 +1355,7 @@ public sealed class StoryMapStageTests
             await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
             var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
             var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
-            var placed = await officer.Apply(new { type = "figure.move", figureId, x = 2, y = 2 }, cancellation);
+            var placed = await officer.Apply(new { type = "figure.move", figureId, x = 2, y = 2, reason = "补记剧本布置" }, cancellation);
             var kept = Assert.Single(restored.Tokens, token => !token.FaceUp);
             var reset = await officer.Apply(new
             {

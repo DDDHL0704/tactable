@@ -54,7 +54,7 @@ public sealed class DefeatOrderTests
         await game.Join(demo with { Effects = [.. effects] });
         await Place("p1", 3, 1, 1);
         var second = await Place("p1", 4, 2, 1, true);
-        var third = await Place("p1", 2, 3, 1, chain);
+        var third = await Place("p1", 2, 3, 0, chain);
         var enemy = await Place("p2", 3, 2, 2);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
         var first = await game.Red.Apply(new { type = "round.end" }, game.Token);

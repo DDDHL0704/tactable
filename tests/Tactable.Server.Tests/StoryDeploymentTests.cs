@@ -9,6 +9,24 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDeploymentTests
 {
     [Fact]
+    public async Task DirectPlacementChecksSingleCellAndAllowsReasonedCorrection()
+    {
+        await using var game = new SkirmishOpeningTests.Game();
+        await game.Join(await game.Demo());
+        var group = await game.Group("p1", 1);
+        var first = await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x = 0, y = 4 }, game.Token);
+        var figureId = group.FigureIds[1];
+        foreach (var (x, y) in new[] { (0, 4), (9, 2), (2, 3) })
+            Assert.False((await game.Red.Do(new { type = "figure.move", figureId, x, y }, game.Token)).Ok);
+
+        var placed = await game.Red.Apply(new { type = "figure.move", figureId, x = 1, y = 4 }, game.Token);
+        Assert.Equal(first.Seq + 1, placed.Seq);
+        var corrected = await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds[2],
+            x = 9, y = 2, reason = "补记落点" }, game.Token);
+        Assert.Equal(9, corrected.Figures.Single(f => f.Id == group.FigureIds[2]).X);
+    }
+
+    [Fact]
     public void MobileExemptionUsesCurrentFigureAndKeepsOtherDeploymentRestrictions()
     {
         var map = new MapDef("hall", "走廊", 3, 1, ["..."], [], null);
@@ -1211,11 +1229,17 @@ public sealed class StoryDeploymentTests
         var reserved = Assert.Single(view.Groups, g => g.UnitDefId == "p1-unit-3");
         Assert.DoesNotContain(visible.Groups, g => g.Id == reserved.Id);
         Assert.DoesNotContain(visible.Figures, f => f.GroupId == reserved.Id);
+        Assert.False((await officer.Do(new { type = "figure.move", figureId = reserved.FigureIds[0], x = 0, y = 4 }, token)).Ok);
         foreach (var unit in new[] { "p1-unit-2", "p1-unit-4" })
         {
             var group = Assert.Single(visible.Groups, g => g.UnitDefId == unit);
             Assert.Equal(group.FigureIds.Length, visible.Figures.Count(f => f.GroupId == group.Id && f.X is null));
+            Assert.False((await officer.Do(new { type = "figure.move", figureId = group.FigureIds[0], x = 0, y = 4 }, token)).Ok);
         }
+        var corrected = await officer.Apply(new { type = "figure.move", figureId = reserved.FigureIds[0],
+            x = 0, y = 4, reason = "补记剧本部署" }, token);
+        Assert.Equal(view.Seq + 1, corrected.Seq);
+        Assert.Equal(0, corrected.Figures.Single(f => f.GroupId == reserved.Id).X);
     }
 
     [Theory]
