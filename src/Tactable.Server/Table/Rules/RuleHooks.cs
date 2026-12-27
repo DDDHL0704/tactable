@@ -34,6 +34,7 @@ internal sealed class RuleHooks
         RuleBatchContext.RegisterCommandOffers(this);
         RegisterContinuation(FigureConditionHooks.ResumePath, FigureConditionHooks.ResumeInterruptedPath);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
+        RegisterContinuation(EffectRuntime.RerollContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectRuntime.MovementContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectRuntime.DamageContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectExecution.RoundStartActivationContinuationId, EffectRuntime.ResumeAfterHooks);

@@ -347,6 +347,14 @@ internal sealed partial class EffectValidation
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 或 attack.powerMarker 时选择");
                         }
                     }
+                    if (operation.Type == "rerollDie" && args.Has("rolledByOwner"))
+                    {
+                        args.Check("rolledByOwner", value => value.ValueKind == JsonValueKind.True);
+                        Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll) && !args.Has("chooseSeat") && !args.Has("opponentRerolls")
+                            && (String(args["pool"]) is "attack" or "defense" || String(args["pool"]) == "attackOrDefense"
+                                && args.Has("count") && Integer(args["count"], 1) && args["count"].GetInt32() == 1),
+                            $"{position}的按骰池归属重掷要求同一方的骰子");
+                    }
                     if (operation.Type == "rerollDie" && args.Has("opponentRerolls"))
                     {
                         args.Check("opponentRerolls", value => value.ValueKind == JsonValueKind.True);
