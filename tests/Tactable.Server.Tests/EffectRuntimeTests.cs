@@ -14,6 +14,63 @@ namespace Tactable.Server.Tests;
 public sealed class EffectRuntimeTests
 {
     [Theory]
+    [InlineData(2, 2, 0, 2)]
+    [InlineData(8, 4, 3, 5)]
+    [InlineData(8, 4, 4, 4)]
+    public async Task MarkerSupplyIsSharedAcrossFigures(int limit, int carried, int other, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var gain = Effect("gain", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"charge","delta":1,"supplyLimit":LIMIT,"target":{"kind":"self"}}"""
+                .Replace("LIMIT", limit.ToString()));
+        var room = TestRoom(package with { Effects = [gain] });
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1) with { Markers = [new("charge", "充能", carried)] };
+        room.Board.Figures.Add(actor);
+        if (other > 0)
+            room.Board.Figures.Add(NoticeFigure("other", "other-group", "p2", Enemy, 2, 1)
+                with { Markers = [new("charge", "充能", other)] });
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("supply"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "supply", new("p1", actor.Id));
+        rules.Drain();
+        Assert.Equal(expected, InstanceMarkers.Count(room.Board.Figures[0].Markers, "charge"));
+    }
+
+    [Theory]
+    [InlineData("tool")]
+    [InlineData("crate")]
+    [InlineData("@skip")]
+    public async Task EmptySupplyAllowsMovingOneMarkerOrLeavingBothInPlace(string choice)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var gain = Effect("gain", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"charge","delta":1,"supplyLimit":2,"moveExisting":true,"target":{"kind":"self"}}""");
+        var room = TestRoom(package with { Effects = [gain] });
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        var play = room.Board.Zones.Single(zone => zone.Id == "p1-play");
+        play.Cards.Add(new("tool", "p1-card-01", true, false) { Markers = [new("charge", "充能", 1)] });
+        room.Board.Tokens.Add(new("crate", null, "箱子", null, 2, 1, true, null) { Markers = [new("charge", "充能", 1)] });
+        var batch = new RuleBatch("supply");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "supply", new("p1", actor.Id));
+        rules.Drain();
+        Assert.Equal(["crate", "tool", "@skip"], batch.Choice!.Options!.Select(item => item.Id));
+        Assert.Null(room.Board.Figures[0].Markers);
+        rules.Resolve(choice);
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(choice == "@skip" ? 0 : 1, InstanceMarkers.Count(room.Board.Figures[0].Markers, "charge"));
+        Assert.Equal(choice == "crate" ? 0 : 1, InstanceMarkers.Count(room.Board.Tokens[0].Markers, "charge"));
+        Assert.Equal(choice == "tool" ? 0 : 1, InstanceMarkers.Count(play.Cards[0].Markers, "charge"));
+    }
+
+    [Theory]
     [InlineData(true, true, 1)]
     [InlineData(true, false, 0)]
     [InlineData(false, true, 0)]
