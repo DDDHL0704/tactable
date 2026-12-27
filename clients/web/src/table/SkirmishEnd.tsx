@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api/rest";
-import type { Seat, TableView, UnitDef } from "../api/types";
+import { otherSeat, type Seat, type TableView } from "../api/types";
 
 const SEATS: Seat[] = ["p1", "p2"];
 
@@ -8,15 +8,15 @@ const SEATS: Seat[] = ["p1", "p2"];
  * 遭遇战结局（#889 判胜）：谁赢、怎么赢的、双方各多少分、各击败了对方几组，下面是看棋盘和再来一局。
  * 盖在棋盘上，点“看棋盘”收起；状态条上的“某方获胜”能再打开。撤销会把结果撤回，这块跟着消失。
  */
-export function SkirmishEnd({ view, units, goal, onClose }: { view: TableView; units: Map<string, UnitDef>; goal: number; onClose: () => void }) {
+export function SkirmishEnd({ view, goal, onClose }: { view: TableView; goal: number; onClose: () => void }) {
   const result = view.skirmishResult!;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const score = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`)?.value ?? 0;
   const bonus = (s: Seat) => view.trackers.filter((t) => t.bonus && t.owner === s).reduce((n, t) => n + t.value, 0);
-  // 击败的对方部署组：组里棋子全被击败才算，费用按部署牌。和服务器同分比较用的“击败费用”是同一个口径。
+  // 击败的对方部署组：组里棋子全被击败才算；同伴不是部署牌，服务器不给分也不算击败费用，这里也不数。
   const defeated = new Set(view.figures.filter((f) => f.defeated).map((f) => f.id));
-  const beaten = (s: Seat) => view.groups.filter((g) => g.owner !== s && g.owner !== null && g.figureIds.length > 0 && g.figureIds.every((id) => defeated.has(id)));
+  const beaten = (s: Seat) => view.groups.filter((g) => g.owner === otherSeat(s) && !g.seatCompanion && !g.companionOfFigureId && g.figureIds.length > 0 && g.figureIds.every((id) => defeated.has(id)));
   // 同分时服务器在日志里写比较依据，有就照抄这句，比笼统的“胜利分领先”准。
   const tie = [...view.log].reverse().find((l) => !l.undone && l.text.startsWith("同分"))?.text;
   const why = result.reason === "elimination" ? "对方棋子全部被击败" : (tie ?? `胜利分先到 ${goal} 且领先`);
@@ -60,7 +60,6 @@ export function SkirmishEnd({ view, units, goal, onClose }: { view: TableView; u
             const extra = bonus(s);
             const total = score(s) + extra;
             const groups = beaten(s);
-            const cost = groups.reduce((n, g) => n + (units.get(g.unitDefId)?.cost ?? 0), 0);
             return [
               i === 1 && (
                 <span key="colon" className="end-colon">
@@ -79,7 +78,7 @@ export function SkirmishEnd({ view, units, goal, onClose }: { view: TableView; u
                 <i className="end-bar">
                   <i style={{ width: `${Math.min(100, (total / goal) * 100)}%` }} />
                 </i>
-                <span className="end-beat">{groups.length > 0 ? `击败 ${groups.length} 组 · ${cost} 点` : "\u00a0"}</span>
+                <span className="end-beat">{groups.length > 0 ? `击败 ${groups.length} 组` : "\u00a0"}</span>
               </div>,
             ];
           })}

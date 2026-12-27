@@ -1336,7 +1336,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onClose={() => setSettling(false)}
           />
         )}
-        {winner && winner !== winSeen && <SkirmishEnd view={live} units={units} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
+        {winner && winner !== winSeen && <SkirmishEnd view={live} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
         {ask && (
           <ReasonAsk
             label={ask.label}
@@ -3658,7 +3658,7 @@ function TokenInspector(p: {
   // 启用补给的任务（桌上有公共补给牌堆）里，英雄方点通用补给箱：只能由在场的已登记英雄领取，领了就抽一张补给牌。
   const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
   const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
-  // 任务标记（D 包）：能拾取、带着走；被带着时写出是谁带着，带着的是自己的棋子就能放下。
+  // 任务标记（D 包）：能拾取、带着走；被带着时写出是谁带着。
   const objective = token.kind === "objective" && !p.scoring;
   const carrier = token.carrierFigureId ? view.figures.find((f) => f.id === token.carrierFigureId) : undefined;
   // 服务器管行动时，正在行动的自己的棋子走 interact：服务器查距离、扣行动，能领箱、拾取或按剧本检定。
@@ -3730,8 +3730,8 @@ function TokenInspector(p: {
         {carrier && (
           <div className="token-carrier">
             {figureName(carrier, p.units)} 带着
-            {/* 定义里关掉了主动放下的（#481）不给按钮，只按规则掉落。 */}
-            {carrier.owner === view.you && def?.allowVoluntaryDrop !== false && (
+            {/* 按规则不能主动放下，定义里写明可以的（#481）才给按钮。 */}
+            {carrier.owner === view.you && def?.allowVoluntaryDrop === true && (
               <button onClick={() => void p.run({ type: "token.drop", tokenId: token.id, figureId: carrier.id }).then((ok) => ok && p.onClose())}>放下</button>
             )}
           </div>
@@ -3947,7 +3947,7 @@ function DoorInspector({
 }
 
 /**
- * 棋子带着的任务标记（D 包）：标记跟着棋子走，地图上和棋子叠在一格。本方的可以放下：
+ * 棋子带着的任务标记（D 包）：标记跟着棋子走，地图上和棋子叠在一格。定义里写明能主动放下的，本方才有按钮：
  * 单格棋子直接放在脚下，大棋子由服务器问放在占的哪一格（待选，地图上有准星）。
  */
 function Carrying({ figure, view, pkg, run }: { figure: Figure; view: TableView; pkg: ContentPackage; run: Run }) {
@@ -3962,7 +3962,7 @@ function Carrying({ figure, view, pkg, run }: { figure: Figure; view: TableView;
           <li key={t.id}>
             <i className="tok-dot" style={{ ["--tok" as string]: t.color ?? def?.color ?? "#aaa" }} />
             带着<b>{tokenName(t, def)}</b>
-            {mine && def?.allowVoluntaryDrop !== false && (
+            {mine && def?.allowVoluntaryDrop === true && (
               <button title="放在这个棋子脚下" onClick={() => void run({ type: "token.drop", tokenId: t.id, figureId: figure.id })}>
                 放下
               </button>

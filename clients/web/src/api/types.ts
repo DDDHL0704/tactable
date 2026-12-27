@@ -217,7 +217,7 @@ export type TokenDef = {
   attackable?: Attackable | null;
   /** 公开正面的标记让所在格多一层地形限制（第 6 节）。 */
   terrain?: "~" | "x" | "#" | null;
-  /** 任务标记和终端（#1144）填 false 时携带者不能主动放下（#481），只按负伤、伤害门槛、剧本这些规则掉落；缺省可以放下。 */
+  /** 带着的任务标记和终端（#1144）按规则不能主动放下，只按负伤、伤害门槛、剧本掉落；填 true 的才能（#481）。 */
   allowVoluntaryDrop?: boolean;
   /** 两面都公开的标记（#1092）：朝下只表示状态，照常带 defId 和名字，按 backImage、backColor 画另一面。 */
   twoSided?: boolean;
@@ -331,6 +331,8 @@ export type Group = {
   setAside?: boolean;
   /** 任务暗放在这一组上的标记（#1098），一枚一项。放的一方看得到 label，对方和旁观者收到空对象，只知道有几枚。 */
   secretMarkers?: { id?: string; label?: string }[];
+  /** 跟着这枚棋子的同伴组。 */
+  companionOfFigureId?: string;
   /** 座位同伴：由效果放上场，没有自己的激活，不进开始激活的候选。 */
   seatCompanion?: boolean;
   /** 随这些单位定义的组一起激活（见 Activation.companionFigureIds），自己也没有激活标记可用。 */
