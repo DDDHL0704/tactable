@@ -1689,6 +1689,44 @@ public sealed class SkirmishOpeningTests
             undo.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id);
     }
 
+    [Theory]
+    [InlineData("p1")]
+    [InlineData("p2")]
+    public async Task LeavingDuringSetupClearsOnlyDepartingArmyEvenAfterOtherSeatUndoes(string readySeat)
+    {
+        await using var game = new Game();
+        await game.JoinStandard(await game.Demo());
+        await game.Group("p1", 3);
+        var blue = await game.Group("p2", 3);
+        await game.Decks();
+        var ready = await (readySeat == "p1" ? game.Red : game.Blue).Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.False((await game.Red.Invoke<TableResult>("TakeSeat", ["p2"], game.Token)).Ok);
+        Assert.True((await game.Red.Invoke<TableResult>("LeaveSeat", [], game.Token)).Ok);
+        var kept = await game.Blue.View(v => v.Seq > ready.Seq, game.Token);
+        Assert.Equal(blue.Id, Assert.Single(kept.Groups).Id);
+        Assert.Equal(15, kept.Zones.Single(z => z.Id == "p2-deck").Count);
+        Assert.Equal(readySeat == "p2", kept.SkirmishReadySeats!.Contains("p2"));
+        Assert.DoesNotContain("p1", kept.SkirmishReadySeats!);
+        await game.Blue.Apply(new { type = "undo" }, game.Token);
+        await game.Restart();
+        Assert.True((await game.Red.Invoke<TableResult>("TakeSeat", ["p1"], game.Token)).Ok);
+        var cleared = await game.Red.View(v => v.You == "p1", game.Token);
+        Assert.Empty(cleared.Groups);
+        Assert.Empty(cleared.Figures);
+        Assert.Empty(cleared.Zones.SelectMany(z => z.Cards));
+        Assert.Empty(cleared.Log);
+        Assert.Null(cleared.UndoTarget);
+        Assert.False((await game.Red.Do(new { type = "undo" }, game.Token)).Ok);
+        Assert.True((await game.Red.Invoke<TableResult>("LeaveSeat", [], game.Token)).Ok);
+        Assert.True((await game.Blue.Invoke<TableResult>("TakeSeat", ["p1"], game.Token)).Ok);
+        var moved = await game.Blue.View(v => v.You == "p1", game.Token);
+        Assert.Empty(moved.Groups);
+        Assert.True((await game.Red.Invoke<TableResult>("TakeSeat", ["p2"], game.Token)).Ok);
+        var other = await game.Red.View(v => v.You == "p2", game.Token);
+        Assert.Empty(other.Groups);
+        Assert.Empty(other.Zones.SelectMany(z => z.Cards));
+    }
+
     internal sealed class Game : IAsyncDisposable
     {
         private readonly TactableApp storage = new();
