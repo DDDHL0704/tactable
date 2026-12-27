@@ -6292,6 +6292,100 @@ public sealed class EffectRuntimeTests
         static int Score(TableView table) => table.Trackers.Single(tracker => tracker.Id == "vp-p1").Value;
     }
 
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("requiredEmpty")]
+    [InlineData("exhaustEmpty")]
+    [InlineData("both")]
+    [InlineData("skip")]
+    [InlineData("readyFirst")]
+    [InlineData("exhaustFirst")]
+    [InlineData("mandatoryTail")]
+    public async Task CardReadinessOrderOffersOnlyUsableChoices(string scenario)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var exhaust = scenario is "exhaustEmpty" or "exhaustFirst";
+        var empty = scenario is "empty" or "requiredEmpty" or "exhaustEmpty";
+        var zone = exhaust ? "p1-play" : "source.cardZone";
+        var targetDef = exhaust ? "p1-card-01" : "p2-card-01";
+        var operation = exhaust ? "exhaust" : "readyCard";
+        var optional = scenario == "requiredEmpty" ? "false" : "true";
+        var select = $$"""
+            {"type":"{{operation}}","zone":"{{zone}}","chooser":"p2","deck":"command","cost":0,"optional":{{optional}},
+             "onSuccess":[{"type":"exhaust","card":"source.card"}]}
+            """;
+        var equipment = Effect("adjust", "card", "p2-card-03", RuleTiming.ActivationStart,
+            scenario == "mandatoryTail" ? [select, """{"type":"exhaust","card":"source.card"}"""] : [select])
+            with { OrderBy = "controller", NameZh = "调整装置" };
+        var response = Effect("signal", "unit", Enemy, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"patrol","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Mode = "activated", OrderBy = "controller", NameZh = "紧急信号", Cost = new() { Strain = 2 }
+        };
+        var room = await Create(http, token, [equipment, response], package => package with
+        {
+            Units = package.Units.Select(u => u.Id == Enemy ? u with { Figures = 1, Strain = 4 } : u).ToArray()
+        }, "campaign");
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "乙", "p2", token);
+        var group = await Place(blue, "p2", 1, 1, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-03" }, token);
+        var owner = exhaust ? red : blue;
+        var added = await owner.Apply(new { type = "card.add", zoneId = exhaust ? "p1-play" : "p2-play", defId = targetDef }, token);
+        var target = Card(added, targetDef).Id;
+        // 重置只选横置牌，横置只选就绪牌。
+        if (exhaust ? empty : !empty)
+            await owner.Apply(new { type = "card.exhaust", cardId = target }, token);
+
+        var view = await blue.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (!empty)
+        {
+            var order = Assert.IsType<ChoiceView>(view.Action.Choice);
+            Assert.Equal("选择先结算的效果", order.Prompt);
+            var options = order.Options!;
+            var first = Assert.Single(options, o => o.Label.Contains("调整装置"));
+            Assert.Contains(options, o => o.Label.Contains("紧急信号"));
+            if (scenario == "mandatoryTail")
+            {
+                Assert.Equal(2, options.Length);
+                return;
+            }
+            Assert.Equal(3, options.Length);
+            Assert.Contains(options, o => o.Id == "@skip" && o.Label == "都不用");
+            if (scenario == "both")
+                return;
+            if (scenario == "skip")
+            {
+                view = await blue.Apply(Choose(view, "@skip"), token);
+                Assert.Null(view.Action.Choice);
+                Assert.False(Card(view, "p2-card-03").Exhausted);
+                Assert.True(Card(view, targetDef).Exhausted);
+                Assert.Equal(0, Assert.Single(view.Figures).Strain);
+                return;
+            }
+            view = await blue.Apply(Choose(view, first.Id), token);
+            Assert.Contains(view.Action.Choice!.Options!, o => o.Id == target);
+            view = await blue.Apply(Choose(view, target), token);
+            Assert.True(Card(view, "p2-card-03").Exhausted);
+            Assert.Equal(exhaust, Card(view, targetDef).Exhausted);
+        }
+        var prompt = Assert.IsType<ChoiceView>(view.Action.Choice);
+        Assert.Contains("紧急信号", prompt.Prompt);
+        Assert.Equal(["发动", "跳过"], prompt.Options!.Select(o => o.Label));
+        view = await blue.Apply(Choose(view, "@skip"), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(0, Assert.Single(view.Figures).Strain);
+        Assert.Equal(!empty, Card(view, "p2-card-03").Exhausted);
+
+        static CardView Card(TableView table, string id) =>
+            table.Zones.SelectMany(z => z.Cards).Single(c => c.DefId == id);
+    }
+
     [Fact]
     public async Task ReadyCardFromSourceZoneKeepsChoicePrivateAndCanBeUndone()
     {

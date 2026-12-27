@@ -2306,8 +2306,10 @@ public sealed class CampaignAgendaTests
     [InlineData(1, "@skip")]
     [InlineData(1, "play")]
     [InlineData(1, "skip-both")]
+    [InlineData(1, "skip-empty-agenda")]
     public async Task SecretAgendaPaysThreatOnlyAfterConfirmation(int threat, string? decision)
     {
+        var order = decision is "skip-both" or "skip-empty-agenda";
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
@@ -2324,9 +2326,15 @@ public sealed class CampaignAgendaTests
                  "operations":[{"type":"changeMarker","target":{"kind":"context","selector":"activation.figure"},
                    "markerId":"signal","delta":1}]}
                 """));
-            if (decision == "skip-both")
+            if (order)
             {
-                package["effects"]!.AsArray().Last()!["orderBy"] = "controller";
+                var agenda = package["effects"]!.AsArray().Last()!;
+                agenda["orderBy"] = "controller";
+                if (decision == "skip-empty-agenda")
+                    agenda["operations"] = JsonNode.Parse("""
+                        [{"type":"readyCard","zone":"p1-play","deckKind":"commanderClass"},
+                         {"type":"finishAgenda","action":"choose"}]
+                        """);
                 package["effects"]!.AsArray().Add(JsonNode.Parse("""
                     {"id":"retire","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
                      "mode":"triggered","timing":["activation.start"],"orderBy":"controller",
@@ -2361,9 +2369,10 @@ public sealed class CampaignAgendaTests
             return;
         }
 
-        if (decision == "skip-both")
+        if (order)
         {
             var options = offered.Action.Choice!.Options!;
+            Assert.Equal(3, options.Length);
             Assert.Single(options, option => option.Label.Contains("立即自毁"));
             Assert.Single(options, option => option.Id == "@skip");
             var skipped = await Choose(officer, offered, "@skip", token);

@@ -573,7 +573,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         && HasDefeatedFigureDeploymentCandidate() && HasSeatCompanionDeploymentCandidate()
         && HasSecretAgendaOpenDeploymentCandidate() && HasRequiredInteractionCandidate()
         && (state.Steps is not [{ Operation.Type: "payOpponentScore" }, ..] || ScorePaymentLimit() > 0)
-        && HasRequiredPowerRecipient() && HasRequiredWeaponExhaustCandidate()
+        && HasRequiredPowerRecipient() && HasOpeningCardCandidate()
         && (!(RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
             || HasRequiredAttackCandidate());
 

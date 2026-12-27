@@ -112,7 +112,8 @@ internal sealed partial class RuleBatchContext
 
     private static bool CanSkip(EffectContinuation state) => state.Awaiting == "$response"
         || state.Source.Definition is { Source.SecretAgenda: true, Mode: not "activated" } && !state.CostPaid
-        || state.Source.Definition.Cost?.Optional == true || EffectRuntime.HasOptionalStart(state);
+        || state.Source.Definition.Cost?.Optional == true || EffectRuntime.HasOptionalStart(state)
+        || EffectExecution.CanSkipCardReadiness(state);
 
     private string? ActivePlayer()
     {
