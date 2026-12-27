@@ -94,6 +94,32 @@ public sealed class SkirmishTokenMarkerTests
         Assert.All(undone.Tokens, token => Assert.Null(token.Markers));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TransferCanStopOnlyAfterTheFirstMarker(bool stop)
+    {
+        await using var game = new Game();
+        var share = Share.Replace("\"amount\":\"all\"", "\"amount\":\"all\",\"allowStop\":true");
+        await game.Join(await Package(game, Fill.Replace("power.block", "power.damage"), share));
+        var receiver = (await Place(game, "p1", 3, 0, 1)).FigureIds[0];
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+
+        var ended = await game.Blue.Apply(new { type = "round.end" }, game.Token);
+        var first = await game.Pending(game.Red, ended);
+        Assert.Equal(receiver, Assert.Single(first.Action.Choice!.Options!).Id);
+        await game.Choose(game.Red, first, receiver);
+        await game.Restart();
+        var second = await game.Red.View(v => v.Action.Choice?.Options is not null, game.Token);
+        Assert.Equal(0, Points(second, "p1"));
+        var skip = Assert.Single(second.Action.Choice!.Options!, option => option.Label == "跳过");
+        var done = await game.Choose(game.Red, second, stop ? skip.Id : receiver);
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(stop ? 1 : 2, Count(done.Figures.Single(f => f.Id == receiver).Markers, "power.damage"));
+        Assert.Equal(stop ? 1 : 0, Count(done.Tokens.Single(t => t.X == 1).Markers, "power.damage"));
+        Assert.Equal(2, Points(done, "p1"));
+    }
+
     [Fact]
     public async Task ControllerSharesTheTokensPowerWithNearbyFriends()
     {

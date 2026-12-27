@@ -729,7 +729,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 部署组标记使用 `objectKind: "deploymentGroup"`。用 `deploymentState: "open"` 选择还在备战区的组。部署成功后，在 `deploy.after` 可用 `{"kind":"context","objectKind":"deploymentGroup","selector":"deploy.groupId"}` 引用该组，并用 `sameGroupAs: "deploy.groupId"` 筛选接收标记的棋子。`markerCount.ref` 也接受可见的部署组实例引用。强化标记的持有上限适用于接收标记的棋子。
 
-`transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。来源也可以是标记物。
+`transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。使用 `destination` 时可加 `allowStop: true`，从第二枚起可以跳过接收者选择，余下的标记留在原处，继续执行后续操作。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。来源也可以是标记物。
 
 标记物身上的标记双方都看得到，随标记物移动，标记物离场时一起消失。例如每轮末，双方把自己控制的补给箱上的强化标记分给箱子所在格或相邻的友军，每个箱子再得 2 分：
 
