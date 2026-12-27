@@ -2872,9 +2872,19 @@ public sealed class AttackPipelineTests
         var view = await attacker.Apply(Attack(patrol.Id, target.Id), token);
         if (covered)
         {
-            var choosing = await defender.View(current => current.Action.Choice?.Options is not null, token);
+            Assert.Equal(0, view.Action.Choice!.OptionCount);
+            Assert.Null(view.Action.Choice.Options);
+            var choosing = await defender.View(current => current.Seq == view.Seq, token);
             Assert.Equal("选择掩体", choosing.Action.Choice!.Prompt);
-            view = await defender.Apply(Choose(choosing, Assert.Single(choosing.Action.Choice.Options!).Id), token);
+            Assert.Equal(cover.Id, Assert.Single(choosing.Action.Choice.Options!).Id);
+            choosing = await defender.Apply(Choose(choosing, cover.Id), token);
+
+            // 掷骰后再确认承伤物件，两次选择都不能让等待席推断标记数量。
+            var waiting = await attacker.View(current => current.Seq == choosing.Seq, token);
+            Assert.Equal(0, waiting.Action.Choice!.OptionCount);
+            Assert.Null(waiting.Action.Choice.Options);
+            Assert.Equal(cover.Id, Assert.Single(choosing.Action.Choice!.Options!).Id);
+            view = await defender.Apply(Choose(choosing, cover.Id), token);
         }
         Assert.Null(view.Action.Choice);
         Assert.True(Assert.Single(view.Rolls).Applied);
