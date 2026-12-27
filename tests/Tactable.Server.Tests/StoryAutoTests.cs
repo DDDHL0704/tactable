@@ -329,6 +329,8 @@ public sealed class StoryAutoTests
         var paused = await hero.Apply(new { type = "round.end" }, token);
         var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
         Assert.Equal("选择信号格", choice.Prompt);
+        Assert.False(JsonSerializer.SerializeToElement(before, Database.Json).TryGetProperty("statusStarting", out _));
+        Assert.True(JsonSerializer.SerializeToElement(paused, Database.Json).GetProperty("statusStarting").GetBoolean());
         var waiting = await guard.View(view => view.Seq == paused.Seq, token);
         Assert.Equal("p2", waiting.Action.WaitingFor);
         // 任务是公开的，等待方也看得到来源，看不到提示和选项。
@@ -336,6 +338,7 @@ public sealed class StoryAutoTests
         Assert.Equal(new ChoiceView(choice.OptionCount) { Source = choice.Source }, waiting.Action.Choice);
         Assert.Equal("activation", paused.Phase);
         Assert.Equal(before.Trackers, paused.Trackers);
+        Assert.True(waiting.StatusStarting);
         // 未部署的组只有指挥官方能看到。两席都要核对暂停、恢复和撤销。
         Assert.DoesNotContain(paused.Groups, item => item.Id == group.Id);
         Assert.True(waiting.Groups.Single(item => item.Id == group.Id).Activated);
@@ -346,6 +349,7 @@ public sealed class StoryAutoTests
         Assert.Equal(paused.Seq, result.Seq);
         Assert.Equal("status", result.Phase);
         Assert.Null(result.Action.Choice);
+        Assert.False(JsonSerializer.SerializeToElement(result, Database.Json).TryGetProperty("statusStarting", out _));
         var level = before.Trackers.Single(tracker => tracker.Id == "threat-level").Value;
         Assert.Equal(before.Trackers.Single(tracker => tracker.Id == "threat").Value + level,
             result.Trackers.Single(tracker => tracker.Id == "threat").Value);
@@ -360,6 +364,7 @@ public sealed class StoryAutoTests
         var undone = await hero.Apply(new { type = "undo" }, token);
         Assert.Equal("activation", undone.Phase);
         Assert.Equal(before.Trackers, undone.Trackers);
+        Assert.False(undone.StatusStarting);
         Assert.DoesNotContain(undone.Groups, item => item.Id == group.Id);
         var restored = await guard.View(view => view.Seq == undone.Seq, token);
         Assert.True(restored.Groups.Single(item => item.Id == group.Id).Activated);
