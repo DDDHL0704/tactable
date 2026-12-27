@@ -99,12 +99,17 @@ public sealed class SkirmishMissionUnitTests
     }
 
     [Theory]
-    [InlineData(4, 5, 5, 5)]   // 标记所在格空着
-    [InlineData(5, 5, null, null)] // 被占了就选最近的空位
-    public async Task ControllingSideGainsAFullGroupOnce(int x, int y, int? unitX, int? unitY)
+    [InlineData(4, 5, 5, 5, true)]
+    [InlineData(4, 5, 5, 5, false)]   // 标记所在格空着
+    [InlineData(5, 5, null, null, false)] // 被占了就选最近的空位
+    public async Task ControllingSideGainsAFullGroupOnce(int x, int y, int? unitX, int? unitY, bool neutral)
     {
         await using var game = new Game();
-        await game.Join(await Package(game, [new("guide", 5, 5)], Join, Keep, Lost));
+        var package = await Package(game, [new("guide", 5, 5)], Join, Keep, Lost);
+        await game.Join(package with
+        {
+            Tokens = package.Tokens.Select(t => t.Id == "guide" ? t with { NeutralFigure = neutral } : t).ToArray()
+        });
         var owner = await Place(game, "p1", 3, x, y);
         await Place(game, "p2", 3, 11, 5);
         await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);

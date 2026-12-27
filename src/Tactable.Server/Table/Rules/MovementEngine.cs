@@ -81,7 +81,7 @@ internal sealed class MovementEngine
         IReadOnlyList<(HashSet<Cell> Cells, HashSet<Cell> Steps)>? directionRegions = null,
         HashSet<Cell>? noStopCells = null, Func<Cell, bool>? blocksExit = null, HashSet<Cell>? forbiddenCells = null,
         bool restrictTerrainEnd = false, HashSet<string>? companionIds = null, Dictionary<Cell, int>? entryCosts = null,
-        HashSet<Cell>? massiveInterior = null)
+        HashSet<Cell>? massiveInterior = null, IEnumerable<Cell>? hostileCells = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -118,6 +118,8 @@ internal sealed class MovementEngine
         _hostile = regular.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner
                 && figure.Owner != "neutral" && mover.Owner != "neutral")
             .SelectMany(figure => figure.Cells).ToHashSet();
+        if (hostileCells is not null && mover.Owner != "neutral")
+            _hostile.UnionWith(hostileCells);
         var cells = mover.Cells.ToArray();
         _startingCells = cells.ToHashSet();
         // 一对端点只能连接单格底座。

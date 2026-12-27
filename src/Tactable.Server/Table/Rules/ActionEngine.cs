@@ -1089,9 +1089,9 @@ internal static class ActionEngine
                        .Select(step => new Cell(step[0], step[1])).ToHashSet())).ToArray()
             : [];
 
-        // 中立单位也限制推动落点。两种限制都不额外收取经过费用。
+        // 标记代表的单位也限制推动落点。穿过敌人的费用由移动规则统一计算。
         var noStopCells = TableGeometry.GroundCells(board, room.Package,
-            def => def.NeutralFigure || voluntary && def.PreventVoluntaryStop)?.ToHashSet();
+            def => def.CountsAsFigure || voluntary && def.PreventVoluntaryStop)?.ToHashSet();
         var blocksExit = voluntary ? ExitRestriction(room, board, figure, figures, mobile) : null;
         var traversal = TableGeometry.TraversalOverride(board, figure, moving: true);
         // 仅在自愿移动的路径图中放行。门仍阻挡视线、计距和推动。
@@ -1111,6 +1111,7 @@ internal static class ActionEngine
             movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board, figure.Owner) : null,
             noExitRegions: noExitRegions, directionRegions: directionRegions, noStopCells: noStopCells,
             blocksExit: blocksExit, restrictTerrainEnd: mobileTransit,
+            hostileCells: TableGeometry.GroundCells(board, room.Package, def => def.HostileFigure),
             entryCosts: voluntary ? TokenEntryCosts.Costs(room, board, figure) : null,
             companionIds: board.Groups.Where(group => group.IsCompanion).SelectMany(group => group.FigureIds).ToHashSet());
     }
