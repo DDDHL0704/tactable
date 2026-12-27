@@ -52,6 +52,38 @@ public sealed class SkirmishDoorTests
     private static bool[] Open(TableView view, params string[] edges) =>
         edges.Select(id => view.Map.Edges.Single(edge => edge.Id == id).Open).ToArray();
 
+    [Theory]
+    [InlineData("token.move")]
+    [InlineData("token.flip")]
+    [InlineData("token.remove")]
+    [InlineData("door.toggle")]
+    [InlineData("door.destroy")]
+    [InlineData("object.adjust")]
+    public async Task BothSeatsSeeManualObjectCorrection(string type)
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, new
+        {
+            id = "east", edgeIds = new[] { "v:1,0", "v:1,1" }, attackable = new { health = 5 }
+        }));
+        var placed = await game.Red.Apply(new { type = "token.place", label = "备用标记", x = 2, y = 2 }, game.Token);
+        var tokenId = placed.Tokens.Last().Id;
+        const string correction = "补记上一步";
+        var target = new { kind = "door", id = "east" };
+        object change = type switch
+        {
+            "token.move" => new { type, tokenId, x = 2, y = 3, correction },
+            "door.toggle" => new { type, doorId = "east", correction },
+            "door.destroy" => new { type, target, correction },
+            "object.adjust" => new { type, target, damage = 1, correction },
+            _ => new { type, tokenId, correction }
+        };
+        var red = await game.Red.Apply(change, game.Token);
+        var blue = await game.Blue.View(view => view.Seq == red.Seq, game.Token);
+        foreach (var view in new[] { red, blue })
+            Assert.Single(view.Log, entry => entry.Seq == red.Seq && entry.Text.Contains(correction));
+    }
+
     [Fact]
     public async Task ManualToggleUsesEveryEdgeEvenForOldClientsAndHonorsLocks()
     {

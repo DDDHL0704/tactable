@@ -965,14 +965,16 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
 | `figure.restore` | `figureId` | 取消击败，回备战区 |
 | `token.place` | `defId?, label?, color?, x, y, faceUp?, owner?` | 放标记物 |
-| `token.move` | `tokenId, x, y` | |
-| `token.flip` | `tokenId` | |
-| `token.remove` | `tokenId` | |
+| `token.move` | `tokenId, x, y, correction?` | 与翻面、移除、开关门、摧毁门、调整物件伤害共用可选字符串 `correction`。去掉首尾空白后非空的理由写进双方战报。私下操作单独公开修正人和理由，保留原操作的可见范围。省略或留空时照旧 |
+| `token.flip` | `tokenId, correction?` | |
+| `token.remove` | `tokenId, reason?, correction?` | 剧本仍用 `reason` 枚举判定移除原因，`correction` 只记战报 |
 | `interact` | `figureId, target?: {kind: "door" \| "token" \| "figure" \| "region", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带且定义允许主动放下的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
-| `door.toggle` | `doorId` 或旧 `edgeId` | 手动开关整扇门。遭遇战关门时，跨门棋子有多个最近空位的，由所属方回答 `door.push`。全部选完后一起关门和移位，一次撤销。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
+| `door.destroy` | `target: {kind: "door", id}, correction?` | 手动摧毁门 |
+| `object.adjust` | `target, damage, correction?` | 手动增减门或标记物的伤害 |
+| `door.toggle` | `doorId` 或旧 `edgeId`，`correction?` | 手动开关整扇门。遭遇战关门时，跨门棋子有多个最近空位的，由所属方回答 `door.push`。全部选完后一起关门和移位，一次撤销。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌。效果中的 `draw` 还可指定目标牌区 |

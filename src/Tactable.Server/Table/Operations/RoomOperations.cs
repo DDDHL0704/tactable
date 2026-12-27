@@ -99,6 +99,7 @@ internal sealed partial class RoomService
                     var payOnSelection = new BoardActions(room, board, seat, input, rules).PaysInteractionOnSelection(type);
                     var action = ActionEngine.BeginAction(rules, type, input, payOnSelection);
                     (text, audience) = ApplyOperation(rules, client, type, input);
+                    text = WithCorrection(rules, type, input, text, audience);
                     if (!payOnSelection && board.SkirmishReadySeats is null)
                         EffectRuntime.AfterOperation(rules, type, input, action);
                     ActionEngine.CompleteAction(rules, type, input, action);
@@ -338,6 +339,28 @@ internal sealed partial class RoomService
         }
     }
 
+    private static string WithCorrection(RuleBatchContext rules, string type, OperationInput input,
+        string text, string? audience)
+    {
+        var correction = type switch
+        {
+            "group.setActivated" or "activation.setActions" or "tracker.adjust" or "tracker.set"
+                => input.OptionalText("reason"),
+            // token.remove 的 reason 是剧本判定用的枚举。
+            "token.move" or "token.flip" or "token.remove" or "door.toggle" or "door.destroy" or "object.adjust"
+                => input.OptionalText("correction"),
+            _ => null
+        };
+        if (correction?.Trim() is not { Length: > 0 } reason)
+            return text;
+        if (audience is null)
+            return $"{text}，修正理由：{reason}";
+
+        // 理由公开，私下的操作内容仍只给原来的席位看。
+        rules.Log("manual.correction", $"{rules.Room.Seats[rules.Seat].Label} 手动修正，理由：{reason}");
+        return text;
+    }
+
     private (string Text, string? Audience) ApplyOperation(RuleBatchContext rules, Client client,
         string type, OperationInput input)
     {
@@ -463,15 +486,6 @@ internal sealed partial class RoomService
             audience = tracker.Owner;
         }
         var description = actions.Apply(type);
-        if (type is "group.setActivated" or "activation.setActions" or "tracker.adjust" or "tracker.set"
-            && input.OptionalText("reason")?.Trim() is { Length: > 0 } correction)
-        {
-            // 理由公开，未揭示的组名和私有计数仍沿用原来的可见范围。
-            if (audience is null)
-                description += $"，修正理由：{correction}";
-            else
-                rules.Log("manual.correction", $"{room.Seats[seat].Label} 手动修正，理由：{correction}");
-        }
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
