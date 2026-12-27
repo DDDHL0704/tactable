@@ -94,10 +94,24 @@ internal sealed partial class RuleBatchContext
         var label = source.PromptLabel;
         if (Board.Figures.Find(item => item.Id == source.FigureId) is { } figure)
             label = $"{GroupDisplay.Figure(Board, figure)} · {label}";
+        // 点选会直接代答开头的确认。把后果放在提示之前，避免窄屏截掉。
+        if (EffectRuntime.HasOptionalStart(state) && state.Steps.Any(step => DefeatsSelf(step.Operation)))
+            label = $"立即自毁 · {label}";
         return new(index.ToString(CultureInfo.InvariantCulture), label) { Source = ChoiceSource.Of(this, source) };
     }
 
+    private static bool DefeatsSelf(Content.EffectOp operation)
+    {
+        if (operation.Arguments is not { } args)
+            return false;
+        if (operation.Type == "defeat" && args.GetValueOrDefault("target") is { ValueKind: JsonValueKind.Object } target)
+            return target.TryGetProperty("kind", out var kind) && kind.GetString() == "self";
+        return operation.Type == "if" && args.GetValueOrDefault("then") is { ValueKind: JsonValueKind.Array } branch
+            && branch.Deserialize<Content.EffectOp[]>(Storage.Database.Json)!.Any(DefeatsSelf);
+    }
+
     private static bool CanSkip(EffectContinuation state) => state.Awaiting == "$response"
+        || state.Source.Definition is { Source.SecretAgenda: true, Mode: not "activated" } && !state.CostPaid
         || state.Source.Definition.Cost?.Optional == true || EffectRuntime.HasOptionalStart(state);
 
     private string? ActivePlayer()
