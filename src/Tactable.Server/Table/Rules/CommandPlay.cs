@@ -11,10 +11,11 @@ internal static partial class CommandPlay
     internal const string Next = "command.next";
     private const string TileChoice = "command.tile";
     private sealed record Play(string CardId, string? FigureId, string? CopyDefId = null);
-    private sealed record Batch(string Seat, Play[] Plays);
+    private sealed record Batch(string Seat, Play[] Plays, InsertedAction? Inserted = null);
 
     internal static void Register(RuleHooks hooks)
     {
+        hooks.RegisterChoice(DeclarationChoice, ResolveDeclaration);
         hooks.RegisterChoice(CopyChoice, ResolveCopy);
         hooks.RegisterChoice(PhysicalChoice, ResolvePhysical);
         hooks.RegisterChoice(CancelChoice, ResolveCancel);
@@ -71,6 +72,9 @@ internal static partial class CommandPlay
         }
         if (plays.Count == 0)
             throw new OperationError("请至少选择一张指令牌");
+        if (plays.Count > 1 && plays.Any(play => rules.Room.Package.Cards.Any(c =>
+            c.Id == HandCard(rules, hand, play.CardId)?.DefId && IsDeclaration(c.CommandUser))))
+            throw new OperationError("宣告行动的指令牌须单独打出");
         var batch = new Batch(seat, [.. plays]);
         if (copying)
             SelectCopies(rules, batch);
@@ -158,14 +162,14 @@ internal static partial class CommandPlay
             : WithCopies(rules, [physical]).FirstOrDefault(c => c.DefId == play.CopyDefId);
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
-            && (response is not null || CommandPlayError(rules, batch.Seat, play, definition, !phase) is null)
+            && (response is not null || CommandPlayError(rules, batch.Seat, play, definition, !phase, batch.Inserted) is null)
             && EligibleForCard(rules, batch.Seat, play.FigureId, card, definition))
         {
             var start = rules.AppendedHookIndex;
             var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId, response is null && !phase);
             var data = JsonSerializer.SerializeToElement(batch, Database.Json);
             // 攻防响应嵌在原攻击内，必须在下一个攻防效果前结清公开和弃牌。
-            if (phase || response is not null)
+            if (phase || response is not null || batch.Inserted is not null)
                 rules.ContinueAfterAppendedHooks(start, Discard, data);
             else
                 rules.EnqueueContinuation(Discard, data);
@@ -235,6 +239,9 @@ internal static partial class CommandPlay
             else if (!definition.CommandCancelNext && !definition.CommandStayInPlay)
                 DiscardPlayed(rules, batch.Seat, id);
         }
+        var user = played is null ? null : rules.Room.Package.Cards.Single(c => c.Id == played.DefId).CommandUser;
+        if (batch.Inserted is not null || IsDeclaration(user))
+            FinishDeclaration(rules, batch, user);
         Continue(rules, batch);
     }
 

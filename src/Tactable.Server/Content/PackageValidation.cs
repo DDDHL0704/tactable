@@ -219,6 +219,15 @@ internal static partial class PackageValidation
                     $"指令牌「{ContentName.Display(card.Name, card.NameZh)}」的 commandCancel 需要固定费用上限或友方组特性，不指定使用棋子");
             if (card.CommandUser is { } user)
             {
+                if (user.DeclareAttack is not null || user.DeclareAbility is not null)
+                {
+                    var plays = package.Effects?.Where(e => e.Source.Kind == "card" && e.Source.Ref == card.Id
+                        && e.Timing.Contains(RuleTiming.CommandCardPlay)).ToArray();
+                    Require(card.CommandWindow is null && plays is [{ Operations: [{ Type: "applyCondition" }] }]
+                        && (user.DeclareAbility is { } ability
+                            ? user.DeclareAttack is null && package.Effects!.Any(e => e.Id == ability && e.Mode == "activated")
+                            : user.DeclareAttack is "any" or "melee" or "ranged"), "指令牌须绑定一次攻击或一项主动能力");
+                }
                 Require(card.Deck == "command" && !(user.Small && (user.Large || user.Massive))
                     && (!user.DuringActivation || card.CommandWindow is null)
                     && (user.AnyFigure || user.AdjacentTerminal || user.DuringActivation || user.AdjacentEnemy || user.VisibleOpposingPair || user.Unique || user.Small || user.Large || user.Massive || user.UnitName is not null

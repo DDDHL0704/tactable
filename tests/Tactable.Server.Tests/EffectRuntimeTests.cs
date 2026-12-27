@@ -15727,6 +15727,83 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, undone.Action.ActionsLeft);
     }
 
+    [Theory]
+    [InlineData("attack")]
+    [InlineData("wrongType")]
+    [InlineData("inserted")]
+    [InlineData("extra")]
+    [InlineData("ability")]
+    public async Task DeclarationCommandStartsOnlyItsMatchingAction(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var effects = new List<EffectDef>
+        {
+            Effect("enabler", "card", card, RuleTiming.CommandCardPlay,
+                """{"type":"applyCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}""") with
+            {
+                Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+            },
+            Effect("clear", "condition", "stalled", RuleTiming.AttackAfter,
+                """{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}"""),
+            Effect("sight", "condition", "stalled", RuleTiming.AttackTargetCheck,
+                """{"type":"modifyAttackSight","ignoreFigures":true}""") with { Mode = "passive" },
+            Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+                """{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}""",
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""") with { Mode = "activated" }
+        };
+        if (mode is "inserted" or "extra")
+            effects.Add(Effect("order", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
+                ? """{"type":"insertAction","actionKind":"attack","target":{"kind":"self"}}"""
+                : """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}""") with
+            {
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
+        var room = await Create(http, token, [.. effects], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+            {
+                CommandUser = new(null, null, null) { AnyFigure = true,
+                    DeclareAttack = mode == "ability" ? null : mode == "wrongType" ? "melee" : "ranged",
+                    DeclareAbility = mode == "ability" ? "signal" : null }
+            } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Health = 20,
+                Attack = new("ranged", ["strike"]), Surges = [], Defense = [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p1", 2, 1, token);
+        var target = await Place(red, "p2", 3, 1, token);
+        var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        Assert.False((await red.Do(play, token)).Ok);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "wrongType")
+        {
+            Assert.False((await red.Do(play, token)).Ok);
+            return;
+        }
+        if (mode == "inserted")
+            view = await red.Apply(Choose(view, "attack"), token);
+        view = await red.Apply(mode is "inserted" or "extra" ? Choose(view, cardId) : play, token);
+        if (mode == "ability")
+            Assert.Equal(2, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        else
+        {
+            var roll = Assert.Single(view.Rolls);
+            Assert.Equal(actor.FigureIds[0], roll.AttackerFigureId);
+            Assert.Equal(target.FigureIds[0], roll.TargetFigureId);
+        }
+        Assert.DoesNotContain("stalled", view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
+    }
+
     [Fact]
     public async Task CommandAttachesToActingGroupAndExhaustsForOneAttack()
     {
