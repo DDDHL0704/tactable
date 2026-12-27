@@ -3298,6 +3298,11 @@ button.initiative:hover {
   align-items: baseline;
   gap: 4px;
 }
+/* 两件武器各排一行时，行首的武器名：和数值前面的名字一个样。 */
+.unit-surges .surge-from {
+  font-size: 11.5px;
+  color: var(--muted);
+}
 .unit-surges .s-surge {
   display: inline-flex;
   align-items: center;

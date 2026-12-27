@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
-import type { ContentPackage, Owner, UnitDef } from "../api/types";
+import type { ContentPackage, Owner } from "../api/types";
 import { finger } from "../ui/finger";
 import { cardImage, UnitSurges } from "./UnitStats";
+import { surgeSets, type Face } from "./weapons";
 
 type Size = { w: number; h: number };
 
@@ -156,9 +157,10 @@ export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: s
 }
 
 /** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动，手机横屏时排到右边。什么都没有时不弹。 */
-export function UnitPeek({ unit, seat, rect, art, pinned, onClose }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean; onClose?: () => void }) {
+export function UnitPeek({ unit, seat, rect, art, pinned, onClose }: { unit: Face; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean; onClose?: () => void }) {
   const img = art ?? unit.image;
-  if (!img && !unit.nameZh?.trim() && !unit.textZh?.trim() && !unit.surges?.length) return null;
+  const surges = surgeSets(unit).length > 0;
+  if (!img && !unit.nameZh?.trim() && !unit.textZh?.trim() && !surges) return null;
   return (
     <Peek rect={rect} width={300} wide={508} pinned={pinned} onClose={onClose}>
       {img && (
@@ -168,16 +170,22 @@ export function UnitPeek({ unit, seat, rect, art, pinned, onClose }: { unit: Uni
       )}
       <div className="peek-side">
         <div className="peek-notes">
-          <ZhNote name={unit.name} nameZh={unit.nameZh} text={unit.textZh} extra={unit.surges?.length ? <UnitSurges surges={unit.surges} /> : null} />
+          <ZhNote name={unit.name} nameZh={unit.nameZh} text={unit.textZh} extra={surges ? <UnitSurges unit={unit} /> : null} />
         </div>
       </div>
     </Peek>
   );
 }
 
-/** 放大层画出来的几项（卡图、名字、中文说明、涌动）一样，就算同一面。 */
-const sameFace = (a: UnitDef, b: UnitDef) =>
-  a.image === b.image && a.cardId === b.cardId && a.name === b.name && a.nameZh === b.nameZh && a.textZh === b.textZh && a.surges === b.surges;
+/** 放大层画出来的几项（卡图、名字、中文说明、涌动）一样，就算同一面。武器每次渲染都新拼一份，按内容比。 */
+const sameFace = (a: Face, b: Face) =>
+  a.image === b.image &&
+  a.cardId === b.cardId &&
+  a.name === b.name &&
+  a.nameZh === b.nameZh &&
+  a.textZh === b.textZh &&
+  a.surges === b.surges &&
+  JSON.stringify(a.weapons) === JSON.stringify(b.weapons);
 
 /**
  * 点开的大图：再点同一处、点别处或按 Esc 关掉。触屏没有悬停，靠点开看。
@@ -234,10 +242,10 @@ export function ZoomArt({ src, className, seat = "p2" }: { src: string; classNam
 
 /** 悬停哪个单位就放大哪个：返回放大层状态和要挂到触发元素上的事件。给了内容包就按 cardId 放卡面牌的图。 */
 export function useUnitPeek(pkg?: ContentPackage) {
-  const [peek, setPeek] = useState<{ key: string; unit: UnitDef; seat: Owner; rect: DOMRect } | null>(null);
+  const [peek, setPeek] = useState<{ key: string; unit: Face; seat: Owner; rect: DOMRect } | null>(null);
   // 每次渲染时触发元素按当前这一面登记（负伤的英雄是负伤面）。
-  const latest = useRef(new Map<string, UnitDef>());
-  const bind = (unit: UnitDef | undefined, seat: Owner) => {
+  const latest = useRef(new Map<string, Face>());
+  const bind = (unit: Face | undefined, seat: Owner) => {
     if (!unit) return {};
     const key = `${seat}:${unit.id}`;
     latest.current.set(key, unit);

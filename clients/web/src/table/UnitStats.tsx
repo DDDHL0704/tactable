@@ -1,7 +1,8 @@
 // 单位数值的几块小件：棋子详情、部署组卡和建战役选英雄共用。
 
 import type { ContentPackage, SurgeOption, UnitDef } from "../api/types";
-import { ATTRIBUTE_NAMES, zhName } from "./labels";
+import { ATTRIBUTE_NAMES, surgeText, zhName } from "./labels";
+import { surgeSets, type Face } from "./weapons";
 
 const ATTRIBUTE_ORDER = Object.keys(ATTRIBUTE_NAMES);
 
@@ -42,10 +43,12 @@ function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
  * 单位的基本数值，每项前面写上名字（生命 5、速度 4、攻击骰 蓝 蓝）：只有图标和数字时新手看不懂。
  * health=false 时不显示生命和耐力：详情里另有可增减的计数。
  * speed 是在场棋子的当前速度（服务器已算好加成），没有就用牌面值。
+ * 攻击骰看手上的武器，有两件以上就一件一项、写武器名；没有武器才用单位自己的。
  * unarmed：正在徒手攻击（服务器把攻击叫“徒手攻击”），掷的不是牌面这几颗，就不写攻击骰。
  */
-export function UnitStats({ unit, pkg, health = true, hp, speed, unarmed }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number; unarmed?: boolean }) {
+export function UnitStats({ unit, pkg, health = true, hp, speed, unarmed }: { unit: Face; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number; unarmed?: boolean }) {
   const changed = speed != null && speed !== unit.speed;
+  const attacks = unit.weapons?.length ? unit.weapons : unarmed ? [] : [{ id: unit.id, name: "", attack: unit.attack }];
   return (
     <div className="unit-stats">
       {health && (
@@ -64,12 +67,15 @@ export function UnitStats({ unit, pkg, health = true, hp, speed, unarmed }: { un
         <small>速度</small>
         {speed ?? unit.speed}
       </span>
-      {!unarmed && (
-        <span>
-          <small>{unit.attack.type === "melee" ? "近战攻击骰" : "远程攻击骰"}</small>
-          <DiceRow pkg={pkg} ids={unit.attack.dice} />
-        </span>
-      )}
+      {attacks.map(({ id, name, attack }) => {
+        const reach = attack.type === "melee" ? "近战" : "远程";
+        return (
+          <span key={id}>
+            <small>{attacks.length > 1 ? `${name} ${reach}` : `${reach}攻击骰`}</small>
+            <DiceRow pkg={pkg} ids={attack.dice} />
+          </span>
+        );
+      })}
       <span>
         <small>防御骰</small>
         <DiceRow pkg={pkg} ids={unit.defense} />
@@ -92,15 +98,15 @@ export function SurgeIcon() {
   );
 }
 
-/** 一项涌动做什么：有中文说明用中文，没有用原文，都没有就按数值拼。 */
-const surgeText = (s: SurgeOption) =>
-  s.textZh?.trim() || s.text || [s.damage ? `+${s.damage} 伤害` : "", s.pierce ? `穿透 ${s.pierce}` : ""].filter(Boolean).join(" ");
+/** 单位的涌动一项项排开：花几个涌动、做什么；有中文时原文放悬停提示。有两件武器时各排一行，前面写武器名。 */
+export function UnitSurges({ unit }: { unit: Face }) {
+  return surgeSets(unit).map((set) => <SurgeRow key={set.id} from={set.from} surges={set.surges} />);
+}
 
-/** 单位的涌动一项项排开：花几个涌动、做什么；有中文时原文放悬停提示。 */
-export function UnitSurges({ surges }: { surges?: SurgeOption[] | null }) {
-  if (!surges?.length) return null;
+function SurgeRow({ from, surges }: { from?: string; surges: SurgeOption[] }) {
   return (
     <ul className="unit-surges">
+      {from && <li className="surge-from">{from}</li>}
       {surges.map((s, i) => (
         <li key={i} title={s.textZh?.trim() && s.text ? s.text : undefined}>
           <b className="s-surge">
@@ -115,13 +121,13 @@ export function UnitSurges({ surges }: { surges?: SurgeOption[] | null }) {
 }
 
 /** 单位牌上的能力（按行分段）和涌动：棋子详情里一直列着，不用等掷骰才看到涌动。 */
-export function UnitAbilities({ unit }: { unit: UnitDef }) {
+export function UnitAbilities({ unit }: { unit: Face }) {
   const text = unit.textZh?.trim();
-  if (!text && !unit.surges?.length) return null;
+  if (!text && surgeSets(unit).length === 0) return null;
   return (
     <div className="unit-text">
       {text?.split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}
-      <UnitSurges surges={unit.surges} />
+      <UnitSurges unit={unit} />
     </div>
   );
 }

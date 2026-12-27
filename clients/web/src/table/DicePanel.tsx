@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, RollTest, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
 import { useReveal } from "../ui/reveal";
 import { figureFace } from "./activation";
 import { hintsFor } from "./conditionHints";
-import { attributeName, damageText, figureName, zhName } from "./labels";
+import { attributeName, damageText, figureName, surgeText, zhName } from "./labels";
 import { landTimes, reducedMotion } from "./moments";
 import { targetName } from "./objects";
 import { SurgeIcon } from "./UnitStats";
+import { surgeSets } from "./weapons";
 
 type Props = {
   view: TableView;
@@ -500,8 +501,9 @@ function RollCard(p: {
   const locked = !p.seated || r.applied || Boolean(r.automatic) || Boolean(p.view.action?.choice);
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
-  // 负伤的英雄用负伤面的涌动效果；遭遇战附了专属升级牌的用牌上换的涌动（#1056）。
+  // 英雄用手上武器的涌动，没有武器的按当前这一面；遭遇战附了专属升级牌的用牌上换的涌动（#1056）。
   const unit = attacker ? figureFace(units.get(attacker.unitDefId), attacker, p.view, p.pkg) : undefined;
+  const surges = unit ? surgeSets(unit) : [];
   const t = r.tally;
   const fall = r.kind === "attack" ? fallOf(r, p.view) : null;
   const pools = r.kind === "attack" ? (["attack", "defense"] as const) : r.kind === "test" ? (["test"] as const) : (["free"] as const);
@@ -626,27 +628,35 @@ function RollCard(p: {
         </Reveal>
       )}
       {/* 花涌动和结算按钮带着结果（够不够花、伤害几点），也跟汇总一起落定后淡入。 */}
-      {t && !locked && unit && (unit.surges?.length ?? 0) > 0 && (
+      {t && !locked && surges.length > 0 && (
         <Reveal after={settled} token={anim?.token} className="surge-buttons">
           <span className="surge-lead">花涌动：</span>
-          {unit.surges!.map((s, i) => {
-            // 有中文说明就按中文显示、记日志，原文放悬停提示；有说明时不再重复按数值拼的“+1 伤害”。
-            const text = s.textZh?.trim() || s.text || "";
-            return (
-              <button
-                key={i}
-                disabled={t.netSurge < s.cost}
-                title={s.textZh?.trim() && s.text ? s.text : undefined}
-                onClick={() => op({ type: "roll.modify", surgeSpent: s.cost, damage: s.damage ?? 0, pierce: s.pierce ?? 0, note: text || undefined })}
-              >
-                <span className="s-surge">
-                  {sym.surge}
-                  {s.cost}
-                </span>
-                {text || [s.damage ? `+${s.damage} 伤害` : "", s.pierce ? `穿透 ${s.pierce}` : ""].filter(Boolean).join(" ")}
-              </button>
-            );
-          })}
+          {/* 手动掷骰不记用的是哪件武器，有两件就都列出来，按武器名分开。 */}
+          {surges.map((set) => (
+            <Fragment key={set.id}>
+              {set.from && <span className="surge-lead">{set.from}</span>}
+              {set.surges.map((s, i) => {
+                // 有中文说明就按中文显示、记日志，原文放悬停提示；有说明时不再重复按数值拼的“+1 伤害”。
+                const text = surgeText(s, p.pkg.conditions);
+                return (
+                  <button
+                    key={i}
+                    disabled={t.netSurge < s.cost}
+                    title={s.textZh?.trim() && s.text ? s.text : undefined}
+                    onClick={() =>
+                      op({ type: "roll.modify", surgeSpent: s.cost, damage: s.damage ?? 0, pierce: s.pierce ?? 0, accuracy: s.accuracy ?? 0, note: text || undefined })
+                    }
+                  >
+                    <span className="s-surge">
+                      {sym.surge}
+                      {s.cost}
+                    </span>
+                    {text}
+                  </button>
+                );
+              })}
+            </Fragment>
+          ))}
         </Reveal>
       )}
       {r.test ? (

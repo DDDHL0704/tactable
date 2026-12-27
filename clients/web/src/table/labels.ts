@@ -1,4 +1,26 @@
-import type { Figure, Group, InstanceMarker, Token, TokenDef, UnitDef } from "../api/types";
+import type { ConditionDef, Figure, Group, InstanceMarker, SurgeOption, Token, TokenDef, UnitDef } from "../api/types";
+
+/**
+ * 一项涌动做什么：有中文说明用中文，没有用原文，都没有就按数值拼。
+ * 武器牌上的涌动大多只填数值，拼法和服务器待选项里的一致，状态名从内容包取。
+ */
+export function surgeText(s: SurgeOption, conditions: ConditionDef[] = []): string {
+  const text = s.textZh?.trim() || s.text;
+  if (text) return text;
+  const condition = conditions.find((c) => c.id === s.condition);
+  return [
+    s.damage ? `+${s.damage} 伤害` : "",
+    s.pierce ? `穿透 ${s.pierce}` : "",
+    s.accuracy ? `+${s.accuracy} 精度` : "",
+    s.blast ? `爆炸 ${s.blast}` : "",
+    s.cleave ? `顺劈 ${s.cleave}` : "",
+    s.recoverDamage ? `恢复 ${s.recoverDamage} 点伤害` : "",
+    s.recoverStrain ? `恢复 ${s.recoverStrain} 点疲劳` : "",
+    s.condition ? `${s.conditionOnAttacker ? "自身" : "目标"}获得${condition ? zhName(condition) : s.condition}` : "",
+  ]
+    .filter(Boolean)
+    .join("，");
+}
 
 /**
  * 一次命中打了多少，骰卡和战报都用这一句。目标剩的生命不够扣，或者伤害被效果改掉、减掉时，
