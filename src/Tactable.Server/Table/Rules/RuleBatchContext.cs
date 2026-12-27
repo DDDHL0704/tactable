@@ -56,8 +56,20 @@ internal sealed partial class RuleBatchContext
     internal Dictionary<string, InstanceMarkerView[]> DefeatedMarkers => batch.DefeatedMarkers;
     internal HashSet<string> ScoredGroups => batch.ScoredGroups;
     internal Dictionary<string, int> DefeatSteps => batch.DefeatSteps;
-    internal void BeginDamageStep() => batch.DamageStep++;
-    internal void RecordLethalDamage(string id) => batch.DefeatSteps[id] = batch.DamageStep;
+    internal int DamageStep => batch.DamageStep;
+    private int? areaDamageStep;
+
+    internal void RunDamageStep(int? sharedStep, Action execute)
+    {
+        // 只给本次操作共用步号。响应和后续爆炸继续使用递增序号。
+        var previous = areaDamageStep;
+        areaDamageStep = sharedStep;
+        batch.DamageStep++;
+        try { execute(); }
+        finally { areaDamageStep = previous; }
+    }
+
+    internal void RecordLethalDamage(string id) => batch.DefeatSteps[id] = areaDamageStep ?? batch.DamageStep;
     internal void RequestScoreCheck() => batch.ScorePending = true;
 
     internal void SettleScore()

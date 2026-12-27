@@ -9,7 +9,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
     int AbilityDepth = 0, int? AttacksLeft = null, string? Seat = null, EffectSeatLoop? SeatLoop = null,
-    string? AbilityId = null, EffectCompletion? FinishAbility = null);
+    string? AbilityId = null, EffectCompletion? FinishAbility = null, int? DamageStep = null);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
@@ -617,8 +617,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             {
                 // 同一步里的范围伤害同时结算，随后单独击败来源则是下一步。
                 if (rules.Room.Mode == "skirmish")
-                    rules.BeginDamageStep();
-                execute(this);
+                    rules.RunDamageStep(step.DamageStep, () => execute(this));
+                else
+                    execute(this);
             }
             if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
