@@ -9,6 +9,7 @@ import { origName, zhName } from "../table/labels";
 import { MapCover } from "../table/MapThumb";
 import { usePinned, ZoomArt } from "../table/Peek";
 import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
+import { roomEntry } from "./activeChoices";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, reserving, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
@@ -150,8 +151,7 @@ function HeroSheet({ unit, pkg, classDeck }: { unit: UnitDef; pkg: ContentPackag
  * 存进存档后每个任务开局按场景的部署区自动摆上。
  * 启用整备的书由指挥官方建档，英雄只能选书里配了职业组的单位（契约第 12 节）。
  * 战役按规则带 2～4 名英雄（两人、三人时服务器开任务会发补偿），人数不对时不能建，按钮旁写原因。
- * 英雄名单旁边是正在看的那位的卡面：鼠标指着、键盘停着就看，点一下选上或取消；
- * 触屏没有悬停，第一下只看，再点同一位才选上或取消（和待选按钮的触屏做法一样）。
+ * 英雄名单旁边是正在看的那位的卡面：鼠标指着、键盘停着就看；点一下选上或取消，同时换成看这一位，触屏也只要点一下。
  */
 export function BookSetup(props: { book: Storybook; pkg: ContentPackage; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
   const { book, pkg, busy, onBack, onCreate } = props;
@@ -178,11 +178,8 @@ export function BookSetup(props: { book: Storybook; pkg: ContentPackage; busy?: 
   const [look, setLook] = useState<string | null>(null);
   const listed = groups.flatMap((g) => g.units);
   const shown = listed.find((u) => u.id === look) ?? listed.find((u) => picked.includes(u.id)) ?? listed[0];
-  const touch = useRef(false);
-  const [armed, setArmed] = useState<string | null>(null);
   const press = (id: string) => {
     setLook(id);
-    if (touch.current && armed !== id) return setArmed(id);
     toggle(id);
   };
   // 收回到只看英雄时，隐藏的单位也要移出阵容，免得建档时一起送出。
@@ -246,7 +243,6 @@ export function BookSetup(props: { book: Storybook; pkg: ContentPackage; busy?: 
                       aria-disabled={picked.length >= HEROES_MAX && !picked.includes(u.id)}
                       aria-current={shown?.id === u.id}
                       title={origName(u)}
-                      onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
                       onMouseEnter={() => setLook(u.id)}
                       onFocus={() => setLook(u.id)}
                       onClick={() => press(u.id)}
@@ -421,7 +417,7 @@ export function Journey(props: {
   progress: CampaignStory;
   pkg: ContentPackage | null;
   activeRoomId?: string | null;
-  /** 任务房间在等本人选择（#672）：“回到任务”改写成“回房选择”。 */
+  /** 任务房间在等本人选择（#672），按钮上写出来（roomEntry）。 */
   choosing?: boolean;
   busy?: boolean;
   onStart: (missionId: string) => void;
@@ -562,7 +558,7 @@ export function Journey(props: {
           {activeRoomId ? (
             <>
               <a className="story-go" href={`#/room/${encodeURIComponent(activeRoomId)}`}>
-                {props.choosing ? "回房选择" : "回到任务"}
+                {roomEntry(activeRoomId, progress.active, Boolean(props.choosing))}
               </a>
               {onAbandon && (
                 <button className="story-quiet" disabled={busy} onClick={onAbandon}>

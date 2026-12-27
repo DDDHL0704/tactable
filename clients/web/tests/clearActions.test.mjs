@@ -1,0 +1,94 @@
+// 按钮能不能点、写什么：标记详情的互动、只有一个目标的“互动”、同名选项、出错条、进房按钮。写法同 weapons.test.mjs。
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  configFile: false,
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  logLevel: "error",
+  appType: "custom",
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+});
+after(() => vite.close());
+const { soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
+const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
+
+const interact = (o) => ({ id: "interact", type: "interact", label: "互动", enabled: true, targetIds: ["box"], ...o });
+const table = (o = {}) => ({
+  you: "p2",
+  activation: { seat: "p2", figureId: "hero" },
+  action: { activeSeat: "p2", figureId: "hero", choice: null, available: [interact(o.interact)] },
+  ...o.view,
+});
+
+test("激活中：箱子在服务器列的目标里才能点，隔着墙的跟着状态条变灰", () => {
+  assert.deepEqual(tokenUse(table(), ["box"], false), { actor: "hero", target: "box", reason: null });
+  // 附加格点的是整个物件，目标可能只列了主标记。
+  assert.equal(tokenUse(table(), ["part", "box"], false).target, "box");
+  assert.deepEqual(tokenUse(table(), ["far"], false), { actor: "hero", target: null, reason: "不在互动范围内" });
+  assert.equal(tokenUse(table({ interact: { enabled: false, reason: "没有合法目标" } }), ["box"], false).reason, "没有合法目标");
+});
+
+test("轮到对方、有待选、还没选棋子时都不能点", () => {
+  const foe = { seat: "p1", figureId: "guard" };
+  assert.equal(tokenUse(table({ view: { activation: foe } }), ["box"], false).reason, "轮到对方行动");
+  const base = table().action;
+  assert.equal(tokenUse(table({ view: { activation: null, action: { ...base, activeSeat: "p1" } } }), ["box"], false).reason, "轮到对方行动");
+  assert.equal(tokenUse(table({ view: { action: { ...base, choice: { id: "c" } } } }), ["box"], false).reason, "等选择完成");
+  assert.equal(tokenUse(table({ view: { action: { ...base, figureId: null } } }), ["box"], false).reason, "先选要行动的棋子");
+});
+
+test("两次激活之间照旧能补记，拾取不行；自由桌面不看轮到谁，旧服务器全放行", () => {
+  const between = { activation: null, action: { ...table().action, figureId: null } };
+  assert.deepEqual(tokenUse(table({ view: between }), ["box"], false), { actor: null, target: null, reason: null });
+  assert.equal(tokenUse(table({ view: between }), ["box"], true).reason, "开始激活后才能拾取");
+  const free = { freeSetup: true, activation: null, action: { ...between.action, activeSeat: "p1" } };
+  assert.equal(tokenUse(table({ view: free }), ["box"], false).reason, null);
+  assert.equal(tokenUse({ you: "p2", activation: null }, ["box"], true).reason, null);
+});
+
+test("“互动”只有一个目标时写会做什么", () => {
+  assert.equal(soleInteraction(interact({ targetLabels: { box: "领取补给箱" } })), "领取补给箱");
+  assert.equal(soleInteraction(interact({ targetLabels: { box: "互动：控制台" } })), "控制台");
+  // 区域的编号两处都列，算一个。
+  assert.equal(soleInteraction(interact({ targetIds: ["r"], targetRegions: [{ id: "r" }], targetLabels: { r: "撤离（1 移动点）" } })), "撤离（1 移动点）");
+  assert.equal(soleInteraction(interact({ targetIds: ["box", "door"], targetLabels: { box: "领取补给箱" } })), null);
+  assert.equal(soleInteraction(interact({ enabled: false, targetLabels: { box: "领取补给箱" } })), null);
+  assert.equal(soleInteraction(interact()), null);
+});
+
+test("只有同名的按钮带位置", () => {
+  const items = [
+    { label: "哨兵", at: { x: 2, y: 0 } },
+    { label: "哨兵", at: { x: 5, y: 3 } },
+    { label: "补给箱", at: { x: 1, y: 1 } },
+    { label: "跳过", at: null },
+    { label: "跳过", at: null },
+  ];
+  assert.deepEqual(placed(items).map((i) => i.label), ["哨兵（第 1 行第 3 列）", "哨兵（第 4 行第 6 列）", "补给箱", "跳过", "跳过"]);
+});
+
+test("出错条：连上后改口，等对方选时不提撤销，过了就收起", () => {
+  const lost = { text: "正在重新连接，这步没有发出", code: "notSent" };
+  assert.equal(errorText(lost, false, null), lost.text);
+  assert.equal(errorText(lost, true, null), "连接已恢复，上一步没有发出");
+  const pending = { text: "还有待选，请先完成选择或撤销", code: "choicePending" };
+  assert.equal(errorText(pending, true, "me"), pending.text);
+  assert.equal(errorText(pending, true, "红方"), "等红方选完再操作");
+  assert.equal(errorText(pending, true, null), null);
+  assert.equal(errorText({ text: "没有可达格" }, true, null), "没有可达格");
+  assert.equal(errorText(null, true, null), null);
+});
+
+test("没进过的任务房间写“进房”", () => {
+  const read = new Set(["story-brief:room-1:mission-1"]);
+  globalThis.localStorage = { getItem: (k) => (read.has(k) ? "1" : null) };
+  assert.equal(roomEntry("room-2", "mission-1", true), "进房");
+  assert.equal(roomEntry("room-1", "mission-1", true), "回房选择");
+  assert.equal(roomEntry("room-1", "mission-1", false), "回到任务");
+});

@@ -382,12 +382,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     lock.current = true;
     epoch.current++;
     setBusy(true);
+    const room = campaign.activeRoomId;
     try {
       await f();
     } catch (e) {
       // 版本冲突的回应里带着最新存档，先收下再提示后端的原话。
       const latest = conflictCampaign(e);
       if (latest) adopt(latest);
+      // 两人同时开任务，慢的这一方：旁边的按钮已经换成“进房”，说清楚是对方开的就行。
+      if (latest?.activeRoomId && !room) return setNotice("对方已开局");
       // 没等到服务器回话，这一步可能成了也可能没成。
       setNotice(noAnswer(e) ? "没连上服务器，刚才这一步可能没成，连上后先核对" : e instanceof Error ? e.message : String(e));
     } finally {

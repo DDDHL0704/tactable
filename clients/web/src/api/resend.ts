@@ -1,6 +1,9 @@
 import { newId } from "../ids";
 import type { Op, Result } from "./types";
 
+/** 断线时根本没发出去的操作带这个 code，界面据此在连上后换说法。 */
+export const NOT_SENT = "notSent";
+
 /** 断线时没等到回话的操作，不知道服务器做没做。base 是发出时已知的最大桌面序号。 */
 export type Unsure = { op: Op; base: number; resolve: (r: Result) => void; reject: (e: unknown) => void };
 

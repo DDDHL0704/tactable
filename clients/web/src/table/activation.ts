@@ -179,3 +179,31 @@ export function woundedFace(unit: UnitDef): UnitDef | null {
   const picked = Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined && v !== null)) as Partial<UnitDef>;
   return { ...unit, ...picked };
 }
+
+/**
+ * 标记详情里谁能去互动、按钮能不能点，和状态条上的“互动”同一套说法：
+ * 轮到对方、有待选时不能点；自己激活中只有正在行动的棋子能互动，目标照服务器列的；两次激活之间能补记，拾取除外。
+ * ids 是这个物件能算作目标的编号（自己和主标记）。旧服务器没有 action，全部放行。
+ */
+export function tokenUse(view: TableView, ids: string[], pickup: boolean): { actor: string | null; target: string | null; reason: string | null } {
+  const no = (reason: string, actor: string | null = null) => ({ actor, target: null, reason });
+  if (!view.action) return { actor: null, target: null, reason: null };
+  // 自由桌面没有轮次之分，两次激活之间谁都能补记。
+  const turn = view.activation?.seat ?? (view.freeSetup ? null : view.action.activeSeat);
+  if (turn && turn !== view.you) return no("轮到对方行动");
+  if (view.action.choice) return no("等选择完成");
+  if (!view.activation) return pickup ? no("开始激活后才能拾取") : { actor: null, target: null, reason: null };
+  const actor = view.action.figureId;
+  if (!actor) return no("先选要行动的棋子");
+  const o = option(view, "interact");
+  const target = o?.enabled ? ids.find((id) => o.targetIds?.includes(id)) : undefined;
+  if (target) return { actor, target, reason: null };
+  return no((o?.enabled ? null : o?.reason) ?? "不在互动范围内", actor);
+}
+
+/** 只有一个能互动的目标时，“互动”按钮上直接写会做什么（“拾取……”“领取……”），名字照服务器给的。 */
+export function soleInteraction(o: ActionOption | undefined): string | null {
+  const ids = o?.enabled ? [...new Set([...(o.targetIds ?? []), ...(o.targetRegions ?? []).map((r) => r.id)])] : [];
+  const label = ids.length === 1 ? o?.targetLabels?.[ids[0]] : null;
+  return label ? label.replace(/^互动[：\s]/, "") : null;
+}

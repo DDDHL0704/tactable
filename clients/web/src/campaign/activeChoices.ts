@@ -14,6 +14,13 @@ export type ActiveChoice = { campaignId: string; roomId: string };
 export const choosingIn = (list: ActiveChoice[] | null, campaignId: string, activeRoomId: string | null) =>
   activeRoomId !== null && Boolean(list?.some((c) => c.campaignId === campaignId && c.roomId === activeRoomId));
 
+/** 任务简报关掉时记一笔（StoryLayer）：有这一笔就是进过这间房。 */
+const briefed = (roomId: string, mission: string) => localStorage.getItem(`story-brief:${roomId}:${mission}`) !== null;
+
+/** 战役页上进任务房间的按钮：没进过（对方开的局）写“进房”，进过的写“回到任务”，正等本人选择写“回房选择”。 */
+export const roomEntry = (roomId: string, mission: string | null | undefined, choosing: boolean) =>
+  mission && !briefed(roomId, mission) ? "进房" : choosing ? "回房选择" : "回到任务";
+
 /**
  * 战役页现在等我做什么，给标签页标题和提示音用；和页面上写的“等谁”同一套先后。
  * 开房以前的几步算同一件事：自己整备完接着就能开任务，不再响一声。对方开了任务、任务里轮到我选，各算一件。

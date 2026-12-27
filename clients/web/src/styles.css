@@ -6417,6 +6417,18 @@ button:disabled .deploy-cost {
   flex: none;
   color: var(--muted);
 }
+/* “互动”后面写会做什么：名字长就截断，按钮不撑满一行。 */
+.hud-act > small {
+  display: inline-block;
+  max-width: 12em;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-weight: 400;
+  color: var(--muted);
+}
 .deploy-list button > small {
   margin-left: 6px;
 }

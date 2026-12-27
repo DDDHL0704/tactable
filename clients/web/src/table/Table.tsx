@@ -39,13 +39,14 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, turnKnown, usedOf, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
+import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
 import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
-import { optionLabel, optionParts } from "./choiceText";
+import { optionLabel, optionParts, placed } from "./choiceText";
+import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { LayerMenu } from "./LayerMenu";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
@@ -145,7 +146,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const lastFigure = useRef<string | null>(null);
   const [reach, setReach] = useState<ReachCell[] | null>(null);
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ text: string; code?: string } | null>(null);
+  const setError = (text: string | null, code?: string) => setFailed(text === null ? null : { text, code });
   // 不是出错、但要让人知道的一句话（比如公开议程收不回），几秒后自己消失。
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -375,7 +377,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     aimed.current = null;
     try {
       const r = await actions.do(op);
-      if (!r.ok) setError(r.error ?? "操作没有成功");
+      if (!r.ok) setError(r.error ?? "操作没有成功", r.code);
       return r.ok;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -388,7 +390,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setError(null);
     try {
       const r = await actions.do(op);
-      if (!r.ok && !STALE_UNDO.has(r.code ?? "")) setError(r.error ?? "撤销没有成功");
+      if (!r.ok && !STALE_UNDO.has(r.code ?? "")) setError(r.error ?? "撤销没有成功", r.code);
       return r;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -863,10 +865,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     }),
     ...interactRegions.map((r) => ({ target: { kind: "region" as const, id: r.id }, label: interactName(r.id) ?? r.label, at: r.cells[0] ?? null })),
   ];
-  // 重名的目标（三个“终端”）光看名字分不清：只给重名的补上行列，写法和日志一样（审计 TAU-068）。
-  const targetList = named.map((n) =>
-    n.at && named.some((m) => m !== n && m.label === n.label) ? { ...n, label: `${n.label}（第 ${n.at.y + 1} 行第 ${n.at.x + 1} 列）` } : n,
-  );
+  const targetList = placed(named);
+  const waiting = view.action?.choice ? (view.action.choice.id ? "me" : view.action.waitingFor ? seatName(view.action.waitingFor) : "对方") : null;
+  const error = errorText(failed, connection === "online", waiting);
   // 鼠标指着或键盘停在哪个目标按钮上，地图上就描亮它的准星。
   const [hotTarget, setHotTarget] = useState<string | null>(null);
   const targetMarks = pickTargets.flatMap((id) => {
@@ -1370,6 +1371,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
+          choiceAt={(id) => choiceMarks.find((m) => m.key === id) ?? null}
           onHudBottom={setHudBottom}
           onHudBase={setHudBase}
           onDiceSlot={dock.narrow ? setDiceSlot : undefined}
@@ -1984,6 +1986,7 @@ function StatusHud({
   choiceSending,
   onResolveChoice,
   onHoverChoice,
+  choiceAt,
   onHudBottom,
   onHudBase,
   onDiceSlot,
@@ -2019,6 +2022,8 @@ function StatusHud({
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
   onHoverChoice: (optionId: string | null) => void;
+  /** 待选的这一项在地图上的位置，没有就是 null。 */
+  choiceAt: (optionId: string) => { x: number; y: number } | null;
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
   onHudBase: (px: number) => void;
@@ -2363,7 +2368,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -2591,6 +2596,7 @@ function ChoicePanel({
   sending,
   onResolve,
   onHover,
+  at,
 }: {
   view: TableView;
   dice: DieDef[];
@@ -2599,6 +2605,7 @@ function ChoicePanel({
   sending: boolean;
   onResolve: (optionId: string) => void;
   onHover: (optionId: string | null) => void;
+  at: (optionId: string) => { x: number; y: number } | null;
 }) {
   // 鼠标指着（或键盘停在）哪个选项：地图准星由上层画，这里只用来显示这一项的估算。
   // 上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
@@ -2676,9 +2683,12 @@ function ChoicePanel({
     // 能力和指令牌合在一个待选里时（#1253）服务器先列能力再列牌：排在牌前面的选项就摆在牌前面，不自己重排。
     const firstCard = picks.length ? shown.indexOf(picks[0].o) : 0;
     const [ahead, rest] = [plain.filter((o) => shown.indexOf(o) < firstCard), plain.filter((o) => shown.indexOf(o) >= firstCard)];
+    // 几枚标记同名时，按钮带上各自的位置。
+    const names = new Map(placed(plain.map((o) => ({ id: o.id, label: label(o), at: at(o.id) }))).map((n) => [n.id, n.label]));
     const optionButton = (o: (typeof plain)[number]) => {
+      const text = names.get(o.id)!;
       const die = rolled(o) ?? faceOf(o);
-      const [lead, gain] = o.preview ? optionParts(label(o), armed === o.id) : ["", optionLabel(label(o), choice.prompt)];
+      const [lead, gain] = o.preview ? optionParts(text, armed === o.id) : ["", optionLabel(text, choice.prompt)];
       const color = dieColor(o);
       return (
         <button
@@ -3090,10 +3100,11 @@ function ActivationStatus({
   };
   // 有 action：按服务器给的 available 摆按钮，禁用的灰着、悬停看原因。休息只有战役英雄才有（#249），照给的摆；
   // 疲劳换点服务器对谁都给（非英雄是禁用的），只对英雄摆。旧服务器按剩余行动推算。
-  const buttons: { type: string; label: string; enabled: boolean; title: string }[] = view.action
+  const sole = soleInteraction(option(view, "interact"));
+  const buttons: { type: string; label: string; enabled: boolean; title: string; note?: string | null }[] = view.action
     ? view.action.available
         .filter((o) => handlers[o.type] && (o.type !== "action.strainMove" || hero))
-        .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (o.reason ?? "") }))
+        .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (o.reason ?? ""), note: o.type === "interact" ? sole : null }))
     : [
         ...(current && actionsLeft > 0
           ? [
@@ -3154,6 +3165,7 @@ function ActivationStatus({
           actions.map((b) => (
             <button key={b.type} className={b.type === "rest" ? "hud-end" : "hud-act"} disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
               {b.label}
+              {b.note && <small>{b.note}</small>}
             </button>
           ))}
         {showButtons &&
@@ -3785,25 +3797,32 @@ function TokenInspector(p: {
   // 任务标记（D 包）：能拾取、带着走；被带着时写出是谁带着。
   const objective = token.kind === "objective" && !p.scoring;
   const carrier = token.carrierFigureId ? view.figures.find((f) => f.id === token.carrierFigureId) : undefined;
-  // 服务器管行动时，正在行动的自己的棋子走 interact：服务器查距离、扣行动，能领箱、拾取或按剧本检定。
-  // 别的棋子（激活外补记）照旧用手动的互动、领取和拾取。
-  const acting = view.action && view.you !== null && view.activation?.seat === view.you ? view.action.figureId : null;
+  // 多格物件的附加格（#1078）：生命、伤害和摧毁都是整个物件的，读写主标记；互动、移动、翻面照旧用这一枚。
+  // 按摧毁移除也落在主标记上，剧本据此清掉其余几格。
+  const host = objectHost(view.tokens, token);
+  // 自己激活中由正在行动的棋子去互动（服务器查距离、扣行动），两次激活之间照旧用手动的互动和领取补记。
+  const use = tokenUse(view, [token.id, host.id], objective && !crate);
   const isHero = (f: Figure) => Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId) && !f.flags.withdrawn;
   const mine = view.you
     ? view.figures
-        .filter((f) => f.owner === view.you && f.x !== null && !f.defeated && (!crate || isHero(f)))
+        .filter((f) => f.owner === view.you && f.x !== null && !f.defeated && (!crate || isHero(f)) && (!use.actor || f.id === use.actor))
         .sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
     : [];
-  const [figureId, setFigureId] = useState(() => (mine.find((f) => f.id === acting) ?? mine.find((f) => f.id === p.lastFigure) ?? mine[0])?.id ?? "");
+  const [picked, setPicked] = useState(p.lastFigure);
+  const figureId = (mine.find((f) => f.id === picked) ?? mine[0])?.id ?? "";
+  const noUse = crate && supplyDeck!.count === 0 ? "补给牌抽完了" : use.reason;
+  const interact = () => {
+    const op: Op = use.target
+      ? { type: "interact", figureId, target: { kind: "token", id: use.target } }
+      : { type: crate ? "token.claimSupply" : objective ? "token.pickup" : "token.interact", tokenId: token.id, figureId };
+    void p.run(op).then((ok) => ok && crate && p.onClose());
+  };
   // 组军期桌上的标记只能看。
   const hands = view.you !== null && !rosterStage(view);
   const back = isTokenBack(token);
   const look = tokenLook(token, def);
   // 标记在本场可以有自己的名字（服务器写在 label 里）；自己认得的暗面标记，label 只写“暗面标记”，用定义的名字。
   const name = def && back ? zhName(def) : tokenName(token, def);
-  // 多格物件的附加格（#1078）：生命、伤害和摧毁都是整个物件的，读写主标记；互动、移动、翻面照旧用这一枚。
-  // 按摧毁移除也落在主标记上，剧本据此清掉其余几格。
-  const host = objectHost(view.tokens, token);
   const free = freeObjects(view);
   const [manualOn, setManual] = useState(false);
   // 有待选时服务器只收选择和撤销（choicePending），先收起，选完自动回来。
@@ -3880,7 +3899,7 @@ function TokenInspector(p: {
         {/* 遭遇战没有剧本，任务标记（含随机暗放、只知道能拾取的暗面标记，#1092）也在这里拾取。 */}
         {hands && (p.story || crate || objective) && mine.length > 0 && !carrier && (
           <div className="token-interact">
-            <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
+            <select value={figureId} onChange={(e) => setPicked(e.target.value)}>
               {mine.map((f) => {
                 const d = reachOf(f, token.x, token.y);
                 return (
@@ -3891,33 +3910,14 @@ function TokenInspector(p: {
                 );
               })}
             </select>
-            {figureId && figureId === acting ? (
-              <button
-                className="primary"
-                disabled={crate && supplyDeck!.count === 0}
-                title={crate && supplyDeck!.count === 0 ? "补给牌抽完了" : "用一个行动和它互动"}
-                onClick={() => void p.run({ type: "interact", figureId, target: { kind: "token", id: token.id } }).then((ok) => ok && crate && p.onClose())}
-              >
-                {crate ? "领取补给箱" : objective ? "拾取" : "互动"}
-              </button>
-            ) : crate ? (
-              <button
-                className="primary"
-                disabled={!figureId || supplyDeck!.count === 0}
-                title={supplyDeck!.count === 0 ? "补给牌抽完了" : "拿走箱子，从补给牌堆顶抽一张给这位英雄"}
-                onClick={() => void p.run({ type: "token.claimSupply", tokenId: token.id, figureId }).then((ok) => ok && p.onClose())}
-              >
-                领取补给箱
-              </button>
-            ) : objective ? (
-              <button className="primary" disabled={!figureId} title="用一次互动拾取，之后标记跟着这个棋子走" onClick={() => void p.run({ type: "token.pickup", tokenId: token.id, figureId })}>
-                拾取
-              </button>
-            ) : (
-              <button className="primary" disabled={!figureId} onClick={() => void p.run({ type: "token.interact", tokenId: token.id, figureId })}>
-                互动
-              </button>
-            )}
+            <button
+              className={noUse ? undefined : "primary"}
+              disabled={noUse !== null}
+              title={noUse ?? (use.actor ? "用一个行动和它互动" : crate ? "拿走箱子，从补给牌堆顶抽一张给这位英雄" : objective ? "拾取后标记跟着这个棋子走" : undefined)}
+              onClick={interact}
+            >
+              {crate ? "领取补给箱" : objective ? "拾取" : "互动"}
+            </button>
           </div>
         )}
         {hands && (
