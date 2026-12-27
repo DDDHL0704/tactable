@@ -1204,7 +1204,7 @@ internal sealed partial class EffectExecution
             return ArgText("actionKind") != "attack"
                 || Arg("countsAsAction").ValueKind != JsonValueKind.True && Arg("countsAsAttack").ValueKind != JsonValueKind.True
                 || TargetCandidates(TargetSpecFor("target")).Any(candidate => candidate.Figure is { } figure
-                    && InsertedOrder(figure, null, null, Read<AttackDef>("attack"), null).CanAttack(rules, figure));
+                    && CommandPlay.CanDeclareAttack(rules, figure, InsertedOrder(figure, null, null, Read<AttackDef>("attack"), null)));
         if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
@@ -1282,18 +1282,14 @@ internal sealed partial class EffectExecution
         if (candidate.Figure is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is not null)
             return false;
-        var actions = new BoardActions(rules.Room, Board, AttackControllerSeat(attacker, Read<bool>("controlAttacker")),
-            default, attackSourceEffectId: AttackOrigin);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
-            return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
-                weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
-                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers,
-                borrowedWeapons: BorrowedWeapons()).Targets.Length > 0;
+            return CommandPlay.CanDeclareAttack(rules, attacker,
+                ExtraOrder(attacker, null, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
         return TargetCandidates(TargetSpecFor("target")).Any(item =>
-            CanTargetExtraAttack(actions, attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
+            CanTargetExtraAttack(attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
     }
 
-    private bool CanTargetExtraAttack(BoardActions actions, FigureView attacker, EffectTarget candidate, AttackDef? attack,
+    private bool CanTargetExtraAttack(FigureView attacker, EffectTarget candidate, AttackDef? attack,
         string? weapon, string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers)
     {
         if (ArgText("attackFrom") == "target")
@@ -1304,10 +1300,18 @@ internal sealed partial class EffectExecution
         }
 
         return AsAttackTarget(candidate) is { } target
-            && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon, weaponAttackType: weaponAttackType,
-                excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers,
-                borrowedWeapons: BorrowedWeapons()).Targets.Length > 0;
+            && CommandPlay.CanDeclareAttack(rules, attacker,
+                ExtraOrder(attacker, target, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
     }
+
+    private InsertedAction ExtraOrder(FigureView attacker, AttackTarget? target, AttackDef? attack, string? weapon,
+        string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers) =>
+        new(attacker.Id, "attack", null, target, attack, Weapon: weapon, WeaponAttackType: weaponAttackType,
+            Modifiers: modifiers, SourceEffectId: AttackOrigin, ChooseSeat: AttackControllerSeat(attacker, Read<bool>("controlAttacker")))
+        {
+            ExtraAttack = true, ExcludedTargets = [.. ExcludedAttackTargets()], ExcludedWeapon = excludedWeaponCardId,
+            BorrowedWeapons = BorrowedWeapons()
+        };
 
     private AttackDef? BorrowTargetAttack(EffectTarget target)
     {
@@ -1346,12 +1350,11 @@ internal sealed partial class EffectExecution
         }
 
         var controllerSeat = AttackControllerSeat(attacker, Read<bool>("controlAttacker"));
-        var actions = new BoardActions(rules.Room, Board, controllerSeat, default, attackSourceEffectId: AttackOrigin);
         AttackTarget? target = null;
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
             var candidate = Target(legal: item =>
-                CanTargetExtraAttack(actions, attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
+                CanTargetExtraAttack(attacker, item, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
             if (rules.IsPaused)
                 return;
             if (candidate is null)
@@ -1388,18 +1391,14 @@ internal sealed partial class EffectExecution
         // 同一个限次效果不能在子攻击里再次使用尚未登记的次数。
         state.Changed = true;
         RecordUse();
-        var surges = Read<SurgeDef[]>("surges");
-        var excludedTargetIds = ExcludedAttackTargets();
-        var borrowedWeapons = BorrowedWeapons();
+        var order = ExtraOrder(attacker, target, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers)
+            with { Surges = Read<SurgeDef[]>("surges") };
         // 首击锁定次数。每次只排下一击，重新挑选合法目标，无目标时自然结束。
         if (count > 1)
             state.Steps.Insert(1, Step with { AttacksLeft = count - 1 });
-        var origin = AttackOrigin;
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
-        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
-            excludedTargetIds, excludedWeaponCardId, controllerSeat, sourceEffectId: origin,
-            borrowedWeapons: borrowedWeapons);
+        CommandPlay.DeclareAttack(rules, attacker, order);
         attackStarted = true;
     }
 

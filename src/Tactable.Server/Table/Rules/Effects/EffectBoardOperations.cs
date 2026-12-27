@@ -274,7 +274,7 @@ internal sealed partial class EffectExecution
         if (path.Length == 0)
             return;
 
-        var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
+        var resolveHooks = Arg("resolveMovementHooks").ValueKind != JsonValueKind.False;
         var start = rules.AppendedHookIndex;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
         MoveAlongPath(figure, path, push, mobileTransit: Read<bool>("mobileTransit"));
@@ -354,7 +354,12 @@ internal sealed partial class EffectExecution
         var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
+        {
+            var start = rules.AppendedHookIndex;
             MoveAlongPath(figure, [.. reachable[destination].Path], push: false);
+            if (state.Steps.Count > 1)
+                WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
+        }
     }
 
     internal bool HasRequiredMovementCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
@@ -441,7 +446,12 @@ internal sealed partial class EffectExecution
         var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
             choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (id is not null)
+        {
+            var start = rules.AppendedHookIndex;
             MoveAlongPath(figure, [.. moves[id].Path], push: true, regionExit: rules.Room.Mode == "campaign" ? moves[id] : null);
+            if (state.Steps.Count > 1)
+                WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
+        }
     }
 
     private void PushToken()
