@@ -469,8 +469,9 @@ internal sealed partial class EffectValidation
             Require(effect.Mode == "triggered" && OnlyAt(effectTimings, RuleTiming.FigureDefeated)
                 && effect.Source is { Kind: "card", SecretAgenda: false }
                 && effect.Fallback is null && effect.Choices is null or { Length: 0 }
-                && (recordsMarkers || depletesAgenda && (grantsInfluence || adjustsThreat)),
-                $"{label}的 recordDefeatAtMissionEnd 只用于无费用调整来源牌标记，或持续议程耗尽自身并增加影响力或调整威胁的击败响应");
+                && (recordsMarkers || RecordsHeroMarkers(effect, label)
+                    || depletesAgenda && (grantsInfluence || adjustsThreat)),
+                $"{label}的 recordDefeatAtMissionEnd 只用于无费用调整来源牌标记、英雄负伤弃标并在全空时重发，或持续议程耗尽自身并增加影响力或调整威胁的击败响应");
         }
         if (effect.Source.AllowExhausted)
         {
@@ -605,6 +606,45 @@ internal sealed partial class EffectValidation
             GrantAtStart: effect.Source is { GrantTo: not null, GroupAttachment: null } && effect.Mode == "activated"
                 && effectTimings is [RuleTiming.ActivationStart] && effect.Choices is null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
+    }
+
+    // 结局之后只允许这两步确定的记账，不能借条件分支继续执行其他效果或询问玩家。
+    private static bool RecordsHeroMarkers(EffectDef effect, string label)
+    {
+        if (effect is not { Cost: null, Target: null, Operations: [
+                { Type: "if", Arguments: { Count: 2 } remove },
+                { Type: "if", Arguments: { Count: 2 } refill }] })
+            return false;
+
+        var heroes = new TargetSpec("playerChoice")
+            { ObjectKind = "hero", IncludeWithdrawn = true, IncludeIncapacitated = true };
+        var wound = ReadObject<ConditionExpr>(remove.GetValueOrDefault("condition"), label);
+        var empty = ReadObject<ConditionExpr>(refill.GetValueOrDefault("condition"), label);
+        if (wound is not { Type: "compare", Ref: "defeat.kind", Operator: "eq", Value: { } kind }
+            || String(kind) != "wounded"
+            || empty is not { Type: "markerCount", Operator: "eq", MarkerId: { } marker, Value: { } count }
+            || empty.Target != heroes || !IsNumber(count, 0) || InstanceMarkers.IsPower(marker)
+            || ReadArray<EffectOp>(remove.GetValueOrDefault("then"), label) is not [var discard]
+            || ReadArray<EffectOp>(refill.GetValueOrDefault("then"), label) is not
+                [{ Type: "forEachTarget", Arguments: { Count: 3 } each }])
+            return false;
+
+        return Changes(discard, "defeat.figure", -1)
+            && Integer(each.GetValueOrDefault("limit"), 4)
+            && ReadObject<TargetSpec>(each.GetValueOrDefault("target"), label) == heroes
+            && ReadArray<EffectOp>(each.GetValueOrDefault("operations"), label) is [var give]
+            && Changes(give, "iteration.target", 1);
+
+        bool Changes(EffectOp op, string selector, int delta) =>
+            op is { Type: "changeMarker", Arguments: { } args }
+            && args.Keys.All(key => key is "markerId" or "target" or "delta" or "label")
+            && String(args.GetValueOrDefault("markerId")) == marker
+            && IsNumber(args.GetValueOrDefault("delta"), delta)
+            && ReadObject<TargetSpec>(args.GetValueOrDefault("target"), label) == new TargetSpec("context")
+                { ObjectKind = "hero", Selector = selector, IncludeWithdrawn = true, IncludeIncapacitated = true };
+
+        static bool IsNumber(JsonElement value, int expected) =>
+            value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number == expected;
     }
 
     private static bool OnlyAt(string[] timing, params string[] allowed) =>
