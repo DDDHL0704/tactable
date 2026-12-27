@@ -185,7 +185,7 @@ public sealed class SkirmishDoorTests
         await using var game = new Game();
         var package = await Package(game, new { id = "east", edgeIds = new[] { "v:1,0", "v:1,1" }, name = "东门" });
         var supplies = package.Scenarios.Single(s => s.Id == "supplies");
-        await game.Join(package with
+        await game.JoinStandard(package with
         {
             Scenarios = [supplies with { Doors = null, SkirmishMissionDecks = new() { ["p1"] = ["vault"], ["p2"] = ["vault"] } },
                 supplies with { Id = "vault", Name = "库房", Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])] }],
@@ -202,6 +202,7 @@ public sealed class SkirmishDoorTests
         var red = await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         Assert.Equal(["east", "west"], view.Doors!.Select(door => door.Id));
         view = await game.Choose(game.Red, view, "p1");

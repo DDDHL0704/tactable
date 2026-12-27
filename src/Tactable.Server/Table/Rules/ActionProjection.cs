@@ -22,7 +22,15 @@ internal static class ActionProjection
         ActionOptionView[] available = [];
         if (choice is null && !ended)
         {
-            if (deploymentWindowSeat is not null)
+            if (board.SkirmishReadySeats is { } ready)
+            {
+                if (seat is not null)
+                    available = ready.Contains(seat)
+                        ? [Option(SkirmishOpening.Unready, "取消准备", null)]
+                        : [Option(SkirmishOpening.Prepare, "确认本方阵容",
+                            room.Seats.Values.Any(s => s.PlayerId is null) ? "请等待双方入座" : null)];
+            }
+            else if (deploymentWindowSeat is not null)
             {
                 if (seat == deploymentWindowSeat)
                 {
@@ -68,8 +76,6 @@ internal static class ActionProjection
                     available = [.. available, Option("activation.pass", "让过", null)];
                 if (seat == board.Initiative && SkirmishSetup.CanComplete(room, board))
                     available = [Option(RuleTiming.SkirmishSetupComplete, "完成开场布置", null), .. available];
-                if (seat is not null && SkirmishOpening.CanBegin(room, board))
-                    available = [Option(SkirmishOpening.Prepare, "按标准规则开场", null), .. available];
             }
         }
 

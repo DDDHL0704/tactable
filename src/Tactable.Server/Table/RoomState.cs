@@ -45,6 +45,9 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public SkirmishResult? SkirmishResult { get; set; }
     public HashSet<string> ControlFlips { get; init; } = [];
+    // 空数组表示尚无人确认，null 表示自由桌面或已一起亮出部署牌。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SkirmishReadySeats { get; set; }
     public bool SkirmishSetupCompleted { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SkirmishScenarioId { get; set; }
@@ -131,6 +134,12 @@ internal sealed record RoomState(
         Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
     {
         var seat = SeatOf(player);
+        return SkirmishOpening.ForViewer(this, seat).Project(seat, connected, canCompleteDeployment);
+    }
+
+    private TableView Project(string? seat, HashSet<Guid> connected,
+        Func<StatusDeploymentOrder, bool>? canCompleteDeployment)
+    {
         var visibleTokens = Board.Story is null ? TokenFaces.View(this, seat) : StoryVisibility.Tokens(this, seat);
         var tokens = visibleTokens.Select(token => token with
         {
@@ -207,6 +216,7 @@ internal sealed record RoomState(
                 .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
+            SkirmishReadySeats = Board.SkirmishReadySeats,
             SkirmishResult = Board.SkirmishResult,
             TokenPools = SkirmishTokens.View(this),
             Doors = SkirmishDoors.View(this, Board),
@@ -214,7 +224,7 @@ internal sealed record RoomState(
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
             {
-                Available = Board.SkirmishResult is not null ? [] : [.. action.Available, .. EffectRuntime.Options(this, seat, action)],
+                Available = Board.SkirmishReadySeats is not null ? action.Available : Board.SkirmishResult is not null ? [] : [.. action.Available, .. EffectRuntime.Options(this, seat, action)],
                 Notices = Board.Effects.Notices.Where(notice => notice.Seat == seat)
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },
@@ -240,6 +250,8 @@ internal sealed record RoomState(
         var map = package.Maps.Single(map => map.Id == scenario.MapId);
         var board = new BoardState(map with { Edges = [.. map.Edges] }, 1, campaign ? "p2" : "p1")
         {
+            SkirmishReadySeats = !campaign && !request.FreeSetup
+                && (scenario.SkirmishMissionDecks is not null || scenario.HasSkirmishZones()) ? [] : null,
             Zones = CreateZones(),
             Trackers = [.. ModePreset.Trackers(request.Mode), .. SkirmishTrackers.For(scenario)],
             SkirmishScenarioId = !campaign && scenario.SkirmishMissionDecks is not null ? scenario.Id : null,
@@ -305,7 +317,7 @@ internal sealed record RoomState(
 }
 
 internal sealed record CreateRoom(string Name, string Mode, string? PackageId, string? ScenarioId,
-    string? CampaignId = null, string? MissionId = null, int? Version = null);
+    string? CampaignId = null, string? MissionId = null, int? Version = null, bool FreeSetup = false);
 internal sealed record UndoSnapshot(
     string BatchId, long Seq, BoardState Board, string? Audience = null, OwnedCard? DiscardedAgenda = null)
 {

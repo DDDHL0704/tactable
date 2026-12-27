@@ -21,8 +21,59 @@ internal static class SkirmishOpening
     private sealed record Placement(string ZoneSeat, string FigureId, int Width, int Height);
     private static string Other(string seat) => seat == "p1" ? "p2" : "p1";
 
+    internal const string Unready = "skirmish.unready";
+
+    internal static RoomState ForViewer(RoomState room, string? seat)
+    {
+        var board = room.Board;
+        if (board.SkirmishReadySeats is null)
+            return room;
+
+        // 先裁剪，再计算标签、动作和牌区数量。观众不属于任一方。
+        return room with
+        {
+            Board = board with
+            {
+                Groups = board.Groups.Where(g => g.Owner == seat).ToList(),
+                Figures = board.Figures.Where(f => f.Owner == seat).ToList(),
+                Zones = board.Zones.Select(z => z.Owner == seat ? z : z with { Cards = [] }).ToList()
+            },
+            Log = room.Log.Where(entry => seat is not null && entry.Seat == seat).ToList(),
+            UndoSnapshots = seat is not null && room.UndoSnapshots.LastOrDefault() is { } step && step.Seat == seat
+                ? [step] : []
+        };
+    }
+
+    internal static void RequireRosterAction(BoardState board, string seat, string type, OperationInput input)
+    {
+        if (board.SkirmishReadySeats is not { } ready)
+            return;
+        if (ready.Contains(seat))
+        {
+            if (type != Unready)
+                throw new OperationError("已确认阵容，请先取消准备");
+            return;
+        }
+
+        bool OwnZone(string key) => board.Zones.Any(z => z.Owner == seat && z.Id == input.Text(key));
+        bool OwnCard() => board.Zones.Any(z => z.Owner == seat && z.Cards.Any(c => c.Id == input.Text("cardId")));
+        var allowed = type switch
+        {
+            Prepare or "plan.apply" => true,
+            "group.create" => input.Text("owner") == seat,
+            "group.remove" => board.Groups.Any(g => g.Owner == seat && g.Id == input.Text("groupId")),
+            "card.add" or "card.shuffle" => OwnZone("zoneId"),
+            "card.removeInstance" => OwnCard(),
+            "card.move" => OwnCard() && OwnZone("toZoneId"),
+            "card.draw" => OwnZone("fromZoneId") && OwnZone("toZoneId"),
+            _ => false
+        };
+        if (!allowed)
+            throw new OperationError("标准开场前只能编辑本方阵容和牌区");
+    }
+
     internal static bool CanBegin(RoomState room, BoardState board) =>
-        SkirmishSetup.CanComplete(room, board) && board.Figures.TrueForAll(f => f.X is null && !f.Defeated)
+        board.SkirmishReadySeats is not null && SkirmishSetup.CanComplete(room, board) && board.Figures.TrueForAll(f => f.X is null && !f.Defeated)
         && board.Groups.Any(g => g.Owner == "p1") && board.Groups.Any(g => g.Owner == "p2")
         && room.Seats.Values.All(seat => seat.PlayerId is not null)
         && (Scenario(room).SkirmishMissionDecks is not null || Scenario(room).HasSkirmishZones());
@@ -90,7 +141,24 @@ internal static class SkirmishOpening
         });
     }
 
-    internal static void Begin(RuleBatchContext rules)
+    internal static string Begin(RuleBatchContext rules)
+    {
+        var room = rules.Room;
+        if (rules.Board.SkirmishReadySeats is not { } ready || room.Seats.Values.Any(s => s.PlayerId is null))
+            throw new OperationError("标准开场需要双方入座");
+        // 第一方只能检查自己的牌。另一方完成确认前，不读取或报告其组军错误。
+        if (ready.Length == 0)
+        {
+            SkirmishRoster.Validate(rules, rules.Seat);
+            rules.Board.SkirmishReadySeats = [rules.Seat];
+            return "已确认本方阵容";
+        }
+        BeginDeployment(rules);
+        rules.Board.SkirmishReadySeats = null;
+        return "双方已确认阵容，开始部署";
+    }
+
+    private static void BeginDeployment(RuleBatchContext rules)
     {
         var room = rules.Room;
         if (!CanBegin(room, rules.Board))

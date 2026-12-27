@@ -191,12 +191,13 @@ public sealed class SkirmishOpeningTests
     {
         await using var game = new Game();
         var demo = await game.Demo();
-        await game.Join(demo with { Cards = [.. demo.Cards, DelayedKit()] });
+        await game.JoinStandard(demo with { Cards = [.. demo.Cards, DelayedKit()] });
         var first = await game.Group("p1", 3);
         var reserve = await game.Group("p1", 2);
         var other = await game.Group("p2", 3);
         await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var start = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var zone = await game.Pending(game.Red, await game.Choose(game.Blue, start, "p1"));
         var select = await game.Choose(game.Red, zone, "p1");
@@ -834,7 +835,7 @@ public sealed class SkirmishOpeningTests
     {
         await using var game = new Game();
         var demo = await game.Demo();
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u with { Tags = u.Id.EndsWith("-3") ? ["guard"] : [] }).ToArray(),
             Cards = [.. demo.Cards, Attachment("kit", 1, new(["guard", "scout"])),
@@ -846,6 +847,7 @@ public sealed class SkirmishOpeningTests
         foreach (var id in new[] { "kit", "armor" })
             await game.Red.Apply(new { type = "card.add", defId = id, zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var result = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
         if (conflict)
         {
@@ -892,11 +894,12 @@ public sealed class SkirmishOpeningTests
             {"id":"{{seat}}-shape","schemaVersion":1,"source":{"kind":"unit","ref":"{{seat}}-unit-3"},"mode":"triggered",
              "timing":["deploy.after","skirmish.setupComplete","round.start"],"operations":[{"type":"chooseGroupAttachment","cardDefIds":["scout-form","raid-form"]}]}
             """, Database.Json)!);
-        await game.Join(demo with { Units = demo.Units.Select(u => u.Id == "p1-unit-3" ? u with { Cost = 1 } : u).ToArray(),
+        await game.JoinStandard(demo with { Units = demo.Units.Select(u => u.Id == "p1-unit-3" ? u with { Cost = 1 } : u).ToArray(),
             Cards = [.. demo.Cards, Form("scout-form"), Form("raid-form")], Effects = [.. demo.Effects ?? [], .. shapes] });
         var red = await game.Group("p1", 3);
         var blue = await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await game.Choose(game.Red, await game.Choose(game.Red, view, "p1"), "0,3");
 
@@ -933,12 +936,13 @@ public sealed class SkirmishOpeningTests
     {
         await using var game = new Game();
         var demo = await game.Demo();
-        await game.Join(demo with { Cards = [.. demo.Cards, Attachment("kit", 1, new())] });
+        await game.JoinStandard(demo with { Cards = [.. demo.Cards, Attachment("kit", 1, new())] });
         var first = await game.Group("p1", 3);
         var second = await game.Group("p1", 3);
         var other = await game.Group("p2", 3);
         await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var start = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var zone = await game.Pending(game.Red, await game.Choose(game.Blue, start, "p1"));
         var order = await game.Choose(game.Red, zone, "p1");
@@ -1009,7 +1013,7 @@ public sealed class SkirmishOpeningTests
         var demo = await game.Demo();
         static EffectOp Score(string seat) => JsonSerializer.Deserialize<EffectOp>(
             $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""", Database.Json)!;
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray(),
             Scenarios = demo.Scenarios.Select(s => s with
@@ -1026,6 +1030,7 @@ public sealed class SkirmishOpeningTests
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var zone = await game.Pending(game.Blue, await game.Choose(game.Red, initial, "p2"));
         var first = await game.Choose(game.Blue, zone, selectedZone);
@@ -1059,7 +1064,7 @@ public sealed class SkirmishOpeningTests
         };
         var extra = new CardDef("shield", "盾牌", "upgrade", 1, null, null, "p1")
             { SkirmishUpgrade = new(kind == "third" ? "sea" : "station", "regular", true) };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u with
             {
@@ -1074,6 +1079,7 @@ public sealed class SkirmishOpeningTests
         if (kind is "third" or "foreign")
             await game.Red.Apply(new { type = "card.add", defId = "shield", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var result = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
         if (error is null)
             Assert.True(result.Ok, result.Error);
@@ -1094,7 +1100,7 @@ public sealed class SkirmishOpeningTests
         var demo = await game.Demo();
         var rule = JsonSerializer.Deserialize<EffectOp>(
             """{"type":"validateRoster","faction":"field","tags":["helper"],"maxGroups":1}""", Database.Json)!;
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u with
             {
@@ -1107,6 +1113,7 @@ public sealed class SkirmishOpeningTests
             await game.Group("p1", 2);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var result = await game.Red.Do(new { type = "skirmish.prepare" }, game.Token);
         Assert.Equal(error is null, result.Ok);
         if (error is not null)
@@ -1128,7 +1135,7 @@ public sealed class SkirmishOpeningTests
                 RequiredUnitId = kind == "opponent" ? "p2-unit-3" : "p1-unit-3"
             }
         };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u with
             {
@@ -1143,6 +1150,7 @@ public sealed class SkirmishOpeningTests
         if (kind == "duplicate")
             await game.Red.Apply(new { type = "card.add", defId = "extra", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         if (kind == "valid")
         {
             var view = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
@@ -1165,7 +1173,7 @@ public sealed class SkirmishOpeningTests
         var demo = await game.Demo();
         CardDef Kit(string id, string[] allowed) => new(id, id, "upgrade", 1, null, null, null)
             { SkirmishUpgrade = new(null, "regular") { AllowedArmyUnitIds = allowed } };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u with { Cost = 4 }).ToArray(),
             Cards = [.. demo.Cards, Kit("kit", ["p1-unit-1", "p1-unit-2", "p1-unit-3"]),
@@ -1178,6 +1186,7 @@ public sealed class SkirmishOpeningTests
         if (mode == "intersection")
             await game.Red.Apply(new { type = "card.add", defId = "limit", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         if (mode == "subset")
         {
             var view = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
@@ -1252,11 +1261,12 @@ public sealed class SkirmishOpeningTests
         var deck = await game.Demo();
         var upgrade = new CardDef("light", "探照灯", "upgrade", 2, null, null, "p2")
             { SkirmishUpgrade = new(null, "regular") };
-        await game.Join(deck with { Cards = [.. deck.Cards, upgrade] });
+        await game.JoinStandard(deck with { Cards = [.. deck.Cards, upgrade] });
         var red = await game.Group("p1", 3);
         var blue = await game.Group("p2", 4);
         await game.Blue.Apply(new { type = "card.add", defId = "light", zoneId = "p2-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         Assert.Contains("部署费用较低", initial.Action.Choice!.Prompt);
         var waiting = await game.Blue.View(v => v.Seq == initial.Seq, game.Token);
@@ -1287,7 +1297,8 @@ public sealed class SkirmishOpeningTests
         var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal("p1", undone.Initiative);
         Assert.All(undone.Figures, figure => Assert.Null(figure.X));
-        Assert.All(undone.Zones.Where(z => z.Kind == "deck"), zone => Assert.Equal(15, zone.Count));
+        Assert.Equal(15, undone.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Equal(0, undone.Zones.Single(z => z.Id == "p2-deck").Count);
         Assert.Contains(undone.Action.Available, action => action.Type == "skirmish.prepare");
     }
 
@@ -1298,10 +1309,11 @@ public sealed class SkirmishOpeningTests
     {
         await using var game = new Game();
         var demo = await game.Demo();
-        await game.Join(demo with { Settings = new(null) { SkirmishInitiativeDie = die } });
+        await game.JoinStandard(demo with { Settings = new(null) { SkirmishInitiativeDie = die } });
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var start = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var rolls = start.Log.Where(entry => entry.Text.Contains("先手骰精度")).ToArray();
         Assert.NotEmpty(rolls);
@@ -1327,7 +1339,7 @@ public sealed class SkirmishOpeningTests
         await using var game = new Game();
         var demo = await game.Demo();
         int[][] cells = large ? [[0, 0], [1, 0], [2, 0]] : [[0, 0]];
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Scenarios = demo.Scenarios.Select(s => s with
             {
@@ -1338,6 +1350,7 @@ public sealed class SkirmishOpeningTests
         await game.Group("p1", large ? 4 : 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var start = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var selected = await game.Choose(game.Blue, start, "p1");
         var zone = await game.Pending(game.Red, selected);
@@ -1369,7 +1382,7 @@ public sealed class SkirmishOpeningTests
     {
         await using var game = new Game();
         var demo = await game.Demo();
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Units = demo.Units.Select(u => u with
             {
@@ -1395,7 +1408,7 @@ public sealed class SkirmishOpeningTests
         if (kind is "copies" or "price" or "missing")
         {
             var other = await game.Blue.Do(new { type = "skirmish.prepare" }, game.Token);
-            Assert.Contains("牌堆未通过检查", other.Error);
+            Assert.Contains("蓝方", other.Error);
             Assert.DoesNotContain(error, other.Error);
         }
     }
@@ -1418,7 +1431,7 @@ public sealed class SkirmishOpeningTests
         {
             Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
         };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Cards = [.. demo.Cards, upgrade], Scenarios = [start, mission],
             Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray()
@@ -1429,6 +1442,7 @@ public sealed class SkirmishOpeningTests
         if (both)
             await game.Red.Apply(new { type = "card.add", defId = "scout", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var startView = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var drawn = await game.Choose(game.Red, startView, "p2");
         Assert.Equal("signals", drawn.ScenarioId);
@@ -1464,7 +1478,7 @@ public sealed class SkirmishOpeningTests
         {
             MapId = map.Id, Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
         };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Maps = [.. demo.Maps, map], Scenarios = [start, mission],
             Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray()
@@ -1472,6 +1486,7 @@ public sealed class SkirmishOpeningTests
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var prepare = new { type = "skirmish.prepare" };
         var before = await game.Red.Apply(prepare, game.Token);
         Assert.Equal("supplies", before.ScenarioId);
@@ -1538,6 +1553,75 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, result.StatusCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothArmiesStayPrivateUntilEachSeatConfirms(bool random)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var kit = new CardDef("lamp", "照明装备", "upgrade", 1, null, null, null)
+            { SkirmishUpgrade = new(null, "regular") };
+        await game.JoinStandard(demo with
+        {
+            Cards = [.. demo.Cards, kit],
+            Scenarios = demo.Scenarios.Select(s => random && s.Id == "supplies"
+                ? s with { SkirmishMissionDecks = new() { ["p1"] = ["supplies"], ["p2"] = ["supplies"] } } : s).ToArray()
+        });
+        using var http = game.App.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Player-Id", game.Red.PlayerId);
+        var planId = Guid.NewGuid();
+        using var saved = await http.PutAsJsonAsync($"/api/plans/{planId}", new
+        {
+            name = "开场", packageId = "opening",
+            groups = new[] { new { unitDefId = "p1-unit-3", count = 1, label = "保密小队" } },
+            cards = Array.Empty<object>()
+        }, game.Token);
+        saved.EnsureSuccessStatusCode();
+        var first = random
+            ? await game.Red.Apply(new { type = "plan.apply", planId }, game.Token)
+            : await game.Red.Apply(new { type = "group.create", owner = "p1",
+                unitDefId = "p1-unit-3", label = "保密小队" }, game.Token);
+        Assert.DoesNotContain("保密小队", await http.GetStringAsync("/api/rooms", game.Token));
+        Assert.DoesNotContain("保密小队", await http.GetStringAsync($"/api/rooms/{first.RoomId}/package", game.Token));
+        var added = await game.Red.Apply(new { type = "card.add", zoneId = "p1-play", defId = kit.Id }, game.Token);
+        var pushed = await game.Blue.View(v => v.Seq == added.Seq, game.Token);
+        Assert.Empty(pushed.Groups);
+        Assert.Empty(pushed.Figures);
+        Assert.Null(pushed.UndoTarget);
+        Assert.Empty(pushed.Log);
+        Assert.Equal(0, pushed.Zones.Single(z => z.Id == "p1-play").Count);
+        Assert.False((await game.Blue.Do(new { type = "undo" }, game.Token)).Ok);
+        Assert.False((await game.Blue.Do(new { type = "group.remove", groupId = first.Groups[0].Id }, game.Token)).Ok);
+        await using (var observer = new TableSession(game.App))
+        {
+            var snapshot = await observer.Connect(first.RoomId, "旁观", game.Token);
+            Assert.Empty(snapshot.Groups);
+            Assert.Empty(snapshot.Log);
+            Assert.Empty(snapshot.Zones.SelectMany(z => z.Cards));
+        }
+        await game.Group("p2", 3);
+        await game.Decks();
+        var ready = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Single(ready.Groups);
+        Assert.False((await game.Red.Do(new { type = "skirmish.prepare" }, game.Token)).Ok);
+        Assert.False((await game.Red.Do(new { type = "round.end" }, game.Token)).Ok);
+        var restored = await game.Restart();
+        Assert.Equal("p1", Assert.Single(restored.SkirmishReadySeats!));
+        Assert.Equal("p2", Assert.Single(restored.Groups).Owner);
+        Assert.All(restored.Zones.Where(z => z.Owner == "p1"), z => Assert.Equal(0, z.Count));
+        Assert.DoesNotContain(restored.Log, line => line.Text.Contains("保密小队") || line.Text.Contains("照明装备"));
+        var opened = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Null(opened.SkirmishReadySeats);
+        Assert.Equal(2, opened.Groups.Count);
+        Assert.Contains(opened.Groups, g => g.Label == "保密小队");
+        Assert.Equal(kit.Id, Assert.Single(opened.Zones.Single(z => z.Id == "p1-play").Cards).DefId);
+        Assert.Equal(2, (await game.Red.View(v => v.Seq == opened.Seq, game.Token)).Groups.Count);
+        var undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal("p2", Assert.Single(undone.Groups).Owner);
+        Assert.DoesNotContain(undone.Log, line => line.Text.Contains("部署费用"));
+    }
+
     internal sealed class Game : IAsyncDisposable
     {
         private readonly TactableApp storage = new();
@@ -1558,13 +1642,15 @@ public sealed class SkirmishOpeningTests
             return (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", Token))!;
         }
 
-        internal async Task Join(PackageDef demo)
+        internal Task JoinStandard(PackageDef demo) => Join(demo, freeSetup: false);
+
+        internal async Task Join(PackageDef demo, bool freeSetup = true)
         {
             using var http = app.CreateClient();
             var package = demo with { Id = "opening" };
             using var result = await http.PutAsJsonAsync("/api/packages/opening", package, Token);
             Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(Token));
-            room = await TableSession.Create(http, Token, packageId: package.Id);
+            room = await TableSession.Create(http, Token, packageId: package.Id, freeSetup: freeSetup);
             Red = new TableSession(app);
             Blue = new TableSession(app);
             await Red.Join(room, "红队", "p1", Token);

@@ -22,6 +22,9 @@ public sealed record TableView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SkirmishResult? SkirmishResult { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SkirmishReadySeats { get; init; }
+
     public long ViewOrder { get; init; }
 
     public string Phase { get; init; } = BoardState.ActivationPhase;
