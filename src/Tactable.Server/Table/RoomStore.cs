@@ -56,7 +56,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
                 var figure = BoardActions.ActiveGroupFigures(snapshot.Board, activation).FirstOrDefault();
                 snapshot.Board.Activation = activation with { FigureId = figure?.Id, DoneFigureIds = [] };
             }
-            rooms.Add(ModePreset.EnsureTrackers(snapshot with { Package = package }));
+            var room = ModePreset.EnsureTrackers(snapshot with { Package = package });
+            rooms.Add(RefreshRewards(room, connection));
         }
 
         return rooms;
@@ -79,6 +80,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             if (campaign.Story is not null)
                 state = InitializeStory(state, campaign with { OwnedCards = carried });
             state = CampaignStore.SyncCardEffects(transaction, state, [], []);
+            if (state.CampaignVersion != campaign.Version)
+                state = RefreshRewards(state, connection, transaction);
         }
         command.Transaction = transaction;
         command.CommandText = """
@@ -127,13 +130,35 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         }
     }
 
+    private RoomState RefreshRewards(RoomState room, SqliteConnection connection, SqliteTransaction? transaction = null)
+    {
+        if (room.CampaignTaskStatus != RoomState.ActiveTask || room.CampaignId is not { } id
+            || room.Board.Story is not { ResultId: { } result, Resolution.RewardPreview.CampaignVersion: { } version } story)
+            return room;
+
+        var campaign = CampaignStore.Read(connection, id, transaction);
+        if (campaign?.ActiveRoomId != room.RoomId || campaign.Version <= version)
+            return room;
+
+        // 任务清理已经执行完，只按同步后的余额和持牌重算奖励。待选也要引用新预览里的奖励实例。
+        var board = room.Board with { Story = story with { } };
+        var engine = new StoryEngine(room, board, room.Seq, () => campaign);
+        var batch = room.PendingBatch is { } pending ? pending with { Choice = null } : new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
+        var resolution = engine.Resolve(result);
+        board.Story.Resolution = resolution;
+        CampaignRewards.ContinueChoices(rules, resolution, story.UsesRewardChoices);
+        return room with { Board = board, CampaignVersion = campaign.Version, PendingBatch = batch.Choice is null ? null : batch };
+    }
+
     public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null,
-        BoardState? previousBoard = null)
+        BoardState? previousBoard = null, bool refreshRewards = false)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
+        var version = state.CampaignVersion;
         if (binding is { } bind)
             state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
         if (previousBoard is not null)
@@ -145,6 +170,8 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         }
         if (agenda is not null)
             state = state with { CampaignVersion = CampaignStore.ChangeAgenda(transaction, state, agenda) };
+        if (refreshRewards || state.CampaignVersion != version)
+            state = RefreshRewards(state, connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE rooms SET snapshot = $snapshot WHERE id = $id";

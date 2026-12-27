@@ -13,6 +13,178 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignAgendaTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task EndingSyncRebuildsPreviewBeforeSettlement(bool automatic, bool chargeInfluence)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var result = package["scenarios"]![0]!["script"]!["results"]![0]!;
+            if (automatic)
+            {
+                result["mode"] = "auto";
+                result["when"] = JsonNode.Parse("""{"type":"timing","timing":"round.status"}""");
+                result["rewards"] = JsonNode.Parse("""
+                    [{"seat":"p2","kind":"value","resource":"xp","chooseHero":true,"name":"经验","amount":1}]
+                    """);
+            }
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"patrol-plan","name":"值班安排","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}
+                """));
+            var effect = JsonNode.Parse("""
+                {"id":"close-patrol","schemaVersion":1,"source":{"kind":"card","ref":"patrol-plan"},
+                 "mode":"triggered","timing":["mission.end"],"operations":[{"type":"finishAgenda","action":"discard"}]}
+                """)!;
+            if (chargeInfluence)
+                effect["cost"] = JsonNode.Parse("""{"type":"influence","amount":1}""");
+            package["effects"]!.AsArray().Add(effect);
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程", addCards = new[] { new { cardDefId = "patrol-plan" } }
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", game.Token);
+        await hero.Connect(room, "运输队", game.Token);
+        async Task<TableView> End()
+        {
+            var ended = automatic
+                ? await hero.Apply(new { type = "round.end" }, game.Token)
+                : await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+            Assert.Equal(ended.CampaignVersion, ended.Story!.Result!.RewardPreview!.CampaignVersion);
+            if (automatic)
+                ended = await Choose(hero, ended, ended.Action.Choice!.Options!.First().Id, game.Token);
+            Assert.Null(ended.Action.Choice);
+            return ended;
+        }
+
+        var first = await End();
+        Assert.Equal(initial.CampaignVersion + 1, first.CampaignVersion);
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Null(undone.Story!.Result);
+        Assert.Contains(Cards(undone, "p1-play"), card => card.DefId == "patrol-plan");
+        var final = await End();
+        var preview = final.Story!.Result!.RewardPreview!;
+        Assert.Equal(chargeInfluence ? 3 : 4, preview.Sides.P1.Values.Single(v => v.Resource == "influence").Value);
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var returning = new TableSession(restarted, game.HeroId);
+        var restored = await returning.Connect(room, "运输队", game.Token);
+        Assert.Equal(preview.CampaignVersion, restored.Story!.Result!.RewardPreview!.CampaignVersion);
+        await returning.Apply(new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides }, game.Token);
+        Assert.DoesNotContain((await game.Read(game.OfficerHttp))["ownedCards"]!.AsArray(),
+            card => (string?)card!["cardDefId"] == "patrol-plan");
+    }
+
+    [Fact]
+    public async Task EndingSyncIncludesCreditPaymentWhenOpeningAlsoEndsTheMission()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var result = package["scenarios"]![0]!["script"]!["results"]![0]!;
+            result["mode"] = "auto";
+            result["when"] = JsonNode.Parse("""{"type":"timing","timing":"round.start"}""");
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"opening-fee","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[
+                   {"type":"chooseCampaignCreditPayment","amount":25,"prompt":"支付费用吗？",
+                    "onDeclined":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]}]}
+                """));
+        });
+        await game.JoinHero();
+        await using var hero = new TableSession(app, game.HeroId);
+        var start = await hero.Connect(await game.Open("first"), "运输队", game.Token);
+        var ended = await Pick(hero, start, "pay", game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(50, preview.Sides.P2.Values.Single(v => v.Resource == "credits").Value);
+        Assert.Equal(ended.CampaignVersion, preview.CampaignVersion);
+        await hero.Apply(new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides }, game.Token);
+    }
+
+    [Fact]
+    public async Task EndingSyncIncludesSeatBoundAfterMissionEnd()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        await using var hero = new TableSession(app, game.HeroId);
+        var joined = await hero.Join(room, "运输队", "p2", game.Token);
+        var preview = joined.Story!.Result!.RewardPreview!;
+        Assert.Equal(ended.CampaignVersion + 1, preview.CampaignVersion);
+        await hero.Apply(new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides }, game.Token);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaleSettlementIsRejectedButReloadRebuildsActivePreview(bool restart)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+            package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"value","resource":"influence","name":"增援","amount":1}]
+                """));
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Connect(room, "运输队", game.Token);
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        var before = ended.Story!.Result!.RewardPreview!;
+        game.Version = before.CampaignVersion!.Value;
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记影响力", values = new[] { new { resource = "influence", value = 6 } }
+        });
+        if (restart)
+        {
+            // 模拟升级前已经留下旧预览的房间，不先用一次提交触发在线刷新。
+            await using var restarted = new TactableApp(app.DataPath);
+            await using var returning = new TableSession(restarted, game.OfficerId);
+            var restored = await returning.Connect(room, "守卫", game.Token);
+            await returning.Apply(Confirm(restored), game.Token);
+        }
+        else
+        {
+            var rejected = await officer.Do(new
+            {
+                type = "campaign.settle", requestId = "old-preview", campaignVersion = before.CampaignVersion, sides = before.Sides
+            }, game.Token);
+            Assert.Equal("campaign_version_conflict", rejected.Code);
+            bool Refreshed(TableView view) => view.Story?.Result?.RewardPreview?.CampaignVersion == game.Version;
+            var first = await officer.View(Refreshed, game.Token);
+            var second = await hero.View(Refreshed, game.Token);
+            await hero.Apply(Confirm(second), game.Token);
+            Assert.False((await officer.Do(Confirm(first), game.Token)).Ok);
+        }
+        var saved = await game.Read(game.OfficerHttp);
+        Assert.Single(saved["tasks"]!.AsArray());
+        Assert.Equal(7, (double)saved["sides"]!["p1"]!["values"]!.AsArray()
+            .Single(item => (string?)item!["resource"] == "influence")!["value"]!);
+
+        object Confirm(TableView view)
+        {
+            var preview = view.Story!.Result!.RewardPreview!;
+            Assert.Equal(game.Version, preview.CampaignVersion);
+            Assert.Equal(7, preview.Sides.P1.Values.Single(v => v.Resource == "influence").Value);
+            return new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides };
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task RemovingLastFollowUpMakesDeferredRewardsClaimableBeforeEpilogue(bool beforeSettlement)
