@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 using Tactable.Geometry;
@@ -446,18 +447,68 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         _ => "移除"
     };
 
+    private const string DoorPush = "door.push";
+    private sealed record DoorPushChoice(string DoorId, string[] Selected);
+
+    internal static void RegisterDoorPush(RuleHooks hooks) =>
+        hooks.RegisterChoice(DoorPush, (context, option, data) =>
+        {
+            var pending = data!.Value.Deserialize<DoorPushChoice>(Database.Json)!;
+            var door = DoorObjects.Find(context.Board, DoorObjects.Groups(context.Room, context.Board), pending.DoorId)
+                ?? throw new OperationError("找不到门");
+            CloseDoor(context, door, [.. pending.Selected, option]);
+        });
+
     private string ToggleDoor()
     {
-        var id = input.Text("edgeId");
-        var index = Array.FindIndex(board.Map.Edges, edge => edge.Id == id && edge.Kind == "door");
-        if (index < 0)
-            throw new OperationError("找不到门");
-        var edge = board.Map.Edges[index];
-        var door = DoorObjects.Groups(room, board).FirstOrDefault(group => group.EdgeIds.Contains(id));
-        if (!edge.Open)
-            DoorObjects.RequireManualOpening(room, board, door ?? new(id, [id]), seat);
-        board.Map.Edges[index] = edge with { Open = !edge.Open };
-        return $"{(edge.Open ? "关闭" : "打开")}{DoorLabel.For(board.Map, id, door)}";
+        var groups = DoorObjects.Groups(room, board);
+        var id = input.OptionalText("doorId");
+        if (id is null)
+        {
+            // 旧客户端按边提交，也要操作整扇门。
+            var edge = input.Text("edgeId");
+            id = groups.FirstOrDefault(group => group.EdgeIds.Contains(edge))?.Id ?? edge;
+        }
+        var door = DoorObjects.Find(board, groups, id) ?? throw new OperationError("找不到门");
+        var label = DoorLabel.For(board.Map, door);
+        if (!DoorObjects.IsOpen(board, door))
+        {
+            DoorObjects.RequireManualOpening(room, board, door, seat);
+            DoorObjects.Open(board, door);
+            return $"打开{label}";
+        }
+        CloseDoor(rules!, door, []);
+        return $"关闭{label}";
+    }
+
+    private static void CloseDoor(RuleBatchContext context, StoryDoor door, List<string> selected)
+    {
+        var board = context.Board;
+        var closed = board.Map with
+        {
+            Edges = board.Map.Edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = false } : edge).ToArray()
+        };
+        var index = 0;
+        var moves = DoorClosure.Plan(context.Room, board, closed, door.EdgeIds, (figure, options) =>
+        {
+            if (index < selected.Count)
+                return selected[index++];
+            if (options.Length == 1)
+            {
+                selected.Add(options[0].Id);
+                return selected[index++];
+            }
+            var owner = figure.Owner is "p1" or "p2" ? figure.Owner : context.Seat;
+            context.Ask(owner, DoorPush, $"为 {GroupDisplay.Figure(board, figure)} 选择最近空位", options, DoorPush,
+                JsonSerializer.SerializeToElement(new DoorPushChoice(door.Id, [.. selected]), Database.Json), figureId: figure.Id);
+            return null;
+        });
+        if (moves is null)
+            return;
+        board.Map = closed;
+        foreach (var (figure, move) in moves)
+            FigureConditionHooks.MoveAlongPath(context, figure, [.. move.Path], true, false,
+                end => context.Log(DoorPush, $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}"));
     }
 
     private string CreateTracker()
