@@ -565,7 +565,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `removeToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物、清理互动记录，剧本原因记为 `removed`。移除物资箱时不抽补给牌，领取计数不增加。 |
 | `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。通常每张抵消 1 点疲劳。对方场上区有公开生效的 `skirmishUpgrade.doubleEnemyStrainDiscard: true` 时，每两张抵消 1 点，不叠加。只列牌堆顶连续可弃的完整组数对应的张数与抵消点数，选项编号为弃牌张数，确认后公开弃置。凑不足一组或跳过时不弃，剩余疲劳转为伤害。 |
 | `cleave` | `amount` ≥ 0、`target` |
-| `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.beforeSurges`、`attack.surgeSpend` 或 `attack.surgeResolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、主目标没有实际受伤或顺劈被禁止时均不询问。 |
+| `addCleave` | `amount` 为非负整数或数值引用。在 `attack.declare`、`attack.beforeSurges`、`attack.surgeSpend`、`attack.surgeResolve` 或 `attack.resolve` 为本次攻击增加顺劈。默认与已有顺劈相加。填 `separate: true` 时单独保留这一项。普通合计项先选，再按登记顺序逐项使用 `attack.cleave`，每项可独立选择目标或跳过，全部选完再结算。未命中、主目标没有实际受伤或顺劈被禁止时均不询问。 |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未失能且没有伤害的负伤英雄。`allowDamaged: true` 也允许有伤害的英雄，原伤害保留。翻回健康面并保留生命加成，疲劳按翻面后的耐力（含持续效果加成）裁剪。可填正整数 `remainingHealth`，翻面后额外承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。`attack.beforeSurges` 可显式填 `requiresAttackDamage: true`，同样等主目标实际受到攻击伤害再施加。 |
@@ -614,7 +614,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `lockAttackResults` | 用于 `attack.beforeSurges`。可填 `results`，键为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，值为该图标最终的非负整数总数。未列出的图标沿用当前总数。 |
 | `allowPowerMarker` | `target` 筛选可借出强化的友军棋子，`markerIds?` 限定可借用的强化类别。只在 `attack.beforePowerMarker` 生效。 |
 | `convertPowerMarker` | `markerId?` 限定原强化类别，`as` 是支付时视作的强化编号。只在 `attack.beforePowerMarker` 生效。 |
-| `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare` 或 `attack.dicePool` 给本次攻击的每项涌动能力增加可购买次数。 |
+| `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare`、`attack.dicePool` 或 `attack.beforeSurges` 给本次攻击的每项涌动能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值）、`wholeFootprint?`（仅 `true`）。只在 `figure.beforeDefeat` 且显式指定 `target: {kind: "context", selector: "defeat.figure"}` 时可用 `wholeFootprint`。从该棋子各占格分别按原规则计算范围，合并去重后每个棋子、标记或门只结算一次。省略时沿用原中心格。 |

@@ -216,8 +216,13 @@ internal sealed partial class BoardActions
     {
         // 重掷后的效果可以加能力。只在首次列出待选前写入，购买后按原编号继续结算。
         var added = TakeAddedSurges(rules);
-        if (added.Length > 0)
-            board.Attack = CurrentAttack with { Surges = [.. CurrentAttack.Surges, .. added] };
+        var bonus = TakeAttackOutputs(rules, "modifySurgeUses").Sum(output => output.Arguments["amount"].GetInt32());
+        if (added.Length > 0 || bonus > 0)
+            board.Attack = CurrentAttack with
+            {
+                Surges = [.. CurrentAttack.Surges, .. added],
+                SurgeUseBonus = checked(CurrentAttack.SurgeUseBonus + bonus)
+            };
         OfferSurge(rules);
     }
 

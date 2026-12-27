@@ -529,8 +529,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "modifySurgeUses":
                     args.Value("amount", 1);
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool),
-                        $"{position}的涌动次数修正需要 attack.beforeDeclare 或 attack.dicePool 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool, RuleTiming.AttackBeforeSurges),
+                        $"{position}的涌动次数修正需要 attack.beforeDeclare、attack.dicePool 或 attack.beforeSurges 时点");
                     break;
                 case "pierce":
                     args.Value("amount", 0);
@@ -545,8 +545,8 @@ internal sealed partial class EffectValidation
                 case "addCleave":
                     args.Value("amount", 0);
                     args.Check("separate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackBeforeSurges, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
-                        $"{position}的追加顺劈需要 attack.declare、attack.beforeSurges、attack.surgeSpend 或 attack.surgeResolve 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackBeforeSurges, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve),
+                        $"{position}的追加顺劈需要 attack.declare、attack.beforeSurges、attack.surgeSpend、attack.surgeResolve 或 attack.resolve 时点");
                     break;
                 case "addBlast":
                     args.Value("amount", 1);
