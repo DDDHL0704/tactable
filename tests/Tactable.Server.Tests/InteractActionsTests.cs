@@ -3199,12 +3199,14 @@ public sealed class InteractActionsTests
     }
 
     [Theory]
-    [InlineData("objective")]
-    [InlineData("terminal")]
-    public void CarriedTokenCanRejectVoluntaryDropAndStillDropOnDefeat(string kind)
+    [InlineData("objective", null)]
+    [InlineData("terminal", null)]
+    [InlineData("objective", false)]
+    [InlineData("terminal", false)]
+    public void CarriedTokenRejectsVoluntaryDropAndStillDropsOnDefeat(string kind, bool? allowed)
     {
         var room = NewRoom(surge: 1);
-        var cargo = room.Package.Tokens[0] with { Kind = kind, AllowVoluntaryDrop = false };
+        var cargo = room.Package.Tokens[0] with { Kind = kind, AllowVoluntaryDrop = allowed };
         room = room with { Package = room.Package with { Tokens = [cargo] } };
         var carrier = room.Board.Figures[0];
         var token = room.Board.Tokens[0];
@@ -3227,6 +3229,8 @@ public sealed class InteractActionsTests
     public void DropChecksCarrierAndOccupiedCell()
     {
         var room = NewRoom(surge: 1);
+        var cargo = room.Package.Tokens[0] with { Kind = "objective", AllowVoluntaryDrop = true };
+        room = room with { Package = room.Package with { Tokens = [cargo] } };
         var figure = room.Board.Figures[0] = room.Board.Figures[0] with { W = 2 };
         var token = room.Board.Tokens[0];
         var request = new { figureId = figure.Id, tokenId = token.Id, x = 1, y = 0 };

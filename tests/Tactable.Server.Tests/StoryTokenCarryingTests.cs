@@ -69,6 +69,8 @@ public sealed class StoryTokenCarryingTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         package["units"]![0]!["figures"] = 1;
+        package["tokens"]![1]!["kind"] = "objective";
+        package["tokens"]![1]!["allowVoluntaryDrop"] = true;
         var scenario = package["scenarios"]![0]!;
         scenario["tokens"]![0]!["defId"] = "beacon";
         scenario["tokens"]![0]!["faceUp"] = true;
