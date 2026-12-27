@@ -1769,6 +1769,9 @@ class Board3D {
     this.controls.enabled = true;
   };
 
+  /** 拖不动的标记（没给 onTokenDrop）：按着它滑是转动、挪动镜头，和按着空地一样；没滑就是点它。 */
+  private fixedToken = (pick: Pick) => pick.kind === "token" && !this.latest.current.onTokenDrop;
+
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     // 第二根手指落下就不拖了，和 2D 一样（ZS-033）。先按住的是空地时镜头没停，接着就能双指缩放。
@@ -1779,7 +1782,7 @@ class Board3D {
     const p = this.latest.current;
     const f = pick?.kind === "figure" && pick.id === p.routeFigureId ? p.figures.find((g) => g.id === pick.id) : undefined;
     if (f && f.x !== null && f.y !== null && f.w * f.h === 1) Object.assign(this.down, { from: [f.x, f.y], route: [], firm: new Set<string>() });
-    if (pick) {
+    if (pick && !this.fixedToken(pick)) {
       this.controls.enabled = false;
       this.box.setPointerCapture(e.pointerId);
     }
@@ -1793,7 +1796,7 @@ class Board3D {
       d.moved = true;
       this.updateZones();
     }
-    if (!d.pick || d.pick.kind === "door" || d.pick.kind === "rotate" || d.pick.kind === "slot") return;
+    if (!d.pick || d.pick.kind === "door" || d.pick.kind === "rotate" || d.pick.kind === "slot" || this.fixedToken(d.pick)) return;
     // 有待选时不让拖（和 2D 一样）：棋子留在原地，松手也不交落点。
     if (this.latest.current.dragLocked) return;
     d.cell = this.cellAt(e);
@@ -1822,7 +1825,7 @@ class Board3D {
       this.hoverQueued = false;
       if (this.down) return;
       const pick = this.pick(at);
-      this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" ? "pointer" : "grab") : "";
+      this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" || this.fixedToken(pick) ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
       this.hoverSlot(pick?.kind === "slot" ? pick.id : null);
       this.hoverHint(at, pick?.kind === "rotate" ? this.latest.current.rotations?.find((r) => r.key === pick.id)?.title : undefined);
@@ -1865,7 +1868,7 @@ class Board3D {
     if (d.cell) {
       this.dropped = d.pick.id;
       if (d.pick.kind === "figure") p.onFigureDrop(d.pick.id, d.cell[0], d.cell[1], d.route);
-      else p.onTokenDrop(d.pick.id, d.cell[0], d.cell[1]);
+      else p.onTokenDrop?.(d.pick.id, d.cell[0], d.cell[1]);
     }
     // 服务器不接受这一步时位置不会变，过一会儿按最新状态摆回去。
     const id = d.pick.id;

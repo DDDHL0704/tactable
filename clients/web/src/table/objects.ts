@@ -29,6 +29,35 @@ export type DoorObject = {
   cy: number;
 };
 
+/** 正在行动的本方棋子对这扇门：能不能用互动开，不能时服务器说的原因。 */
+export type DoorActor = { id: string; canOpen: boolean; reason: string | null };
+
+/**
+ * 这扇门现在按规则怎么开。reclaim 是英雄收回自己放置的门（#768），interact 是行动中的棋子花一次互动，
+ * toggle 是点了就开，只有自由桌面和没有剧本的战役才有（free）；null 是现在开不了，reason 说为什么。
+ * locked 是锁挡着。who 是限定了开门阵营（不是双方都行）时说谁能开。
+ * force 是能不能手动修正打开：锁着的和限定了阵营的服务器不收。
+ */
+export function doorOpening(door: DoorObject, how: { actor: DoorActor | null; reclaim: boolean; free: boolean }, seatName: (s: Seat) => string) {
+  const seats = door.openSeats;
+  const who = seats === null || (seats.includes("p1") && seats.includes("p2")) ? null : seats.length ? `只有${seatName(seats[0])}能开` : "谁都不能开";
+  // 限定了开门阵营时以它为准，锁只挡别的几方；没限定时才看锁（和服务器一致）。
+  const locked = seats === null && door.locked;
+  const force = !locked && seats === null;
+  const ready = how.reclaim ? ("reclaim" as const) : how.actor?.canOpen ? ("interact" as const) : null;
+  if (ready) return { by: ready, reason: null, locked, who, force };
+  const reason = locked
+    ? "门已锁"
+    : door.shut
+      ? who
+      : how.actor
+        ? (how.actor.reason ?? "当前棋子不在这扇门旁边")
+        : seats !== null || !how.free
+          ? "轮到本方棋子行动时，用它互动开门"
+          : null;
+  return { by: reason === null ? ("toggle" as const) : null, reason, locked, who, force };
+}
+
 function center(edges: MapEdge[]) {
   const segs = edges.map((e) => edgeSegment(e.id)).filter((s) => s !== null);
   const avg = (f: (s: [number, number, number, number]) => number) => segs.reduce((n, s) => n + f(s), 0) / Math.max(1, segs.length);

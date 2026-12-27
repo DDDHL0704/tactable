@@ -92,7 +92,8 @@ export type MapViewProps = {
   dragLocked?: boolean;
   /** 地形和通行例外的提示（#184）：格子一组画虚线框，门边墙边画虚线，鼠标停上去看 text。只是提示，判定在服务器。 */
   hints?: MapHint[];
-  onTokenDrop: (tokenId: string, x: number, y: number) => void;
+  /** 拖动标记换位置。不传就拖不动：按着标记滑是挪地图。 */
+  onTokenDrop?: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
   /** 点门（传点中的门边）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
@@ -110,7 +111,7 @@ export type MapViewProps = {
 export type MapHint = { key: string; text: string; cells?: [number, number][]; edgeId?: string };
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string; rotate?: string; slot?: string }
+  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; token?: string; door?: string; rotate?: string; slot?: string }
   | {
       kind: "figure" | "token";
       id: string;
@@ -568,8 +569,8 @@ export function MapView(props: MapViewProps) {
       const from: [number, number] | undefined = f && f.x !== null && f.y !== null && f.w * f.h === 1 ? [f.x, f.y] : undefined;
       drag.current = { kind: "figure", id: figureId, startX: e.clientX, startY: e.clientY, moved: false, cell: null, ...(from ? { from, route: [], firm: new Set<string>() } : {}) };
     }
-    else if (tokenId) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
-    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door, rotate, slot };
+    else if (tokenId && props.onTokenDrop) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
+    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, token: tokenId ?? undefined, door, rotate, slot };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
@@ -606,6 +607,7 @@ export function MapView(props: MapViewProps) {
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
       if (d.moved) return;
+      if (d.token) return props.onSelectToken?.(d.token, mods);
       const looking = lookingClick(mods, props.selectedId, props.figures);
       if (!looking && d.slot && props.onDoorSlot) return props.onDoorSlot(d.slot);
       if (!looking && d.door && props.onDoorClick) return props.onDoorClick(d.door);
@@ -626,7 +628,7 @@ export function MapView(props: MapViewProps) {
     if (!d.cell) return;
     dropped.current = d.id;
     if (d.kind === "figure") props.onFigureDrop(d.id, d.cell[0], d.cell[1], d.route);
-    else props.onTokenDrop(d.id, d.cell[0], d.cell[1]);
+    else props.onTokenDrop?.(d.id, d.cell[0], d.cell[1]);
   };
 
   const dragging = drag.current && drag.current.kind !== "pan" ? drag.current.id : null;
