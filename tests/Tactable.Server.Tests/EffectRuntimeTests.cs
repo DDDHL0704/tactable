@@ -2922,7 +2922,7 @@ public sealed class EffectRuntimeTests
             """
             {"type":"move","target":{"kind":"enemy","objectKind":"figure","range":3,"lineOfSight":true,"baseSize":{"w":1,"h":1}},
              "mode":"push","points":1,"requireCandidate":true,"allowStay":true,"optional":true,
-             "resolveMovementHooks":true,"storeAs":"pulled",
+             "storeAs":"pulled",
              "destination":{"kind":"adjacent","objectKind":"space","anchor":"source.figure"}}
             """,
             """
@@ -9034,6 +9034,35 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task DamageWaitsForLastAttackAndDefeatBeforeScoring()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("charge", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}""",
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}"""),
+            Effect("last-attack", "unit", Enemy, RuleTiming.FigureBeforeDefeat,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}"""),
+            Effect("check-score", "unit", Unit, RuleTiming.AttackDeclare,
+                """{"type":"choose","choiceId":"report","source":[{"id":"ok","label":"继续"}],"required":true,"prompt":"核对得分"}""")
+        ], package => NestedAttackPackage(package, blueHealth: 3));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var pending = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(0, pending.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var finished = await red.Apply(Choose(pending, "ok"), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(blueId, Assert.Single(finished.Rolls).AttackerFigureId);
+        Assert.True(finished.Figures.Single(f => f.Id == blueId).Defeated);
+        Assert.Equal(6, finished.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Fact]
     public async Task FigureCanAttackBeforeItsPendingDefeat()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -10930,7 +10959,7 @@ public sealed class EffectRuntimeTests
              "maxCount":1,"storeAs":"selected","prompt":"选择撞击目标"}
             """,
             """
-            {"type":"damage","target":{"kind":"context","selector":"selected"},"amount":2,"resolveDamageHooks":true}
+            {"type":"damage","target":{"kind":"context","selector":"selected"},"amount":2}
             """,
             """
             {"type":"move","target":{"kind":"context","selector":"selected","objectKind":"figure","baseSize":{"w":1,"h":1}},
