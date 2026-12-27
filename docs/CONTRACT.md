@@ -182,6 +182,7 @@
 - 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
 - `massive?: boolean` 标记巨型单位，省略时视为 false。移动时可穿过阻挡和不可通行地形及对应地形边，困难地形和敌方占格不加费。墙和关闭的门仍挡路，不能经过其他巨型棋子的占格。移动结束和部署落位时可推离非巨型棋子。向巨型棋子或从巨型棋子画视线时，沿途棋子不挡线，沿途阻挡地形仍挡线。巨型棋子所在的阻挡格可作视线和测距端点。这些规则不授予机动关键字。
+- 单位可填 `allySpeedBonus: {tag, amount}`。`tag` 是非空标签，`amount` 是正整数。来源在场且未失能时，其他同方、带指定标签的棋子速度增加 `amount`。同一来源定义只加一次。普通移动和插入移动都按当前盘面计算，不再另配激活开始的速度修正。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
