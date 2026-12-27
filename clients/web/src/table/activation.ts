@@ -104,6 +104,9 @@ export function whoseTurn(view: TableView): Seat | null {
 /** 战役停在状态阶段（部署和增援窗口）：这时不能开始激活，也不能再结束回合。 */
 export const inStatusPhase = (view: TableView) => view.mode === "campaign" && view.phase === "status";
 
+/** 战役状态条上写的阶段名。正在进状态阶段、开头的待选还没选完时也写状态阶段；只管写字，能做什么仍看 inStatusPhase。 */
+export const phaseName = (view: TableView) => (view.phase === "status" || view.statusStarting ? "状态阶段" : "激活阶段");
+
 /**
  * 剧本部署窗口开着（#181）时由哪一方部署，没开窗返回 null。效果也能在激活途中打开窗口（#365）。
  * 服务器给 deploymentWindowSeat（#373）时以它为准，双方和旁观者都有。旧服务器没有这项：部署方从 available 拿到
