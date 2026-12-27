@@ -24,7 +24,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
                 SecretOwner = null,
                 AttachedToGroupId = card.AttachedToGroupId is { } groupId && visibleGroups.Contains(groupId) ? groupId : null,
                 ExhaustedForTask = exhaustedCardIds.Contains(card.Id),
-                Fallback = card.Supply == true || card.DefId is { } defId && manualCardDefIds.Contains(defId)
+                Fallback = card.DefId is { } defId && manualCardDefIds.Contains(defId)
                     ? "manual" : null
             } : new CardView(index.ToString(), null, false, false))
             .ToArray();

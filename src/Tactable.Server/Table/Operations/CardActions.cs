@@ -87,7 +87,8 @@ internal sealed partial class BoardActions
             CampaignCards.ExhaustForTask(rules!, card);
 
         var label = PublicCardName(zone, card) ?? "1 张牌";
-        if (card.Supply == true)
+        if (card.Supply == true && room.Package.Effects?.Any(effect => effect.Source.Kind == "card"
+            && effect.Source.Ref == card.DefId && effect.Fallback != "manual") != true)
             return $"耗用 {label}，补给牌效果请按牌面手动处理";
         return $"{(forTask ? "本任务耗用" : "横置")} {label}";
     }

@@ -357,13 +357,26 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(undone, 1);
     }
 
-    [Fact]
-    public async Task ClaimIsPublicBelongsToOneHeroAndCanBeUndone()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClaimIsPublicBelongsToOneHeroAndCanBeUndone(bool manual)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
-        var start = await game.Open();
+        var start = await game.Open(customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"kit-use","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","timing":["attack.roll"],"textZh":"核对物资","operations":[]}]
+                """);
+            var effect = package["effects"]![0]!;
+            if (manual)
+                effect["fallback"] = "manual";
+            else
+                effect["operations"] = JsonNode.Parse("""[{"type":"exhaust","card":"self"}]""");
+        });
         var officerStart = game.OfficerStart!;
         AssertHiddenDeck(start, 1);
         AssertHiddenDeck(officerStart, 1);
@@ -384,7 +397,8 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(claimed, 0);
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
-        Assert.Equal("manual", drawn.Fallback);
+        Assert.Equal(manual ? "manual" : null, drawn.Fallback);
+        Assert.Contains(drawn, HeroZone(publicView).Cards);
         Assert.True(drawn.FaceUp);
         Assert.Contains(HeroZone(publicView).Cards, card => card.Supply == true);
         Assert.Contains(publicView.Log, entry => entry.Text.Contains("急修包"));
@@ -411,8 +425,12 @@ public sealed class CampaignSupplyTests
         var replayed = await game.Hero.Apply(claim, token);
         Assert.Contains(drawn, HeroZone(replayed).Cards);
         var exhausted = await game.Hero.Apply(new { type = "card.exhaust", cardId = drawn.Id }, token);
-        Assert.Contains((await game.Officer.View(view => view.Seq == exhausted.Seq, token)).Log,
-            entry => entry.Seq == exhausted.Seq && entry.Text.Contains("急修包"));
+        var seen = await game.Officer.View(view => view.Seq == exhausted.Seq, token);
+        foreach (var view in new[] { exhausted, seen })
+        {
+            var line = Assert.Single(view.Log, entry => entry.Seq == exhausted.Seq && entry.Text.Contains("急修包"));
+            Assert.Equal(manual, line.Text.Contains("按牌面手动处理"));
+        }
         var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
         Assert.Contains(drawn with { Exhausted = true }, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
         Assert.Contains((await game.Officer.View(view => view.Seq == discarded.Seq, token)).Log,
@@ -629,7 +647,8 @@ public sealed class CampaignSupplyTests
                 seq = restored.Seq, requestId = Guid.NewGuid().ToString()
             }, token);
             var card = Assert.Single(HeroZone(result).Cards, card => card.Supply == true);
-            Assert.Equal(("field-kit", "manual"), (card.DefId, card.Fallback));
+            Assert.Equal("field-kit", card.DefId);
+            Assert.Null(card.Fallback);
             Assert.Equal("scout", card.HeroId);
             var publicResult = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
             Assert.Contains(HeroZone(publicResult).Cards, card => card.Supply == true);
