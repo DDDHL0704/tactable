@@ -407,6 +407,8 @@ internal sealed partial class BoardActions
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
             ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type),
             ("attack.sourceEffect", state.SourceEffectId),
+            ("attack.printedWeaponType", state.Weapon?.Profile.Attack.Type),
+            ("attack.unitAttackType", attacker is null ? null : UnitAttackType(attacker)),
             ("attack.weapon.traits", state.Weapon?.Profile.Traits),
             ("attack.weapon.baseReach", state.Weapon?.BaseMeleeReach),
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),

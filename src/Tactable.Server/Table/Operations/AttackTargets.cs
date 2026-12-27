@@ -67,8 +67,15 @@ internal sealed partial class BoardActions
     private UnitDef AttackFace(FigureView figure) =>
         FigureRules.CurrentFace(Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位"), figure.IsWounded);
 
+    internal string? UnitAttackType(FigureView figure)
+    {
+        // 无攻击的单位仍须填类型占位，只有实际骰池才代表单位有这种攻击。
+        var attack = AttackFace(figure).Attack;
+        return attack.Dice.Length > 0 || attack.DiceChoice is not null ? attack.Type : null;
+    }
+
     internal bool HasAttackType(FigureView figure, string type) =>
-        AttackFace(figure).Attack.Type == type
+        UnitAttackType(figure) == type
         || CarriedWeapons(figure).Any(weapon => weapon.Profile.Attack.Type == type);
 
     private ScenarioDef? AttackScenario =>

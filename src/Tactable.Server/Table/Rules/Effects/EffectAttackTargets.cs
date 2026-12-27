@@ -151,6 +151,8 @@ internal static partial class EffectRuntime
             ("attack.targetHasMelee", targetHasMelee), ("attack.targetHasRanged", targetHasRanged),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
             ("attack.sourceEffect", sourceEffectId),
+            ("attack.printedWeaponType", weapon?.Profile.Attack.Type),
+            ("attack.unitAttackType", actions.UnitAttackType(attacker)),
             ("attack.weapon.traits", weapon?.Profile.Traits),
             ("attack.weapon.baseReach", weapon?.BaseMeleeReach),
             ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));
