@@ -5032,16 +5032,19 @@ a.button.primary {
 }
 .settle-grants li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   padding: 6px 10px;
   border-radius: var(--radius);
   font-size: 13px;
   background: var(--panel-2);
   border-left: 3px solid var(--seat);
 }
+/* 牌名先占够自己的宽度，放不下时让后面的人名换行，不把牌名挤成一字一行。 */
 .settle-grants li > span:first-child {
-  flex: 1;
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 .grant-amount {
   display: inline-flex;

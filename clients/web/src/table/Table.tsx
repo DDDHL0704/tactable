@@ -53,7 +53,7 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
-import { actionsFix, fixableTrackers, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
+import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
@@ -520,8 +520,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       ...(used ? { weaponCardId: used.id } : {}),
       // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
       ...(t ? { targetFigureId: t.id } : { target }),
-      // 手动掷骰时骰子由前端给，服务器照单掷：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面）的骰池。
-      attackDice: (used ?? faceOf(units.get(a.unitDefId), a))?.attack.dice ?? [],
+      // 手动掷骰时骰子由前端给，服务器照单掷：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面、徒手）的骰池。
+      attackDice: (used ?? figureFace(units.get(a.unitDefId), a, view, pkg))?.attack.dice ?? [],
       // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
       defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
     });
@@ -1422,6 +1422,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {winner && winner !== winSeen && <SkirmishEnd view={live} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
         {ask && (
           <ReasonAsk
+            key={fixKey(ask.op)}
             label={ask.label}
             onCancel={() => setAsk(null)}
             onSubmit={(reason) => {
@@ -4186,8 +4187,6 @@ function Inspector(p: {
   // 组军期只看数值，不给激活、移动范围和手动修正。
   const roster = rosterStage(view) !== null;
   const own = !roster && view.you === figure.owner && hasActivations(view) && group;
-  // 剧情没收了武器时服务器把攻击叫“徒手攻击”。
-  const unarmed = view.activation?.figureId === figure.id && option(view, "attack")?.label === "徒手攻击";
   const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
   // 能不能开始：有 action 时以服务器为准（见 startable），旧服务器按轮次推算。
   const canStart = Boolean(ready && group && startable(view, group));
@@ -4343,7 +4342,7 @@ function Inspector(p: {
             )}
           </div>
         )}
-        {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} unarmed={unarmed} />}
+        {unit && <UnitStats unit={unit} pkg={pkg} health={false} speed={figure.speed} />}
         {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
         {unit && <UnitAbilities unit={unit} />}
         {manual && own && !withdrawn && !noOwnActivation(own) && (

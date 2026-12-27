@@ -64,6 +64,7 @@ const pkg = {
     { id: "scope", name: "瞄准镜", modification: { weaponType: "ranged", traits: [] } },
     { id: "kit", name: "急救包" },
   ],
+  scenarios: [],
 };
 const ranger = {
   id: "ranger",
@@ -85,9 +86,9 @@ const table = (cards, more = {}) => ({
   zones: [{ id: "p2-hero-h1", owner: "p2", kind: "play", cards }],
   ...more,
 });
-const show = (view, unarmed = false) => {
-  const unit = figureFace(ranger, hero, view, pkg);
-  return (renderToStaticMarkup(h(UnitStats, { unit, pkg, health: false, unarmed })) + renderToStaticMarkup(h(UnitAbilities, { unit }))).replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const show = (view, from = pkg) => {
+  const unit = figureFace(ranger, hero, view, from);
+  return (renderToStaticMarkup(h(UnitStats, { unit, pkg, health: false })) + renderToStaticMarkup(h(UnitAbilities, { unit }))).replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 };
 
 test("换了武器，详情写新武器的攻击骰和涌动，不再写起始武器的", () => {
@@ -104,7 +105,7 @@ test("两件武器分开写并标武器名，没有涌动的那件只写骰子",
   assert.deepEqual(heldWeapons(hero, table(twin), pkg).map((w) => w.name), ["新步枪", "新步枪（瞄准镜）"]);
 });
 
-test("没有能用的武器：照单位自己的写，徒手时不写攻击骰", () => {
+test("没有能用的武器、场景也没写徒手：照单位自己的写", () => {
   const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的涌动。";
   assert.equal(show(table([held("kit")])), own);
   // 被收走（翻面）、停用、整个区停用的都不算；横置的照样能用。
@@ -112,7 +113,28 @@ test("没有能用的武器：照单位自己的写，徒手时不写攻击骰",
   assert.equal(show(table([held("new", { disabled: true })])), own);
   assert.equal(show(table([], { zones: [{ id: "p2-hero-h1", owner: "p2", kind: "play", disabled: true, cards: [held("new")] }] })), own);
   assert.match(show(table([held("new", { exhausted: true })])), /绿 黄/);
-  assert.equal(show(table([held("kit")]), true), "速度 4 防御骰 无 机警。 1 单位自己的涌动。");
+});
+
+test("剧情收走装备：没轮到他行动也写徒手的骰子，不列起始武器的涌动；拿回武器就换回来", () => {
+  const fist = { unitDefId: "ranger", unarmed: true, attack: { type: "melee", dice: ["green", "yellow"] } };
+  const scene = (...attackOverrides) => ({ ...pkg, scenarios: [{ id: "cell", attackOverrides }] });
+  const at = (cards, more) => table(cards, { scenarioId: "cell", trackers: [], ...more });
+  const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的涌动。";
+  const bare = "速度 4 近战攻击骰 绿 黄 防御骰 无 机警。";
+  assert.equal(show(at([held("new", { faceUp: false })]), scene(fist)), bare);
+  assert.match(show(at([held("new")]), scene(fist)), /远程攻击骰 绿 黄 .* 1 \+2 精度/);
+  // 场景给了徒手的涌动就照它列。
+  assert.equal(show(at([]), scene({ ...fist, surges: [{ cost: 1, textZh: "推开。" }] })), `${bare} 1 推开。`);
+  // 写给别的单位、另一方、别的场景的不算。
+  assert.equal(show(at([]), scene({ ...fist, unitDefId: "guard" })), own);
+  assert.equal(show(at([]), scene({ ...fist, seat: "p1" })), own);
+  assert.equal(show(at([], { scenarioId: "yard" }), scene(fist)), own);
+  // 限定了计数器的，数值对上才算。
+  const timed = scene({ ...fist, tracker: { id: "locked", value: 1 } });
+  assert.equal(show(at([], { trackers: [{ id: "locked", owner: null, value: 1 }] }), timed), bare);
+  assert.equal(show(at([], { trackers: [{ id: "locked", owner: null, value: 0 }] }), timed), own);
+  // 命中几条时最后一条说了算。
+  assert.equal(show(at([]), scene(fist, { unitDefId: "ranger", attack: { type: "ranged", dice: ["red"] } })), own);
 });
 
 test("不是战役英雄的单位不看武器", () => {

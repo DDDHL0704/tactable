@@ -30,7 +30,7 @@ test("激活中：箱子在服务器列的目标里才能点，隔着墙的跟�
   assert.deepEqual(tokenUse(table(), ["box"], false), { actor: "hero", target: "box", reason: null });
   // 附加格点的是整个物件，目标可能只列了主标记。
   assert.equal(tokenUse(table(), ["part", "box"], false).target, "box");
-  assert.deepEqual(tokenUse(table(), ["far"], false), { actor: "hero", target: null, reason: "不在互动范围内" });
+  assert.deepEqual(tokenUse(table(), ["far"], false), { actor: "hero", target: null, reason: "够不着，或现在不能互动" });
   assert.equal(tokenUse(table({ interact: { enabled: false, reason: "没有合法目标" } }), ["box"], false).reason, "没有合法目标");
 });
 

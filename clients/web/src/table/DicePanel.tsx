@@ -637,7 +637,7 @@ function RollCard(p: {
         <Reveal after={settled} token={anim?.token} className="roll-result">
           {/* 两行和上面两排骰子对应：攻击方掷出的、防御方挡掉的。 */}
           <div className="tally">
-            <Stat k="damage" n={t.damage} />
+            <Stat k="damage" n={Math.max(0, t.damage)} />
             <Stat k="surge" n={t.surge} note={t.evade > 0 || r.modifiers.surgeSpent > 0 ? `可用 ${t.netSurge}` : undefined} />
             {/* 近战本来不看精度；效果给近战加了门槛（#765）时也列出来。 */}
             {(ranged || r.requiredAccuracy != null) && (
@@ -650,7 +650,8 @@ function RollCard(p: {
             )}
           </div>
           <div className="tally">
-            <Stat k="block" n={t.block} note={r.modifiers.pierce > 0 ? `穿透后 ${Math.max(0, t.block - r.modifiers.pierce)}` : undefined} />
+            {/* 减值超过掷出的数时按 0 算，和服务器结算一致；减了多少在结算明细里。 */}
+            <Stat k="block" n={Math.max(0, t.block)} note={r.modifiers.pierce > 0 ? `穿透后 ${Math.max(0, t.block - r.modifiers.pierce)}` : undefined} />
             {t.evade > 0 && <Stat k="evade" n={t.evade} note="抵掉涌动" />}
             {t.dodge > 0 && <Stat k="dodge" />}
           </div>

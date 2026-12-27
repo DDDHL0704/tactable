@@ -44,11 +44,10 @@ function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
  * health=false 时不显示生命和耐力：详情里另有可增减的计数。
  * speed 是在场棋子的当前速度（服务器已算好加成），没有就用牌面值。
  * 攻击骰看手上的武器，有两件以上就一件一项、写武器名；没有武器才用单位自己的。
- * unarmed：正在徒手攻击（服务器把攻击叫“徒手攻击”），掷的不是牌面这几颗，就不写攻击骰。
  */
-export function UnitStats({ unit, pkg, health = true, hp, speed, unarmed }: { unit: Face; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number; unarmed?: boolean }) {
+export function UnitStats({ unit, pkg, health = true, hp, speed }: { unit: Face; pkg: ContentPackage; health?: boolean; hp?: number; speed?: number }) {
   const changed = speed != null && speed !== unit.speed;
-  const attacks = unit.weapons?.length ? unit.weapons : unarmed ? [] : [{ id: unit.id, name: "", attack: unit.attack }];
+  const attacks = unit.weapons?.length ? unit.weapons : [{ id: unit.id, name: "", attack: unit.attack }];
   return (
     <div className="unit-stats">
       {health && (

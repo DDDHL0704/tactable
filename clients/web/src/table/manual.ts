@@ -47,6 +47,12 @@ export type Fix = { label: string; op: Op };
 /** 理由写进操作。标记和门写在 correction：移除标记的 reason 已经用来说明怎么没的（拿取、拆除、摧毁），剧情条件要看它。 */
 export const withReason = ({ op }: Fix, text: string): Op => ({ ...op, [/^(token|door)\./.test(op.type) ? "correction" : "reason"]: text });
 
+/** 这一笔改的是哪一项：接着调同一项（只有增减多少、放哪一格不同）时，写了一半的理由留着；换了一项就从头写。 */
+export function fixKey(op: Op): string {
+  const { delta, actionsLeft, x, y, seq, ...item } = op;
+  return JSON.stringify(item);
+}
+
 /** 桌上的标记和门能不能随手改：自由桌面和没有剧本的战役可以；标准遭遇战和有剧本的战役里它们牵着比分和剧情，收在“手动修正”里。 */
 export const freeObjects = (view: TableView) => Boolean(view.freeSetup) || (view.mode !== "skirmish" && !view.story);
 
