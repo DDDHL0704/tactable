@@ -1088,6 +1088,9 @@ internal sealed partial class EffectExecution
             "p2" => "p2",
             _ => deck.Owner ?? Seat
         };
+        // 查看和放回都要续跑这一步，只在第一次展示时公开牌名。
+        if (Read<bool>("reveal") && !state.Selections.ContainsKey("peekDeck.card"))
+            rules.Log("effect.result", $"展示牌堆顶牌「{label}」。");
         if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true,
                 choosingSeat: chooser) is null || rules.IsPaused)
             return;
