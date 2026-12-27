@@ -38,7 +38,8 @@ internal static class SkirmishOpening
                 Figures = board.Figures.Where(f => f.Owner == seat).ToList(),
                 Zones = board.Zones.Select(z => z.Owner == seat ? z : z with { Cards = [] }).ToList()
             },
-            Log = room.Log.Where(entry => seat is not null && entry.Seat == seat).ToList(),
+            Log = room.Log.Where(entry => seat is not null && entry.Seat == seat
+                && entry.Audience == StoryVisibility.Only(seat)).ToList(),
             UndoSnapshots = seat is not null && room.UndoSnapshots.LastOrDefault() is { } step && step.Seat == seat
                 ? [step] : []
         };
@@ -48,6 +49,12 @@ internal static class SkirmishOpening
     {
         if (board.SkirmishReadySeats is not { } ready)
             return;
+        if (ready.Length == 2)
+        {
+            if (type != Prepare)
+                throw new OperationError("双方已公开阵容，只能重新部署");
+            return;
+        }
         if (ready.Contains(seat))
         {
             if (type != Unready)

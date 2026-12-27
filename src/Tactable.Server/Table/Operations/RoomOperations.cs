@@ -120,6 +120,12 @@ internal sealed partial class RoomService
                 snapshots.RemoveAt(snapshots.Count - 1);
             else
             {
+                if (previous.SkirmishReadySeats is not null && board.SkirmishReadySeats is null)
+                {
+                    // 已经看过对方阵容。可撤销选区和部署，不能再退回编辑阵容。
+                    snapshots.Clear();
+                    previous = previous with { SkirmishReadySeats = ["p1", "p2"] };
+                }
                 snapshots.Add(new(batchId, recorded.Seq, previous, audience,
                     agenda is { Action: "discard" } ? agenda.Card : null) { Seat = seat });
                 if (snapshots.Count > UndoLimit)

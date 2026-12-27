@@ -25,7 +25,9 @@ internal static class ActionProjection
             if (board.SkirmishReadySeats is { } ready)
             {
                 if (seat is not null)
-                    available = ready.Contains(seat)
+                    available = ready.Length == 2
+                        ? [Option(SkirmishOpening.Prepare, "重新部署", null)]
+                        : ready.Contains(seat)
                         ? [Option(SkirmishOpening.Unready, "取消准备", null)]
                         : [Option(SkirmishOpening.Prepare, "确认本方阵容",
                             room.Seats.Values.Any(s => s.PlayerId is null) ? "请等待双方入座" : null)];

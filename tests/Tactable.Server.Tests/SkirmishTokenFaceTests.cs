@@ -179,15 +179,16 @@ public sealed class SkirmishTokenFaceTests
         await game.Group("p2", 1);
         await game.Decks();
         var red = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var blue = await game.Blue.View(v => v.Seq == red.Seq, game.Token);
         if (drawn)
         {
             Assert.DoesNotContain(red.Tokens, t => !t.FaceUp);
-            var prepared = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
-            red = await game.Red.View(v => v.Seq == prepared.Seq, game.Token);
+            blue = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+            red = await game.Red.View(v => v.Seq == blue.Seq, game.Token);
         }
         var id = Assert.Single(red.Tokens, t => !t.FaceUp).Id;
         AssertHidden(red, id, 4, 2);
-        AssertHidden(await game.Blue.View(v => v.Seq == red.Seq, game.Token), id, 4, 2);
+        AssertHidden(blue, id, 4, 2);
         AssertHidden(await game.Restart(), id, 4, 2);
     }
 

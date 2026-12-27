@@ -958,7 +958,9 @@ public sealed class SkirmishOpeningTests
         var done = await game.Choose(game.Blue, next, "11,3");
         Assert.Equal(second.Id, done.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
         var undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
-        Assert.Null(undone.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
+        Assert.Empty(undone.Zones.Single(z => z.Id == "p1-play").Cards);
+        var owner = await game.Red.View(v => v.Seq == undone.Seq, game.Token);
+        Assert.Null(owner.Zones.Single(z => z.Id == "p1-play").Cards.Single().AttachedToGroupId);
         Assert.All(undone.Figures, f => Assert.Null(f.X));
     }
 
@@ -1604,6 +1606,9 @@ public sealed class SkirmishOpeningTests
         await game.Decks();
         var ready = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         Assert.Single(ready.Groups);
+        var cancelled = await game.Red.Apply(new { type = "skirmish.unready" }, game.Token);
+        Assert.Empty(cancelled.SkirmishReadySeats!);
+        await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         Assert.False((await game.Red.Do(new { type = "skirmish.prepare" }, game.Token)).Ok);
         Assert.False((await game.Red.Do(new { type = "round.end" }, game.Token)).Ok);
         var restored = await game.Restart();
@@ -1620,6 +1625,11 @@ public sealed class SkirmishOpeningTests
         var undone = await game.Blue.Apply(new { type = "undo" }, game.Token);
         Assert.Equal("p2", Assert.Single(undone.Groups).Owner);
         Assert.DoesNotContain(undone.Log, line => line.Text.Contains("部署费用"));
+        Assert.Equal(2, undone.SkirmishReadySeats!.Length);
+        Assert.Null(undone.UndoTarget);
+        Assert.False((await game.Blue.Do(new { type = "skirmish.unready" }, game.Token)).Ok);
+        Assert.False((await game.Red.Do(new { type = "undo" }, game.Token)).Ok);
+        Assert.False((await game.Blue.Do(new { type = "group.remove", groupId = undone.Groups[0].Id }, game.Token)).Ok);
     }
 
     internal sealed class Game : IAsyncDisposable
