@@ -559,7 +559,6 @@ select {
   }
   .lobby-new .bk-card {
     padding: 10px 12px;
-    white-space: normal;
   }
   .lobby-new .bk-title {
     font-size: 18px;
@@ -2385,9 +2384,12 @@ button.initiative:hover {
 .reveal-side .unit-art {
   flex: none;
 }
+/* 按钮默认不换行；长名字在自己这格里折行，不把费用挤出去。 */
 .reveal-name {
   min-width: 0;
+  white-space: normal;
   overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .reveal-name b {
   color: var(--accent);
@@ -5212,6 +5214,7 @@ a.button.primary {
 .pb-factions button span {
   flex: 1;
   min-width: 0;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .pb-decks button:hover,
