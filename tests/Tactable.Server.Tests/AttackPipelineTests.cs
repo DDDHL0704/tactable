@@ -49,6 +49,7 @@ public sealed class AttackPipelineTests
     [InlineData("none")]
     [InlineData("scenario")]
     [InlineData("effect")]
+    [InlineData("pool")]
     public async Task EmptyPrintedPoolRequiresAnotherSourceOfAttackDice(string source)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -63,6 +64,12 @@ public sealed class AttackPipelineTests
                     [{"id":"choose-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
                       "mode":"triggered","timing":["attack.declare"],"target":{"kind":"self"},
                       "operations":[{"type":"setAttackDiceChoice","choice":{"count":1,"limits":{"strike":1,"green":1}}}]}]
+                    """);
+            if (source == "pool")
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"bonus-die","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"triggered","timing":["attack.dicePool"],"target":{"kind":"self"},
+                      "operations":[{"type":"addDie","pool":"attack","die":"strike","count":1}]}]
                     """);
         });
         await using var player = new TableSession(app);

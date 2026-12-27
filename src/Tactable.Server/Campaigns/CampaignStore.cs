@@ -668,7 +668,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw new CampaignException(StatusCodes.Status403Forbidden, "仅存档参与者可访问");
     }
 
-    private static Campaign? Read(SqliteConnection connection, string id, SqliteTransaction? transaction = null)
+    internal static Campaign? Read(SqliteConnection connection, string id, SqliteTransaction? transaction = null)
     {
         // 存档里会变的只有几 KB，其余十几 MB 是建档时的内容包快照。快照不会再变，解析过就不再读那一段。
         var package = CampaignPackages.Find(id);

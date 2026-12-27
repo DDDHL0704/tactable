@@ -302,12 +302,21 @@ internal sealed partial class BoardActions
         }
         return "宣告自动攻击";
 
-        AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon) => target is null
-            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
-                previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)
-                .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true).ToArray()
-            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon,
-                previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)];
+        AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon)
+        {
+            bool HasDice(AttackCandidate candidate) => HasAttackDice(geometry, attacker, attack, weapon, candidate, initialModifiers);
+            if (target is null)
+                return AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
+                    previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)
+                    .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true)
+                    .Where(HasDice).ToArray();
+
+            var candidate = AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon,
+                previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities);
+            if (candidate.Positions.Length > 0 && !HasDice(candidate))
+                throw new OperationError("没有可用的攻击");
+            return [candidate];
+        }
 
         AttackDef? WeaponAttack(AttackWeapon? weapon) => weapon is null ? null
             : weaponAttackType is null ? weapon.Profile.Attack

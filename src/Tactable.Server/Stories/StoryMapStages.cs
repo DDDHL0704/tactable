@@ -112,14 +112,14 @@ internal sealed partial class StoryEngine
         var interior = room.Mode == "campaign"
             ? targetMap.InteriorCells?.Select(cell => (cell[0], cell[1])).ToHashSet() : null;
         var figureTerrains = new Dictionary<string, (string[] Rows, bool Mobile)>();
-        bool ValidFigureLanding(FigureView figure, (int X, int Y) point)
+        bool ValidFigureLanding(FigureView figure, (int X, int Y) point, bool allowInterior = false)
         {
             if (!PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
                 || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y)
                 return false;
             var footprint = Footprint(figure, point.X, point.Y);
             var massive = ActionEngine.IsMassive(room, figure);
-            if (massive && interior?.Overlaps(footprint) == true && !ActionEngine.HasMassiveInteriorPermission(board, figure))
+            if (massive && !allowInterior && interior?.Overlaps(footprint) == true && !ActionEngine.HasMassiveInteriorPermission(board, figure))
                 return false;
             if (!action.NearestLanding)
                 return footprint.All(cell => PackageValidation.IsPlayableCell(targetMap, cell.X, cell.Y));
@@ -134,12 +134,13 @@ internal sealed partial class StoryEngine
 
         var occupied = new HashSet<(int X, int Y)>();
 
-        (int X, int Y)? NearestFigureLanding(FigureView figure, (long X, long Y) origin, HashSet<(int, int)>? region)
+        (int X, int Y)? NearestFigureLanding(FigureView figure, (long X, long Y) origin, HashSet<(int, int)>? region,
+            bool allowInterior = false)
         {
             var cells = region is null ? Enumerable.Range(0, target.Map.Height).SelectMany(row =>
                 Enumerable.Range(0, target.Map.Width).Select(column => (X: column, Y: row))) : region;
             var candidates = cells
-                .Where(point => ValidFigureLanding(figure, point)
+                .Where(point => ValidFigureLanding(figure, point, allowInterior)
                     && Footprint(figure, point.X, point.Y).All(cell => !occupied.Contains(cell)
                         && (region is null || region.Contains(cell))))
                 .OrderBy(point => Math.Max(Math.Abs(point.X - origin.X), Math.Abs(point.Y - origin.Y)))
@@ -222,6 +223,7 @@ internal sealed partial class StoryEngine
             placed.Add(figure.Id, point);
         }
 
+        var stowed = new List<string>();
         // 只带回这次换图收起的盟友，不能把更早离场的棋子从备战区带回。
         state.StowedOpeningAllies.Clear();
         foreach (var (figure, origin, _, explicitMove, region) in landings)
@@ -229,9 +231,18 @@ internal sealed partial class StoryEngine
             (int X, int Y)? cell = placed.TryGetValue(figure.Id, out var point) ? point : null;
             if (cell is null && !reset && !explicitMove)
             {
-                var nearest = NearestFigureLanding(figure, origin, region) ?? throw new OperationError(InvalidLanding);
-                occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));
-                cell = nearest;
+                cell = NearestFigureLanding(figure, origin, region);
+                if (cell is null)
+                {
+                    if (!ActionEngine.IsMassive(room, figure))
+                        throw new OperationError(InvalidLanding);
+                    // 剧本强制换图优先于室内禁入。只放宽本次找位，不给后续移动增加权限。
+                    cell = NearestFigureLanding(figure, origin, region, allowInterior: true);
+                    if (cell is null)
+                        stowed.Add(GroupDisplay.Figure(board, figure));
+                }
+                if (cell is { } nearest)
+                    occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));
             }
             if (cell is null && (figure.GroupId == state.OpeningAllyGroupId || state.ExtraAllyGroupIds.Contains(figure.GroupId)))
                 state.StowedOpeningAllies.Add(figure.Id);
@@ -308,7 +319,10 @@ internal sealed partial class StoryEngine
             state.HeroRoles.Clear();
         state.MapStageId = id;
         ClearSignals();
-        return new("map.switch", $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」");
+        var text = $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」";
+        if (stowed.Count > 0)
+            text += $"。{string.Join("、", stowed)} 没有可用落点，收回备战区";
+        return new("map.switch", text);
     }
 
     private EdgeDef[] SwitchEdges(MapDef target, StoryDoor[] keptDoors)

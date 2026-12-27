@@ -988,7 +988,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
 | `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |
 | `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
-| `attack.declare` | `attackerFigureId, target?: {kind, id}, weaponCardId?` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标 |
+| `attack.declare` | `attackerFigureId, target?: {kind, id}, weaponCardId?` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标。实际攻击没有骰子且没有可用的供骰效果时，不列任何目标，指定目标宣告也会被拒绝 |
 | `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice` | 攻防同时掷，附带当时的测量结果 |
 | `roll.reroll` | `rollId, dieIndex` | 重掷一颗 |
 | `roll.addDice` | `rollId, dice, pool` | 加骰（立即掷出） |
@@ -1090,7 +1090,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `readyCard` 用 `zone` 挑牌且是效果首步时，可设 `requireCandidate: true`。按实际选牌条件检查横置牌，没有可重置的牌就不列出主动效果，也不询问发动或支付费用。`optional` 只管有候选后能否跳过。不根据另一席的私有候选决定本席菜单或排序。省略或填 `false` 时沿用原流程。直接指定 `card` 时不能填此项。
 
-效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
+效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果或涌动选项、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
 
 `extraAttack.weaponOf` 引用在场可见英雄（例如 `interact.target`）。攻击方从该英雄实际携带的武器中选择，攻击者、攻击位置和目标选择规则不变。沿用武器实例的类型、骰池和涌动，不能同时设置 `attack`、`attackFrom` 或 `surges`。第一击填 `storeAs: "first"`，下一击填相同的 `weaponOf` 和 `weapon: "first.weaponCardId"` 可锁定同一实例，单独选择目标。持有者离场、武器不可用或没有合法目标时跳过该击。
 
@@ -2291,6 +2291,7 @@ type StoryResultDef = {
 - 未启用第 12 节支线牌堆时，`PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
 - `Reward` 为 `{seat, kind: "value" | "item" | "note" | "agendaDraw" | "earnedVillain", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, unitDefId?, group?, heroId?, heroUnitDefId?, chooseHero?, chooseCardDefIds?, when?, text?, textZh?, mayDefer?, optionalAgendaDraw?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。`heroUnitDefId` 适用于英雄方的结构化奖励，服务器按开场登记的英雄单位定义映射到战役内英雄 ID。物品引用已有卡定义。`earnedVillain` 仅供 `p1` 使用，`unitDefId` 指向 `mode` 为空或 `campaign` 的 `p1` 单位定义，数量只能为一且不能带其他结构化字段。结构化资源、奖励牌和额外议程抽牌见第 12 节。
 - 结束时服务器按清理后的快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes, calculations?, earnedVillainUnitDefIds?}`。其中 `sides` 是可编辑的双方结算后资料，`notes` 是说明文本数组，`earnedVillainUnitDefIds` 是本批次要永久加入 `story.earnedVillains` 的单位定义编号，预览中按编号排重。`calculations` 每项为 `{text}`，列出奖励来源和计算，例如每名英雄的金额和人数。私有奖励和计数器的明细按座位过滤。历史预览也可带该字段。结算成功后，房间同一批日志列出余额、数量变化、发放的卡和新增的永久单位，私有卡只向领取座位显示。故事奖励的永久单位仅在确认 `campaign.settle` 时写入，任务撤销不会写入，任务奖励来源牌编号为空。该名单与起始牌及整备购牌取得的单位共用，按单位定义编号排重，后续开放部署组沿用同一名单。自动结束用第 7 节的待选处理接收者和延后领取。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。同一个 `requestId` 重试复用结果，该房间只入账一次。手动 `story.end` 可用于人工裁定，仍在结算时指定接收者。普通战役继续用第 10 节的手动结算。
+- 本房间同步议程、扣款或绑定座位使存档版本前进时，未结算的任务按同步后的存档重算奖励预览和待选。旧房间读回时，只有战役仍指向该房间且预览版本落后才重算。使用最新预览的 `campaignVersion` 和奖励编号确认，旧版本提交仍会被拒绝。
 
 ### 战役推进
 
@@ -2417,7 +2418,7 @@ type StoryMapMoves = {
 - 填写 `departingRegionId` 时，换图前检查完整占格与来源区域是否重叠。位于区域内且阵营出现在 `factionAdjustments` 中的棋子，在迁移前按该阵营设置增加伤害和疲劳。若伤害使棋子离场，该棋子不再迁移。调整数不能为负数。区域引用须在来源阶段有效，且不可与 `reset` 同用。
 - `ownerAdjustments?: Record<string, { damage: number; strain: number }>` 可改为按棋子当前控制方 `p1` 或 `p2` 结算同一离场调整。需填写 `departingRegionId`，两种调整只配一种。
 - `departingLandingRegionId?: string` 限制离场棋子的完整底座留在目标阶段的指定区域。须同时填写来源离场区域并启用 `nearestLanding`。先安排其余棋子的正常落点，再从离场棋子加过 `offset` 的坐标找该区域内最近的合法空位。距离计算使用整个偏移量。手动指定坐标也须满足区域限制。
-- 填写 `nearestLanding: true` 时，默认落点无效的棋子或标记物会从其平移后的默认位置开始，按切比雪夫距离寻找最近的有效落点。距离相同时依次选择行号、列号较小的格。棋子按完整底座避开已占格子，并应用目标阶段的地形、地形例外和该棋子的机动状态。先保留原地不动的棋子，再安排有效的平移落点和手动落点，最后按桌面中的棋子顺序逐枚就近放置。关闭该选项时，无效落点会使整批操作回退。
+- 填写 `nearestLanding: true` 时，默认落点无效的棋子或标记物会从其平移后的默认位置开始，按切比雪夫距离寻找最近的有效落点。距离相同时依次选择行号、列号较小的格。棋子按完整底座避开已占格子，并应用目标阶段的地形、地形例外和该棋子的机动状态。先保留原地不动的棋子，再安排有效的平移落点和手动落点，最后按桌面中的棋子顺序逐枚就近放置。巨型棋子在指定范围内找不到合法落点时，仅在这次自动找位时忽略室内禁入再找一次。仍然放不下则收回备战区并记入战报。手动指定落点和后续移动仍受原有限制。关闭该选项时，无效落点会使整批操作回退。
 - 桌面视图的 `figures[].mobile` 为只读字段，服务器按换图时的同一判定返回当前机动状态。有机动时返回 `true`，否则省略。
 - 每个留下的标记物格及棋子的完整占格必须在目标地图的有效格内。标记物可以和棋子同格。手动指定的棋子落点与其它已保留落点重叠时，整批回退并返回“落点被占”。偏移或指定落点在新地图外时，整批回退并提示指定位置或收起。指挥官方可通过 `mapMoves` 改落点或收起。权限、地图和实例查询错误沿用本节的可见范围。
 - 新板块上的标记、部署组及目标更新用同一事件后续的已有动作。切换只更新当前状态，可与 `mapStage` 一起触发后续事件。换图迁移本身不产生走进区域、开门、击败或移除标记物的操作信号。旧地图收起的标记物也不新增任务中的 `removed` 记录。需要同时记录撤离、伤亡或目标销毁时，用相应的剧本动作或人工确认。

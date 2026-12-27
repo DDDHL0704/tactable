@@ -417,7 +417,7 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
-    internal static IEnumerable<(ActiveEffect Source, bool CanDeploy)> AttackSurgeOptions(
+    internal static IEnumerable<(ActiveEffect Source, bool Available)> AttackSurgeOptions(
         RuleBatchContext rules, RuleTrigger trigger, int remainingSurges)
     {
         var window = ReadWindow(rules, trigger);
@@ -432,7 +432,7 @@ internal static partial class EffectRuntime
             var execution = new EffectExecution(rules, new(source, trigger, window));
             if (execution.Matches(source.Definition.Conditions) && !execution.OnlyChangesLockedAttackResults()
                 && execution.HasRequiredCardChoiceCandidates())
-                yield return (source, execution.HasRequiredSurgeDeploymentCandidate(remainingSurges));
+                yield return (source, execution.HasRequiredSurgeCandidate(remainingSurges));
         }
     }
 
@@ -521,9 +521,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
     }
 
-    internal bool HasRequiredSurgeDeploymentCandidate(int remainingSurges)
+    internal bool HasRequiredSurgeCandidate(int remainingSurges)
     {
         var operation = Definition.Choices is { Length: > 0 } ? null : Definition.Operations.FirstOrDefault();
+        if (operation is { Type: "extraAttack" })
+            return new EffectExecution(rules, state with { Steps = [new(operation, null)] }).HasRequiredAttackCandidate();
         if (operation is not { Type: "choose", Arguments: { } arguments }
             || !arguments.TryGetValue("required", out var required) || required.ValueKind != JsonValueKind.True
             || !arguments.TryGetValue("source", out var source) || source.ValueKind != JsonValueKind.Object)

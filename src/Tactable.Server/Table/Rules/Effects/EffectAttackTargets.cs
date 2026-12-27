@@ -41,6 +41,48 @@ internal static partial class EffectRuntime
             && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions));
     }
 
+    internal static bool CanSupplyAttackDice(RoomState room, BoardState board, BoardGeometry geometry,
+        FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon,
+        string? sourceEffectId, bool suppressAttacker)
+    {
+        if (room.Package.Effects is not { Length: > 0 })
+            return false;
+
+        var attack = new AttackState("preview", 0, seat, attacker.Id) { SuppressAttackerAbilities = suppressAttacker };
+        var preview = board with { Attack = attack };
+        foreach (var timing in new[] { RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool })
+        {
+            var (rules, trigger, window) = TargetPreview(room, preview, geometry, attacker, seat, weaponType,
+                candidate, weapon, timing, sourceEffectId);
+            foreach (var source in Discover(rules, trigger))
+            {
+                if (source.Seat != seat && source.Scope != RuleHookScope.Mission
+                    || source.Definition.Fallback == "manual" || LimitReached(board, source))
+                    continue;
+                foreach (var op in source.Definition.Operations)
+                {
+                    if (!ProvidesDice(op))
+                        continue;
+                    var execution = new EffectExecution(rules, new(source, trigger, window with { AttackId = attack.Id })
+                        { Steps = [new(op, null)] });
+                    if (execution.Matches(source.Definition.Conditions) && execution.CanPayPreviewCosts()
+                        && execution.HasRequiredAttackCandidate())
+                        return true;
+                }
+            }
+        }
+        return false;
+
+        bool ProvidesDice(EffectOp operation) => operation.Type switch
+        {
+            "setAttackDiceChoice" or "replaceAttackDiceFromOpenGroup" => true,
+            "addDie" => operation.Arguments!["pool"].ValueEquals("attack"),
+            "setDiceFromAttribute" => FigureRules.CurrentFace(ActionEngine.Unit(room, attacker), attacker.IsWounded)
+                .Attributes?.GetValueOrDefault(operation.Arguments!["attribute"].GetString()!) is { Length: > 0 },
+            _ => false
+        };
+    }
+
     internal static ActiveEffect[] PreviewAttackSightSources(RoomState room, BoardState board, BoardGeometry geometry,
         FigureView attacker, string seat, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, string? sourceEffectId)
     {
