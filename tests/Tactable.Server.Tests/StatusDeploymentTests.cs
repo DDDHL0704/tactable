@@ -363,8 +363,11 @@ public sealed class StatusDeploymentTests
             Assert.DoesNotContain("增加", text);
     }
 
-    [Fact]
-    public async Task CappedThreatReportDoesNotRevealPrivateGrowthBlockToHeroes()
+    [Theory]
+    [InlineData(20, 3, "威胁已到上限，保持 20 点")]
+    [InlineData(3, 0, "威胁保持 3 点")]
+    [InlineData(20, 0, "威胁保持 20 点")]
+    public async Task UnchangedThreatReportDoesNotRevealPrivateGrowthBlockToHeroes(int before, int level, string expected)
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -385,21 +388,21 @@ public sealed class StatusDeploymentTests
             var room = await StoryEngineTests.Start(client, hero.PlayerId, token);
             await commander.Join(room, "指挥员", "p1", token);
             await hero.Connect(room, "运输队", token);
-            await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, token);
-            await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = level }, token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = before }, token);
             if (blocked)
             {
                 var hidden = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
                 Assert.Contains(hidden.Log, entry => entry.Text.Contains("暂停增长"));
             }
             var status = await hero.Apply(new { type = "round.end" }, token);
-            Assert.Equal(20, Threat(status));
+            Assert.Equal(before, Threat(status));
             Assert.DoesNotContain(status.Log, entry => entry.Text.Contains("暂停增长"));
             return Assert.Single(status.Log, entry => entry.Seq == status.Seq && entry.Text.Contains("威胁")).Text;
         }
 
         var normal = await HeroReport(false);
-        Assert.Contains("威胁已到上限，保持 20 点", normal);
+        Assert.Contains(expected, normal);
         Assert.Equal(normal, await HeroReport(true));
     }
 

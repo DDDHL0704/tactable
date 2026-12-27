@@ -110,10 +110,10 @@ internal sealed partial class RuleBatchContext
             && branch.Deserialize<Content.EffectOp[]>(Storage.Database.Json)!.Any(DefeatsSelf);
     }
 
-    private static bool CanSkip(EffectContinuation state) => state.Awaiting == "$response"
+    private bool CanSkip(EffectContinuation state) => state.Awaiting == "$response"
         || state.Source.Definition is { Source.SecretAgenda: true, Mode: not "activated" } && !state.CostPaid
         || state.Source.Definition.Cost?.Optional == true || EffectRuntime.HasOptionalStart(state)
-        || EffectExecution.CanSkipCardReadiness(state);
+        || new EffectExecution(this, state).CanSkipCardReadiness();
 
     private string? ActivePlayer()
     {

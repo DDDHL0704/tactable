@@ -129,7 +129,9 @@ internal static class ModePreset
             var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
             var threat = board.Trackers[index];
             var updated = SetTracker(room, board, index, (long)threat.Value + level);
-            threatLog = ThreatChange(board, threat.Value, updated.Value, "按威胁等级");
+            // 原定不增长时，公开文字不能区分剧情是否私下禁止了增长。
+            threatLog = level == 0 ? $"威胁保持 {updated.Value} 点"
+                : ThreatChange(board, threat.Value, updated.Value, "按威胁等级");
         }
         if (GrantAllyThreat(room, board, rules))
             return threatLog;

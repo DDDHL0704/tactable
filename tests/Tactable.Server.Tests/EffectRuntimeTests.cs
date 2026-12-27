@@ -6305,6 +6305,90 @@ public sealed class EffectRuntimeTests
         static int Score(TableView table) => table.Trackers.Single(tracker => tracker.Id == "vp-p1").Value;
     }
 
+    [Fact]
+    public async Task UnchangedAutomaticTargetIsReportedWithoutUsingLimit()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("clear-guard", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"setDamageImmunity","enabled":false,
+             "target":{"kind":"playerChoice","objectKind":"figure","relation":"ally","includeSelf":true}}
+            """) with
+        {
+            Timing = [RuleTiming.ActivationStart, RuleTiming.ActivationEnd],
+            Limits = new(PerTask: 1)
+        };
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Units = package.Units.Select(u => u.Id == Unit ? u with { Figures = 1 } : u).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        Check(await red.Apply(new { type = "activation.start", groupId = group.Id }, token));
+        Check(await red.Apply(new { type = "activation.end" }, token));
+
+        static void Check(TableView view)
+        {
+            Assert.Null(view.Action.Choice);
+            var label = Assert.Single(view.Figures).Label;
+            var report = Assert.Single(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains($"选择了「{label}"));
+            Assert.Contains("没有变化", report.Text);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CardReadinessOrderCannotSkipOrPreviewAnotherSeatsHand(bool matches)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var other = Effect("adjust", "card", "p2-card-03", RuleTiming.ActivationStart,
+            """{"type":"exhaust","zone":"p1-hand","chooser":"p1","cost":0,"optional":true}""")
+            with { OrderBy = "controller", NameZh = "调整装置" };
+        var own = Effect("signal", "card", "p2-card-03", RuleTiming.ActivationStart,
+            """{"type":"exhaust","zone":"source.cardZone","optional":true,"prompt":"选择信号"}""")
+            with { OrderBy = "controller", NameZh = "紧急信号" };
+        var room = await Create(http, token, [other, own], package => package with
+        {
+            Units = package.Units.Select(u => u.Id == Enemy ? u with { Figures = 1 } : u).ToArray(),
+            Cards = package.Cards.Select(c => c.Id == "p1-card-02" ? c with { Cost = 1 } : c).ToArray()
+        }, "campaign");
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "乙", "p2", token);
+        var group = await Place(blue, "p2", 1, 1, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-03" }, token);
+        var added = await red.Apply(new { type = "card.add", zoneId = "p1-hand",
+            defId = matches ? "p1-card-01" : "p1-card-02" }, token);
+        var card = Assert.Single(added.Zones.Single(z => z.Id == "p1-hand").Cards);
+        var view = await blue.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var order = Assert.IsType<ChoiceView>(view.Action.Choice);
+        Assert.Equal("选择先结算的效果", order.Prompt);
+        Assert.Equal(2, order.Options!.Length);
+        Assert.Contains(order.Options, o => o.Label.Contains("紧急信号"));
+        var first = Assert.Single(order.Options, o => o.Label.Contains("调整装置"));
+        view = await blue.Apply(Choose(view, first.Id), token);
+        if (matches)
+        {
+            Assert.Equal("p1", view.Action.WaitingFor);
+            var hand = await red.View(v => v.Seq == view.Seq && v.Action.Choice?.Options != null, token);
+            Assert.Contains(hand.Action.Choice!.Options!, o => o.Id == card.Id);
+            view = await red.Apply(Choose(hand, card.Id), token);
+            Assert.True(Assert.Single(view.Zones.Single(z => z.Id == "p1-hand").Cards).Exhausted);
+            Assert.Equal("p2", view.Action.WaitingFor);
+            view = await blue.View(v => v.Seq == view.Seq && v.Action.Choice?.Options != null, token);
+        }
+        Assert.Equal("选择信号", view.Action.Choice!.Prompt);
+    }
+
     [Theory]
     [InlineData("empty")]
     [InlineData("requiredEmpty")]
@@ -6314,6 +6398,8 @@ public sealed class EffectRuntimeTests
     [InlineData("readyFirst")]
     [InlineData("exhaustFirst")]
     [InlineData("mandatoryTail")]
+    [InlineData("requiredEmptyTail")]
+    [InlineData("optionalEmptyTail")]
     public async Task CardReadinessOrderOffersOnlyUsableChoices(string scenario)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -6321,17 +6407,18 @@ public sealed class EffectRuntimeTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var exhaust = scenario is "exhaustEmpty" or "exhaustFirst";
-        var empty = scenario is "empty" or "requiredEmpty" or "exhaustEmpty";
+        var emptyTail = scenario is "requiredEmptyTail" or "optionalEmptyTail";
+        var empty = emptyTail || scenario is "empty" or "requiredEmpty" or "exhaustEmpty";
         var zone = exhaust ? "p1-play" : "source.cardZone";
         var targetDef = exhaust ? "p1-card-01" : "p2-card-01";
         var operation = exhaust ? "exhaust" : "readyCard";
-        var optional = scenario == "requiredEmpty" ? "false" : "true";
+        var optional = scenario is "requiredEmpty" or "requiredEmptyTail" ? "false" : "true";
         var select = $$"""
             {"type":"{{operation}}","zone":"{{zone}}","chooser":"p2","deck":"command","cost":0,"optional":{{optional}},
              "onSuccess":[{"type":"exhaust","card":"source.card"}]}
             """;
         var equipment = Effect("adjust", "card", "p2-card-03", RuleTiming.ActivationStart,
-            scenario == "mandatoryTail" ? [select, """{"type":"exhaust","card":"source.card"}"""] : [select])
+            emptyTail || scenario == "mandatoryTail" ? [select, """{"type":"exhaust","card":"source.card"}"""] : [select])
             with { OrderBy = "controller", NameZh = "调整装置" };
         var response = Effect("signal", "unit", Enemy, RuleTiming.ActivationStart,
             """{"type":"changeMarker","markerId":"patrol","delta":1,"target":{"kind":"self"}}""") with
@@ -6356,16 +6443,22 @@ public sealed class EffectRuntimeTests
             await owner.Apply(new { type = "card.exhaust", cardId = target }, token);
 
         var view = await blue.Apply(new { type = "activation.start", groupId = group.Id }, token);
-        if (!empty)
+        if (!empty || emptyTail)
         {
             var order = Assert.IsType<ChoiceView>(view.Action.Choice);
             Assert.Equal("选择先结算的效果", order.Prompt);
             var options = order.Options!;
             var first = Assert.Single(options, o => o.Label.Contains("调整装置"));
             Assert.Contains(options, o => o.Label.Contains("紧急信号"));
-            if (scenario == "mandatoryTail")
+            if (emptyTail || scenario == "mandatoryTail")
             {
                 Assert.Equal(2, options.Length);
+                if (emptyTail)
+                {
+                    view = await blue.Apply(Choose(view, first.Id), token);
+                    Assert.True(Card(view, "p2-card-03").Exhausted);
+                    Assert.Contains("紧急信号", view.Action.Choice!.Prompt);
+                }
                 return;
             }
             Assert.Equal(3, options.Length);

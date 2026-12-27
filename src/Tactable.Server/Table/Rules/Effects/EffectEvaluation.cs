@@ -293,7 +293,10 @@ internal sealed partial class EffectExecution
             ? PublicTargetLabel(only) : null;
         // 同一步可能因后续待选再次进入，只记录第一次选定的目标。
         if (automaticLabel is not null && !state.Selections.ContainsKey(key))
+        {
+            state.HasAutomaticTarget = true;
             state.Details.Add($"选择了「{automaticLabel}」。");
+        }
         var selected = Pick(key, candidates.Select(item => item.Kind == "token"
             ? new ChoiceOptionView(item.Id, $"{TargetChoiceLabel(item, Seat)} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
                 { Cell = item.Point.Cell }
