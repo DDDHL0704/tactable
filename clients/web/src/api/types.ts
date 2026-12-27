@@ -566,6 +566,8 @@ export type TableView = {
   phase?: "activation" | "status";
   /** 正在进状态阶段、开头还有待选：服务器选完才改 phase，这段空档里为 true，其余时候没有。 */
   statusStarting?: boolean;
+  /** 指挥官方确认部署和增援完成、还没换轮：轮末效果的待选都在这段里，已经不能再部署。其余时候和旧服务器没有。 */
+  statusEnding?: boolean;
   you: Seat | null;
   seats: Record<Seat, SeatInfo>;
   map: MapDef;
