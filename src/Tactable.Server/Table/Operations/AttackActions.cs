@@ -236,11 +236,7 @@ internal sealed partial class BoardActions
         var weapons = borrowedWeapons ?? (effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : []);
         var hadCarriedWeapons = weapons.Length > 0;
         if (weaponCardId is not null)
-        {
-            var selected = weapons.SingleOrDefault(weapon => weapon.CardId == weaponCardId)
-                ?? throw new OperationError("这件武器不可用于本次攻击");
-            weapons = [selected];
-        }
+            weapons = [RequireWeapon(weapons, weaponCardId)];
         if (weaponSelector is not null)
             weapons = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector)).ToArray();
         if (excludedWeaponCardId is not null)

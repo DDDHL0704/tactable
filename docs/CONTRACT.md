@@ -989,7 +989,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |
 | `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
 | `attack.declare` | `attackerFigureId, target?: {kind, id}, weaponCardId?` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标。实际攻击没有骰子且没有可用的供骰效果时，不列任何目标，指定目标宣告也会被拒绝 |
-| `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice` | 攻防同时掷，附带当时的测量结果 |
+| `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice, weaponCardId?` | 攻防同时掷，附带当时的测量结果。`weaponCardId` 与 `attack.declare` 一样，须为攻击者当前可用的武器牌实例 ID。指定时按该武器的近战或远程类型测量。省略时，若可用武器类型唯一，按该类型测量，否则沿用单位当前面的攻击类型。骰子仍按请求掷出 |
 | `roll.reroll` | `rollId, dieIndex` | 重掷一颗 |
 | `roll.addDice` | `rollId, dice, pool` | 加骰（立即掷出） |
 | `roll.removeDie` | `rollId, dieIndex` | 去掉一颗 |
@@ -1264,6 +1264,7 @@ type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: strin
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack" | "test"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
+  weaponCardId?: string; // 自动攻击选定或手动指定的武器牌实例。手动未指定时仅有一件可用武器才记录。
   automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   targetLabel?: string; targetMultiCell?: boolean;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;

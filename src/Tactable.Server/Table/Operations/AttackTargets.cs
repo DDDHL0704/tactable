@@ -105,6 +105,10 @@ internal sealed partial class BoardActions
 
     internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
 
+    private static AttackWeapon RequireWeapon(AttackWeapon[] weapons, string cardId) =>
+        weapons.SingleOrDefault(weapon => weapon.CardId == cardId)
+            ?? throw new OperationError("这件武器不可用于本次攻击");
+
     internal IEnumerable<AttackWeapon> CarriedWeapons(FigureView attacker)
     {
         var group = board.Groups.Find(item => item.Id == attacker.GroupId);
