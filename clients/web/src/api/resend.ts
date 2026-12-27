@@ -1,10 +1,11 @@
+import { newId } from "../ids";
 import type { Op, Result } from "./types";
 
 /** 断线时没等到回话的操作，不知道服务器做没做。base 是发出时已知的最大桌面序号。 */
 export type Unsure = { op: Op; base: number; resolve: (r: Result) => void; reject: (e: unknown) => void };
 
 /** 每个操作带一个自己的请求号，断线后凭它问服务器做没做过。连点加减是几个操作，每一下各有各的号。 */
-export const withRequestId = (op: Op): Op => (op.requestId ? op : { ...op, requestId: crypto.randomUUID() });
+export const withRequestId = (op: Op): Op => (op.requestId ? op : { ...op, requestId: newId() });
 
 /**
  * 重连后把没回音的操作按原顺序、原号重发（契约第 7 节）：做过的、被拒过的，服务器直接给当时的结果，不会再做；
