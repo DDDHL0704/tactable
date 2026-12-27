@@ -375,7 +375,57 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResultCardCanCancelDodgeAfterDefenseReroll(bool held)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, melee: true, rerolls: 0, customize: package =>
+        {
+            var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "p1-card-01")!;
+            card["commandUser"] = JsonNode.Parse("""{"anyFigure":true}""");
+            var guard = package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "guard")!;
+            SetFaces(guard, dodge: 1);
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!;
+            unit["surges"] = new JsonArray();
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"guard-again","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],
+                  "operations":[{"type":"rerollDie","pool":"defense","count":1,"choose":"required"}]},
+                 {"id":"adjust-result","schemaVersion":1,
+                  "source":{"kind":"card","ref":"p1-card-01","commandResponse":"attacker"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"dodge","delta":-1}]}]
+                """);
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(red, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(blue, "p2-unit-1", "p2", 2, 1, token);
+        if (held)
+            await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await red.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("p2", view.Action.WaitingFor);
+        var offered = await blue.View(v => v.Action.Choice?.Kind == "effect", token);
+        var rolled = await blue.Apply(Choose(offered, "1"), token);
+        Assert.True(Assert.Single(rolled.Rolls).Dice.Single(d => d.Pool == "defense").Rerolled);
+        if (held)
+        {
+            var response = await red.View(v => v.Seq == rolled.Seq && v.Action.Choice?.Kind == "effect", token);
+            rolled = await red.Apply(Choose(response, "play"), token);
+        }
+        Assert.Null(rolled.Action.Choice);
+        Assert.Equal(held, Assert.Single(rolled.Rolls).Tally!.NetDamage > 0);
+    }
+
+    [Theory]
     [InlineData("split", 1, 2)]
+    [InlineData("late", 1, 2)]
     [InlineData("same", 0, 3)]
     [InlineData("skipFirst", 0, 2)]
     [InlineData("skipLast", 0, 1)]
@@ -400,6 +450,8 @@ public sealed class AttackPipelineTests
                   {"type":"addCleave","amount":1,"separate":true},
                   {"type":"addCleave","amount":2,"separate":true}]}
                 """)!);
+            if (mode == "late")
+                effects[0]!["timing"]![0] = "attack.resolve";
             if (mode == "combined")
                 effects[0]!["operations"]!.AsArray().Add(JsonNode.Parse("""{"type":"addCleave","amount":3}"""));
             if (mode == "suppressed")
@@ -1402,8 +1454,12 @@ public sealed class AttackPipelineTests
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    [InlineData(false, true, true)]
-    public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus, bool atPool = false)
+    [InlineData(false, true, "attack.dicePool")]
+    [InlineData(false, true, "attack.beforeSurges")]
+    [InlineData(true, true, "attack.beforeSurges")]
+    [InlineData(false, true, "attack.beforeDeclare", true)]
+    public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus,
+        string timing = "attack.beforeDeclare", bool overlappingLimits = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -1423,8 +1479,18 @@ public sealed class AttackPipelineTests
                   "timing":["attack.beforeDeclare"],
                   "operations":[{"type":"modifySurgeUses","amount":1}]}]
                 """);
-            if (atPool)
-                package["effects"]![0]!["timing"]![0] = "attack.dicePool";
+            package["effects"]![0]!["timing"]![0] = timing;
+            if (overlappingLimits)
+            {
+                var first = package["effects"]![0]!;
+                first["operations"]![0] = JsonNode.Parse("""{"type":"modifySurgeUses","maxUses":2}""");
+                var second = first.DeepClone();
+                second["id"] = "late-limit";
+                second["timing"]![0] = "attack.beforeSurges";
+                package["effects"]!.AsArray().Add(second);
+                SetFaces(package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!,
+                    damage: 3, surge: 4, accuracy: 3);
+            }
             if (!grantBonus)
                 package["effects"] = new JsonArray();
             if (fromEffect)

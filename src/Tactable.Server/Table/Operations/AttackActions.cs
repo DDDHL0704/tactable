@@ -62,6 +62,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public int Rerolls { get; init; }
     public SurgeDef[] Surges { get; init; } = [];
     public int SurgeUseBonus { get; init; }
+    public int GrantedSurgeUses { get; init; }
     public string[] Purchases { get; init; } = [];
     public Dictionary<string, JsonElement>? SurgePurchaseIcons { get; init; }
     public string[] SuppressedKeywords { get; init; } = [];
@@ -629,8 +630,6 @@ internal sealed partial class BoardActions
         if (diceCount > 0 || !(state.RemoveAttackDie || state.ClearDefenseDice))
             CheckDiceCount(diceCount);
         var extraSurges = TakeAddedSurges(rules);
-        var surgeUseBonus = TakeAttackOutputs(rules, "modifySurgeUses")
-            .Sum(output => output.Arguments["amount"].GetInt32());
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
             ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
                 : state.AttackOverride?.Unarmed == true ? [] : SkirmishAttachments.UnitSurges(room, board, attacker));
@@ -661,7 +660,6 @@ internal sealed partial class BoardActions
         board.Attack = state with
         {
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
-            SurgeUseBonus = surgeUseBonus,
             // 攻击者停用自身能力时，仅保留这次攻击明确授予的涌动。
             Surges = state.SuppressAttackerAbilities ? state.AddedSurges ?? []
                 : FigureDamage.IsHero(room, board, attacker) ? [.. surges, HeroStrainRecovery] : surges,
