@@ -306,10 +306,15 @@ internal sealed partial class BoardActions
         {
             bool HasDice(AttackCandidate candidate) => HasAttackDice(geometry, attacker, attack, weapon, candidate, initialModifiers);
             if (target is null)
-                return AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
+            {
+                var choices = AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
                     previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)
                     .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true)
                     .Where(HasDice).ToArray();
+                if (choices.Length == 0 && !HasBaseAttackDice(attack, initialModifiers))
+                    throw new OperationError("没有可用的攻击");
+                return choices;
+            }
 
             var candidate = AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon,
                 previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities);

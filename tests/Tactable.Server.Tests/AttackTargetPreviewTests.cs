@@ -8,11 +8,12 @@ public sealed class AttackTargetPreviewTests
     [Fact]
     public void RequiredTargetDoesNotRecomputeEveryOtherAttack()
     {
+        var die = new DieDef("training", "训练骰", "#008844", "attack", [new(1, 0, 3, 0, 0, 0, null)]);
         var unit = new UnitDef("guard", "护卫", null, null, 1, new(1, 1), 10, 3, 3,
-            [], new("ranged", []), [], 0, null);
+            [], new("ranged", [die.Id]), [], 0, null);
         var map = new MapDef("yard", "训练场", 8, 8, Enumerable.Repeat("........", 8).ToArray(), [], null);
         var scene = new ScenarioDef("training", "演习", map.Id, [], [], null);
-        var package = new PackageDef("training", "演习", 1, null, [], [], [unit], [], [], [map], [scene]);
+        var package = new PackageDef("training", "演习", 1, null, [die], [], [unit], [], [], [map], [scene]);
         var room = RoomState.Create(new("训练场", "campaign", package.Id, scene.Id), package, scene, "ABC", null);
         var board = room.Board;
         for (var i = 0; i < 32; i++)

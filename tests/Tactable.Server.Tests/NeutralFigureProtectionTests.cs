@@ -293,11 +293,12 @@ public sealed class NeutralFigureProtectionTests
 
     private static RoomState NewRoom()
     {
+        var die = new DieDef("training", "训练骰", "#008844", "attack", [new(1, 0, 0, 0, 0, 0, null)]);
         var unit = new UnitDef("soldier", "步兵", null, null, 1, new(1, 1), 10, 3, 3,
-            [], new("melee", []), [], 0, null);
+            [], new("melee", [die.Id]), [], 0, null);
         var map = new MapDef("workshop", "工坊", 4, 2, ["....", "...."], [], null);
         var scene = new ScenarioDef("training", "演习", map.Id, [], [], null);
-        var package = new PackageDef("workshop", "工坊", 1, null, [], [], [unit], [], [], [map], [scene]);
+        var package = new PackageDef("workshop", "工坊", 1, null, [die], [], [unit], [], [], [map], [scene]);
         var room = RoomState.Create(new("工坊", "campaign", package.Id, scene.Id), package, scene, "ABC", null);
         room = room with { Board = room.Board with { Story = new("training", "training", 1) } };
         foreach (var owner in new[] { "p2", "neutral", "p1" })

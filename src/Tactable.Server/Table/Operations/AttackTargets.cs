@@ -171,10 +171,13 @@ internal sealed partial class BoardActions
             : weapon.Profile.Attack with { Type = weaponAttackType };
     }
 
+    private static bool HasBaseAttackDice(AttackDef attack, InsertedAttackModifiers? modifiers) =>
+        attack.Dice.Length > 0 || attack.DiceChoice is not null || modifiers?.AttackDice is { Length: > 0 };
+
     // 单位面板的空骰池只是占位。先看这次攻击实际使用的武器、剧本或效果，再检查能否获得骰子。
     private bool HasAttackDice(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackWeapon? weapon,
         AttackCandidate candidate, InsertedAttackModifiers? modifiers) =>
-        attack.Dice.Length > 0 || attack.DiceChoice is not null || modifiers?.AttackDice is { Length: > 0 }
+        HasBaseAttackDice(attack, modifiers)
         || modifiers?.SuppressAbilities != true && EffectRuntime.CanSupplyAttackDice(room, board, geometry,
             attacker, seat, attack.Type, candidate, weapon, attackSourceEffectId, modifiers?.SuppressAttackerAbilities == true);
 

@@ -86,6 +86,7 @@ public sealed class AttackPipelineTests
             Assert.Empty(attack.TargetIds ?? []);
             Assert.False(attack.Enabled);
             Assert.Equal("没有可用的攻击", (await player.Do(Attack(attacker.Id, target.Id), token)).Error);
+            Assert.Equal("没有可用的攻击", (await player.Do(new { type = "attack.declare", attackerFigureId = attacker.Id }, token)).Error);
             return;
         }
         Assert.True(attack.Enabled);
