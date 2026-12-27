@@ -253,6 +253,11 @@ export type ScenarioDef = {
   regions?: { id: string; name: string; nameZh?: string | null; cells: [number, number][] }[] | null;
   /** 遭遇战各阵营的任务牌堆（#903）：场景编号的列表，标准开场按先手方的阵营抽一张。 */
   skirmishMissionDecks?: Record<string, string[]> | null;
+  /**
+   * 场景声明的公开计数器，由规则加减。perSeat 的双方各一份，桌上编号是“编号-座位”。
+   * controlledTokenDefIds（控制了几个这类标记）和 bonus.per（按局面给的额外分）每一步都重算。
+   */
+  trackers?: { id: string; perSeat?: boolean; controlledTokenDefIds?: string[] | null; bonus?: { per?: unknown } | null }[] | null;
   /** 地图旁的随机堆（#1092）。同一堆的标记背面相同，前端拿它画暗面那一摞。 */
   tokenPools?: { id: string; name: string; nameZh?: string | null; defIds: string[] }[] | null;
 };

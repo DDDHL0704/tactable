@@ -25,7 +25,6 @@ import type {
   TableView,
   Token,
   TokenDef,
-  Tracker,
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
@@ -50,6 +49,7 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
+import { actionsFix, fixableTrackers, freelyCounted, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
@@ -96,10 +96,6 @@ type Run = (op: Op) => Promise<boolean>;
 
 /** 遭遇战的胜利分。 */
 const VICTORY = 40;
-/** 模式预设的计数器，显示在顶栏；其余自建计数器显示在各自座位面板里。 */
-const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
-/** 遭遇战控制标记的余量（#949）：服务器计分时扣，玩家不能加减、删除。 */
-const CONTROL_TRACKERS = new Set(["control-p1", "control-p2"]);
 
 export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 分出胜负或战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
@@ -237,7 +233,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTimeout(() => setFallen((list) => list.filter((m) => !items.includes(m))), 2700);
   }, [view.figures]);
   // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
-  const [ask, setAsk] = useState<{ label: string; op: Op } | null>(null);
+  const [ask, setAsk] = useState<Fix | null>(null);
   // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
   const [choiceSending, setChoiceSending] = useState<string | null>(null);
   const [hoverOption, setHoverOption] = useState<string | null>(null);
@@ -355,6 +351,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   /** 手动修正：服务器给了 action（A 包起要理由）就先问理由；旧服务器不收理由，直接发。写理由期间桌面变了，按点开时的算。 */
   const askReason = (label: string, op: Op) => (view.action ? setAsk({ label, op: pin(op) }) : void run(op));
+  /** 手动加减一格：正在写理由时接着点就并进同一笔（见 manual.ts），抵消了就收起。 */
+  const askFix = (next: (open?: Op) => Fix | null) => {
+    const fix = next(ask?.op);
+    if (fix) askReason(fix.label, fix.op);
+    else setAsk(null);
+  };
 
   const run: Run = async (raw) => {
     const op = pin(raw);
@@ -459,7 +461,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setAsk(null);
     setFigurePick(null);
   }, [over]);
-  useEffect(() => setInteracting(null), [activationId, actingFigureId]);
+  useEffect(() => {
+    setInteracting(null);
+    // 剩余行动改的是正在行动的这一枚；换了人，写到一半的这笔就不作数了。
+    setAsk((a) => (a?.op.type === "activation.setActions" ? null : a));
+  }, [activationId, actingFigureId]);
   const p1Regions = useMemo(() => (storyZones ?? []).filter((r) => r.deployment?.seat === "p1"), [storyZones]);
 
   const [planning, setPlanning] = useState(false);
@@ -1286,6 +1292,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           }}
           onTakeSeat={settled || live.you ? undefined : takeSeat}
           askReason={askReason}
+          askFix={askFix}
           pin={pin}
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
@@ -1894,6 +1901,7 @@ function StatusHud({
   onDoor,
   onTakeSeat,
   askReason,
+  askFix,
   pin,
   choiceSending,
   onResolveChoice,
@@ -1926,6 +1934,7 @@ function StatusHud({
   onShowResult?: () => void;
   onPlan?: () => void;
   askReason: (label: string, op: Op) => void;
+  askFix: (next: (open?: Op) => Fix | null) => void;
   /** 给操作记上点这一下时看到的桌面序号；要二次确认的在第一下就记。 */
   pin: (op: Op) => Op;
   choiceSending: boolean;
@@ -1942,7 +1951,7 @@ function StatusHud({
   /** 正在选目标、互动对象或落点：放在状态条第一行。 */
   prompt?: ReactNode;
 }) {
-  // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
+  // 威胁值、胜利分、剩余行动、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
   const hudRef = useHudBottom(onHudBottom, onHudBase);
   const firstRound = useRef(view.round);
@@ -2003,6 +2012,13 @@ function StatusHud({
   // 遭遇战标准开场（#899）先各自组军、确认，之后选先手、选区、选棋子和落点都走待选。
   // 升级前开的旧房间没有组军期，双方组好军、还没落子时服务器直接给开场这一项。
   const roster = rosterStage(view);
+  const fixes = fixableTrackers(view, pkg.scenarios.find((s) => s.id === view.scenarioId));
+  // 有待选时服务器只收选择和撤销（choicePending），手动修正先收起，选完再开。
+  const fixing = manual && view.you !== null && !roster && !view.action?.choice;
+  const shownTrackers = fixing ? trackers.filter((t) => !fixes.includes(t)) : trackers;
+  // 自己这一枚正在行动时，“手动修正”里能改剩余行动；自由桌面直接点小圆点。
+  const act = view.activation;
+  const actions = act?.figureId && act.seat === view.you && !view.freeSetup ? (view.action?.actionsLeft ?? act.actionsLeft) : null;
   const prepare = roster ? undefined : option(view, "skirmish.prepare");
   // 遭遇战服务器判出胜负（#889）后不再给行动候选，只能撤销；状态条只写谁赢了。
   const skirmishWinner = view.mode === "skirmish" ? (view.skirmishResult?.winner ?? null) : null;
@@ -2176,25 +2192,31 @@ function StatusHud({
         ))
       )}
       {!choosing && <EffectButtons view={view} run={run} />}
-      {!manual && trackers.length > 0 && (
+      {shownTrackers.length > 0 && (
         <span className="hud-values">
-          {trackers.map((t) => (
+          {shownTrackers.map((t) => (
             <span key={t.id} title={t.name}>
               {t.id === "threat-level" ? "等级" : t.id === "threat" ? "威胁" : t.name} <b>{t.value}</b>
             </span>
           ))}
         </span>
       )}
-      {/* 有待选时服务器只收选择和撤销（choicePending），手动修正先收起，选完再开。 */}
       {view.you !== null && !roster && (
         <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} disabled={Boolean(view.action?.choice)} onClick={() => setManual((v) => !v)}>
           手动修正
         </button>
       )}
-      {manual && view.you !== null && !roster && !view.action?.choice && (
+      {fixing && (
         <div className="hud-manual-row">
-          {[...trackers, ...bonusOf(view.you)].map((t) => (
-            <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} paused={choosing} run={run} />
+          {actions !== null && <Counter name="剩余行动" owner={view.you} value={actions} max={MAX_ACTIONS} onStep={(delta) => askFix((open) => actionsFix(actions, delta, open))} />}
+          {fixes.map((t) => (
+            <Counter
+              key={t.id}
+              name={t.name}
+              owner={t.owner}
+              value={t.value}
+              onStep={(delta) => (view.freeSetup ? void run({ type: "tracker.adjust", trackerId: t.id, delta }) : askFix((open) => trackerFix(t, delta, open)))}
+            />
           ))}
           {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
           {!status && !ended && turn && (
@@ -2208,7 +2230,7 @@ function StatusHud({
           {(["p1", "p2"] as Seat[]).map((s) => {
             const t = vp(s);
             const value = t?.value ?? 0;
-            const mine = t && view.you === s;
+            const loose = t && view.freeSetup && view.you === s;
             const bonus = bonusOf(s);
             const extra = bonus.reduce((n, b) => n + b.value, 0);
             const pct = (n: number) => Math.min(100, (n / VICTORY) * 100);
@@ -2224,7 +2246,7 @@ function StatusHud({
                     : `${name(s)}的胜利分，到 ${VICTORY} 分获胜`
                 }
               >
-                {mine && (
+                {loose && (
                   <button className="step" title="胜利分减 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
                     −
                   </button>
@@ -2239,7 +2261,7 @@ function StatusHud({
                     <small>/{VICTORY}</small>
                   )}
                 </span>
-                {mine && (
+                {loose && (
                   <button className="step" title="胜利分加 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
                     +
                   </button>
@@ -2685,6 +2707,9 @@ function ChoiceSourceTag({ source, cards, onPeek }: { source: ChoiceSource; card
 /** 手动修正的理由：地图底部一条，写一句话记进日志。Esc 或“取消”放弃这次修正。 */
 function ReasonAsk({ label, onSubmit, onCancel }: { label: string; onSubmit: (reason: string) => void; onCancel: () => void }) {
   const [text, setText] = useState("");
+  // 接着点加减时焦点在按钮上，这一笔改了就把光标放回来，直接写理由。
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), [label]);
   return (
     <form
       className="reason-ask"
@@ -2694,7 +2719,7 @@ function ReasonAsk({ label, onSubmit, onCancel }: { label: string; onSubmit: (re
       }}
     >
       <span>{label}</span>
-      <input autoFocus maxLength={60} placeholder="理由，会记进日志" value={text} onChange={(e) => setText(e.target.value)} />
+      <input ref={input} maxLength={60} placeholder="理由，会记进日志" value={text} onChange={(e) => setText(e.target.value)} />
       <button type="submit" className="primary" disabled={!text.trim()}>
         确定
       </button>
@@ -3020,16 +3045,13 @@ function ActivationStatus({
         {Array.from({ length: pips }, (_, i) => {
           const left = i < actionsLeft;
           const extra = i >= base;
-          return (
-            <button
-              key={i}
-              className={`pip${left ? " on" : ""}${extra ? " extra" : ""}`}
-              disabled={!mine || Boolean(view.action?.choice)}
-              title={
-                (extra ? "激活中追加的行动。" : "") + (mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动")
-              }
-              onClick={() => setActions(left ? actionsLeft - 1 : actionsLeft + 1)}
-            />
+          const look = `pip${left ? " on" : ""}${extra ? " extra" : ""}`;
+          const note = extra ? "激活中追加的行动。" : "";
+          // 只有自由桌面能点着改；其余的由规则扣，只展示。
+          return mine && view.freeSetup ? (
+            <button key={i} className={look} disabled={Boolean(view.action?.choice)} title={note + (left ? "用掉一个行动" : "退回一个行动")} onClick={() => setActions(left ? actionsLeft - 1 : actionsLeft + 1)} />
+          ) : (
+            <i key={i} className={look} title={note + (left ? "还能用的行动" : "用掉的行动")} />
           );
         })}
       </span>
@@ -3304,7 +3326,7 @@ function SeatPanel(p: {
               )}
             </div>
           )}
-          {view.mode !== "campaign" && !stage && <SeatTrackers view={view} seat={seat} run={p.run} />}
+          {view.mode !== "campaign" && !stage && <SeatTrackers view={view} pkg={p.pkg} seat={seat} run={p.run} />}
         </div>
         {cards.length > 0 && (
           <ul className="unit-cards edge-fade" ref={setCardsBox} data-more={cardsMore || undefined}>
@@ -3490,18 +3512,21 @@ function UnitCard(p: {
               {unit.cost} 点
             </span>
           )}
-          {/* 激活标记：实心是还没用的，空心是用过的。自己的点实心用掉一个、点空心恢复一个。 */}
+          {/* 激活标记：实心是还没用的，空心是用过的。只有自由桌面能点着改；其余的由规则记，记错了在棋子详情的“手动修正”里改。 */}
           {!companion && !roster && <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
             {Array.from({ length: tokens }, (_, i) => {
               const spent = i >= tokens - used;
-              return (
+              const look = spent ? "activate spent" : "activate";
+              return p.mine && view.freeSetup ? (
                 <button
                   key={i}
-                  className={spent ? "activate spent" : "activate"}
+                  className={look}
                   title={spent ? "已激活（点一下恢复）" : "未激活（激活完点一下标记）"}
-                  disabled={!p.mine || paused}
+                  disabled={paused}
                   onClick={() => void p.run({ type: "group.setActivated", groupId: g.id, activated: !spent })}
                 />
+              ) : (
+                <i key={i} className={look} />
               );
             })}
             {tokens > 1 && (
@@ -4046,6 +4071,9 @@ function Inspector(p: {
   const endOption = option(view, "endActivation");
   const tokens = group ? tokensOf(group) : 1;
   const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
+  const used = group ? usedOf(group) : 0;
+  const setUsed = (activated: boolean) =>
+    group && p.askReason(`${groupName(group, unit)}${activated ? "用掉" : "恢复"}一个激活标记`, { type: "group.setActivated", groupId: group.id, activated });
   const { armed, press } = useArm(view.seq, 4000);
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
   const endurance = unit?.strain ?? null;
@@ -4190,6 +4218,18 @@ function Inspector(p: {
             <button className="step" title="多一个激活标记" disabled={tokens >= 3} onClick={() => setTokens(tokens + 1)}>
               +
             </button>
+            {!view.freeSetup && (
+              <>
+                <small>已用</small>
+                <button className="step" title="恢复一个用过的激活标记" disabled={used === 0} onClick={() => setUsed(false)}>
+                  −
+                </button>
+                <b>{used}</b>
+                <button className="step" title="用掉一个激活标记" disabled={used >= tokens} onClick={() => setUsed(true)}>
+                  +
+                </button>
+              </>
+            )}
           </div>
         )}
         {manual && <div className="conditions">
@@ -4334,26 +4374,25 @@ function Inspector(p: {
 
 // ---------- 计数器 ----------
 
-/** paused：有待选时服务器只收这次选择，加减和删除都先灰掉（审计 TAU-021）。 */
-function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker: Tracker; editable: boolean; removable: boolean; paused?: boolean; run: Run }) {
-  const adjust = (delta: number) => void run({ type: "tracker.adjust", trackerId: t.id, delta });
+/** 一个计数。给了 onStep 才有加减，给了 onRemove 才能删；paused：有待选时服务器只收这次选择，按钮都先灰掉（审计 TAU-021）。 */
+function Counter({ name, owner, value, max, paused, onStep, onRemove }: { name: string; owner: Seat | null; value: number; max?: number; paused?: boolean; onStep?: (delta: number) => void; onRemove?: () => void }) {
   const [shown, bind] = useReveal(true);
   return (
-    <span className={t.owner ? `tracker ${t.owner}` : "tracker"} {...bind}>
-      <small>{t.name}</small>
-      {editable && (
-        <button className="step" title={`${t.name}减 1`} disabled={paused} onClick={() => adjust(-1)}>
+    <span className={owner ? `tracker ${owner}` : "tracker"} {...bind}>
+      <small>{name}</small>
+      {onStep && (
+        <button className="step" title={`${name}减 1`} disabled={paused} onClick={() => onStep(-1)}>
           −
         </button>
       )}
-      <b>{t.value}</b>
-      {editable && (
-        <button className="step" title={`${t.name}加 1`} disabled={paused} onClick={() => adjust(1)}>
+      <b>{value}</b>
+      {onStep && (
+        <button className="step" title={`${name}加 1`} disabled={paused || (max !== undefined && value >= max)} onClick={() => onStep(1)}>
           +
         </button>
       )}
-      {removable && (
-        <button className={shown ? "tracker-remove shown" : "tracker-remove"} title="删掉这个计数器" disabled={paused} onClick={() => void run({ type: "tracker.remove", trackerId: t.id })}>
+      {onRemove && (
+        <button className={shown ? "tracker-remove shown" : "tracker-remove"} title="删掉这个计数器" disabled={paused} onClick={onRemove}>
           ×
         </button>
       )}
@@ -4404,18 +4443,27 @@ function TokenPools({ view, pkg }: { view: TableView; pkg: ContentPackage }) {
   );
 }
 
-/** 座位自己建的计数器（比如某种资源）。预设的胜利分、威胁值在顶栏。 */
-function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: Run }) {
+/** 座位自己的计数器：场景声明的由规则加减，只展示；玩家自己建的（比如某种资源）随手加减。预设的胜利分、威胁值在顶栏。 */
+function SeatTrackers({ view, pkg, seat, run }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run }) {
   const [naming, setNaming] = useState(false);
   const mine = view.you === seat;
   const paused = Boolean(view.action?.choice);
+  const scenario = pkg.scenarios.find((s) => s.id === view.scenarioId);
   // 额外胜利分（#1107）写在顶栏胜利分旁，这里不重复列。
   const list = view.trackers.filter((t) => t.owner === seat && !PRESET_TRACKERS.has(t.id) && !t.bonus);
   if (!mine && list.length === 0) return null;
   return (
     <div className="trackers">
       {list.map((t) => (
-        <TrackerChip key={t.id} tracker={t} editable={mine && !CONTROL_TRACKERS.has(t.id)} removable={mine && !CONTROL_TRACKERS.has(t.id)} paused={paused} run={run} />
+        <Counter
+          key={t.id}
+          name={t.name}
+          owner={t.owner}
+          value={t.value}
+          paused={paused}
+          onStep={freelyCounted(view, t, scenario) ? (delta) => void run({ type: "tracker.adjust", trackerId: t.id, delta }) : undefined}
+          onRemove={mine && !settledByRules(t, scenario) ? () => void run({ type: "tracker.remove", trackerId: t.id }) : undefined}
+        />
       ))}
       {mine &&
         (naming ? (
