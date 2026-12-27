@@ -31,28 +31,36 @@ internal sealed partial class BoardActions
             : null;
         if (position.Target.Kind == "figure" && defender is null)
             return [];
+        var outputs = rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
         var (attack, defense, _, _) = actions.AttackDicePools(rules, attacker,
-            actions.CurrentAttackDefinition(attacker), defender, position.Target);
-        // 前面的效果已确定改骰结果，预览照同一顺序应用，留到掷骰时才取走。
-        actions.ApplyAttackDicePool(attack, defense, attacker,
-            rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)));
+            actions.CurrentAttackDefinition(attacker), defender, position.Target, outputs);
         return (pool == "attack" ? attack : defense).ToArray();
     }
 
     private (List<string> Attack, List<string> Defense, int FixedBlock, ConditionRollSnapshot Offense)
-        AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target)
+        AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target,
+            EffectOutput[] outputs)
     {
         var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
         var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (MissionValues.DefenseBlockBonus(board, defender), AttackFace(defender).Defense);
-        return ([.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice],
-            CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
+        // 属性只替代武器的基础骰。专注和额外骰仍参与后续换骰。
+        var attribute = outputs.LastOrDefault(o => o.Type == "setDiceFromAttribute");
+        if (attribute is not null)
+        {
+            var face = FigureRules.CurrentFace(ActionEngine.Unit(room, attacker), attacker.IsWounded);
+            baseDice = face.Attributes?.GetValueOrDefault(attribute.Arguments["attribute"].GetString()!)
+                ?? throw new OperationError("棋子缺少效果所需的攻击属性骰池");
+        }
+        List<string> attackDice = [.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice];
+        List<string> defenseDice = CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice];
+        ApplyAttackDicePool(attackDice, defenseDice, outputs);
+        return (attackDice, defenseDice, fixedBlock, offense);
     }
 
-    private void ApplyAttackDicePool(List<string> attack, List<string> defense, FigureView attacker,
-        IEnumerable<EffectOutput> outputs)
+    private void ApplyAttackDicePool(List<string> attack, List<string> defense, EffectOutput[] outputs)
     {
         foreach (var output in outputs)
         {
@@ -68,16 +76,6 @@ internal sealed partial class BoardActions
 
             switch (output.Type)
             {
-                case "setDiceFromAttribute":
-                    var unit = ActionEngine.Unit(room, attacker);
-                    var face = FigureRules.CurrentFace(unit, attacker.IsWounded);
-                    var attribute = args["attribute"].GetString()!;
-                    var attributeDice = face.Attributes?.GetValueOrDefault(attribute)
-                        ?? throw new OperationError("棋子缺少效果所需的攻击属性骰池");
-                    CheckDiceCount(checked(attributeDice.Length + defense.Count));
-                    attack.Clear();
-                    attack.AddRange(attributeDice);
-                    break;
                 case "addDie":
                     var count = args["count"].GetInt32();
                     CheckDiceCount(checked(attack.Count + defense.Count + count));

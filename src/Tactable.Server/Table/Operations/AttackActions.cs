@@ -614,10 +614,10 @@ internal sealed partial class BoardActions
         }
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
-        var (attackDice, defenseDice, fixedBlock, offense) = AttackDicePools(rules, attacker, attack, defender, target);
         // 待选可能跨请求。保留骰池效果，恢复时按相同顺序重建候选。
         var dicePoolOutputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
-        ApplyAttackDicePool(attackDice, defenseDice, attacker, dicePoolOutputs);
+        var (attackDice, defenseDice, fixedBlock, offense) =
+            AttackDicePools(rules, attacker, attack, defender, target, dicePoolOutputs);
         if (state.RemoveAttackDie && attackDice.Count > 0)
         {
             if (state.RemovedAttackDieIndex is not { } index)
