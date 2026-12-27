@@ -5,6 +5,7 @@ import { assetUrl } from "../api/rest";
 import { retryLater } from "../api/retry";
 import type { Figure, MapDef, MapImage, Owner, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
+import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
@@ -157,8 +158,12 @@ function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderin
 const HP_W = 100;
 const HP_H = 28;
 const TAG_H = 36;
-/** 生命条底边离编号圆顶的间隔（屏幕像素）。 */
+/** 生命条离编号圆的间隔（屏幕像素）。 */
 const HUD_GAP = 3;
+/** 镜头停稳这么久才重新决定生命条摆哪：转镜头、缩放途中不换位置，免得来回跳。 */
+const BAR_REST_MS = 200;
+/** 底座前沿离格子中心多远（格）：生命条放在这里不会伸进前面一格。 */
+const RIM = 0.36;
 
 function hpBarMaterial(hp: number, max: number) {
   return hudMaterial(`hp:${hp}/${max}`, HP_W, HP_H, (g) => {
@@ -226,6 +231,20 @@ function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0
       g.fillText(String(markers), x, y + 1);
     }
   });
+}
+
+type Hud = { tag: THREE.Sprite; bar: THREE.Sprite };
+/** 生命条现在的位置 [cx, cy, rim]（见 BarSpot），慢慢滑到 to。 */
+type BarMove = { at: [number, number, number]; to: [number, number, number] };
+/** 编号上面，平时就在这里。 */
+const BAR_UP: BarMove["to"] = [0.5, -(TAG_H / 2 + HUD_GAP) / (HP_H / 2), 0];
+
+/** 底座朝镜头那一侧的前沿（棋子自己的坐标）。turn 是镜头绕竖轴转过的角度，镜头在 (sin, cos) 方向。 */
+function rimOf(g: THREE.Object3D, turn: number): [number, number, number] {
+  const [w, h] = g.userData.size as [number, number];
+  const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+  const r = RIM * Math.hypot(w * sin, h * cos);
+  return [sin * r, 0.06, cos * r];
 }
 
 /** 头顶的两块精灵：材质来自共用缓存，所以标成 shared，清理棋子时不释放。 */
@@ -604,6 +623,10 @@ class Board3D {
   private viewTouched = false;
   /** 画布高（CSS 像素），fitHuds 换算一格在屏幕上多大用。 */
   private viewHeight = 1;
+  /** 镜头或盘面变过，生命条的位置要重新决定（placeBars）；镜头还在动就等它停稳。 */
+  private barsStale = true;
+  private cameraMovedAt = 0;
+  private lastFrame = 0;
   /** 状态条本身的下沿（像素，见 MapViewProps.hudSpace），默认镜头把整图放在它下面。 */
   private hudSpace = 0;
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
@@ -659,6 +682,10 @@ class Board3D {
     this.controls.minDistance = 3;
     this.controls.maxDistance = 90;
     this.controls.addEventListener("start", () => (this.viewTouched = true));
+    this.controls.addEventListener("change", () => {
+      this.barsStale = true;
+      this.cameraMovedAt = performance.now();
+    });
 
     // 捕获阶段先于 OrbitControls 拿到按下事件：点在棋子或门上就暂停镜头，改成拖棋子或点门。
     box.addEventListener("pointerdown", this.onDown, { capture: true });
@@ -694,7 +721,9 @@ class Board3D {
     this.animatePings(now);
     this.animateMoments(now);
     this.controls.update();
-    this.fitHuds();
+    this.fitHuds(now - this.lastFrame);
+    this.lastFrame = now;
+    if (this.barsStale && performance.now() - this.cameraMovedAt > BAR_REST_MS) this.placeBars();
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -707,6 +736,7 @@ class Board3D {
     // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
     badgeUnit = 2 / (this.camera.projectionMatrix.elements[5] * height);
     this.viewHeight = height;
+    this.barsStale = true;
     for (const layer of [this.pieceLayer, this.doorBadgeLayer, this.rotateLayer])
       layer.traverse((o) => {
         if (o.userData.px) sizeBadge(o as THREE.Sprite);
@@ -718,14 +748,16 @@ class Board3D {
    * 棋子头顶的生命条和编号按镜头远近缩小：生命条不宽过棋子在屏幕上的宽度，相邻棋子的就不会叠在一起。
    * 拉近到一格比生命条宽时用原大小；拉得很远时最小缩到四成，数字看不清但条还认得出是谁的。
    * 和棋子同格的标记也在这里按镜头摆位置、定大小（cornerMark）。
-   * 每帧算一次：几十枚棋子，只是几次矩阵乘法。
+   * 生命条换了位置的（placeBars），在这里滑过去；挂在底座前沿的跟着镜头转，始终在朝镜头的一侧。
+   * 每帧算一次：几十枚棋子，只是几次矩阵乘法。ms 是离上一帧多久。
    */
-  private fitHuds() {
+  private fitHuds(ms: number) {
     const p5 = this.camera.projectionMatrix.elements[5];
     const at = new THREE.Vector3();
     // 一个世界单位（一格）在这个物体的深度上占多少屏幕像素。
     const cellPx = (o: THREE.Object3D) => (this.viewHeight * p5) / (2 * Math.max(0.1, -o.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse).z));
     const turn = this.controls.getAzimuthalAngle();
+    const step = 1 - Math.exp(-ms / 70);
     for (const g of this.pieces.values()) {
       const mark = g.userData.mark as THREE.Group | undefined;
       if (mark) {
@@ -739,10 +771,15 @@ class Board3D {
         // 剩余生命和标记枚数的小牌贴在图标下沿。
         if (badge) badge.center.y = 1 + px / 2 / (badge.userData.px as [number, number])[1];
       }
-      const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
+      const hud = g.userData.hud as Hud | undefined;
       if (!hud) continue;
+      const { at: now, to } = hud.bar.userData.move as BarMove;
+      for (const i of [0, 1, 2]) now[i] += (to[i] - now[i]) * step;
+      hud.bar.center.set(now[0], now[1]);
+      const [rx, ry, rz] = rimOf(g, turn);
+      hud.bar.position.set(rx * now[2], (ry - hud.bar.parent!.position.y) * now[2], rz * now[2]);
       // 乘上棋子占的格数和所在组的缩放。
-      const widthPx = cellPx(hud.tag) * ((g.userData.cells as number | undefined) ?? 1) * g.scale.x;
+      const widthPx = cellPx(hud.tag) * (g.userData.size as [number, number])[0] * g.scale.x;
       const zoom = Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
       if (hud.tag.userData.zoom === zoom) continue;
       hud.tag.userData.zoom = zoom;
@@ -750,6 +787,59 @@ class Board3D {
       if (hud.tag.userData.px) sizeBadge(hud.tag);
       if (hud.bar.userData.px) sizeBadge(hud.bar);
     }
+  }
+
+  /**
+   * 决定每条生命条摆哪：压住后面标记的图案就让开（RE-028，规则在 pickSpots）。
+   * 只在镜头停稳、或盘面变了以后算一次，不是每帧算：几十条生命条和几十枚标记两两比一遍。
+   * 位置按棋子的落点算，不等它滑完。
+   */
+  private placeBars() {
+    this.barsStale = false;
+    const { elements } = this.camera.projectionMatrix;
+    const v = new THREE.Vector3();
+    /** 棋子（或标记）自己坐标里的一点在屏幕上的位置，和一格在那个深度上占多少像素。 */
+    const onScreen = (g: THREE.Object3D, x: number, y: number, z: number) => {
+      v.set(x, y, z).multiplyScalar(g.scale.x).add(g.userData.at as THREE.Vector3).applyMatrix4(this.camera.matrixWorldInverse);
+      const cell = (this.viewHeight * elements[5]) / (2 * Math.max(0.1, -v.z));
+      return { x: v.x * cell, y: -v.y * cell, cell };
+    };
+    const turn = this.controls.getAzimuthalAngle();
+    const lean = Math.cos(this.controls.getPolarAngle());
+    const bars: { move: BarMove; tag: Box; spots: BarSpot[] }[] = [];
+    const faces: Box[] = [];
+    const others: Box[] = [];
+    for (const g of this.pieces.values()) {
+      const mark = g.userData.mark as THREE.Group | undefined;
+      const hud = g.userData.hud as Hud | undefined;
+      if (mark) {
+        const [w, h] = mark.children[0].userData.px as [number, number];
+        others.push({ ...onScreen(g, mark.position.x, mark.position.y, mark.position.z), w, h });
+      } else if (hud) {
+        const { zoom, px } = hud.tag.userData as { zoom: number; px: [number, number] };
+        const head = onScreen(g, 0, hud.tag.parent!.position.y, 0);
+        const tag = { x: head.x, y: head.y - (px[1] * zoom) / 2, w: px[0] * zoom, h: px[1] * zoom };
+        if (hud.bar.visible) bars.push({ move: hud.bar.userData.move as BarMove, tag, spots: barSpots(head, onScreen(g, ...rimOf(g, turn)), px, [HP_W / 2, HP_H / 2], zoom, HUD_GAP) });
+        else others.push(tag);
+      } else if ((g.userData.pick as Pick).kind === "token") {
+        // 只护住图案正中三成：边上被压住一点照样认得出，不为它挪。
+        const { x, y, cell } = onScreen(g, 0, 0.07, 0);
+        const size = 0.66 * g.scale.x * cell * 0.3;
+        faces.push({ x, y, w: size, h: size * lean });
+        const badge = g.userData.badge as THREE.Sprite | null;
+        if (badge) {
+          const [w, h] = (badge.userData.px as [number, number]).map((n) => n * g.scale.x);
+          const at = onScreen(g, 0, badge.position.y, 0);
+          others.push({ x: at.x, y: at.y - h / 2, w, h });
+        }
+      }
+    }
+    const still = reducedMotion();
+    pickSpots(bars, faces, others).forEach((n, i) => {
+      const { move, spots } = bars[i];
+      move.to = [spots[n].cx, spots[n].cy, spots[n].rim];
+      if (still) move.at = [...move.to];
+    });
   }
 
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
@@ -1044,8 +1134,11 @@ class Board3D {
       alive.add(f.id);
       let g = this.pieces.get(f.id);
       if (!g || this.pieceKeys.get(f.id) !== key) {
+        // 重建的（比如激活后底座变暗）接着用原来的位置，生命条不从头顶重新滑一遍。
+        const move = (g?.userData.hud as Hud | undefined)?.bar.userData.move;
         if (g) clearGroup(wrapOne(this.pieceLayer, g));
         g = this.figure(f, unit, active, colors[f.owner]);
+        if (move && g.userData.hud) (g.userData.hud as Hud).bar.userData.move = move;
         this.pieces.set(f.id, g);
         this.pieceKeys.set(f.id, key);
         this.pieceLayer.add(g);
@@ -1055,19 +1148,15 @@ class Board3D {
       g.userData.at = at;
       if (this.down?.pick?.id !== f.id) g.position.copy(at);
       g.scale.setScalar(st?.s ?? 1);
-      g.userData.cells = f.w;
-      const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
+      g.userData.size = [f.w, f.h];
+      const hud = g.userData.hud as Hud | undefined;
       if (hud) {
         const inv = 1 / (st?.s ?? 1);
         const conds = f.conditions.map((c) => p.conditions.get(c)?.color ?? "#999999");
         setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds, markerTotal(f.markers)), inv);
         const max = maxHealth(f, unit);
         hud.bar.visible = max > 0;
-        if (max > 0) {
-          setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);
-          // 生命条压在编号圆上方：锚点在编号圆底边，往上让出圆的高度和间隔（按屏幕像素换成精灵自身高度的比例）。
-          hud.bar.center.set(0.5, -(TAG_H / 2 + HUD_GAP) / (HP_H / 2));
-        }
+        if (max > 0) setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);
       }
     }
     // 和棋子同格的标记物摆在格角、画在棋子上面，和 2D 一样（tokenLayout）；角上的位置跟着镜头转，由 fitHuds 每帧摆。
@@ -1101,6 +1190,7 @@ class Board3D {
         this.pieces.delete(id);
         this.pieceKeys.delete(id);
       }
+    this.barsStale = true;
     this.updateZones();
   }
 
@@ -1147,6 +1237,7 @@ class Board3D {
       const tagSprite = hudSprite();
       tagSprite.center.set(0.5, 0);
       const bar = hudSprite();
+      bar.userData.move = { at: [...BAR_UP], to: BAR_UP } satisfies BarMove;
       hud.add(tagSprite, bar);
       g.add(hud);
       g.userData.hud = { tag: tagSprite, bar };
@@ -1156,6 +1247,7 @@ class Board3D {
       hit.scale.y = Math.max(0.3, height + 0.06);
       hit.position.y = hit.scale.y / 2;
       hud.position.y = Math.max(0.26, height + 0.18);
+      this.barsStale = true;
     };
     if (unit?.model)
       void loadModel(unit.model).then((proto) => {
@@ -1222,6 +1314,7 @@ class Board3D {
     if (badge) {
       badge.position.y = 0.3;
       g.add(badge);
+      g.userData.badge = badge;
     }
     g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
     const { color, image, plain } = this.tokenFace(t, def);
@@ -1690,7 +1783,7 @@ class Board3D {
     // 再认和棋子同格的标记：画在棋子上面，棋子的点击柱子高，斜着看会挡住它。
     // three 只按整块方形贴图算命中，六边形外的透明角要自己排除，好让露出来的棋子点得到、拖得动。
     const shown = this.pieceLayer.children.filter((g) => g.visible);
-    const huds = shown.map((g) => g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined).filter((h) => h !== undefined);
+    const huds = shown.map((g) => g.userData.hud as Hud | undefined).filter((h) => h !== undefined);
     const badge =
       this.ray.intersectObjects(huds.map((h) => h.tag), false)[0] ??
       this.ray.intersectObjects(huds.filter((h) => h.bar.visible).map((h) => h.bar), false)[0] ??
