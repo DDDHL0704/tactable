@@ -101,7 +101,9 @@ internal sealed partial class EffectExecution
 
     private bool HasGroupResponseCandidate()
     {
-        if (Definition.Source.CommandResponse != "groupEnd")
+        var unitInsertion = Definition.Source.Kind == "unit" && state.Trigger.Timing == RuleTiming.ActivationGroupEnd
+            && state.Steps is [{ Operation.Type: "insertGroupActivation" }, ..];
+        if (!unitInsertion && Definition.Source.CommandResponse != "groupEnd")
             return true;
         if (Step.Operation.Type == "exchangeGroupReadiness")
             return GroupExchanges().Any();
@@ -149,7 +151,7 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    // 公开手牌前和实际选择部署组时使用同一套条件。
+    // 排序、公开手牌和实际选择部署组时使用同一套条件。
     private Func<EffectTarget, bool>? GroupActivationFilter()
     {
         var endingGroup = Reference("activation.groupId");

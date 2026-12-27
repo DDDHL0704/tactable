@@ -4973,6 +4973,83 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("otherGroup")]
+    [InlineData("spent")]
+    [InlineData("suppressed")]
+    [InlineData("noTarget")]
+    [InlineData("one")]
+    [InlineData("both")]
+    [InlineData("labels")]
+    public async Task GroupEndOrdersOnlyUsableUnitActivations(string scenario)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var limit = scenario == "suppressed" ? "suppressGroupKey" : "oncePerRoundKey";
+        EffectDef Relay(string id, string unit) => Effect(id, "unit", unit, RuleTiming.ActivationGroupEnd,
+            $$"""
+            {"type":"insertGroupActivation","target":{"kind":"playerChoice","objectKind":"deploymentGroup","relation":"ally"},
+             "optional":true,"{{limit}}":"relay","maxCost":4}
+            """) with { OrderBy = "controller" };
+        var effects = new List<EffectDef> { Relay("relay", scenario == "labels" ? "leader" : Unit) };
+        if (scenario == "both")
+            effects.Add(Relay("support", Unit));
+        var room = await Create(http, token, [.. effects], demo =>
+        {
+            var unit = demo.Units.Single(u => u.Id == Unit) with
+            {
+                Name = "巡逻队", Figures = 1, Cost = scenario == "noTarget" ? 5 : 4
+            };
+            return demo with
+            {
+                Units = [.. demo.Units.Select(u => u.Id == Unit ? unit : u),
+                    unit with { Id = "leader", Name = "队长" }]
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var first = await Place(red, "p1", 1, 1, token);
+        var second = await Place(red, "p1", 2, 1, token);
+        var leader = (await red.Apply(new { type = "group.create", unitDefId = "leader", owner = "p1" }, token)).Groups[^1];
+        await red.Apply(new { type = "figure.move", figureId = leader.FigureIds[0], x = 3, y = 1 }, token);
+        var enemy = await Place(blue, "p2", 4, 1, token);
+        var source = scenario is "otherGroup" or "labels" ? leader : first;
+        await red.Apply(new { type = "activation.start", groupId = source.Id }, token);
+        var end = await red.Apply(new { type = "activation.end" }, token);
+
+        if (scenario == "both")
+        {
+            Assert.Equal("选择先结算的效果", end.Action.Choice?.Prompt);
+            Assert.Equal(["0", "1"], end.Action.Choice!.Options!.Select(o => o.Id));
+            end = await red.Apply(Choose(end, "1"), token);
+        }
+        if (scenario is not ("otherGroup" or "noTarget"))
+        {
+            Assert.Equal("选择立即激活的部署组", end.Action.Choice?.Prompt);
+            var options = end.Action.Choice!.Options!;
+            if (scenario == "labels")
+            {
+                Assert.Equal("巡逻队（第 1 组）", options.Single(o => o.Id == first.Id).Label);
+                Assert.Equal("巡逻队（第 2 组）", options.Single(o => o.Id == second.Id).Label);
+            }
+            else
+                Assert.Equal("队长", options.Single(o => o.Id == leader.Id).Label);
+            var inserted = await red.Apply(Choose(end, second.Id), token);
+            Assert.Equal(second.Id, inserted.Activation?.GroupId);
+            if (scenario is not ("spent" or "suppressed"))
+                return;
+            // 队长仍就绪，第二组只因共享次数已用或本组受限而不能再插入。
+            end = await red.Apply(new { type = "activation.end" }, token);
+        }
+        Assert.Null(end.Action.Choice);
+        var next = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        Assert.Equal(enemy.Id, next.Activation?.GroupId);
+    }
+
+    [Theory]
     [InlineData("oncePerRoundKey")]
     [InlineData("suppressGroupKey")]
     public async Task GroupEndInsertsAnEntireFriendlyActivationBeforeHandingOver(string limit)
