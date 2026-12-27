@@ -451,7 +451,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `groupMarker` 填标记编号，只留下所在部署组带有该标记的棋子。用于“被选中的组”一类规则。要按组筛选时用 `markerCount`。
 - `markerCount: {markerId, operator, value}` 按对象身上某类标记的数量筛选，用于棋子、标记物和部署组目标，比较方式与同名条件相同，没有该标记时按 0 算。`markerId: "power"` 合计四类强化。例如只给还没有补给的箱子计分。
 - `carrying: {tokenDefIds, minCount?}` 只留携带着这些标记的棋子，几种合起来至少 `minCount` 个，默认 1。用于棋子目标。例如 `{"kind":"all","objectKind":"figure","relation":"ally","includeSelf":true,"carrying":{"tokenDefIds":["supply-box"]}}`。
-- `carriedBy` 只留被携带的标记，用于标记物目标。填 `owner` 或 `opponent` 按携带者属于哪方筛选，也可填棋子引用，例如 `source.figure`。
+- `carriedBy` 用于标记物目标。填 `none` 只留无人携带的标记，与控制权无关。填 `owner` 或 `opponent` 按携带者属于哪方筛选，也可填棋子引用，例如 `source.figure`。
 - 标记物目标的 `relation: "ally"` 和 `"enemy"` 按标记的归属方筛选，没有归属的标记两边都不算。归属来自场景标记的 `zone`、`placeToken` 或 `changeToken` 的 `owner`。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "space"` 可加 `emptySpaceOnly: true`，排除在场棋子的完整底座和公开在地的中立人物占格。普通标记物的格仍可选。可在 `hasTargets` 中用同一筛选，在付款前确认有落点。

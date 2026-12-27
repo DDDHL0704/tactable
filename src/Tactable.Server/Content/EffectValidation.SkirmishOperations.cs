@@ -47,7 +47,7 @@ internal sealed partial class EffectValidation
 
     private static void ValidateCarriedBy(TargetSpec target, string label) =>
         Require(target.CarriedBy is null || target.ObjectKind == "token" && Text(target.CarriedBy),
-            $"{label}的 carriedBy 需要 token 目标，填 owner、opponent 或棋子引用");
+            $"{label}的 carriedBy 需要 token 目标，填 none、owner、opponent 或棋子引用");
 
     // 遭遇战任务用的操作。它们替双方结算，只允许任务来源使用。
     private bool ValidateSkirmishOperation(string type, Arguments args, OperationScope scope, int depth)
