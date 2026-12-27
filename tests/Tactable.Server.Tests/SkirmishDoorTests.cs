@@ -53,6 +53,42 @@ public sealed class SkirmishDoorTests
         edges.Select(id => view.Map.Edges.Single(edge => edge.Id == id).Open).ToArray();
 
     [Fact]
+    public async Task ManualToggleUsesEveryEdgeEvenForOldClientsAndHonorsLocks()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, new { id = "east", edgeIds = new[] { "v:1,0", "v:1,1" } }));
+        Assert.False((await game.Red.Do(new { type = "door.toggle", doorId = "west" }, game.Token)).Ok);
+        var opened = await game.Red.Apply(new { type = "door.toggle", doorId = "east" }, game.Token);
+        Assert.Equal([true, true], Open(opened, "v:1,0", "v:1,1"));
+        var closed = await game.Red.Apply(new { type = "door.toggle", edgeId = "v:1,1" }, game.Token);
+        Assert.Equal([false, false], Open(closed, "v:1,0", "v:1,1"));
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal([true, true], Open(undone, "v:1,0", "v:1,1"));
+    }
+
+    [Fact]
+    public async Task ManualClosureWaitsForOwnerAndUndoRestoresDoorAndFigure()
+    {
+        await using var game = new Game();
+        await game.Join(await game.Demo());
+        var toggle = new { type = "door.toggle", edgeId = "v:6,4" };
+        await game.Red.Apply(toggle, game.Token);
+        var figureId = (await game.Group("p2", 4)).FigureIds.Single();
+        await game.Blue.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, game.Token);
+        var waiting = await game.Red.Apply(toggle, game.Token);
+        Assert.True(Open(waiting, "v:6,4").Single());
+        var restored = await game.Restart();
+        Assert.Equal("door.push", restored.Action.Choice!.Kind);
+        Assert.Contains(restored.Action.Choice.Options!, option => option.Id == "cell:4:4");
+        var closed = await game.Choose(game.Blue, restored, "cell:4:4");
+        Assert.False(Open(closed, "v:6,4").Single());
+        Assert.Equal(4, closed.Figures.Single(f => f.Id == figureId).X);
+        var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.True(Open(undone, "v:6,4").Single());
+        Assert.Equal(5, undone.Figures.Single(f => f.Id == figureId).X);
+    }
+
+    [Fact]
     public async Task InteractingOpensEveryEdgeOfTheDoorAndUndoClosesIt()
     {
         await using var game = new Game();
