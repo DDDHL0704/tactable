@@ -36,7 +36,7 @@ internal sealed partial class EffectExecution
                 && new BoardActions(rules.Room, Board, Seat, default, rules)
                     .HasEffectInteractionCandidate(actorId, expression.AsHero == true),
             "markerCount" => MarkerCountMatches(expression),
-            "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
+            "compare" => Compare(ComparisonOperand(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => HasTag(expression.Ref, expression.Tag!),
             "sharedTag" => SharesTag(expression.Ref, expression.OtherRef),
@@ -149,7 +149,15 @@ internal sealed partial class EffectExecution
     }
 
     private JsonElement ComparisonValue(JsonElement value) => value.ValueKind == JsonValueKind.Object
-        ? Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref"))) : value;
+        ? ComparisonOperand(EffectRuntime.Text(EffectRuntime.Field(value, "ref"))) : value;
+
+    private JsonElement ComparisonOperand(string? key)
+    {
+        // 出牌门槛和判胜都看总分。支付选项、费用与实际转移仍读已得分。
+        if (state.Trigger.Timing == RuleTiming.CommandCardPlay && key is "vp-p1" or "vp-p2")
+            return JsonSerializer.SerializeToElement(SkirmishBonusPoints.Score(Board, key[3..]));
+        return Value(key);
+    }
 
     private static bool Compare(JsonElement actual, string comparison, JsonElement expected)
     {
