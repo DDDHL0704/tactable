@@ -39,10 +39,12 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData("tool")]
-    [InlineData("crate")]
-    [InlineData("@skip")]
-    public async Task EmptySupplyAllowsMovingOneMarkerOrLeavingBothInPlace(string choice)
+    [InlineData("tool", false)]
+    [InlineData("crate", false)]
+    [InlineData("@skip", false)]
+    [InlineData("tool", true)]
+    [InlineData("@supply", true)]
+    public async Task SupplyAllowsMovingOneMarkerEvenWhenAnotherIsAvailable(string choice, bool available)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -55,18 +57,22 @@ public sealed class EffectRuntimeTests
         room.Board.Figures.Add(actor);
         var play = room.Board.Zones.Single(zone => zone.Id == "p1-play");
         play.Cards.Add(new("tool", "p1-card-01", true, false) { Markers = [new("charge", "充能", 1)] });
-        room.Board.Tokens.Add(new("crate", null, "箱子", null, 2, 1, true, null) { Markers = [new("charge", "充能", 1)] });
+        if (!available)
+            room.Board.Tokens.Add(new("crate", null, "箱子", null, 2, 1, true, null) { Markers = [new("charge", "充能", 1)] });
         var batch = new RuleBatch("supply");
         var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
         EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "supply", new("p1", actor.Id));
         rules.Drain();
-        Assert.Equal(["crate", "tool", "@skip"], batch.Choice!.Options!.Select(item => item.Id));
+        string[] expected = available ? ["@supply", "tool"] : ["crate", "tool", "@skip"];
+        Assert.Equal(expected, batch.Choice!.Options!.Select(item => item.Id));
+        Assert.Equal(1, InstanceMarkers.Count(play.Cards[0].Markers, "charge"));
         Assert.Null(room.Board.Figures[0].Markers);
         rules.Resolve(choice);
         rules.Drain();
         Assert.Null(batch.Choice);
         Assert.Equal(choice == "@skip" ? 0 : 1, InstanceMarkers.Count(room.Board.Figures[0].Markers, "charge"));
-        Assert.Equal(choice == "crate" ? 0 : 1, InstanceMarkers.Count(room.Board.Tokens[0].Markers, "charge"));
+        if (!available)
+            Assert.Equal(choice == "crate" ? 0 : 1, InstanceMarkers.Count(room.Board.Tokens[0].Markers, "charge"));
         Assert.Equal(choice == "tool" ? 0 : 1, InstanceMarkers.Count(play.Cards[0].Markers, "charge"));
     }
 

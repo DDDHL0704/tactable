@@ -312,16 +312,21 @@ internal sealed partial class EffectExecution
             + Board.Tokens.Sum(t => (long)InstanceMarkers.Count(t.Markers, id))
             + Board.Zones.Where(z => z.Kind == "play").SelectMany(z => z.Cards)
                 .Sum(c => (long)InstanceMarkers.Count(c.Markers, id));
-        if (used < limit)
-            return true;
+        var available = used < limit;
         if (!Read<bool>("moveExisting"))
-            return false;
+            return available;
 
         // 已放置的标记只换位置。确认来源前不扣除，也不触发弃置响应。
         var sources = PlacedMarkers(id).Where(item => item.Id != target.Id && StoryVisibility.Allows(item.Audience, Seat)
             && (item.Zone is null || item.Zone.Cards[item.Index].FaceUp)).ToArray();
-        var selected = Pick("markerSupply", sources.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
-            $"没有剩余的{label}。可从一处挪到{target.Label}。", optional: true);
+        if (sources.Length == 0)
+            return available;
+        var options = sources.Select(item => new ChoiceOptionView(item.Id, $"从{item.Label}挪一枚")).ToList();
+        if (available)
+            options.Insert(0, new("@supply", "从供应拿一枚"));
+        var selected = Pick("markerSupply", [.. options], $"为{target.Label}选择{label}的来源。", optional: !available);
+        if (selected == "@supply")
+            return true;
         if (selected is null)
             return false;
         var source = sources.Single(item => item.Id == selected);
