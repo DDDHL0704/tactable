@@ -693,7 +693,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
 | `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底。默认仅选择者看牌，设 `reveal: true` 时在公开日志展示一次牌名，放回位置仍由选择者决定 |
 | `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序。设 `orderOnly: true` 时仅查看和排序，不可指定弃牌区。牌数不足时处理剩余牌。 |
-| `readyCard` | `zone`（牌区引用，可用 `source.cardZone`）或 `card`（卡牌引用，常用 `source.card`）二选一；按牌区待选可填 `deck?`（卡牌定义的牌种名称）、`deckKind?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）、`optional?`（布尔值）、`onSuccess?`（操作数组） |
+| `readyCard` | `zone`（牌区引用，可用 `source.cardZone`）或 `card`（卡牌引用，常用 `source.card`）二选一；按牌区待选可填 `requireCandidate?`（布尔值）、`deck?`（卡牌定义的牌种名称）、`deckKind?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）、`optional?`（布尔值）、`onSuccess?`（操作数组） |
 | `readyGroup` | `target`（选组时用 `objectKind: "deploymentGroup"` 且 `deploymentState` 为 `used` 或 `spent`。按在场棋子筛选时用 `objectKind: "figure"`，只列出可重置的已用非英雄组成员，选中后重置整组）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2`、`owner` 或 `opponent`） |
@@ -1088,6 +1088,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `extraAttack.controlAttacker: true` 由效果座位选择临时操控棋子的攻击目标、武器和涌动。棋子可攻击双方任一合法目标，自身除外。防守选择由防御棋子所属座位处理。受控棋子的单位和附属能力由操控方处理，可花费它自身的强化标记。攻击中的 `attack.seat` 和 `attack.attacker.seat` 指本次操控方，`attack.attacker.owner` 指棋子所属方。整组归属及激活额度沿用原值。仅需临时移动时，可在效果中用普通 `move` 选格移动并结算移动响应。
 
+`readyCard` 用 `zone` 挑牌且是效果首步时，可设 `requireCandidate: true`。按实际选牌条件检查横置牌，没有可重置的牌就不列出主动效果，也不询问发动或支付费用。`optional` 只管有候选后能否跳过。不根据另一席的私有候选决定本席菜单或排序。省略或填 `false` 时沿用原流程。直接指定 `card` 时不能填此项。
+
 效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
 
 `extraAttack.weaponOf` 引用在场可见英雄（例如 `interact.target`）。攻击方从该英雄实际携带的武器中选择，攻击者、攻击位置和目标选择规则不变。沿用武器实例的类型、骰池和涌动，不能同时设置 `attack`、`attackFrom` 或 `surges`。第一击填 `storeAs: "first"`，下一击填相同的 `weaponOf` 和 `weapon: "first.weaponCardId"` 可锁定同一实例，单独选择目标。持有者离场、武器不可用或没有合法目标时跳过该击。
@@ -1188,6 +1190,7 @@ type TableView = {
   viewOrder: number; // 当前连接的完整视图顺序，重连后重新计数
   seq: number; round: number; initiative: Seat; phase: "activation" | "status" | "resolution" | "ended";
   statusStarting?: true;                 // 战役状态阶段开始的待选尚未结清，仅供显示
+  statusEnding?: true;                   // 战役已确认部署和增援完成，仍在结算本轮，仅供显示
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
@@ -1745,6 +1748,8 @@ type Roll = {
 
 战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。从阶段开始到转入部署前，双方在待选期间都收到 `TableView.statusStarting: true`，顶栏显示“状态阶段”。这包括 `round.beforeStatus`、本轮常规威胁和盟友追加威胁的响应，以及它们引出的待选。待选期间 `phase` 仍为 `activation`，可用操作仍以 `action.available` 为准。进入部署或任务结束后省略该字段，其他时点单独调整威胁也不会显示它。
 
+指挥官方确认完成部署和增援后，战役轮末仍在结算或英雄方正在分配下一轮额外激活标记时，双方和旁观者都收到 `TableView.statusEnding: true`。无剧本战役也适用。确认前、选择继续部署和增援、撤销回到部署、换轮或任务结束后均省略。重连按当前进度显示，操作权限仍以 `action.available` 为准。
+
 任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
 
 - 战役 `round.beforeStatus` 在计算本轮应得威胁前触发。可用主动效果响应并使用 `modifyThreatLevel` 影响本轮发放。待选完成后才进入部署和增援。
@@ -2265,7 +2270,7 @@ type StoryResultDef = {
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
-`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。剧本里写了 `owner` 的计数器，`trackers` 也只发给归属方（剧本由指挥官方主持，英雄方的它也收得到），双方都该看到的计数器不写 `owner`。标了 `hidden` 的两边都不发。威胁值、威胁等级和胜利分照旧发给双方。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。英雄方在一条事件里既没有正文、没有轮到自己的待选，也没有一条看得见的动作时，整条不发给英雄方，日志里也没有标题；之后出现看得见的动作再一起公开。指挥官方照常看到全部触发记录。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
+`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。剧本里写了 `owner` 的计数器，`trackers` 也只发给归属方（剧本由指挥官方主持，英雄方的它也收得到），双方都该看到的计数器不写 `owner`。标了 `hidden` 的两边都不发。威胁值、威胁等级和胜利分照旧发给双方。支付公开计数器的费用时，归属席不限制战报可见范围。私有计数器的支付明细只发给归属席，内部计数器不发。私有效果仍按原受众限制。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。英雄方在一条事件里既没有正文、没有轮到自己的待选，也没有一条看得见的动作时，整条不发给英雄方，日志里也没有标题；之后出现看得见的动作再一起公开。指挥官方照常看到全部触发记录。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
 - 剧本可配 `doorPlacement: {afterEventId, reserveTrackerId, edgeCount, strainCost, health, block}`。事件首次触发后，英雄可选择放置或打开一扇门。门由连续的同方向地图边组成，两侧都须为可用格，不能覆盖现有地图边或切开在场大底座。放置时扣一扇备用门，门上锁，`health` 可取固定正整数或按计数器计算，`block` 给固定格挡。摧毁门不返还备用门。换图时收走已放置的门。剧本恢复原门时，收回与原门重叠的已放置门并返还备用门。
 - 可用时，英雄方收到 `TableView.story.doorPlacement: {edgeCount, strainCost, edgeIds, doorIds}`。`edgeIds` 是每个合法放置位置的起始边，`doorIds` 是可打开的已放置门编号。放上地图后由双方通过 `story.doors` 看到，并沿用现有门的攻击入口。

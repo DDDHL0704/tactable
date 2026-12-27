@@ -38,7 +38,11 @@ internal sealed partial class BoardActions
         var index = board.Trackers.FindIndex(tracker => tracker.Id == cost.TrackerId);
         var tracker = board.Trackers[index];
         var updated = ModePreset.SetTracker(room, board, index, tracker.Value - cost.Amount);
-        return $"{description}，{tracker.Name} {tracker.Value} → {updated.Value}";
+        var detail = $"{tracker.Name} {tracker.Value} → {updated.Value}";
+        if (StoryVisibility.PaymentAudience(room, tracker) is not { } audience)
+            return $"{description}，{detail}";
+        rules!.Log("tracker.adjust", $"休息扣费，{detail}。", audience);
+        return description;
     }
 
     private string DiscardFigureCondition()

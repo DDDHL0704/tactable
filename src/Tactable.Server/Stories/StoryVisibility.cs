@@ -54,6 +54,10 @@ internal static class StoryVisibility
         || room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!.Setup?.Trackers?
             .Any(item => item.Id == tracker.Id) != true);
 
+    // 归属决定谁付款。公开计数器的扣款双方可见，私有费用只向归属席报数。
+    public static string? PaymentAudience(RoomState room, TrackerView tracker) =>
+        CanSeeTracker(room, tracker, null) ? null : tracker.Hidden ? "none" : Only(tracker.Owner!);
+
     public static bool CanSeeToken(StoryState story, string tokenId, string? seat) =>
         Allows(story.Tokens.GetValueOrDefault(tokenId)?.Audience, seat);
 

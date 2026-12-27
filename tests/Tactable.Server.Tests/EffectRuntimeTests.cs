@@ -1045,6 +1045,8 @@ public sealed class EffectRuntimeTests
         EffectRuntime.Enqueue(context, RuleTiming.ActivationStart, "activation", new());
         context.Drain();
 
+        Assert.Equal(sameTracker ? 1 : 2, context.Logs.Count(entry => entry.Type == "effect.cost"
+            && entry.Audience is null or "all"));
         var die = Assert.Single(Assert.Single(room.Board.Rolls).Dice);
         var rolledDamage = package.Dice.Single(item => item.Id == die.DieId).Faces[die.Face].Damage;
         Assert.Equal((sameTracker ? 1 : 2) + rolledDamage, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
@@ -6390,6 +6392,61 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public async Task ReadyCardOpeningChecksCandidatesBeforeActivationOrPayment(bool active, bool require, bool hasCard)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var flag = require ? ""","requireCandidate":true""" : "";
+        var operation = $$"""
+            {"type":"readyCard","zone":"source.cardZone","deck":"command","cost":0,"optional":true{{flag}}}
+            """;
+        var effect = Effect("reset", "card", "p2-card-03",
+            active ? RuleTiming.EffectActivate : RuleTiming.ActivationStart, operation) with
+        {
+            Mode = active ? "activated" : "triggered",
+            Cost = active ? null : new() { Exhaust = true, Optional = true }
+        };
+        var room = await Create(http, token, [effect], mode: "campaign");
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "乙", "p2", token);
+        var group = await Place(blue, "p2", 1, 1, token);
+        await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-03" }, token);
+        var added = await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+        if (hasCard)
+            await blue.Apply(new { type = "card.exhaust", cardId = Card(added, "p2-card-01").Id }, token);
+
+        var view = await blue.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(hasCard || !require, active
+            ? view.Action.Available.Any(option => option.Type == "effect.activate")
+            : view.Action.Choice?.Options?.Any(option => option.Id == "pay") == true);
+        Assert.False(Card(view, "p2-card-03").Exhausted);
+
+        static CardView Card(TableView table, string id) =>
+            table.Zones.SelectMany(z => z.Cards).Single(c => c.DefId == id);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"readyCard","zone":"source.cardZone","requireCandidate":1}""")]
+    [InlineData("""{"type":"readyCard","card":"source.card","requireCandidate":true}""")]
+    public async Task ReadyCardOpeningRejectsInvalidCandidateFlag(string operation)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("reset", "card", "p2-card-03", RuleTiming.ActivationStart, operation);
+        Assert.Contains("requireCandidate", Assert.Throws<InvalidDataException>(() =>
+            PackageValidation.Validate(package with { Effects = [effect] })).Message);
+    }
+
+    [Theory]
     [InlineData("empty")]
     [InlineData("requiredEmpty")]
     [InlineData("exhaustEmpty")]
@@ -7811,16 +7868,19 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SurgeEffectWithRequiredCardChoiceIsOfferedOnlyWhenCardCanBeExhausted(bool addCandidate)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SurgeEffectWithRequiredCardChoiceChecksCandidatesBeforePayment(bool addCandidate, bool ready)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        var ability = Effect("training-exhaust", "unit", Unit, RuleTiming.AttackSurgeResolve,
-            """{"type":"exhaust","zone":"p1-play","deck":"commanderClass","chooser":"p1"}""")
+        var ability = Effect("training-exhaust", "unit", Unit, RuleTiming.AttackSurgeResolve, ready
+            ? """{"type":"readyCard","zone":"p1-play","deck":"commanderClass","optional":true,"requireCandidate":true}"""
+            : """{"type":"exhaust","zone":"p1-play","deck":"commanderClass","chooser":"p1"}""")
             with { Mode = "activated", Cost = new("surge", 1), NameZh = "演习效果" };
         var room = await Create(http, token, [ability], package => package with
         {
@@ -7843,7 +7903,14 @@ public sealed class EffectRuntimeTests
         var attacker = await Place(red, "p1", 1, 1, token);
         var defender = await Place(red, "p2", 2, 1, token);
         if (addCandidate)
-            await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "training-command" }, token);
+        {
+            var added = await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "training-command" }, token);
+            if (ready)
+            {
+                var card = added.Zones.SelectMany(zone => zone.Cards).Single(item => item.DefId == "training-command");
+                await red.Apply(new { type = "card.exhaust", cardId = card.Id }, token);
+            }
+        }
         await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
 
         var attack = await red.Apply(new
@@ -8107,6 +8174,32 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, undone.Round);
         Assert.Equal(1, undone.Figures.Single(item => item.Id == mover).X);
         Assert.Equal(2, undone.Figures.Single(item => item.Id == other).X);
+    }
+
+    [Fact]
+    public async Task RoundEndWithoutScriptOnlyShowsStatusEndingAfterConfirmation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("closing", "unit", Unit, RuleTiming.RoundEnd,
+            """{"type":"choose","choiceId":"signal","source":["left","right"],"required":true,"prompt":"选择方向"}""");
+        var room = await Create(http, token, [effect], mode: "campaign");
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "甲", "p1", token);
+        await Place(officer, "p1", 1, 1, token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var confirm = await officer.Apply(new { type = "round.statusDone", askConfirmation = true }, token);
+        Assert.False(confirm.StatusEnding);
+        var deploy = await officer.Apply(Choose(confirm, "continue"), token);
+        Assert.False(deploy.StatusEnding);
+        var pending = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("选择方向", pending.Action.Choice!.Prompt);
+        Assert.True(pending.StatusEnding);
+        var next = await officer.Apply(Choose(pending, "left"), token);
+        Assert.Equal(2, next.Round);
+        Assert.False(JsonSerializer.SerializeToElement(next, Database.Json).TryGetProperty("statusEnding", out _));
     }
 
     [Fact]

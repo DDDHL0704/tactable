@@ -1158,6 +1158,12 @@ internal sealed partial class EffectValidation
                     break;
                 case "exhaust":
                 case "readyCard":
+                    if (args.Has("requireCandidate"))
+                    {
+                        Require(operation.Type == "readyCard" && args.Has("zone"),
+                            $"{args.Label}的 requireCandidate 只用于按牌区重置");
+                        args.Check("requireCandidate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                    }
                     var weaponChoice = args.Has("weaponOf");
                     Require(new[] { "zone", "card", "weaponOf" }.Count(args.Has) == 1,
                         $"{args.Label}必须且只能填写 zone、card 或 weaponOf");
