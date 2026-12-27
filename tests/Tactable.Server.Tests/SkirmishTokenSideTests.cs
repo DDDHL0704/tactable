@@ -91,6 +91,22 @@ public sealed class SkirmishTokenSideTests
     }
 
     [Fact]
+    public async Task PublicBackAndFrontShareNumbersForEffectChoices()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game,
+            [new("panel", "面板", "#888888", null) { TwoSided = true }],
+            s => s with { Tokens = [new("panel", 1, 1), new("panel", 1, 1) { FaceUp = false }] },
+            Effect("flip", [RuleTiming.SkirmishSetupComplete], """
+                [{"type":"flipToken","optional":true,"target":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["panel"]}}]
+                """)));
+        var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var options = view.Action.Choice!.Options!;
+        Assert.Equal("面板（第 1 枚） 第 2 行第 2 列", options.Single(o => o.Id == view.Tokens[0].Id).Label);
+        Assert.Equal("面板（第 2 枚） 第 2 行第 2 列", options.Single(o => o.Id == view.Tokens[1].Id).Label);
+    }
+
+    [Fact]
     public async Task TwoSidedTokenStaysPublicAndScoresBySide()
     {
         const string figures = "\"objectKind\":\"figure\",\"includeSelf\":true,\"nearToken\":{\"defIds\":[\"hub\"],\"range\":2}";
@@ -271,8 +287,7 @@ public sealed class SkirmishTokenSideTests
         var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var choosing = await game.Pending(game.Blue, await game.Choose(game.Red, initial, "p2"));
         var first = await game.Choose(game.Blue, choosing, zone);
-        var placed = await game.Choose(game.Blue, first, zone == "p1" ? "0,0" : "11,9");
-        await game.Choose(game.Red, await game.Pending(game.Red, placed), zone == "p1" ? "11,9" : "0,0");
+        Assert.Null(first.Action.Choice);
         await game.Restart();
         // 先手轮换后再算一轮，归属不变。
         await game.Blue.Apply(new { type = "round.end" }, game.Token);

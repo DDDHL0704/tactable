@@ -10,7 +10,7 @@ namespace Tactable.Server.Stories;
 internal static class OpeningHeroPlacement
 {
     internal const string ChooseHero = "story.chooseOpeningHero";
-    private const string PlaceHero = "story.placeOpeningHero";
+    internal const string PlaceHero = "story.placeOpeningHero";
     private const string Seat = "p2";
 
     private sealed record Order(string[] RemainingGroupIds);
@@ -21,7 +21,7 @@ internal static class OpeningHeroPlacement
         hooks.RegisterChoice(ChooseHero, (rules, option, data) =>
         {
             var order = data!.Value.Deserialize<Order>(Database.Json)!;
-            ChooseCells(rules, new(order.RemainingGroupIds.Where(id => id != option).ToArray(), option, []));
+            SelectGroup(rules, order.RemainingGroupIds, option);
         });
         hooks.RegisterChoice(PlaceHero, (rules, option, data) =>
         {
@@ -86,9 +86,17 @@ internal static class OpeningHeroPlacement
         }).Select(id => new ChoiceOptionView(id, rules.Board.Groups.Single(group => group.Id == id).Label)).ToArray();
         if (options.Length == 0)
             throw new OperationError("没有足够的合法英雄开局部署格");
+        if (options is [var only])
+        {
+            SelectGroup(rules, groupIds, only.Id);
+            return;
+        }
         rules.Ask(Seat, ChooseHero, "选择本次部署的英雄", options, ChooseHero,
             JsonSerializer.SerializeToElement(new Order(groupIds), Database.Json));
     }
+
+    private static void SelectGroup(RuleBatchContext rules, string[] groupIds, string groupId) =>
+        ChooseCells(rules, new(groupIds.Where(id => id != groupId).ToArray(), groupId, []));
 
     private static void ChooseCells(RuleBatchContext rules, Placement placement)
     {
@@ -116,7 +124,8 @@ internal static class OpeningHeroPlacement
             BoardActions.DeploymentPush(rules, figure);
         }
         var group = rules.Board.Groups.Single(item => item.Id == placement.GroupId);
-        rules.Log("deploy", $"部署英雄 {group.Label}。");
+        var cells = string.Join("、", selected.Select(cell => CellLabel.For(cell.X, cell.Y)));
+        rules.Log("deploy", $"部署英雄 {group.Label} 到{cells}。");
         OfferNext(rules, placement.RemainingGroupIds);
     }
 

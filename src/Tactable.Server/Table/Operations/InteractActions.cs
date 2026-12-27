@@ -250,8 +250,11 @@ internal sealed partial class BoardActions
         return "请求选择互动";
     }
 
-    private static ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index) =>
-        new(index.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate.Label)
+    private string InteractionChoiceLabel(InteractionCandidate candidate) => candidate.Target.Kind == "token"
+        ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
+
+    private ChoiceOptionView InteractionOptionView(InteractionCandidate candidate, int index) =>
+        new(index.ToString(System.Globalization.CultureInfo.InvariantCulture), InteractionChoiceLabel(candidate))
         {
             Region = candidate.Region
         };
@@ -274,7 +277,7 @@ internal sealed partial class BoardActions
         // 看不到正面的标记也不写，剧本给它起的名字会说出它是什么。
         labels = targets.Where(target => (target.Count() == 1 || target.Key == figure.Id)
                 && !(target.First().Target.Kind == "token" && !SeesFace(target.Key)))
-            .ToDictionary(target => target.Key, target => target.First().Label);
+            .ToDictionary(target => target.Key, target => InteractionChoiceLabel(target.First()));
         if (labels.Count == 0)
             labels = null;
         return targets.Select(target => target.Key).ToArray();

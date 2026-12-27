@@ -129,8 +129,7 @@ public sealed class SkirmishTokenOwnerTests
         var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var choosing = await game.Pending(game.Blue, await game.Choose(game.Red, initial, "p2"));
         var first = await game.Choose(game.Blue, choosing, zone);
-        var placed = await game.Choose(game.Blue, first, zone == "p1" ? "0,0" : "11,9");
-        await game.Choose(game.Red, await game.Pending(game.Red, placed), zone == "p1" ? "11,9" : "0,0");
+        Assert.Null(first.Action.Choice);
         await game.Restart();
         // 没写部署区的那座不属于任何人。
         var view = await game.Blue.Apply(new { type = "round.end" }, game.Token);
