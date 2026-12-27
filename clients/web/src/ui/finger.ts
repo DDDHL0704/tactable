@@ -1,3 +1,6 @@
+// 在捕获阶段听：有的按钮会拦住点击，不让它往上冒。写成对象是因为 Node 移除监听时不认单写一个 true，单元测试会移不掉。
+const CAPTURE = { capture: true };
+
 /** 等不到点击时（长按、浏览器没派发），最多等这么久就当手指这一下走完了。 */
 const TAP_MS = 400;
 
@@ -10,11 +13,10 @@ export function watchFinger(target: EventTarget) {
   let touching = false;
   let tapping = false;
   const isTouch = (e: Event) => (e as PointerEvent).pointerType !== "mouse";
-  target.addEventListener("pointerover", (e) => (touching = isTouch(e)), true);
-  target.addEventListener("pointerdown", (e) => (tapping = isTouch(e)), true);
-  // 在捕获阶段听：有的按钮会拦住点击，不让它往上冒。
+  target.addEventListener("pointerover", (e) => (touching = isTouch(e)), CAPTURE);
+  target.addEventListener("pointerdown", (e) => (tapping = isTouch(e)), CAPTURE);
   const ends = ["click", "pointercancel"];
-  for (const end of ends) target.addEventListener(end, () => (tapping = false), true);
+  for (const end of ends) target.addEventListener(end, () => (tapping = false), CAPTURE);
   return {
     touching: () => touching,
     afterTap: (done: () => void) => {
@@ -24,14 +26,14 @@ export function watchFinger(target: EventTarget) {
       }
       const stop = () => {
         clearTimeout(timer);
-        for (const end of ends) target.removeEventListener(end, finish, true);
+        for (const end of ends) target.removeEventListener(end, finish, CAPTURE);
       };
       const finish = () => {
         stop();
         done();
       };
       const timer = setTimeout(finish, TAP_MS);
-      for (const end of ends) target.addEventListener(end, finish, true);
+      for (const end of ends) target.addEventListener(end, finish, CAPTURE);
       return stop;
     },
   };
