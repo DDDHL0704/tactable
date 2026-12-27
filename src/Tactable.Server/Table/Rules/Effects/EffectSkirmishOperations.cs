@@ -70,7 +70,7 @@ internal sealed partial class EffectExecution
 
     // 与 markOnce 的 targetRef 配套。用过的对象不再列入候选，免得白花行动。
     private bool HasTargetMark(EffectTarget target, string key) => Board.Effects.Marks.Any(mark =>
-        mark.TargetId == target.Id && mark.Key == key
+        mark.TargetId == target.Id && mark.Key == key && (mark.Seat is null || mark.Seat == Seat)
         && (mark.EffectId is null || mark.EffectId == Definition.Id || mark.EffectId == Source.Id)
         && mark.Period == EffectRuntime.Period(Board, mark.Scope, state.Window.AttackId));
 

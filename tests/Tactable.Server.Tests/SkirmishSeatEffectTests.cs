@@ -54,6 +54,44 @@ public sealed class SkirmishSeatEffectTests
 
     private static Task<TableView> EndRound(Game game) => game.Blue.Apply(new { type = "round.end" }, game.Token);
 
+    [Theory]
+    [InlineData("seat", "task", 10)]
+    [InlineData("seat", "round", 12)]
+    [InlineData("effect", "task", 12)]
+    public async Task OpposingArmiesUseTheSameDeploymentAbilityIndependently(string per, string scope, int redPoints)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var effect = JsonSerializer.Deserialize<EffectDef>($$"""
+            {"id":"advance","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-3"},
+             "mode":"triggered","timing":["round.end"],
+             "conditions":{"type":"deploymentZone","zoneOwner":"opponent"},
+             "operations":[{"type":"markOnce","key":"advance","scope":"{{scope}}","per":"{{per}}","limit":1},
+                           {"type":"transferScore","amount":2}]}
+            """, Database.Json)!;
+        await game.Join(demo with
+        {
+            Effects = [effect],
+            Units = demo.Units.Select(u => u.Id == "p1-unit-3" ? u with { Unique = true } : u).ToArray(),
+            Scenarios = demo.Scenarios.Select(s => s.Id != "supplies" ? s : s with
+                { Zones = [new("p1", "甲区", [[0, 0]]), new("p2", "乙区", [[2, 0]])] }).ToArray()
+        });
+        var red = await game.Group("p1", 3);
+        var blue = await game.Blue.Apply(new { type = "group.create", owner = "p2", unitDefId = "p1-unit-3" }, game.Token);
+        var id = blue.Groups.Single(g => g.Owner == "p2").FigureIds.Single();
+        await game.Red.Apply(new { type = "figure.move", figureId = red.FigureIds.Single(), x = 2, y = 0 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = id, x = 1, y = 0 }, game.Token);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        foreach (var seat in new[] { "p1", "p2" })
+            await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-" + seat, delta = 10 }, game.Token);
+        var first = await EndRound(game);
+        Assert.Equal((12, 8), (Points(first, "p1"), Points(first, "p2")));
+        await game.Restart();
+        await game.Blue.Apply(new { type = "figure.move", figureId = id, x = 0, y = 0, reason = "第二轮进入对方部署区" }, game.Token);
+        var second = await EndRound(game);
+        Assert.Equal((redPoints, 20 - redPoints), (Points(second, "p1"), Points(second, "p2")));
+    }
+
     [Fact]
     public async Task LosingMorePointsThanYouHaveStopsAtZero()
     {
