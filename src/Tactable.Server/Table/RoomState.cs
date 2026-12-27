@@ -114,6 +114,7 @@ internal sealed record RoomState(
     public const string ActiveTask = "active";
     public const string SettledTask = "settled";
 
+    public bool FreeSetup { get; init; }
     public string? CampaignId { get; init; }
     public int? CampaignVersion { get; init; }
     public string? CampaignTaskStatus { get; init; }
@@ -216,6 +217,7 @@ internal sealed record RoomState(
                 .Select(tracker => tracker with { Value = EffectRuntime.TrackerValue(Board, tracker.Id) }).ToArray(), rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
+            FreeSetup = FreeSetup,
             SkirmishReadySeats = Board.SkirmishReadySeats,
             SkirmishResult = Board.SkirmishResult,
             TokenPools = SkirmishTokens.View(this),
@@ -266,6 +268,7 @@ internal sealed record RoomState(
                 ["p2"] = new(story is null ? campaign ? "英雄方" : "蓝方" : ContentName.Display(story.Book.Sides.P2.Name, story.Book.Sides.P2.NameZh))
             }, board)
         {
+            FreeSetup = !campaign && request.FreeSetup,
             CampaignId = request.CampaignId,
             MissionId = story is null ? null : request.MissionId,
             CampaignTaskStatus = request.CampaignId is null ? null : ActiveTask

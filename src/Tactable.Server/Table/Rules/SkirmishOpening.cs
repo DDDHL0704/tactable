@@ -80,7 +80,7 @@ internal static class SkirmishOpening
     }
 
     internal static bool CanBegin(RoomState room, BoardState board) =>
-        board.SkirmishReadySeats is not null && SkirmishSetup.CanComplete(room, board) && board.Figures.TrueForAll(f => f.X is null && !f.Defeated)
+        !room.FreeSetup && SkirmishSetup.CanComplete(room, board) && board.Figures.TrueForAll(f => f.X is null && !f.Defeated)
         && board.Groups.Any(g => g.Owner == "p1") && board.Groups.Any(g => g.Owner == "p2")
         && room.Seats.Values.All(seat => seat.PlayerId is not null)
         && (Scenario(room).SkirmishMissionDecks is not null || Scenario(room).HasSkirmishZones());
@@ -151,10 +151,10 @@ internal static class SkirmishOpening
     internal static string Begin(RuleBatchContext rules)
     {
         var room = rules.Room;
-        if (rules.Board.SkirmishReadySeats is not { } ready || room.Seats.Values.Any(s => s.PlayerId is null))
+        if (room.Seats.Values.Any(s => s.PlayerId is null))
             throw new OperationError("标准开场需要双方入座");
         // 第一方只能检查自己的牌。另一方完成确认前，不读取或报告其组军错误。
-        if (ready.Length == 0)
+        if (rules.Board.SkirmishReadySeats is { Length: 0 })
         {
             SkirmishRoster.Validate(rules, rules.Seat);
             rules.Board.SkirmishReadySeats = [rules.Seat];

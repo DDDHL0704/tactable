@@ -1632,6 +1632,63 @@ public sealed class SkirmishOpeningTests
         Assert.False((await game.Blue.Do(new { type = "group.remove", groupId = undone.Groups[0].Id }, game.Token)).Ok);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReplacingAnArmyIsAtomicAndOnlyHappensDuringPrivateSetup(bool free)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        await game.Join(demo, freeSetup: free);
+        using var http = game.App.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Player-Id", game.Red.PlayerId);
+        async Task<Guid> SavePlan(HttpClient client, string label, string card)
+        {
+            var id = Guid.NewGuid();
+            using var result = await client.PutAsJsonAsync($"/api/plans/{id}", new
+            {
+                name = label, packageId = "opening",
+                groups = new[] { new { unitDefId = "p1-unit-3", count = 1, label } },
+                cards = Enumerable.Range(1, 15).Select(i => new { cardDefId = i == 1 ? card : $"p1-card-{i:00}", count = 1 })
+            }, game.Token);
+            result.EnsureSuccessStatusCode();
+            return id;
+        }
+        var other = await game.Group("p2", 3);
+        await game.Blue.Apply(new { type = "card.add", zoneId = "p2-deck", defId = "p2-card-01" }, game.Token);
+        var first = await game.Red.Apply(new { type = "plan.apply", planId = await SavePlan(http, "甲组", "p1-card-01") }, game.Token);
+        Assert.Equal(free, first.FreeSetup);
+        var original = first.Groups.Single(g => g.Owner == "p1");
+        if (!free)
+        {
+            await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+            await game.Red.Apply(new { type = "skirmish.unready" }, game.Token);
+        }
+        var hand = await game.Red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01" }, game.Token);
+        var second = await game.Red.Apply(new { type = "plan.apply", planId = await SavePlan(http, "乙组", "p1-card-01") }, game.Token);
+        Assert.Equal(free ? 2 : 1, second.Groups.Count(g => g.Owner == "p1"));
+        Assert.Equal(free ? 30 : 15, second.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Equal(free ? 1 : 0, second.Zones.Single(z => z.Id == "p1-hand").Count);
+        Assert.Contains(second.Groups, g => g.Label == "乙组");
+        var blue = await game.Restart();
+        Assert.Equal(free, blue.FreeSetup);
+        Assert.Equal(other.Id, blue.Groups.Single(g => g.Owner == "p2").Id);
+        Assert.Equal(1, blue.Zones.Single(z => z.Id == "p2-deck").Count);
+        using var current = game.App.CreateClient();
+        current.DefaultRequestHeaders.Add("X-Player-Id", game.Red.PlayerId);
+        using var edit = await current.PutAsJsonAsync("/api/packages/opening", demo with
+            { Id = "opening", Cards = [.. demo.Cards, demo.Cards[0] with { Id = "later" }] }, game.Token);
+        edit.EnsureSuccessStatusCode();
+        var invalid = await SavePlan(current, "丙组", "later");
+        var rejected = await game.Red.Do(new { type = "plan.apply", planId = invalid }, game.Token);
+        Assert.Equal("找不到卡牌定义", rejected.Error);
+        var undo = await game.Red.Apply(new { type = "undo", undoTargetId = second.UndoTarget!.Id }, game.Token);
+        Assert.Equal(original.Id, undo.Groups.Single(g => g.Owner == "p1").Id);
+        Assert.Equal(15, undo.Zones.Single(z => z.Id == "p1-deck").Count);
+        Assert.Equal(hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id,
+            undo.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id);
+    }
+
     internal sealed class Game : IAsyncDisposable
     {
         private readonly TactableApp storage = new();
