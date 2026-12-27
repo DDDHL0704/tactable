@@ -9044,6 +9044,8 @@ public sealed class EffectRuntimeTests
             Effect("charge", "unit", Unit, RuleTiming.ActivationStart,
                 """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}""",
                 """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}"""),
+            Effect("defeat-bonus", "unit", Unit, RuleTiming.FigureDefeated,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":5}"""),
             Effect("last-attack", "unit", Enemy, RuleTiming.FigureBeforeDefeat,
                 """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}"""),
             Effect("check-score", "unit", Unit, RuleTiming.AttackDeclare,
