@@ -972,7 +972,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带且定义允许主动放下的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
-| `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
+| `door.toggle` | `doorId` 或旧 `edgeId` | 手动开关整扇门。遭遇战关门时，跨门棋子有多个最近空位的，由所属方回答 `door.push`。全部选完后一起关门和移位，一次撤销。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌。效果中的 `draw` 还可指定目标牌区 |
