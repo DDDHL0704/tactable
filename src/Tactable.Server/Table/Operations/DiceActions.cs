@@ -36,6 +36,11 @@ internal sealed partial class BoardActions
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
             var geometry = TableGeometry.For(board, room.Package, attacker);
             var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
+            AttackWeapon[] weapons = ScenarioAttack(attacker) is null ? CarriedWeapons(attacker).ToArray() : [];
+            if (input.OptionalText("weaponCardId") is { } cardId)
+                attackDef = RequireWeapon(weapons, cardId).Profile.Attack;
+            else if (weapons.Length > 0 && weapons.All(w => w.Profile.Attack.Type == weapons[0].Profile.Attack.Type))
+                attackDef = weapons[0].Profile.Attack;
             var ranged = attackDef.Type == "ranged";
             var from = MeasureTarget.ForFigure(attacker.Id);
             if (target.Kind == "figure")

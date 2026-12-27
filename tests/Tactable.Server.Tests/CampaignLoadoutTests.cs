@@ -312,6 +312,56 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task ManualAttackMeasuresWithAvailableWeapons(int weaponCount, bool legacyRanged)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            var unit = package["units"]!.AsArray().Single(row => (string?)row!["id"] == "p2-unit-3")!;
+            unit["attack"]!["type"] = "melee";
+        });
+        var campaign = await JoinHeroes(game);
+        if (weaponCount != 1)
+        {
+            var transfer = weaponCount == 0
+                ? new { ownedCardId = (string)Owned(campaign, "hero-start", "scout")["id"]!, heroId = "guide" }
+                : new { ownedCardId = (string)Owned(campaign, "guide-start", "guide")["id"]!, heroId = "scout" };
+            using var saved = await Save(game, new { transfers = new[] { transfer } });
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(game.Token));
+            game.Version++;
+        }
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        var scout = table.Figures.Single(figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        var cards = table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards;
+        var roll = new JsonObject
+        {
+            ["type"] = "attack.roll", ["attackerFigureId"] = scout.Id, ["targetFigureId"] = guard.Id,
+            ["attackDice"] = new JsonArray("strike"), ["defenseDice"] = new JsonArray("guard")
+        };
+        var legacy = await hero.Apply(roll, game.Token);
+        Assert.Equal(legacyRanged, legacy.Rolls[^1].Measure!.Ranged);
+        if (weaponCount > 0)
+        {
+            roll["weaponCardId"] = cards.Single(card => card.DefId == "hero-start").Id;
+            var chosen = await hero.Apply(roll, game.Token);
+            Assert.True(chosen.Rolls[^1].Measure!.Ranged);
+            Assert.Equal("strike", chosen.Rolls[^1].Dice[0].DieId);
+        }
+        roll["weaponCardId"] = cards.Single(card => card.DefId == "reward").Id;
+        var rejected = await hero.Do(roll, game.Token);
+        Assert.False(rejected.Ok);
+        Assert.Equal("这件武器不可用于本次攻击", rejected.Error);
+    }
+
+    [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(true, true, false)]
