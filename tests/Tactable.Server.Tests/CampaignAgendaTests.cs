@@ -2107,7 +2107,9 @@ public sealed class CampaignAgendaTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DefeatResponseRefreshesOnlyAnEliminatedGroup(bool last)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task DefeatResponseRefreshesOnlyAnEliminatedGroup(bool last, bool restricted = false)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -2130,6 +2132,8 @@ public sealed class CampaignAgendaTests
                  {"ref":"blocker","unitDefId":"p1-unit-2","seat":"p1","regionId":"parking"}]
                 """);
             package["units"]![1]!["figures"] = 1;
+            if (restricted)
+                script["setup"]!["groups"]![0]![last ? "noRedeploy" : "noReinforce"] = true;
             package["effects"] = JsonNode.Parse("""
                 [
                   {"id":"equipment","schemaVersion":1,"source":{"kind":"card","ref":"class-start","groupAttachment":"available"},
@@ -2143,7 +2147,8 @@ public sealed class CampaignAgendaTests
                    "mode":"triggered","timing":["figure.defeated"],
                    "conditions":{"type":"all","all":[
                      {"type":"compare","ref":"defeat.figure.reinforceCost","operator":"lte","value":3},
-                     {"type":"tag","ref":"defeat.figure","tag":"守备"}]},
+                     {"type":"tag","ref":"defeat.figure","tag":"守备"},
+                     {"type":"compare","ref":"defeat.canRedeploy","operator":"eq","value":true}]},
                    "operations":[{"type":"choose","choiceId":"back","required":true,
                      "source":[{"id":"return","label":"调回"},{"id":"leave","label":"离场"}],"prompt":"是否调回"},
                      {"type":"if","condition":{"type":"compare","ref":"choice.back","operator":"eq","value":"return"},
@@ -2183,6 +2188,11 @@ public sealed class CampaignAgendaTests
         }
         var target = last ? ids[1] : ids[0];
         Assert.True(view.Figures.Single(f => f.Id == target).Defeated);
+        if (restricted)
+        {
+            Assert.Null(view.Action.Choice);
+            return;
+        }
         view = await Answer(view, "play");
         view = await Answer(view, "return");
         while (view.Action.Choice is { } choice && !choice.Options!.Any(option => option.Id == group.Id))

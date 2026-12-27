@@ -207,12 +207,16 @@ internal sealed partial class EffectExecution
 
     private bool HasDefeatedFigureDeploymentCandidate() =>
         state.Steps.FirstOrDefault()?.Operation.Type != "redeployDefeatedFigure"
-        || DefeatedFigureForDeployment() is { } figure && DefeatedDeploymentPoints(figure).Any();
+        || CanReturnDefeatedFigure();
+
+    private bool CanReturnDefeatedFigure() =>
+        DefeatedFigureForDeployment() is { } figure && DefeatedDeploymentPoints(figure).Any();
 
     private FigureView? DefeatedFigureForDeployment() =>
         rules.Story is { IsEnded: false } && Reference("defeat.kind") == "defeated"
             ? Board.Figures.Find(figure => figure.Id == state.Window.FigureId && figure.Defeated
-                && figure.Owner == Seat && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat))
+                && figure.Owner == Seat && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat)
+                && StatusDeployment.AllowsReturn(Board, figure.GroupId, !GroupAttachments.OffMap(Board, figure.GroupId)))
             : null;
 
     private IEnumerable<(Cell Point, Cell[] Cells)> DefeatedDeploymentPoints(FigureView figure)
