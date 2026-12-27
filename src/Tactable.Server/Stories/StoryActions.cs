@@ -788,9 +788,11 @@ internal sealed partial class StoryEngine
                 JsonSerializer.SerializeToElement(pending, Storage.Database.Json));
             // 同批次直接续跑时也要从保存的信号恢复，避免重复记录开门和翻面。
             ClearSignals();
-            return new("tracker.adjust", $"剧情计划增加 {amount} 点{tracker.Name}。", tracker.Audience);
+            return new("tracker.adjust", $"剧情待结算，原定 {amount} 点威胁。", tracker.Audience);
         }
         var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), adjust ? tracker.Value + amount : amount);
+        if (adjust && tracker.Id == ModePreset.Threat && amount > 0)
+            return new("tracker.adjust", ModePreset.ThreatChange(board, tracker.Value, updated.Value, "剧情调整，") + "。", tracker.Audience);
         var instruction = adjust ? $"计划调整 {amount:+0;-0;0}" : $"计划设为 {amount}";
         return new(adjust ? "tracker.adjust" : "tracker.set",
             $"剧情调整 {tracker.Name}，{instruction}，{tracker.Value} → {updated.Value}。", tracker.Audience);

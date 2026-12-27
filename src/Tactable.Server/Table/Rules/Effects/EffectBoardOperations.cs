@@ -40,7 +40,11 @@ internal sealed partial class EffectExecution
         var cost = ArgText("cost")!;
         var duration = Read<DurationSpec>("duration")!.Type;
         var period = duration == "attachment" ? Source.CardId! : Period(duration);
-        Board.Effects.Stats.Add(new(figure.Id, $"ignoreMovementCost:{cost}", 1, duration, period));
+        var waiver = new EffectStat(figure.Id, $"ignoreMovementCost:{cost}", 1, duration, period);
+        // 任务会在部署、布置完成和回合开始重复检查全场。同一回合的同项减免只授予一次。
+        if (Source.Scope == RuleHookScope.Mission && duration == "round" && Board.Effects.Stats.Contains(waiver))
+            return;
+        Board.Effects.Stats.Add(waiver);
         state.Changed = true;
     }
 
@@ -692,6 +696,8 @@ internal sealed partial class EffectExecution
         var updated = available
             ? blocked.Where(action => !actions.Contains(action)).ToArray()
             : blocked.Concat(actions).Distinct(StringComparer.Ordinal).ToArray();
+        if (blocked.SequenceEqual(updated))
+            return;
         Board.ActionState = Board.ActionState with { BlockedActions = updated };
         state.Changed = true;
     }

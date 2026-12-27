@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
@@ -333,6 +334,75 @@ public sealed class StatusDeploymentTests
         Assert.False((await commander.Do(reinforce, token)).Ok);
     }
 
+    [Theory]
+    [InlineData(17, 3, false, 20, "增加 3 点威胁，17 → 20，已到上限")]
+    [InlineData(18, 3, false, 20, "增加 2 点威胁，18 → 20，已到上限")]
+    [InlineData(20, 3, false, 20, "威胁已到上限，保持 20 点")]
+    [InlineData(3, 2, true, 3, "剧情禁止威胁增长")]
+    [InlineData(3, 0, false, 3, "威胁保持 3 点")]
+    public async Task StatusReportsActualThreatChange(int before, int level, bool blocked, int after, string expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await http.GetFromJsonAsync<Tactable.Server.Content.PackageDef>("/api/packages/demo");
+        var board = new BoardState(package!.Maps[0], 1, "p2")
+        {
+            Trackers = [new("threat", "威胁值", "p1", before), new("threat-level", "威胁等级", "p1", level)],
+            Story = new("book", "supplies", 1)
+        };
+        if (blocked)
+            board.Story.TrackersWithIncreaseBlocked.Add("threat");
+        var room = new RoomState("room", "code", "测试房间", "campaign", package,
+            "supplies", DateTimeOffset.UtcNow, [], board);
+
+        var text = ModePreset.StartStatus(room, board);
+
+        Assert.Equal(after, board.Trackers[0].Value);
+        Assert.Contains(expected, text);
+        if (before == after)
+            Assert.DoesNotContain("增加", text);
+    }
+
+    [Fact]
+    public async Task CappedThreatReportDoesNotRevealPrivateGrowthBlockToHeroes()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var check = package["scenarios"]![0]!["script"]!["events"]![0]!;
+        check["audience"] = "p1";
+        check["actions"] = JsonNode.Parse("""[{"type":"tracker.blockIncrease","id":"threat","active":true}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        async Task<string> HeroReport(bool blocked)
+        {
+            using var client = app.CreateClient();
+            await using var hero = new TableSession(app);
+            await using var commander = new TableSession(app);
+            var room = await StoryEngineTests.Start(client, hero.PlayerId, token);
+            await commander.Join(room, "指挥员", "p1", token);
+            await hero.Connect(room, "运输队", token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+            if (blocked)
+            {
+                var hidden = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
+                Assert.Contains(hidden.Log, entry => entry.Text.Contains("暂停增长"));
+            }
+            var status = await hero.Apply(new { type = "round.end" }, token);
+            Assert.Equal(20, Threat(status));
+            Assert.DoesNotContain(status.Log, entry => entry.Text.Contains("暂停增长"));
+            return Assert.Single(status.Log, entry => entry.Seq == status.Seq && entry.Text.Contains("威胁")).Text;
+        }
+
+        var normal = await HeroReport(false);
+        Assert.Contains("威胁已到上限，保持 20 点", normal);
+        Assert.Equal(normal, await HeroReport(true));
+    }
+
     [Fact]
     public async Task StoryCanLimitStatusThreatAndDeploymentIndependently()
     {
@@ -378,7 +448,7 @@ public sealed class StatusDeploymentTests
 
         var status = await commander.Apply(new { type = "round.end" }, token);
         Assert.Equal(11, Threat(status));
-        Assert.Contains(status.Log, entry => entry.Seq == status.Seq && entry.Text.Contains("跳过按威胁等级增加"));
+        Assert.Contains(status.Log, entry => entry.Seq == status.Seq && entry.Text.Contains("本阶段跳过威胁增长"));
         Assert.False(Assert.Single(status.Groups, group => group.Id == guard.Id).Activated);
         Assert.Empty(status.StatusDeployment!.DeployableGroupIds);
         Assert.Equal(guard.Id, Assert.Single(status.StatusDeployment.ReinforceableGroupIds));

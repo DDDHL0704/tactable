@@ -338,6 +338,8 @@ public sealed class StoryChoiceTests
         Assert.DoesNotContain(finished.Log, entry => entry.Text.Contains("手动触发，触发剧情「锁门」"));
         var visible = await hero.View(view => view.Seq == finished.Seq && view.Story?.Events.Any(item => item.Id == "lock") == true, token);
         Assert.Contains(visible.Log, entry => entry.Text.Contains("守卫选择了「锁门」。"));
+        Assert.DoesNotContain(finished.Log, entry => entry.Text.Contains("after-lock"));
+        Assert.DoesNotContain(visible.Log, entry => entry.Text.Contains("after-lock"));
         var inspected = await officer.Apply(new { type = "story.trigger", eventId = "inspect" }, token);
         Assert.Contains(inspected.Story!.Events, item => item.Id == "inspect");
         Assert.Contains(inspected.Log, entry => entry.Text.Contains("手动触发，触发剧情「检查补给箱」"));
@@ -505,7 +507,7 @@ public sealed class StoryChoiceTests
               {"id":"lock","name":"锁门","mode":"manual","when":{"type":"manual"},"hint":{"text":"关闭并锁门"},
                 "actions":[{"type":"door.set","doorId":"north","state":"closed"},
                   {"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true}]},
-              {"id":"after-lock","name":"锁门完毕","when":{"type":"all","conditions":[
+              {"id":"after-lock","when":{"type":"all","conditions":[
                 {"type":"timing","timing":"{{{timing}}}"},{"type":"event","eventId":"lock","timing":"now"}]}},
               {"id":"inspect","name":"检查补给箱","mode":"manual","when":{"type":"manual"},"hint":{"text":"随时检查"}}
             ]

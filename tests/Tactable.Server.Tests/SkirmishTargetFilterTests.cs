@@ -31,7 +31,8 @@ public sealed class SkirmishTargetFilterTests
     // 进入困难地形不加移动点。没有机动的棋子每轮首次进入时受 1 点疲劳。
     private const string RoughGround = """
         [{"id":"free-steps","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
-          "mode":"triggered","timing":["skirmish.setupComplete","round.start"],"operations":[
+          "logZh":"本回合，双方所有棋子进入困难地形时免付额外移动点。",
+          "mode":"triggered","timing":["skirmish.setupComplete","round.start","deploy.after"],"operations":[
             {"type":"forEachTarget","limit":64,"target":{"kind":"all","objectKind":"figure"},
               "operations":[{"type":"ignoreMovementCost","cost":"difficultTerrain","duration":{"type":"round"}}]}]},
          {"id":"rough-ground","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
@@ -119,6 +120,7 @@ public sealed class SkirmishTargetFilterTests
         await game.Join(package);
         var figureId = await Place(game, "p1", 3, 1);
         var ready = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        Assert.Single(ready.Log, entry => entry.Text == "本回合，双方所有棋子进入困难地形时免付额外移动点。");
         await game.Red.Apply(new { type = "activation.start", groupId = ready.Figures.Single(f => f.Id == figureId).GroupId }, game.Token);
         await game.Red.Apply(new { type = "action.move" }, game.Token);
         // 前两步都进困难地形。速度 3 正好走完三步，说明没有多花移动点。
@@ -126,6 +128,7 @@ public sealed class SkirmishTargetFilterTests
             path = new[] { new { x = 4, y = 1 }, new { x = 4, y = 2 }, new { x = 5, y = 2 } } }, game.Token);
         Assert.Equal(5, moved.Figures.Single(f => f.Id == figureId).X);
         Assert.Equal(mobile ? 0 : 1, Damage(moved, figureId));
+        Assert.DoesNotContain(moved.Log, entry => entry.Text.EndsWith("「任务」生效。"));
 
         var undone = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(0, Damage(undone, figureId));

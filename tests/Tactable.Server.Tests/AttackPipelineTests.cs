@@ -3707,6 +3707,9 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, completed.Modifiers.SurgeSpent);
         Assert.Contains(completed.AttackDetails!, line => line.Contains("花费 2，剩余 0"));
         Assert.Equal(2, completed.AttackDetails!.Count(line => line.StartsWith("花费 1 点涌动")));
+        var sources = Assert.Single(completed.AttackDetails!, line => line.Contains("攻击骰涌动"));
+        Assert.Contains("防御骰闪避", sources);
+        Assert.DoesNotContain("修正  ", sources);
         Assert.Contains(completed.AttackDetails!, line => line.Contains("格挡") && line.Contains("结算 3 点伤害"));
         Assert.Contains(current.Log, entry => entry.Text.Contains(completed.AttackDetails![^1]));
         Assert.True(current.Figures.Single(figure => figure.Id == defender).Defeated);
