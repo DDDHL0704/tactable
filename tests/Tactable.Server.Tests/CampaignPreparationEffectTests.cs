@@ -12,6 +12,7 @@ public sealed class CampaignPreparationEffectTests
     [InlineData(false, "skip", "influence", 10, 75, 5, 1)]
     [InlineData(false, "pay", "agendaDraw", 10, 65, 4, 1)]
     [InlineData(true, "skip", "agendaDraw", 10, 75, 4, 2)]
+    [InlineData(true, "skip", "agendaDraw", 300, 75, 4, 2)]
     [InlineData(true, "skip", "influence", 100, 75, 5, 1)]
     [InlineData(true, "pay", "agendaDraw", 75, 0, 4, 1)]
     public async Task ResolvesPaymentAndOrdersPrivateCandidatesBeforeDrawing(
@@ -48,15 +49,23 @@ public sealed class CampaignPreparationEffectTests
             using var early = await game.Post(game.OfficerHttp, "finish");
             Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
         }
-        Assert.True((bool)hero["preparation"]!["choiceRequired"]!);
-        var payment = Choice(hero);
-        Assert.Equal(cost > 75 ? ["skip"] : new[] { "pay", "skip" }, OptionIds(payment));
-        Assert.Null(payment["agendaReturnOrder"]);
-        Assert.Null((await game.Read(game.OfficerHttp))["story"]!["choice"]);
-        using var denied = await game.Post(game.HeroHttp, "finish");
-        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
-        var paid = await Choose(game, game.HeroHttp, payment, decision);
-        Assert.Equal(credits, Balance(paid, "p2", "credits"));
+        if (commanderStart && cost > 75)
+        {
+            Assert.Null(hero["story"]!["choice"]);
+            Assert.Null(hero["preparation"]!["choiceRequired"]);
+        }
+        else
+        {
+            Assert.True((bool)hero["preparation"]!["choiceRequired"]!);
+            var payment = Choice(hero);
+            Assert.Equal(new[] { "pay", "skip" }, OptionIds(payment));
+            Assert.Null(payment["agendaReturnOrder"]);
+            Assert.Null((await game.Read(game.OfficerHttp))["story"]!["choice"]);
+            using var denied = await game.Post(game.HeroHttp, "finish");
+            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            hero = await Choose(game, game.HeroHttp, payment, decision);
+        }
+        Assert.Equal(credits, Balance(hero, "p2", "credits"));
 
         if (!commanderStart)
             await game.Change(game.HeroHttp, "finish");

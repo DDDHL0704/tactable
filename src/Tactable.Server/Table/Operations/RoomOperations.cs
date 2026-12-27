@@ -173,9 +173,10 @@ internal sealed partial class RoomService
         if (!choice.Options.Any(option => option.Id == optionId))
             return Remember(room, player, requestId, new(false, "这个待选没有该选项", Code: "choiceOption"));
 
-        // 开场待选没有发起操作。只在第一名英雄确认时保存一次，后续英雄和选格共用快照。
+        // 开场待选没有发起操作。首问可能直接选格，后续英雄和选格共用首问快照。
         var startsDeployment = choice.HandlerId == OpeningAllies.ChooseAlly
-            || choice.HandlerId == OpeningHeroPlacement.ChooseHero && room.UndoSnapshots.LastOrDefault()?.BatchId != pending.Id;
+            || choice.HandlerId is (OpeningHeroPlacement.ChooseHero or OpeningHeroPlacement.PlaceHero)
+                && room.UndoSnapshots.LastOrDefault()?.BatchId != pending.Id;
         var seq = startsDeployment ? room.Seq + 1 : room.Seq;
         var batch = pending.Copy();
         var board = CopyBoard(room.Board);

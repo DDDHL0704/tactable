@@ -154,8 +154,7 @@ public sealed class SkirmishRegionTests
         var drawn = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p2");
         // 蓝方选了原来标给红方的北区，红方去南区。
         var chosen = await game.Choose(game.Blue, await game.Pending(game.Blue, drawn), "p1");
-        var placed = await game.Choose(game.Red, await game.Pending(game.Red, chosen), "11,9");
-        await game.Choose(game.Blue, await game.Pending(game.Blue, placed), "0,0");
+        Assert.Null(chosen.Action.Choice);
         var ended = await game.Red.Apply(new { type = "round.end" }, game.Token);
         Assert.Equal([5, 5], Points(ended));
     }

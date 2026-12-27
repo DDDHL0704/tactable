@@ -46,12 +46,9 @@ public sealed class OpeningHeroPlacementTests
         await using var hero = new TableSession(app, game.HeroId);
         var view = await hero.Connect(room, "运输队", game.Token);
         Assert.DoesNotContain(view.Tokens, t => t.DefId == "opening-beacon");
-        for (var i = 0; i < 2; i++)
-        {
-            Assert.Equal("story.chooseOpeningHero", view.Action.Choice?.Kind);
-            view = await Pick(hero, view, view.Action.Choice!.Options![0].Id, game.Token);
-            view = await PlaceRemaining(hero, view, game.Token);
-        }
+        Assert.Equal("story.chooseOpeningHero", view.Action.Choice?.Kind);
+        view = await Pick(hero, view, view.Action.Choice!.Options![0].Id, game.Token);
+        view = await PlaceRemaining(hero, view, game.Token);
         Assert.Null(view.Action.Choice);
         Assert.Equal(3, Assert.Single(view.Tokens, t => t.DefId == "opening-beacon").X);
     }
@@ -113,17 +110,17 @@ public sealed class OpeningHeroPlacementTests
             Assert.InRange(Math.Abs(coordinates[1] - 4), 0, 1);
         });
         var firstCell = placeFirst.Options![0].Id;
-        var chooseNext = await PlaceRemaining(hero, selectedFirst, game.Token);
-        var nextOrder = Assert.IsType<ChoiceView>(chooseNext.Action.Choice);
-        Assert.Equal("story.chooseOpeningHero", nextOrder.Kind);
-        Assert.Equal(heroGroups[0].Id, Assert.Single(nextOrder.Options!).Id);
+        var chooseNext = selectedFirst;
+        while (chooseNext.Action.Choice is { Placement: { } placing } choice
+            && heroGroups[1].FigureIds.Contains(placing.FigureId))
+            chooseNext = await Pick(hero, chooseNext, choice.Options![0].Id, game.Token);
         Assert.Contains("5,4", FigureCells(chooseNext, heroGroups[1].Id));
         Assert.Contains(firstCell, FigureCells(chooseNext, heroGroups[1].Id));
         Assert.All(FigureGroup(chooseNext, heroGroups[0].Id), figure => Assert.Null(figure.X));
 
-        var selectedNext = await Pick(hero, chooseNext, heroGroups[0].Id, game.Token);
-        var placeNext = Assert.IsType<ChoiceView>(selectedNext.Action.Choice);
+        var placeNext = Assert.IsType<ChoiceView>(chooseNext.Action.Choice);
         Assert.Equal("story.placeCell", placeNext.Kind);
+        Assert.Contains(placeNext.Placement!.FigureId, heroGroups[0].FigureIds);
         Assert.DoesNotContain(placeNext.Options!, option => option.Id == firstCell);
         Assert.All(placeNext.Options!, option =>
         {
@@ -131,7 +128,7 @@ public sealed class OpeningHeroPlacementTests
             Assert.InRange(Math.Abs(coordinates[0] - 5), 0, 1);
             Assert.InRange(Math.Abs(coordinates[1] - 4), 0, 1);
         });
-        var ready = await PlaceRemaining(hero, selectedNext, game.Token);
+        var ready = await PlaceRemaining(hero, chooseNext, game.Token);
 
         Assert.Null(ready.Action.Choice);
         var placedFigures = heroGroups.SelectMany(group => FigureGroup(ready, group.Id)).ToArray();
@@ -414,7 +411,8 @@ public sealed class OpeningHeroPlacementTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(null, false)]
-    public async Task FixedHeroDeploysBeforeTheOthers(bool? choosePlacement, bool hasEntrance)
+    [InlineData(true, false, true)]
+    public async Task FixedHeroDeploysBeforeTheOthers(bool? choosePlacement, bool hasEntrance, bool twoCells = false)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -424,7 +422,7 @@ public sealed class OpeningHeroPlacementTests
             guide["figures"] = 1;
             var scenario = package["scenarios"]!.AsArray().Single(item => (string?)item!["id"] == "supplies")!;
             scenario["zones"]!.AsArray().Single(zone => (string?)zone!["seat"] == "p2")!["cells"] =
-                JsonNode.Parse("[[5,4]]");
+                JsonNode.Parse(twoCells ? "[[5,4],[6,4]]" : "[[5,4]]");
             if (hasEntrance)
             {
                 package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"entrance","name":"入口"}""")!);
@@ -444,18 +442,21 @@ public sealed class OpeningHeroPlacementTests
         var guideFigure = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-1");
         Assert.Equal((1, 1), (scout.X, scout.Y));
 
-        if (choosePlacement == true)
+        if (twoCells)
         {
-            Assert.Null(guideFigure.X);
-            var choice = Assert.IsType<ChoiceView>(table.Action.Choice);
-            Assert.Equal("story.chooseOpeningHero", choice.Kind);
-            Assert.Equal(guideFigure.GroupId, Assert.Single(choice.Options!).Id);
-            table = await Pick(hero, table, guideFigure.GroupId, game.Token);
+            Assert.Equal("story.placeCell", table.Action.Choice?.Kind);
+            table = await Pick(hero, table, "5,4", game.Token);
         }
-
         Assert.Null(table.Action.Choice);
         Assert.Equal("1,1", Assert.Single(FigureCells(table, scout.GroupId)));
         Assert.Equal("5,4", Assert.Single(FigureCells(table, guideFigure.GroupId)));
+        if (twoCells)
+        {
+            var undone = await hero.Apply(new { type = "undo" }, game.Token);
+            Assert.Equal("story.placeCell", undone.Action.Choice?.Kind);
+            Assert.Null(undone.Figures.Single(f => f.Id == guideFigure.Id).X);
+            Assert.Equal("1,1", Assert.Single(FigureCells(undone, scout.GroupId)));
+        }
     }
 
     private static void SplitOpening(JsonNode script, bool includeAllies = false)
@@ -495,8 +496,8 @@ public sealed class OpeningHeroPlacementTests
         await using var restarted = new TactableApp(app.DataPath);
         await using var restored = new TableSession(restarted, hero.PlayerId);
         var view = await restored.Connect(room, "运输队", token);
-        Assert.Equal(table.Action.Choice!.Id, view.Action.Choice?.Id);
-        for (var placed = 1; placed < count; placed++)
+        Assert.Equal(table.Action.Choice?.Id, view.Action.Choice?.Id);
+        for (var placed = 1; placed < count - 1; placed++)
         {
             Assert.Equal("story.chooseOpeningHero", view.Action.Choice?.Kind);
             view = await Pick(restored, view, view.Action.Choice!.Options![0].Id, token);
@@ -506,7 +507,7 @@ public sealed class OpeningHeroPlacementTests
                 Assert.Contains(view.Action.Choice!.Options!, option => option.Id == "9,1");
                 view = await Pick(restored, view, "1,0", token);
             }
-            else if (view.Action.Choice is { Kind: "story.placeCell" } cell)
+            if (view.Action.Choice is { Kind: "story.placeCell" } cell)
             {
                 Assert.All(cell.Options!, option => Assert.InRange(int.Parse(option.Id.Split(',')[0]), 8, 10));
                 view = await Pick(restored, view, cell.Options![0].Id, token);
@@ -545,7 +546,6 @@ public sealed class OpeningHeroPlacementTests
         table = await Pick(hero, table, first.Id, game.Token);
         table = await Pick(hero, table, "1,1", game.Token);
         table = await Pick(hero, table, "1,0", game.Token);
-        table = await Pick(hero, table, table.Action.Choice!.Options![0].Id, game.Token);
         Assert.Equal("story.openingAlly", table.Action.Choice?.Kind);
         table = await Pick(hero, table, "unit:p2-unit-2", game.Token);
         Assert.Equal("story.placeCell", table.Action.Choice?.Kind);

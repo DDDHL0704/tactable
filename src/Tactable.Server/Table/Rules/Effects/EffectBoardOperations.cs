@@ -623,7 +623,7 @@ internal sealed partial class EffectExecution
         {
             var sourceOptions = sources.Where(item => item.Cells.Any(cell => !reserved.Contains(cell.Point.Cell)))
                 .Select(item => new ChoiceOptionView(item.Token.Id,
-                    $"{item.Token.Label}（{CellLabel.For(item.Token.Point.Cell.X, item.Token.Point.Cell.Y)}）")
+                    $"{TargetChoiceLabel(item.Token, Seat)}（{CellLabel.For(item.Token.Point.Cell.X, item.Token.Point.Cell.Y)}）")
                 {
                     Cell = item.Token.Point.Cell
                 })

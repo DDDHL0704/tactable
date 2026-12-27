@@ -99,7 +99,7 @@ internal sealed partial class EffectExecution
                 || Board.Interaction.Carriers.ContainsKey(token.Id)
                 || !geometry.IsWithin(from, TableGeometry.TokenEndpoint(rules.Room, Board, token), 1))
                 continue;
-            var label = token.FaceUp ? token.Label : "背面任务标记";
+            var label = token.FaceUp ? TokenFaces.ChoiceLabel(Board, null, token.Id, token.Label) : "背面任务标记";
             options.Add(new($"token:{token.Id}", $"{label}（{CellLabel.For(token.X, token.Y)}）") { Cell = new(token.X, token.Y) });
         }
 

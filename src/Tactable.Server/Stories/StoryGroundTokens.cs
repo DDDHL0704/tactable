@@ -34,7 +34,8 @@ internal sealed partial class StoryEngine
         if (claim && tokens.Length == 1)
             return ClaimGroundToken(action, tokens[0]);
 
-        var choices = tokens.Select(t => new ChoiceOptionView(t.Id, $"{t.Label} {CellLabel.For(t.X, t.Y)}")
+        var choices = tokens.Select(t => new ChoiceOptionView(t.Id,
+            $"{TokenFaces.ChoiceLabel(board, action.ChooseSeat, t.Id, t.Label)} {CellLabel.For(t.X, t.Y)}")
             { Cell = new(t.X, t.Y) }).ToList();
         if (!claim)
             choices.Add(new("done", "结束移动"));

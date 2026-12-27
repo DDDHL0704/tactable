@@ -471,7 +471,7 @@ internal sealed partial class EffectExecution
             });
         }
         return candidates.Take(source.Limit ?? int.MaxValue)
-            .Select(TargetOption).ToArray();
+            .Select(item => TargetOption(item, choosingSeat)).ToArray();
     }
 
     private int DeploymentCost(string id)
