@@ -520,7 +520,8 @@ internal sealed partial class EffectExecution
             && operations is [{ Type: "damage" or "defeat" or "strain" }] ? rules.DamageStep : null;
         state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation =>
             new EffectStep(operation, target.Id, AbilityDepth: Step.AbilityDepth, Seat: Step.Seat,
-                AbilityId: Step.AbilityId, DamageStep: shared))));
+                AbilityId: Step.AbilityId, DamageStep: shared,
+                DamageHookStart: shared is not null && operation.Type == "damage" ? rules.AppendedHookIndex : null))));
     }
 
     private EffectTarget[] OrderedSelection(TargetSpec spec)
