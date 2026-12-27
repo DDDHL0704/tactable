@@ -28,6 +28,7 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
+import { newId } from "../ids";
 import { hintsFor, type HintMoment } from "./conditionHints";
 import { useAttention } from "../ui/attention";
 import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
@@ -341,7 +342,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     if (!c?.id || choiceSending === c.id) return;
     setChoiceSending(c.id);
     setHoverOption(null);
-    void run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: crypto.randomUUID(), seq: view.seq }).finally(() => setChoiceSending(null));
+    void run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: newId(), seq: view.seq }).finally(() => setChoiceSending(null));
   };
 
   // 两人都能点的切换和推进带上玩家看到的桌面序号，同时点也只生效一次（见 seen.ts）。
@@ -2373,7 +2374,7 @@ function StatusDeploy({
               onClick={() => {
                 // 落点走效果自己的待选（先选部署点、再选格），手上正选着的组先放下，免得点格时放错。
                 setPick(null);
-                void run({ type: "effect.activate", effectId: o.id, requestId: crypto.randomUUID(), seq: view.seq });
+                void run({ type: "effect.activate", effectId: o.id, requestId: newId(), seq: view.seq });
               }}
             >
               {o.label}
@@ -2757,7 +2758,7 @@ function EffectButtons({ view, run }: { view: TableView; run: Run }) {
           className="hud-end"
           disabled={!o.enabled}
           title={effectTitle(o)}
-          onClick={() => void run({ type: "effect.activate", effectId: o.id, requestId: crypto.randomUUID(), seq: view.seq })}
+          onClick={() => void run({ type: "effect.activate", effectId: o.id, requestId: newId(), seq: view.seq })}
         >
           <span>{o.label}</span>
           {o.cost && <small>{o.cost}</small>}
