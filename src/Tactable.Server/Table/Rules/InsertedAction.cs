@@ -34,6 +34,12 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
     // 本人特殊行动内的移动或攻击仍发行动后响应，流血由整项行动统一结算。
     public bool PartOfPaidAction { get; init; }
 
+    // 效果直接发动的追加攻击已挂起外层流程，不另计一次插入行动。
+    public bool ExtraAttack { get; init; }
+    public string[]? ExcludedTargets { get; init; }
+    public string? ExcludedWeapon { get; init; }
+    public AttackWeapon[]? BorrowedWeapons { get; init; }
+
     private bool Unrestricted => ActionKind is "general" or "additional";
     private bool UsesActionWindow => Unrestricted || ActionKind is "moveAttackSpecial" or "attackSpecial";
 
@@ -63,11 +69,11 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         }
 
         var options = new List<ChoiceOptionView>();
-        var canAttack = ActionKind != "move" && CanAttack(rules, figure);
+        var canAttack = ActionKind != "move" && CommandPlay.CanDeclareAttack(rules, figure, this);
         if (FollowUpAttack)
         {
             if (canAttack)
-                StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "attack"));
+                CommandPlay.DeclareAttack(rules, figure, this);
             return;
         }
         if (canAttack)
@@ -82,9 +88,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         // 计为行动时还要付得起。和开始攻击时用同一套检查，避免列出后又拒绝。
         && (!CountsAsAction || ActionEngine.ActionReason(rules.Room, rules.Board, rules.Board.Activation!, figure, "attack") is null)
         && FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, figure) is null
-        && new BoardActions(rules.Room, rules.Board, figure.Owner, default, attackSourceEffectId: SourceEffectId)
+        && new BoardActions(rules.Room, rules.Board, ChooseSeat ?? figure.Owner, default, attackSourceEffectId: SourceEffectId)
             .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
-                weaponAttackType: WeaponAttackType, modifiers: Modifiers)
+                weaponAttackType: WeaponAttackType, modifiers: Modifiers, excludedTargetIds: ExcludedTargets?.ToHashSet(),
+                excludedWeaponCardId: ExcludedWeapon, borrowedWeapons: BorrowedWeapons)
             .Targets.Length > 0;
 
     private void Ask(RuleBatchContext rules, FigureView figure, List<ChoiceOptionView> options)
@@ -116,7 +123,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (option == "attack")
         {
             var attack = order.UsesActionWindow ? order with { CountsAsAction = true } : order;
-            attack.StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", attack.ActionEvent(figure, "attack"));
+            CommandPlay.DeclareAttack(rules, figure, attack);
             return;
         }
 
@@ -210,8 +217,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var actions = new BoardActions(room, board, figure.Owner, default, attackSourceEffectId: SourceEffectId);
         bool CanDo(string kind) => ActionEngine.ActionReason(room, board, active, figure, kind) is null;
 
-        if (CanDo("attack") && FigureConditionHooks.AttackBlocked(room.Package, board, figure) is null
-            && actions.AttackOptions(figure, Target, modifiers: Modifiers).Targets.Length > 0)
+        if (CanDo("attack") && CommandPlay.CanDeclareAttack(rules, figure, this))
             yield return new("attack", "攻击");
         if (ActionKind != "attackSpecial" && CanDo("move"))
             foreach (var move in Reach(rules, figure))
@@ -263,8 +269,17 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         return true;
     }
 
-    private void StartAttack(RuleBatchContext rules, FigureView figure, string triggerKey, JsonElement trigger)
+    internal void Declare(RuleBatchContext rules, FigureView figure)
     {
+        if (ExtraAttack)
+        {
+            BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon, WeaponAttackType,
+                Modifiers, ExcludedTargets?.ToHashSet(), ExcludedWeapon, ChooseSeat, sourceEffectId: SourceEffectId,
+                borrowedWeapons: BorrowedWeapons);
+            return;
+        }
+        var triggerKey = $"inserted-action:{RoomState.NewId()}";
+        var trigger = ActionEvent(figure, "attack");
         var inputData = new Dictionary<string, object?> { ["attackerFigureId"] = figure.Id };
         if (Target is { } target)
             inputData["target"] = target;

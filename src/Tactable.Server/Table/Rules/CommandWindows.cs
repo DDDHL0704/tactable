@@ -33,7 +33,7 @@ internal static partial class CommandPlay
         room.Package.Cards.Any(c => c.Id == card.DefId && c.Deck == "command");
 
     private static string? CommandPlayError(RuleBatchContext rules, string seat, Play play, CardDef definition,
-        bool asAction = true)
+        bool asAction = true, InsertedAction? inserted = null)
     {
         const string actionError = "请由当前激活棋子支付指令牌所需行动";
         if (definition.CommandAffiliation is { } affiliation && SkirmishRoster.Affiliation(rules, seat) != affiliation)
@@ -49,6 +49,9 @@ internal static partial class CommandPlay
         if (effects.Any(e => e.Operations is [{ Type: "searchCommandByFigureName" }])
             && !SkirmishCommandCards.AdjacentAllies(rules, seat, play.FigureId).Any())
             return "没有相邻的友方棋子";
+        if (IsDeclaration(definition.CommandUser)
+            && !CanDeclare(rules, seat, play.FigureId, definition.CommandUser!, effects, inserted))
+            return "当前不能宣告这张牌指定的攻击或能力";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
         if (effects.Sum(e => (long)(e.Cost?.MovementPoints ?? 0)) > rules.Board.ActionState.MovementPoints)

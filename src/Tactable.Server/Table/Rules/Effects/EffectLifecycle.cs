@@ -148,7 +148,7 @@ internal static partial class EffectRuntime
         && AvailableActivations(new(room, board, seat, null, ProjectedHooks, new("activation-end")))
             .Any(effect => !effect.Definition.Source.SecretAgenda);
 
-    private static IEnumerable<ActiveEffect> AvailableActivations(RuleBatchContext rules, bool inserted = false)
+    internal static IEnumerable<ActiveEffect> AvailableActivations(RuleBatchContext rules, bool inserted = false)
     {
         var trigger = ActivationTrigger(rules, null, inserted);
         return Discover(rules, trigger, offerActivated: true)
