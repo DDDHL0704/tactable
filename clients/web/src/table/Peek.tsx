@@ -1,10 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Owner, UnitDef } from "../api/types";
 import { cardImage, UnitSurges } from "./UnitStats";
 
 type Size = { w: number; h: number };
+
+/**
+ * 最近碰页面的是不是手指。触屏点一下，浏览器会补发一套鼠标事件，光看“鼠标移入”分不出是谁；指针事件只发真的那一种。
+ * 单元测试里没有 document。
+ */
+let finger = false;
+globalThis.document?.addEventListener("pointerover", (e) => (finger = e.pointerType !== "mouse"), true);
+
+/** 手指点开的大图，这么久以后才接手指：点开的那一下还没走完，马上接住会把给底下那张牌的点击抢走。 */
+const SOLID_MS = 400;
 
 /** 窗口大小，转屏、缩窗口时跟着变。 */
 function useWindowSize(): Size {
@@ -18,14 +28,17 @@ function useWindowSize(): Size {
 }
 
 /**
- * 放大层多宽、最多多高。手机横屏（高度不到 500）点开的牌改成左图右文，wide 是并排时的宽度；太窄排不下两列的照旧上下排。
- * 矮屏上大图会占满高度，旁边至少留出一条，点那里能关掉。
+ * 放大层多宽、最多多高。held 是点开的（不是鼠标悬停）：手机横屏（高度不到 500）改成左图右文，wide 是并排时的宽度；
+ * 太窄排不下两列的照旧上下排。矮屏上大图会占满高度，旁边至少留出一条，点那里能关掉。
  */
-export function peekBox(view: Size, pinned: boolean, width: number, wide?: number) {
-  const short = pinned && view.h < 500;
+export function peekBox(view: Size, held: boolean, width: number, wide?: number) {
+  const short = held && view.h < 500;
   const side = short && wide !== undefined && view.w >= 500;
   return { side, width: Math.min(side ? wide : width, view.w - (short ? 96 : 16)), max: view.h - 16 };
 }
+
+/** 手指在大图上滑：说明太长、正在滚着看的不收，别处滑动都收起。 */
+export const scrolling = (notes: Pick<Element, "scrollHeight" | "clientHeight"> | null) => notes !== null && notes.scrollHeight > notes.clientHeight;
 
 /** 放大层摆在哪：贴着那块往屏幕中间那一侧弹出，四边都收进屏幕。 */
 export function peekAt(rect: Pick<DOMRect, "left" | "right" | "top" | "width" | "height">, width: number, height: number, view: Size, pinned: boolean) {
@@ -42,15 +55,19 @@ export function peekAt(rect: Pick<DOMRect, "left" | "right" | "top" | "width" | 
  * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出；贴着窗口底边的放正上方。
  * 高度随中文说明长短变化，量出实际高度后再收进屏幕里；左右也收进屏幕，窄屏上不出界。
  * pinned 是点开的大图（里面有按钮）：能点，样式上和悬停的一样；比屏幕还高时在里面滚，按钮一直贴着底边。
+ * 没有 pinned 的，触屏点一下也会弹出来：排法和点开的一样，长说明能滚；点它、点别处、滑动都收起，点它不会漏到底下的牌和格子。
  */
 export function Peek({ rect, width, wide, pinned = false, children }: { rect: DOMRect; width: number; wide?: number; pinned?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const view = useWindowSize();
-  const box = peekBox(view, pinned, width, wide);
+  // 按弹出那一刻算：开着的时候换用鼠标，排法不跟着变。
+  const touch = useMemo(() => !pinned && finger, [rect, pinned]);
+  const held = pinned || touch;
+  const box = peekBox(view, held, width, wide);
   const [at, setAt] = useState({ left: 0, top: 0, tall: false });
   const place = () => {
     const h = ref.current?.scrollHeight ?? 0;
-    const next = { ...peekAt(rect, box.width, Math.min(h, box.max), view, pinned), tall: pinned && h > box.max };
+    const next = { ...peekAt(rect, box.width, Math.min(h, box.max), view, pinned), tall: held && h > box.max };
     setAt((cur) => (cur.left === next.left && cur.top === next.top && cur.tall === next.tall ? cur : next));
   };
   const latest = useRef(place);
@@ -65,6 +82,8 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
     if (pinned) return;
     // 触屏点别处没有移动，按下也算（走查 13）。
     const onAway = (e: PointerEvent) => {
+      // 按在大图身上的由大图自己收（见下面的 onClick、onTouchMove）。
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
       if (e.clientX < rect.left - 1 || e.clientX > rect.right + 1 || e.clientY < rect.top - 1 || e.clientY > rect.bottom + 1) setGone(rect);
     };
     document.addEventListener("pointermove", onAway);
@@ -75,6 +94,12 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
     };
   }, [rect, pinned]);
   const shown = gone !== rect;
+  const [solid, setSolid] = useState<DOMRect | null>(null);
+  useEffect(() => {
+    if (!touch) return;
+    const timer = setTimeout(() => setSolid(rect), SOLID_MS);
+    return () => clearTimeout(timer);
+  }, [rect, touch]);
   // 图片第一次载入完才把浮层撑高，这时没有重画：盯着浮层自己的高度，变了就再摆一次。
   useEffect(() => {
     if (!ref.current) return;
@@ -87,8 +112,19 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
   return createPortal(
     <div
       ref={ref}
-      className={["peek", pinned && "pinned", box.side && "side", at.tall && "tall"].filter(Boolean).join(" ")}
-      style={{ left: at.left, top: at.top, width: box.width, ...(pinned && { maxHeight: box.max, "--peek-max": `${box.max}px` }) } as CSSProperties}
+      className={["peek", pinned && "pinned", solid === rect && "solid", box.side && "side", at.tall && "tall"].filter(Boolean).join(" ")}
+      style={{ left: at.left, top: at.top, width: box.width, ...(held && { maxHeight: box.max, "--peek-max": `${box.max}px` }) } as CSSProperties}
+      {...(touch && {
+        onClick: (e: React.MouseEvent) => {
+          // 挂在 body 上，但 React 的事件还会冒到开它的那张牌。
+          e.stopPropagation();
+          setGone(rect);
+        },
+        onTouchMove: (e: React.TouchEvent) => {
+          const on = e.target as Element;
+          if (!scrolling(on.closest(".peek-notes")) && !scrolling(on.closest(".peek.tall"))) setGone(rect);
+        },
+      })}
     >
       {children}
     </div>,
@@ -115,18 +151,22 @@ export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: s
   );
 }
 
-/** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动。什么都没有时不弹。 */
+/** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动，手机横屏时排到右边。什么都没有时不弹。 */
 export function UnitPeek({ unit, seat, rect, art, pinned }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean }) {
   const img = art ?? unit.image;
   if (!img && !unit.nameZh?.trim() && !unit.textZh?.trim() && !unit.surges?.length) return null;
   return (
-    <Peek rect={rect} width={300} pinned={pinned}>
+    <Peek rect={rect} width={300} wide={508} pinned={pinned}>
       {img && (
         <div className={`unit-peek ${seat}`}>
           <img src={assetUrl(img)} alt="" />
         </div>
       )}
-      <ZhNote name={unit.name} nameZh={unit.nameZh} text={unit.textZh} extra={unit.surges?.length ? <UnitSurges surges={unit.surges} /> : null} />
+      <div className="peek-side">
+        <div className="peek-notes">
+          <ZhNote name={unit.name} nameZh={unit.nameZh} text={unit.textZh} extra={unit.surges?.length ? <UnitSurges surges={unit.surges} /> : null} />
+        </div>
+      </div>
     </Peek>
   );
 }
