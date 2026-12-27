@@ -613,7 +613,7 @@ internal sealed partial class EffectExecution
         var effectId = per switch
         {
             "shared" => null,
-            "effect" => Definition.Id,
+            "effect" or "seat" => Definition.Id,
             _ => Source.Id
         };
         if (per == "group")
@@ -629,7 +629,7 @@ internal sealed partial class EffectExecution
         }
         // 攻击后窗口和子攻击都可能暂停。标记随当前批次续跑，按实际攻击编号计数。
         var marks = per == "shared" && scope == "attack" ? rules.SharedAttackMarks : Board.Effects.Marks;
-        var mark = new EffectMark(effectId, key, scope, period, groupId, targetId);
+        var mark = new EffectMark(effectId, key, scope, period, groupId, targetId, per == "seat" ? Seat : null);
         if (!HasMarkCapacity(marks, mark))
         {
             // 分支限次只跳过分支，遍历中的其他目标和后续步骤仍会结算。
