@@ -99,14 +99,33 @@ internal sealed partial class EffectExecution
         || ArgText("weaponOf") is null || Arg("optional").ValueKind == JsonValueKind.True
         || CardReadinessOptions(exhausted: true).Length > 0;
 
+    private static bool IsCardReadinessChoice(EffectOp operation) =>
+        operation.Type is "exhaust" or "readyCard" && operation.Arguments is { } args
+        && (args.ContainsKey("zone") || args.ContainsKey("weaponOf"));
+
+    internal static bool CanSkipCardReadiness(EffectContinuation state) =>
+        state.Source.Definition.Cost is null && state.Steps is [var step]
+        && IsCardReadinessChoice(step.Operation)
+        && step.Operation.Arguments!.GetValueOrDefault("optional").ValueKind == JsonValueKind.True;
+
+    private bool HasOpeningCardCandidate()
+    {
+        // 暗议程先由持牌方确认是否打出，不能用后面的选牌结果改变这个窗口。
+        if (Definition.OrderBy != "controller" || Definition.Source.SecretAgenda
+            || state.Steps.Count == 0 || !IsCardReadinessChoice(Step.Operation))
+            return HasRequiredWeaponExhaustCandidate();
+        // 跳过选牌只跳过 onSuccess，后续独立步骤仍须执行。
+        if (state.Steps.Count > 1 && Arg("optional").ValueKind == JsonValueKind.True)
+            return true;
+        return CardReadinessOptions(exhausted: Step.Operation.Type == "exhaust").Length > 0;
+    }
+
     internal bool HasRequiredCardChoiceCandidates()
     {
         foreach (var operation in Definition.Operations ?? [])
         {
-            if (operation.Type is not ("exhaust" or "readyCard")
-                || operation.Arguments is not { } arguments
-                || !(arguments.ContainsKey("zone") || arguments.ContainsKey("weaponOf"))
-                || arguments.GetValueOrDefault("optional") is { ValueKind: JsonValueKind.True })
+            if (!IsCardReadinessChoice(operation)
+                || operation.Arguments!.GetValueOrDefault("optional").ValueKind == JsonValueKind.True)
                 continue;
 
             var preview = new EffectContinuation(Source, state.Trigger, state.Window);
