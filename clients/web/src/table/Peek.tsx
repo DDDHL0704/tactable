@@ -48,11 +48,16 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
   const view = useWindowSize();
   const box = peekBox(view, pinned, width, wide);
   const [at, setAt] = useState({ left: 0, top: 0, tall: false });
-  // 每次重画都量一遍：转屏、按钮多出一行都会变高，不重摆就会有一截到屏幕外面。位置没变就不再画。
-  useLayoutEffect(() => {
+  const place = () => {
     const h = ref.current?.scrollHeight ?? 0;
     const next = { ...peekAt(rect, box.width, Math.min(h, box.max), view, pinned), tall: pinned && h > box.max };
     setAt((cur) => (cur.left === next.left && cur.top === next.top && cur.tall === next.tall ? cur : next));
+  };
+  const latest = useRef(place);
+  // 每次重画都量一遍：转屏、按钮多出一行都会变高，不重摆就会有一截到屏幕外面。位置没变就不再画。
+  useLayoutEffect(() => {
+    latest.current = place;
+    place();
   });
   // 悬停的那块在鼠标底下被重画掉时，浏览器不发“离开”，放大层会一直盖在地图上：鼠标出了那块的范围就收，再悬停（换了 rect）才重开。
   const [gone, setGone] = useState<DOMRect | null>(null);
@@ -69,7 +74,15 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
       document.removeEventListener("pointerdown", onAway);
     };
   }, [rect, pinned]);
-  if (gone === rect) return null;
+  const shown = gone !== rect;
+  // 图片第一次载入完才把浮层撑高，这时没有重画：盯着浮层自己的高度，变了就再摆一次。
+  useEffect(() => {
+    if (!ref.current) return;
+    const watch = new ResizeObserver(() => latest.current());
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, [shown]);
+  if (!shown) return null;
   // 挂到 body 上：检视面板这类带毛玻璃（backdrop-filter）的祖先会让 fixed 定位跟着它走。
   return createPortal(
     <div

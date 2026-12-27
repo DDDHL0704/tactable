@@ -1019,6 +1019,7 @@
   min-height: 38px;
   padding: 6px 16px;
   font-size: 15px;
+  white-space: normal;
 }
 
 /* 几张奖励牌里选一张：牌面三张一排，读得清牌上的字。 */
@@ -1583,6 +1584,7 @@
   align-items: flex-start;
   gap: 12px;
   text-align: left;
+  white-space: normal;
   color: var(--text);
   cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line-2);
@@ -1767,6 +1769,14 @@
   box-shadow: inset 0 0 0 2px var(--side-p2);
 }
 
+/* 长名字在自己这格里折行，不伸到右边那格上。 */
+.bs-heroes button span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
 .bs-heroes img,
 .bs-heroes i {
   flex: none;
@@ -1884,6 +1894,14 @@
   cursor: zoom-in;
 }
 @media (max-width: 620px) {
+  .bs-seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bs-seat {
+    gap: 8px;
+    padding: 12px 10px;
+    white-space: normal;
+  }
   .bs-pick {
     grid-template-columns: minmax(0, 1fr);
   }
