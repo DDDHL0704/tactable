@@ -45,7 +45,9 @@ import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
+import { optionLabel, optionParts } from "./choiceText";
 import { DicePanel, DieChip } from "./DicePanel";
+import { LayerMenu } from "./LayerMenu";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
@@ -56,6 +58,7 @@ import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeT
 import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
+import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
 import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
@@ -179,6 +182,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [hudBase, setHudBase] = useState(0);
   // 右下角骰卡和详情占的那块，地图同样让开（审计第 6 条）。
   const dock = useDock();
+  // 地图窄时收起的骰卡放到状态条里，不压在要点的格子上：这是状态条留给它的位置。
+  const [diceSlot, setDiceSlot] = useState<HTMLElement | null>(null);
   // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
   const resetView = useRef<(() => void) | null>(null);
   const turnView = useRef<((cw: boolean) => void) | null>(null);
@@ -535,6 +540,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setBenchPick((cur) => (cur?.id === id ? cur : null));
   };
   const closeDetails = () => {
+    // 正在挑落点：只收起详情，接着挑；不摆了按状态条上的“取消”。
+    if (benchOn) return shutDetails();
     quietFor.current = activationKey;
     select(null);
     // 收起要压过 select 里的打开，下一次自动选中时详情才不出来。
@@ -685,14 +692,24 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const g = f && statusReserve(f) ? view.groups.find((x) => x.id === f.groupId) : undefined;
     return g && g.figureIds.every((id) => statusReserve(view.figures.find((x) => x.id === id))) ? g : undefined;
   };
+  // 地图窄时详情盖着半张图，要在图上点落点就先收起来。
+  const clearMap = () => {
+    if (narrow) shutDetails();
+  };
   const deployGroup = (g: Group, first?: { x: number; y: number }) => {
     setBenchPick(null);
+    clearMap();
     runAimed({ type: "status.deploy", groupId: g.id, chooseCells: true }, first, g.id);
   };
   const benchOn = benchPick ? view.figures.find((f) => f.id === benchPick.id && (benchPick.reason ? statusReserve(f) : benchable(f))) : undefined;
   useEffect(() => {
     if (benchPick && !benchOn) setBenchPick(null);
   }, [benchPick, benchOn]);
+  const pickSpot = (f: Figure, reason: boolean) => {
+    if (benchOn?.id === f.id) return setBenchPick(null);
+    setBenchPick({ id: f.id, reason });
+    clearMap();
+  };
   const tokenOn =
     tokenPick && tokenPick.id === selectedToken?.id && !selectedToken.carrierFigureId && !targeting && !interacting && !view.action?.choice && !over ? selectedToken : undefined;
   useEffect(() => {
@@ -1342,7 +1359,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             if (mode === "open" && placement?.doorIds.length === 1) return submitDoor({ doorId: placement.doorIds[0] });
             setTargeting(null);
             setInteracting(null);
-            setDoorPick(doorPick === mode ? null : mode);
+            if (doorPick === mode) return setDoorPick(null);
+            setDoorPick(mode);
+            clearMap();
           }}
           onTakeSeat={settled || live.you ? undefined : takeSeat}
           askReason={askReason}
@@ -1353,6 +1372,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onHoverChoice={setHoverOption}
           onHudBottom={setHudBottom}
           onHudBase={setHudBase}
+          onDiceSlot={dock.narrow ? setDiceSlot : undefined}
           pickingGroup={pickGroup?.id ?? null}
           onStartGroup={startGroup}
           onSwitchNext={switchNext}
@@ -1428,6 +1448,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 run={run}
                 compact={narrow && !rollChoice && Boolean((selected || (selectedDoor && view.you) || selectedToken) && !detailsShut)}
                 onExpand={narrow ? shutDetails : undefined}
+                fold={narrow && Boolean(benchOn || tokenOn)}
+                slot={diceSlot}
               />
             )}
           </div>
@@ -1442,13 +1464,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               onReach={() => showReach(selected)}
               onPlace={
                 benchable(selected)
-                  ? () => setBenchPick(benchOn?.id === selected.id ? null : { id: selected.id, reason: false })
+                  ? () => pickSpot(selected, false)
                   : statusGroup(selected)
                     ? () => deployGroup(statusGroup(selected)!)
                     : undefined
               }
               placeOn={benchOn?.id === selected.id && !benchPick?.reason}
-              onPlaceOne={statusReserve(selected) ? () => setBenchPick(benchOn?.id === selected.id ? null : { id: selected.id, reason: true }) : undefined}
+              onPlaceOne={statusReserve(selected) ? () => pickSpot(selected, true) : undefined}
               placeOneOn={benchOn?.id === selected.id && Boolean(benchPick?.reason)}
               onClose={closeDetails}
               onAttack={view.you ? () => aimAt(selected.id) : undefined}
@@ -1491,7 +1513,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               scoring={Boolean(controlTokenDef) && selectedToken.defId === controlTokenDef}
               lastFigure={lastFigure.current}
               seatName={seatName}
-              onClose={() => setTokenId(null)}
+              onClose={() => (tokenOn ? shutDetails() : setTokenId(null))}
               run={run}
               askReason={askReason}
               moving={tokenOn?.id === selectedToken.id}
@@ -1504,8 +1526,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 setTargeting(null);
                 setInteracting(null);
                 setTokenPick({ id: selectedToken.id, name });
-                // 地图窄时详情盖着半张图，先收起来好点格子。
-                if (narrow) shutDetails();
+                clearMap();
               }}
             />
           )}
@@ -1566,22 +1587,7 @@ function TopBar(p: {
   const { view } = p;
   const [goals, setGoals] = useState(false);
   // “目标”展开后会盖住状态条左半边（选组的按钮就在那里）：按 Esc 或点它外面就收起。
-  const brandRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!goals) return;
-    const away = (e: PointerEvent) => {
-      if (!brandRef.current?.contains(e.target as Node)) setGoals(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setGoals(false);
-    };
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [goals]);
+  const brandRef = useDismiss<HTMLDivElement>(goals, () => setGoals(false));
   return (
     <header className="topbar">
       <div className="brand" ref={brandRef}>
@@ -1620,10 +1626,11 @@ function TopBar(p: {
       </button>
       <MuteButton />
       {p.artMode && (
-        <button className={p.overlay ? "icon on" : "icon"} title={p.overlay ? "隐藏地形标注" : "显示地形标注"} onClick={p.onOverlay}>
+        <button className={p.overlay ? "icon overlay-switch on" : "icon overlay-switch"} title={p.overlay ? "隐藏地形标注" : "显示地形标注"} onClick={p.onOverlay}>
           <IconLayers size={16} />
         </button>
       )}
+      {(HAS_WEBGL || p.artMode) && <LayerMenu {...p} canThreeD={HAS_WEBGL} />}
       {view.you !== null && (
         <>
           <UndoButton view={view} undo={p.undo} seatName={p.seatName} />
@@ -1979,6 +1986,7 @@ function StatusHud({
   onHoverChoice,
   onHudBottom,
   onHudBase,
+  onDiceSlot,
   pickingGroup,
   onStartGroup,
   onSwitchNext,
@@ -2014,6 +2022,8 @@ function StatusHud({
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
   onHudBase: (px: number) => void;
+  /** 地图窄时才给：收起的骰卡按钮放在状态条行尾，这里交出它的位置。 */
+  onDiceSlot?: (el: HTMLElement | null) => void;
   /** 正在挑先动棋子的组；点组按钮交给 onStartGroup，组里不止一枚能动时先挑。 */
   pickingGroup: string | null;
   onStartGroup: (g: Group) => void;
@@ -2275,6 +2285,7 @@ function StatusHud({
           手动修正
         </button>
       )}
+      {onDiceSlot && !roster && <span className="hud-dice" ref={onDiceSlot} />}
       {fixing && (
         <div className="hud-manual-row">
           {actions !== null && <Counter name="剩余行动" owner={view.you} value={actions} max={MAX_ACTIONS} onStep={(delta) => askFix((open) => actionsFix(actions, delta, open))} />}
@@ -2600,6 +2611,8 @@ function ChoicePanel({
   // 触屏点带估算的选项：第一下只摆出估算，再点同一项才提交；鼠标、键盘照旧一步。
   const touch = useRef(false);
   const [armed, setArmed] = useState<string | null>(null);
+  // 指针离开按钮区：回到触屏点过的那一项。鼠标换成手指时，浏览器会在点击之后按鼠标原来的位置补一次移出，不能把刚摆出来的估算带走。
+  const leave = () => hover(armed);
   // 指着牌面选项时的大图。
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const bigCard = peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} onClose={() => setPeek(null)} />;
@@ -2665,6 +2678,7 @@ function ChoicePanel({
     const [ahead, rest] = [plain.filter((o) => shown.indexOf(o) < firstCard), plain.filter((o) => shown.indexOf(o) >= firstCard)];
     const optionButton = (o: (typeof plain)[number]) => {
       const die = rolled(o) ?? faceOf(o);
+      const [lead, gain] = o.preview ? optionParts(label(o), armed === o.id) : ["", optionLabel(label(o), choice.prompt)];
       const color = dieColor(o);
       return (
         <button
@@ -2687,7 +2701,8 @@ function ChoicePanel({
           {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
           {/* 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。 */}
           {o.source && o.source.label !== choice.source?.label && !o.label.includes(o.source.label) && <small className="choice-src">{o.source.label}</small>}
-          {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : label(o)}
+          {lead && <span className="choice-lead">{lead}</span>}
+          {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : gain}
         </button>
       );
     };
@@ -2698,7 +2713,7 @@ function ChoicePanel({
           {choice.prompt}
         </p>
         {ahead.length > 0 && (
-          <div className="choice-options ahead" onMouseLeave={() => hover(null)}>
+          <div className="choice-options ahead" onMouseLeave={leave}>
             {ahead.map(optionButton)}
           </div>
         )}
@@ -2745,13 +2760,13 @@ function ChoicePanel({
           </div>
         )}
         {bigCard}
-        <div className="choice-options" onMouseLeave={() => hover(null)}>
+        <div className="choice-options" onMouseLeave={leave}>
           {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
           {rest.map(optionButton)}
         </div>
         {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
             放在按钮下面单独一行、常驻占位：估算变长只往下撑，按钮不挪位（审计 TAU-067）。 */}
-        {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}${armed === hot ? "。再点一次选它" : ""}` : "\u00a0"}</p>}
+        {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>}
       </div>
     );
   }

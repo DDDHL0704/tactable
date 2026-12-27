@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, RollTest, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
 import { useReveal } from "../ui/reveal";
@@ -6,6 +7,7 @@ import { figureFace } from "./activation";
 import { hintsFor } from "./conditionHints";
 import { attributeName, damageText, figureName, surgeText, zhName } from "./labels";
 import { landTimes, reducedMotion } from "./moments";
+import { scrollOffset } from "./scroll";
 import { targetName } from "./objects";
 import { SurgeIcon } from "./UnitStats";
 import { surgeSets } from "./weapons";
@@ -19,6 +21,10 @@ type Props = {
   compact?: boolean;
   /** 只在地图窄时给：骰卡要展开（点了缩成的按钮、打开自由掷骰）时先让详情收起。 */
   onExpand?: () => void;
+  /** 变成 true 时把摆着的骰卡收起来（地图窄、正要在图上点落点），之后照样能点开。 */
+  fold?: boolean;
+  /** 收起后的按钮放到这里（地图窄时在状态条里），没有就留在地图右下角。 */
+  slot?: HTMLElement | null;
 };
 
 /** 骰面上的符号，用小图标加数量画出来；有 label 的直接显示 label。 */
@@ -241,9 +247,24 @@ function Reveal({ after, token, className, children }: { after: number | undefin
   );
 }
 
+/**
+ * 把骰卡的结果滚进看得见的地方。两行合计和结论放得下就一起露出来，放不下只保证结论。骰子还在滚就回到顶上看骰子。
+ * 骰卡在面板或外面那层里滚，两层都看一眼；不用 scrollIntoView，免得连整页一起滚。
+ */
+function showResult(panel: HTMLElement | null, rolling: boolean) {
+  const outer = panel?.parentElement;
+  const result = panel?.querySelector<HTMLElement>(".roll-result");
+  if (!panel || !outer) return;
+  if (rolling) return void (panel.scrollTop = outer.scrollTop = 0);
+  if (!result) return;
+  const room = Math.min(panel.clientHeight, outer.clientHeight);
+  const el = result.offsetHeight <= room ? result : (result.querySelector<HTMLElement>(".verdict") ?? result);
+  for (const box of [panel, outer]) box.scrollTop += scrollOffset(el.getBoundingClientRect(), box.getBoundingClientRect());
+}
+
 // ---------- 面板 ----------
 
-export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
+export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot }: Props) {
   const [tray, setTray] = useState<string[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
   // 点开的历史记录；记下当时最新的是哪一次，来了新的掷骰就自动换回最新的。
@@ -284,9 +305,23 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
   const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id || roundTurned || over) && !open;
   // 地图窄时自己收起的那张骰卡：记下是哪张，来了新的掷骰就换成新卡照常展开。
   const [folded, setFolded] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (fold && shown) setFolded(shown.id);
+    // 只在开始点落点的那一刻收一次。
+  }, [fold]);
   const card = Boolean(shown && !stale);
-  if ((!card && !trayOpen) || ((compact || (folded !== null && folded === shown?.id)) && !choiceRoll)) {
-    return (
+  const small = (!card && !trayOpen) || ((compact || (folded !== null && folded === shown?.id)) && !choiceRoll);
+  // 骰子落定、结算完、点开历史：结论露在外面，不用自己上下滑着找。
+  const panelRef = useRef<HTMLElement>(null);
+  const rolling = shown !== undefined && anim?.rollId === shown.id;
+  useEffect(() => {
+    if (small) return;
+    // 等到下一帧：新掷骰刚出来时动画还没挂上，紧接着会改成 rolling，那时先看骰子。
+    const t = requestAnimationFrame(() => showResult(panelRef.current, rolling));
+    return () => cancelAnimationFrame(t);
+  }, [small, rolling, shown?.id, shown?.applied]);
+  if (small) {
+    const toggle = (
       <div className="dice-dock">
         <button
           className="dice-toggle"
@@ -303,10 +338,11 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
         </button>
       </div>
     );
+    return slot ? createPortal(toggle, slot) : toggle;
   }
 
   return (
-    <section className="dice-panel">
+    <section className="dice-panel" ref={panelRef}>
       {/* 地图窄时骰卡占半个地图，能收成一个按钮（样式表只在地图窄时显示它）。 */}
       {shown && (
         <button className="ghost dice-fold" title="收起骰卡" onClick={() => setFolded(shown.id)}>
