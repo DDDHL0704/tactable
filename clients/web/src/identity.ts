@@ -1,6 +1,8 @@
 // 没有账号：浏览器本地生成 playerId，加一个昵称。localStorage 可能不可用（隐私模式），
 // 不可用时退回内存里的值，只是刷新后要重新选座。
 
+import { newId } from "./ids";
+
 const KEY = "tactable.identity";
 let memory: { playerId: string; nickname: string } | null = null;
 
@@ -15,7 +17,7 @@ export function getIdentity(): { playerId: string; nickname: string } {
   } catch {
     // 读不到就重新生成
   }
-  memory = { playerId: crypto.randomUUID(), nickname: "" };
+  memory = { playerId: newId(), nickname: "" };
   save();
   return memory;
 }
