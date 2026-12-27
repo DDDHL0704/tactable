@@ -489,14 +489,21 @@ internal sealed partial class EffectExecution
         var mapping = Read<Dictionary<string, string>>("powerByDefenseDie");
         var recipients = PowerRecipients(mapping).ToDictionary(item => item.Holder.Id, StringComparer.Ordinal);
         var recipientOptions = recipients.Values.Select(item => new ChoiceOptionView(item.Holder.Id, item.Holder.Label)).ToArray();
+        var allowStop = Arg("allowStop").ValueKind == JsonValueKind.True;
         var used = new HashSet<string>(StringComparer.Ordinal);
         var grants = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         for (var index = 0; index < amount; index++)
         {
             var recipient = Pick($"power.distribute.figure.{index}", recipientOptions,
-                $"选择第 {index + 1}/{amount} 枚强化标记的接收棋子");
+                $"选择第 {index + 1}/{amount} 枚强化标记的接收棋子" + (allowStop ? "。跳过即不再分配。" : ""),
+                optional: allowStop);
             if (recipient is null)
-                return;
+            {
+                // 等待回复时不能提前写入。明确停止则结清已经选好的部分。
+                if (rules.IsPaused || grants.Count == 0)
+                    return;
+                break;
+            }
             // 普通分配要求种类各异，按防御骰分配时每枚独立选择。
             var types = recipients[recipient].Types.Where(option => !used.Contains(option.Id)).ToArray();
             var type = fixedPower ?? Pick($"power.distribute.type.{index}", types, $"选择第 {index + 1}/{amount} 枚强化标记的种类");
