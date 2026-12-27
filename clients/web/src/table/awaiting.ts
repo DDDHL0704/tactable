@@ -1,5 +1,6 @@
 import type { ChoiceView, TableView } from "../api/types";
 import { inStatusPhase, option, storyDeploySeat, whoseTurn } from "./activation";
+import { rosterAwaiting, rosterStage } from "./roster";
 
 /** 待选在等什么：说得出是选目标、改骰、防御的写明，别的一律“等你选择”。 */
 function choiceText(c: ChoiceView) {
@@ -25,6 +26,9 @@ export function awaitingMe(view: TableView): string | null {
   if (inStatusPhase(view)) return me === "p1" ? "等你部署和增援" : null;
   if (view.action?.phase === "status") return option(view, "statusDone")?.enabled ? "等你进下一回合" : null;
   if (view.activation) return view.activation.seat === me ? "轮到你" : null;
+  const roster = rosterStage(view);
+  if (roster) return rosterAwaiting(view, roster);
+  // 升级前开的旧房间没有组军期，双方组好军后照旧由任一方开场。
   if (option(view, "skirmish.prepare")?.enabled) return "等你开局";
   if (!view.figures.some((f) => f.x !== null && !f.defeated)) return view.mode === "skirmish" && !view.groups.some((g) => g.owner === me) ? "等你组军" : null;
   const turn = whoseTurn(view);

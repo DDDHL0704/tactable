@@ -21,7 +21,7 @@ export function SkirmishEnd({ view, units, goal, onClose }: { view: TableView; u
   const tie = [...view.log].reverse().find((l) => !l.undone && l.text.startsWith("同分"))?.text;
   const why = result.reason === "elimination" ? "对方棋子全部被击败" : (tie ?? `胜利分先到 ${goal} 且领先`);
 
-  // 再来一局：同一个任务开新房，名字照旧。对手已经先开了（同名、结局之后才有动静、只坐着我们俩）就直接进那间，免得两人各开一间。
+  // 再来一局：同一个任务开新房，名字和开场方式照旧。对手已经先开了（同名、结局之后才有动静、只坐着我们俩）就直接进那间，免得两人各开一间。
   const again = async () => {
     setBusy(true);
     setFailure(null);
@@ -37,7 +37,7 @@ export function SkirmishEnd({ view, units, goal, onClose }: { view: TableView; u
           Date.parse(r.updatedAt) >= endAt &&
           SEATS.every((s) => !r.seats[s].playerId || us.has(r.seats[s].playerId)),
       );
-      const id = open?.roomId ?? (await api.createRoom({ name: view.name, mode: "skirmish", packageId: view.packageId, scenarioId: view.scenarioId })).roomId;
+      const id = open?.roomId ?? (await api.createRoom({ name: view.name, mode: "skirmish", packageId: view.packageId, scenarioId: view.scenarioId, ...(view.freeSetup ? { freeSetup: true } : {}) })).roomId;
       // 还是这两个人、这个任务：新房间里直接坐回原来那边，简报刚看过也不再弹。
       if (view.you) sessionStorage.setItem(`table-seat:${id}`, view.you);
       localStorage.setItem(`story-brief:${id}:${view.scenarioId}`, "1");

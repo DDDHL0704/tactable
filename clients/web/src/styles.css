@@ -513,6 +513,9 @@ select {
 .create h2 {
   margin: 0;
 }
+.create .segmented > button {
+  flex: 1;
+}
 .create-preview {
   position: relative;
   border-radius: var(--radius);
@@ -896,6 +899,36 @@ select {
   color: var(--text);
   font-size: 16px;
   font-weight: 650;
+}
+/* 遭遇战组军期：名字下面写这一方准备好没有。 */
+.seat-ready {
+  font-size: 12px;
+  color: var(--muted);
+}
+.seat-ready.on {
+  font-weight: 600;
+  color: var(--ok);
+}
+.seat-ready.on::before {
+  content: "✓ ";
+}
+/* 对方还扣着的阵容：一叠背面朝上的牌，不写组数和张数。 */
+.sealed-army {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 148px;
+  height: 46px;
+  margin: 0 6px 6px 0;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.75);
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 6px),
+    linear-gradient(160deg, color-mix(in srgb, var(--seat) 55%, #000), #12151a);
+  box-shadow:
+    3px 3px 0 -1px color-mix(in srgb, var(--seat) 35%, #12151a),
+    6px 6px 0 -2px color-mix(in srgb, var(--seat) 22%, #12151a);
 }
 .seat-dot {
   width: 7px;
@@ -2280,6 +2313,121 @@ button.initiative:hover {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+/* ---- 双方阵容一起亮出来：左右对着摆，合计费用写大；手机上照样两列，一屏看得到两边 ---- */
+.army-reveal {
+  width: min(760px, calc(100vw - 20px));
+  max-height: calc(100dvh - 32px);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  border-radius: var(--radius-l);
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--modal-shadow);
+  animation: choice-in 0.25s ease-out;
+}
+.reveal-sides {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.reveal-side {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px 18px;
+  box-shadow: inset 0 4px 0 var(--seat);
+}
+.reveal-side.p2 {
+  border-left: 1px solid var(--line);
+}
+.reveal-side header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--seat);
+}
+.reveal-side header strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reveal-side header strong small {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.reveal-side header > b {
+  flex: none;
+  font: 700 34px/1 var(--font-num);
+}
+.reveal-side header > b small {
+  margin-left: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.reveal-side > ul:not(.card-row) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.reveal-side li > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 4px 4px;
+  text-align: left;
+  background: var(--panel-2);
+}
+.reveal-side .unit-art {
+  flex: none;
+}
+.reveal-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reveal-name b {
+  color: var(--accent);
+}
+.reveal-side .card-row.play {
+  flex-wrap: wrap;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.army-reveal > button {
+  justify-self: end;
+  margin: 12px 18px 16px;
+}
+@media (max-width: 600px) {
+  .reveal-side {
+    padding: 14px 10px;
+  }
+  .reveal-side header {
+    flex-wrap: wrap;
+  }
+  .reveal-side header strong small {
+    display: block;
+    margin-left: 0;
+  }
+  .reveal-side li > button {
+    gap: 8px;
+    padding-right: 5px;
+    font-size: 13px;
+  }
+  .reveal-side .unit-art.s {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+  }
+  .army-reveal > button {
+    justify-self: stretch;
+    margin: 10px;
+    padding-block: 10px;
+  }
 }
 /* 状态条上的“某方获胜”是个按钮，点了重新打开结局；样子还是状态文字。 */
 .hud-result {
@@ -3949,6 +4097,14 @@ button.initiative:hover {
 .remove-group:hover {
   color: var(--danger);
 }
+/* 组军期触屏上也摆着，手指按得准一些。 */
+@media (pointer: coarse) {
+  .remove-group {
+    width: 26px;
+    height: 26px;
+    font-size: 17px;
+  }
+}
 
 /* ---- 战役存档页 ---- */
 
@@ -5190,6 +5346,21 @@ a.button.primary {
 .hud-turn.done {
   color: var(--muted);
   font-weight: 500;
+}
+/* 组军期这一句带着按钮和不能确认的原因，一起排开、放不下就换行。 */
+.hud-roster {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.hud-roster::before {
+  margin-right: -6px;
+}
+.hud-why {
+  font: 500 13px var(--font-ui);
+  letter-spacing: 0;
+  color: var(--text-2);
 }
 .hud-turn.done::before {
   display: none;

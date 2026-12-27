@@ -42,6 +42,8 @@ import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, t
 import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
 import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
+import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
@@ -461,6 +463,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const p1Regions = useMemo(() => (storyZones ?? []).filter((r) => r.deployment?.seat === "p1"), [storyZones]);
 
   const [planning, setPlanning] = useState(false);
+  // 遭遇战标准开场的组军期：服务器只收组军和确认，桌上别的手动操作都先收起。
+  const roster = rosterStage(view);
+  // 确认了、开始部署了，开着的开局方案也收起：再载入服务器不收。
+  const editing = roster ? roster.editing : true;
+  useEffect(() => {
+    if (!editing) setPlanning(false);
+  }, [editing]);
+  const [armiesShown, closeArmies] = useArmyReveal(live);
   // 在地图上点的是大型单位的哪一格，或者把备战区的棋子拖到了哪一格：服务器接着问占格、落点时用（见下面的 useEffect）。
   // 只算给这一次提交：没成功就清掉，又提交了别的操作也清掉（见 run）。部署另记是哪一组，免得旧落点放到别的组上。
   const aimed = useRef<{ x: number; y: number; seq: number; groupId?: string } | null>(null);
@@ -646,7 +656,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 留组（#1065）的棋子由服务器在门槛达到时发待选整组部署，不从备战区手动拖上去。
   const benchable = (f: Figure | undefined) =>
     Boolean(
-      f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.awaitingReinforcement && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice &&
+      f && view.you !== null && !roster && f.owner === view.you && f.x === null && !f.defeated && !f.awaitingReinforcement && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice &&
         !view.groups.find((g) => g.id === f.groupId)?.setAside,
     );
   /**
@@ -1095,8 +1105,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             regions: mapRegions,
             hints: hints.length ? hints : undefined,
             routeFigureId: movingId,
-            // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。旁观和打完了也一样。
-            dragLocked: Boolean(view.action?.choice) || view.you === null,
+            // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。旁观、打完了和组军期也一样。
+            dragLocked: Boolean(view.action?.choice) || view.you === null || roster !== null,
             viewKey: live.roomId,
             zonesPinned: storyZones !== null,
             overlay,
@@ -1213,7 +1223,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                     ? { slots: [], span: 1, glow: doors.filter((d) => choiceDoorIds.has(d.id)).flatMap((d) => d.edgeIds) }
                     : null,
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
-            onDoorClick: view.you
+            onDoorClick: view.you && !roster
               ? (edgeId) => {
                   const door = doors.find((d) => d.edgeIds.includes(edgeId));
                   if (!door) return;
@@ -1300,6 +1310,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           view={live}
           pkg={pkg}
           ask={storyAsk}
+          hold={armiesShown}
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}
@@ -1348,14 +1359,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">
-            <DicePanel
-              view={view}
-              pkg={pkg}
-              units={units}
-              run={run}
-              compact={narrow && !rollChoice && Boolean((selected || (selectedDoor && view.you) || selectedToken) && !detailsShut)}
-              onExpand={narrow ? shutDetails : undefined}
-            />
+            {!roster && (
+              <DicePanel
+                view={view}
+                pkg={pkg}
+                units={units}
+                run={run}
+                compact={narrow && !rollChoice && Boolean((selected || (selectedDoor && view.you) || selectedToken) && !detailsShut)}
+                onExpand={narrow ? shutDetails : undefined}
+              />
+            )}
           </div>
           {selected && !detailsHidden && (
             <Inspector
@@ -1383,7 +1396,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               askReason={askReason}
             />
           )}
-          {selectedDoor && view.you && !detailsHidden && (
+          {selectedDoor && view.you && !roster && !detailsHidden && (
             <DoorInspector
               key={selectedDoor.id}
               door={selectedDoor}
@@ -1435,6 +1448,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       <aside className="side-right">
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
+      {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
     </div>
   );
 }
@@ -1661,6 +1675,46 @@ function UndoButton({ view, undo, seatName }: { view: TableView; undo: (op: Op) 
 }
 
 // ---------- 战场中央的状态条 ----------
+
+/**
+ * 组军期的状态条：组军、确认本方阵容，确认后等对方、可以取消；公开过又撤回来的重新部署。
+ * 按钮的字、能不能点和原因都照服务器给的写，原因直接摆在旁边，触屏也看得到。
+ */
+function RosterStatus({ view, roster, name, run, onPlan }: { view: TableView; roster: RosterStage; name: (s: Seat) => string; run: Run; onPlan?: () => void }) {
+  if (!view.you) return <span className="hud-turn hud-roster wait">双方组军</span>;
+  const foe = otherSeat(view.you);
+  const unready = option(view, "skirmish.unready");
+  if (unready)
+    return (
+      <span className={`hud-turn hud-roster ${foe} wait`}>
+        等{name(foe)}准备
+        <button className="hud-end" disabled={!unready.enabled} title={unready.reason ?? undefined} onClick={() => void run({ type: "skirmish.unready" })}>
+          {unready.label}
+        </button>
+      </span>
+    );
+  const prepare = option(view, "skirmish.prepare");
+  const empty = roster.editing && !view.groups.some((g) => g.owner === view.you);
+  return (
+    <span className={`hud-turn hud-roster ${view.you}`}>
+      {!roster.opened && "组军"}
+      {empty ? (
+        <button className="primary hud-end" onClick={onPlan}>
+          开局方案
+        </button>
+      ) : (
+        prepare && (
+          <>
+            <button className="primary hud-end" disabled={!prepare.enabled} onClick={() => void run({ type: "skirmish.prepare" })}>
+              {prepare.label}
+            </button>
+            {!prepare.enabled && prepare.reason && <small className="hud-why">{prepare.reason}</small>}
+          </>
+        )
+      )}
+    </span>
+  );
+}
 
 /**
  * 前后两份桌面差了什么（见 moments.ts），地图动画和音效共用。两秒后不再给出，切换平面和立体时不会重播旧的。
@@ -1946,8 +2000,10 @@ function StatusHud({
   const skirmishStatus = view.mode === "skirmish" && view.action?.phase === "status";
   const statusDone = option(view, "statusDone");
   const setupDone = option(view, "skirmish.setupComplete");
-  // 遭遇战标准开场（#899）：双方入座、组好军、还没落子时服务器给这一项；之后选先手、选区、选棋子和落点都走待选。
-  const prepare = option(view, "skirmish.prepare");
+  // 遭遇战标准开场（#899）先各自组军、确认，之后选先手、选区、选棋子和落点都走待选。
+  // 升级前开的旧房间没有组军期，双方组好军、还没落子时服务器直接给开场这一项。
+  const roster = rosterStage(view);
+  const prepare = roster ? undefined : option(view, "skirmish.prepare");
   // 遭遇战服务器判出胜负（#889）后不再给行动候选，只能撤销；状态条只写谁赢了。
   const skirmishWinner = view.mode === "skirmish" ? (view.skirmishResult?.winner ?? null) : null;
   const ended = Boolean(view.story?.result) || skirmishWinner !== null;
@@ -1975,10 +2031,14 @@ function StatusHud({
           {prompt}
         </div>
       )}
-      <span className="hud-round">
-        {/* key 跟着回合：换轮时数字重新挂上，跳一下；进房间、刷新时不跳。 */}
-        第 <b key={view.round} className={view.round === firstRound.current ? undefined : "turned"}>{view.round}</b> 回合
-      </span>
+      {roster ? (
+        <RosterStatus view={view} roster={roster} name={name} run={run} onPlan={onPlan} />
+      ) : (
+        <span className="hud-round">
+          {/* key 跟着回合：换轮时数字重新挂上，跳一下；进房间、刷新时不跳。 */}
+          第 <b key={view.round} className={view.round === firstRound.current ? undefined : "turned"}>{view.round}</b> 回合
+        </span>
+      )}
       {/* 有棋子在行动时名字就在旁边，阶段不再写：1440 宽时省下的位置正好让状态条留在一行。 */}
       {phased && !status && !deployWindow && !view.action?.figureId && <span className="hud-phase">激活阶段</span>}
       {deployWindow &&
@@ -2043,8 +2103,8 @@ function StatusHud({
           </button>
         </span>
       )}
-      {view.mode === "skirmish" && view.you && view.round === 1 && !anyOnMap && !prepare && !choosing &&
-        // 标准开场要等双方都组完军：自己还没组就在这里给下一步，组好了写明在等对方，不然状态条空着像卡住了。
+      {view.mode === "skirmish" && view.you && view.round === 1 && !anyOnMap && !roster && !prepare && !choosing &&
+        // 自由桌面和旧房间：自己还没组军就在这里给下一步，组好了写明在等对方，不然状态条空着像卡住了。
         (!view.groups.some((g) => g.owner === view.you) ? (
           <span className="hud-turn">
             <button className="primary hud-end" title="开局前挑好部署组和指令卡，一次摆上" onClick={onPlan}>
@@ -2126,12 +2186,12 @@ function StatusHud({
         </span>
       )}
       {/* 有待选时服务器只收选择和撤销（choicePending），手动修正先收起，选完再开。 */}
-      {view.you !== null && (
+      {view.you !== null && !roster && (
         <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} disabled={Boolean(view.action?.choice)} onClick={() => setManual((v) => !v)}>
           手动修正
         </button>
       )}
-      {manual && view.you !== null && !view.action?.choice && (
+      {manual && view.you !== null && !roster && !view.action?.choice && (
         <div className="hud-manual-row">
           {[...trackers, ...bonusOf(view.you)].map((t) => (
             <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} paused={choosing} run={run} />
@@ -2143,7 +2203,7 @@ function StatusHud({
         </div>
       )}
       <TokenPools view={view} pkg={pkg} />
-      {view.mode === "skirmish" && (
+      {view.mode === "skirmish" && !roster && (
         <div className="scoreboard">
           {(["p1", "p2"] as Seat[]).map((s) => {
             const t = vp(s);
@@ -3169,10 +3229,10 @@ function SeatPanel(p: {
   const [picking, setPicking] = useState(false);
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   // 遭遇战的升级牌（#989）正面放在场上区，和部署组一起计入 40 点部署费，和服务器开局检查的口径一致。
-  const upgradeCost = view.mode === "skirmish"
-    ? (view.zones.find((z) => z.id === `${seat}-play`)?.cards ?? []).reduce((sum, c) => sum + (c.faceUp && c.defId ? (pkg.cards.find((d) => d.id === c.defId && d.skirmishUpgrade)?.cost ?? 0) : 0), 0)
-    : 0;
-  const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0) + upgradeCost;
+  const cardDefs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
+  const armyCost = armyPoints(view, seat, p.units, cardDefs);
+  const stage = rosterStage(view);
+  const sealed = sealedArmy(view, seat);
   // 本方场上升级牌的组军名单（#1074）：手动加部署组时只列名单里的单位，几张取交集。
   const allowed =
     view.mode === "skirmish"
@@ -3231,7 +3291,8 @@ function SeatPanel(p: {
               共 {armyCost} 点
             </span>
           )}
-          {mine && (
+          {stage && info.playerId && <span className={stage.ready.includes(seat) ? "seat-ready on" : "seat-ready"}>{stage.ready.includes(seat) ? "已准备" : "组军中"}</span>}
+          {mine && (!stage || stage.editing) && (
             <div className="seat-actions">
               <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={picking} onClick={() => setPicking((v) => !v)} disabled={roster.length === 0 || Boolean(view.action?.choice)}>
                 + 加部署组
@@ -3243,7 +3304,7 @@ function SeatPanel(p: {
               )}
             </div>
           )}
-          {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
+          {view.mode !== "campaign" && !stage && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
         {cards.length > 0 && (
           <ul className="unit-cards edge-fade" ref={setCardsBox} data-more={cardsMore || undefined}>
@@ -3284,9 +3345,15 @@ function SeatPanel(p: {
             })}
           </div>
         )}
-        <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
+        {sealed ? (
+          <div className="sealed-army" role="img" aria-label="扣着的阵容" title={stage?.opened ? undefined : "双方都确认后一起公开"}>
+            <IconLock size={18} />
+          </div>
+        ) : (
+          <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
+        )}
       </div>
-      {mine && picking && (
+      {mine && picking && (!stage || stage.editing) && (
         <div className="roster">
           {roster.map((u) => (
             <button
@@ -3316,6 +3383,7 @@ function SeatPanel(p: {
           deck={deck}
           play={view.zones.find((z) => z.owner === seat && z.kind === "play") ?? null}
           campaign={view.mode === "campaign"}
+          replace={stage !== null}
           run={p.run}
           onClose={() => p.onPlanning?.(false)}
         />
@@ -3343,8 +3411,9 @@ function UnitCard(p: {
   // 同伴没有自己的激活：不画激活标记、不因“已激活”变暗，随哪个组行动写在名字旁边。
   const companion = noOwnActivation(g);
   const leads = g.sharedActivationWith?.flatMap((id) => p.pkg.units.find((u) => u.id === id) ?? []) ?? [];
-  // 有待选时服务器只收选择和撤销：激活标记、拖上场、删组先不让点，选完恢复。
-  const paused = Boolean(view.action?.choice);
+  // 有待选时服务器只收选择和撤销：激活标记、拖上场、删组先不让点，选完恢复。组军期里确认了阵容也一样，取消准备再改。
+  const roster = rosterStage(view);
+  const paused = Boolean(view.action?.choice) || (roster !== null && !roster.editing);
   // 替换激活（#199）：原组和替代组都亮；逐枚行动的标记画在替代组的棋子上。
   const activating = view.activation?.groupId === g.id || view.activation?.actingGroupId === g.id;
   // 开始、结束激活都在状态条上（“现在”栏），组卡上不再放按钮。
@@ -3358,7 +3427,8 @@ function UnitCard(p: {
   // 按棋子记行动时：正在行动的、这次已行动完的、还没轮到的棋子各有标记。编号只管选中查看，换棋子行动在状态条和棋子详情里（会放弃余点，要确认）。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
-  // 删组按钮压在头像角上，只在真鼠标指着时给；触屏在棋子详情的手动修正里删，要点两下。
+  // 删组按钮压在头像角上，平时只在真鼠标指着时给；触屏在棋子详情的手动修正里删，要点两下。
+  // 组军时删组是常用的一步，撤销也收得回，按钮一直摆着，触屏也点得到。
   const [over, bindOver] = useReveal(false);
   return (
     <li
@@ -3421,7 +3491,7 @@ function UnitCard(p: {
             </span>
           )}
           {/* 激活标记：实心是还没用的，空心是用过的。自己的点实心用掉一个、点空心恢复一个。 */}
-          {!companion && <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
+          {!companion && !roster && <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
             {Array.from({ length: tokens }, (_, i) => {
               const spent = i >= tokens - used;
               return (
@@ -3475,11 +3545,11 @@ function UnitCard(p: {
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
                   f.flags.incapacitated && "失去行动能力",
-                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : g.setAside ? (view.mode === "campaign" ? "暂离，等剧情重新部署" : "留组，等延迟部署") : "在备战区，拖到地图上部署"),
+                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && (f.awaitingReinforcement ? "等增援" : g.setAside ? (view.mode === "campaign" ? "暂离，等剧情重新部署" : "留组，等延迟部署") : !roster && "在备战区，拖到地图上部署"),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                draggable={p.mine && !paused && f.x === null && !f.defeated && !f.awaitingReinforcement && !g.setAside}
+                draggable={p.mine && !paused && !roster && f.x === null && !f.defeated && !f.awaitingReinforcement && !g.setAside}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
                   e.dataTransfer.effectAllowed = "move";
@@ -3501,7 +3571,7 @@ function UnitCard(p: {
           })()}
         </div>
       </div>
-      {p.mine && !paused && over && (
+      {p.mine && !paused && (over || roster) && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
         </button>
@@ -3601,6 +3671,8 @@ function TokenInspector(p: {
         .sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
     : [];
   const [figureId, setFigureId] = useState(() => (mine.find((f) => f.id === acting) ?? mine.find((f) => f.id === p.lastFigure) ?? mine[0])?.id ?? "");
+  // 组军期桌上的标记只能看。
+  const hands = view.you !== null && !rosterStage(view);
   const back = isTokenBack(token);
   const look = tokenLook(token, def);
   // 标记在本场可以有自己的名字（服务器写在 label 里）；自己认得的暗面标记，label 只写“暗面标记”，用定义的名字。
@@ -3642,7 +3714,7 @@ function TokenInspector(p: {
           </button>
         </header>
         {rules.length > 0 && <p className="token-rules">{rules.join("；")}</p>}
-        {view.you && host.health != null && (
+        {hands && host.health != null && (
           <ObjectDamage health={host.health} damage={host.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: host.id }, damage })} />
         )}
         {/* 身上的标记（#421）：和棋子一样只写名字和数量，增减由效果做。 */}
@@ -3665,7 +3737,7 @@ function TokenInspector(p: {
           </div>
         )}
         {/* 遭遇战没有剧本，任务标记（含随机暗放、只知道能拾取的暗面标记，#1092）也在这里拾取。 */}
-        {view.you && (p.story || crate || objective) && mine.length > 0 && !carrier && (
+        {hands && (p.story || crate || objective) && mine.length > 0 && !carrier && (
           <div className="token-interact">
             <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
               {mine.map((f) => {
@@ -3707,7 +3779,7 @@ function TokenInspector(p: {
             )}
           </div>
         )}
-        {view.you && (
+        {hands && (
           <div className="actions">
             {!p.scoring && <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>}
             {p.story ? (
@@ -3948,7 +4020,9 @@ function Inspector(p: {
   const hp = unit ? (figure.defeated ? 0 : Math.max(0, max - figure.damage)) : null;
   // 自己的棋子：可以从这里开始激活它这一组，也能改这一组的激活标记数（1～3，规则或卡牌给了额外激活时用）。
   const group = view.groups.find((g) => g.id === figure.groupId);
-  const own = view.you === figure.owner && hasActivations(view) && group;
+  // 组军期只看数值，不给激活、移动范围和手动修正。
+  const roster = rosterStage(view) !== null;
+  const own = !roster && view.you === figure.owner && hasActivations(view) && group;
   // 剧情没收了武器时服务器把攻击叫“徒手攻击”。
   const unarmed = view.activation?.figureId === figure.id && option(view, "attack")?.label === "徒手攻击";
   const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
@@ -3986,7 +4060,7 @@ function Inspector(p: {
   const [manualOn, setManual] = useState(false);
   // 已退出任务的战役英雄只读：服务器不收对它的任何修正，开关点了也一定被拒。要回退就用顶栏撤销（审计 TAU-106）。
   const settled = hero && withdrawn;
-  const seated = view.you !== null;
+  const seated = view.you !== null && !roster;
   // 分出胜负时已经展开的也一起收掉（ZS-137）；撤回结局再回来。
   const manual = manualOn && seated && !paused && !settled;
   // 英雄的公开牌（审计 TAU-102）：点详情里的英雄名，就在这里展开这名英雄公开区（<座位>-hero-<英雄ID>）的牌。
@@ -4197,7 +4271,7 @@ function Inspector(p: {
             </button>
           )}
           {/* 备战区的棋子没有移动范围可看，能放上地图时这个位置换成“放到地图”。战役状态阶段平时放整组，手动修正里只放这一枚（#669）。 */}
-          {!acting &&
+          {!acting && !roster &&
             (manual && p.onPlaceOne ? (
               <button className={p.placeOneOn ? "on" : ""} aria-pressed={p.placeOneOn} title="只放这一枚，点格子后写理由" onClick={p.onPlaceOne}>
                 放到地图

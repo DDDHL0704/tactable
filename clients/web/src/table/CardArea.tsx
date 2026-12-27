@@ -5,6 +5,7 @@ import { useArm, useEsc } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
 import { figureName, markerText, origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
+import { rosterStage } from "./roster";
 import { weaponOf } from "./weapons";
 
 type Run = (op: Op) => Promise<unknown>;
@@ -104,7 +105,9 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
   const mine = view.you === seat;
   // 有待选时服务器只收选择和撤销（choicePending），牌区只留看，抽牌、洗牌和牌上的按钮先收起。
-  const act = mine && !view.action?.choice;
+  // 组军期也只看：指令牌、升级牌按整份方案换，抽到手上确认不了。
+  const roster = rosterStage(view) !== null;
+  const act = mine && !view.action?.choice && !roster;
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   // 带临时特性的状态（#999）：状态编号到它给的特性。
   const granted = useMemo(() => new Map(pkg.conditions.flatMap((c) => (c.grantedTags?.length ? [[c.id, c.grantedTags] as const] : []))), [pkg]);
@@ -197,7 +200,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       {deck && (
         <button
           className="pile"
-          title={mine ? `牌库还剩 ${deck.count} 张，点一下抽一张` : `牌库还剩 ${deck.count} 张`}
+          title={mine && !roster ? `牌库还剩 ${deck.count} 张，点一下抽一张` : `牌库还剩 ${deck.count} 张`}
           disabled={!act || deck.count === 0 || !hand}
           onClick={() => hand && void run({ type: "card.draw", fromZoneId: deck.id, toZoneId: hand.id, count: 1 })}
         >
@@ -205,12 +208,12 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
           <b>{deck.count}</b>
         </button>
       )}
-      {mine && deck && (
+      {mine && deck && !roster && (
         <button className="icon" title="洗牌库" disabled={!act || deck.count < 2} onClick={() => void run({ type: "card.shuffle", zoneId: deck.id })}>
           <IconShuffle size={15} />
         </button>
       )}
-      {discard && (
+      {discard && !roster && (
         <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
           <i className="card-face" />
           <b>{discard.count}</b>
@@ -385,7 +388,7 @@ export function AttachedCards({ view, pkg, group, run }: { view: TableView; pkg:
             cards={z.cards.filter((c) => attachedTo(view, c) === group.id)}
             defs={defs}
             seat={seat}
-            mine={view.you === seat && !view.action?.choice}
+            mine={view.you === seat && !view.action?.choice && !rosterStage(view)}
             onMove={move}
             onExhaust={exhaust}
             onRemove={remove}

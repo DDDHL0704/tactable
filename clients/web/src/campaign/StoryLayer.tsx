@@ -22,6 +22,7 @@ export function StoryLayer({
   view,
   pkg,
   ask,
+  hold,
   onSettle,
   onConfirm,
   onResolveChoice,
@@ -30,6 +31,8 @@ export function StoryLayer({
   view: TableView;
   pkg: ContentPackage;
   ask: StoryAsk | null;
+  /** 正亮着双方阵容：简报等看完再弹，不叠两层。 */
+  hold?: boolean;
   onSettle: () => void;
   /** 服务器自动结束的任务：按最新预填直接结算（见 MissionEnd）。 */
   onConfirm?: () => Promise<string | null>;
@@ -198,7 +201,7 @@ export function StoryLayer({
     if (ask?.what === "end") setEndOpen(true);
   }, [ask]);
 
-  if (view.mode !== "campaign") return brief && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
+  if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
   const veil = brief ? "brief" : result && endOpen && !fresh.length ? "end" : null;
 
