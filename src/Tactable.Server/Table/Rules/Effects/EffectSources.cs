@@ -129,6 +129,9 @@ internal static partial class EffectRuntime
             var manual = effect.Fallback == "manual";
             foreach (var source in Sources(effect))
             {
+                // 借用能力结束后，不能再由刚才的调用者重复触发自己。
+                if (trigger.Timing == RuleTiming.EffectAfter && Text(values.GetValueOrDefault("effect.caller")) == source.Id)
+                    continue;
                 if (attackWindow && board.Attack is { SuppressAttackerAbilities: true } limited
                     && limited.AttackerId == attackerId && source.FigureId == attackerId
                     && effect.Source.Kind is "unit" or "card")

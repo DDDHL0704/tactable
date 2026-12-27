@@ -2503,11 +2503,33 @@ public sealed class EffectRuntimeTests
         Assert.Empty(room.Board.Effects.Choices);
     }
 
+    [Fact]
+    public async Task RepeatedAbilityNotifiesSupportTwiceWithoutCallingItselfAgain()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var signal = Effect("signal", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with { Completion = new() };
+        var repeat = Effect("repeat", "unit", Unit, RuleTiming.EffectAfter,
+            """{"type":"resolveAbility","effectId":"signal"}""");
+        var support = Effect("support", "unit", Unit, RuleTiming.EffectAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":3}""");
+        var room = TestRoom(package with { Effects = [signal, repeat, support] });
+        room.Board.Figures.Add(NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("repeat"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "start", new(FigureId: "actor"));
+        rules.Drain();
+        Assert.Equal(8, room.Board.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
     [Theory]
     [InlineData("near")]
     [InlineData("far")]
     [InlineData("@skip")]
-    public async Task AbilityCompletionUsesTheActualChoiceAfterResuming(string selected)
+    [InlineData("near", true)]
+    [InlineData("far", true)]
+    public async Task AbilityCompletionUsesTheActualChoiceAfterResuming(string selected, bool borrowed = false)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2524,7 +2546,11 @@ public sealed class EffectRuntimeTests
             Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
                 Value = JsonSerializer.SerializeToElement(command.Id) }
         };
-        var room = TestRoom(package with { Effects = [command, response] });
+        var caller = Effect("relay", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"resolveAbility","effectId":"signal"}""");
+        var room = TestRoom(package with { Effects = borrowed
+            ? [caller, command with { Timing = [RuleTiming.EffectActivate], Mode = "activated" }, response]
+            : [command, response] });
         room.Board.Figures.AddRange([
             NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1),
             NoticeFigure("near", "near-group", "p1", Enemy, 2, 1),
