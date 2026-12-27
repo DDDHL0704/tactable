@@ -15,6 +15,62 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryMapStageTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task ForcedMassiveLandingPrefersOutdoorsThenIndoorsThenReserve(int width)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-4")!;
+        unit["massive"] = true;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[{"ref":"cart","unitDefId":"p1-unit-4","seat":"p1","cells":[[3,0]]}]}
+            """);
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"rear","name":"后段","cells":[[4,0]]}"""));
+        var stage = script["mapStages"]![0]!;
+        stage["map"]!["interiorCells"] = JsonNode.Parse("[[3,3],[4,3]]");
+        stage["regions"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "bay", ["name"] = "卸货区",
+            ["cells"] = JsonSerializer.SerializeToNode(Enumerable.Range(3, width).Select(x => new[] { x, 3 }))
+        });
+        script["events"]![2]!["actions"]![0] = JsonNode.Parse("""
+            {"type":"map.switch","stageId":"east-storage","departingRegionId":"rear",
+             "departingLandingRegionId":"bay","nearestLanding":true,"ownerAdjustments":{"p1":{"damage":2,"strain":0}}}
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), token);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(room, "守卫", "p1", token);
+        var cart = Assert.Single(before.Figures, figure => figure.UnitDefId == "p1-unit-4");
+        var manual = await officer.Do(new
+        {
+            type = "story.trigger", eventId = "reveal",
+            mapMoves = new { seq = before.Seq, figures = new[] { new { figureId = cart.Id, cell = new[] { 3, 3 } } } }
+        }, token);
+        Assert.False(manual.Ok);
+        var after = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, token);
+        Assert.Equal("east-storage", after.Story!.MapStageId);
+        Assert.Equal(2, after.Figures.Single(f => f.Id == cart.Id).Damage);
+        if (width == 1)
+        {
+            Assert.Null(after.Figures.Single(f => f.Id == cart.Id).X);
+            Assert.Contains(after.Log, entry => entry.Text.Contains("备战区"));
+        }
+        else
+            Assert.Equal((width == 4 ? 5 : 3, 3), Position(after, cart.Id));
+        var undo = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal((3, 0), Position(undo, cart.Id));
+    }
+
     [Fact]
     public async Task StageAssetsRoundTripAndPublicPackageOnlyContainsInitialMap()
     {

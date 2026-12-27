@@ -13,6 +13,81 @@ namespace Tactable.Server.Tests;
 
 public sealed class AttackPipelineTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SurgeFollowUpRequiresMeleeCandidate(bool adjacent)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"short-strike","textZh":"近身追击","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                  "timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                  "operations":[{"type":"extraAttack","requireCandidate":true,"attacker":{"kind":"self"},
+                    "attack":{"type":"melee","dice":["green"]}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", adjacent ? 2 : 4, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("surge", offered.Action.Choice?.Kind);
+        Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("scenario")]
+    [InlineData("effect")]
+    public async Task EmptyPrintedPoolRequiresAnotherSourceOfAttackDice(string source)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, scenarioAttack: source == "scenario", blastObjects: true, customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p1-unit-1")!;
+            unit["attack"] = JsonNode.Parse("""{"type":"melee","dice":[]}""");
+            if (source == "effect")
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"choose-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"triggered","timing":["attack.declare"],"target":{"kind":"self"},
+                      "operations":[{"type":"setAttackDiceChoice","choice":{"count":1,"limits":{"strike":1,"green":1}}}]}]
+                    """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "token.place", defId = "beacon", x = 1, y = 2 }, token);
+        var view = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var attack = Assert.Single(view.Action.Available, action => action.Type == "attack");
+        if (source == "none")
+        {
+            Assert.Empty(attack.TargetIds ?? []);
+            Assert.False(attack.Enabled);
+            Assert.Equal("没有可用的攻击", (await player.Do(Attack(attacker.Id, target.Id), token)).Error);
+            return;
+        }
+        Assert.True(attack.Enabled);
+        Assert.Equal(2, attack.TargetIds!.Length);
+        var declared = await player.Apply(Attack(attacker.Id, target.Id), token);
+        if (source == "effect")
+            Assert.Equal("attack.dice", declared.Action.Choice!.Kind);
+    }
+
     [Fact]
     public async Task AttackModifierChoiceCanExtendMeleeReachBeforeTargetValidation()
     {
