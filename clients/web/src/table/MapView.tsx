@@ -670,6 +670,8 @@ export function MapView(props: MapViewProps) {
       onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
       onContextMenu={(e) => e.preventDefault()}
+      // 在别处选了字、选区盖到棋盘上时，按下也会被当成拖文字，指针跟着被取消。棋盘里没有要这样拖的东西，一律不让开始。
+      onDragStart={(e) => e.preventDefault()}
       // 从侧栏备战区把棋子拖进地图（HTML 拖放，和地图内的指针拖动分开）。
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("text/x-figure")) return;

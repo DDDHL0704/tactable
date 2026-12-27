@@ -54,3 +54,10 @@ test("3D 认门线的宽度和 2D 门的点击线一样", () => {
   const width = Number(/\.door-hit \{[^}]*stroke-width: (\d+);/.exec(css)[1]);
   assert.equal(DOOR_GRIP, width / 2 / CELL);
 });
+
+test("只有棋盘不能选字，战报、聊天、牌面说明照旧能选", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => /user-select/.test(body));
+  assert.deepEqual(rules.map(([, selector]) => selector.trim()), [".map"]);
+  assert.match(rules[0][2], /user-select: none/);
+});
