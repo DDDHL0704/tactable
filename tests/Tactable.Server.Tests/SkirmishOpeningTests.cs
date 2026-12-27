@@ -1336,6 +1336,44 @@ public sealed class SkirmishOpeningTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task LastDeploymentRestoresInitiativeForOpeningChoice(bool automatic)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        // 两种朝向都合法。缺一个角时，选定朝向便只剩一个落点。
+        int[][] cells = automatic ? [[11, 9], [10, 9], [11, 8]] : [[11, 9], [10, 9], [11, 8], [10, 8]];
+        var choose = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"choose","choiceId":"signal","source":["甲","乙"],"required":true,"prompt":"选择信号"}""",
+            Database.Json)!;
+        await game.JoinStandard(demo with
+        {
+            Units = demo.Units.Select(u => u.Id == "p2-unit-4" ? u with { Cost = 9 } : u).ToArray(),
+            Scenarios = demo.Scenarios.Select(s => s with
+            {
+                Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", cells)]
+            }).ToArray(),
+            Effects = [new("signal", 1, new("scenario", demo.Scenarios[0].Id), "triggered",
+                [RuleTiming.SkirmishSetupComplete], [choose])]
+        });
+        await game.Group("p1", 3);
+        var blue = await game.Group("p2", 4);
+        await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var start = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var zone = await game.Choose(game.Red, start, "p1");
+        var first = await game.Choose(game.Red, zone, "p1");
+        var orientation = await game.Pending(game.Blue, first);
+        var view = await game.Choose(game.Blue, orientation, blue.FigureIds[0]);
+        if (!automatic)
+            view = await game.Choose(game.Blue, view, view.Action.Choice!.Options![0].Id);
+        Assert.Equal("p1", view.Action.WaitingFor);
+        var prompt = await game.Pending(game.Red, view);
+        Assert.Equal("选择信号", prompt.Action.Choice!.Prompt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task PlacementPreservesSpaceForLargeBasesAndOnlyOffersNearestOverflow(bool large)
     {
         await using var game = new Game();

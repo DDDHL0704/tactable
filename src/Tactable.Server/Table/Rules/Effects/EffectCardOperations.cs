@@ -71,12 +71,7 @@ internal sealed partial class EffectExecution
         if (zone is null)
             return;
 
-        var chooser = ArgText("chooser") switch
-        {
-            "p1" => "p1",
-            "p2" => "p2",
-            _ => zone.Owner ?? Seat
-        };
+        var chooser = CardReadinessChooser(zone);
         var options = CardReadinessOptions(zone, chooser, exhausted);
         var prompt = ArgText("prompt") ?? (exhausted ? "选择一张要横置的牌" : "选择一张要重置的牌");
         if (Pick("card", options, prompt, always: true,
@@ -103,21 +98,31 @@ internal sealed partial class EffectExecution
         operation.Type is "exhaust" or "readyCard" && operation.Arguments is { } args
         && (args.ContainsKey("zone") || args.ContainsKey("weaponOf"));
 
-    internal static bool CanSkipCardReadiness(EffectContinuation state) =>
-        state.Source.Definition.Cost is null && state.Steps is [var step]
-        && IsCardReadinessChoice(step.Operation)
-        && step.Operation.Arguments!.GetValueOrDefault("optional").ValueKind == JsonValueKind.True;
+    private string CardReadinessChooser(ZoneState zone) => ArgText("chooser") switch
+    {
+        "p1" => "p1",
+        "p2" => "p2",
+        _ => zone.Owner ?? Seat
+    };
 
-    private bool HasOpeningCardCandidate()
+    internal bool CanSkipCardReadiness() =>
+        Definition.Cost is null && state.Steps.Count == 1 && IsCardReadinessChoice(Step.Operation)
+        && Arg("optional").ValueKind == JsonValueKind.True
+        && CardReadinessZone() is { } zone && CardReadinessChooser(zone) == Source.Seat;
+
+    internal bool HasOpeningCardCandidate()
     {
         // 暗议程先由持牌方确认是否打出，不能用后面的选牌结果改变这个窗口。
         if (Definition.OrderBy != "controller" || Definition.Source.SecretAgenda
             || state.Steps.Count == 0 || !IsCardReadinessChoice(Step.Operation))
             return HasRequiredWeaponExhaustCandidate();
-        // 跳过选牌只跳过 onSuccess，后续独立步骤仍须执行。
-        if (state.Steps.Count > 1 && Arg("optional").ValueKind == JsonValueKind.True)
+        // 没有候选也只跳过本步和 onSuccess，不能丢掉同级后续步骤。
+        if (state.Steps.Count > 1)
             return true;
-        return CardReadinessOptions(exhausted: Step.Operation.Type == "exhaust").Length > 0;
+        // 不能从排序列表推知另一席是否有可选的暗牌。
+        var zone = CardReadinessZone();
+        return zone is not null && (CardReadinessChooser(zone) != Source.Seat
+            || CardReadinessOptions(zone, Source.Seat, exhausted: Step.Operation.Type == "exhaust").Length > 0);
     }
 
     internal bool HasRequiredCardChoiceCandidates()
@@ -156,13 +161,7 @@ internal sealed partial class EffectExecution
         if (zone is null)
             return [];
 
-        var chooser = ArgText("chooser") switch
-        {
-            "p1" => "p1",
-            "p2" => "p2",
-            _ => zone.Owner ?? Seat
-        };
-        return CardReadinessOptions(zone, chooser, exhausted);
+        return CardReadinessOptions(zone, CardReadinessChooser(zone), exhausted);
     }
 
     private ChoiceOptionView[] CardReadinessOptions(ZoneState zone, string chooser, bool exhausted)

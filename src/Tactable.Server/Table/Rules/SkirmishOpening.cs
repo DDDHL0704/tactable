@@ -385,15 +385,18 @@ internal static class SkirmishOpening
             FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         rules.Ask(seat, StoryEngine.PlacementChoiceKind, "选择部署格", options, Place,
             JsonSerializer.SerializeToElement(placement, Database.Json),
-            new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []), reserved?.Owner ?? rules.Board.Initiative);
+            new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []));
     }
 
     private static void PlaceFigure(RuleBatchContext rules, Placement next, int x, int y)
     {
         var index = rules.Board.Figures.FindIndex(f => f.Id == next.FigureId);
         var figure = rules.Board.Figures[index];
+        // 自动落位和手选格都恢复部署前的行动席，留组和交替部署按组主继续。
+        var reserved = Scope(rules, figure);
+        rules.ResumeAs(reserved?.Owner ?? rules.Board.Initiative);
         rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
         rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到{CellLabel.For(x, y)}");
-        ChooseFigure(rules, figure.Owner, next.ZoneSeat, Scope(rules, figure));
+        ChooseFigure(rules, figure.Owner, next.ZoneSeat, reserved);
     }
 }

@@ -893,7 +893,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
 - `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`weaponOf` 只列出指定英雄实际带入任务、可见且当前可横置的武器。可用 `weaponType` 筛选近战或远程。`forTask` 只用于直接牌引用。
 - `exhaust` 和 `readyCard` 待选可用 `storeAs` 保存实际横置或重置的卡牌实例编号，可交给 `completion.targetRef`。跳过待选时不写入，也不执行 `onSuccess`。
-- 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。
+- 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。控制方排序时，首步即使必选且没有候选，也要保留有独立后续操作的效果。由另一席选牌时，不按该席的候选过滤排序，也不能由来源席代为跳过选牌。
 - `deploymentState: "spent"` 在 `used` 候选中加入至少用过一枚激活标记的公开在场英雄组。正在激活的组不进入候选。选中英雄时，`readyGroup` 只恢复一枚已用标记，组的标记总数不变。选中非英雄部署组时，重置整组。
 - 部署组目标的 `deploymentState: "readyForExchange"` 从 `ready` 候选中，只保留同一控制方有另一组满足 `used` 且部署费用不超过本组的组。可先选该组，再用 `used` 和 `maxDeploymentCostOf` 选择要重置的组，两次选择后再横置第一组。
 - `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
@@ -914,7 +914,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。
 
-普通效果目标（含 `playerChoice`）、`modifyAttack` 的攻击修正和攻击中的效果重掷，先算出全部合法选项。效果必发或已经决定发动，来源和效果对双方公开，不能跳过或提前结束，且只剩一项公开选择时，服务端直接选定。战报照常写明选了什么。撤销退回整次操作之前。多项仍由玩家选，同名的不同目标分别计数。待选和同批次余下的效果随桌面存档，选完后接着结算。
+普通效果目标（含 `playerChoice`）、`modifyAttack` 的攻击修正和攻击中的效果重掷，先算出全部合法选项。效果必发或已经决定发动，来源和效果对双方公开，不能跳过或提前结束，且只剩一项公开选择时，服务端直接选定。战报照常写明选了什么。自动选定目标后整项效果没有变化时，战报仍写明选择，不计使用次数。撤销退回整次操作之前。多项仍由玩家选，同名的不同目标分别计数。待选和同批次余下的效果随桌面存档，选完后接着结算。
 
 自动选定只适用于双方可见的棋子、格子、门、已部署的组、公开骰子和攻击修正。前提是棋子上图时，棋子和所属组都已向双方公开。自动选定的战报只用公共名称和公共序号，不复制回答席的选项文字。
 

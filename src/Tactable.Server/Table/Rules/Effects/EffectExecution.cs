@@ -20,6 +20,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public string? Awaiting { get; set; }
     public string? SkipOption { get; set; }
     public List<string> Details { get; init; } = [];
+    public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
     public bool CostPaid { get; set; }
@@ -327,7 +328,7 @@ internal static partial class EffectRuntime
                 };
             if (execution.OnlyChangesLockedAttackResults() || !execution.CanPayPreviewCosts()
                 || !execution.HasRequiredAttackCandidate() || !execution.HasRequiredMovementCandidate() || !execution.HasRequiredInteractionCandidate()
-                || !execution.HasRequiredPowerRecipient() || !execution.HasRequiredWeaponExhaustCandidate() || !execution.HasSharedAttackMarkCapacity()
+                || !execution.HasRequiredPowerRecipient() || !execution.HasOpeningCardCandidate() || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || state.Steps[0].Operation.Type == "replaceAppliedCondition" && execution.ConditionReplacement() is null
                 || !execution.HasAbilityToSuppress()
@@ -650,7 +651,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 限次用完会清掉后面的步骤，本来要放回的标记就不放了。
         LogLiftedAsRemoved();
         if (!state.Changed)
+        {
+            // 选择本身要留痕，但不能消耗次数或触发生效后的操作。
+            if (state.HasAutomaticTarget)
+                rules.Log("effect.execute", string.Concat(state.Details) + "没有变化。", Audience);
             return;
+        }
         RecordUse();
         LogCompletion();
         // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
