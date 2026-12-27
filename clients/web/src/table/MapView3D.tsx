@@ -2054,6 +2054,8 @@ export function MapView3D(props: MapViewProps) {
     <div
       className="map map-3d"
       ref={boxRef}
+      // 和 2D 一样：选区盖到棋盘上时，按下不当成拖文字。
+      onDragStart={(e) => e.preventDefault()}
       // 从侧栏备战区把棋子拖进地图（HTML 拖放）。
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("text/x-figure")) return;
