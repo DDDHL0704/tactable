@@ -10,7 +10,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
     int AbilityDepth = 0, int? AttacksLeft = null, string? Seat = null, EffectSeatLoop? SeatLoop = null,
     string? AbilityId = null, EffectCompletion? FinishAbility = null, int? DamageStep = null,
-    int? DamageHookStart = null);
+    int? DamageHookStart = null, bool CanStopTransfer = false);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
