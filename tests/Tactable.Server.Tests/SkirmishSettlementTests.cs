@@ -9,6 +9,39 @@ namespace Tactable.Server.Tests;
 public sealed class SkirmishSettlementTests
 {
     [Theory]
+    [InlineData("damage", "p1")]
+    [InlineData("damage", "p2")]
+    [InlineData("defeat", "p1")]
+    [InlineData("defeat", "p2")]
+    public async Task OneAreaEffectSettlesBothLastLossesByPoints(string operation, string leader)
+    {
+        await using var game = new Game();
+        var demo = await game.Demo();
+        var hit = operation == "damage"
+            ? """{"type":"damage","amount":2}"""
+            : """{"type":"defeat","target":{"kind":"context","objectKind":"figure","selector":"iteration.target"}}""";
+        var pulse = Effect("pulse", "scenario", "supplies", $$"""
+            [{"type":"forEachTarget","limit":8,"target":{"kind":"all","objectKind":"figure"},
+              "operations":[{{hit}}]}]
+            """);
+        await game.Join(demo with
+        {
+            Effects = [pulse],
+            Units = demo.Units.Select(u => u with { Cost = 2, Health = 2, Figures = 1, Size = new(1, 1) }).ToArray()
+        });
+        await Place(game, "p1", 3, 1);
+        await Place(game, "p2", 3, 2);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        foreach (var seat in new[] { "p1", "p2" })
+            await game.Red.Apply(new { type = "tracker.adjust", trackerId = "vp-" + seat, delta = seat == leader ? 38 : 32 }, game.Token);
+        var result = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal("points", result.SkirmishResult?.Reason);
+        Assert.Equal(leader, result.SkirmishResult?.Winner);
+        Assert.Equal(40, result.Trackers.Single(t => t.Id == "vp-" + leader).Value);
+        Assert.Equal(34, result.Trackers.Single(t => t.Id.StartsWith("vp-") && t.Id != "vp-" + leader).Value);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task LastEnemyFallsBeforeTheSourceDefeatsItself(bool eliminateSource)
