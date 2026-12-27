@@ -767,6 +767,39 @@ public sealed class EffectRuntimeTests
         Assert.Equal(wall ? null : "p2", TableGeometry.TokenController(room, room.Board, beacon, TableGeometry.For(room.Board, room.Package)));
     }
 
+    [Theory]
+    [InlineData(true, "p1")]
+    [InlineData(true, "p2")]
+    [InlineData(false, "p1")]
+    public async Task MissionFigureBlocksLandingAndSightButOnlyHostilesContest(bool hostile, string seat)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(demo with
+        {
+            Tokens = [new("guard", "守卫", "#806040", null) { NeutralFigure = !hostile, HostileFigure = hostile }]
+        });
+        var board = room.Board;
+        var scout = NoticeFigure("scout", "scouts", seat, Unit, 1, 1);
+        board.Figures.Add(scout);
+        var beacon = new TokenView("beacon", null, "信标", "#806040", 1, 1, true, null);
+        board.Tokens.Add(beacon);
+        board.Tokens.Add(new("guard-1", "guard", "守卫", "#806040", 2, 1, true, null));
+        var geometry = TableGeometry.For(board, room.Package);
+        var from = MeasureTarget.ForFigure(scout.Id);
+        Assert.True(geometry.HasSight(from, MeasureTarget.At(new(2, 1))));
+        Assert.False(geometry.HasSight(from, MeasureTarget.At(new(3, 1))));
+        var through = ActionEngine.Movement(room, board, scout).Reach(3).Single(r => r.Cell == new Cell(2, 1));
+        Assert.False(through.CanEnd);
+        Assert.Equal(hostile ? 2 : 1, through.Cost);
+        Assert.Equal(hostile ? null : seat, TableGeometry.TokenController(room, board, beacon, geometry));
+        Assert.Equal(hostile ? null : seat, TableGeometry.RegionController(room, board,
+            new("camp", "营地", null, [[1, 1], [2, 1]], null)));
+        board.Tokens.RemoveAt(1);
+        Assert.Equal(seat, TableGeometry.TokenController(room, board, beacon, TableGeometry.For(board, room.Package)));
+    }
+
     [Fact]
     public async Task TargetSpecFiltersCurrentConditionCategoryAndAdjustedEndurance()
     {

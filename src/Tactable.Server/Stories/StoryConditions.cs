@@ -370,7 +370,7 @@ internal sealed partial class StoryEngine
     {
         var cells = PositionCells(condition.RegionId, condition.Refs, 0);
         return board.Figures.Any(figure => IsAtPosition(figure, cells))
-            || cells.Overlaps(TableGeometry.GroundCells(board, room.Package, def => def.NeutralFigure) ?? []);
+            || cells.Overlaps(TableGeometry.GroundCells(board, room.Package, def => def.CountsAsFigure) ?? []);
     }
 
     private HashSet<Cell> PositionCells(string? regionId, string[]? refs, int within)

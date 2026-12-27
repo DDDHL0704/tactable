@@ -543,6 +543,11 @@ public sealed record TokenDef(string Id, string Name, string? Color, string? Ima
     public bool NeutralFigure { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HostileFigure { get; init; }
+
+    internal bool CountsAsFigure => NeutralFigure || HostileFigure;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool TransparentToSight { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

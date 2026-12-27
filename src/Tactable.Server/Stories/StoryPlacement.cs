@@ -50,14 +50,14 @@ public sealed record StoryPlacementOrigin(string Kind)
 internal static class StoryPlacement
 {
     internal static Cell[] NearestDeploymentCells(RoomState room, BoardState board, FigureView figure, Cell[] origins,
-        Cell[] selected, int remaining, Cell? otherOrigin = null)
+        Cell[] selected, int remaining, Cell? otherOrigin = null, TokenView? replacingToken = null)
     {
         var geometry = TableGeometry.For(board, room.Package, figure);
         var distances = geometry.CellsByDistance(origins).ToDictionary(item => item.Cell, item => item.Distance);
         // 分点部署时，即使两侧不连通，组内后续棋子也能从另一个部署点入场。
         var other = remaining > 0 && otherOrigin is { } point
             ? geometry.CellsByDistance([point]).Select(item => item.Cell).ToHashSet() : null;
-        var candidates = Candidates(room, board, new(figure.Owner), null, [], figure, deploy: true)
+        var candidates = Candidates(room, board, new(figure.Owner), null, [], figure, replacingToken, deploy: true)
             .Where(cell => selected.All(other => Math.Abs(cell.X - other.X) >= figure.W
                 || Math.Abs(cell.Y - other.Y) >= figure.H))
             .Select(cell => (Cell: cell, Distance: Footprint(figure, cell)
@@ -87,10 +87,10 @@ internal static class StoryPlacement
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
         // 用标记表示的单位也只能穿过中立单位，不能停在其上。普通物件仍可共格。
         var movingUnit = movementSeat is not null || movingToken is { DefId: { } id }
-            && room.Package.Tokens.Any(def => def.Id == id && def.NeutralFigure);
-        var neutral = figure is null ? null : TableGeometry.NeutralCells(board, room.Package);
-        if (movingUnit && !placement.AllowOccupied)
-            occupied.UnionWith(TableGeometry.GroundCells(board, room.Package, def => def.NeutralFigure, movingToken?.Id) ?? []);
+            && room.Package.Tokens.Any(def => def.Id == id && def.CountsAsFigure);
+        var neutral = figure is null ? null : TableGeometry.NeutralCells(board, room.Package, movingToken?.Id);
+        if (figure is null && movingUnit && !placement.AllowOccupied)
+            occupied.UnionWith(TableGeometry.GroundCells(board, room.Package, def => def.CountsAsFigure, movingToken?.Id) ?? []);
         var interior = ActionEngine.ForbiddenInterior(room, board, figure);
         var massiveDeployment = deploy && figure is not null && ActionEngine.IsMassive(room, figure);
         var ignoreLandingTerrain = placement.IgnoreTerrain || massiveDeployment;
@@ -184,7 +184,9 @@ internal static class StoryPlacement
             { Incapacitated = other.IsIncapacitated }).ToArray();
         var movement = new MovementEngine(map.Width, map.Height, terrain,
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), marker, figures,
-            new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute"), ignoreEdge: ignoreEdge);
+            new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute"), ignoreEdge: ignoreEdge,
+            hostileCells: movementSeat is null || room.Package.Tokens.Any(def => def.Id == token.DefId && def.HostileFigure)
+                ? null : TableGeometry.GroundCells(board, room.Package, def => def.HostileFigure));
         return movement.Reach(spaces, countSpaces: movementSeat is null).Where(item => item.CanEnd).Select(item => item.Cell).ToHashSet();
     }
 
