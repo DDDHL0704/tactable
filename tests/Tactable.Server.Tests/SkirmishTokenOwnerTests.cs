@@ -220,6 +220,28 @@ public sealed class SkirmishTokenOwnerTests
     }
 
     [Fact]
+    public async Task UncarriedFilterExcludesTokensHeldByEitherSide()
+    {
+        const string score = """
+            {"id":"ground","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["round.end"],"operations":[{"type":"forEachSeat","operations":[
+                {"type":"score","points":1,"per":{"kind":"all","objectKind":"token","tokenDefIds":["battery"],
+                  "carriedBy":"none"}}]}]}
+            """;
+        await using var game = new Game();
+        await game.Join(await Package(game, [new("battery", 1, 1), new("battery", 3, 1)], [new(["battery"])], score));
+        var red = await Place(game, "p1", 3, 1, 2);
+        await Place(game, "p2", 3, 4, 1);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var started = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        await game.Red.Apply(new { type = "token.pickup", figureId = red.FigureIds[0],
+            tokenId = started.Tokens.Single(token => token.X == 1).Id }, game.Token);
+        await game.Red.Apply(new { type = "activation.end" }, game.Token);
+        var ended = await game.Blue.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal((1, 1), (Points(ended, "p1"), Points(ended, "p2")));
+    }
+
+    [Fact]
     public async Task TokensCanBeFilteredByNearbyTokens()
     {
         await using var game = new Game();

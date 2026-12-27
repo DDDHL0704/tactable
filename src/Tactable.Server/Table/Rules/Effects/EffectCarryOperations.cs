@@ -8,13 +8,18 @@ internal sealed partial class EffectExecution
     private bool IsCarrying(EffectTarget target, CarryingSpec spec) => target.Figure is { } figure
         && SkirmishCarry.Carried(Board, figure.Id, spec.TokenDefIds).Count() >= (spec.MinCount ?? 1);
 
-    private bool IsCarriedBy(EffectTarget token, string bearer) =>
-        Board.Interaction.Carriers.TryGetValue(token.Id, out var figureId) && bearer switch
+    private bool IsCarriedBy(EffectTarget token, string bearer)
+    {
+        if (!Board.Interaction.Carriers.TryGetValue(token.Id, out var figureId))
+            return bearer == "none";
+        return bearer switch
         {
             "owner" or "opponent" => Board.Figures.Find(figure => figure.Id == figureId)?.Owner
                 == (bearer == "owner" ? Seat : EffectRuntime.Opponent(Seat)),
+            "none" => false,
             _ => figureId == Reference(bearer)
         };
+    }
 
     // 弃掉的标记离开地图。放下的标记留在棋子所在格，别人还能再拾取。
     private void ReleaseCarried(bool drop)
