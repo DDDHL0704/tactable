@@ -141,11 +141,20 @@ internal sealed partial class BoardActions
         if (!surgeFunded && window?.MaxTotalCost is { } maximum && cost > maximum - window.SpentThreat)
             throw new OperationError($"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
         var pending = new StatusPlacementOrder(group.Id, placing, reinforce, cost, [], OptionalDeployment: optionalDeployment);
+        var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
+        var anywhere = !surgeFunded && requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true;
         if (order.PreviewWithoutPlacement)
         {
             // 减费可能改变人数。首格候选已保证其余棋子也放得下，不必替玩家选落点。
-            if (requiredRegion is not null && RankedStatusCells(pending, requiredRegion, automatic: true)([]).Length == 0)
-                throw new OperationError("指定部署区放不下全部棋子");
+            if (anywhere)
+            {
+                var excluded = optionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
+                var available = StoryPlacement.Candidates(room, board, new("p1"), null, [], placing[0], deploy: true, excluded: excluded);
+                if (!available.Any(cell => CanFitRemaining(available, cell, placing[0], placing.Length - 1)))
+                    throw new OperationError("没有足够的合法部署格");
+            }
+            else if (RankedStatusCells(pending, requiredRegion, automatic: true)([]).Length == 0)
+                throw new OperationError("部署区放不下全部棋子");
             return "";
         }
 
@@ -155,8 +164,7 @@ internal sealed partial class BoardActions
             && requested.ValueKind == JsonValueKind.Array && requested.GetArrayLength() == figures.Length)
             requested = JsonSerializer.SerializeToElement(requested.EnumerateArray().Take(placing.Length));
         var regionId = order.RegionId;
-        var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
-        if (!surgeFunded && requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true)
+        if (anywhere)
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");

@@ -36,7 +36,7 @@ internal sealed partial class EffectExecution
                 && new BoardActions(rules.Room, Board, Seat, default, rules)
                     .HasEffectInteractionCandidate(actorId, expression.AsHero == true),
             "markerCount" => MarkerCountMatches(expression),
-            "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
+            "compare" => Compare(ComparisonOperand(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => HasTag(expression.Ref, expression.Tag!),
             "sharedTag" => SharesTag(expression.Ref, expression.OtherRef),
@@ -149,7 +149,15 @@ internal sealed partial class EffectExecution
     }
 
     private JsonElement ComparisonValue(JsonElement value) => value.ValueKind == JsonValueKind.Object
-        ? Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref"))) : value;
+        ? ComparisonOperand(EffectRuntime.Text(EffectRuntime.Field(value, "ref"))) : value;
+
+    private JsonElement ComparisonOperand(string? key)
+    {
+        // 出牌门槛和判胜都看总分。支付选项、费用与实际转移仍读已得分。
+        if (state.Trigger.Timing == RuleTiming.CommandCardPlay && key is "vp-p1" or "vp-p2")
+            return JsonSerializer.SerializeToElement(SkirmishBonusPoints.Score(Board, key[3..]));
+        return Value(key);
+    }
 
     private static bool Compare(JsonElement actual, string comparison, JsonElement expected)
     {
@@ -474,7 +482,7 @@ internal sealed partial class EffectExecution
                     && (minimumFigureCost is null || figureCost >= minimumFigureCost)) &&
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
-                (spec.Kind != "adjacent" || Distance(item) == 1 && !AcrossLookoutWall(item)) &&
+                (spec.Kind != "adjacent" || Adjacent(item)) &&
                 (spec.TokensOnly != true || item.Figure is null) &&
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
                     && (spec.Range is null || distance <= spec.Range && (spec.Range != 1 || !AcrossLookoutWall(item)))
@@ -507,6 +515,13 @@ internal sealed partial class EffectExecution
             result = result.Select(item => (Item: item, Distance: Distance(item))).Where(item => item.Distance is not null)
                 .GroupBy(item => item.Distance).MinBy(group => group.Key)?.Select(item => item.Item).ToArray() ?? [];
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
+
+        bool Adjacent(EffectTarget target)
+        {
+            if (target.Kind == "door" || anchor!.Kind == "door" || TestTeamDistance(anchor, target) is not null)
+                return Distance(target) == 1 && !AcrossLookoutWall(target);
+            return Points(anchor).Any(from => Points(target).Any(to => geometry!.IsAdjacent(from, to)));
+        }
 
         int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??
             (from origin in Points(anchor!)

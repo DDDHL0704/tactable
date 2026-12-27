@@ -3003,7 +3003,7 @@ public sealed class EffectRuntimeTests
             """
             {"type":"move","target":{"kind":"enemy","objectKind":"figure","range":3,"lineOfSight":true,"baseSize":{"w":1,"h":1}},
              "mode":"push","points":1,"requireCandidate":true,"allowStay":true,"optional":true,
-             "resolveMovementHooks":true,"storeAs":"pulled",
+             "storeAs":"pulled",
              "destination":{"kind":"adjacent","objectKind":"space","anchor":"source.figure"}}
             """,
             """
@@ -9114,6 +9114,78 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, finished.Figures.Single(figure => figure.Id == blueId).Damage);
     }
 
+    [Theory]
+    [InlineData("@skip", false, true)]
+    [InlineData("yes", false, false)]
+    [InlineData("yes", true, true)]
+    public async Task RoundEndScoringWaitsForActualRecovery(string answer, bool blocked, bool defeated)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effects = new List<EffectDef>
+        {
+            Effect("pulse", "unit", Enemy, RuleTiming.RoundEnd,
+                """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}""",
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":4}"""),
+            Effect("rescue", "unit", Unit, RuleTiming.FigureBeforeDefeat,
+                """{"type":"choose","choiceId":"save","source":[{"id":"yes","label":"恢复"}],"required":false,"prompt":"是否恢复"}""",
+                """
+                {"type":"if","condition":{"type":"compare","ref":"choice.save","operator":"eq","value":"yes"},
+                 "then":[{"type":"recover","resource":"damage","target":{"kind":"self"},"amount":2}]}
+                """),
+            Effect("bonus", "unit", Enemy, RuleTiming.FigureDefeated,
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""")
+        };
+        if (blocked)
+            effects.Add(Effect("block", "unit", Unit, RuleTiming.DamageRecoverCheck,
+                """{"type":"blockDamageRecovery"}""") with { Mode = "passive" });
+        var room = await Create(http, token, [.. effects], package => NestedAttackPackage(package, redHealth: 3));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var id = (await Place(red, "p1", 1, 1, token)).FigureIds[0];
+        await Place(blue, "p2", 2, 1, token);
+        var pending = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(0, pending.Trackers.Single(t => t.Id == "vp-p2").Value);
+        var view = await red.Apply(Choose(pending, answer), token);
+        Assert.Equal(defeated, view.Figures.Single(f => f.Id == id).Defeated);
+        Assert.Equal(defeated ? 5 : 4, view.Trackers.Single(t => t.Id == "vp-p2").Value);
+    }
+
+    [Fact]
+    public async Task DamageWaitsForLastAttackAndDefeatBeforeScoring()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("charge", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}""",
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}"""),
+            Effect("defeat-bonus", "unit", Unit, RuleTiming.FigureDefeated,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":5}"""),
+            Effect("last-attack", "unit", Enemy, RuleTiming.FigureBeforeDefeat,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}"""),
+            Effect("check-score", "unit", Unit, RuleTiming.AttackDeclare,
+                """{"type":"choose","choiceId":"report","source":[{"id":"ok","label":"继续"}],"required":true,"prompt":"核对得分"}""")
+        ], package => NestedAttackPackage(package, blueHealth: 3));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var pending = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(0, pending.Trackers.Single(t => t.Id == "vp-p1").Value);
+        var finished = await red.Apply(Choose(pending, "ok"), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(blueId, Assert.Single(finished.Rolls).AttackerFigureId);
+        Assert.True(finished.Figures.Single(f => f.Id == blueId).Defeated);
+        Assert.Equal(6, finished.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
     [Fact]
     public async Task FigureCanAttackBeforeItsPendingDefeat()
     {
@@ -11011,7 +11083,7 @@ public sealed class EffectRuntimeTests
              "maxCount":1,"storeAs":"selected","prompt":"选择撞击目标"}
             """,
             """
-            {"type":"damage","target":{"kind":"context","selector":"selected"},"amount":2,"resolveDamageHooks":true}
+            {"type":"damage","target":{"kind":"context","selector":"selected"},"amount":2}
             """,
             """
             {"type":"move","target":{"kind":"context","selector":"selected","objectKind":"figure","baseSize":{"w":1,"h":1}},
@@ -14831,6 +14903,33 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 11)]
+    public async Task DirectDefeatKeepsDefeatWindowWithoutSufferingDamage(bool direct, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("strike", "unit", Unit, RuleTiming.ActivationStart, direct
+                ? """{"type":"defeat","target":{"kind":"enemy","range":1}}"""
+                : """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}"""),
+            Effect("injured", "unit", Unit, RuleTiming.FigureDamageSuffered,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":10}"""),
+            Effect("before-loss", "unit", Unit, RuleTiming.FigureBeforeDefeat,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+        ], package => NestedAttackPackage(package, blueHealth: 3));
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.True(view.Figures.Single(f => f.Id == target).Defeated);
+        Assert.Equal(expected, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData(5, 36, false, false)]
     [InlineData(6, 37, false, false)]
     [InlineData(1, 39, false, false)]
@@ -15945,9 +16044,11 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ForcedRerollSeparatesDieSelectionFromReplacementAndResponse(bool replace)
+    [InlineData(false, "opponentRerolls")]
+    [InlineData(true, "opponentRerolls")]
+    [InlineData(true, "rolledByOwner")]
+    [InlineData(true, "all")]
+    public async Task ForcedRerollSeparatesDieSelectionFromReplacementAndResponse(bool replace, string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -15958,7 +16059,8 @@ public sealed class EffectRuntimeTests
             Effect("response", "card", card, RuleTiming.DiceReroll, """{"type":"removeRerolledResult"}""") with
                 { Source = new("card", card) { CommandResponse = "support" } },
             Effect("retry", "unit", "p2-unit-1", RuleTiming.AttackRoll,
-                """{"type":"rerollDie","pool":"attack","count":1,"choose":"required","opponentRerolls":true}""")
+                mode == "all" ? """{"type":"rerollDie","pool":"attack","count":2,"rolledByOwner":true}""" :
+                $$"""{"type":"rerollDie","pool":"attack","count":1,"choose":"required","{{mode}}":true}""")
         ], demo => demo with
         {
             Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
@@ -15977,21 +16079,34 @@ public sealed class EffectRuntimeTests
         await red.Apply(new { type = "activation.start", groupId = user.Id }, token);
         var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = user.FigureIds[0],
             target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
-        Assert.Null(attack.Action.Choice!.Options);
         var view = await blue.View(v => v.Seq == attack.Seq, token);
-        Assert.Equal(["0", "1"], view.Action.Choice!.Options!.Select(o => o.Id));
-        view = await blue.Apply(Choose(view, "1"), token);
+        TableView? first = null;
+        if (mode == "all")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            first = await red.Apply(Choose(attack, "0"), token);
+            Assert.DoesNotContain(Assert.Single(first.Rolls).Dice, die => die.Rerolled);
+            view = await blue.View(v => v.Seq == first.Seq, token);
+        }
+        else
+        {
+            Assert.Null(attack.Action.Choice!.Options);
+            Assert.Equal(["0", "1"], view.Action.Choice!.Options!.Select(o => o.Id));
+            view = await blue.Apply(Choose(view, "1"), token);
+        }
         if (replace)
         {
             Assert.Null(view.Action.Choice!.Options);
-            var prompt = await red.View(v => v.Seq == view.Seq, token);
+            var prompt = first ?? await red.View(v => v.Seq == view.Seq, token);
             Assert.All(prompt.Action.Choice!.Options!, o => Assert.StartsWith("1", o.Id));
             var changed = await red.Apply(Choose(prompt, "1:extra"), token);
             view = await blue.View(v => v.Seq == changed.Seq, token);
         }
         var resolved = await blue.Apply(Choose(view, enemy.FigureIds[0]), token);
+        if (mode == "all")
+            resolved = await blue.Apply(Choose(resolved, "1"), token);
         var dice = Assert.Single(resolved.Rolls).Dice;
-        Assert.False(dice[0].Rerolled);
+        Assert.Equal(mode == "all", dice[0].Rerolled);
         Assert.True(dice[1].Rerolled);
         Assert.Equal(replace ? "extra" : "aim", dice[1].DieId);
         Assert.True(dice[1].ResultRemoved);

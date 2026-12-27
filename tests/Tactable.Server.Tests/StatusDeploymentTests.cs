@@ -795,7 +795,9 @@ public sealed class StatusDeploymentTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task StrictWindowOffersLargeGroupOnlyWhenTheWholeBaseFits(bool indoor)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task WindowOffersLargeGroupOnlyWhenTheWholeBaseFits(bool indoor, bool strict = true)
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -818,6 +820,23 @@ public sealed class StatusDeploymentTests
             [{"type":"tracker.set","id":"threat","value":9},
              {"type":"deploy.openWindow","regionId":"depot","strictRegion":true}]
             """);
+        if (!strict)
+        {
+            script["setup"]!["actions"]![1] = JsonNode.Parse("""{"type":"deploy.openWindow"}""");
+            if (indoor)
+            {
+                var terrain = package["maps"]![0]!["terrain"]!.AsArray();
+                var inside = new JsonArray();
+                for (var y = 0; y < terrain.Count; y++)
+                {
+                    var row = terrain[y]!.GetValue<string>();
+                    for (var x = 0; x < row.Length; x++)
+                        if (row[x] != '_')
+                            inside.Add(new JsonArray(x, y));
+                }
+                package["maps"]![0]!["interiorCells"] = inside;
+            }
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);

@@ -2305,6 +2305,7 @@ public sealed class CampaignAgendaTests
     [InlineData(0, null)]
     [InlineData(1, "@skip")]
     [InlineData(1, "play")]
+    [InlineData(1, "skip-both")]
     public async Task SecretAgendaPaysThreatOnlyAfterConfirmation(int threat, string? decision)
     {
         await using var app = new TactableApp();
@@ -2323,6 +2324,17 @@ public sealed class CampaignAgendaTests
                  "operations":[{"type":"changeMarker","target":{"kind":"context","selector":"activation.figure"},
                    "markerId":"signal","delta":1}]}
                 """));
+            if (decision == "skip-both")
+            {
+                package["effects"]!.AsArray().Last()!["orderBy"] = "controller";
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"retire","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                     "mode":"triggered","timing":["activation.start"],"orderBy":"controller",
+                     "operations":[{"type":"choose","choiceId":"leave","source":["发动"],"required":false,"prompt":"是否发动"},
+                       {"type":"if","condition":{"type":"compare","ref":"choice.leave","operator":"eq","value":"发动"},
+                        "then":[{"type":"defeat","target":{"kind":"self"}}]}]}
+                    """));
+            }
         });
         var cardId = await HoldSecretAgenda(game);
         var room = await game.Open("first");
@@ -2346,6 +2358,19 @@ public sealed class CampaignAgendaTests
         {
             Assert.Null(offered.Action.Choice);
             Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
+            return;
+        }
+
+        if (decision == "skip-both")
+        {
+            var options = offered.Action.Choice!.Options!;
+            Assert.Single(options, option => option.Label.Contains("立即自毁"));
+            Assert.Single(options, option => option.Id == "@skip");
+            var skipped = await Choose(officer, offered, "@skip", token);
+            Assert.Null(skipped.Action.Choice);
+            Assert.Equal(threat, Threat(skipped));
+            Assert.False(skipped.Figures.Single(item => item.Id == figureId).Defeated);
+            Assert.Contains(Cards(skipped, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
             return;
         }
 

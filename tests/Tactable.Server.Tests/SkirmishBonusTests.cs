@@ -66,6 +66,41 @@ public sealed class SkirmishBonusTests
         Assert.Equal((6, 6), Values(await game.Red.Apply(new { type = "undo" }, game.Token), "bonus"));
     }
 
+    [Theory]
+    [InlineData("p1", 24, true)]
+    [InlineData("p1", 25, false)]
+    [InlineData("p2", 24, true)]
+    [InlineData("p2", 25, false)]
+    public async Task RoundCommandComparesTotalButAwardsOnlyEarnedPoints(string seat, int earned, bool offered)
+    {
+        await using var game = new Game();
+        var card = $"{seat}-card-01";
+        var effect = $$$"""
+            {"id":"signal","schemaVersion":1,"source":{"kind":"card","ref":"{{{card}}}"},
+             "mode":"triggered","timing":["card.commandPlay"],
+             "conditions":{"type":"compare","ref":"vp-{{{seat}}}","operator":"lte","value":30},
+             "operations":[{"type":"resource","resourceId":"vp-{{{seat}}}","target":"owner","delta":1}]}
+            """;
+        var package = await Package(game, new(6, Held), [new("beacon", 1, 1)], effect);
+        await game.Join(package with
+        {
+            Cards = package.Cards.Select(c => c.Id == card
+                ? c with { CommandWindow = "round.start", CommandRequiresMatch = true } : c).ToArray()
+        });
+        var actor = seat == "p1" ? game.Red : game.Blue;
+        await Place(game, seat, 1, 0);
+        await Place(game, seat == "p1" ? "p2" : "p1", 9, 0);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        await actor.Apply(new { type = "tracker.set", trackerId = $"vp-{seat}", value = earned }, game.Token);
+        await actor.Apply(new { type = "card.add", zoneId = $"{seat}-hand", defId = card }, game.Token);
+        var next = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal(offered, next.Action.Choice is not null);
+        if (offered)
+            next = await game.Choose(actor, seat == "p1" ? next : await game.Pending(actor, next), "play");
+        Assert.Equal(earned + (offered ? 1 : 0), next.Trackers.Single(t => t.Id == $"vp-{seat}").Value);
+        Assert.Equal(6, next.Trackers.Single(t => t.Id == $"bonus-{seat}").Value);
+    }
+
     [Fact]
     public async Task BonusCountsTowardVictory()
     {
