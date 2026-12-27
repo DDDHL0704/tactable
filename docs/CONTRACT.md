@@ -1737,10 +1737,12 @@ type Roll = {
 
 遭遇战胜利分用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
-战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。这段待选期间，`TableView.statusStarting` 为 `true`，顶栏显示“状态阶段开始”。此时 `phase` 仍为 `activation`，可用操作仍以 `action.available` 为准。其他时候省略该字段。任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
+战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。从阶段开始到转入部署前，双方在待选期间都收到 `TableView.statusStarting: true`，顶栏显示“状态阶段”。这包括 `round.beforeStatus`、本轮常规威胁和盟友追加威胁的响应，以及它们引出的待选。待选期间 `phase` 仍为 `activation`，可用操作仍以 `action.available` 为准。进入部署或任务结束后省略该字段，其他时点单独调整威胁也不会显示它。
+
+任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
 
 - 战役 `round.beforeStatus` 在计算本轮应得威胁前触发。可用主动效果响应并使用 `modifyThreatLevel` 影响本轮发放。待选完成后才进入部署和增援。
-- `resource.beforeIncrease` 在战役威胁正向增量入账前触发，可用主动效果响应。此时可读 `resource.id`（`threat`）、`resource.source` 和 `resource.increase`（扣除先前响应后，本次尚待增加的点数）。来源为状态阶段 `status`、开场盟友部署 `openingAlly`、效果操作 `effect`、剧情调整 `mission` 或手动调整 `adjust`。
+- `resource.beforeIncrease` 在战役威胁正向增量入账前触发，可用主动效果响应。此时可读 `resource.id`（`threat`）、`resource.source` 和 `resource.increase`（扣除先前响应后，本次尚待增加的点数）。来源为状态阶段常规威胁 `status`、状态阶段盟友追加威胁 `allyStatus`、开场盟友部署 `openingAlly`、效果操作 `effect`、剧情调整 `mission` 或手动调整 `adjust`。
 - 响应完成后把剩余增量加到当前威胁，沿用威胁值 0 至 20 的范围，再续跑调用的效果或剧情。威胁已达 20、剧情禁止增加、直接设置计数器或增量不大于零时跳过响应窗口。
 - 剧本可用第 11 节的 `status.setRules` 调整状态阶段。`increaseThreat: false` 只跳过按威胁等级增加威胁。`optionalDeployment: false` 禁止常规状态阶段的整组部署，候选 `deployableGroupIds` 为空，提交部署请求会报错。增援、独立的剧本部署窗口、涌动付费的效果和换轮仍照常处理。
 - 备战区的部署组可通过手动建组或载入方案准备。未揭示的剧本预备组继续等剧本部署。首次部署付整组费用，非独特组全灭后回手，再部署也付整组费用。独特组按名称限制重复上场，全灭后本任务不能再次部署。旧房间从仍保存的全灭组补记独特组。依据《规则参考手册》第 10–11、25 页。

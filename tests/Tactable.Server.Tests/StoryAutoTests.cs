@@ -313,9 +313,14 @@ public sealed class StoryAutoTests
               "mode":"script","timing":["mission.event"],
               "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"signal"},
               "operations":[{"type":"choose","choiceId":"signal-cell","required":true,"prompt":"选择信号格",
-                "source":{"kind":"playerChoice","objectKind":"space"}}],"logZh":"已检查信号。"}]
+                "source":{"kind":"playerChoice","objectKind":"space"}}],"logZh":"已检查信号。"},
+             {"id":"relay-choice","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["round.beforeStatus"],
+              "operations":[{"type":"choose","choiceId":"relay-cell","required":true,"prompt":"选择中继格",
+                "source":{"kind":"playerChoice","objectKind":"space"}}],"logZh":"已设置中继。"}]
             """);
-        package["effects"]![0]!["source"]!["ref"] = package["scenarios"]![0]!["id"]!.GetValue<string>();
+        foreach (var effect in package["effects"]!.AsArray())
+            effect!["source"]!["ref"] = package["scenarios"]![0]!["id"]!.GetValue<string>();
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
@@ -344,8 +349,15 @@ public sealed class StoryAutoTests
         Assert.True(waiting.Groups.Single(item => item.Id == group.Id).Activated);
         Assert.Equal("choicePending", (await guard.Do(new { type = "round.statusDone" }, token)).Code);
 
-        var result = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+        var followUp = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
             optionId = choice.Options![0].Id, seq = paused.Seq, requestId = "choose-signal-cell" }, token);
+        var relay = Assert.IsType<ChoiceView>(followUp.Action.Choice);
+        Assert.Equal("选择中继格", relay.Prompt);
+        Assert.True(followUp.StatusStarting);
+        Assert.Equal("activation", followUp.Phase);
+        Assert.Equal(before.Trackers, followUp.Trackers);
+        var result = await hero.Apply(new { type = "choice.resolve", choiceId = relay.Id,
+            optionId = relay.Options![0].Id, seq = followUp.Seq, requestId = "choose-relay-cell" }, token);
         Assert.Equal(paused.Seq, result.Seq);
         Assert.Equal("status", result.Phase);
         Assert.Null(result.Action.Choice);
