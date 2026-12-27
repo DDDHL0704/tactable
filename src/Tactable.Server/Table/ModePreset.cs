@@ -143,10 +143,13 @@ internal static class ModePreset
     {
         if (after < before)
             return $"威胁减少 {before - after} 点，{before} → {after}";
+        // 已经封顶时，公开战报不能透露私下剧情是否暂停了增长。
+        if (before == ThreatLimit && after == before)
+            return $"威胁已到上限，保持 {after} 点";
         if (board.Story?.TrackersWithIncreaseBlocked.Contains(Threat) == true)
             return "剧情禁止威胁增长";
         if (after == before)
-            return after == ThreatLimit ? $"威胁已到上限，保持 {after} 点" : $"威胁保持 {after} 点";
+            return $"威胁保持 {after} 点";
         var limit = after == ThreatLimit ? "，已到上限" : "";
         return $"{source}增加 {after - before} 点威胁，{before} → {after}{limit}";
     }

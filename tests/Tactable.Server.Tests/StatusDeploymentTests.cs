@@ -364,6 +364,46 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task CappedThreatReportDoesNotRevealPrivateGrowthBlockToHeroes()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var check = package["scenarios"]![0]!["script"]!["events"]![0]!;
+        check["audience"] = "p1";
+        check["actions"] = JsonNode.Parse("""[{"type":"tracker.blockIncrease","id":"threat","active":true}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        async Task<string> HeroReport(bool blocked)
+        {
+            using var client = app.CreateClient();
+            await using var hero = new TableSession(app);
+            await using var commander = new TableSession(app);
+            var room = await StoryEngineTests.Start(client, hero.PlayerId, token);
+            await commander.Join(room, "指挥员", "p1", token);
+            await hero.Connect(room, "运输队", token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, token);
+            await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+            if (blocked)
+            {
+                var hidden = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
+                Assert.Contains(hidden.Log, entry => entry.Text.Contains("暂停增长"));
+            }
+            var status = await hero.Apply(new { type = "round.end" }, token);
+            Assert.Equal(20, Threat(status));
+            Assert.DoesNotContain(status.Log, entry => entry.Text.Contains("暂停增长"));
+            return Assert.Single(status.Log, entry => entry.Seq == status.Seq && entry.Text.Contains("威胁")).Text;
+        }
+
+        var normal = await HeroReport(false);
+        Assert.Contains("威胁已到上限，保持 20 点", normal);
+        Assert.Equal(normal, await HeroReport(true));
+    }
+
+    [Fact]
     public async Task StoryCanLimitStatusThreatAndDeploymentIndependently()
     {
         await using var app = new TactableApp();
