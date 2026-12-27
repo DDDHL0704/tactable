@@ -1145,8 +1145,9 @@ public sealed class CampaignLoadoutTests
     [InlineData(true, true, false)]
     [InlineData(false, false, false)]
     [InlineData(false, true, true)]
+    [InlineData(true, true, false, true)]
     public async Task CarriedModificationRespondsOnlyToMeleeFromTheSpecifiedEffect(
-        bool inserted, bool attached, bool leaveRifleBehind)
+        bool inserted, bool attached, bool leaveRifleBehind, bool borrowed = false)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -1173,6 +1174,12 @@ public sealed class CampaignLoadoutTests
                  "operations":[{"type":"modifyRoll","roll":"current","field":"damage","delta":3}]}
                 """));
 
+            if (borrowed)
+                effects.Add(JsonNode.Parse("""
+                    {"id":"call-probe","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                     "mode":"triggered","timing":["activation.start"],
+                     "operations":[{"type":"resolveAbility","effectId":"scout-probe"}]}
+                    """));
             effects.Add(JsonNode.Parse(inserted ? """
                 {"id":"scout-probe","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
                  "mode":"triggered","timing":["activation.start"],
@@ -1185,6 +1192,11 @@ public sealed class CampaignLoadoutTests
                    "attack":{"type":"melee","dice":["strike"]}},
                    {"type":"extraAttack","attacker":{"kind":"self"},"attack":{"type":"ranged","dice":["aim"]}}]}
                 """));
+            if (borrowed)
+            {
+                effects.Last()!["mode"] = "activated";
+                effects.Last()!["timing"] = JsonNode.Parse("""["effect.activate"]""");
+            }
         });
         var campaign = await JoinHeroes(game);
         var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;

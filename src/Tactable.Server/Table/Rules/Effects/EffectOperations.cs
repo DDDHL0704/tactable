@@ -251,6 +251,13 @@ internal sealed partial class EffectExecution
 
     private void ResolveAbility()
     {
+        if (Step.FinishAbility is { } completion)
+        {
+            var start = rules.AppendedHookIndex;
+            EnqueueCompletion(completion, Step.AbilityId);
+            WaitForAppendedHooks(start, EffectRuntime.AbilityContinuationId);
+            return;
+        }
         if (Step.AbilityDepth >= 8)
             throw new OperationError("能力引用嵌套超过上限");
         var id = ArgText("effectId")!;
@@ -279,9 +286,15 @@ internal sealed partial class EffectExecution
             for (var use = 0; use < times; use++)
                 Board.Effects.Uses.Add(new(useId, Board.Round, activationId));
         }
-        var steps = Enumerable.Range(0, times)
-            .SelectMany(_ => ability.Operations.Select(operation => new EffectStep(operation,
-                Step.DefaultTarget, target, Step.AbilityDepth + 1, Seat: Step.Seat))).ToArray();
+        // 每次引用单独结束。原编号随嵌套选择、攻击和存档一起保留，费用仍只收外层。
+        var steps = new List<EffectStep>();
+        for (var i = 0; i < times; i++)
+        {
+            steps.AddRange(ability.Operations.Select(operation => new EffectStep(operation,
+                Step.DefaultTarget, target, Step.AbilityDepth + 1, Seat: Step.Seat, AbilityId: id)));
+            if (ability.Completion is not null)
+                steps.Add(Step with { AbilityId = id, FinishAbility = ability.Completion });
+        }
         state.Steps.InsertRange(1, steps);
     }
 
@@ -503,7 +516,7 @@ internal sealed partial class EffectExecution
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
         state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation =>
-            new EffectStep(operation, target.Id, Seat: Step.Seat))));
+            new EffectStep(operation, target.Id, AbilityDepth: Step.AbilityDepth, Seat: Step.Seat, AbilityId: Step.AbilityId))));
     }
 
     private EffectTarget[] OrderedSelection(TargetSpec spec)
@@ -1146,7 +1159,7 @@ internal sealed partial class EffectExecution
             CountsAsAction: Arg("countsAsAction").ValueKind == JsonValueKind.True,
             Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
             Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
-            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: Definition.Id)
+            CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: AttackOrigin)
             { Source = ChoiceSource, PartOfPaidAction = state.ActionPayerId == figure.Id };
 
     private string? ResolveAttackWeapon(string? selector) => selector switch
@@ -1270,7 +1283,7 @@ internal sealed partial class EffectExecution
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, rules.Board, attacker) is not null)
             return false;
         var actions = new BoardActions(rules.Room, Board, AttackControllerSeat(attacker, Read<bool>("controlAttacker")),
-            default, attackSourceEffectId: Definition.Id);
+            default, attackSourceEffectId: AttackOrigin);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
@@ -1333,7 +1346,7 @@ internal sealed partial class EffectExecution
         }
 
         var controllerSeat = AttackControllerSeat(attacker, Read<bool>("controlAttacker"));
-        var actions = new BoardActions(rules.Room, Board, controllerSeat, default, attackSourceEffectId: Definition.Id);
+        var actions = new BoardActions(rules.Room, Board, controllerSeat, default, attackSourceEffectId: AttackOrigin);
         AttackTarget? target = null;
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
@@ -1381,10 +1394,11 @@ internal sealed partial class EffectExecution
         // 首击锁定次数。每次只排下一击，重新挑选合法目标，无目标时自然结束。
         if (count > 1)
             state.Steps.Insert(1, Step with { AttacksLeft = count - 1 });
+        var origin = AttackOrigin;
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
-            excludedTargetIds, excludedWeaponCardId, controllerSeat, sourceEffectId: Definition.Id,
+            excludedTargetIds, excludedWeaponCardId, controllerSeat, sourceEffectId: origin,
             borrowedWeapons: borrowedWeapons);
         attackStarted = true;
     }
