@@ -180,8 +180,8 @@ export const sampleStory: StoryState = {
   script: {
     setup: { instructions: t("把两个终端标记暗面朝上，随机放在三号仓里的两个红点上。") },
     results: [
-      { id: "escaped", winner: "p2", story: t("船在黎明前离了港。") },
-      { id: "held", winner: "p1", story: t("天亮了，码头还封着。") },
+      { id: "escaped", winner: "p2", story: t("船在黎明前离了港。"), rewards: [{ seat: "p2", kind: "value", name: "经验", amount: 1, unit: "eachHero" }] },
+      { id: "held", winner: "p1", story: t("天亮了，码头还封着。"), rewards: [{ seat: "p1", kind: "value", name: "影响力", amount: 1 }] },
     ],
   },
   result: {

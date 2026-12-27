@@ -13,6 +13,8 @@ import { MapThumb } from "../table/MapThumb";
 import { origName, zhName } from "../table/labels";
 import {
   bookName,
+  resultRewards,
+  resultSummaries,
   sideName,
   storyOrig,
   storyZh,
@@ -363,9 +365,6 @@ export function useArm(seq?: number, ms = 3000) {
   return { armed, press };
 }
 
-/** 一段剧情文字的第一句，列表里当摘要用。 */
-const firstLine = (t: StoryText) => storyZh(t).split(/\n+/)[0];
-
 /**
  * 指挥官方才看得到的剧本控制，放在指挥官自己的侧栏里：
  * 开局摆不下要手动处理的提示、平台判断不了要点一下的事件、人工裁定结束任务。
@@ -378,15 +377,18 @@ export function StoryCommand(props: {
   /** 换图事件：按钮改成“换图”，点了打开换图规划，不用点两下。 */
   switches?: Set<string>;
   results: MissionScript["results"];
+  /** 算结局奖励要用的：哪本故事书、几名英雄、现在的计数。 */
+  rewardsAt: Parameters<typeof resultRewards>[1];
   note?: string | null;
   onTrigger: (eventId: string) => void;
   onSwitch?: (eventId: string) => void;
   onEnd: (resultId: string) => void;
 }) {
-  const { book, notes, pending, switches, results, note, onTrigger, onSwitch, onEnd } = props;
+  const { book, notes, pending, switches, results, rewardsAt, note, onTrigger, onSwitch, onEnd } = props;
   const { armed, press } = useArm();
   if (!notes.length && !pending.length && !results.length) return null;
   const s = skin(book, "p1", "story-pending sk-panel");
+  const summaries = resultSummaries(results);
   return (
     <section className={s.className} style={s.style}>
       {notes.length > 0 && (
@@ -427,17 +429,26 @@ export function StoryCommand(props: {
         <details className="sp-end">
           <summary>结束任务</summary>
           <ul>
-            {results.map((r) => (
-              <li key={r.id} className={r.winner ? `side-${r.winner}` : undefined}>
-                <div>
-                  <b>{r.winner ? `${sideName(book, r.winner)}胜` : "共同结局"}</b>
-                  <span title={storyOrig(r.story)}>{firstLine(r.story)}</span>
-                </div>
-                <button className={armed === `r:${r.id}` ? "armed" : undefined} onClick={() => press(`r:${r.id}`, () => onEnd(r.id))}>
-                  {armed === `r:${r.id}` ? "确认结束" : "结束"}
-                </button>
-              </li>
-            ))}
+            {results.map((r, i) => {
+              const rewards = resultRewards(r.rewards, rewardsAt);
+              return (
+                <li key={r.id} className={r.winner ? `side-${r.winner}` : undefined}>
+                  <div>
+                    <b>{r.winner ? `${sideName(book, r.winner)}胜` : "共同结局"}</b>
+                    <span title={storyOrig(r.story)}>{summaries[i]}</span>
+                    {/* 写“另得”：这里只有结局自带的，任务和路线给的不算在内，合计在结算页。 */}
+                    {(["p1", "p2"] as const).map((o) => rewards[o].length > 0 && (
+                      <small key={o}>
+                        {sideName(book, o)}另得 {rewards[o].join(" · ")}
+                      </small>
+                    ))}
+                  </div>
+                  <button className={armed === `r:${r.id}` ? "armed" : undefined} onClick={() => press(`r:${r.id}`, () => onEnd(r.id))}>
+                    {armed === `r:${r.id}` ? "确认结束" : "结束"}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}

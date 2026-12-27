@@ -1,7 +1,7 @@
 // 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
 // 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSide, ItemCategory, MapDef, Resource, Seat, UnitDef } from "../api/types";
+import type { CampaignSide, ItemCategory, MapDef, Resource, Seat, Tracker, UnitDef } from "../api/types";
 import { zhName } from "../table/labels";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
@@ -200,12 +200,32 @@ export type StoryRegion = {
 /** 一次任务里换上来的整张地图（第 11 节扩展书补充）。开局阶段固定叫 initial，用场景本身的地图。 */
 export type StoryMapStage = { id: string; map: MapDef; regions?: StoryRegion[] | null; doors?: StoryDoor[] | null };
 
+/** 剧本里写好的一个结局。rewards 只是这个结局自带的，任务、路线另给的不在里面。 */
+export type ScriptResult = { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null; rewards?: ScriptReward[] | null };
+
+/** 剧本里写的一条奖励（契约第 11 节的 Reward），只列结束任务的列表用到的字段。 */
+export type ScriptReward = {
+  seat: Seat;
+  kind: "value" | "item" | "note" | "agendaDraw" | "earnedVillain";
+  name: string;
+  nameZh?: string | null;
+  amount?: number | null;
+  unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep" | null;
+  trackerId?: string | null;
+  step?: number | null;
+  when?: RewardWhen | null;
+  text?: string | null;
+  textZh?: string | null;
+  optionalAgendaDraw?: boolean | null;
+};
+type RewardWhen = { type: string; storybookId?: string | null; condition?: RewardWhen | null };
+
 /**
  * 指挥官方收到的完整剧本里，前端用到的部分：结束条件（人工裁定用）、开局提示，
  * 以及换图要用的事件动作和后续地图（第一个动作是 map.switch 的手动事件就是换图事件）。
  */
 export type MissionScript = {
-  results: { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null }[];
+  results: ScriptResult[];
   setup?: { instructions?: StoryText | null } | null;
   events?: {
     id: string;
@@ -482,4 +502,54 @@ export function rewardLines(before: CampaignSide, after: CampaignSide): { label:
     if (d) out.push({ label: label(v), delta: d > 0 ? `+${d} 件` : `${d} 件` });
   }
   return out;
+}
+
+/** 奖励的条件：是哪本故事书的，前端就能判断；别的（谁还在场、救出几个）要等服务器结算，返回 null。 */
+function rewardApplies(when: RewardWhen, storybookId: string): boolean | null {
+  if (when.type === "storybook") return when.storybookId === storybookId;
+  if (when.type !== "not" || !when.condition) return null;
+  const inner = rewardApplies(when.condition, storybookId);
+  return inner === null ? null : !inner;
+}
+
+/**
+ * 结局自带的奖励写成短句，叫法和单位跟结算页的明细（rewardLines、earnedLines）一样，数量按现在的英雄人数和计数算。
+ * 服务器结算时才知道给不给的写“最多”；同一项分几条按条件给的加成一句。
+ */
+export function resultRewards(rewards: ScriptReward[] | null | undefined, at: { storybookId: string; heroes: number; trackers: Tracker[] }): Record<Seat, string[]> {
+  const rows: { seat: Seat; label: string; maybe: boolean; amount: number; unit: string }[] = [];
+  const out: Record<Seat, string[]> = { p1: [], p2: [] };
+  for (const r of rewards ?? []) {
+    const applies = r.when ? rewardApplies(r.when, at.storybookId) : true;
+    if (applies === false) continue;
+    const maybe = applies === null || r.optionalAgendaDraw === true;
+    if (r.kind === "note") {
+      out[r.seat].push(r.textZh?.trim() || r.text || zhName(r));
+      continue;
+    }
+    if (r.kind === "earnedVillain") {
+      out[r.seat].push(`${zhName(r)} ${maybe ? "可能" : ""}永久取得`);
+      continue;
+    }
+    const tracker = Math.max(0, at.trackers.find((t) => t.id === r.trackerId)?.value ?? 0);
+    const times = r.unit === "perHero" ? at.heroes : r.unit === "perTrackerStep" ? Math.floor(tracker / (r.step ?? 1)) : 1;
+    const amount = (r.amount ?? 0) * times;
+    if (!amount) continue;
+    const label = r.unit === "eachHero" ? `每名英雄 ${zhName(r)}` : zhName(r);
+    const unit = r.kind === "item" ? " 件" : r.kind === "agendaDraw" ? " 张" : "";
+    const row = rows.find((x) => x.seat === r.seat && x.label === label && x.maybe === maybe && x.unit === unit);
+    if (row) row.amount += amount;
+    else rows.push({ seat: r.seat, label, maybe, amount, unit });
+  }
+  for (const x of rows) out[x.seat].push(`${x.label} ${x.maybe ? "最多 " : ""}${x.amount > 0 ? "+" : ""}${x.amount}${x.unit}`);
+  return out;
+}
+
+/** 每个结局的摘要：平时用第一段。同一方有几项第一段相同时，改用第一处不同的那一段；没有不同的段就还是第一段（RE-027）。 */
+export function resultSummaries(results: ScriptResult[]): string[] {
+  const texts = results.map((r) => storyZh(r.story).split(/\n+/));
+  return texts.map((mine, i) => {
+    const same = texts.filter((t, j) => results[j].winner === results[i].winner && t[0] === mine[0]);
+    return mine.find((p, n) => same.some((t) => t[n] !== p)) ?? mine[0];
+  });
 }
