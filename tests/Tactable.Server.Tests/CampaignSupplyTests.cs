@@ -371,8 +371,10 @@ public sealed class CampaignSupplyTests
             entry => entry.Text.Contains("急修包"));
     }
 
-    [Fact]
-    public async Task DiscardResponseRecoversOnlySupplyAndKeepsItPrivate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiscardResponseRecoversOnlySupplyAndKeepsItPrivate(bool onDraw)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -385,6 +387,13 @@ public sealed class CampaignSupplyTests
                   "conditions":{"type":"compare","ref":"card.supply","operator":"eq","value":true},
                   "operations":[{"type":"card.move","card":"card.id","destination":"source.cardZone"}]}]
                 """);
+            if (onDraw)
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"inspect-again","nameZh":"核对补给","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                     "mode":"triggered","visibility":"owner","timing":["card.draw"],
+                     "conditions":{"type":"compare","ref":"source.card","operator":"eq","value":{"ref":"card.id"}},
+                     "operations":[{"type":"exhaust","card":"self"}]}
+                    """));
         });
         var scout = Hero(start, "scout");
         var claimed = await game.Hero.Apply(new
@@ -411,7 +420,8 @@ public sealed class CampaignSupplyTests
         var recovered = Assert.Single(recipient.Cards, card => card.Id == supply.Id);
         Assert.True(recovered.Supply);
         Assert.True(recovered.FaceUp);
-        Assert.False(recovered.Exhausted);
+        Assert.Equal(onDraw, recovered.Exhausted);
+        Assert.Equal(onDraw ? 1 : 0, resolved.Log.Count(line => line.Seq == resolved.Seq && line.Text.Contains("核对补给")));
         Assert.Equal("hero-2", recovered.HeroId);
         Assert.DoesNotContain(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == supply.Id);
         Assert.True(Assert.Single(recipient.Cards, card => card.DefId == "hero-start").ExhaustedForTask);
