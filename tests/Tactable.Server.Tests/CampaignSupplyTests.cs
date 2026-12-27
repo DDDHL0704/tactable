@@ -1045,6 +1045,57 @@ public sealed class CampaignSupplyTests
         Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task DepletingHeroCardRemovesOnlyItsHealthAndFinishesSupplySearch(bool activated, bool lethal)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open(customize: package =>
+        {
+            var card = package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "hero-start")!;
+            card["preparation"]!["heroMods"] = new JsonObject { ["health"] = 2 };
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"draw-kit","nameZh":"领取补给","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":0,"exhaustForTask":true},
+                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                  "operations":[{"type":"chooseSupplyCard","target":{"kind":"self"},"cardDefIds":["field-kit"],"prompt":"选择补给牌"}]}]
+                """);
+        });
+        var hero = Hero(opened, "scout");
+        var limit = hero.Health!.Value - 2;
+        await game.Hero.Apply(new { type = "figure.adjust", figureId = hero.Id, damage = lethal ? limit : limit - 1 }, token);
+        var active = await game.Hero.Apply(new { type = "activation.start", groupId = hero.GroupId }, token);
+        Assert.False(Hero(active, "scout").IsWounded);
+        var source = Assert.Single(HeroZone(active).Cards, c => c.DefId == "hero-start");
+        var used = activated
+            ? await game.Hero.Apply(new { type = "effect.activate",
+                effectId = active.Action.Available.Single(a => a.Label == "领取补给").Id }, token)
+            : await game.Hero.Apply(new { type = "card.exhaust", cardId = source.Id, forTask = true }, token);
+        Assert.Equal(lethal, Hero(used, "scout").IsWounded);
+        if (!lethal)
+            Assert.Equal(limit, Hero(used, "scout").Health);
+        if (activated)
+        {
+            var choice = Assert.IsType<ChoiceView>(used.Action.Choice);
+            Assert.Equal("field-kit", Assert.Single(choice.Options!).Id);
+            used = await game.Hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = "field-kit",
+                seq = used.Seq, requestId = Guid.NewGuid().ToString()
+            }, token);
+        }
+        Assert.Equal(activated, HeroZone(used).Cards.Any(c => c.Supply == true));
+        Assert.True(Assert.Single(HeroZone(used).Cards, c => c.Id == source.Id).ExhaustedForTask);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.False(Hero(undone, "scout").IsWounded);
+        Assert.Equal(hero.Health, Hero(undone, "scout").Health);
+        Assert.DoesNotContain(HeroZone(undone).Cards, c => c.Supply == true);
+    }
+
     [Fact]
     public async Task TaskExhaustionSurvivesRestartAndCanBeUndone()
     {
@@ -1215,6 +1266,61 @@ public sealed class CampaignSupplyTests
         Assert.Equal(0, grant.Amount);
         Assert.Equal(0, grant.CrateCount);
         Assert.Equal(275, Credits(preview.Sides));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task NextMissionRestoresOnlyConfiguredHeroMarkersBeforeOpeningEffects(bool persist, bool spendAll)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["storybooks"]![0]!["flow"]!["steps"]![0]!.AsObject().Remove("preparationAfter");
+            if (persist)
+                package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "class-start")!["preparation"] =
+                    new JsonObject { ["persistentHeroMarker"] = "permit" };
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"issue","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                  "mode":"triggered","timing":["mission.start"],
+                  "conditions":{"type":"markerCount","markerId":"permit","operator":"eq","value":0,
+                    "target":{"kind":"playerChoice","objectKind":"hero","includeWithdrawn":true,"includeIncapacitated":true}},
+                  "operations":[{"type":"forEachTarget","limit":256,
+                    "target":{"kind":"playerChoice","objectKind":"hero","includeWithdrawn":true,"includeIncapacitated":true},
+                    "operations":[{"type":"changeMarker","markerId":"permit","label":"通行证","delta":2,
+                      "target":{"kind":"context","objectKind":"hero","selector":"iteration.target"}}]}]},
+                 {"id":"use-permit","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"triggered","timing":["activation.start"],
+                  "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                  "operations":[{"type":"changeMarker","markerId":"permit","label":"通行证","delta":-2,"target":{"kind":"self"}},
+                    {"type":"changeMarker","markerId":"route","label":"路线","delta":1,"target":{"kind":"self"}}]}]
+                """);
+            if (spendAll)
+            {
+                var issue = package["effects"]![0]!["operations"]![0]!.DeepClone();
+                issue["operations"]![0]!["delta"] = -2;
+                package["effects"]![1]!["operations"]![0] = issue;
+            }
+        });
+        static int Permits(TableView view, string id) =>
+            Hero(view, id).Markers?.SingleOrDefault(m => m.Id == "permit")?.Count ?? 0;
+        Assert.Equal(2, Permits(start, "scout"));
+        var spent = await game.Hero.Apply(new { type = "activation.start", groupId = Hero(start, "scout").GroupId }, token);
+        Assert.Equal(0, Permits(spent, "scout"));
+        Assert.Equal(spendAll ? 0 : 2, Permits(spent, "hero-2"));
+        Assert.Contains(Hero(spent, "scout").Markers!, m => m.Id == "route");
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        await game.Hero.Apply(new { type = "campaign.settle", campaignVersion = ended.CampaignVersion,
+            sides = ended.Story!.Result!.RewardPreview!.Sides }, token);
+        await game.ReconnectHero();
+        var next = await game.OpenNext();
+        Assert.NotEqual(Hero(start, "scout").Id, Hero(next, "scout").Id);
+        Assert.Equal(persist && !spendAll ? 0 : 2, Permits(next, "scout"));
+        Assert.Equal(2, Permits(next, "hero-2"));
+        Assert.DoesNotContain(Hero(next, "scout").Markers ?? [], m => m.Id == "route");
     }
 
     [Theory]

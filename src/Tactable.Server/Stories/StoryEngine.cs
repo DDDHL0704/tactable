@@ -328,7 +328,7 @@ internal sealed partial class StoryEngine
         var modifiers = (from owned in campaign.OwnedCards
                          join card in room.Package.Cards on owned.CardDefId equals card.Id
                          where owned.HeroId is not null && card.Preparation?.HeroMods is not null
-                         select (owned.HeroId, Mods: OpeningHeroMods(owned, card))).ToLookup(item => item.HeroId, item => item.Mods);
+                         select (owned.HeroId, Mods: OpeningHeroMods(owned.Id, card))).ToLookup(item => item.HeroId, item => item.Mods);
         var rotating = false;
         foreach (var hero in story.Heroes)
         {
@@ -343,6 +343,7 @@ internal sealed partial class StoryEngine
             state.HeroIdsByGroup.Add(group.Id, hero.Id);
         }
 
+        CampaignCards.RestoreHeroMarkers(board, campaign);
         if (rotating)
         {
             var index = board.Groups.FindIndex(group => state.HeroGroups.Contains(group.Id) && group.ActivationTokens == 1);
@@ -378,10 +379,27 @@ internal sealed partial class StoryEngine
         }
     }
 
-    private HeroMods OpeningHeroMods(OwnedCard owned, CardDef card)
+    internal void RemoveTaskHealth(RuleBatchContext context, CardView card)
+    {
+        if (card.OwnedCardId is not { } ownedId || card.HeroId is not { } heroId
+            || room.Package.Cards.FirstOrDefault(def => def.Id == card.DefId) is not { Preparation.HeroMods.Health: not null } definition
+            || OpeningHeroMods(ownedId, definition).Health is not { } bonus || bonus == 0)
+            return;
+
+        // 只收回开场写进基础生命的部分，其他牌和限时修正仍在。
+        foreach (var before in board.Figures.Where(f => state.HeroIdsByGroup.GetValueOrDefault(f.GroupId) == heroId).ToArray())
+        {
+            var health = checked(FigureRules.CurrentHealth(before, ActionEngine.Unit(room, before)) - bonus);
+            board.Figures[board.Figures.IndexOf(before)] = before with { Health = health };
+            EffectRuntime.RefreshHealth(room, board, before.Id);
+            FigureDamage.RecheckHealthLoss(context, before);
+        }
+    }
+
+    private HeroMods OpeningHeroMods(string ownedId, CardDef card)
     {
         var legacy = card.Preparation!.HeroMods!;
-        if (!board.Zones.Any(zone => zone.Kind == "play" && zone.Cards.Any(instance => instance.OwnedCardId == owned.Id)))
+        if (!board.Zones.Any(zone => zone.Kind == "play" && zone.Cards.Any(instance => instance.OwnedCardId == ownedId)))
             return legacy;
 
         var opening = (room.Package.Effects ?? []).Where(effect => effect.Source.Kind == "card"

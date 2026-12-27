@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Tactable.Server.Stories;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
@@ -16,6 +17,8 @@ internal sealed record Campaign(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? LastLeftBehindCardIds { get; init; }
     public OwnedCard[] OwnedCards { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, InstanceMarkerView[]>? HeroMarkers { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CampaignTaskStart? TaskStart { get; init; }
 }

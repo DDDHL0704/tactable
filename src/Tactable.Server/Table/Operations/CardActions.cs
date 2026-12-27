@@ -84,7 +84,7 @@ internal sealed partial class BoardActions
         var exhausted = CardLifecycle.Exhaust(state, forTask);
         zone.Cards[index] = exhausted.Card;
         if (exhausted.ExhaustedForTask)
-            board.Interaction.ExhaustedCardIds.Add(card.Id);
+            CampaignCards.ExhaustForTask(rules!, card);
 
         var label = PublicCardName(zone, card) ?? "1 张牌";
         if (card.Supply == true)
