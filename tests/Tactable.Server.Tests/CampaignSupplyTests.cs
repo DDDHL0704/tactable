@@ -952,7 +952,8 @@ public sealed class CampaignSupplyTests
         var secondCard = Assert.Single(HeroZone(second).Cards, card => card.Supply == true && card.Id != firstCard.Id);
         var restored = await game.ReconnectHero();
         Assert.Equal(second.Seq, restored.Seq);
-        Assert.Single(await game.ActiveChoices(game.Officer.PlayerId));
+        Assert.True(JsonNode.DeepEquals(reminder, Assert.Single(await game.ActiveChoices(game.Officer.PlayerId))));
+        Assert.Empty(await game.ActiveChoices(game.Hero.PlayerId));
         var response = await Respond(restored, "activate");
         Assert.Contains(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
         var resolved = await game.Hero.View(view => view.Seq == response.Seq && view.Action.Choice is null, token);

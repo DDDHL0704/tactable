@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Tests;
@@ -97,15 +100,24 @@ public sealed class CampaignTests
             Assert.Empty((await http.GetFromJsonAsync<JsonArray>("/api/rooms", token))!);
         }
 
-        await using (var server = new TactableApp(storage.DataPath))
+        var log = new RoomLog();
+        await using (var server = storage.WithWebHostBuilder(builder =>
+            builder.ConfigureLogging(logging => logging.AddProvider(log))))
         {
             using var http = server.CreateClient();
+            Assert.Contains(log.Messages, line => line.Contains("启动加载 0 间房"));
             await using var rejoined = new TableSession(server, player);
-            var room = await rejoined.Connect(roomId, "小红", token);
+            await using var spectator = new TableSession(server);
+            var views = await Task.WhenAll(rejoined.Connect(roomId, "小红", token),
+                spectator.Connect(roomId, "旁观", token));
+            var room = views[0];
+            Assert.Equal("settled", views[1].CampaignTaskStatus);
             Assert.Equal("p1", room.You);
             Assert.Equal("settled", room.CampaignTaskStatus);
             using var snapshot = await http.GetAsync($"/api/rooms/{roomId}/package", token);
             Assert.Equal(HttpStatusCode.OK, snapshot.StatusCode);
+            Assert.Single(log.Messages, line => line.Contains("room.load") && line.Contains(roomId));
+            Assert.Empty((await http.GetFromJsonAsync<JsonArray>("/api/rooms", token))!);
 
             var campaign = await ReadCampaign(http, campaignId);
             Assert.Equal(2, (int)campaign["version"]!);
@@ -120,6 +132,34 @@ public sealed class CampaignTests
             Assert.Equal(6, Experience(campaign["sides"]));
             Assert.Equal("领队", (string?)campaign["sides"]?["p1"]?["values"]?[0]?["group"]);
         }
+
+        // 另外两个入口也能在重启后直接访问，从未有人进房。
+        var path = $"/api/rooms/{roomId}";
+        await using (var server = new TactableApp(storage.DataPath))
+        {
+            using var http = server.CreateClient();
+            using var snapshot = await http.GetAsync($"{path}/package", token);
+            Assert.Equal(HttpStatusCode.OK, snapshot.StatusCode);
+        }
+        await using (var server = new TactableApp(storage.DataPath))
+        {
+            using var http = server.CreateClient();
+            using var archive = await http.PostAsync($"{path}/archive", null, token);
+            Assert.Equal(HttpStatusCode.NoContent, archive.StatusCode);
+            using var missing = await http.GetAsync($"{path}/package", token);
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+    }
+
+    private sealed class RoomLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Information;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error,
+            Func<TState, Exception?, string> format) => Messages.Enqueue(format(state, error));
+        public void Dispose() { }
     }
 
     [Fact]
