@@ -2,19 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Owner, UnitDef } from "../api/types";
+import { finger } from "../ui/finger";
 import { cardImage, UnitSurges } from "./UnitStats";
 
 type Size = { w: number; h: number };
 
-/**
- * 最近碰页面的是不是手指。触屏点一下，浏览器会补发一套鼠标事件，光看“鼠标移入”分不出是谁；指针事件只发真的那一种。
- * 单元测试里没有 document。
- */
-let finger = false;
-globalThis.document?.addEventListener("pointerover", (e) => (finger = e.pointerType !== "mouse"), true);
-
-/** 手指点开的大图，这么久以后才接手指：点开的那一下还没走完，马上接住会把给底下那张牌的点击抢走。 */
-const SOLID_MS = 400;
+/** 手指在大图上挪出这么多像素才算滑动。有的手机轻点时也会报一点挪动，当成滑动就先把图收了，那一下会落到底下的牌上。 */
+const SLIDE_PX = 10;
 
 /** 窗口大小，转屏、缩窗口时跟着变。 */
 function useWindowSize(): Size {
@@ -56,12 +50,13 @@ export function peekAt(rect: Pick<DOMRect, "left" | "right" | "top" | "width" | 
  * 高度随中文说明长短变化，量出实际高度后再收进屏幕里；左右也收进屏幕，窄屏上不出界。
  * pinned 是点开的大图（里面有按钮）：能点，样式上和悬停的一样；比屏幕还高时在里面滚，按钮一直贴着底边。
  * 没有 pinned 的，触屏点一下也会弹出来：排法和点开的一样，长说明能滚；点它、点别处、滑动都收起，点它不会漏到底下的牌和格子。
+ * onClose 是手指收起时告诉外层：滑动收起没有“鼠标移出”，外层不清掉的话，再点同一处不会重新弹。鼠标的收起照旧靠移出。
  */
-export function Peek({ rect, width, wide, pinned = false, children }: { rect: DOMRect; width: number; wide?: number; pinned?: boolean; children: ReactNode }) {
+export function Peek({ rect, width, wide, pinned = false, onClose, children }: { rect: DOMRect; width: number; wide?: number; pinned?: boolean; onClose?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const view = useWindowSize();
   // 按弹出那一刻算：开着的时候换用鼠标，排法不跟着变。
-  const touch = useMemo(() => !pinned && finger, [rect, pinned]);
+  const touch = useMemo(() => !pinned && finger.touching(), [rect, pinned]);
   const held = pinned || touch;
   const box = peekBox(view, held, width, wide);
   const [at, setAt] = useState({ left: 0, top: 0, tall: false });
@@ -78,13 +73,17 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
   });
   // 悬停的那块在鼠标底下被重画掉时，浏览器不发“离开”，放大层会一直盖在地图上：鼠标出了那块的范围就收，再悬停（换了 rect）才重开。
   const [gone, setGone] = useState<DOMRect | null>(null);
+  const close = () => {
+    setGone(rect);
+    if (touch) onClose?.();
+  };
   useEffect(() => {
     if (pinned) return;
     // 触屏点别处没有移动，按下也算（走查 13）。
     const onAway = (e: PointerEvent) => {
       // 按在大图身上的由大图自己收（见下面的 onClick、onTouchMove）。
       if (e.target instanceof Node && ref.current?.contains(e.target)) return;
-      if (e.clientX < rect.left - 1 || e.clientX > rect.right + 1 || e.clientY < rect.top - 1 || e.clientY > rect.bottom + 1) setGone(rect);
+      if (e.clientX < rect.left - 1 || e.clientX > rect.right + 1 || e.clientY < rect.top - 1 || e.clientY > rect.bottom + 1) close();
     };
     document.addEventListener("pointermove", onAway);
     document.addEventListener("pointerdown", onAway);
@@ -92,14 +91,12 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
       document.removeEventListener("pointermove", onAway);
       document.removeEventListener("pointerdown", onAway);
     };
-  }, [rect, pinned]);
+  }, [rect, pinned, touch]);
   const shown = gone !== rect;
+  // 手指点开的大图，点开的那一下走完才接手指：早了会把给底下那张牌的点击抢走，晚了紧接着的第二下会漏到底下（RE-018）。
   const [solid, setSolid] = useState<DOMRect | null>(null);
-  useEffect(() => {
-    if (!touch) return;
-    const timer = setTimeout(() => setSolid(rect), SOLID_MS);
-    return () => clearTimeout(timer);
-  }, [rect, touch]);
+  useLayoutEffect(() => (touch ? finger.afterTap(() => setSolid(rect)) : undefined), [rect, touch]);
+  const from = useRef({ x: 0, y: 0 });
   // 图片第一次载入完才把浮层撑高，这时没有重画：盯着浮层自己的高度，变了就再摆一次。
   useEffect(() => {
     if (!ref.current) return;
@@ -118,11 +115,13 @@ export function Peek({ rect, width, wide, pinned = false, children }: { rect: DO
         onClick: (e: React.MouseEvent) => {
           // 挂在 body 上，但 React 的事件还会冒到开它的那张牌。
           e.stopPropagation();
-          setGone(rect);
+          close();
         },
+        onTouchStart: (e: React.TouchEvent) => (from.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }),
         onTouchMove: (e: React.TouchEvent) => {
+          if (Math.hypot(e.touches[0].clientX - from.current.x, e.touches[0].clientY - from.current.y) < SLIDE_PX) return;
           const on = e.target as Element;
-          if (!scrolling(on.closest(".peek-notes")) && !scrolling(on.closest(".peek.tall"))) setGone(rect);
+          if (!scrolling(on.closest(".peek-notes")) && !scrolling(on.closest(".peek.tall"))) close();
         },
       })}
     >
@@ -152,11 +151,11 @@ export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: s
 }
 
 /** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动，手机横屏时排到右边。什么都没有时不弹。 */
-export function UnitPeek({ unit, seat, rect, art, pinned }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean }) {
+export function UnitPeek({ unit, seat, rect, art, pinned, onClose }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean; onClose?: () => void }) {
   const img = art ?? unit.image;
   if (!img && !unit.nameZh?.trim() && !unit.textZh?.trim() && !unit.surges?.length) return null;
   return (
-    <Peek rect={rect} width={300} wide={508} pinned={pinned}>
+    <Peek rect={rect} width={300} wide={508} pinned={pinned} onClose={onClose}>
       {img && (
         <div className={`unit-peek ${seat}`}>
           <img src={assetUrl(img)} alt="" />
@@ -237,8 +236,11 @@ export function useUnitPeek(pkg?: ContentPackage) {
     if (!unit) return {};
     const key = `${seat}:${unit.id}`;
     latest.current.set(key, unit);
+    const show = (e: React.MouseEvent<HTMLElement>) => setPeek({ key, unit, seat, rect: e.currentTarget.getBoundingClientRect() });
     return {
-      onMouseEnter: (e: React.MouseEvent<HTMLElement>) => setPeek({ key, unit, seat, rect: e.currentTarget.getBoundingClientRect() }),
+      onMouseEnter: show,
+      // 手指滑动收起后再点同一处，浏览器不再报移入，只报一次移动。
+      onMouseMove: (e: React.MouseEvent<HTMLElement>) => peek?.key !== key && show(e),
       onMouseLeave: () => setPeek(null),
     };
   };
@@ -248,6 +250,6 @@ export function useUnitPeek(pkg?: ContentPackage) {
     const now = peek && latest.current.get(peek.key);
     if (peek && now && !sameFace(now, peek.unit)) setPeek({ ...peek, unit: now });
   });
-  const layer = peek && <UnitPeek unit={peek.unit} seat={peek.seat} rect={peek.rect} art={pkg && cardImage(peek.unit, pkg)} />;
+  const layer = peek && <UnitPeek unit={peek.unit} seat={peek.seat} rect={peek.rect} art={pkg && cardImage(peek.unit, pkg)} onClose={() => setPeek(null)} />;
   return { bind, layer };
 }

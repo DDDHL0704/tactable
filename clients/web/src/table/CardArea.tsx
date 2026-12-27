@@ -668,9 +668,9 @@ export function CardRow(p: {
  * 卡旁边的放大层，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。
  * 悬停时只看；点开时（tools）大图下面放这张牌的按钮，能点。手机横屏时说明和按钮排到牌的右边（peek-side）。
  */
-export function CardPeek({ def, rect, seat, manual, copyOf, weapon, tools }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean; copyOf?: CardDef; weapon?: string | null; tools?: ReactNode }) {
+export function CardPeek({ def, rect, seat, manual, copyOf, weapon, tools, onClose }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean; copyOf?: CardDef; weapon?: string | null; tools?: ReactNode; onClose?: () => void }) {
   return (
-    <Peek rect={rect} width={220} wide={508} pinned={tools !== undefined}>
+    <Peek rect={rect} width={220} wide={508} pinned={tools !== undefined} onClose={onClose}>
       <div className={`card-peek mini-card ${seat}`}>
         <CardFace def={def} />
       </div>

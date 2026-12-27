@@ -2587,6 +2587,7 @@ function ChoicePanel({
   const [armed, setArmed] = useState<string | null>(null);
   // 指着牌面选项时的大图。
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
+  const bigCard = peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} onClose={() => setPeek(null)} />;
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
@@ -2678,7 +2679,7 @@ function ChoicePanel({
     return (
       <div className={picks.length ? "choice-panel mine cards" : "choice-panel mine"} role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">
-          {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} onPeek={setPeek} />}
+          {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
           {choice.prompt}
         </p>
         {ahead.length > 0 && (
@@ -2689,7 +2690,13 @@ function ChoicePanel({
         {faces.length > 0 && (
           <div className="choice-cards" onMouseLeave={() => setPeek(null)}>
             {shared.map((def) => (
-              <span key={def.id} className="choice-card" onMouseEnter={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}>
+              <span
+                key={def.id}
+                className="choice-card"
+                onMouseEnter={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+                // 手指滑动收起后再点同一处，浏览器不再报移入，只报一次移动。
+                onMouseMove={(e) => peek?.def !== def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+              >
                 <span className={`mini-card ${view.you ?? ""}`}>
                   <CardFace def={def} />
                 </span>
@@ -2722,7 +2729,7 @@ function ChoicePanel({
             ))}
           </div>
         )}
-        {peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} />}
+        {bigCard}
         <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
           {rest.map(optionButton)}
@@ -2738,19 +2745,21 @@ function ChoicePanel({
   return (
     <div className={`choice-panel wait ${who ?? ""}`} onMouseLeave={() => setPeek(null)}>
       {who ? `等${name(who)}选择` : "等对方选择"}
-      {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} onPeek={setPeek} />}
-      {peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} />}
+      {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
+      {bigCard}
     </div>
   );
 }
 
 /** 待选来源的小牌：写来源名；来源是牌时指着放大牌面。 */
-function ChoiceSourceTag({ source, cards, onPeek }: { source: ChoiceSource; cards: CardDef[]; onPeek: (p: { def: CardDef; rect: DOMRect } | null) => void }) {
+function ChoiceSourceTag({ source, cards, peeked, onPeek }: { source: ChoiceSource; cards: CardDef[]; peeked?: CardDef; onPeek: (p: { def: CardDef; rect: DOMRect } | null) => void }) {
   const def = source.kind === "card" ? cards.find((c) => c.id === source.id) : undefined;
+  const show = def && ((e: React.MouseEvent<HTMLElement>) => onPeek({ def, rect: e.currentTarget.getBoundingClientRect() }));
   return (
     <span
       className={def ? "choice-source card" : "choice-source"}
-      onMouseEnter={def ? (e) => onPeek({ def, rect: e.currentTarget.getBoundingClientRect() }) : undefined}
+      onMouseEnter={show}
+      onMouseMove={peeked === def ? undefined : show}
       onMouseLeave={def ? () => onPeek(null) : undefined}
     >
       {source.label}
