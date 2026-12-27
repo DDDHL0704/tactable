@@ -1268,6 +1268,121 @@ public sealed class CampaignSupplyTests
         Assert.Equal(275, Credits(preview.Sides));
     }
 
+    private static JsonNode HeroMarkerEffects() =>
+        JsonNode.Parse("""
+            [{"id":"issue","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+              "mode":"triggered","timing":["mission.start"],"operations":[
+                {"type":"forEachTarget","limit":256,"target":{"kind":"playerChoice","objectKind":"hero"},
+                 "operations":[{"type":"changeMarker","markerId":"permit","delta":1,
+                   "target":{"kind":"context","objectKind":"hero","selector":"iteration.target"}}]}]},
+             {"id":"replace","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+              "mode":"triggered","timing":["figure.defeated"],"recordDefeatAtMissionEnd":true,"orderBy":"controller",
+              "conditions":{"type":"markerCount","markerId":"permit","ref":"defeat.figure","operator":"gt","value":0},
+              "operations":[
+                {"type":"if","condition":{"type":"compare","ref":"defeat.kind","operator":"eq","value":"wounded"},
+                 "then":[{"type":"changeMarker","markerId":"permit","delta":-1,
+                   "target":{"kind":"context","objectKind":"hero","selector":"defeat.figure",
+                     "includeWithdrawn":true,"includeIncapacitated":true}}]},
+                {"type":"if","condition":{"type":"markerCount","markerId":"permit","operator":"eq","value":0,
+                   "target":{"kind":"playerChoice","objectKind":"hero","includeWithdrawn":true,"includeIncapacitated":true}},
+                 "then":[{"type":"forEachTarget","limit":256,
+                   "target":{"kind":"playerChoice","objectKind":"hero","includeWithdrawn":true,"includeIncapacitated":true},
+                   "operations":[{"type":"changeMarker","markerId":"permit","delta":1,
+                     "target":{"kind":"context","objectKind":"hero","selector":"iteration.target",
+                       "includeWithdrawn":true,"includeIncapacitated":true}}]}]}]}]
+            """)!;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinalWoundCannotAddABranchOrIssueAnotherMarker(bool extraBranch)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await CampaignPreparationTests.PreparationPackage(http);
+        var effects = HeroMarkerEffects();
+        var refill = effects[1]!["operations"]![1]!;
+        if (extraBranch)
+            refill["else"] = refill["then"]!.DeepClone();
+        else
+            refill["then"]![0]!["operations"]![0]!["markerId"] = "other";
+        package["effects"] = effects;
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("recordDefeatAtMissionEnd", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinalWoundDiscardsOneMarkerAndRefillsOnlyWhenEmpty(bool woundBoth)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["storybooks"]![0]!["flow"]!["steps"]![0]!.AsObject().Remove("preparationAfter");
+            package["cards"]!.AsArray().Single(c => (string?)c!["id"] == "class-start")!["preparation"] =
+                new JsonObject { ["persistentHeroMarker"] = "permit" };
+            var script = package["scenarios"]![0]!["script"]!;
+            foreach (var id in new[] { "first-hit", "last-hit" })
+                script["events"]!.AsArray().Add(JsonNode.Parse($$"""
+                    {"id":"{{id}}","name":"落石","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算落石"},
+                     "actions":[{"type":"figure.adjust","chooseSeat":"p1","selector":{"heroes":true},"damage":20}]}
+                    """));
+            var result = script["results"]![0]!;
+            result.AsObject().Remove("mode");
+            result["when"] = JsonNode.Parse("""
+                {"type":"figure","selector":{"heroes":true},"state":"wounded"}
+                """);
+            if (woundBoth)
+                result["when"]!["selector"]!["match"] = "all";
+            package["effects"] = HeroMarkerEffects();
+        });
+
+        static int Permits(TableView view, string id) =>
+            Hero(view, id).Markers?.SingleOrDefault(m => m.Id == "permit")?.Count ?? 0;
+        Assert.Equal(1, Permits(start, "scout"));
+        Assert.Equal(1, Permits(start, "hero-2"));
+        async Task<TableView> Hit(string eventId, string heroId)
+        {
+            var pending = await game.Officer.Apply(new { type = "story.trigger", eventId }, token);
+            return await game.Officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = pending.Action.Choice!.Id,
+                optionId = Hero(start, heroId).Id, pending.Seq, requestId = Guid.NewGuid()
+            }, token);
+        }
+
+        if (woundBoth)
+        {
+            var first = await Hit("first-hit", "hero-2");
+            Assert.True(Hero(first, "hero-2").IsWounded);
+            Assert.Null(first.Story!.Result);
+            Assert.Equal(0, Permits(first, "hero-2"));
+        }
+        var ended = await Hit("last-hit", "scout");
+        Assert.NotNull(ended.Story!.Result);
+        Assert.True(Hero(ended, "scout").IsWounded);
+        Assert.Equal(woundBoth ? 1 : 0, Permits(ended, "scout"));
+        Assert.Equal(1, Permits(ended, "hero-2"));
+
+        var undone = await game.Officer.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Story!.Result);
+        Assert.False(Hero(undone, "scout").IsWounded);
+        Assert.Equal(1, Permits(undone, "scout"));
+        Assert.Equal(woundBoth ? 0 : 1, Permits(undone, "hero-2"));
+        ended = await Hit("last-hit", "scout");
+        await game.Hero.Apply(new { type = "campaign.settle", campaignVersion = ended.CampaignVersion,
+            sides = ended.Story!.Result!.RewardPreview!.Sides }, token);
+        await game.ReconnectHero();
+        // 发放效果只在第一关，下一关完全依靠战役存档。
+        var next = await game.OpenNext();
+        Assert.Equal(woundBoth ? 1 : 0, Permits(next, "scout"));
+        Assert.Equal(1, Permits(next, "hero-2"));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -1458,7 +1573,6 @@ public sealed class CampaignSupplyTests
                         {"type":"changeMarker","markerId":"recon","label":"侦察标记","delta":1,
                          "target":{"kind":"context","selector":"mission.token.crate","objectKind":"token"}}]}]
                     """);
-            customize?.Invoke(package);
             var scenario = package["scenarios"]![0]!;
             scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"beacon","x":6,"y":2}"""));
             var script = scenario["script"]!;
@@ -1474,6 +1588,7 @@ public sealed class CampaignSupplyTests
                 """);
             script["results"]![0]!["rewards"] =
                 JsonNode.Parse("""[{"seat":"p2","kind":"value","resource":"credits","name":"信用点","amount":200}]""");
+            customize?.Invoke(package);
             using var imported = await StoryDataTests.Import(http, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
