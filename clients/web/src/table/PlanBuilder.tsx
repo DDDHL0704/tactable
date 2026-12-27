@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Op, Plan, Seat, UnitDef, Zone } from "../api/types";
 import { newId } from "../ids";
+import { finger } from "../ui/finger";
 import { CardFace, CardPeek } from "./CardArea";
 import { origName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -138,6 +139,11 @@ export function PlanBuilder(p: {
   };
   // 列表换了以后，别的牌可能正好落到没动的指针下面，浏览器也报移入：记下位置，指针真动了才放大。
   const pointer = useRef("");
+  const shut = () => {
+    setPeek(null);
+    // 手指点回原来的位置也要能再弹（RE-019）。鼠标不清，不然它停着不动时列表换了又会弹出来。
+    if (finger.touching()) pointer.current = "";
+  };
   const [plans, setPlans] = useState<Plan[]>([]);
   const [first] = useState(() => blank(pkg.id));
   const [plan, setPlan] = useState<Plan>(first);
@@ -291,7 +297,7 @@ export function PlanBuilder(p: {
               pointer.current = at;
               if (peek?.def !== c) setPeek({ def: c, rect: e.currentTarget.getBoundingClientRect() });
             }}
-            onMouseLeave={() => setPeek(null)}
+            onMouseLeave={shut}
           >
             <CardFace def={c} />
             {n > 0 && (
@@ -495,7 +501,7 @@ export function PlanBuilder(p: {
             </>
           )}
         </footer>
-        {peek && <CardPeek def={peek.def} rect={peek.rect} seat={seat} />}
+        {peek && <CardPeek def={peek.def} rect={peek.rect} seat={seat} onClose={shut} />}
         {unitPeek.layer}
       </div>
     </div>
