@@ -45,10 +45,11 @@ public sealed class SkirmishGroupDeploymentTests
     public async Task SeatsTakeTurnsDeployingGroupsAndTheShorterSideMayPass()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, s => s with { AlternateDeployment = true }));
+        await game.JoinStandard(await Package(game, s => s with { AlternateDeployment = true }));
         var red = await game.Group("p1", 3);
         var blue = new[] { await game.Group("p2", 3), await game.Group("p2", 3), await game.Group("p2", 3) };
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await game.Choose(game.Red, view, "p1");
         // 红方只剩一组，比对方少，可以让过。
@@ -86,7 +87,7 @@ public sealed class SkirmishGroupDeploymentTests
     public async Task DeployedGroupCanMoveBeforeTheOpponentDeploys(string timing)
     {
         await using var game = new Game();
-        await game.Join(await Package(game, s => s with { AlternateDeployment = true }, Effect("advance", timing, """
+        await game.JoinStandard(await Package(game, s => s with { AlternateDeployment = true }, Effect("advance", timing, """
             [{"type":"forEachTarget","limit":8,"target":{"kind":"context","objectKind":"figure","selector":"deploy.figures"},"operations":[
               {"type":"move","target":{"kind":"context","objectKind":"figure","selector":"iteration.target"},"points":3,"mode":"voluntarySpaces","allowStay":true,
                "destination":{"kind":"playerChoice","objectKind":"space"}}]}]
@@ -94,6 +95,7 @@ public sealed class SkirmishGroupDeploymentTests
         var red = await game.Group("p1", 3);
         var blue = await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await Place(game, game.Red, await game.Choose(game.Red, view, "p1"), "1,4");
         // 移动没做完，对方还不能部署。
@@ -109,13 +111,14 @@ public sealed class SkirmishGroupDeploymentTests
     public async Task DeployCellsWidenPlacementWithoutChangingTheZone()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, s => s with
+        await game.JoinStandard(await Package(game, s => s with
         {
             Zones = s.Zones.Select(z => z.Seat == "p1" ? z with { DeployCells = [[5, 4], [6, 4]] } : z).ToArray()
         }));
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await game.Choose(game.Red, view, "p1");
         Assert.Equal(["5,4", "6,4"], Options(view));
@@ -139,13 +142,14 @@ public sealed class SkirmishGroupDeploymentTests
     public async Task SetAsideGroupArrivesInARegionAtTheEndOfTheRound()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, s => s with
+        await game.JoinStandard(await Package(game, s => s with
         {
             Regions = [new("lift", "升降台", null, [[5, 4], [6, 4], [7, 4]], null)]
         }, Aside));
         var red = new[] { await game.Group("p1", 3), await game.Group("p1", 3) };
         var blue = await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await game.Choose(game.Red, view, "p1");
         Assert.Equal(red.Select(g => g.Id).Order(), Options(view).Order());
@@ -185,7 +189,7 @@ public sealed class SkirmishGroupDeploymentTests
         {
             SkirmishUpgrade = new(null, "regular") { Attachment = new(), RequiredUnitId = "p1-unit-2" }
         };
-        await game.Join(package with
+        await game.JoinStandard(package with
         {
             Cards = [.. package.Cards, kit],
             Units = package.Units.Select(u => u.Id == "p1-unit-2" ? u with { Cost = 1, Unique = true } : u).ToArray()
@@ -195,6 +199,7 @@ public sealed class SkirmishGroupDeploymentTests
         await game.Group("p2", 3);
         await game.Red.Apply(new { type = "card.add", defId = "kit", zoneId = "p1-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         view = await game.Choose(game.Red, await game.Choose(game.Red, view, "p1"), late.Id);
         view = await Place(game, game.Blue, await Place(game, game.Red, view));

@@ -120,11 +120,12 @@ public sealed class SkirmishTokenOwnerTests
     public async Task TokensBelongToWhoeverChoseTheirZone(string zone)
     {
         await using var game = new Game();
-        await game.Join(await Package(game, [new("beacon", 1, 1) { Zone = "p1" }, new("beacon", 2, 1) { Zone = "p1" },
+        await game.JoinStandard(await Package(game, [new("beacon", 1, 1) { Zone = "p1" }, new("beacon", 2, 1) { Zone = "p1" },
             new("beacon", 5, 5) { Zone = "p2" }, new("beacon", 6, 6)], null, OwnScore));
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var choosing = await game.Pending(game.Blue, await game.Choose(game.Red, initial, "p2"));
         var first = await game.Choose(game.Blue, choosing, zone);

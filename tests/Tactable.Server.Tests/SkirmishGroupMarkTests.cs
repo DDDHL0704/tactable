@@ -59,7 +59,7 @@ public sealed class SkirmishGroupMarkTests
         await using var game = new Game();
         var package = await Package(game, Effect("pick", timing, Pick, scenario: "vault"));
         var supplies = package.Scenarios.Single(s => s.Id == "supplies");
-        await game.Join(package with
+        await game.JoinStandard(package with
         {
             // 效果只写在抽到的任务上，同一批次里就要生效。
             Scenarios = [supplies with { SkirmishMissionDecks = new() { ["p1"] = ["vault"], ["p2"] = ["vault"] } },
@@ -68,6 +68,7 @@ public sealed class SkirmishGroupMarkTests
         var red = new[] { await game.Group("p1", 3), await game.Group("p1", 3) };
         var blue = new[] { await game.Group("p2", 3), await game.Group("p2", 3) };
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var prepared = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         // 建组日志本来就公开，只查选组之后的。
         var built = prepared.Log.Count;

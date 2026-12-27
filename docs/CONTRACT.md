@@ -83,7 +83,7 @@
 | GET | `/api/assets/{assetId}` | 取文件，带长缓存头。GLB 的 `Content-Type` 是 `model/gltf-binary` |
 | GET | `/api/rooms` | 没归档、没结算的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt, finished?}]`。已经分出胜负的带 `finished: true`，撤销回对局后不再带 |
 | GET | `/api/rooms/{roomId}/package` | 房间开局时的内容包公开快照，已结算房间仍可读取。和 `/api/packages/{id}` 一样支持 gzip、br 压缩和 `ETag`，快照没变时返回 304。未知或已归档的房间返回 404 |
-| POST | `/api/rooms` | `{name, mode, packageId, scenarioId}` → `{roomId, code}` |
+| POST | `/api/rooms` | `{name, mode, packageId, scenarioId, freeSetup?: boolean}` → `{roomId, code}` |
 | POST | `/api/rooms/{roomId}/archive` | 结束并隐藏房间 |
 
 `mode` 是 `skirmish`（遭遇战）或 `campaign`（战役）。
@@ -997,7 +997,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `status.deploy` | `groupId, cells?, regionId?, chooseCells?` | 战役状态阶段和剧本部署窗口内由 p1 使用。默认部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]`。费用效果指定人数时只部署前几枚，落点可给实际数量，给满组数量时只取前几格。余员标记 `awaitingReinforcement: true`，不触发击败。组内还有在场棋子时可以按现有规则增援，全部离场后仍按原限制重新部署 |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
 | `status.reinforce` | `groupId, cell?, regionId?, chooseCells?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
-| `skirmish.prepare` | 无 | 双方入座并在备战区组军后，任一方可开始标准开场。按第 9 节校验、定先手、选区并依次部署。 |
+| `skirmish.prepare` | 无 | 双方入座后各确认自己的阵容。第二席确认后同时公开，按第 9 节定先手、选区、部署。撤销部署后用同一操作重新部署。 |
+| `skirmish.unready` | 无 | 双方公开前，已确认的一方可取消准备并修改自己的阵容。 |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
@@ -1379,7 +1380,16 @@ type Roll = {
 
 **遭遇战标准开场**
 
-双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
+遭遇战场景有两个非空部署区或配置了双方任务牌堆时，新房间默认先分别组军。按规则参考手册第 18 页，双方确认后同时公开。建房选 `freeSetup: true` 则用自由桌面，允许手摆并用 `skirmish.setupComplete` 完成开场。只有明确选了自由桌面的遭遇战房间才在 `TableView` 返回 `freeSetup: true`，重连和重启后保留，再来一局时建房沿用。没有标准部署条件的场景仍可手摆。升级前已公开阵容的旧房间沿用原流程，双方入座、备战区各有组且未摆棋时，任一方仍可发 `skirmish.prepare` 开始部署。
+
+`TableView.skirmishReadySeats` 有四种状态。
+
+- 省略或为 `null` 时不在保密组军期。标准开场已公开、自由桌面和战役都属于这种情况。
+- `[]` 表示双方正在准备。
+- `["p1"]` 或 `["p2"]` 表示该席已确认。该席须先取消准备才能编辑。
+- `["p1","p2"]` 表示撤销了已公开的部署。双方阵容锁定，只能重新部署，不能取消准备或继续撤回组军。
+
+组军期快照、推送、牌区数量、操作日志和撤销提示只含本方阵容信息。观众看不到任何一方的阵容。未确认的一方可操作本方的 `group.create`、`group.remove`、`plan.apply`、`card.add`、`card.removeInstance`、`card.move`、`card.draw`、`card.shuffle`，不能手摆。撤销只允许本人撤销最近一步。自己的组或牌区未清空时不能离座或换座。首次确认只检查本方，另一席确认时复核双方，全部通过才公开并继续以下步骤。
 
 1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; allowedArmyUnitIds?: string[]; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; commandDrawSearchTag?: string; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; transferOnDefeat?: boolean; openingCommandId?: string; deployAfterSpentGroups?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。标准开场可用 `allowedArmyUnitIds` 限制本方所有部署组（含备战区，不含同伴和升级牌）。名单为不重复的遭遇战部署单位定义编号，至少一个，多张限制须同时满足。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
@@ -1760,7 +1770,7 @@ type Roll = {
 | PUT | `/api/plans/{id}` | 提交 `{name, packageId, groups, cards}` 并返回保存后的方案。新方案的 `id` 由客户端生成 UUID |
 | DELETE | `/api/plans/{id}` | 删除自己的方案，成功返回 HTTP 204 |
 | SignalR | `Do({type: "campaign.settle", sides, notes?})` | 提交双方最终资料，返回 `Result` |
-| SignalR | `Do({type: "plan.apply", planId})` | 将自己的方案载入当前座位，返回 `Result` |
+| SignalR | `Do({type: "plan.apply", planId})` | 载入自己的方案。保密组军期替换本方，其他阶段追加。返回 `Result` |
 
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
 
@@ -1831,11 +1841,11 @@ type CampaignTask = {
 }
 ```
 
-`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误时整次载入失败。战役房间里单位的 `side` 非空且与当前座位不同，也整次载入失败。遭遇战不看 `side`。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
+`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误时整次载入失败。战役房间里单位的 `side` 非空且与当前座位不同，也整次载入失败。遭遇战不看 `side`。保密组军期仅未确认的一方可载入。整份校验通过后，先清空本方部署组、棋子和各牌区，再装入新方案。失败时保留原阵容，对方始终不受影响。自由桌面、战役及其他允许载入的阶段仍追加部署组和牌库卡牌。每组和每张卡使用新生成的实例 id。
 
 ### 撤销和重启
 
-- `plan.apply` 将一次载入作为一个桌面操作记日志和递增 `seq`。桌面 `undo` 可以一次撤销这批组和卡。前端防止连续点击载入。战役结算是任务结束点，结算后的桌面拒绝所有 `Do`，返回“任务已结算”。`Chat` 和 `Ping` 照常。战役存档、历史任务和保存的方案独立写入 SQLite，房间 `undo` 只作用于桌面。
+- `plan.apply` 将一次载入作为一个桌面操作记日志和递增 `seq`。桌面 `undo` 可一次撤销这批组和卡，替换前的本方阵容和所有牌区随之还原。前端防止连续点击载入。战役结算是任务结束点，结算后的桌面拒绝所有 `Do`，返回“任务已结算”。`Chat` 和 `Ping` 照常。战役存档、历史任务和保存的方案独立写入 SQLite，房间 `undo` 只作用于桌面。
 - 服务重启后，存档、任务记录、保存的方案、活跃房间关联和最后的桌面快照都能恢复，玩家用原 UUID 重连。重启后仍能撤销最近的步骤，任务结算后清空撤销记录。
 
 ## 11. 战役剧本

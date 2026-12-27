@@ -27,6 +27,16 @@ internal sealed partial class BoardActions
             Find(room.Package.Cards, card.CardDefId, def => def.Id, "卡牌定义");
         }
 
+        // 先验证整份方案。组军期的再次载入替换本方，仍由同一份撤销快照覆盖。
+        var replace = board.SkirmishReadySeats is not null;
+        if (replace)
+        {
+            board.Groups.RemoveAll(group => group.Owner == seat);
+            board.Figures.RemoveAll(figure => figure.Owner == seat);
+            foreach (var zone in board.Zones.Where(zone => zone.Owner == seat))
+                zone.Cards.Clear();
+        }
+
         var groupCount = groups.Sum(group => group.Count);
         var cardCount = plan.Cards.Sum(card => card.Count);
         foreach (var group in groups)
@@ -43,6 +53,7 @@ internal sealed partial class BoardActions
             AppendCards(deck, card.CardDefId, card.Count);
         }
 
-        return $"载入开局方案，增加 {groupCount} 个部署组和 {cardCount} 张牌";
+        return replace ? $"替换本方阵容，载入 {groupCount} 个部署组和 {cardCount} 张牌"
+            : $"载入开局方案，增加 {groupCount} 个部署组和 {cardCount} 张牌";
     }
 }

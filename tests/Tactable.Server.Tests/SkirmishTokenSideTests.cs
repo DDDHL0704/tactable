@@ -260,13 +260,14 @@ public sealed class SkirmishTokenSideTests
                 [{"type":"forEachSeat","operations":[{"type":"if","condition":{"type":"selectedZone","value":"p1"},
                   "then":[{"type":"score","points":4}],"else":[{"type":"score","points":1}]}]}]
                 """));
-        await game.Join(package with
+        await game.JoinStandard(package with
         {
             Units = package.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray()
         });
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var initial = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var choosing = await game.Pending(game.Blue, await game.Choose(game.Red, initial, "p2"));
         var first = await game.Choose(game.Blue, choosing, zone);

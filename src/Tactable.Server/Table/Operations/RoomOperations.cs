@@ -67,7 +67,7 @@ internal sealed partial class RoomService
                 if (input.OptionalText("undoTargetId") is { } expected && expected != step?.TargetId)
                     return Remember(room, client.PlayerId, requestId,
                         new TableResult(false, "撤销目标已变化，请重新确认", Code: "staleUndoTarget"));
-                if (step is null)
+                if (step is null || previous.SkirmishReadySeats is not null && step.Seat != seat)
                     throw new OperationError("没有可撤销的操作");
                 undoneSeq = step.Seq;
                 board = step.Board;
@@ -86,6 +86,7 @@ internal sealed partial class RoomService
                 if (room.MissionId is not null && previous.Story is null)
                     throw new OperationError("请重新开启任务以载入开局布置");
                 // 从独立副本执行，失败的操作不会改动当前桌面。
+                SkirmishOpening.RequireRosterAction(previous, seat, type, input);
                 board = CopyBoard(previous);
                 if (type == "campaign.useAgenda")
                 {
@@ -98,7 +99,7 @@ internal sealed partial class RoomService
                     var payOnSelection = new BoardActions(room, board, seat, input, rules).PaysInteractionOnSelection(type);
                     var action = ActionEngine.BeginAction(rules, type, input, payOnSelection);
                     (text, audience) = ApplyOperation(rules, client, type, input);
-                    if (!payOnSelection)
+                    if (!payOnSelection && board.SkirmishReadySeats is null)
                         EffectRuntime.AfterOperation(rules, type, input, action);
                     ActionEngine.CompleteAction(rules, type, input, action);
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
@@ -110,6 +111,8 @@ internal sealed partial class RoomService
                     storyActions = RuleLogs(rules);
                 }
             }
+            if (board.SkirmishReadySeats is not null)
+                audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
                 text, undoneSeq, storyActions, audience, batchId);
             var snapshots = room.UndoSnapshots.ToList();
@@ -117,6 +120,12 @@ internal sealed partial class RoomService
                 snapshots.RemoveAt(snapshots.Count - 1);
             else
             {
+                if (previous.SkirmishReadySeats is not null && board.SkirmishReadySeats is null)
+                {
+                    // 已经看过对方阵容。可撤销选区和部署，不能再退回编辑阵容。
+                    snapshots.Clear();
+                    previous = previous with { SkirmishReadySeats = ["p1", "p2"] };
+                }
                 snapshots.Add(new(batchId, recorded.Seq, previous, audience,
                     agenda is { Action: "discard" } ? agenda.Card : null) { Seat = seat });
                 if (snapshots.Count > UndoLimit)
@@ -361,8 +370,13 @@ internal sealed partial class RoomService
 
         if (type == SkirmishOpening.Prepare)
         {
-            SkirmishOpening.Begin(rules);
-            return ("开始遭遇战组军检查和部署", null);
+            return (SkirmishOpening.Begin(rules), null);
+        }
+
+        if (type == SkirmishOpening.Unready && board.SkirmishReadySeats?.Contains(seat) == true)
+        {
+            board.SkirmishReadySeats = [];
+            return ("取消准备", null);
         }
 
         if (type == RuleTiming.SkirmishSetupComplete)
