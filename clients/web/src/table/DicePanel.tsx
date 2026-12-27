@@ -4,7 +4,7 @@ import { IconShield } from "../ui/icons";
 import { useReveal } from "../ui/reveal";
 import { figureFace } from "./activation";
 import { hintsFor } from "./conditionHints";
-import { attributeName, figureName, zhName } from "./labels";
+import { attributeName, damageText, figureName, zhName } from "./labels";
 import { landTimes, reducedMotion } from "./moments";
 import { targetName } from "./objects";
 import { SurgeIcon } from "./UnitStats";
@@ -335,7 +335,7 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
                 <button disabled={Boolean(choiceRoll)} onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
-                  {r.tally && !settling(r) && <b className={r.tally.hit === false ? "miss" : undefined}>{r.tally.hit === false ? "未命中" : `${suffered(r) ?? r.tally.netDamage} 伤害`}</b>}
+                  {r.tally && !settling(r) && <b className={r.tally.hit === false ? "miss" : undefined}>{r.tally.hit === false ? "未命中" : historyDamage(r, r.tally.netDamage)}</b>}
                   {r.test && !settling(r) && <b className={r.test.passed ? "pass" : "miss"}>{r.test.passed ? "通过" : "没过"}</b>}
                 </button>
               </li>
@@ -428,11 +428,17 @@ function settling(r: Roll) {
 }
 
 /**
- * 自动攻击结算完主目标实际承受的伤害（#374）。效果可能把净伤害置零或改成疲劳，所以结论和历史摘要以它为准，
- * 怎么替代的看结算明细；攻防明细照旧用 tally.netDamage。没结算完、手动攻击和旧记录没有这项，返回 undefined。
+ * 自动攻击结算完主目标实际承受的伤害（#374）。目标剩的生命不够扣、效果把伤害置零或改成疲劳时，和 tally.netDamage 不同，
+ * 怎么来的看结算明细。没结算完、手动攻击和旧记录没有这项，返回 undefined。
  */
 function suffered(r: Roll) {
   return r.automatic && r.applied && r.damageSuffered != null ? r.damageSuffered : undefined;
+}
+
+/** 历史摘要一行放不下两个数，只写实际扣的；和结算量不同时换个说法，对得上战报那句。 */
+function historyDamage(r: Roll, net: number) {
+  const real = suffered(r) ?? net;
+  return real === net ? `${net} 伤害` : `实际扣 ${real}`;
 }
 
 /** 命中要的精度：效果提高了门槛（#765）就按服务器给的 requiredAccuracy，否则就是目标距离。 */
@@ -456,10 +462,7 @@ function verdictText(r: Roll) {
   if (t.hit === false && r.missReason === "effect") return "未命中：效果使攻击失手";
   if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
   if (t.hit === false) return need != null ? `未命中：精度差 ${need - t.accuracy} 格` : "未命中";
-  const real = suffered(r);
-  // 实际承伤和净伤害不同（被效果替代）时直接写实际的数，0 也写。
-  if (real !== undefined && real !== t.netDamage) return `造成 ${real} 点伤害`;
-  if (t.netDamage > 0) return `造成 ${t.netDamage} 点伤害`;
+  if (t.netDamage > 0) return damageText(t.netDamage, suffered(r) ?? t.netDamage);
   return t.damage > 0 ? "命中，但伤害被格挡完了" : "命中，没有伤害";
 }
 

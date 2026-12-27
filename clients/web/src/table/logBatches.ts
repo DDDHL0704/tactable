@@ -1,4 +1,5 @@
 import type { LogEntry, Seat } from "../api/types";
+import { damageText } from "./labels";
 
 /**
  * 房间日志按批次折叠（#259–#263）：一次操作和它引出的连锁（攻击、效果、剧情、结算）共用一个 batchId，
@@ -49,7 +50,20 @@ export function logBatches(log: LogEntry[]): LogBatch[] {
 /** 一行拆成句子（按句号），展开后一句一行；攻击结算这种服务器把明细接在结论后面的长行靠这个拆开。 */
 export function sentences(text: string): string[] {
   const parts = text.match(/[^。]+。?/g)?.map((s) => s.trim()).filter(Boolean);
-  return parts?.length ? parts : [text];
+  if (!parts?.length) return [text];
+  if (ATTACK_RESULT.test(parts[0])) parts[0] = withRealDamage(parts[0], text);
+  return parts;
+}
+
+/**
+ * 攻击结论里的“造成 N 点伤害”是结算量，主目标实际扣了多少写在同一行最后。两个数不同就按骰卡的说法都写上。
+ * 从明细里取结算量：伤害被效果改成 0 或疲劳时，结论里的 N 已经换成实际的数了。旧日志没有这两句，原样不动。
+ */
+function withRealDamage(result: string, text: string) {
+  const net = /结算 (\d+) 点伤害。/.exec(text)?.[1];
+  const real = /主目标实际受到 (\d+) 点伤害。/.exec(text)?.[1];
+  if (!net || !real || net === real) return result;
+  return result.replace(/造成 \d+ 点伤害/, damageText(Number(net), Number(real)));
 }
 
 // 折叠时不显示的行分两种。

@@ -1,6 +1,12 @@
 import type { Figure, Group, InstanceMarker, Token, TokenDef, UnitDef } from "../api/types";
 
 /**
+ * 一次命中打了多少，骰卡和战报都用这一句。目标剩的生命不够扣，或者伤害被效果改掉、减掉时，
+ * 实际扣的和结算的不一样，两个数都写，免得同一下出现两个不同的“造成”。
+ */
+export const damageText = (net: number, real: number) => (net === real ? `造成 ${net} 点伤害` : `结算 ${net}，实际扣 ${real}`);
+
+/**
  * 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。
  * 有中文名的单位，新建的棋子标签用中文名，老房间里的还是原名，两种前缀都认。
  */
