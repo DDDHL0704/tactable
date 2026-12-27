@@ -40,7 +40,8 @@ export function peekAt(rect: Pick<DOMRect, "left" | "right" | "top" | "width" | 
   const middle = rect.top + rect.height / 2 - height / 2;
   // 贴着窗口底边的一排（座位条、组军底栏）：放旁边会盖住同一排的邻居，上面放得下就放正上方。
   const above = rect.top - 12 - height;
-  if (!pinned && middle + height > view.h - 8 && above >= 8) return { left: inside(rect.left), top: above };
+  // rect 是弹出时量的：竖屏点开再转横屏，那块可能已经在屏幕下面，底边也要收进来（RE-020）。
+  if (!pinned && middle + height > view.h - 8 && above >= 8) return { left: inside(rect.left), top: Math.min(above, view.h - height - 8) };
   const toRight = rect.left + rect.width / 2 < view.w / 2;
   return { left: inside(toRight ? rect.right + 12 : rect.left - 12 - width), top: Math.max(8, Math.min(middle, view.h - height - 8)) };
 }
