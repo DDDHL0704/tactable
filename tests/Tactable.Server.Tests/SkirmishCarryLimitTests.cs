@@ -67,7 +67,9 @@ public sealed class SkirmishCarryLimitTests
     public async Task OnlyCarriersOfTheListedSizeCannotAttack(int unit, bool allowed)
     {
         await using var game = new Game();
-        await game.Join(await Package(game, new(["cargo"], NoAttackBaseSize: new(1, 1)), [new("cargo", 1, 1)]));
+        var package = await Package(game, new(["cargo"], NoAttackBaseSize: new(1, 1)), [new("cargo", 1, 1)]);
+        package.Tokens[^1] = package.Tokens[^1] with { Kind = "objective", AllowVoluntaryDrop = true };
+        await game.Join(package);
         var carrier = await Place(game, "p1", unit, 1, 2);
         var target = await Place(game, "p2", 3, 4, 1);
         var started = await Activate(game, carrier);
@@ -106,7 +108,9 @@ public sealed class SkirmishCarryLimitTests
     public async Task OpponentWinsOnlyAfterTheTokenIsDropped()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, new(["cargo"], DenyOpponentVictory: true), [new("cargo", 1, 1)], effects: RoundDamage));
+        var package = await Package(game, new(["cargo"], DenyOpponentVictory: true), [new("cargo", 1, 1)], effects: RoundDamage);
+        package.Tokens[^1] = package.Tokens[^1] with { Kind = "objective", AllowVoluntaryDrop = true };
+        await game.Join(package);
         var carrier = await Place(game, "p1", 3, 1, 2);
         var weak = await Place(game, "p1", 4, 0, 5);
         await Place(game, "p2", 3, 11, 5);

@@ -181,7 +181,9 @@ public sealed class SkirmishCarryTests
     public async Task HealthBonusEndsWhenTheTokenIsDropped()
     {
         await using var game = new Game();
-        await game.Join(await Package(game, Cargo(health: 6), [new("cargo", 1, 1)], DefeatScore, RoundDamage));
+        var package = await Package(game, Cargo(health: 6), [new("cargo", 1, 1)], DefeatScore, RoundDamage);
+        package.Tokens[^1] = package.Tokens[^1] with { Kind = "objective", AllowVoluntaryDrop = true };
+        await game.Join(package);
         var figure = await Place(game, "p1", 3, 1, 2);
         var started = await Activate(game, figure);
         var tokenId = started.Tokens[0].Id;
@@ -221,6 +223,10 @@ public sealed class SkirmishCarryTests
         var started = await Activate(game, figure);
         await game.Red.Apply(new { type = "token.pickup", figureId = figure,
             tokenId = started.Tokens.Single(t => t.DefId == "cargo").Id }, game.Token);
+        var drop = await game.Red.Do(new { type = "token.drop", figureId = figure,
+            tokenId = started.Tokens.Single(t => t.DefId == "cargo").Id }, game.Token);
+        Assert.False(drop.Ok);
+        Assert.Equal("该任务标记不能主动放下", drop.Error);
         await game.Red.Apply(new { type = "action.move" }, game.Token);
         var moved = await game.Red.Apply(new { type = "figure.move", figureId = figure, x = 3, y = 2,
             path = new[] { new { x = 2, y = 2 }, new { x = 3, y = 2 } } }, game.Token);
