@@ -1264,6 +1264,7 @@ type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: strin
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack" | "test"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
+  weaponCardId?: string; // 自动攻击选定或手动指定的武器牌实例。手动未指定时仅有一件可用武器才记录。
   automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   targetLabel?: string; targetMultiCell?: boolean;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;

@@ -13,6 +13,7 @@ internal sealed partial class BoardActions
     {
         var label = input.OptionalText("label");
         FigureView? attacker = null;
+        string? weaponCardId = null;
         AttackTarget? target = null;
         string? instanceId = null;
         string? targetLabel = null;
@@ -37,9 +38,14 @@ internal sealed partial class BoardActions
             var geometry = TableGeometry.For(board, room.Package, attacker);
             var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
             AttackWeapon[] weapons = ScenarioAttack(attacker) is null ? CarriedWeapons(attacker).ToArray() : [];
-            if (input.OptionalText("weaponCardId") is { } cardId)
-                attackDef = RequireWeapon(weapons, cardId).Profile.Attack;
-            else if (weapons.Length > 0 && weapons.All(w => w.Profile.Attack.Type == weapons[0].Profile.Attack.Type))
+            var weapon = input.OptionalText("weaponCardId") is { } cardId
+                ? RequireWeapon(weapons, cardId)
+                : weapons.Length == 1 ? weapons[0] : null;
+            weaponCardId = weapon?.CardId;
+            // 同类武器可以共用测量规则，但不能猜是哪一张牌。
+            if (weapon is not null)
+                attackDef = weapon.Profile.Attack;
+            else if (weapons.Length > 1 && weapons.All(w => w.Profile.Attack.Type == weapons[0].Profile.Attack.Type))
                 attackDef = weapons[0].Profile.Attack;
             var ranged = attackDef.Type == "ranged";
             var from = MeasureTarget.ForFigure(attacker.Id);
@@ -100,6 +106,7 @@ internal sealed partial class BoardActions
             label, attacker?.Id, target?.Kind == "figure" ? target.Id : null, measure, dice,
             new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
+            WeaponCardId = weaponCardId,
             Target = legacy ? null : target, TargetCell = targetCell, TargetInstanceId = instanceId, TargetAudience = audience,
             TargetLabel = targetLabel, TargetMultiCell = target is not null && TargetOccupiesMultipleCells(target)
         });

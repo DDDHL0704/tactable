@@ -348,17 +348,28 @@ public sealed class CampaignLoadoutTests
         };
         var legacy = await hero.Apply(roll, game.Token);
         Assert.Equal(legacyRanged, legacy.Rolls[^1].Measure!.Ranged);
-        if (weaponCount > 0)
+        var rifleId = weaponCount == 0 ? null : cards.Single(card => card.DefId == "hero-start").Id;
+        Assert.Equal(weaponCount == 1 ? rifleId : null, legacy.Rolls[^1].WeaponCardId);
+        var beforeRestart = legacy;
+        if (rifleId is not null)
         {
-            roll["weaponCardId"] = cards.Single(card => card.DefId == "hero-start").Id;
+            roll["weaponCardId"] = rifleId;
             var chosen = await hero.Apply(roll, game.Token);
+            Assert.Equal(rifleId, chosen.Rolls[^1].WeaponCardId);
             Assert.True(chosen.Rolls[^1].Measure!.Ranged);
             Assert.Equal("strike", chosen.Rolls[^1].Dice[0].DieId);
+            beforeRestart = chosen;
         }
         roll["weaponCardId"] = cards.Single(card => card.DefId == "reward").Id;
         var rejected = await hero.Do(roll, game.Token);
         Assert.False(rejected.Ok);
         Assert.Equal("这件武器不可用于本次攻击", rejected.Error);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var returning = new TableSession(restarted, game.HeroId);
+        var restored = await returning.Connect(room, "巡线队", game.Token);
+        Assert.Equal(beforeRestart.Rolls.Select(r => (r.Id, r.WeaponCardId)),
+            restored.Rolls.Select(r => (r.Id, r.WeaponCardId)));
     }
 
     [Theory]
