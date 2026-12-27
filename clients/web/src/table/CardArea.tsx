@@ -413,8 +413,8 @@ export function CardFace({ def }: { def: CardDef | undefined }) {
   );
 }
 
-/** 补给牌的效果由玩家按牌面自己处理（服务器标 fallback: "manual"；旧服务器没这个字段，补给牌一律算）。 */
-const isManual = (c: CardInstance) => c.fallback === "manual" || Boolean(c.supply);
+/** 效果要玩家按牌面自己处理的牌：只认服务器标的，补给牌多数会自动结算。 */
+const isManual = (c: CardInstance) => c.fallback === "manual";
 
 /** 一排小卡：悬停放大，点开大图；mine 为假时没有按钮，只能看（英雄详情里看公开牌也用它）。 */
 export function CardRow(p: {
