@@ -513,6 +513,7 @@ internal static partial class EffectRuntime
                                         var execution = new EffectExecution(rules, new(holder, trigger, grantWindow));
                                         foreach (var recipient in board.Figures.Where(item => item.Owner == seat && window.Participates(item)
                                                      && !item.IsIncapacitated
+                                                     && CanUseGrant(board, package, definition, card, def, item, grantTarget)
                                                      && execution.MatchesFigureScope(grantTarget, item.Id)))
                                             if (recipients.Add(recipient.Id))
                                                 yield return Entry($"{card.Id}:{recipient.Id}", label, seat, recipient.Id, card.Id,
@@ -589,7 +590,8 @@ internal static partial class EffectRuntime
                                 var holder = Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
                                 // 公共牌没有持有棋子，不能把待判断的发动者当成持有者。
                                 var grantWindow = window with { FigureId = figure?.Id };
-                                if (new EffectExecution(rules, new(holder, trigger, grantWindow)).MatchesFigureScope(grant, recipient.Id))
+                                if (CanUseGrant(board, package, definition, card, def, recipient, grant)
+                                    && new EffectExecution(rules, new(holder, trigger, grantWindow)).MatchesFigureScope(grant, recipient.Id))
                                 {
                                     // 费用与效果次数都跟实际发动的棋子走。
                                     yield return Entry($"{card.Id}:{recipient.Id}", label, recipient.Owner, recipient.Id, card.Id,
@@ -651,6 +653,21 @@ internal static partial class EffectRuntime
                     order, effect, label, seat, figureId, cardId, hidden);
             }
         }
+    }
+
+    // 只限制实际使用者。被动保护、友军选中同伴以及点名同伴的授权照常生效。
+    private static bool CanUseGrant(BoardState board, PackageDef package, EffectDef effect, CardView card,
+        CardDef? definition, FigureView actor, TargetSpec grant)
+    {
+        if (effect.Mode == "passive" || grant.Selector == "source.companion"
+            || grant.Selector?.StartsWith("source.companion.", StringComparison.Ordinal) == true
+            || !board.Groups.Any(group => group.Id == actor.GroupId && group.IsCompanion))
+            return true;
+        if (card.Supply == true || card.SupplyAttachment || definition?.ItemCategory is not null)
+            return false;
+        var preparation = package.Storybooks.FirstOrDefault(book => book.Id == board.Story?.StorybookId)?.Preparation;
+        return preparation?.Decks.Any(deck => (deck.Kind is "heroClass" or "commanderClass" or "shop")
+            && deck.CardIds.Contains(card.DefId!)) != true;
     }
 
     internal static bool HasUnitAbility(BoardState board, FigureView figure, EffectDef definition)
