@@ -306,7 +306,8 @@ internal sealed partial class BoardActions
         AttackTarget target, AttackWeapon? weapon, AttackSight sight, bool suppressAbilities = false)
     {
         if (!suppressAbilities)
-            sight = EffectRuntime.ObserverSight(room, board, geometry, attacker, sight);
+            sight = EffectRuntime.ObserverSight(room, board, geometry, attacker, sight,
+                target.Kind == "figure" ? board.Figures.Find(f => f.Id == target.Id) : null);
         return !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
             ? EffectRuntime.ApplyPassiveAttackSight(room, board, geometry, attacker, seat, attack.Type,
                 new(target, string.Empty, [], null), weapon, sight, attackSourceEffectId)

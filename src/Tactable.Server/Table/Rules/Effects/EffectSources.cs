@@ -548,7 +548,8 @@ internal static partial class EffectRuntime
                                 && effect.Mode == "activated" && trigger.Timing == RuleTiming.EffectActivate;
                             var grantAttackDice = source.GrantTo is not null && trigger.Timing == RuleTiming.AttackDicePool;
                             var grantsImmunity = trigger.Timing == RuleTiming.ConditionApplyCheck;
-                            var checkCard = grantsImmunity || activeModification || holderWeapon || manual || selectingSight || checkingTarget
+                            var passiveSight = checkingTarget || trigger.Timing == RuleTiming.VisibilityCheck;
+                            var checkCard = grantsImmunity || activeModification || holderWeapon || manual || selectingSight || passiveSight
                                 || source.GrantTo is not null && trigger.Timing == RuleTiming.ActivationStart
                                 || grantAttackDice || onDeclaration || effect.Cost?.Type == "surge"
                                 || interactionBefore && effect.Mode == "activated";
@@ -562,7 +563,7 @@ internal static partial class EffectRuntime
                             if (checkCard)
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
-                                    || (holderWeapon || !checkingTarget)
+                                    || (holderWeapon || !passiveSight)
                                         && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card),
                                             grantsImmunity || source.AllowExhausted) is not null)
                                     continue;
@@ -594,7 +595,7 @@ internal static partial class EffectRuntime
                                 continue;
                             }
                             if (figure is null && (hero is not null
-                                || (testWindow || diceWindow || interactionBefore || manual || selectingSight || checkingTarget || onDeclaration)
+                                || (testWindow || diceWindow || interactionBefore || manual || selectingSight || passiveSight || onDeclaration)
                                     && heroId is not null))
                                 continue;
                             if (holderWeapon && (!attackWindow || figure is null || !MatchesHolderRole(figure))
