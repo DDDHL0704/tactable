@@ -10514,6 +10514,9 @@ public sealed class EffectRuntimeTests
     [InlineData("command")]
     [InlineData("free")]
     [InlineData("discard")]
+    [InlineData("scenario")]
+    [InlineData("restricted")]
+    [InlineData("interact")]
     public async Task AfterSpecialRespondsOnceAndWaitsForAdditionalAction(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -10528,6 +10531,12 @@ public sealed class EffectRuntimeTests
             Mode = "activated", Cost = mode == "free" ? null : new("action", 1) { CountsAsAttack = mode == "attackLimit" },
             Completion = new(null)
         };
+        if (mode is "scenario" or "restricted" or "interact")
+            ability = ability with
+            {
+                Source = new("scenario", "supplies") { ActivationActor = true },
+                Completion = null, SpecialAction = mode != "interact"
+            };
         var command = Effect("order", "card", other, RuleTiming.CommandCardPlay, bonus)
             with { Cost = new("action", 2) };
         var response = Effect("follow", "card", card, RuleTiming.SpecialAfter,
@@ -10537,7 +10546,8 @@ public sealed class EffectRuntimeTests
             with { Source = new("card", card) { CommandResponse = "afterSpecial" } };
         var room = await Create(http, token, [ability, command, response], demo => demo with
         {
-            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa")],
+            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa"),
+                new("limited", "限制", "#334455") { PreventSpecialActions = true }],
             Cards = demo.Cards.Select(c => c.Id is card or other ? c with
             {
                 Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true }
@@ -10549,7 +10559,14 @@ public sealed class EffectRuntimeTests
         var figureId = actor.FigureIds[0];
         await Place(red, "p2", 2, 1, token);
         await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        if (mode is "restricted" or "interact")
+            await red.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "limited" } }, token);
         var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "restricted")
+        {
+            Assert.DoesNotContain(view.Action.Available, a => a.Type == "effect.activate");
+            return;
+        }
         if (mode == "last")
         {
             view = await red.Apply(new { type = "action.move" }, token);
@@ -10571,10 +10588,10 @@ public sealed class EffectRuntimeTests
             var action = Assert.Single(view.Action.Available, a => a.Type == "effect.activate");
             view = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
         }
-        if (mode == "free")
+        if (mode is "free" or "interact")
         {
             Assert.Null(view.Action.Choice);
-            Assert.Equal(2, view.Action.ActionsLeft);
+            Assert.Equal(mode == "free" ? 2 : 1, view.Action.ActionsLeft);
             return;
         }
         var left = mode is "last" or "command" ? 0 : 1;
