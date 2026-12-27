@@ -15864,6 +15864,107 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("direct")]
+    [InlineData("inserted")]
+    [InlineData("extra")]
+    [InlineData("cancel")]
+    [InlineData("cancel-first")]
+    public async Task DifferentCommandsOpenOneAttackAroundCorner(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string first = "p1-card-01", second = "p1-card-02";
+        var effects = new List<EffectDef>();
+        foreach (var (card, condition, operation) in new[]
+        {
+            (first, "stalled", """{"type":"modifyAttackSight","ignoreFigures":true}"""),
+            (second, "alert", """{"type":"attackTargetAdjacentToVisibleSpace"}""")
+        })
+        {
+            effects.Add(Effect("apply-" + card, "card", card, RuleTiming.CommandCardPlay,
+                $$"""{"type":"applyCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"{{condition}}"}""") with
+            {
+                Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+            });
+            effects.Add(Effect("clear-" + card, "condition", condition, RuleTiming.AttackAfter,
+                $$"""{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"{{condition}}"}"""));
+            effects.Add(Effect("sight-" + card, "condition", condition, RuleTiming.AttackTargetCheck, operation)
+                with { Mode = "passive" });
+        }
+        if (mode is "inserted" or "extra")
+            effects.Add(Effect("order", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
+                ? """{"type":"insertAction","actionKind":"attack","target":{"kind":"self"}}"""
+                : """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}""") with
+            {
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
+        var room = await Create(http, token, [.. effects], demo => demo with
+        {
+            Conditions = [.. demo.Conditions, new("alert", "警觉", "#ffcc33")],
+            Cards = demo.Cards.Select(c => c.Id is first or second ? c with
+            {
+                Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true,
+                    DeclareAttack = c.Id == first ? "ranged" : "any" }
+            } : c.Id == "p2-card-02" ? c with { Cost = 1, CommandCancel = new(true, 0, null) } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Health = 20,
+                Attack = new("ranged", ["strike"]), Surges = [], Defense = [] }).ToArray(),
+            Maps = demo.Maps.Select(m => m with { Edges = [new("h:0,1", "wall", false), new("h:1,1", "wall", false),
+                new("h:2,1", "wall", false), new("h:3,1", "wall", false), new("h:4,1", "wall", false)] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var actor = await Place(red, "p1", 1, 0, token);
+        await Place(red, "p1", 2, 0, token);
+        var target = await Place(blue, "p2", 5, 2, token);
+        if (mode is "cancel" or "cancel-first")
+            await blue.Apply(new { type = "card.add", defId = "p2-card-02", zoneId = "p2-hand" }, token);
+        await red.Apply(new { type = "card.add", defId = first, zoneId = "p1-hand" }, token);
+        var added = await red.Apply(new { type = "card.add", defId = second, zoneId = "p1-hand" }, token);
+        var hand = added.Zones.Single(z => z.Id == "p1-hand").Cards;
+        var a = hand.Single(c => c.DefId == first).Id;
+        var b = hand.Single(c => c.DefId == second).Id;
+        object Play(params string[] ids) => new { type = "card.playCommands",
+            plays = ids.Select(cardId => new { cardId, figureId = actor.FigureIds[0] }).ToArray() };
+        Assert.False((await red.Do(Play(a, b), token)).Ok);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode is "inserted" or "extra")
+        {
+            if (mode == "inserted")
+                view = await red.Apply(Choose(view, "attack"), token);
+            view = await red.Apply(Choose(view, b), token);
+            Assert.Equal(a, Assert.Single(view.Action.Choice!.Options!).Id);
+            view = await red.Apply(Choose(view, a), token);
+        }
+        else
+        {
+            Assert.False((await red.Do(Play(a), token)).Ok);
+            Assert.False((await red.Do(Play(b), token)).Ok);
+            Assert.False((await red.Do(Play(a, a), token)).Ok);
+            view = await red.Apply(Play(a, b), token);
+            if (mode is "cancel" or "cancel-first")
+            {
+                var ask = await blue.View(v => v.Seq == view.Seq, token);
+                if (mode == "cancel")
+                    ask = await blue.Apply(Choose(ask, "@skip"), token);
+                view = await blue.Apply(Choose(ask, ask.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
+                Assert.Null(view.Action.Choice);
+                Assert.Empty(view.Rolls);
+            }
+            Assert.Equal(mode is "cancel" or "cancel-first" ? 2 : 1, view.Action.ActionsLeft);
+        }
+        if (mode is not ("cancel" or "cancel-first"))
+            Assert.Equal(target.FigureIds[0], Assert.Single(view.Rolls).TargetFigureId);
+        Assert.Empty(view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
+        Assert.Equal(mode == "cancel-first" ? 1 : 2, view.Zones.Single(z => z.Id == "p1-discard").Cards.Length);
+    }
+
+    [Theory]
     [InlineData("attack")]
     [InlineData("wrongType")]
     [InlineData("inserted")]

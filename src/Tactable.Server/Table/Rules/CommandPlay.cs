@@ -10,8 +10,8 @@ internal static partial class CommandPlay
     internal const string Discard = "command.discardAfterPlay";
     internal const string Next = "command.next";
     private const string TileChoice = "command.tile";
-    private sealed record Play(string CardId, string? FigureId, string? CopyDefId = null);
-    private sealed record Batch(string Seat, Play[] Plays, InsertedAction? Inserted = null);
+    private sealed record Play(string CardId, string? FigureId, string? CopyDefId = null, string? AttackCondition = null);
+    private sealed record Batch(string Seat, Play[] Plays, InsertedAction? Inserted = null, string[]? Applied = null);
 
     internal static void Register(RuleHooks hooks)
     {
@@ -65,6 +65,8 @@ internal static partial class CommandPlay
                 throw new OperationError("同一时点不能打出多张同名指令牌");
             if (!Eligible(rules, seat, play.FigureId, definition.CommandUser))
                 throw new OperationError("请指定一枚同时符合所有使用条件的本方在场棋子");
+            if (definition.CommandUser?.DeclareAttack is not null)
+                play = play with { AttackCondition = AttackCondition(rules, definition) };
             if (CommandPlayError(rules, seat, play, definition) is { } error)
                 throw new OperationError(error);
             copying |= definition.CommandCopyTag is not null;
@@ -72,9 +74,16 @@ internal static partial class CommandPlay
         }
         if (plays.Count == 0)
             throw new OperationError("请至少选择一张指令牌");
-        if (plays.Count > 1 && plays.Any(play => rules.Room.Package.Cards.Any(c =>
-            c.Id == HandCard(rules, hand, play.CardId)?.DefId && IsDeclaration(c.CommandUser))))
-            throw new OperationError("宣告行动的指令牌须单独打出");
+        if (plays.Any(p => p.AttackCondition is not null))
+        {
+            if (plays.Any(p => p.AttackCondition is null || p.FigureId != plays[0].FigureId))
+                throw new OperationError("同一次攻击只能合用同一棋子的攻击宣告牌");
+            if (!CanAttackWith(rules, rules.Board.Figures.Single(f => f.Id == plays[0].FigureId), null, plays))
+                throw new OperationError("当前不能宣告这张牌指定的攻击或能力");
+        }
+        else if (plays.Count > 1 && plays.Any(play => rules.Room.Package.Cards.Any(c =>
+            c.Id == HandCard(rules, hand, play.CardId)?.DefId && c.CommandUser?.DeclareAbility is not null)))
+            throw new OperationError("宣告能力的指令牌须单独打出");
         var batch = new Batch(seat, [.. plays]);
         if (copying)
             SelectCopies(rules, batch);
@@ -163,7 +172,9 @@ internal static partial class CommandPlay
         var definition = card is null ? null : rules.Room.Package.Cards.Single(c => c.Id == card.DefId);
         if (card is not null && definition is not null && !Blocked(rules.Board, batch.Seat)
             && (response is not null || CommandPlayError(rules, batch.Seat, play, definition, !phase, batch.Inserted) is null)
-            && EligibleForCard(rules, batch.Seat, play.FigureId, card, definition))
+            && EligibleForCard(rules, batch.Seat, play.FigureId, card, definition)
+            && (play.AttackCondition is null || CanAttackWith(rules,
+                rules.Board.Figures.Single(f => f.Id == play.FigureId), batch.Inserted, batch.Plays)))
         {
             var start = rules.AppendedHookIndex;
             var revealed = Publish(rules, batch.Seat, card, definition, play.FigureId, response is null && !phase);
@@ -240,9 +251,9 @@ internal static partial class CommandPlay
                 DiscardPlayed(rules, batch.Seat, id);
         }
         var user = played is null ? null : rules.Room.Package.Cards.Single(c => c.Id == played.DefId).CommandUser;
-        if (batch.Inserted is not null || IsDeclaration(user))
-            FinishDeclaration(rules, batch, user);
-        Continue(rules, batch);
+        if (played is not null && batch.Plays[0].AttackCondition is { } condition)
+            batch = batch with { Applied = [.. batch.Applied ?? [], condition] };
+        Continue(rules, batch, user);
     }
 
     private static void DiscardPlayed(RuleBatchContext rules, string seat, string id)
@@ -262,9 +273,18 @@ internal static partial class CommandPlay
         }
     }
 
-    private static void Continue(RuleBatchContext rules, Batch batch)
+    private static void Continue(RuleBatchContext rules, Batch batch, CommandUserDef? user = null)
     {
-        if (batch.Plays.Length > 1)
-            rules.EnqueueContinuation(Next, JsonSerializer.SerializeToElement(batch with { Plays = batch.Plays[1..] }, Database.Json));
+        var last = batch.Plays.Length == 1;
+        if (last && (batch.Inserted is not null || batch.Applied is not null)
+            || batch.Plays[0].AttackCondition is null && IsDeclaration(user))
+            FinishDeclaration(rules, batch, user);
+        if (last)
+            return;
+        var data = JsonSerializer.SerializeToElement(batch with { Plays = batch.Plays[1..] }, Database.Json);
+        if (batch.Inserted is not null)
+            rules.ContinueAfterAppendedHooks(rules.AppendedHookIndex, Next, data);
+        else
+            rules.EnqueueContinuation(Next, data);
     }
 }

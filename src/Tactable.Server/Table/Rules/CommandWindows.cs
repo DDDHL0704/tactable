@@ -50,7 +50,7 @@ internal static partial class CommandPlay
             && !SkirmishCommandCards.AdjacentAllies(rules, seat, play.FigureId).Any())
             return "没有相邻的友方棋子";
         if (IsDeclaration(definition.CommandUser)
-            && !CanDeclare(rules, seat, play.FigureId, definition.CommandUser!, effects, inserted))
+            && !CanDeclare(rules, seat, play, definition.CommandUser!, effects, inserted))
             return "当前不能宣告这张牌指定的攻击或能力";
         var cost = effects.Sum(e => EffectExecution.ActionCost(e.Cost));
         // 揭示前沿用结算时的攻击额度和首步目标预检。取消的牌不扣行动。
