@@ -12,6 +12,8 @@ public sealed class ControlCommandTests
 {
     [Theory]
     [InlineData("claim", 2, 0)]
+    [InlineData("claim-back", 1, 0)]
+    [InlineData("token-back", 0, 0)]
     [InlineData("token", 1, 0)]
     [InlineData("tile", 0, 1)]
     [InlineData("map", 0, 1)]
@@ -33,7 +35,8 @@ public sealed class ControlCommandTests
         var other = new StoryRegion("exit", "出口", null, [[1, 1]], null);
         var script = new MissionScript(new("练习", null), [], [tile, other], null, null, [], [], null);
         var fromMap = mode.StartsWith("map", StringComparison.Ordinal);
-        var claim = mode is "claim" or "same" or "hidden";
+        var claim = mode is "claim" or "claim-back" or "same" or "hidden";
+        var publicBack = mode is "claim-back" or "token-back";
         var award = new EffectDef("award", 1, new("scenario", "supplies"), "triggered", [RuleTiming.RoundEnd],
             [JsonSerializer.Deserialize<EffectOp>("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""", Database.Json)!])
         {
@@ -55,7 +58,7 @@ public sealed class ControlCommandTests
                 }
             } : m).ToArray(),
             Scenarios = demo.Scenarios.Select(s => s.Id == "supplies" && !fromMap ? s with { Script = script } : s).ToArray(),
-            Tokens = [.. demo.Tokens, new("panel", "面板", null, null) { Kind = "terminal" },
+            Tokens = [.. demo.Tokens, new("panel", "面板", null, null) { Kind = "terminal", TwoSided = publicBack },
                 new("terminal", "终端", null, null)],
             Cards = demo.Cards.Select(c => c.Id != "p1-card-01" ? c : c with
             {
@@ -75,7 +78,7 @@ public sealed class ControlCommandTests
         if (mode is "two" or "map-two")
             await Place(blue, "p2", 2, 2);
         var panel = await red.Apply(new { type = "token.place", defId = "panel", x = 1, y = mode == "same" ? 1 : 2,
-            faceUp = mode != "hidden" }, token);
+            faceUp = !publicBack && mode != "hidden" }, token);
         var panelId = panel.Tokens[^1].Id;
         await red.Apply(new { type = "token.place", defId = "terminal", x = 3, y = 1 }, token);
         await red.Apply(new { type = "token.place", defId = "terminal", x = 1, y = 2, faceUp = false }, token);

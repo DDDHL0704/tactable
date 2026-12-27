@@ -93,10 +93,9 @@ internal sealed partial class EffectExecution
         var geometry = TableGeometry.For(Board, rules.Room.Package);
         var from = MeasureTarget.ForFigure(actor);
         var options = new List<ChoiceOptionView>();
-        var scoring = SkirmishControl.Rule(rules.Room, Board);
         foreach (var token in Board.Tokens)
         {
-            if (!token.FaceUp && !(scoring?.BackPoints is not null && scoring.TokenDefId == token.DefId)
+            if (!TokenFaces.CanSee(rules.Room, Board, token, null)
                 || Board.Interaction.Carriers.ContainsKey(token.Id)
                 || !geometry.IsWithin(from, TableGeometry.TokenEndpoint(rules.Room, Board, token), 1))
                 continue;
