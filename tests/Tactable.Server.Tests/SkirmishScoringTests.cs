@@ -5,6 +5,31 @@ namespace Tactable.Server.Tests;
 public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<TactableApp>
 {
     [Theory]
+    [InlineData("group.setActivated")]
+    [InlineData("tracker.adjust")]
+    [InlineData("tracker.set")]
+    public async Task BothSeatsSeeTheOptionalCorrectionReason(string type)
+    {
+        await using var game = new SkirmishOpeningTests.Game();
+        await game.Join(await game.Demo());
+        var group = await game.Group("p1", 3);
+        const string reason = "补记上一轮结算";
+        object change = type switch
+        {
+            "group.setActivated" => new { type, groupId = group.Id, activated = true, reason },
+            "tracker.adjust" => new { type, trackerId = "vp-p1", delta = 1, reason },
+            _ => new { type, trackerId = "vp-p1", value = 1, reason }
+        };
+        var red = await game.Red.Apply(change, game.Token);
+        var blue = await game.Blue.View(v => v.Seq == red.Seq, game.Token);
+        Assert.Single(red.Log, entry => entry.Seq == red.Seq && entry.Text.Contains(reason));
+        Assert.Single(blue.Log, entry => entry.Seq == red.Seq && entry.Text.Contains(reason));
+        var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
+        Assert.False(undo.Groups.Single().Activated);
+        Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData(0, "elimination")]
     [InlineData(35, "points")]
     [InlineData(0, "elimination", true)]

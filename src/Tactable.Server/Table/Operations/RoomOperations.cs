@@ -449,6 +449,15 @@ internal sealed partial class RoomService
             audience = tracker.Owner;
         }
         var description = actions.Apply(type);
+        if (type is "group.setActivated" or "tracker.adjust" or "tracker.set"
+            && input.OptionalText("reason")?.Trim() is { Length: > 0 } correction)
+        {
+            // 理由公开，未揭示的组名和私有计数仍沿用原来的可见范围。
+            if (audience is null)
+                description += $"，修正理由：{correction}";
+            else
+                rules.Log("manual.correction", $"{room.Seats[seat].Label} 手动修正，理由：{correction}");
+        }
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
