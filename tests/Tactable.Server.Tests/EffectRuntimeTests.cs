@@ -13359,15 +13359,18 @@ public sealed class EffectRuntimeTests
         Assert.DoesNotContain(resolved.Zones.Single(zone => zone.Id == "p1-deck").Cards, card => card.Id == selected);
     }
 
-    [Fact]
-    public async Task PeekDeckLetsItsOwnerPutTheTopCardOnTheBottom()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PeekDeckLetsItsOwnerPutTheTopCardOnTheBottom(bool reveal)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var peek = Effect("peek-deck", "card", "p1-card-01", RuleTiming.CardDraw,
-            """{"type":"peekDeck","deck":"p1-deck","chooser":"owner"}""");
+            reveal ? """{"type":"peekDeck","deck":"p1-deck","chooser":"owner","reveal":true}"""
+                : """{"type":"peekDeck","deck":"p1-deck","chooser":"owner"}""");
         var room = await Create(http, token, [peek]);
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
@@ -13378,6 +13381,10 @@ public sealed class EffectRuntimeTests
         var view = await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-02" }, token);
         view = await red.Apply(new { type = "card.draw", fromZoneId = "p1-deck", toZoneId = "p1-hand", count = 1 }, token);
         var first = Assert.IsType<ChoiceView>(view.Action.Choice);
+        var message = $"展示牌堆顶牌「{Assert.Single(first.Options!).Label}」。";
+        var other = await blue.View(table => table.Seq == view.Seq, token);
+        Assert.Null(other.Action.Choice?.Options);
+        Assert.Equal(reveal, other.Log.Any(entry => entry.Text == message));
         var afterCard = await red.Apply(new
         {
             type = "choice.resolve", choiceId = first.Id, optionId = first.Options![0].Id,
@@ -13390,6 +13397,8 @@ public sealed class EffectRuntimeTests
             seq = afterCard.Seq, requestId = Guid.NewGuid()
         }, token);
 
+        other = await blue.View(table => table.Seq == resolved.Seq, token);
+        Assert.Equal(reveal ? 1 : 0, other.Log.Count(entry => entry.Text == message));
         resolved = await red.Apply(new { type = "card.draw", fromZoneId = "p1-deck", toZoneId = "p1-hand", count = 1 }, token);
         Assert.Contains(resolved.Zones.Single(zone => zone.Id == "p1-hand").Cards, card => card.DefId == "p1-card-02");
     }

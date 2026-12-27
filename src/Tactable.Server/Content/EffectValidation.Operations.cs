@@ -1132,6 +1132,7 @@ internal sealed partial class EffectValidation
                     args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
                     break;
                 case "peekDeck":
+                    args.Check("reveal", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.String("deck");
                     args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
                     break;
