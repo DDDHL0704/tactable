@@ -297,7 +297,7 @@ public sealed class GroupAttachmentTests
         Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(sameSeat));
         await Resolve(red, sameSeat, "@skip", token);
 
-        var (other, otherSeat) = await Deploy(blue, "p2", 3);
+        var (other, otherSeat) = await Deploy(blue, "p2", 0);
         Assert.Equal(new[] { "plating", "visor", "@skip" }, ChoiceIds(otherSeat));
         await Resolve(blue, otherSeat, "plating", token);
         var next = await red.Apply(new { type = "round.end" }, token);

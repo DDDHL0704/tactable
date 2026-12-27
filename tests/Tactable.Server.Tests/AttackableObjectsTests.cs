@@ -156,7 +156,7 @@ public sealed class AttackableObjectsTests
         await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = targetY }, token);
         view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var blocker = view.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
-        await commander.Apply(new { type = "figure.move", figureId = blocker.Id, x = onTarget ? 5 : 3, y = targetY }, token);
+        await commander.Apply(new { type = "figure.move", figureId = blocker.Id, x = onTarget ? 5 : 3, y = targetY, reason = "补记剧本布置" }, token);
         view = await commander.Apply(new { type = "story.trigger", eventId = "reinforce" }, token);
         Assert.Contains(view.Log, entry => entry.Text.EndsWith("可以被攻击，生命 6", StringComparison.Ordinal));
 

@@ -69,7 +69,7 @@ public sealed class FigureDefeatTests
         var figureId = first.Id;
         var groupId = first.GroupId;
         var guard = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
-        await officer.Apply(new { type = "figure.move", figureId = guard.Figures[^1].Id, x = 4, y = 1 }, token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Figures[^1].Id, x = 4, y = 1, reason = "补记剧本布置" }, token);
         const string zoneId = "p2-hero-scout";
         var cardId = initial.Zones.Single(zone => zone.Id == zoneId).Cards.First().Id;
         await heroes.Apply(new { type = "card.move", cardId, toZoneId = "p2-play" }, token);
