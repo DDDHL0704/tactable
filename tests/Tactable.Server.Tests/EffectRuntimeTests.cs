@@ -14090,9 +14090,8 @@ public sealed class EffectRuntimeTests
         room.Board.Figures.Add(actor);
         room.Board.Groups.Add(new(actor.GroupId, "p1", Unit, "行动组", false, [actor.Id])
             { CompanionOfFigureId = companion ? "owner" : null });
-        room.Board.Zones.Add(new("p1-play", "p1", "play", "场上牌区", "all", [
-            new CardView("tool", card.Id, true, "armor") { Supply = kind == "supply" }
-        ]));
+        room.Board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(
+            new CardView("tool", card.Id, true, false) { Supply = kind == "supply" });
         var window = new EffectWindow("p1", actor.Id, EffectId: effect.Id,
             Values: EffectRuntime.Fields(("activation.figure", actor.Id)));
         var trigger = new RuleTrigger(RuleTiming.EffectActivate, "activation",
