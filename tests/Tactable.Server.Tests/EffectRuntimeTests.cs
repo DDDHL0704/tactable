@@ -15860,10 +15860,11 @@ public sealed class EffectRuntimeTests
         var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = user.FigureIds[0],
             target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
         var view = await blue.View(v => v.Seq == attack.Seq, token);
+        TableView? first = null;
         if (mode == "all")
         {
             Assert.Null(view.Action.Choice!.Options);
-            var first = await red.Apply(Choose(attack, "0"), token);
+            first = await red.Apply(Choose(attack, "0"), token);
             Assert.DoesNotContain(Assert.Single(first.Rolls).Dice, die => die.Rerolled);
             view = await blue.View(v => v.Seq == first.Seq, token);
         }
@@ -15876,7 +15877,7 @@ public sealed class EffectRuntimeTests
         if (replace)
         {
             Assert.Null(view.Action.Choice!.Options);
-            var prompt = await red.View(v => v.Seq == view.Seq, token);
+            var prompt = first ?? await red.View(v => v.Seq == view.Seq, token);
             Assert.All(prompt.Action.Choice!.Options!, o => Assert.StartsWith("1", o.Id));
             var changed = await red.Apply(Choose(prompt, "1:extra"), token);
             view = await blue.View(v => v.Seq == changed.Seq, token);
