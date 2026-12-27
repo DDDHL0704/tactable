@@ -14043,6 +14043,68 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task NewlyDeployedCompanionDoesNotTakeAnIndependentTurn()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var owner = NoticeFigure("owner", "owner-group", "p1", Unit, 1, 1);
+        var helper = NoticeFigure("helper", "helper-group", "p1", Unit, 2, 1);
+        room.Board.Figures.AddRange([owner, helper]);
+        room.Board.Groups.AddRange([
+            new(owner.GroupId, "p1", Unit, "普通组", false, [owner.Id]),
+            new(helper.GroupId, "p1", Unit, "同伴组", false, [helper.Id]) { CompanionOfFigureId = owner.Id }
+        ]);
+
+        Assert.Equal(owner.GroupId, Assert.Single(BoardActions.ReadyRegularActivationGroups(room.Board)).Id);
+        Assert.False(ActionEngine.CanInsertGroup(room.Board, room.Board.Groups[1], "p1"));
+    }
+
+    [Theory]
+    [InlineData(false, "class")]
+    [InlineData(true, "class")]
+    [InlineData(true, "armor")]
+    [InlineData(true, "supply")]
+    public async Task GeneralCardGrantsExcludeCompanions(bool companion, string kind)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0] with { Id = "field-tool", ItemCategory = kind == "armor" ? "armor" : null };
+        var effect = Effect("tool", "card", card.Id, RuleTiming.EffectActivate,
+            """{"type":"changeMarker","markerId":"tool-charge","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Mode = "activated",
+            Source = new("card", card.Id) { GrantTo = new("playerChoice") { ObjectKind = "figure" } }
+        };
+        var side = new StorySide("演习方", null, null, null, null);
+        var book = new Storybook("practice", "演习", null, new("演习", null), new(side, side), null, [], null, null)
+        {
+            Preparation = new([new("class", "heroClass", "xp", kind == "class" ? [card.Id] : [], Unit, null, null)],
+                null, null, new(0, 0, 0, 0), null)
+        };
+        var room = TestRoom(package with { Cards = [.. package.Cards, card], Effects = [effect], Storybooks = [book] });
+        room = room with { Mode = "campaign", Board = room.Board with { Story = new(book.Id, "supplies", 1) } };
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        room.Board.Groups.Add(new(actor.GroupId, "p1", Unit, "行动组", false, [actor.Id])
+            { CompanionOfFigureId = companion ? "owner" : null });
+        room.Board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(
+            new CardView("tool", card.Id, true, false) { Supply = kind == "supply" });
+        var window = new EffectWindow("p1", actor.Id, EffectId: effect.Id,
+            Values: EffectRuntime.Fields(("activation.figure", actor.Id)));
+        var trigger = new RuleTrigger(RuleTiming.EffectActivate, "activation",
+            JsonSerializer.SerializeToElement(window, Database.Json), "p1");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("tool"));
+        var offered = EffectRuntime.Discover(rules, trigger, offerActivated: true);
+        if (companion)
+            Assert.Empty(offered);
+        else
+            Assert.Single(offered);
+    }
+
+    [Fact]
     public async Task AttachedCardCanGrantAnActivatedEffectToItsBoundCompanion()
     {
         await using var app = new TactableApp();
