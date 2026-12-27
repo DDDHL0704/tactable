@@ -2105,6 +2105,117 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task DefeatResponseRefreshesOnlyAnEliminatedGroup(bool last, bool restricted = false)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!["figures"] = 1;
+            var patrol = package["units"]![0]!;
+            patrol["figures"] = 2;
+            patrol["reinforceCost"] = 2;
+            patrol["tags"] = new JsonArray("守备");
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"] = JsonNode.Parse("""
+                [{"id":"depot","name":"仓库","cells":[[3,0],[4,0]]},
+                 {"id":"parking","name":"停靠区","cells":[[0,0]]},
+                 {"id":"arrival","name":"入口","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+                """);
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+                 {"ref":"blocker","unitDefId":"p1-unit-2","seat":"p1","regionId":"parking"}]
+                """);
+            package["units"]![1]!["figures"] = 1;
+            if (restricted)
+                script["setup"]!["groups"]![0]![last ? "noRedeploy" : "noReinforce"] = true;
+            package["effects"] = JsonNode.Parse("""
+                [
+                  {"id":"equipment","schemaVersion":1,"source":{"kind":"card","ref":"class-start","groupAttachment":"available"},
+                   "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup","tags":["守备"]}]},
+                  {"id":"training-hit","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                   "mode":"activated","timing":["effect.activate"],
+                   "conditions":{"type":"compare","ref":"activation.figure","operator":"eq","value":{"ref":"source.figure"}},
+                   "operations":[{"type":"damage","target":{"kind":"self"},"amount":3}]},
+                  {"id":"return-patrol","schemaVersion":1,
+                   "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                   "mode":"triggered","timing":["figure.defeated"],
+                   "conditions":{"type":"all","all":[
+                     {"type":"compare","ref":"defeat.figure.reinforceCost","operator":"lte","value":3},
+                     {"type":"tag","ref":"defeat.figure","tag":"守备"},
+                     {"type":"compare","ref":"defeat.canRedeploy","operator":"eq","value":true}]},
+                   "operations":[{"type":"choose","choiceId":"back","required":true,
+                     "source":[{"id":"return","label":"调回"},{"id":"leave","label":"离场"}],"prompt":"是否调回"},
+                     {"type":"if","condition":{"type":"compare","ref":"choice.back","operator":"eq","value":"return"},
+                     "then":[{"type":"redeployDefeatedFigure"}]},{"type":"finishAgenda","action":"discard"}]}
+                ]
+                """);
+        });
+        await HoldSecretAgenda(game);
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var view = await officer.Connect(room, "守卫", token);
+        var group = Assert.Single(view.Groups, item => item.UnitDefId == "p1-unit-1");
+        Task<TableView> Answer(TableView step, string id) => Choose(officer, step, id, token);
+        static string? Attachment(TableView step) => step.Zones.Single(z => z.Id == "p1-play")
+            .Cards.Single(c => c.DefId == "class-start").AttachedToGroupId;
+        view = await Answer(view, group.Id);
+        Assert.Equal(group.Id, Attachment(view));
+        var heroes = await hero.Join(room, "运输队", "p2", token);
+        var guide = heroes.Groups.Single(g => g.UnitDefId == "p2-unit-1");
+        await hero.Apply(new { type = "activation.start", groupId = guide.Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var ids = group.FigureIds;
+        view = await officer.Apply(new { type = "activation.start", groupId = group.Id, figureId = ids[0] }, token);
+        async Task<TableView> Hit(TableView active)
+        {
+            var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate");
+            return await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        }
+        view = await Hit(view);
+        if (last)
+        {
+            view = await Answer(view, "@skip");
+            Assert.True(view.Figures.Single(f => f.Id == ids[0]).Defeated);
+            view = await officer.Apply(new { type = "activation.figure", figureId = ids[1] }, token);
+            view = await Hit(view);
+        }
+        var target = last ? ids[1] : ids[0];
+        Assert.True(view.Figures.Single(f => f.Id == target).Defeated);
+        if (restricted)
+        {
+            Assert.Null(view.Action.Choice);
+            return;
+        }
+        view = await Answer(view, "play");
+        view = await Answer(view, "return");
+        while (view.Action.Choice is { } choice && !choice.Options!.Any(option => option.Id == group.Id))
+            view = await Answer(view, choice.Options![0].Id);
+        if (last)
+        {
+            Assert.Null(Attachment(view));
+            Assert.Contains(view.Action.Choice!.Options!, option => option.Id == group.Id);
+            view = await Answer(view, "@skip");
+        }
+        Assert.Null(view.Action.Choice);
+        var returned = view.Figures.Single(f => f.Id == target);
+        Assert.False(returned.Defeated);
+        Assert.NotNull(returned.X);
+        var result = view.Groups.Single(g => g.Id == group.Id);
+        Assert.Equal(0, result.ActivationsUsed);
+        Assert.False(result.Activated);
+        Assert.Equal(last ? null : group.Id, Attachment(view));
+        if (!last)
+            Assert.Contains(target, view.Activation!.DoneFigureIds);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task DefeatResponseRedeploysTheSameFigureOnlyWhenAnActivePointCanFitIt(bool activePoint)

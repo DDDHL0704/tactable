@@ -271,6 +271,8 @@ internal sealed partial class BoardActions
         var board = rules.Board;
         if (board.Activation is { } active && active.FigureId == figure.Id)
             ActionEngine.EndActivation(rules, active);
+        // 同一击败响应中提前返场时，延后的退牌检查会看见新组员，必须在落位前结清旧附属。
+        GroupAttachments.AfterDefeat(board, figure.GroupId, FigureDefeatKind.Defeated);
         WriteStatusPlacement(board, figure, cell);
         DeploymentPush(rules, figure);
         var unit = FigureDamage.Unit(rules.Room.Package, figure);
@@ -353,17 +355,20 @@ internal static class StatusDeployment
         }
         if (onMap > 0)
             return (false, unit.ReinforceCost is not null && missing > 0
-                && board.Story?.NoReinforceGroups.Contains(group.Id) != true
-                && board.Effects.DeploymentRestrictions.Any(item => item.GroupId == group.Id && item.NoReinforce) != true);
+                && AllowsReturn(board, group.Id, reinforce: true));
 
         var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
             && package.Units.Any(definition => definition.Id == other.UnitDefId && definition.Unique && definition.Name == unit.Name)
             && board.Figures.Any(figure => figure.GroupId == other.Id && IsOnMap(figure)));
-        var allowsRedeploy = !unit.Unique && board.Story?.NoRedeployGroups.Contains(group.Id) != true
-            && board.Effects.DeploymentRestrictions.Any(item => item.GroupId == group.Id && item.NoRedeploy) != true;
+        var allowsRedeploy = !unit.Unique && AllowsReturn(board, group.Id, reinforce: false);
         return (!anotherUniqueInPlay && !figures.Any(figure => board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
             && (missing == 0 || missing == figures.Length && allowsRedeploy), false);
     }
+
+    internal static bool AllowsReturn(BoardState board, string groupId, bool reinforce) =>
+        (reinforce ? board.Story?.NoReinforceGroups : board.Story?.NoRedeployGroups)?.Contains(groupId) != true
+        && !board.Effects.DeploymentRestrictions.Any(item =>
+            item.GroupId == groupId && (reinforce ? item.NoReinforce : item.NoRedeploy));
 
     public static bool IsOnMap(FigureView figure) =>
         !figure.Defeated && figure.X is not null && figure.Y is not null;

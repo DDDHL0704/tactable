@@ -892,6 +892,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 && !Board.Interaction.Carriers.ContainsKey(tokenId)
                 && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, tokenId, Seat))))
             return JsonSerializer.SerializeToElement(tokenId);
+        if (key == "defeat.canRedeploy" && state.Trigger.Timing == RuleTiming.FigureDefeated)
+            return JsonSerializer.SerializeToElement(CanReturnDefeatedFigure());
         if (key is "defeat.figure.reinforceCost" or "defeat.figure.cost" or "defeat.figure.unique" or "defeat.figure.unitDefId" && state.Trigger.Timing == RuleTiming.FigureDefeated
             && Board.Figures.Find(item => item.Id == state.Window.FigureId
                 && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } defeated)
