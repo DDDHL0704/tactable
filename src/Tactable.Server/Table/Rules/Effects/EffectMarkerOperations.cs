@@ -322,7 +322,11 @@ internal sealed partial class EffectExecution
             && (item.Zone is null || item.Zone.Cards[item.Index].FaceUp)).ToArray();
         if (sources.Length == 0)
             return available;
-        var options = sources.Select(item => new ChoiceOptionView(item.Id, $"从{item.Label}挪一枚")).ToList();
+        var options = sources.Select(item =>
+        {
+            var name = item.IsToken ? TokenFaces.ChoiceLabel(Board, Seat, item.Id, item.Label) : item.Label;
+            return new ChoiceOptionView(item.Id, $"从{name}挪一枚");
+        }).ToList();
         if (available)
             options.Insert(0, new("@supply", "从供应拿一枚"));
         var selected = Pick("markerSupply", [.. options], $"为{target.Label}选择{label}的来源。", optional: !available);

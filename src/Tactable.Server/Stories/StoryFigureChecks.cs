@@ -112,7 +112,7 @@ internal sealed partial class StoryEngine
                 var token = action.TargetTrackers is not null ? target.Tokens[0] : null;
                 var label = token is null
                     ? $"{cell}（{target.Count} 枚）"
-                    : $"{cell} {token.Label}（{target.Count}）";
+                    : $"{cell} {TokenFaces.ChoiceLabel(board, figure.Owner, token.Id, token.Label)}（{target.Count}）";
                 return new ChoiceOptionView(target.Option, label)
                 {
                     Cell = target.Cell,
