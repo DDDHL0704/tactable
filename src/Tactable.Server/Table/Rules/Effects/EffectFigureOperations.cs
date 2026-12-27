@@ -143,12 +143,14 @@ internal sealed partial class EffectExecution
         var token = Board.Tokens.Single(item => item.Id == target.Id);
         var audience = StoryVisibility.Intersect(Audience,
             Board.Story is { } storyState && !StoryVisibility.CanSeeToken(storyState, token.Id, null) ? StoryVisibility.Only(Seat) : null);
+        // 移除后同格编号会变。战报只按移除前双方都看得见的标记编号。
+        var label = TokenFaces.ChoiceLabel(Board, null, token.Id, target.Label, twoSidedRoom: rules.Room);
         if (rules.Story is { } story)
             story.RemoveStoryToken(token, reason, Seat);
         else
             new BoardActions(rules.Room, Board, Seat, default).RemoveBoardToken(token);
         if (reason != "removed" || !LiftForPlacement(token))
-            rules.Log("token.remove", $"{action}标记物 {target.Label}", audience);
+            rules.Log("token.remove", $"{action}标记物 {label}", audience);
         if (reason == "destroyed")
             EffectRuntime.TokenDestroyed(rules, token, Seat, Source.FigureId, 0);
         state.Changed = true;

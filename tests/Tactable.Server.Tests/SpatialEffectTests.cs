@@ -396,7 +396,12 @@ public sealed class SpatialEffectTests
         var choice = RoundTrip(Assert.IsType<PendingChoice>(batch.Choice));
         Assert.Equal(seat, choice.Seat);
         var expected = eligible && peer == seat ? new[] { "a", "b" } : ["a"];
-        Assert.Equal(expected, choice.View(seat).Options!.Select(item => item.Id));
+        var options = choice.View(seat).Options!;
+        Assert.Equal(expected, options.Select(item => item.Id));
+        var seesPeer = peer == "all" || peer == seat;
+        Assert.StartsWith(seesPeer ? "木箱（第 1 枚） " : "木箱 第", options[0].Label);
+        if (options.Length > 1)
+            Assert.StartsWith("木箱（第 2 枚） ", options[1].Label);
         var other = choice.View(seat == "p1" ? "p2" : "p1");
         Assert.Null(other.Options);
         Assert.Equal(0, other.OptionCount);
@@ -409,7 +414,8 @@ public sealed class SpatialEffectTests
         foreach (var viewer in new[] { "p1", "p2" })
         {
             var logs = rules.Story!.Logs.Where(entry => StoryVisibility.Allows(entry.Audience, viewer)).ToArray();
-            Assert.Contains("木箱", Assert.Single(logs, entry => entry.Type == "token.remove").Text);
+            Assert.Equal(peer == "all" ? "移除标记物 木箱（第 1 枚）" : "移除标记物 木箱",
+                Assert.Single(logs, entry => entry.Type == "token.remove").Text);
             if (peer != "all")
                 Assert.DoesNotContain(logs, entry => entry.Text.Contains("第 1 枚") || entry.Text.Contains("第 2 枚"));
         }
