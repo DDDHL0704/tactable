@@ -6,6 +6,9 @@ namespace Tactable.Server.Table.Rules;
 // “视为额外拥有”的胜利分。判胜和比较分数时计入，但没有真正得到，所以记在单独的公开计数器里。
 internal static class SkirmishBonusPoints
 {
+    internal static long Score(BoardState board, string seat) =>
+        (long)EffectRuntime.TrackerValue(board, $"vp-{seat}") + Total(board, seat);
+
     internal static int Total(BoardState board, string seat) =>
         board.Trackers.Where(tracker => tracker.Bonus && tracker.Owner == seat).Sum(tracker => tracker.Value);
 
