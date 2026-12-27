@@ -190,9 +190,11 @@ public sealed class HeroActivationTests
 
         var pending = await officer.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal(1, pending.Round);
+        Assert.True(pending.StatusEnding);
         Assert.Null(pending.Action.Choice?.Options);
         var chosen = await ChooseNext(pending, groups[2].Id, groups[0].Id);
         Assert.Equal(2, chosen.Round);
+        Assert.False(chosen.StatusEnding);
         Assert.All(chosen.Groups, group =>
         {
             Assert.False(group.Activated);

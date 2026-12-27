@@ -80,12 +80,13 @@ internal sealed partial class StoryEngine
             throw new OperationError("该剧情选项已不可用");
         var threatCost = ChoiceCost(item, surcharge);
         if (threatCost > 0)
-            logs.Add(SetTracker(ModePreset.Threat, -threatCost, true));
+            logs.Add(SetTracker(ModePreset.Threat, -threatCost, true) with { Audience = null });
         if (item.ResourceCost is { } resourceCost)
         {
             var tracker = board.Trackers.Single(tracker => tracker.Id == choice!.RepeatResourceId);
             var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), tracker.Value - resourceCost);
-            logs.Add(new("tracker.adjust", $"剧情支付 {resourceCost} 点{updated.Name}，剩余 {updated.Value}。", tracker.Owner));
+            logs.Add(new("tracker.adjust", $"剧情支付 {resourceCost} 点{updated.Name}，剩余 {updated.Value}。",
+                StoryVisibility.PaymentAudience(room, tracker)));
         }
         if (item.MaxUses.HasValue)
             state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;

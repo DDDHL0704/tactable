@@ -96,8 +96,10 @@ public sealed class StrainTests
                 requestId = $"training-recovery-{optionId}" }, token);
     }
 
-    [Fact]
-    public async Task MissionRestChargesTrackerAndUndoRestoresTheCostAndRecovery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissionRestChargesTrackerAndUndoRestoresTheCostAndRecovery(bool privateCost)
     {
         await using var app = new TactableApp();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -109,6 +111,8 @@ public sealed class StrainTests
         definition["strain"] = 4;
         var script = package["scenarios"]![0]!["script"]!;
         script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"stock","name":"Stock","value":2}]""");
+        if (privateCost)
+            script["setup"]!["trackers"]![0]!["owner"] = "p2";
         script["restCost"] = JsonNode.Parse("""{"trackerId":"stock","amount":2}""");
         script["events"] = JsonNode.Parse("""
             [{
@@ -135,6 +139,11 @@ public sealed class StrainTests
 
         var rested = await hero.Apply(rest, token);
         AssertState(rested, actions: 1, strain: 0, damage: 1, stock: 0, threat: 1);
+        Assert.Contains(rested.Log, line => line.Text.Contains("Stock 2 → 0"));
+        await using var officer = new TableSession(app);
+        var other = await officer.Join(roomId, "守卫", "p1", token);
+        Assert.Equal(!privateCost, other.Log.Any(line => line.Text.Contains("Stock 2 → 0")));
+        Assert.Contains(other.Log, line => line.Text.Contains("休息"));
         var option = Assert.Single(rested.Action.Available, item => item.Type == "rest");
         Assert.False(option.Enabled);
         var denied = await hero.Do(rest, token);

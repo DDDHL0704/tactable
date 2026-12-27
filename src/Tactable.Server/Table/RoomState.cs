@@ -231,6 +231,9 @@ internal sealed record RoomState(
             Phase = Board.Phase,
             // 阶段开始的待选还没结清，保持原有操作权限和威胁结算时点。
             StatusStarting = Board.Story?.StatusStartPending == true || Board.PreparingStatusDeployment,
+            StatusEnding = Mode == "campaign" && Board.Story?.ResultId is null
+                && (Board.Story is null ? PendingBatch?.RoundEndPending == true
+                    : Board.Story.AdvanceAfterRoundEnd || PendingBatch?.Choice?.HandlerId == StoryEngine.ExtraActivationChoice),
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
             {

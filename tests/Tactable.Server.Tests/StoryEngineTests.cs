@@ -241,6 +241,7 @@ public sealed class StoryEngineTests
             await hero.Apply(new { type = "round.end" }, token);
             var afterStatus = await officer.Apply(new { type = "round.statusDone" }, token);
             Assert.Equal(round == 3 ? "done" : null, afterStatus.Story!.Result?.Id);
+            Assert.False(afterStatus.StatusEnding);
             if (round < 3)
                 view = await hero.View(next => next.Seq == afterStatus.Seq, token);
         }

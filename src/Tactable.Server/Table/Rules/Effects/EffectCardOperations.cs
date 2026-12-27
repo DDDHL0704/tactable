@@ -89,10 +89,14 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
-    internal bool HasRequiredWeaponExhaustCandidate() =>
-        state.Steps.FirstOrDefault()?.Operation.Type != "exhaust"
-        || ArgText("weaponOf") is null || Arg("optional").ValueKind == JsonValueKind.True
-        || CardReadinessOptions(exhausted: true).Length > 0;
+    internal bool HasRequiredCardCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
+    {
+        "exhaust" => ArgText("weaponOf") is null || Arg("optional").ValueKind == JsonValueKind.True
+            || CardReadinessOptions(exhausted: true).Length > 0,
+        "readyCard" => Arg("requireCandidate").ValueKind != JsonValueKind.True
+            || HasOpeningReadinessOption(),
+        _ => true
+    };
 
     private static bool IsCardReadinessChoice(EffectOp operation) =>
         operation.Type is "exhaust" or "readyCard" && operation.Arguments is { } args
@@ -115,11 +119,16 @@ internal sealed partial class EffectExecution
         // 暗议程先由持牌方确认是否打出，不能用后面的选牌结果改变这个窗口。
         if (Definition.OrderBy != "controller" || Definition.Source.SecretAgenda
             || state.Steps.Count == 0 || !IsCardReadinessChoice(Step.Operation))
-            return HasRequiredWeaponExhaustCandidate();
-        // 没有候选也只跳过本步和 onSuccess，不能丢掉同级后续步骤。
+            return HasRequiredCardCandidate();
+        // 有独立后续步骤时，只有明确要求首步候选的重置才会挡住整个效果。
         if (state.Steps.Count > 1)
-            return true;
-        // 不能从排序列表推知另一席是否有可选的暗牌。
+            return Step.Operation.Type != "readyCard" || HasRequiredCardCandidate();
+        return HasOpeningReadinessOption();
+    }
+
+    private bool HasOpeningReadinessOption()
+    {
+        // 不能从主动按钮或排序列表推知另一席是否有可选的暗牌。
         var zone = CardReadinessZone();
         return zone is not null && (CardReadinessChooser(zone) != Source.Seat
             || CardReadinessOptions(zone, Source.Seat, exhausted: Step.Operation.Type == "exhaust").Length > 0);
@@ -127,16 +136,23 @@ internal sealed partial class EffectExecution
 
     internal bool HasRequiredCardChoiceCandidates()
     {
-        foreach (var operation in Definition.Operations ?? [])
+        var operations = Definition.Operations ?? [];
+        for (var i = 0; i < operations.Length; i++)
         {
-            if (!IsCardReadinessChoice(operation)
-                || operation.Arguments!.GetValueOrDefault("optional").ValueKind == JsonValueKind.True)
+            var operation = operations[i];
+            if (!IsCardReadinessChoice(operation))
+                continue;
+            var args = operation.Arguments!;
+            var requiredOpening = i == 0 && operation.Type == "readyCard"
+                && args.GetValueOrDefault("requireCandidate").ValueKind == JsonValueKind.True;
+            if (!requiredOpening && args.GetValueOrDefault("optional").ValueKind == JsonValueKind.True)
                 continue;
 
             var preview = new EffectContinuation(Source, state.Trigger, state.Window);
             preview.Steps.Add(new(operation, null));
             var readiness = new EffectExecution(rules, preview);
-            if (readiness.CardReadinessOptions(exhausted: operation.Type == "exhaust").Length == 0)
+            if (requiredOpening ? !readiness.HasOpeningReadinessOption()
+                : readiness.CardReadinessOptions(exhausted: operation.Type == "exhaust").Length == 0)
                 return false;
         }
         return true;

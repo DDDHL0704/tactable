@@ -118,6 +118,9 @@ public sealed class StoryChoiceTests
         Assert.Equal(2, finished.Story!.Events.Count(entry => entry.Id == "spend-one"));
         Assert.Equal(2, finished.Trackers.Single(tracker => tracker.Id == "bonus").Value);
         Assert.Equal(2, finished.Trackers.Single(tracker => tracker.Id == "panic").Value);
+        Assert.Equal(2, finished.Log.Count(line => line.Text.Contains("剧情支付")));
+        var other = await hero.View(view => view.Seq == finished.Seq && view.Action.Choice is null, token);
+        Assert.DoesNotContain(other.Log, line => line.Text.Contains("剧情支付"));
     }
 
     [Theory]
@@ -254,6 +257,7 @@ public sealed class StoryChoiceTests
             await hero.Apply(new { type = "round.end" }, token);
             paused = await officer.Apply(new { type = "round.statusDone" }, token);
             Assert.Equal(1, paused.Round);
+            Assert.True(paused.StatusEnding);
             Assert.Equal("status", paused.Phase);
             var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
             Assert.Equal("story.event", choice.Kind);
@@ -263,6 +267,9 @@ public sealed class StoryChoiceTests
 
             var waiting = await hero.View(view => view.Seq == paused.Seq, token);
             Assert.Equal("p1", waiting.Action.WaitingFor);
+            Assert.True(waiting.StatusEnding);
+            await using var observer = new TableSession(app);
+            Assert.True((await observer.Connect(room, "旁观", token)).StatusEnding);
             Assert.Equal(new ChoiceView(2) { Source = choice.Source }, waiting.Action.Choice);
             Assert.Empty(waiting.Action.Available);
             Assert.Equal("choicePending", (await hero.Do(new { type = "round.end" }, token)).Code);
@@ -277,11 +284,13 @@ public sealed class StoryChoiceTests
         await using var rejoined = new TableSession(restarted, officerId);
         var restored = await rejoined.Connect(room, "守卫", token);
         Assert.Equal(paused.Seq, restored.Seq);
+        Assert.True(restored.StatusEnding);
         Assert.Equal(paused.Action.Choice!.Id, restored.Action.Choice!.Id);
         Assert.Equal(paused.Action.Choice.Options, restored.Action.Choice.Options);
         var finished = await rejoined.Apply(Resolve(restored), token);
         Assert.Equal(restored.Seq, finished.Seq);
         Assert.Equal(2, finished.Round);
+        Assert.False(finished.StatusEnding);
         Assert.Null(finished.Action.Choice);
         Assert.True(Assert.Single(finished.Story!.Doors).Locked);
         Assert.False(finished.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
@@ -291,6 +300,7 @@ public sealed class StoryChoiceTests
 
         var undone = await rejoined.Apply(new { type = "undo" }, token);
         Assert.Equal(1, undone.Round);
+        Assert.False(undone.StatusEnding);
         Assert.Equal("status", undone.Phase);
         Assert.Null(undone.Action.Choice);
         Assert.Null(Assert.Single(undone.Story!.Doors).Locked);
@@ -456,6 +466,9 @@ public sealed class StoryChoiceTests
             var followUp = await officer.Apply(Resolve(placement, placement.Action.Choice.Options![0].Id), token);
             Assert.Equal(first.Round, followUp.Round);
             Assert.Equal(4, followUp.Trackers.Single(item => item.Id == "threat").Value);
+            var heroView = await hero.View(view => view.Seq == followUp.Seq
+                && view.Trackers.Single(item => item.Id == "threat").Value == 4, token);
+            Assert.Contains(heroView.Log, line => !line.Undone && line.Text.Contains("7 → 4"));
             Assert.Equal(new[] { "reinforce", "$skip" }, followUp.Action.Choice!.Options!.Select(option => option.Id));
             Assert.Contains("4 威胁", followUp.Action.Choice.Options![0].Label);
             Assert.Equal("仓库防守", first.Action.Choice.Prompt);
