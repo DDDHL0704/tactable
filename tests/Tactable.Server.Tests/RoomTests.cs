@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 
@@ -13,6 +14,32 @@ namespace Tactable.Server.Tests;
 
 public sealed class RoomTests
 {
+    [Fact]
+    public async Task RestartSharesOnlyIdenticalPackageSnapshots()
+    {
+        await using var storage = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        string first, second, updated;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            first = await TableSession.Create(http, token);
+            second = await TableSession.Create(http, token);
+            var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            using var response = await http.PutAsJsonAsync("/api/packages/demo", demo with { NameZh = "新路线" }, token);
+            response.EnsureSuccessStatusCode();
+            updated = await TableSession.Create(http, token);
+        }
+
+        var rooms = storage.Services.GetRequiredService<RoomService>();
+        Assert.Equal(3, (await rooms.List()).Length);
+        var original = Assert.IsType<PackageDef>(await rooms.GetPackage(first));
+        Assert.Same(original, await rooms.GetPackage(second));
+        Assert.NotEqual("新路线", original.NameZh);
+        Assert.Equal("新路线", (await rooms.GetPackage(updated))!.NameZh);
+    }
+
     [Fact]
     public async Task ArchiveNotifiesEveryConnectionInTheRoomAfterItsPendingViews()
     {

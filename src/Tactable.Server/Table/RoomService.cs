@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Campaigns;
@@ -13,11 +14,33 @@ internal sealed partial class RoomService(
     RoomStore store, CampaignStore campaigns, PlanStore plans, RuleHooks ruleHooks,
     IHubContext<TableHub> hub, ILogger<RoomService> logger)
 {
-    private readonly Dictionary<string, RoomState> rooms = store.LoadActive().ToDictionary(room => room.RoomId);
+    private readonly Dictionary<string, RoomState> rooms = LoadRooms(store, logger);
     private readonly Dictionary<string, Client> clients = [];
     // 状态写入和推送入队一起串行，网络写入由各连接单独处理。
     private readonly SemaphoreSlim gate = new(1);
     private PlanStore Plans => plans;
+
+    private static Dictionary<string, RoomState> LoadRooms(RoomStore store, ILogger<RoomService> logger)
+    {
+        var start = Stopwatch.GetTimestamp();
+        var loaded = store.LoadActive().ToDictionary(room => room.RoomId);
+        logger.LogInformation("启动加载 {Count} 间房，用时 {ElapsedMs:F0} 毫秒",
+            loaded.Count, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        return loaded;
+    }
+
+    // 进房、取包和归档都在同一把锁内查找，首次并发回看只从库里读一次。
+    private RoomState? FindRoom(string id)
+    {
+        if (rooms.TryGetValue(id, out var room))
+            return room;
+        room = store.LoadSettled(id);
+        if (room is null)
+            return null;
+        rooms.Add(id, room);
+        Log(room, null, "room.load");
+        return room;
+    }
 
     public Task<RoomState> Create(CreateRoom request, Guid? player) => Locked(() =>
     {
@@ -48,7 +71,7 @@ internal sealed partial class RoomService(
                 room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus,
                 room.Board.SkirmishResult is not null || room.Board.Story?.ResultId is not null)).ToArray());
 
-    public Task<PackageDef?> GetPackage(string roomId) => Locked(() => rooms.GetValueOrDefault(roomId)?.Package);
+    public Task<PackageDef?> GetPackage(string roomId) => Locked(() => FindRoom(roomId)?.Package);
 
     public Task<CampaignActiveChoice[]> ActiveCampaignChoices(Guid? player) => Locked(() =>
     {
@@ -68,7 +91,7 @@ internal sealed partial class RoomService(
 
     public Task<bool> Archive(string id, Guid? player) => Locked(() =>
     {
-        if (!rooms.TryGetValue(id, out var room))
+        if (FindRoom(id) is not { } room)
             return false;
         store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow }, player);
         rooms.Remove(id);
@@ -94,7 +117,7 @@ internal sealed partial class RoomService(
 
     private (TableView View, Task Pending) JoinRoom(HubCallerContext caller, string roomId, string playerId, string nickname)
     {
-        if (!rooms.TryGetValue(roomId, out var room))
+        if (FindRoom(roomId) is not { } room)
             throw Error("房间不存在或已归档");
         if (!Guid.TryParse(playerId, out var player) || player == Guid.Empty)
             throw Error("玩家编号必须是 UUID");

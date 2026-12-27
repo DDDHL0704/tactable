@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Tactable.Server.Storage;
@@ -26,21 +27,47 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         }
     };
 
-    public List<RoomState> LoadActive()
+    // 房间只读包定义，局内变化写在各自的快照里。最后一间房归档后不再保留大包。
+    private readonly Dictionary<string, WeakReference<PackageDef>> loadedPackages = [];
+
+    private PackageDef ReadPackage(byte[] document)
+    {
+        // 同编号、同版本也可能重新导入过，用完整原文的摘要区分。
+        var key = Convert.ToHexString(SHA256.HashData(document));
+        if (loadedPackages.TryGetValue(key, out var cached) && cached.TryGetTarget(out var package))
+            return package;
+
+        package = JsonSerializer.Deserialize<PackageDef>(document, Database.Json)!;
+        loadedPackages[key] = new(package);
+        return package;
+    }
+
+    public List<RoomState> LoadActive() => LoadRooms(null);
+
+    public RoomState? LoadSettled(string id) => LoadRooms(id).SingleOrDefault();
+
+    private List<RoomState> LoadRooms(string? settledId)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT rooms.snapshot, room_packages.document
+            SELECT rooms.snapshot, CAST(room_packages.document AS BLOB)
             FROM rooms JOIN room_packages ON rooms.id = room_packages.room_id
             WHERE rooms.archived = 0
             """;
+        // 未关联战役的房间没有这个字段，启动时也要读。
+        command.CommandText += settledId is null
+            ? " AND json_extract(rooms.snapshot, '$.campaignTaskStatus') IS NOT $settled"
+            : " AND rooms.id = $id AND json_extract(rooms.snapshot, '$.campaignTaskStatus') = $settled";
+        command.Parameters.AddWithValue("$settled", RoomState.SettledTask);
+        if (settledId is not null)
+            command.Parameters.AddWithValue("$id", settledId);
         using var reader = command.ExecuteReader();
         var rooms = new List<RoomState>();
         while (reader.Read())
         {
             var snapshot = JsonSerializer.Deserialize<RoomState>(reader.GetString(0), SnapshotJson)!;
-            var package = JsonSerializer.Deserialize<PackageDef>(reader.GetString(1), Database.Json)!;
+            var package = ReadPackage(reader.GetFieldValue<byte[]>(1));
             BoardActions.RepairLegacyWithdrawals(snapshot.Board);
             if (snapshot.Mode == "campaign")
             {
