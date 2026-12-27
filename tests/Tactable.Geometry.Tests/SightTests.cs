@@ -4,6 +4,22 @@ namespace Tactable.Geometry.Tests;
 
 public class SightTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompanionCanBeSeenWithoutBlockingOthers(bool stacked)
+    {
+        var middle = new Cell(1, 0);
+        var figures = new List<Figure> { new("helper", "p1", [middle]) { Companion = true } };
+        if (stacked)
+            figures.Add(new("guard", "p2", [middle]));
+        var board = new BoardGeometry(3, 1, ["..."], [], figures.ToArray());
+        var from = MeasureTarget.At(new Cell(0, 0));
+        Assert.Equal(!stacked, board.Measure(from, MeasureTarget.At(new Cell(2, 0))).Los);
+        if (!stacked)
+            Assert.True(board.Measure(from, MeasureTarget.ForFigure("helper")).Los);
+    }
+
     [Fact]
     public void LinesShareOneSourceCornerAndEndAtAnEdgeOfTheTarget()
     {

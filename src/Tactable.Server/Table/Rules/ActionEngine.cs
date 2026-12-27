@@ -535,7 +535,7 @@ internal static class ActionEngine
 
     internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
         group.Owner == seat && BoardActions.CanActivateThisRound(board, group)
-        && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
+        && !group.Activated && !group.IsCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
         && board.Story?.PendingRoundEndGroups is null && board.Story?.RoundEndGroups.Contains(group.Id) != true
         && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
         && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
