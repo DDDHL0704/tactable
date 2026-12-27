@@ -70,3 +70,22 @@ test("在大图上滑：长说明正滚着的不收，放得下的一滑就收",
   assert.equal(scrolling({ scrollHeight: 200, clientHeight: 200 }), false);
   assert.equal(scrolling(null), false);
 });
+
+test("竖屏下半截点开的预览转成横屏，整张都在屏幕里；转回竖屏回到原位", () => {
+  const upright = { w: 390, h: 844 };
+  // 走查点到的几处：组军页的牌、部署牌，桌边头像，棋子详情的大头像。
+  for (const [left, top] of [[30, 575], [40, 590], [84, 655], [190, 764], [20, 468]]) {
+    const before = peekAt(card(left, top), 300, 560, upright, false);
+    assert.ok(inScreen(before, 300, 560, upright), `${left},${top} 竖屏`);
+    for (const view of [{ w: 844, h: 390 }, { w: 740, h: 360 }, { w: 568, h: 320 }]) {
+      const box = peekBox(view, true, 300, 508);
+      for (const height of [200, box.max]) assert.ok(inScreen(peekAt(card(left, top), box.width, height, view, false), box.width, height, view), `${left},${top} 转到 ${view.w}×${view.h} 高 ${height}`);
+    }
+    assert.deepEqual(peekAt(card(left, top), 300, 560, upright, false), before);
+  }
+});
+
+test("鼠标指着的都在屏幕里，放正上方时位置不变", () => {
+  const view = { w: 1280, h: 720 };
+  for (const top of [560, 640, 712]) assert.equal(peekAt(card(600, top), 220, 480, view, false).top, top - 12 - 480);
+});
