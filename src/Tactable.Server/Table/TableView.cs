@@ -66,7 +66,9 @@ public sealed record MovementLinkView(Cell From, Cell To)
     public string? Seat { get; init; }
 }
 
-public sealed record SkirmishResult(string Winner, string Reason);
+public sealed record DefeatedCosts(long P1, long P2);
+public sealed record SkirmishResult(string Winner, string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DefeatedCosts? DefeatedCosts = null);
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
 public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds)
 {

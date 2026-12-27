@@ -82,7 +82,7 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
         var last = new { type = "figure.defeat", figureId = ids[^1] };
         var ended = await blue.Apply(last, token);
         Assert.Equal(initialScore + 5, Score(ended));
-        Assert.Equal(new SkirmishResult("p1", reason), ended.SkirmishResult);
+        Assert.Equal(new SkirmishResult("p1", reason, new(5, 0)), ended.SkirmishResult);
         Assert.Equal("ended", ended.Action.Phase);
         Assert.Empty(ended.Action.Available);
         Assert.Equal(ended.SkirmishResult, (await red.View(v => v.Seq == ended.Seq, token)).SkirmishResult);

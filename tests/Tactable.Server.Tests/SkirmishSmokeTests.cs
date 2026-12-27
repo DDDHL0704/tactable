@@ -90,7 +90,7 @@ public sealed class SkirmishSmokeTests
         Assert.Equal(40, RedScore(blueView));
         Assert.Equal(0, blueView.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
         Assert.Equal(6, blueView.Round);
-        Assert.Equal(new SkirmishResult("p1", "points"), blueView.SkirmishResult);
+        Assert.True(blueView.SkirmishResult is { Winner: "p1", Reason: "points", DefeatedCosts: not null });
         Assert.False((await returnedBlue.Do(new { type = "round.end" }, token)).Ok);
     }
 

@@ -1001,6 +1001,8 @@ public sealed class SkirmishOpeningTests
         Assert.Null(Target(fallen, "armor"));
         var end = await game.Red.Apply(new { type = "figure.defeat", figureId = leader.FigureIds[0] }, game.Token);
         Assert.Equal(12, Score(end));
+        Assert.Equal(new DefeatedCosts(0, 12), end.SkirmishResult!.DefeatedCosts);
+        Assert.Equal(end.SkirmishResult, (await game.Restart()).SkirmishResult);
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(7, Score(undo));
         Assert.Equal(leader.Id, Target(undo, "light"));
