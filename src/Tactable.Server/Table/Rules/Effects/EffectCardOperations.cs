@@ -286,6 +286,11 @@ internal sealed partial class EffectExecution
         }
         destination.Cards.Add(moved);
         EffectRuntime.EnqueueCardMove(rules, entry.Zone, destination, moved);
+        // 从弃牌堆抽回才是一次新抽牌。英雄之间转交同一实例不能再次触发。
+        if (moved.Supply == true && entry.Zone.Kind == "discard"
+            && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
+            EffectRuntime.EnqueueDraw(rules, $"recover:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}",
+                "p2", moved.Id, entry.Zone.Id);
         state.Changed = true;
     }
 
