@@ -614,7 +614,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `lockAttackResults` | 用于 `attack.beforeSurges`。可填 `results`，键为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，值为该图标最终的非负整数总数。未列出的图标沿用当前总数。 |
 | `allowPowerMarker` | `target` 筛选可借出强化的友军棋子，`markerIds?` 限定可借用的强化类别。只在 `attack.beforePowerMarker` 生效。 |
 | `convertPowerMarker` | `markerId?` 限定原强化类别，`as` 是支付时视作的强化编号。只在 `attack.beforePowerMarker` 生效。 |
-| `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare`、`attack.dicePool` 或 `attack.beforeSurges` 给本次攻击的每项涌动能力增加可购买次数。 |
+| `modifySurgeUses` | `amount` 或 `maxUses`（正整数，二选一）。多个 `maxUses` 和原上限取最大值，再加各项 `amount`。在 `attack.beforeDeclare`、`attack.dicePool` 或 `attack.beforeSurges` 给本次攻击的每项涌动能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?`、`includeCenter?`（布尔值）、`wholeFootprint?`（仅 `true`）。只在 `figure.beforeDefeat` 且显式指定 `target: {kind: "context", selector: "defeat.figure"}` 时可用 `wholeFootprint`。从该棋子各占格分别按原规则计算范围，合并去重后每个棋子、标记或门只结算一次。省略时沿用原中心格。 |

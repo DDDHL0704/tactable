@@ -528,7 +528,9 @@ internal sealed partial class EffectValidation
                         $"{position}的关键词抑制需要 attack.roll、defense.resolve 或 attack.resolve 时点");
                     break;
                 case "modifySurgeUses":
-                    args.Value("amount", 1);
+                    args.Value("amount", 1, optional: true);
+                    args.Check("maxUses", value => Integer(value, 1), optional: true);
+                    Require(args.Has("amount") != args.Has("maxUses"), $"{position}的 amount 和 maxUses 需要二选一");
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool, RuleTiming.AttackBeforeSurges),
                         $"{position}的涌动次数修正需要 attack.beforeDeclare、attack.dicePool 或 attack.beforeSurges 时点");
                     break;

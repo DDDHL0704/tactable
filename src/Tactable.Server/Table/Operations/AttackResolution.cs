@@ -216,12 +216,16 @@ internal sealed partial class BoardActions
     {
         // 重掷后的效果可以加能力。只在首次列出待选前写入，购买后按原编号继续结算。
         var added = TakeAddedSurges(rules);
-        var bonus = TakeAttackOutputs(rules, "modifySurgeUses").Sum(output => output.Arguments["amount"].GetInt32());
-        if (added.Length > 0 || bonus > 0)
+        // 不同时点授予的次数上限只取最高值，额外次数才相加。
+        var uses = TakeAttackOutputs(rules, "modifySurgeUses");
+        if (added.Length > 0 || uses.Length > 0)
             board.Attack = CurrentAttack with
             {
                 Surges = [.. CurrentAttack.Surges, .. added],
-                SurgeUseBonus = checked(CurrentAttack.SurgeUseBonus + bonus)
+                GrantedSurgeUses = uses.Select(o => o.Arguments.TryGetValue("maxUses", out var max) ? max.GetInt32() : 0)
+                    .DefaultIfEmpty().Max(),
+                SurgeUseBonus = checked(CurrentAttack.SurgeUseBonus
+                    + uses.Sum(o => o.Arguments.TryGetValue("amount", out var amount) ? amount.GetInt32() : 0))
             };
         OfferSurge(rules);
     }
@@ -492,7 +496,7 @@ internal sealed partial class BoardActions
                 definition.Condition is { } condition && (figureTarget || definition.ConditionOnAttacker)
                     ? new(condition, definition.ConditionOnAttacker ? AttackConditionTarget.Attacker : AttackConditionTarget.Defender) : null,
                 definition.RecoverDamage, definition.RecoverStrain, definition.Blast, definition.Cleave),
-            checked(definition.MaxUses + CurrentAttack.SurgeUseBonus)))
+            checked(Math.Max(definition.MaxUses, CurrentAttack.GrantedSurgeUses) + CurrentAttack.SurgeUseBonus)))
             .Select(ability => CurrentAttack.ResultsLocked
                 ? ability with { Effects = ability.Effects with { Damage = 0, Accuracy = 0, Pierce = 0 } }
                 : ability)

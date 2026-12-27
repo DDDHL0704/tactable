@@ -1457,8 +1457,9 @@ public sealed class AttackPipelineTests
     [InlineData(false, true, "attack.dicePool")]
     [InlineData(false, true, "attack.beforeSurges")]
     [InlineData(true, true, "attack.beforeSurges")]
+    [InlineData(false, true, "attack.beforeDeclare", true)]
     public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus,
-        string timing = "attack.beforeDeclare")
+        string timing = "attack.beforeDeclare", bool overlappingLimits = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -1479,6 +1480,17 @@ public sealed class AttackPipelineTests
                   "operations":[{"type":"modifySurgeUses","amount":1}]}]
                 """);
             package["effects"]![0]!["timing"]![0] = timing;
+            if (overlappingLimits)
+            {
+                var first = package["effects"]![0]!;
+                first["operations"]![0] = JsonNode.Parse("""{"type":"modifySurgeUses","maxUses":2}""");
+                var second = first.DeepClone();
+                second["id"] = "late-limit";
+                second["timing"]![0] = "attack.beforeSurges";
+                package["effects"]!.AsArray().Add(second);
+                SetFaces(package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!,
+                    damage: 3, surge: 4, accuracy: 3);
+            }
             if (!grantBonus)
                 package["effects"] = new JsonArray();
             if (fromEffect)
