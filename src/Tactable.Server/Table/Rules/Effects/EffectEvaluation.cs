@@ -276,34 +276,41 @@ internal sealed partial class EffectExecution
                 state.Selections[key] = id = candidates[ReplayRandom.Next(candidates.Length)].Id;
             return candidates.FirstOrDefault(item => item.Id == id);
         }
-        var solePublicTarget = spec.Kind == "playerChoice" && !optional && PublicEffectStarted
-            && candidates is [var only] && IsPublicTarget(only)
+        var privateRange = MayIncludePrivateTargets(spec);
+        var automaticLabel = spec.Kind == "playerChoice" && !optional && PublicEffectStarted
+            && !privateRange && candidates is [var only]
             && key is not ("destination" or "occupiedTarget" or "attackTarget")
-            && !(key == "target" && Step.Operation.Type is "extraAttack" or "replaceAttackTarget" or "cleave");
-        var options = candidates.Select(item => item.Kind == "token"
+            && !(key == "target" && Step.Operation.Type is "extraAttack" or "replaceAttackTarget" or "cleave")
+            ? PublicTargetLabel(only) : null;
+        // 同一步可能因后续待选再次进入，只记录第一次选定的目标。
+        if (automaticLabel is not null && !state.Selections.ContainsKey(key))
+            state.Details.Add($"选择了「{automaticLabel}」。");
+        var selected = Pick(key, candidates.Select(item => item.Kind == "token"
             ? new ChoiceOptionView(item.Id, $"{item.Label} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
                 { Cell = item.Point.Cell }
-            : TargetOption(item)).ToArray();
-        // 同一步可能因后续待选再次进入，只记录第一次选定的目标。
-        if (solePublicTarget && !state.Selections.ContainsKey(key))
-            state.Details.Add($"选择了「{options[0].Label}」。");
-        var selected = Pick(key, options,
+            : TargetOption(item)).ToArray(),
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
-            always: spec.Kind == "playerChoice" && !solePublicTarget, optional: optional);
+            always: spec.Kind == "playerChoice" && automaticLabel is null, optional: optional, hideOptionCount: privateRange);
         return candidates.FirstOrDefault(item => item.Id == selected);
     }
 
-    // 牌和未知类型仍然询问，避免从待选是否出现推断暗牌数量。
-    private bool IsPublicTarget(EffectTarget target) => target.Kind switch
+    // 按规则判断。若临时查有没有暗标记才决定是否停下，对方就能据此推断暗标记。
+    private static bool MayIncludePrivateTargets(TargetSpec spec) =>
+        spec.ObjectKind is "token" or "damageable" || spec.NearToken is not null
+        || spec.NearFigure?.NearToken is not null
+        || spec.DeploymentState is "army" or "all" or "open" or "reserve";
+
+    // 战报按公共视角命名，不复用回答席选项中的序号。格子和门的名称只取自地图。
+    private string? PublicTargetLabel(EffectTarget target) => target.Kind switch
     {
-        "figure" or "hero" => target.Figure is { } figure && StoryVisibility.CanSeeGroup(Board, figure.GroupId, null)
-            && StoryVisibility.CanSeeFigure(Board, figure.Id, null),
-        "space" or "door" => true,
-        "token" or "damageable" => Board.Tokens.Any(token => token.Id == target.Id && token.FaceUp)
-            && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, target.Id, null)),
-        "deploymentGroup" => StoryVisibility.CanSeeGroup(Board, target.Id, null)
-            && Board.Figures.Any(figure => figure.GroupId == target.Id && EffectRuntime.InPlay(figure)),
-        _ => false
+        "figure" or "hero" when target.Figure is { } figure && StoryVisibility.CanSeeGroup(Board, figure.GroupId, null)
+            && StoryVisibility.CanSeeFigure(Board, figure.Id, null) => GroupDisplay.Figure(Board, figure),
+        "space" or "door" => target.Label,
+        "deploymentGroup" when StoryVisibility.CanSeeGroup(Board, target.Id, null)
+            && Board.Groups.Find(group => group.Id == target.Id) is { } group
+            && Board.Figures.Any(figure => figure.GroupId == target.Id && EffectRuntime.InPlay(figure))
+            => GroupDisplay.Group(Board, group),
+        _ => null
     };
 
     private TargetSpec? TargetSpecFor(string key) =>

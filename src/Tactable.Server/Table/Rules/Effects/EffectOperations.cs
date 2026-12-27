@@ -308,7 +308,8 @@ internal sealed partial class EffectExecution
         var oncePerOption = Arg("oncePerOption").ValueKind == JsonValueKind.True;
         var used = oncePerOption ? state.UsedChoiceOptions.GetValueOrDefault(key) : null;
         bool IsAvailable(string id) => id != excluded && used?.Contains(id) != true;
-        var options = value.ValueKind == JsonValueKind.Array
+        var source = value.ValueKind == JsonValueKind.Array ? null : value.Deserialize<TargetSpec>(Database.Json)!;
+        var options = source is null
             ? value.EnumerateArray()
                 .Where(item => item.ValueKind == JsonValueKind.String ||
                     !item.TryGetProperty("condition", out var condition) || Matches(condition.Deserialize<ConditionExpr>(Database.Json)))
@@ -316,7 +317,7 @@ internal sealed partial class EffectExecution
                     ? new ChoiceOptionView(item.GetString()!, item.GetString()!)
                     : new ChoiceOptionView(item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!))
                 .Where(option => IsAvailable(option.Id)).ToArray()
-            : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, IsAvailable, choosingSeat);
+            : ChooseTargetOptions(source, IsAvailable, choosingSeat);
 
         var prompt = ArgText("prompt")!;
         string? promptFigureId = null;
@@ -349,7 +350,8 @@ internal sealed partial class EffectExecution
             : previous is not null && options.Any(option => option.Id == previous)
             ? previous
             : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
-                choosingSeat: choosingSeat, figureId: promptFigureId);
+                choosingSeat: choosingSeat, figureId: promptFigureId,
+                hideOptionCount: source is not null && MayIncludePrivateTargets(source));
         if (rules.IsPaused)
             return;
         if (oncePerOption)
@@ -425,7 +427,8 @@ internal sealed partial class EffectExecution
     {
         if (ResolveChoiceSeat() is not { } chooser)
             return;
-        var candidates = Candidates(Read<TargetSpec>("target")!, limit: true, targetable: true);
+        var target = Read<TargetSpec>("target")!;
+        var candidates = Candidates(target, limit: true, targetable: true);
         if (chooser != Seat)
             candidates = candidates.Where(item => item.Figure is not null
                 && StoryVisibility.CanSeeFigure(Board, item.Id, chooser)).ToArray();
@@ -438,7 +441,8 @@ internal sealed partial class EffectExecution
                     ? new ChoiceOptionView(item.Id, item.Label) { Cell = new(x, y) }
                     : TargetOption(item)).ToArray();
             // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
-            var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true, choosingSeat: chooser);
+            var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true,
+                choosingSeat: chooser, hideOptionCount: MayIncludePrivateTargets(target));
             if (rules.IsPaused)
                 return;
             if (choice is null)

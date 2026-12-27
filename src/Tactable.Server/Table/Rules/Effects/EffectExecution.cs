@@ -1214,7 +1214,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     }
 
     private string? Pick(string key, ChoiceOptionView[] options, string prompt, PlacementChoiceView? placement = null, bool always = false,
-        bool optional = false, string? choosingSeat = null, string? movingTokenId = null, string? figureId = null)
+        bool optional = false, string? choosingSeat = null, string? movingTokenId = null, string? figureId = null,
+        bool hideOptionCount = false)
     {
         if (state.Selections.TryGetValue(key, out var selected))
             return selected == state.SkipOption ? null : options.FirstOrDefault(option => option.Id == selected)?.Id
@@ -1237,7 +1238,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
-            source: ChoiceSource, figureId: figureId);
+            source: ChoiceSource, figureId: figureId, hideOptionCount: hideOptionCount);
         return null;
     }
 

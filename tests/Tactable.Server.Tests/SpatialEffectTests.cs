@@ -359,6 +359,101 @@ public sealed class SpatialEffectTests
         Assert.Equal(cardsBefore, board.Zones.SelectMany(zone => zone.Cards.Select(card => (zone.Id, card.Id))));
     }
 
+    [Theory]
+    [InlineData("p1", null, false)]
+    [InlineData("p1", "p1", true)]
+    [InlineData("p1", "p1", false)]
+    [InlineData("p2", "p1", true)]
+    [InlineData("p2", "p1", false)]
+    [InlineData("p2", "p2", true)]
+    [InlineData("p2", "p2", false)]
+    [InlineData("p1", "all", false)]
+    public async Task TokenChoiceKeepsPrivatePeersOutOfWaitingViewAndPublicLog(string seat, string? peer, bool eligible)
+    {
+        var unit = $"{seat}-unit-1";
+        var room = await Create($$$"""
+            {
+              "id":"clear-box","schemaVersion":1,"source":{"kind":"unit","ref":"{{{unit}}}"},
+              "mode":"triggered","timing":["mission.start"],
+              "operations":[{"type":"removeToken",
+               "target":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["practice-box"]}}]
+            }
+            """, tokenDefs: [new("practice-box", "木箱", "#aabbcc", null), new("other-box", "木箱", "#ccbbaa", null)]);
+        var board = room.Board;
+        board.Figures.Add(Figure("guard", 1, 1, seat, unit));
+        board.Tokens.Add(new("a", "practice-box", "木箱", null, 3, 1, true, null));
+        board.Story!.Tokens.Add("a", new("box-a", null));
+        if (peer is not null)
+        {
+            board.Tokens.Add(new("b", eligible ? "practice-box" : "other-box", "木箱", null, 3, 1, true, null));
+            board.Story.Tokens.Add("b", new("box-b", peer == "all" ? null : StoryVisibility.Only(peer)));
+        }
+
+        var batch = new RuleBatch("clear-box");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, "mission-start");
+        rules.Drain();
+        var choice = RoundTrip(Assert.IsType<PendingChoice>(batch.Choice));
+        Assert.Equal(seat, choice.Seat);
+        var expected = eligible && peer == seat ? new[] { "a", "b" } : ["a"];
+        Assert.Equal(expected, choice.View(seat).Options!.Select(item => item.Id));
+        var other = choice.View(seat == "p1" ? "p2" : "p1");
+        Assert.Null(other.Options);
+        Assert.Equal(0, other.OptionCount);
+        Assert.Equal(0, choice.View(null).OptionCount);
+        rules.Resolve("a");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(new StoryTokenRemoval("removed", seat), board.Story.RemovedTokens["box-a"]);
+        Assert.Equal(peer is null ? Array.Empty<string>() : ["b"], board.Tokens.Select(item => item.Id));
+        foreach (var viewer in new[] { "p1", "p2" })
+        {
+            var logs = rules.Story!.Logs.Where(entry => StoryVisibility.Allows(entry.Audience, viewer)).ToArray();
+            Assert.Contains("木箱", Assert.Single(logs, entry => entry.Type == "token.remove").Text);
+            if (peer != "all")
+                Assert.DoesNotContain(logs, entry => entry.Text.Contains("第 1 枚") || entry.Text.Contains("第 2 枚"));
+        }
+    }
+
+    [Theory]
+    [InlineData("damageable", "")]
+    [InlineData("figure", """, "nearToken":{"defIds":["beacon"],"range":1}""")]
+    [InlineData("figure", "")]
+    public async Task OnlyPublicFigureRulesCanSkipConfirmation(string kind, string filter)
+    {
+        var room = await Create($$$"""
+            {
+              "id":"training-hit","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["mission.start"],
+              "operations":[{"type":"damage","amount":1,
+               "target":{"kind":"playerChoice","objectKind":"{{{kind}}}"{{{filter}}}}}]
+            }
+            """);
+        var board = room.Board;
+        board.Figures.Add(Figure("guard", 1, 1));
+        board.Tokens.Add(new("signal", "beacon", "信标", null, 1, 0, true, null));
+        board.Story!.Tokens.Add("signal", new("signal", "p1"));
+        var batch = new RuleBatch("training");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, "mission-start");
+        rules.Drain();
+        var automatic = kind == "figure" && filter.Length == 0;
+        if (!automatic)
+        {
+            var choice = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Equal(0, choice.View("p2").OptionCount);
+            rules.Resolve("guard");
+            rules.Drain();
+        }
+        Assert.Null(batch.Choice);
+        Assert.Equal(1, Assert.Single(board.Figures).Damage);
+        foreach (var viewer in new[] { "p1", "p2" })
+        {
+            var logs = rules.Story!.Logs.Where(entry => StoryVisibility.Allows(entry.Audience, viewer));
+            Assert.Equal(automatic ? 1 : 0, logs.Count(entry => entry.Text.Contains("选择了「演习步兵」")));
+        }
+    }
+
     [Fact]
     public async Task CandidateFiguresCanBeFilteredByDistanceToAnyVisibleMatchingToken()
     {
@@ -399,6 +494,7 @@ public sealed class SpatialEffectTests
         var choice = Assert.IsType<PendingChoice>(batch.Choice);
         Assert.Equal("p2", choice.Seat);
         Assert.Equal(["large-base", "near-second", "same-cell"], choice.Options.Select(option => option.Id));
+        Assert.Equal(0, choice.View("p1").OptionCount);
         rules.Resolve("large-base");
         rules.Drain();
 

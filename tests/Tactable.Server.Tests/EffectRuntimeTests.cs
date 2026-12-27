@@ -5284,7 +5284,7 @@ public sealed class EffectRuntimeTests
         room.Board.Story.UnrevealedReserveGroups.Add("hidden-group", ["hidden-figure"]);
         room.Board.Groups.AddRange([
             new("used-group", "p1", Unit, "演习部署组", true, ["used-figure"]),
-            new("hidden-group", "p1", Unit, "未公开部署组", true, ["hidden-figure"]),
+            new("hidden-group", "p1", Unit, "演习部署组", true, ["hidden-figure"]),
             new("empty-group", "p1", Unit, "离场部署组", true, []),
             new("costly-group", "p1", "costly-unit", "高费用部署组", true, ["costly-figure"]),
             new("other-group", "p1", "other-unit", "另一部署组", true, ["other-figure"]),
@@ -5310,6 +5310,9 @@ public sealed class EffectRuntimeTests
         Assert.Null(batch.Choice);
         Assert.False(room.Board.Groups.Single(group => group.Id == "used-group").Activated);
         Assert.True(room.Board.Groups.Single(group => group.Id == "hidden-group").Activated);
+        var log = Assert.Single(rules.Logs, entry => entry.Type == "effect.execute");
+        Assert.True(StoryVisibility.Allows(log.Audience, null));
+        Assert.Contains("选择了「演习部署组」", log.Text);
     }
 
     [Theory]
