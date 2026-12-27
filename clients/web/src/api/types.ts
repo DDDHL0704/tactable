@@ -85,7 +85,21 @@ export type ConditionDef = {
   /** 规则书上的状态分有害、有利；卡牌效果记账用的状态不带。 */
   category?: "harmful" | "beneficial" | null;
 };
-export type SurgeOption = { cost: number; damage?: number; pierce?: number; text?: string | null; textZh?: string | null };
+export type SurgeOption = {
+  cost: number;
+  damage?: number;
+  pierce?: number;
+  accuracy?: number;
+  blast?: number;
+  cleave?: number;
+  recoverDamage?: number;
+  recoverStrain?: number;
+  /** 给受击棋子的状态；conditionOnAttacker 时给攻击者自己。 */
+  condition?: string | null;
+  conditionOnAttacker?: boolean;
+  text?: string | null;
+  textZh?: string | null;
+};
 export type UnitDef = {
   id: string;
   name: string;

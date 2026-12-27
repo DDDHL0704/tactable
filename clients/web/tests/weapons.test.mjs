@@ -2,6 +2,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const vite = await createServer({
@@ -13,7 +15,10 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { weaponLabel, weaponOf } = await vite.ssrLoadModule("/src/table/weapons.ts");
+const { heldWeapons, surgeSets, weaponLabel, weaponOf } = await vite.ssrLoadModule("/src/table/weapons.ts");
+const { figureFace } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { surgeText } = await vite.ssrLoadModule("/src/table/labels.ts");
+const { UnitAbilities, UnitStats } = await vite.ssrLoadModule("/src/table/UnitStats.tsx");
 
 const cards = [
   { id: "rifle", name: "Rifle", nameZh: "步枪" },
@@ -40,4 +45,97 @@ test("改装牌说得出装在哪件武器上", () => {
   assert.equal(weaponOf(row, defs, row[2]), "步枪");
   assert.equal(weaponOf(row, defs, row[0]), null);
   assert.equal(weaponOf(row.slice(2), defs, row[2]), null);
+});
+
+// 下面几条：换了武器以后，详情的攻击骰和涌动跟着手上的武器走。巡逻兵的单位定义照起始的旧步枪写（蓝蓝，+1 伤害）。
+const pkg = {
+  dice: [
+    { id: "blue", name: "蓝骰", color: "#00f" },
+    { id: "green", name: "绿骰", color: "#0f0" },
+    { id: "yellow", name: "黄骰", color: "#ff0" },
+    { id: "red", name: "红骰", color: "#f00" },
+  ],
+  conditions: [{ id: "slow", name: "Slow", nameZh: "迟缓", color: "#888" }],
+  cards: [
+    { id: "old", name: "旧步枪", weapon: { attack: { type: "ranged", dice: ["blue", "blue"] }, surges: [{ cost: 1, damage: 1 }] } },
+    { id: "new", name: "新步枪", weapon: { attack: { type: "ranged", dice: ["green", "yellow"] }, surges: [{ cost: 1, accuracy: 2 }, { cost: 1, damage: 1, pierce: 1 }] } },
+    { id: "knife", name: "短刀", weapon: { attack: { type: "melee", dice: ["red"] }, surges: [{ cost: 2, condition: "slow" }] } },
+    { id: "club", name: "木棍", weapon: { attack: { type: "melee", dice: ["yellow"] } } },
+    { id: "scope", name: "瞄准镜", modification: { weaponType: "ranged", traits: [] } },
+    { id: "kit", name: "急救包" },
+  ],
+};
+const ranger = {
+  id: "ranger",
+  name: "巡逻兵",
+  textZh: "机警。",
+  health: 10,
+  speed: 4,
+  attack: { type: "ranged", dice: ["blue", "blue"] },
+  defense: [],
+  surges: [{ cost: 1, damage: 1, textZh: "单位自己的涌动。" }],
+};
+const hero = { id: "f1", owner: "p2", groupId: "g1", unitDefId: "ranger", flags: {} };
+const held = (defId, more = {}) => ({ id: `c-${defId}`, defId, faceUp: true, exhausted: false, ownedCardId: `o-${defId}`, ...more });
+const table = (cards, more = {}) => ({
+  mode: "campaign",
+  you: "p2",
+  groups: [{ id: "g1", owner: "p2", unitDefId: "ranger", figureIds: ["f1"], heroId: "h1" }],
+  figures: [hero],
+  zones: [{ id: "p2-hero-h1", owner: "p2", kind: "play", cards }],
+  ...more,
+});
+const show = (view, unarmed = false) => {
+  const unit = figureFace(ranger, hero, view, pkg);
+  return (renderToStaticMarkup(h(UnitStats, { unit, pkg, health: false, unarmed })) + renderToStaticMarkup(h(UnitAbilities, { unit }))).replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+};
+
+test("换了武器，详情写新武器的攻击骰和涌动，不再写起始武器的", () => {
+  assert.equal(show(table([held("new"), held("kit")])), "速度 4 远程攻击骰 绿 黄 防御骰 无 机警。 1 +2 精度 1 +1 伤害，穿透 1");
+  // 对方看同一个英雄，牌区是公开的，结果一样。
+  assert.equal(show(table([held("new")], { you: "p1" })), show(table([held("new")])));
+});
+
+test("两件武器分开写并标武器名，没有涌动的那件只写骰子", () => {
+  assert.equal(show(table([held("new"), held("knife")])), "速度 4 新步枪 远程 绿 黄 短刀 近战 红 防御骰 无 机警。 新步枪 1 +2 精度 1 +1 伤害，穿透 1 短刀 2 目标获得迟缓");
+  assert.equal(show(table([held("club"), held("knife")])), "速度 4 木棍 近战 黄 短刀 近战 红 防御骰 无 机警。 短刀 2 目标获得迟缓");
+  // 装着的改装跟在武器名后面，两把同名的也分得清。
+  const twin = [held("new"), held("new", { id: "c2", ownedCardId: "o2" }), held("scope", { attachedToOwnedCardId: "o2" })];
+  assert.deepEqual(heldWeapons(hero, table(twin), pkg).map((w) => w.name), ["新步枪", "新步枪（瞄准镜）"]);
+});
+
+test("没有能用的武器：照单位自己的写，徒手时不写攻击骰", () => {
+  const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的涌动。";
+  assert.equal(show(table([held("kit")])), own);
+  // 被收走（翻面）、停用、整个区停用的都不算；横置的照样能用。
+  assert.equal(show(table([held("new", { faceUp: false })])), own);
+  assert.equal(show(table([held("new", { disabled: true })])), own);
+  assert.equal(show(table([], { zones: [{ id: "p2-hero-h1", owner: "p2", kind: "play", disabled: true, cards: [held("new")] }] })), own);
+  assert.match(show(table([held("new", { exhausted: true })])), /绿 黄/);
+  assert.equal(show(table([held("kit")]), true), "速度 4 防御骰 无 机警。 1 单位自己的涌动。");
+});
+
+test("不是战役英雄的单位不看武器", () => {
+  const plain = table([held("new")]);
+  plain.groups = [{ ...plain.groups[0], heroId: undefined }];
+  assert.equal(figureFace(ranger, hero, plain, pkg), ranger);
+  assert.deepEqual(surgeSets(ranger).map((s) => [s.from, s.surges.length]), [[undefined, 1]]);
+});
+
+test("涌动有文字用文字，没有就按数值拼", () => {
+  assert.equal(surgeText({ cost: 1, damage: 1, text: "Push" }), "Push");
+  assert.equal(surgeText({ cost: 1, pierce: 2, blast: 1, cleave: 1 }), "穿透 2，爆炸 1，顺劈 1");
+  assert.equal(surgeText({ cost: 1, recoverDamage: 1, recoverStrain: 2 }), "恢复 1 点伤害，恢复 2 点疲劳");
+  assert.equal(surgeText({ cost: 1, condition: "slow", conditionOnAttacker: true }, pkg.conditions), "自身获得迟缓");
+});
+
+test("掷骰记了用的武器，只列那一件的涌动", () => {
+  const face = figureFace(ranger, hero, table([held("new"), held("knife"), held("club")]), pkg);
+  const list = (id) => surgeSets(face, id).map((s) => [s.from, s.surges.length]);
+  assert.deepEqual(list("c-knife"), [[undefined, 1]]);
+  // 用的那件没有涌动，就没有可花的，不拿别的武器的来凑。
+  assert.deepEqual(list("c-club"), []);
+  // 没记，或者那件已经不在手上：都列出来。
+  assert.deepEqual(list(undefined), [["新步枪", 2], ["短刀", 1]]);
+  assert.deepEqual(list("不在手上"), list(null));
 });

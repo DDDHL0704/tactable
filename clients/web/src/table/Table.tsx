@@ -61,7 +61,7 @@ import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withO
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
-import { weaponLabel } from "./weapons";
+import { heldWeapons, weaponLabel, type Face } from "./weapons";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
 const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
@@ -504,13 +504,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       runAimed({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(liveWeapon ? { weaponCardId: liveWeapon } : {}) }, cell);
       return;
     }
+    const hand = heldWeapons(a, view, pkg);
+    const used = hand.find((w) => w.id === weapon) ?? hand[0];
     void run({
       type: "attack.roll",
       attackerFigureId: a.id,
+      // 服务器按这件武器是近战还是远程来量距离。
+      ...(used ? { weaponCardId: used.id } : {}),
       // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
       ...(t ? { targetFigureId: t.id } : { target }),
-      // 负伤的英雄按负伤面的骰池。
-      attackDice: faceOf(units.get(a.unitDefId), a)?.attack.dice ?? [],
+      // 手动掷骰时骰子由前端给，服务器照单掷：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面）的骰池。
+      attackDice: (used ?? faceOf(units.get(a.unitDefId), a))?.attack.dice ?? [],
       // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
       defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
     });
@@ -811,6 +815,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
   // 选互动目标时同样标出服务器给的棋子和标记物（门有自己的门标，不再画准星）；只有正在行动的棋子才有这份目标。
   const attackOption = targeting && view.action ? option(view, "attack") : undefined;
+  // 手动掷骰（出手的不是正在行动的棋子）时服务器不给武器选项，从英雄手上的武器里选，默认第一件。
+  const shooter = targeting && targeting !== view.action?.figureId ? view.figures.find((f) => f.id === targeting) : undefined;
+  const handWeapons = shooter ? heldWeapons(shooter, view, pkg) : [];
   // 有几把武器时：选了哪把只标这把够得着的目标，没选标全部。
   const weapons = attackOption?.weapons ?? [];
   // 选中的武器这会儿够不到任何目标（比如对方撤销了移动），就当没选：列表、准星和提交都回到不限武器（审计 TAU-069）。
@@ -1001,6 +1008,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               {weaponLabel(w.label, view.zones, pkg.cards, w.cardId)}
             </button>
           ))}
+        </span>
+      )}
+      {handWeapons.length > 1 && (
+        <span className="hud-prompt-group">
+          {handWeapons.map((w, i) => {
+            const on = handWeapons.some((x) => x.id === weapon) ? w.id === weapon : i === 0;
+            return (
+              <button key={w.id} className={on ? "on" : undefined} aria-pressed={on} onClick={() => setWeapon(w.id)}>
+                {w.name}
+              </button>
+            );
+          })}
         </span>
       )}
       {view.action && targeting === view.action.figureId && targetList.length > 0 && (
@@ -3249,7 +3268,7 @@ function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPa
 
 // ---------- 座位面板：单位卡和手牌 ----------
 
-function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: Owner; size: "s" | "l"; peek?: PeekBind }) {
+function UnitArt({ unit, seat, size, peek }: { unit: Face | undefined; seat: Owner; size: "s" | "l"; peek?: PeekBind }) {
   return (
     <div className={`unit-art ${seat} ${size}`} {...peek?.(unit, seat)}>
       {unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit ? zhName(unit).slice(0, 1) : "?"}</span>}
@@ -3500,8 +3519,8 @@ function UnitCard(p: {
   // 开始、结束激活都在状态条上（“现在”栏），组卡上不再放按钮。
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
-  // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
-  const face = faceOf(unit, first);
+  // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，换了武器跟着换，退出后整张卡变暗。
+  const face = figureFace(unit, first, view, p.pkg);
   // 全组阵亡的也一样：这一组现在激活不了，不能还亮着。
   const wiped = g.figureIds.length > 0 && g.figureIds.every((id) => view.figures.find((f) => f.id === id)?.defeated);
   const withdrawn = Boolean(first?.flags.withdrawn) || wiped;
@@ -4107,7 +4126,7 @@ function Inspector(p: {
   figure: Figure;
   view: TableView;
   pkg: ContentPackage;
-  unit: UnitDef | undefined;
+  unit: Face | undefined;
   reachOn: boolean;
   measure: { to: string; result: Measure } | null;
   onReach: () => void;

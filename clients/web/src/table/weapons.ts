@@ -1,8 +1,44 @@
 // 战役里改装牌装在哪件武器上：按存档里的持有编号配对（改装的 attachedToOwnedCardId 对武器的 ownedCardId），
 // 不按牌名和房间里的牌编号，带两把同名武器也分得清。只在同一区里找，被弃掉、挪走的不算。
 
-import type { CardDef, CardInstance, Zone } from "../api/types";
-import { zhName } from "./labels";
+import type { CardDef, CardInstance, ContentPackage, Figure, SurgeOption, TableView, UnitDef, Zone } from "../api/types";
+import { surgeText, zhName } from "./labels";
+
+/** 英雄手上一件能用的武器。id 是房间里的牌编号，name 带上装着的改装。 */
+export type HeldWeapon = { id: string; name: string; attack: UnitDef["attack"]; surges: SurgeOption[] };
+
+/** 棋子现在这一面的数据。手上有能用的武器时带 weapons，攻击骰和涌动以它为准，不看单位自己的那份。 */
+export type Face = UnitDef & { weapons?: HeldWeapon[] };
+
+/**
+ * 英雄现在能用哪几件武器：自己公开区里正面朝上、没停用的武器牌，和服务器宣告攻击时的口径一样（横置的也能用）。
+ * 不是战役英雄的棋子没有自己的牌区，总是空的。
+ */
+export function heldWeapons(f: Figure, view: TableView, pkg: ContentPackage): HeldWeapon[] {
+  const heroId = view.groups.find((g) => g.id === f.groupId)?.heroId;
+  const zone = heroId ? view.zones.find((z) => z.id === `${f.owner}-hero-${heroId}` && !z.disabled) : undefined;
+  return (zone?.cards ?? []).flatMap((c) => {
+    const def = c.faceUp && !c.disabled && c.ownedCardId ? pkg.cards.find((d) => d.id === c.defId) : undefined;
+    if (!def?.weapon) return [];
+    // 武器的涌动多半只有数值，这里就写成字：后面画的地方不用再查状态名。
+    const surges = (def.weapon.surges ?? []).map((s) => (s.textZh?.trim() || s.text ? s : { ...s, textZh: surgeText(s, pkg.conditions) }));
+    return [{ id: c.id, name: weaponLabel(zhName(def), view.zones, pkg.cards, c.id), attack: def.weapon.attack, surges }];
+  });
+}
+
+/**
+ * 这一面能花的涌动，按来源分组，没有涌动的组不列。用武器攻击时服务器只认那件武器的涌动，单位自己的只在没有武器时用。
+ * 有两件以上武器才写武器名（from）。usedId 是这次攻击用的武器牌，还在手上就只列它的。
+ */
+export function surgeSets(face: Face, usedId?: string | null): { id: string; from?: string; surges: SurgeOption[] }[] {
+  const all = face.weapons ?? [];
+  const used = all.filter((w) => w.id === usedId);
+  const weapons = used.length > 0 ? used : all;
+  const sets = weapons.length
+    ? weapons.map((w) => ({ id: w.id, from: weapons.length > 1 ? w.name : undefined, surges: w.surges }))
+    : [{ id: face.id, surges: face.surges ?? [] }];
+  return sets.filter((x) => x.surges.length > 0);
+}
 
 /** 选武器时按钮上的字：武器名后面带上它装着的改装，没装就只有武器名。weaponCardId 是房间里的武器牌编号。 */
 export function weaponLabel(label: string, zones: Zone[], cards: CardDef[], weaponCardId: string): string {
