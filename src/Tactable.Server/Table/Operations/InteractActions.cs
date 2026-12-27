@@ -194,7 +194,7 @@ internal sealed partial class BoardActions
     }
 
     private IEnumerable<InteractionCandidate> EffectInteractionCandidates(FigureView figure, bool asHero) =>
-        EffectRuntime.InteractionBlocked(room, board, figure) is null
+        EffectRuntime.InteractionBlocked(room, board, figure, asHero: asHero) is null
             ? InteractionOptions(figure, InteractionTargets(), strict: false, asHero)
                 .Where(candidate => EffectInteractionCostReason(candidate.Rule) is null)
             : [];
@@ -385,6 +385,10 @@ internal sealed partial class BoardActions
     private IEnumerable<InteractionCandidate> InteractionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target, bool strict,
         bool asHero = false)
     {
+        // 明示的代英雄互动和搬箱特例不放开其他任务目标。
+        var companion = !asHero && board.Groups.Find(g => g.Id == actor.GroupId)?.IsCompanion == true;
+        if (companion && (target.Kind != "token" || !CanCarrySupplyCrates(actor)))
+            return [];
         if (target.Kind == "region")
         {
             var region = MissionInteractions.Region(room, board, target.Id);
@@ -445,6 +449,8 @@ internal sealed partial class BoardActions
         var carry = CarryRule(token);
         var crate = carry is null && CampaignSupply.IsCrate(room.Package, token) && (board.Story is not null || KnowsFace(token));
         var missionInteraction = HasMissionTokenInteraction(token.Id);
+        if (companion && (!crate || missionInteraction))
+            return [];
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
             && (KnowsFace(token) || missionInteraction || token.Kind == "objective") || carry is not null;
         if (IsCarriedToken(token.Id) && (!objective || crate))
@@ -708,7 +714,7 @@ internal sealed partial class BoardActions
     {
         var context = InteractionBatch;
         var figure = RequireInteractingFigure(selected.FigureId);
-        if (EffectRuntime.InteractionBlocked(room, board, figure) is { } blocked)
+        if (EffectRuntime.InteractionBlocked(room, board, figure, asHero: selected.AsHero) is { } blocked)
             throw new OperationError(blocked);
         var geometry = TableGeometry.For(board, room.Package);
         var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true, selected.AsHero)
@@ -938,9 +944,7 @@ internal sealed partial class BoardActions
         : SkirmishCarry.Unavailable(board, rule, actor, token);
 
     private bool CanCarrySupplyCrates(FigureView actor) =>
-        board.Story is not null && actor.Owner == "p2"
-        && board.Groups.Find(group => group.Id == actor.GroupId)?.CompanionOfFigureId is not null
-        && room.Package.Units.Any(unit => unit.Id == actor.UnitDefId && unit.CanCarrySupplyCrates);
+        EffectRuntime.CanCarrySupplyCrates(room, board, actor);
 
     private string PickUpToken()
     {
@@ -951,6 +955,8 @@ internal sealed partial class BoardActions
             throw new OperationError("计分标记不能拾取");
         if (CarryUnavailable(figure, token) is { } unavailable)
             throw new OperationError(unavailable);
+        if (!crate && board.Groups.Find(g => g.Id == figure.GroupId)?.IsCompanion == true)
+            throw new OperationError("同伴不能拾取任务标记");
         if (crate ? !CanCarrySupplyCrates(figure)
             : token.Health is not null && CarryRule(token) is null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
             throw new OperationError("这不是可携带的任务标记");
