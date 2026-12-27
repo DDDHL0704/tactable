@@ -1,8 +1,8 @@
 import type { Op, ScenarioDef, TableView, Tracker } from "../api/types";
 
 /**
- * 手动修正（需求：只用于补救，要填理由）：激活圆点、行动数、胜利分和场景自带的计数器都由规则结算，主界面上只展示，
- * 记错了从“手动修正”里改。自由桌面没有自动结算兜着，照旧点了就生效。
+ * 手动修正（需求：只用于补救，要填理由）：激活圆点、行动数、胜利分、场景自带的计数器、桌上的标记和门都由规则结算，
+ * 主界面上只展示，记错了从“手动修正”里改。自由桌面没有自动结算兜着，照旧点了就生效。
  */
 
 /** 模式预设的计数器，显示在状态条上；其余的显示在各自座位面板里。 */
@@ -43,6 +43,12 @@ export function fixableTrackers(view: TableView, scenario: ScenarioDef | undefin
 
 /** 一笔待写理由的修正：问理由那条上写的话，和写完理由要发的操作。 */
 export type Fix = { label: string; op: Op };
+
+/** 理由写进操作。标记和门写在 correction：移除标记的 reason 已经用来说明怎么没的（拿取、拆除、摧毁），剧情条件要看它。 */
+export const withReason = ({ op }: Fix, text: string): Op => ({ ...op, [/^(token|door)\./.test(op.type) ? "correction" : "reason"]: text });
+
+/** 桌上的标记和门能不能随手改：自由桌面和没有剧本的战役可以；标准遭遇战和有剧本的战役里它们牵着比分和剧情，收在“手动修正”里。 */
+export const freeObjects = (view: TableView) => Boolean(view.freeSetup) || (view.mode !== "skirmish" && !view.story);
 
 /** 计数器加减。正在给同一个计数器写理由时接着点，就累加到这一笔上；加减抵消了就不用改了。 */
 export function trackerFix(t: Tracker, delta: number, open?: Op): Fix | null {
