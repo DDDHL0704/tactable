@@ -9,6 +9,8 @@ public sealed record EffectDef(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RecordDefeatAtMissionEnd { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SpecialAction { get; init; }
     public ConditionExpr? Conditions { get; init; }
     public TargetSpec? Target { get; init; }
     public CostSpec? Cost { get; init; }

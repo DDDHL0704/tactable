@@ -257,16 +257,25 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             throw new OperationError("巨型棋子不能进入室内格");
         var deploying = reason is null && figure.X is null && x.HasValue;
         var massiveDeployment = deploying && ActionEngine.IsMassive(room, figure);
-        if (deploying && (massiveDeployment || figure.W > 1 || figure.H > 1))
+        if (deploying && board.Story is { } story)
         {
-            // 普通多格棋子也要检查整块底座。只有巨型棋子可以推离占格者。
+            // 同名的预留组和开放组可以同时存在。是否已经公开也不能代替部署资格。
+            if (story.OpenDeploymentGroups?.Contains(figure.GroupId) == true
+                || story.AdditionalOpenDeploymentGroups.Contains(figure.GroupId)
+                || story.ManualOpenGroups.Contains(figure.GroupId))
+                throw new OperationError("开放组请通过整组部署上场。手动修正须填写理由");
+            if (story.UnrevealedReserveGroups.ContainsKey(figure.GroupId))
+                throw new OperationError("预留组须等待剧本部署。手动修正须填写理由");
+        }
+        if (deploying)
+        {
+            // 单格和多格都检查完整底座。只有巨型棋子可以推离占格者。
             var anchor = new Cell(x!.Value, y!.Value);
-            if (StoryPlacement.Candidates(room, board, new(figure.Owner), [anchor], [], figure, deploy: true).Length == 0)
+            var placement = new StoryPlacementDef(figure.Owner) { IgnoreTerrain = EffectRuntime.IsMobile(board, figure) };
+            if (StoryPlacement.Candidates(room, board, placement, [anchor], [], figure, deploy: true).Length == 0)
                 throw new OperationError(massiveDeployment
                     ? "指定的部署格放不下完整底座或无法推离其他棋子" : "指定的部署格放不下完整底座");
         }
-        else if (deploying && TableGeometry.NeutralCells(board, room.Package)?.Contains(new(x!.Value, y!.Value)) == true)
-            throw new OperationError("部署格已被中立单位占用");
         board.Figures[index] = figure with { X = x, Y = y };
         if (massiveDeployment)
             DeploymentPush(rules, figure);

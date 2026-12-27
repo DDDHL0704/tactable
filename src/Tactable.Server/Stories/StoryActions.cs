@@ -294,6 +294,7 @@ internal sealed partial class StoryEngine
         // 固定追加的组公开进入备战区，实际落点和费用仍由部署流程决定。
         if (!state.UnrevealedReserveGroups.Remove(group.Id))
             return null;
+        state.AdditionalOpenDeploymentGroups.Add(group.Id);
         return new("deploy.addOpen", $"将 {group.Label} 加入开放部署组");
     }
 

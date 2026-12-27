@@ -301,7 +301,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 秘密议程还可在 `figure.defeated` 以 `groupAttachment: "available"`、`groupAttachmentSeat: "source"` 及 `mode: "triggered"` 配置单个 `attachToGroup`。仅向该组所属的指挥方询问是否附到刚发生减员且仍在场的组，跳过时不公开手牌。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
-- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
+- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。场景、任务、故事书以 `source.activationActor: true` 授予当前棋子且消耗行动的能力可在效果上标 `specialAction: true`，同样受禁用、次数限制，并在完成后触发特殊行动响应。普通互动、花移动点和轮末操作不标。
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - `limits.perRoundPerGroup` 填正整数，用于单位效果，或带 `source.activationActor: true` 的任务主动效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
@@ -332,6 +332,7 @@ type EffectOp = { type: string; [key: string]: unknown };
   - 场景来源只能用 `blockInteraction`，省略 `target` 时限制所有棋子。检查开门时提供 `interact.targetKind: "door"` 和门的编号 `interact.target`，其余互动不提供。比编号可以只限制某一扇门，比如只对室内的棋子上锁。例如部署区外的棋子不能互动开门：`conditions` 写成“`interact.targetKind` 等于 `door`，且 `interact.figure` 不在双方部署区”。
 - `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件和遭遇战终端都调用该只读查询。省略 `target` 时仅排除来源棋子。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
+- 同伴不遮挡视线，同格其他棋子照常遮挡。同伴不作为独立的常规激活组或插入组，仍可随所属组或由能力明确激活。职业、物品和补给牌不能把使用权泛授予同伴。指定 `source.companion` 或 `source.companion.<unitDefId>` 的授权和被动受益不受影响。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子、`move.action` 的行动棋子或 `activation.start` 刚开始激活的棋子。后一种用 `mode: "activated"`，可选择发动或跳过，可用 `source.speed` 读取该棋子的当前速度。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
 - 场上牌可用 `source.duringAnyActivation: true` 让持牌方在任一方棋子激活期间使用 `effect.activate`。仅支持以 `cost.exhaustForTask: true` 为唯一费用的主动效果，不与授予能力或部署组附属混用。攻击、部署和待选期间没有该入口。持牌方从自己的 `action.available` 发动，当前激活棋子和剩余行动数保持不变。

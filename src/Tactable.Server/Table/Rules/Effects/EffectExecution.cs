@@ -442,7 +442,8 @@ internal static partial class EffectRuntime
 
     // 规则参考手册第 2、3 页。只限制牌面特殊行动。任务本身的互动或检定可以重试。
     internal static bool IsSpecialAction(EffectDef definition) =>
-        definition.Source.Kind is "unit" or "card" or "condition" && definition.Mode == "activated"
+        (definition.SpecialAction || definition.Source.Kind is "unit" or "card" or "condition")
+        && definition.Mode == "activated"
         && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0;
 
     internal static EffectLimits? EffectiveLimits(EffectDef definition)

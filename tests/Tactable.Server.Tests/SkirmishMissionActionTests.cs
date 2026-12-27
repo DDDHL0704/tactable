@@ -118,6 +118,49 @@ public sealed class SkirmishMissionActionTests
     private static int Points(TableView view) => view.Trackers.Single(t => t.Id == "vp-p1").Value;
 
     [Fact]
+    public async Task CompanionCannotInteractButMaySpendMovementOnASharedBeacon()
+    {
+        await using var game = new Game();
+        var package = await Package(game, Contact, Report, """
+            {"id":"deploy","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-3"},
+             "mode":"triggered","timing":["activation.start"],
+             "operations":[{"type":"deployCompanion","unitDefId":"helper","owner":{"kind":"self"}}]}
+            """, """
+            {"id":"assist","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-3"},
+             "mode":"triggered","timing":["activation.start"],"operations":[{"type":"insertCompanionActivation"}]}
+            """, """
+            {"id":"collect","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies","activationActor":true},
+             "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":0,"movementPoints":2},
+             "conditions":{"type":"hasTargets","target":{"kind":"adjacent","anchor":"source.figure",
+               "objectKind":"token","tokenDefIds":["beacon"]}},
+             "operations":[{"type":"score","points":2,"reason":"取件"}]}
+            """);
+        var helper = package.Units.Single(u => u.Id == "p1-unit-3") with { Id = "helper", Name = "小助手" };
+        await game.Join(package with
+        {
+            Units = [.. package.Units, helper],
+            Scenarios = package.Scenarios.Select(s => s.Id == "supplies" ? s with
+                { Tokens = [new("beacon", 5, 4)] } : s).ToArray()
+        });
+        var host = await Place(game, "p1", 3, (5, 4));
+        await Place(game, "p2", 3, (9, 8));
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await Activate(game, host);
+        var id = view.Figures.Single(f => f.UnitDefId == "helper").Id;
+        Assert.Equal(id, view.Activation!.FigureId);
+        Assert.Null(Ability(view));
+        Assert.DoesNotContain(view.Action.Available, option => option.Type == "interact" && option.Enabled);
+        Assert.False((await game.Red.Do(new { type = "interact", figureId = id,
+            target = new { kind = "token", id = view.Tokens.Single().Id } }, game.Token)).Ok);
+        Assert.False((await game.Red.Do(new { type = "door.toggle", figureId = id, edgeId = "v:6,4" }, game.Token)).Ok);
+        var move = await game.Red.Apply(new { type = "action.move" }, game.Token);
+        var effectId = Assert.IsType<string>(Ability(move));
+        var used = await game.Red.Apply(new { type = "effect.activate", effectId }, game.Token);
+        Assert.Equal(2, Points(used));
+        Assert.Equal(move.Action.MovementPoints - 2, used.Action.MovementPoints);
+    }
+
+    [Fact]
     public async Task GroupSharesOneMissionInteractionPerRound()
     {
         await using var game = new Game();

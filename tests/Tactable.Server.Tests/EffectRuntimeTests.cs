@@ -10514,6 +10514,9 @@ public sealed class EffectRuntimeTests
     [InlineData("command")]
     [InlineData("free")]
     [InlineData("discard")]
+    [InlineData("scenario")]
+    [InlineData("restricted")]
+    [InlineData("interact")]
     public async Task AfterSpecialRespondsOnceAndWaitsForAdditionalAction(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -10528,6 +10531,12 @@ public sealed class EffectRuntimeTests
             Mode = "activated", Cost = mode == "free" ? null : new("action", 1) { CountsAsAttack = mode == "attackLimit" },
             Completion = new(null)
         };
+        if (mode is "scenario" or "restricted" or "interact")
+            ability = ability with
+            {
+                Source = new("scenario", "supplies") { ActivationActor = true },
+                Completion = null, SpecialAction = mode != "interact"
+            };
         var command = Effect("order", "card", other, RuleTiming.CommandCardPlay, bonus)
             with { Cost = new("action", 2) };
         var response = Effect("follow", "card", card, RuleTiming.SpecialAfter,
@@ -10537,7 +10546,8 @@ public sealed class EffectRuntimeTests
             with { Source = new("card", card) { CommandResponse = "afterSpecial" } };
         var room = await Create(http, token, [ability, command, response], demo => demo with
         {
-            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa")],
+            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa"),
+                new("limited", "限制", "#334455") { PreventSpecialActions = true }],
             Cards = demo.Cards.Select(c => c.Id is card or other ? c with
             {
                 Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true }
@@ -10549,7 +10559,14 @@ public sealed class EffectRuntimeTests
         var figureId = actor.FigureIds[0];
         await Place(red, "p2", 2, 1, token);
         await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        if (mode is "restricted" or "interact")
+            await red.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "limited" } }, token);
         var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "restricted")
+        {
+            Assert.DoesNotContain(view.Action.Available, a => a.Type == "effect.activate");
+            return;
+        }
         if (mode == "last")
         {
             view = await red.Apply(new { type = "action.move" }, token);
@@ -10571,10 +10588,10 @@ public sealed class EffectRuntimeTests
             var action = Assert.Single(view.Action.Available, a => a.Type == "effect.activate");
             view = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
         }
-        if (mode == "free")
+        if (mode is "free" or "interact")
         {
             Assert.Null(view.Action.Choice);
-            Assert.Equal(2, view.Action.ActionsLeft);
+            Assert.Equal(mode == "free" ? 2 : 1, view.Action.ActionsLeft);
             return;
         }
         var left = mode is "last" or "command" ? 0 : 1;
@@ -14040,6 +14057,68 @@ public sealed class EffectRuntimeTests
 
         var actions = new BoardActions(room, room.Board, "p1", default);
         Assert.Equal(visible, actions.AttackOptions(attacker).Targets.Contains(target.Id));
+    }
+
+    [Fact]
+    public async Task NewlyDeployedCompanionDoesNotTakeAnIndependentTurn()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var owner = NoticeFigure("owner", "owner-group", "p1", Unit, 1, 1);
+        var helper = NoticeFigure("helper", "helper-group", "p1", Unit, 2, 1);
+        room.Board.Figures.AddRange([owner, helper]);
+        room.Board.Groups.AddRange([
+            new(owner.GroupId, "p1", Unit, "普通组", false, [owner.Id]),
+            new(helper.GroupId, "p1", Unit, "同伴组", false, [helper.Id]) { CompanionOfFigureId = owner.Id }
+        ]);
+
+        Assert.Equal(owner.GroupId, Assert.Single(BoardActions.ReadyRegularActivationGroups(room.Board)).Id);
+        Assert.False(ActionEngine.CanInsertGroup(room.Board, room.Board.Groups[1], "p1"));
+    }
+
+    [Theory]
+    [InlineData(false, "class")]
+    [InlineData(true, "class")]
+    [InlineData(true, "armor")]
+    [InlineData(true, "supply")]
+    public async Task GeneralCardGrantsExcludeCompanions(bool companion, string kind)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0] with { Id = "field-tool", ItemCategory = kind == "armor" ? "armor" : null };
+        var effect = Effect("tool", "card", card.Id, RuleTiming.EffectActivate,
+            """{"type":"changeMarker","markerId":"tool-charge","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Mode = "activated",
+            Source = new("card", card.Id) { GrantTo = new("playerChoice") { ObjectKind = "figure" } }
+        };
+        var side = new StorySide("演习方", null, null, null, null);
+        var book = new Storybook("practice", "演习", null, new("演习", null), new(side, side), null, [], null, null)
+        {
+            Preparation = new([new("class", "heroClass", "xp", kind == "class" ? [card.Id] : [], Unit, null, null)],
+                null, null, new(0, 0, 0, 0), null)
+        };
+        var room = TestRoom(package with { Cards = [.. package.Cards, card], Effects = [effect], Storybooks = [book] });
+        room = room with { Mode = "campaign", Board = room.Board with { Story = new(book.Id, "supplies", 1) } };
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        room.Board.Groups.Add(new(actor.GroupId, "p1", Unit, "行动组", false, [actor.Id])
+            { CompanionOfFigureId = companion ? "owner" : null });
+        room.Board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(
+            new CardView("tool", card.Id, true, false) { Supply = kind == "supply" });
+        var window = new EffectWindow("p1", actor.Id, EffectId: effect.Id,
+            Values: EffectRuntime.Fields(("activation.figure", actor.Id)));
+        var trigger = new RuleTrigger(RuleTiming.EffectActivate, "activation",
+            JsonSerializer.SerializeToElement(window, Database.Json), "p1");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("tool"));
+        var offered = EffectRuntime.Discover(rules, trigger, offerActivated: true);
+        if (companion)
+            Assert.Empty(offered);
+        else
+            Assert.Single(offered);
     }
 
     [Fact]
