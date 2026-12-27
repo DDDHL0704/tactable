@@ -515,8 +515,12 @@ internal sealed partial class EffectExecution
         if (targets.Length > Number("limit", 1))
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
+        // 同一次命中只展开目标，不按实例编号决定谁先全灭。不同炮台各自进入一次内层遍历。
+        int? shared = rules.Room.Mode == "skirmish" && order is null
+            && operations is [{ Type: "damage" or "defeat" or "strain" }] ? rules.DamageStep : null;
         state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation =>
-            new EffectStep(operation, target.Id, AbilityDepth: Step.AbilityDepth, Seat: Step.Seat, AbilityId: Step.AbilityId))));
+            new EffectStep(operation, target.Id, AbilityDepth: Step.AbilityDepth, Seat: Step.Seat,
+                AbilityId: Step.AbilityId, DamageStep: shared))));
     }
 
     private EffectTarget[] OrderedSelection(TargetSpec spec)
