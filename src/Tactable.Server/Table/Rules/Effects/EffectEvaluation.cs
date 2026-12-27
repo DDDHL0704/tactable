@@ -254,8 +254,17 @@ internal sealed partial class EffectExecution
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
         ? HasSight(Geometry(from.Figure), from, to, ignoreFigures: false) : null;
 
-    private static ChoiceOptionView TargetOption(EffectTarget item) =>
-        new(item.Id, item.Label)
+    private string TargetChoiceLabel(EffectTarget item, string chooser) => item.Kind switch
+    {
+        "token" => TokenFaces.ChoiceLabel(Board, chooser, item.Id, item.Label, twoSidedRoom: rules.Room),
+        "damageable" => TokenFaces.ChoiceLabel(Board, chooser, item.Id, item.Label),
+        _ => item.Label
+    };
+
+    private ChoiceOptionView TargetOption(EffectTarget item) => TargetOption(item, Seat);
+
+    private ChoiceOptionView TargetOption(EffectTarget item, string chooser) =>
+        new(item.Id, TargetChoiceLabel(item, chooser))
         {
             Cell = item.Figure is { X: { } x, Y: { } y } ? new(x, y)
                 : item.Kind == "space" ? item.Point.Cell : null
@@ -277,7 +286,7 @@ internal sealed partial class EffectExecution
             return candidates.FirstOrDefault(item => item.Id == id);
         }
         var selected = Pick(key, candidates.Select(item => item.Kind == "token"
-            ? new ChoiceOptionView(item.Id, $"{item.Label} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
+            ? new ChoiceOptionView(item.Id, $"{TargetChoiceLabel(item, Seat)} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
                 { Cell = item.Point.Cell }
             : TargetOption(item)).ToArray(),
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),

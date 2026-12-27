@@ -55,6 +55,38 @@ public sealed class StoryGroundTokenTests
     }
 
     [Fact]
+    public async Task GroundTokenNumbersExcludePrivateTokensAndOtherCells()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"ref":"a","defId":"beacon","x":3,"y":1},
+             {"ref":"hidden","defId":"beacon","x":3,"y":1,"audience":"p1"},
+             {"ref":"b","defId":"beacon","x":3,"y":1},
+             {"ref":"c","defId":"beacon","x":4,"y":1}]
+            """);
+        scenario["script"]!["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"token.claim","chooseSeat":"p2","tokenOptions":[{"ref":"b"},{"ref":"c"},{"ref":"a"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        var view = await hero.View(table => table.Action.Choice?.Kind == "story.chooseToken", token);
+        var name = view.Tokens.First(t => t.X == 3).Label;
+        Assert.Equal(new[] { $"{name}（第 2 枚） 第 2 行第 4 列", $"{name} 第 2 行第 5 列",
+            $"{name}（第 1 枚） 第 2 行第 4 列" }, view.Action.Choice!.Options!.Select(o => o.Label));
+    }
+
+    [Fact]
     public async Task ClaimThenMoveOnceWithNoStackingAndUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

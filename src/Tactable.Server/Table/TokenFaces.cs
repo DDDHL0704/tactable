@@ -10,6 +10,35 @@ internal static class TokenFaces
 
     internal static string PublicLabel(TokenView token) => token.FaceUp ? token.Label : HiddenLabel;
 
+    // 用桌面顺序编号。先排除暗面和该席看不到的标记，不能让序号或生命值透露隐藏信息。
+    internal static string ChoiceLabel(BoardState board, string? seat, string id, string label,
+        RoomState? twoSidedRoom = null)
+    {
+        // 有些入口也会显示公开双面标记的背面名称。
+        bool Named(TokenView item) => item.FaceUp
+            || twoSidedRoom is not null && board.Story is null && IsTwoSided(twoSidedRoom, item);
+
+        if (board.Tokens.Find(item => item.Id == id) is not { } token || !Named(token))
+            return label;
+
+        var count = 0;
+        var ordinal = 0;
+        foreach (var other in board.Tokens)
+        {
+            if (other.X != token.X || other.Y != token.Y || other.Label != token.Label || !Named(other)
+                || board.Story is { } story && !StoryVisibility.CanSeeToken(story, other.Id, seat))
+                continue;
+            count++;
+            if (other.Id == id)
+                ordinal = count;
+        }
+        if (count < 2 || ordinal == 0)
+            return label;
+        return token.Health is { } health
+            ? $"{label}（第 {ordinal} 枚，剩余生命 {Math.Max(0, health - (token.Damage ?? 0))}）"
+            : $"{label}（第 {ordinal} 枚）";
+    }
+
     internal static bool CanSee(RoomState room, BoardState board, TokenView token, string? seat)
     {
         if (board.Story is { } story)

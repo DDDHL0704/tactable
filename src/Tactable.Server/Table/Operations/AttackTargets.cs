@@ -535,10 +535,14 @@ internal sealed partial class BoardActions
     private static bool CanBeAttacked(FigureView figure) =>
         IsAttackFigure(figure) && !figure.IsIncapacitated;
 
-    private static ChoiceOptionView TargetOption(AttackCandidate candidate, int index) =>
-        candidate.Positions[0].Cell is { } cell
-            ? Option(index, $"{candidate.Label}（{CellLabel.For(cell.X, cell.Y)}）") with { Cell = cell }
-            : Option(index, candidate.Label);
+    private ChoiceOptionView TargetOption(AttackCandidate candidate, int index)
+    {
+        var label = candidate.Target.Kind == "token"
+            ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
+        return candidate.Positions[0].Cell is { } cell
+            ? Option(index, $"{label}（{CellLabel.For(cell.X, cell.Y)}）") with { Cell = cell }
+            : Option(index, label);
+    }
 
     private string? AttackAudience(string attackerId, AttackTarget target) =>
         !StoryVisibility.CanSeeFigure(board, attackerId, null)

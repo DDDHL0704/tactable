@@ -91,6 +91,22 @@ public sealed class SkirmishTokenSideTests
     }
 
     [Fact]
+    public async Task PublicBackAndFrontShareNumbersForEffectChoices()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game,
+            [new("panel", "面板", "#888888", null) { TwoSided = true }],
+            s => s with { Tokens = [new("panel", 1, 1), new("panel", 1, 1) { FaceUp = false }] },
+            Effect("flip", [RuleTiming.SkirmishSetupComplete], """
+                [{"type":"flipToken","optional":true,"target":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["panel"]}}]
+                """)));
+        var view = await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var options = view.Action.Choice!.Options!;
+        Assert.Equal("面板（第 1 枚） 第 2 行第 2 列", options.Single(o => o.Id == view.Tokens[0].Id).Label);
+        Assert.Equal("面板（第 2 枚） 第 2 行第 2 列", options.Single(o => o.Id == view.Tokens[1].Id).Label);
+    }
+
+    [Fact]
     public async Task TwoSidedTokenStaysPublicAndScoresBySide()
     {
         const string figures = "\"objectKind\":\"figure\",\"includeSelf\":true,\"nearToken\":{\"defIds\":[\"hub\"],\"range\":2}";

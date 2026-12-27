@@ -53,7 +53,8 @@ internal sealed partial class EffectExecution
             return;
         var crates = SearchableSupplyCrates(recipient.Companion)
             .Select(crate => new ChoiceOptionView(crate.Id,
-                StoryVisibility.CanSeeTokenFace(Board.Story!, crate, Seat) ? crate.Label : "补给箱"))
+                StoryVisibility.CanSeeTokenFace(Board.Story!, crate, Seat)
+                    ? TokenFaces.ChoiceLabel(Board, Seat, crate.Id, crate.Label) : "补给箱"))
             .ToArray();
         if (Pick("supplyCrate", crates, "选择要搜寻的补给箱") is not { } selected)
             return;
