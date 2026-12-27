@@ -377,7 +377,7 @@ type EffectOp = { type: string; [key: string]: unknown };
   - 一张牌结算完，还有能打的就再列一次。打过的同名牌不再列出。响应之间夹着会生效的其他效果时，先结算那个效果，再列后面的牌。
   - 这些选项和取消响应、选实体牌的选项都带 `options[].cardId`，值是要打的手牌实例编号。借用的牌在对手公开弃牌区里找。对方和旁观者收到的 `optionCount` 固定为 0，不透露有几张。
 - 遭遇战指令牌响应 `source.commandResponse: "afterSpecial"` 仅用于 `special.after`，须设置 `commandUser.duringActivation: true`。当前棋子花行动发动的特殊能力、花行动打出的指令牌或弃置状态行动全部结算完毕后，由该棋子响应一次。普通行动、未支付行动的效果、被取消的指令牌和插入行动不触发。
-- 遭遇战指令牌可设 `commandUser.declareAttack`（`any`、`melee` 或 `ranged`）或 `commandUser.declareAbility`（主动效果编号）。两者互斥，只配一个给自己加状态的出牌效果。正常激活时由当前棋子单独出牌，按加状态后的合法目标预检，出牌成功随即宣告并照常支付行动。插入攻击和追加攻击会在选目标前给攻击者单独询问可用的攻击指令，沿用原攻击的额度和目标限制。
+- 遭遇战指令牌可设 `commandUser.declareAttack`（`any`、`melee` 或 `ranged`）或 `commandUser.declareAbility`（主动效果编号）。两者互斥，只配一个给自己加状态的出牌效果。正常激活时由当前棋子出牌。宣告能力须单独打出。宣告攻击可在同一组 `plays` 中按顺序提交多张不同名的攻击宣告牌，不能混用其他牌或指定不同棋子。按合并状态预检目标，逐张公开和处理取消，最后按实际状态立即宣告一次并照常支付行动。插入攻击和追加攻击在选目标前可连续选择不同名的攻击指令，沿用原攻击的额度和目标限制。
 - 指令牌响应 `source.commandResponse: "effectUser"` 仅用于 `effect.after`，须配置 `commandUser`。单位主动能力全部结算后，按 `effect.figure` 检查本方原使用者。可用 `effect.id` 限定能力。通过 `completion.targetRef` 导出原目标时，首步追加攻击可用 `effect.target` 锁定目标，并设置 `requireCandidate: true`，目标失效时不询问。
 - 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
 - 持牌方私下选择打出或跳过。首项操作须为 `returnExchangePayment`。打出后沿用取消流程，取消或跳过不撤回原支付，整批撤销时一并恢复。
