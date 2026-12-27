@@ -768,6 +768,28 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task FriendlyObserverCountIncludesTheDestinationOnlyWhenSelfIsAllowed()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = TestRoom((await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!);
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "group", "p1", Unit, 1, 1), NoticeFigure("ally", "group", "p1", Unit, 2, 1)
+        ]);
+        var effect = Effect("observe", "unit", Unit, RuleTiming.ActivationStart);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "观察", "p1", "actor");
+        var values = EffectRuntime.Fields(("attack.target", "ally"));
+        var execution = new EffectExecution(new(room, room.Board, "p1", null, new RuleHooks(), new("observe")),
+            new(source, new(RuleTiming.ActivationStart, "activation", null), new("p1", "actor", Values: values)));
+        bool Has(TargetSpec target) => execution.Matches(new("hasTargets") { Target = target });
+        TargetSpec observers = new("ally") { ObjectKind = "figure", LineOfSightTo = "attack.target", IncludeSelf = true };
+        Assert.True(Has(observers with { MinCount = 2 }));
+        Assert.False(Has(observers with { MinCount = 3 }));
+        Assert.False(Has(observers with { IncludeSelf = false }));
+        Assert.False(Has(observers with { ExcludeRef = "attack.target", MinCount = 2 }));
+    }
+
+    [Fact]
     public async Task TargetSpecFiltersCurrentConditionCategoryAndAdjustedEndurance()
     {
         await using var app = new TactableApp();
@@ -15309,9 +15331,10 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PairRestrictionOnlyBlocksDeclarationsBetweenTheChosenFigures(bool expire)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PairRestrictionOnlyBlocksDeclarationsBetweenTheChosenFigures(bool expire, bool alone)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -15335,7 +15358,7 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "红方", "p1", token);
         await blue.Join(room, "蓝方", "p2", token);
         var actor = await Place(red, "p1", 1, 1, token);
-        var ally = await Place(red, "p1", 2, 1, token);
+        var ally = alone ? actor : await Place(red, "p1", 2, 1, token);
         var created = await red.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         var enemy = created.Groups[^1];
         var hand = await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
@@ -15348,8 +15371,11 @@ public sealed class EffectRuntimeTests
         var b = enemy.FigureIds[0];
         var first = await red.Apply(play, token);
         var second = await red.Apply(Choose(first, b), token);
+        Assert.Contains(second.Action.Choice!.Options!, option => option.Id == actor.FigureIds[0]);
         var applied = await red.Apply(Choose(second, a), token);
         Assert.Equal(1, applied.Action.ActionsLeft);
+        if (alone)
+            return;
         await red.Apply(new { type = "activation.end" }, token);
         if (expire)
             await red.Apply(new { type = "round.end" }, token);

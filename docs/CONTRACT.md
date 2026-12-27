@@ -361,7 +361,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `cards[].commandUser?: {unitName?: string; unitDefIds?: string[]; faction?: string; tags?: string[]; tagsAny?: string[]; small?: boolean; large?: boolean; massive?: boolean; unique?: boolean; anyFigure?: boolean; adjacentTerminal?: boolean; adjacentEnemy?: boolean; visibleOpposingPair?: boolean; duringActivation?: boolean}` 用于 `deck: "command"`，至少声明一项。`card.playCommands` 的同一条记录须指定一枚本方在场且未失能的棋子，按单位的 `name`、阵营和全部标签共同匹配。`unitDefIds` 可代替 `unitName`，使用者须命中列表中的一个单位定义编号。列表非空，不得重复或引用未知单位。`tagsAny` 需要至少符合其中一个标签，两个标签数组都不能传空、空白项或重复项。`small: true` 要求只占一格，`large: true` 要求占多格，`massive: true` 要求巨型。小型不能与大型或巨型同时启用。`unique: true` 只允许独特单位。`anyFigure: true` 单独使用时只要求选棋子，和其他限制同时出现时仍须满足其他限制。打出的牌自身在 `card.commandPlay` 使用该棋子作为 `source.figure`。没有限制时可以不传棋子。
 - `commandUser.duringActivation: true` 只允许当前激活的使用者打出，插入行动不算，不能与 `commandWindow` 同用。`commandUser.adjacentEnemy: true` 要求至少一枚在场、未失能的敌方棋子与使用者相邻。两者均在公开前校验。
-- `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。公开指令牌前检查，选取时沿用相同的视线条件。
+- `commandUser.visibleOpposingPair: true` 要求使用者能看到至少一枚友方和一枚敌方在场棋子。使用者本人也算可见友方。公开指令牌前检查，选取时沿用相同的视线条件。
 - `commandUser.adjacentTerminal: true` 要求使用者与至少一个公开正面、未被携带的终端相邻。按完整底座量距，距离正好为 1，同格不算。服务端在公开指令牌前核对。
 - 遭遇战的 `skirmish.setupComplete`、`round.start` 和 `round.end` 先结任务效果。轮末再依次结算交付、控制、危害。然后由该时点开始时的先手方先选，再由另一方选。双方都结清后才让本轮临时生命到期。战役仍按任务、指挥官方、英雄方结算。
 - 同方的 `orderBy: "controller"` 能力和当前可打的指令牌合并为 `effect` 待选。每次结算后重查条件、目标和费用。只有一项时沿用原提示。选择能力会直接接受单项发动提示，需要选目标或付款时仍会询问。只有可选项时可选 `@skip` 都不用，已跳过的本次不再询问。列表有手牌时，非本方视图的 `optionCount` 为 0，不含选项、提示和来源。重连和撤销沿用原批次。
@@ -519,7 +519,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 补给牌可填 `supplyBonus: {objectRange?, woundedSpeed?, woundedEndurance?, storeStrainUntil?}`。仅当前英雄区的有效补给实例生效。物件互动距离为正整数，默认 1，多张取最大值。门从共边格再算一格，不放宽棋子距离和剧本额外相邻条件。负伤时速度、耐力加值为非负整数，默认 0，多张相加。
 - 卡牌可填 `figureSpeedBonus: {amount, seat?, tag?, requiresAttachment?}`。该定义有公开、正面、未停用且未耗尽的场上牌时，符合所有条件的棋子速度增加正整数 `amount`，每种定义只计一次。横置仍生效。`seat` 限 p1 或 p2，省略时双方均可。`tag` 匹配单位标签。`requiresAttachment: true` 要求当前小组有附属牌，判定与 `hasGroupAttachment` 相同。
 - 棋子目标可用 `hasDeploymentCard` 筛选是否有对应部署牌。填 `true` 只选有部署牌的棋子。填 `false` 可选英雄、同伴和单位定义标为无部署牌的棋子。可用于 `source.grantTo`。
-- 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
+- 棋子或英雄目标可用 `lineOfSightTo` 引用视线终点，例如 `mission.token.<标记引用>`。视线从每个候选棋子出发。若允许选自己（友方且 `includeSelf: true`），在场的终点棋子自己也算看得见。终点不可见或找不到时没有候选。可同时填 `ignoreFigures: true` 忽略棋子遮挡。
 - 棋子目标可用 `unitUnique` 按单位定义的唯一性筛选。设为 false 只选非唯一单位，省略则不限。可与距离、关系和特性同时使用。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `deploymentState: "army"` 列出双方军队里还没全灭的部署组，棋子不必在场，包含留组，不含同伴。用 `relation` 限定本方或对方。
