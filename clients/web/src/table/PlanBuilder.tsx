@@ -103,7 +103,17 @@ export function armyList(upgrades: (CardDef | undefined)[]): Set<string> | null 
  * 卡有两种放法：洗进牌库（遭遇战的指令卡），或者直接摆到场上（战役的职业卡、物品）。
  * 战役内容包一方就有几十个牌堆、几百张卡，所以牌堆多于一个时左边列牌堆，一次只看一个。
  */
-export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; play: Zone | null; campaign: boolean; run: Run; onClose: () => void }) {
+export function PlanBuilder(p: {
+  pkg: ContentPackage;
+  seat: Seat;
+  deck: Zone;
+  play: Zone | null;
+  campaign: boolean;
+  /** 遭遇战标准开场的组军期：载入方案换掉桌上原来的部署组和牌，不往上叠。 */
+  replace?: boolean;
+  run: Run;
+  onClose: () => void;
+}) {
   const { pkg, seat, deck, play, run, onClose } = p;
   // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按显示的名字排（有中文按拼音）。
   const units = rosterFor(pkg, seat, p.campaign).sort((a, b) => a.cost - b.cost || zhName(a).localeCompare(zhName(b), "zh-Hans-CN"));
@@ -250,6 +260,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
       const steps: Step[] = upgradeCount > 0 ? [{ to: "play", count: upgradeCount }, { to: "deck", count: 0 }] : [{ to, count: totalCards }];
       await finish(steps);
     });
+  // 牌库里剩着旧牌时，从牌库顶抽到的不是刚载入的；组军期载入会先清掉旧牌，不用管。
+  const stale = deck.count > 0 && !p.replace;
   const canPlay = play !== null && deck.count === 0;
   const remove = () => {
     if (!confirm(`删除方案「${plan.name}」？`)) return;
@@ -463,8 +475,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
                 // 遭遇战一个按钮：升级牌抽到场上、指令牌洗进牌库；有升级牌时要从空牌库开始，才抽得到它们。
                 <button
                   className="primary"
-                  disabled={busy || empty || (upgradeCount > 0 && deck.count > 0)}
-                  title={upgradeCount > 0 && deck.count > 0 ? "牌库里还有牌" : undefined}
+                  disabled={busy || empty || (upgradeCount > 0 && stale)}
+                  title={upgradeCount > 0 && stale ? "牌库里还有牌" : undefined}
                   onClick={() => void apply("deck")}
                 >
                   放到桌面

@@ -96,8 +96,8 @@ export const api = {
     return request<{ id: string }>("/api/packages/import", { method: "POST", body: form });
   },
   rooms: () => request<RoomSummary[]>("/api/rooms"),
-  /** 故事书战役开房要认人：后端按存档绑定的座位检查谁能选关。 */
-  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string; version?: number }) =>
+  /** 故事书战役开房要认人：后端按存档绑定的座位检查谁能选关。freeSetup 是遭遇战的自由桌面，不走标准开场。 */
+  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string; version?: number; freeSetup?: boolean }) =>
     request<{ roomId: string; code: string }>("/api/rooms", player(json(body))),
   /** 房间开局时的内容包快照（#667）：开局后包被改过（费用、卡牌），桌面上仍按开局那一份显示。归档或不存在的房间 404。 */
   roomPackage: (roomId: string) => request<ContentPackage>(`/api/rooms/${encodeURIComponent(roomId)}/package`),

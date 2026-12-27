@@ -103,11 +103,11 @@ export function ZhNote({ name, nameZh, text, extra }: { name: string; nameZh?: s
 }
 
 /** 单位放大层：有卡面牌（部署卡）用它的图，没有用单位图；下面是中文译文和涌动。什么都没有时不弹。 */
-export function UnitPeek({ unit, seat, rect, art }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null }) {
+export function UnitPeek({ unit, seat, rect, art, pinned }: { unit: UnitDef; seat: Owner; rect: DOMRect; art?: string | null; pinned?: boolean }) {
   const img = art ?? unit.image;
   if (!img && !unit.nameZh?.trim() && !unit.textZh?.trim() && !unit.surges?.length) return null;
   return (
-    <Peek rect={rect} width={300}>
+    <Peek rect={rect} width={300} pinned={pinned}>
       {img && (
         <div className={`unit-peek ${seat}`}>
           <img src={assetUrl(img)} alt="" />

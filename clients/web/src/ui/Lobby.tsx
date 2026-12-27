@@ -10,6 +10,7 @@ import { bookName, type CampaignHero, type Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
 import { MapCover, MapThumb } from "../table/MapThumb";
+import { standardOpening } from "../table/roster";
 import { useAttention } from "./attention";
 import { firstWithBooks } from "./startPackage";
 import { MuteButton } from "./sound";
@@ -511,6 +512,8 @@ function CreateRoom({ packages, start, onCreated }: { packages: PackageSummary[]
   const mode: Mode = "skirmish";
   const { packageId, pkg, error, select } = useLobbyPackage("skirmish", packages, start);
   const [picked, setPicked] = useState("");
+  // 自由桌面：不走组军确认和部署流程，双方自己摆棋子。
+  const [free, setFree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -525,7 +528,7 @@ function CreateRoom({ packages, start, onCreated }: { packages: PackageSummary[]
     if (!packageId || !scenario) return;
     setBusy(true);
     try {
-      const r = await api.createRoom({ name: name.trim() || "新对局", mode, packageId, scenarioId: scenario.id });
+      const r = await api.createRoom({ name: name.trim() || "新对局", mode, packageId, scenarioId: scenario.id, ...(free ? { freeSetup: true } : {}) });
       onCreated(r.roomId);
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
@@ -555,6 +558,16 @@ function CreateRoom({ packages, start, onCreated }: { packages: PackageSummary[]
             </option>
           ))}
         </select>
+      )}
+      {scenario && standardOpening(scenario) && (
+        <div className="segmented">
+          <button className={free ? "" : "on"} aria-pressed={!free} onClick={() => setFree(false)}>
+            标准开场
+          </button>
+          <button className={free ? "on" : ""} aria-pressed={free} title="不走部署流程，双方自己摆棋子" onClick={() => setFree(true)}>
+            自由桌面
+          </button>
+        </div>
       )}
       {error && <p className="error">读不到内容包：{error}</p>}
       {failure && <p className="error">{failure}</p>}

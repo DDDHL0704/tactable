@@ -251,6 +251,8 @@ export type ScenarioDef = {
   } | null;
   /** 遭遇战任务给房间、点位起的名字（#1089），只用来在棋盘上标出范围。 */
   regions?: { id: string; name: string; nameZh?: string | null; cells: [number, number][] }[] | null;
+  /** 遭遇战各阵营的任务牌堆（#903）：场景编号的列表，标准开场按先手方的阵营抽一张。 */
+  skirmishMissionDecks?: Record<string, string[]> | null;
   /** 地图旁的随机堆（#1092）。同一堆的标记背面相同，前端拿它画暗面那一摞。 */
   tokenPools?: { id: string; name: string; nameZh?: string | null; defIds: string[] }[] | null;
 };
@@ -584,6 +586,13 @@ export type TableView = {
   pendingDefeat?: { figureId: string } | null;
   /** 遭遇战服务器判出的胜负（#889）：全灭对方普通棋子，或胜利分到 40 且领先。撤销会一起撤回。 */
   skirmishResult?: { winner: Seat; reason: "elimination" | "points" } | null;
+  /**
+   * 遭遇战标准开场的组军期（#1342）：已经确认阵容的座位。没有这个字段是自由桌面、已经开始部署，或者升级前开的旧房间。
+   * 期间只发本方的部署组和牌；两席都在表示阵容公开过、部署被撤销，等着重新部署。
+   */
+  skirmishReadySeats?: Seat[] | null;
+  /** 建房时选了自由桌面的遭遇战，不走标准开场。 */
+  freeSetup?: boolean;
   figures: Figure[];
   tokens: Token[];
   /** 地图旁的随机堆（#1092）：faceUp 是亮着的标记定义编号，暗面只给枚数。 */
