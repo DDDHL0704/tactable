@@ -836,11 +836,12 @@ internal sealed partial class EffectExecution
             .Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
         var legal = choices.Where(option => legalIds.Contains(option.Id))
             .Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
-        var selected = Pick("attackModifier", legal, "请选择本次攻击修正", always: true);
+        var selected = Pick("attackModifier", legal, "请选择本次攻击修正", always: !PublicEffectStarted);
         if (selected is null)
             return;
 
         var modifier = choices.Single(option => option.Id == selected);
+        state.Details.Add($"选择了「{modifier.Label}」。");
         var effects = attack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
         Board.Attack = attack with
         {
@@ -1558,7 +1559,8 @@ internal sealed partial class EffectExecution
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
             RerollFlag = rerollFlag,
-            Source = type == "rerollDie" ? ChoiceSource : null
+            Source = type == "rerollDie" ? ChoiceSource : null,
+            PublicReroll = type == "rerollDie" && PublicEffectStarted
         });
         state.Changed = true;
     }

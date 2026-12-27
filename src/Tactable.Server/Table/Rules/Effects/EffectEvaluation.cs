@@ -276,14 +276,35 @@ internal sealed partial class EffectExecution
                 state.Selections[key] = id = candidates[ReplayRandom.Next(candidates.Length)].Id;
             return candidates.FirstOrDefault(item => item.Id == id);
         }
-        var selected = Pick(key, candidates.Select(item => item.Kind == "token"
+        var solePublicTarget = spec.Kind == "playerChoice" && !optional && PublicEffectStarted
+            && candidates is [var only] && IsPublicTarget(only)
+            && key is not ("destination" or "occupiedTarget" or "attackTarget")
+            && !(key == "target" && Step.Operation.Type is "extraAttack" or "replaceAttackTarget" or "cleave");
+        var options = candidates.Select(item => item.Kind == "token"
             ? new ChoiceOptionView(item.Id, $"{item.Label} {CellLabel.For(item.Point.Cell.X, item.Point.Cell.Y)}")
                 { Cell = item.Point.Cell }
-            : TargetOption(item)).ToArray(),
+            : TargetOption(item)).ToArray();
+        // 同一步可能因后续待选再次进入，只记录第一次选定的目标。
+        if (solePublicTarget && !state.Selections.ContainsKey(key))
+            state.Details.Add($"选择了「{options[0].Label}」。");
+        var selected = Pick(key, options,
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
-            always: spec.Kind == "playerChoice", optional: optional);
+            always: spec.Kind == "playerChoice" && !solePublicTarget, optional: optional);
         return candidates.FirstOrDefault(item => item.Id == selected);
     }
+
+    // 牌和未知类型仍然询问，避免从待选是否出现推断暗牌数量。
+    private bool IsPublicTarget(EffectTarget target) => target.Kind switch
+    {
+        "figure" or "hero" => target.Figure is { } figure && StoryVisibility.CanSeeGroup(Board, figure.GroupId, null)
+            && StoryVisibility.CanSeeFigure(Board, figure.Id, null),
+        "space" or "door" => true,
+        "token" or "damageable" => Board.Tokens.Any(token => token.Id == target.Id && token.FaceUp)
+            && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, target.Id, null)),
+        "deploymentGroup" => StoryVisibility.CanSeeGroup(Board, target.Id, null)
+            && Board.Figures.Any(figure => figure.GroupId == target.Id && EffectRuntime.InPlay(figure)),
+        _ => false
+    };
 
     private TargetSpec? TargetSpecFor(string key) =>
         Read<TargetSpec>(key) ?? Step.TargetOverride ?? (Step.DefaultTarget is null ? Definition.Target : null);

@@ -5307,7 +5307,9 @@ public sealed class EffectRuntimeTests
 
         new EffectExecution(rules, state).Continue();
 
-        Assert.Equal(["used-group"], batch.Choice!.Options!.Select(option => option.Id));
+        Assert.Null(batch.Choice);
+        Assert.False(room.Board.Groups.Single(group => group.Id == "used-group").Activated);
+        Assert.True(room.Board.Groups.Single(group => group.Id == "hidden-group").Activated);
     }
 
     [Theory]
@@ -7008,9 +7010,10 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AttackerMayAskDefenderToRerollOneDie(bool activate)
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task AttackerMayAskDefenderToRerollOneDie(bool activate, int count)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -7028,7 +7031,7 @@ public sealed class EffectRuntimeTests
         };
         var room = await Create(http, token, [reroll], package => package with
         {
-            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Defense = ["guard", "guard"] } : unit).ToArray()
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Defense = Enumerable.Repeat("guard", count).ToArray() } : unit).ToArray()
         });
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -7046,7 +7049,13 @@ public sealed class EffectRuntimeTests
         Assert.Equal(new[] { "activate", "@skip" }, view.Action.Choice!.Options!.Select(item => item.Id));
         view = await red.Apply(Choose(view, activate ? "activate" : "@skip"), token);
         var pickedIndex = -1;
-        if (activate)
+        if (activate && count == 1)
+        {
+            Assert.NotEqual("effect", view.Action.Choice?.Kind);
+            pickedIndex = Array.FindIndex(Assert.Single(view.Rolls).Dice, die => die.Pool == "defense");
+            Assert.Contains(view.Log, entry => entry.Text.Contains($"第 {pickedIndex + 1} 颗骰"));
+        }
+        else if (activate)
         {
             Assert.Equal("p2", view.Action.WaitingFor);
             Assert.Null(view.Action.Choice!.Options);
@@ -7271,26 +7280,27 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
         var pending = await red.View(item => item.Seq == view.Seq, token);
-        var firstChoice = Assert.IsType<ChoiceView>(pending.Action.Choice);
-        Assert.Equal(extraDie ? 2 : 1, firstChoice.Options!.Length);
-        var priorDie = filter is null ? firstChoice.Options![0].Id
-            : Array.FindIndex(Assert.Single(pending.Rolls).Dice, die => die.DieId == "shield").ToString();
-        pending = await red.Apply(Choose(pending, priorDie), token);
+        if (extraDie)
+        {
+            var firstChoice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+            Assert.Equal(2, firstChoice.Options!.Length);
+            var priorDie = filter is null ? firstChoice.Options![0].Id
+                : Array.FindIndex(Assert.Single(pending.Rolls).Dice, die => die.DieId == "shield").ToString();
+            pending = await red.Apply(Choose(pending, priorDie), token);
+            Assert.True(Assert.Single(pending.Rolls).Dice[int.Parse(priorDie)].Rerolled);
+        }
         if (decision is not null)
         {
             Assert.Equal(new[] { "pay", "@skip" }, pending.Action.Choice!.Options!.Select(item => item.Id));
             Assert.Equal(2, pending.Trackers.Single(item => item.Id == "vp-p1").Value);
             pending = await red.Apply(Choose(pending, decision), token);
-            if (decision == "pay")
-            {
-                var candidate = Assert.Single(pending.Action.Choice!.Options!);
-                Assert.NotEqual(priorDie, candidate.Id);
-                pending = await red.Apply(Choose(pending, candidate.Id), token);
-            }
         }
 
         Assert.NotEqual("p1", pending.Action.WaitingFor);
-        view = await blue.View(item => item.Seq == pending.Seq && item.Action.WaitingFor != "p1", token);
+        // 单骰直接结算时，宣告攻击的回包已是当前局面。
+        if (extraDie)
+            view = await blue.View(item => item.Seq == pending.Seq && item.Action.WaitingFor != "p1", token);
+        Assert.NotEqual("p1", view.Action.WaitingFor);
         if (view.Action.Choice is { Kind: "surge" })
             view = await blue.Apply(Choose(view, "finish"), token);
         Assert.Null(view.Action.Choice);
@@ -9799,8 +9809,7 @@ public sealed class EffectRuntimeTests
         board.Figures.Add(defender);
         EffectRuntime.Activate(rules, action.Id);
         rules.Drain();
-        Assert.Equal(enemy.Id, Assert.Single(batch.Choice!.Options).Id);
-        Resolve("p2", "effect", enemy.Id);
+        // 代为攻击的棋子唯一，宣告攻击仍由控制方选目标。
         Assert.Collection(batch.Choice!.Options,
             option => Assert.Contains("观察员", option.Label),
             option => Assert.Contains("巡卫", option.Label));
@@ -11755,10 +11764,11 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task DefeatChoiceOnlyOffersSurvivingFiguresFromTheSameGroup(int survivors)
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task DefeatChoiceOnlyOffersSurvivingFiguresFromTheSameGroup(int survivors, bool ownerOnly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -11779,6 +11789,7 @@ public sealed class EffectRuntimeTests
             Effect("rally", "unit", Unit, RuleTiming.FigureDefeated,
                 """{"type":"applyCondition","conditionId":"stalled"}""") with
             {
+                Visibility = ownerOnly ? "owner" : "all",
                 Target = target,
                 Conditions = new("all")
                 {
@@ -11811,12 +11822,18 @@ public sealed class EffectRuntimeTests
         var defeatedId = group.FigureIds[0];
         var view = await player.Apply(new { type = "activation.start", groupId = group.Id, figureId = defeatedId }, token);
         Assert.True(view.Figures.Single(figure => figure.Id == defeatedId).Defeated);
-        if (survivors > 0)
+        if (survivors > 1 || ownerOnly)
         {
             var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
             Assert.Equal(candidates.Order(StringComparer.Ordinal), choice.Options!.Select(option => option.Id));
             view = await player.Apply(Choose(view, candidates[0]), token);
+        }
+        if (survivors > 0)
             Assert.Equal(candidates[0], Assert.Single(view.Figures, figure => figure.Conditions.Contains("stalled")).Id);
+        if (survivors == 1 && !ownerOnly)
+        {
+            var label = view.Figures.Single(figure => figure.Id == candidates[0]).Label;
+            Assert.Single(view.Log, entry => entry.Text.Contains($"选择了「{label}"));
         }
         Assert.Null(view.Action.Choice);
         Assert.Empty(view.Figures.Single(figure => figure.Id == otherGroup.FigureIds[0]).Conditions);
@@ -14830,9 +14847,10 @@ public sealed class EffectRuntimeTests
         Assert.True(Assert.Single(view.Zones.Single(z => z.Id == "p1-play").Cards).Exhausted);
         if (fromEffect)
         {
-            var next = Assert.Single(view.Action.Choice!.Options!);
-            Assert.False(Assert.Single(view.Rolls).Dice[index].Rerolled);
-            view = await red.Apply(Choose(view, next.Id), token);
+            Assert.Null(view.Action.Choice);
+            // 最后一颗必选骰和手选骰只结算一批，各记一次。
+            Assert.Single(view.Log, entry => entry.Text.Contains("第 1 颗重掷骰"));
+            Assert.Single(view.Log, entry => entry.Text.Contains("第 2 颗骰"));
         }
         var final = Assert.Single(view.Rolls).Dice;
         Assert.Equal(selected.Id.Split(':')[2], final[index].Face.ToString());
@@ -15306,7 +15324,7 @@ public sealed class EffectRuntimeTests
         var start = await red.Apply(new { type = "skirmish.setupComplete" }, token);
         var id = start.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == "p1-card-01").Id;
         var pick = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId = id } } }, token);
-        var done = await red.Apply(Choose(pick, group.FigureIds[0]), token);
+        var done = mode is "last" or "unique" ? pick : await red.Apply(Choose(pick, group.FigureIds[0]), token);
         if (mode is not ("unique" or "partial" or "wrong"))
         {
             Assert.Null(done.Action.Choice!.Options);
@@ -16675,8 +16693,11 @@ public sealed class EffectRuntimeTests
             view = await red.Apply(new { type = "attack.declare", attackerFigureId = user.FigureIds[0],
                 target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
         view = await red.Apply(Choose(view, "0"), token);
-        Assert.DoesNotContain(Assert.Single(view.Rolls).Dice, die => die.Rerolled);
-        view = await red.Apply(Choose(view, "1"), token);
+        if (!attack)
+        {
+            Assert.DoesNotContain(Assert.Single(view.Rolls).Dice, die => die.Rerolled);
+            view = await red.Apply(Choose(view, "1"), token);
+        }
         if (scenario != "private")
         {
             Assert.Null(view.Action.Choice!.Options);

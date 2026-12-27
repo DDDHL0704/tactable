@@ -555,6 +555,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             _ => null
         });
 
+    // 费用或发动意愿尚未确认时，即使只有一项也不能替玩家决定。
+    private bool PublicEffectStarted => state.CostPaid && !Source.Hidden && Audience is null or "all"
+        && (Source.FigureId is null || StoryVisibility.CanSeeFigure(Board, Source.FigureId, null));
+
     private bool AttackResultChangeBlocked(string operation) =>
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"

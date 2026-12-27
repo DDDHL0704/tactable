@@ -2255,12 +2255,8 @@ public sealed class StoryDeploymentTests
                 optionId = "pay", seq = deployed.Seq, requestId = "confirm-advance" }, token);
             var move = Assert.IsType<ChoiceView>(deployed.Action.Choice);
             var destination = Assert.Single(move.Options!, option => option.Id == "cell:2:0");
-            var moved = await officer.Apply(new { type = "choice.resolve", choiceId = move.Id,
+            deployed = await officer.Apply(new { type = "choice.resolve", choiceId = move.Id,
                 optionId = destination.Id, seq = deployed.Seq, requestId = "advance" }, token);
-            var damage = Assert.IsType<ChoiceView>(moved.Action.Choice);
-            Assert.Equal(heroFigure.Id, Assert.Single(damage.Options!).Id);
-            deployed = await officer.Apply(new { type = "choice.resolve", choiceId = damage.Id,
-                optionId = heroFigure.Id, seq = moved.Seq, requestId = "damage" }, token);
         }
 
         Assert.Null(deployed.Action.Choice);

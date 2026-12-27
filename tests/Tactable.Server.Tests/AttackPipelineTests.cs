@@ -45,9 +45,7 @@ public sealed class AttackPipelineTests
         Assert.Equal("effect", view.Action.Choice?.Kind);
         view = await player.Apply(Choose(view, "activate"), token);
 
-        Assert.Single(view.Action.Choice!.Options!);
-        Assert.Equal("reach", view.Action.Choice.Options![0].Id);
-        view = await player.Apply(Choose(view, "reach"), token);
+        Assert.Contains(view.Log, entry => entry.Text.Contains("延伸攻击"));
         while (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
 
@@ -91,8 +89,7 @@ public sealed class AttackPipelineTests
 
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
         view = await player.Apply(Choose(view, "activate"), token);
-        Assert.Equal("damage", Assert.Single(view.Action.Choice!.Options!).Id);
-        view = await player.Apply(Choose(view, "damage"), token);
+        Assert.NotEqual("effect", view.Action.Choice?.Kind);
         while (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
 
@@ -125,8 +122,7 @@ public sealed class AttackPipelineTests
 
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
         view = await player.Apply(Choose(view, "activate"), token);
-        Assert.Equal("pierce", Assert.Single(view.Action.Choice!.Options!).Id);
-        view = await player.Apply(Choose(view, "pierce"), token);
+        Assert.NotEqual("effect", view.Action.Choice?.Kind);
         while (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
 
@@ -213,8 +209,7 @@ public sealed class AttackPipelineTests
         if (view.Action.Choice?.Kind == "attack.cell")
             view = await player.Apply(Choose(view, "0"), token);
         view = await player.Apply(Choose(view, "activate"), token);
-        Assert.Equal("pierce", Assert.Single(view.Action.Choice!.Options!).Id);
-        view = await player.Apply(Choose(view, "pierce"), token);
+        Assert.NotEqual("effect", view.Action.Choice?.Kind);
         while (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
 
@@ -252,8 +247,7 @@ public sealed class AttackPipelineTests
         Assert.Contains(target.Id, Assert.Single(available.Action.Available, item => item.Type == "attack").TargetIds!);
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
         view = await player.Apply(Choose(view, "activate"), token);
-        Assert.Equal("reach", Assert.Single(view.Action.Choice!.Options!).Id);
-        view = await player.Apply(Choose(view, "reach"), token);
+        Assert.NotEqual("effect", view.Action.Choice?.Kind);
         while (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
         Assert.True(view.Zones.Single(zone => zone.Id == "p1-play").Cards.Single(card => card.Id == cardId).Exhausted);
@@ -292,12 +286,12 @@ public sealed class AttackPipelineTests
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
 
         var view = await player.Apply(Attack(attacker.Id, target.Id), token);
-        Assert.Empty(view.Rolls);
-        Assert.Equal("effect", view.Action.Choice?.Kind);
-        string[] expected = gainsFocus ? ["reach", "focus"] : ["reach"];
-        Assert.Equal(expected, view.Action.Choice!.Options!.Select(option => option.Id));
-
-        view = await player.Apply(Choose(view, selected), token);
+        if (gainsFocus)
+        {
+            Assert.Empty(view.Rolls);
+            Assert.Equal(new[] { "reach", "focus" }, view.Action.Choice!.Options!.Select(option => option.Id));
+            view = await player.Apply(Choose(view, selected), token);
+        }
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(targetX - 1, roll.Measure!.Distance);
         Assert.Equal(gainsFocus, roll.Dice.Any(die => die.DieId == "green"));
@@ -365,7 +359,7 @@ public sealed class AttackPipelineTests
 
         var view = await player.Apply(Attack(attacker.Id, primary.Id), token);
         view = await player.Apply(Choose(view, "activate"), token);
-        view = await player.Apply(Choose(view, "cleave"), token);
+        Assert.NotEqual("effect", view.Action.Choice?.Kind);
         while (view.Action.Choice?.Kind == "surge")
             view = await player.Apply(Choose(view, "finish"), token);
         if (view.Action.Choice?.Kind == "attack.cleave")
@@ -409,15 +403,13 @@ public sealed class AttackPipelineTests
         if (held)
             await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
         await red.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
-        var view = await red.Apply(Attack(attacker.Id, target.Id), token);
-        Assert.Equal("p2", view.Action.WaitingFor);
-        var offered = await blue.View(v => v.Action.Choice?.Kind == "effect", token);
-        var rolled = await blue.Apply(Choose(offered, "1"), token);
+        var rolled = await red.Apply(Attack(attacker.Id, target.Id), token);
         Assert.True(Assert.Single(rolled.Rolls).Dice.Single(d => d.Pool == "defense").Rerolled);
         if (held)
         {
-            var response = await red.View(v => v.Seq == rolled.Seq && v.Action.Choice?.Kind == "effect", token);
-            rolled = await red.Apply(Choose(response, "play"), token);
+            Assert.Equal("p1", rolled.Action.ActiveSeat);
+            Assert.Equal("effect", rolled.Action.Choice?.Kind);
+            rolled = await red.Apply(Choose(rolled, "play"), token);
         }
         Assert.Null(rolled.Action.Choice);
         Assert.Equal(held, Assert.Single(rolled.Rolls).Tally!.NetDamage > 0);
@@ -2123,11 +2115,7 @@ public sealed class AttackPipelineTests
         var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
         await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
 
-        var attackView = await attacker.Apply(Attack(source.Id, target.Id), token);
-        Assert.Equal("p2", attackView.Action.WaitingFor);
-        var offered = await defender.View(view => view.Action.Choice?.Kind == "effect", token);
-        Assert.Equal(0, offered.Trackers.Single(t => t.Id == "vp-p1").Value);
-        var reroll = await defender.Apply(Choose(offered, "1"), token);
+        var reroll = await attacker.Apply(Attack(source.Id, target.Id), token);
         Assert.Equal(1, reroll.Trackers.Single(t => t.Id == "vp-p1").Value);
         while (reroll.Action.Choice?.Kind == "surge")
             reroll = await attacker.Apply(Choose(reroll, "finish"), token);
@@ -2873,9 +2861,7 @@ public sealed class AttackPipelineTests
         {
             var choosing = await defender.View(current => current.Action.Choice?.Options is not null, token);
             Assert.Equal("选择掩体", choosing.Action.Choice!.Prompt);
-            choosing = await defender.Apply(Choose(choosing, Assert.Single(choosing.Action.Choice.Options!).Id), token);
-            // 掷骰后再点由哪个掩体承受格挡数，候选仍是视线经过的那一个。
-            view = await defender.Apply(Choose(choosing, Assert.Single(choosing.Action.Choice!.Options!).Id), token);
+            view = await defender.Apply(Choose(choosing, Assert.Single(choosing.Action.Choice.Options!).Id), token);
         }
         Assert.Null(view.Action.Choice);
         Assert.True(Assert.Single(view.Rolls).Applied);
@@ -3429,8 +3415,6 @@ public sealed class AttackPipelineTests
             }
 
             view = await attacker.Apply(Choose(view, "activate"), token);
-            Assert.Equal("0", Assert.Single(view.Action.Choice!.Options!).Id);
-            view = await attacker.Apply(Choose(view, "0"), token);
             Assert.Equal(["0", "@skip"], view.Action.Choice!.Options!.Select(option => option.Id));
             var die = Assert.Single(Assert.Single(view.Rolls).Dice, item => item.DieId == "strike");
             Assert.True(die.Rerolled);

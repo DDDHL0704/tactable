@@ -274,7 +274,7 @@ internal sealed partial class BoardActions
     private bool OfferEffectReroll(RuleBatchContext rules, EffectReroll choice)
     {
         if (choice.Remaining == 0)
-            return false;
+            return FinishEffectReroll(rules, choice);
         var roll = CurrentAttackRoll;
         var args = choice.Output.Arguments;
         var pool = args["pool"].GetString()!;
@@ -285,7 +285,7 @@ internal sealed partial class BoardActions
         if (args.TryGetValue("attackIcons", out var attackIcons))
             candidates = candidates.Where(item => HasAttackIcons(item.Die, attackIcons.GetInt32())).ToArray();
         if (candidates.Length == 0)
-            return false;
+            return FinishEffectReroll(rules, choice);
         if (args.TryGetValue("choose", out var mode))
         {
             var choosingSeat = args.TryGetValue("chooseSeat", out var chooser)
@@ -299,6 +299,10 @@ internal sealed partial class BoardActions
                 choosingSeat, forced || args.ContainsKey("attackIcons"), allowReplacement: !forced)).ToArray();
             if (mode.GetString() == "optional" || mode.GetString() == "oneOrMore" && choice.Selected.Length > 0)
                 options = [.. options, new(Pass, "结束重掷")];
+            // 换骰、指定骰面和提前结束都算选项。只有唯一必选结果才直接重掷。
+            if (options is [var only] && only.Id != Pass && choice.Output.PublicReroll
+                && StoryVisibility.CanSeeRoll(board, roll, null))
+                return SelectEffectReroll(rules, only.Id, choice);
             var poolName = pool switch
             {
                 "attack" => "攻击",
@@ -329,6 +333,12 @@ internal sealed partial class BoardActions
 
     private void ResolveEffectReroll(RuleBatchContext rules, string option, EffectReroll choice)
     {
+        if (!SelectEffectReroll(rules, option, choice))
+            ContinueEffectReroll(rules, choice.Timing, choice.WithinWindow);
+    }
+
+    private bool SelectEffectReroll(RuleBatchContext rules, string option, EffectReroll choice)
+    {
         if (option != Pass)
         {
             var (selected, replacement, face) = RerollSelection(option);
@@ -339,12 +349,11 @@ internal sealed partial class BoardActions
             if (choice.CheckedDice == 0)
             {
                 choice = choice with { Remaining = choice.Remaining - 1, Selected = [.. choice.Selected, selected] };
-                if (OfferEffectReroll(rules, choice))
-                    return;
+                // 最后一颗也可能直接选定。由下一步统一收尾，避免重复重掷。
+                return OfferEffectReroll(rules, choice);
             }
         }
-        if (!FinishEffectReroll(rules, choice))
-            ContinueEffectReroll(rules, choice.Timing, choice.WithinWindow);
+        return FinishEffectReroll(rules, choice);
     }
 
     private bool FinishEffectReroll(RuleBatchContext rules, EffectReroll choice)
