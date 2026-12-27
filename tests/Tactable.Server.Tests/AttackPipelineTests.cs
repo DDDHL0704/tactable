@@ -1647,7 +1647,10 @@ public sealed class AttackPipelineTests
     [InlineData("p2-unit-1", false)]
     [InlineData("p2-unit-2", true)]
     [InlineData("p2-unit-2", true, "owner")]
-    public async Task SurgeCanExcludeOneTargetUnit(string excluded, bool offered, string visibility = "all")
+    [InlineData("p2-unit-2", true, "all", true)]
+    [InlineData("p2-unit-2", true, "owner", true)]
+    public async Task SurgeCanExcludeOneTargetUnit(string excluded, bool offered, string visibility = "all",
+        bool oppositeVisibilityCopy = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -1659,7 +1662,8 @@ public sealed class AttackPipelineTests
             var guard = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
             guard["health"] = 10;
             guard["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
-            package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!["faces"]![0]!["surge"] = 1;
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!,
+                damage: 3, surge: 1, accuracy: 3);
             package["effects"] = JsonNode.Parse("""
                 [{"id":"tag-target","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
                   "mode":"triggered","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
@@ -1670,6 +1674,13 @@ public sealed class AttackPipelineTests
             package["effects"]![0]!["conditions"]!["not"]!["value"] = excluded;
             package["effects"]![0]!["nameZh"] = "打标记";
             package["effects"]![0]!["visibility"] = visibility;
+            if (oppositeVisibilityCopy)
+            {
+                var copy = package["effects"]![0]!.DeepClone();
+                copy["id"] = "tag-target-copy";
+                copy["visibility"] = visibility == "all" ? "owner" : "all";
+                package["effects"]!.AsArray().Add(copy);
+            }
         });
         await using var player = new TableSession(app);
         await using var enemy = new TableSession(app);
@@ -1683,8 +1694,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(offered, view.Action.Choice?.Kind == "surge");
         if (offered)
         {
+            if (oppositeVisibilityCopy)
+                Assert.Equal(2, view.Action.Choice!.Options!.Count(o => o.Label.Contains("打标记（第 ")));
             view = await player.Apply(Choose(view, "0"), token);
-            // 只给自己看的效果不在双方都能看的攻击明细里写名字。
+            // 公开的同名项只有一个，不能从编号推知有暗牌。
             Assert.Contains($"花费 1 点涌动，使用「{(visibility == "all" ? "打标记" : "涌动能力")}」。",
                 Assert.Single(view.Rolls).AttackDetails!);
         }
@@ -5164,6 +5177,54 @@ public sealed class AttackPipelineTests
         var placed = await player.Apply(new { type = "figure.move", figureId = figure.Id, x, y,
             reason = created.Story is not null && owner == "p1" ? "补记攻击演练站位" : null }, token);
         return placed.Figures.Single(item => item.Id == figure.Id);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(1, true)]
+    public async Task IdenticalSurgesKeepTheirNumbersAndSeparateLimits(int first, bool stopEarly = false)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(u => (string?)u!["id"] == "p1-unit-1")!["surges"] =
+                JsonNode.Parse("""[{"cost":1,"damage":1},{"cost":1,"damage":1}]""");
+            units.Single(u => (string?)u!["id"] == "p2-unit-1")!["health"] = 10;
+            SetFaces(package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!, damage: 3, surge: 3);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        var items = view.Action.Choice!.Options!.Where(o => o.Id != "finish").ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.Contains("第 1 项", items[0].Label);
+        Assert.Contains("第 2 项", items[1].Label);
+        view = await player.Apply(Choose(view, items[first].Id), token);
+        var other = Assert.Single(view.Action.Choice!.Options!, o => o.Id != "finish");
+        Assert.Equal(items[1 - first].Id, other.Id);
+        Assert.Equal(items[1 - first].Label, other.Label);
+        if (stopEarly)
+        {
+            view = await player.Apply(Choose(view, "finish"), token);
+            var roll = Assert.Single(view.Rolls);
+            Assert.Equal(1, roll.Modifiers.SurgeSpent);
+            var purchase = Assert.Single(roll.AttackDetails!, line => line.StartsWith("花费 "));
+            Assert.Equal("花费 1 点涌动，使用「+1【伤害】（第 2 项）」。", purchase);
+            return;
+        }
+        view = await player.Apply(Choose(view, other.Id), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(2, Assert.Single(view.Rolls).Modifiers.SurgeSpent);
+        Assert.Equal(3, view.Figures.Single(f => f.Id == target.Id).Damage);
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,

@@ -286,8 +286,7 @@ public sealed class SkirmishDoorTests
         var view = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p1");
         Assert.Equal(["east", "west"], view.Doors!.Select(door => door.Id));
         view = await game.Choose(game.Red, view, "p1");
-        view = await game.Choose(game.Red, view, "0,0");
-        await game.Choose(game.Blue, await game.Pending(game.Blue, view), "11,9");
+        Assert.Null(view.Action.Choice);
         await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
         view = await game.Red.Apply(new { type = "interact", figureId = red.FigureIds[0], target = new { kind = "door", id = "east" } }, game.Token);
         Assert.Equal([true, true], Open(view, "v:1,0", "v:1,1"));
