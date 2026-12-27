@@ -135,6 +135,14 @@ public sealed class HeroActivationTests
                 initial.Log.Select(entry => entry.Text.Split("生效，").Last().TrimEnd('。'))
                     .Where(text => text is "资深巡查就位" or "协作巡查就位" or "首轮就位"));
 
+        if (structured)
+        {
+            var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
+            foreach (var before in initial.Figures.Where(f => f.Owner == "p2"))
+                Assert.Equal(before.Health, ended.Figures.Single(f => f.Id == before.Id).Health);
+            await officer.Apply(new { type = "undo" }, token);
+        }
+
         if (count != 3 || stackHealth)
             return;
 

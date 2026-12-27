@@ -48,7 +48,9 @@ internal static partial class EffectRuntime
                 var previousZone = rules.Room.Board.Zones.Single(zone => zone.Cards.Any(card => card.Id == cardId));
                 var destination = rules.Board.Zones.Single(zone => zone.Id == input.Text("toZoneId"));
                 var moved = destination.Cards.Single(card => card.Id == cardId);
-                if (EnqueueCardMove(rules, previousZone, destination, moved))
+                if (moved.Supply == true && destination.Kind == "discard")
+                    EnqueueDiscard(rules, "p2", moved, previousZone.Id, logSupply: false);
+                else if (EnqueueCardMove(rules, previousZone, destination, moved))
                     CommandPlay.OfferCancel(rules, destination.Owner!, moved);
                 break;
         }
@@ -57,9 +59,36 @@ internal static partial class EffectRuntime
     internal static void EnqueueDraw(RuleBatchContext rules, string drawEvent, string seat, string cardId, string deckId)
     {
         // 同一次抽牌及其替代抽牌中，同一张牌实例只触发一次。
-        Enqueue(rules, RuleTiming.CardDraw, $"{drawEvent}:{cardId}",
-            new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent));
+        var window = new EffectWindow(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent);
+        var key = $"{drawEvent}:{cardId}";
+        if (deckId != CampaignSupply.ZoneId || rules.Board.Zones.Find(zone => zone.Kind == "play"
+            && zone.Cards.Any(c => c.Id == cardId && c.Supply == true)) is not { } hero)
+        {
+            Enqueue(rules, RuleTiming.CardDraw, key, window);
+            return;
+        }
+
+        // 直接抽牌的替换窗口结束前，第一张也可能被放回牌底。
+        var index = hero.Cards.FindIndex(card => card.Id == cardId);
+        var card = hero.Cards[index];
+        var data = JsonSerializer.SerializeToElement(window, Database.Json);
+        var mayReplace = Discover(rules, new(RuleTiming.CardDraw, key, data, rules.Seat)).Any(source =>
+            source.Definition.Operations.Any(op => op.Type == "chooseSupplyPair"
+                || op.Arguments?.Values.Any(ContainsSupplyPair) == true));
+        if (rules.Enqueue(RuleTiming.CardDraw, key, data, mayReplace ? CampaignSupply.FinishDraw : null) && mayReplace)
+            hero.Cards[index] = card with { SecretOwner = "p2" };
+        else
+            CampaignSupply.LogClaim(rules, card);
     }
+
+    // 分支中也能嵌套二选一。
+    private static bool ContainsSupplyPair(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Array => value.EnumerateArray().Any(ContainsSupplyPair),
+        JsonValueKind.Object => Text(Field(value, "type")) == "chooseSupplyPair"
+            || value.EnumerateObject().Any(item => ContainsSupplyPair(item.Value)),
+        _ => false
+    };
 
     internal static bool EnqueueCardMove(RuleBatchContext rules, ZoneState from, ZoneState to, CardView card,
         string? userFigureId = null, bool asCommandAction = false)
@@ -89,8 +118,10 @@ internal static partial class EffectRuntime
             ("card.opponentScoreLead", seat == "p1" ? difference : -difference)));
     }
 
-    internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId)
+    internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId, bool logSupply = true)
     {
+        if (logSupply && card.Supply == true && fromZoneId?.StartsWith("p2-hero-", StringComparison.Ordinal) == true)
+            rules.Log("supply.discard", $"弃置补给牌「{CampaignSupply.Name(rules.Room, card)}」。");
         Enqueue(rules, RuleTiming.CardDiscard, $"discard:{rules.Sequence}:{card.Id}",
             new(seat, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.deck", fromZoneId),
                 ("card.supply", card.Supply == true))));

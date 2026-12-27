@@ -1213,10 +1213,10 @@ internal sealed partial class BoardActions
         var selectedCardId = replacement is null ? null : replacement.Arguments["cardId"].GetString();
         var card = story.ClaimSupplyCrate(crate.Id, claim.FigureId, seat, discardCrate, selectedCardId);
         context.MarkTokenRemovalRecorded(crate.Id);
-        // 指挥官能看见剧本日志。牌名只通过英雄的牌区返回。
         var figure = board.Figures.Single(item => item.Id == claim.FigureId);
         var hero = board.Groups.Single(group => group.Id == figure.GroupId);
-        context.Log(ClaimSupply, discardCrate ? $"{hero.Label} 弃置补给箱并抽取补给牌" : $"{hero.Label} 领取补给箱");
+        var action = discardCrate ? "弃置补给箱并抽取补给牌" : "领取补给箱";
+        context.Log(ClaimSupply, $"{hero.Label} {action}，获得「{CampaignSupply.Name(room, card)}」");
         var hookStart = context.AppendedHookIndex;
         EffectRuntime.Enqueue(context, RuleTiming.SupplyDraw, claim.Key,
             new(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id))));

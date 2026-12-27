@@ -87,7 +87,8 @@ internal sealed partial class BoardActions
             CampaignCards.ExhaustForTask(rules!, card);
 
         var label = PublicCardName(zone, card) ?? "1 张牌";
-        if (card.Supply == true)
+        if (card.Supply == true && room.Package.Effects?.Any(effect => effect.Source.Kind == "card"
+            && effect.Source.Ref == card.DefId && effect.Fallback != "manual") != true)
             return $"耗用 {label}，补给牌效果请按牌面手动处理";
         return $"{(forTask ? "本任务耗用" : "横置")} {label}";
     }
@@ -115,7 +116,7 @@ internal sealed partial class BoardActions
     private string? PublicCardName(ZoneState zone, CardView card)
     {
         // 操作日志对双方可见，只有公开区的正面牌可以记名字。
-        if (zone.Visibility != "all" || !card.FaceUp || card.SecretOwner is not null || card.Supply == true)
+        if (zone.Visibility != "all" || !card.FaceUp || card.SecretOwner is not null)
             return null;
 
         var def = room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
@@ -127,6 +128,8 @@ internal sealed partial class BoardActions
         var zone = Zone("zoneId");
         var slots = zone.Cards.Select((card, index) => (card, index))
             .Where(item => item.card.SecretOwner is null || item.card.SecretOwner == seat).ToArray();
+        if (seat != "p2" && slots.Any(item => item.card.Supply == true))
+            throw new OperationError("只能由英雄方洗匀补给牌所在的牌区");
         if (slots.Any(item => item.card.Disabled))
             throw new OperationError("卡区有已停用的牌");
         if (slots.Any(item => item.card.SecretOwner == seat))
@@ -158,7 +161,7 @@ internal sealed partial class BoardActions
                 break;
             if (zone.Disabled || card.Disabled)
                 throw new OperationError("这张牌已停用");
-            CardAudience = card.SecretOwner ?? (card.Supply == true ? "p2" : null);
+            CardAudience = card.SecretOwner;
             return (zone, index, card);
         }
 

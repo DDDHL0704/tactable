@@ -23,6 +23,7 @@ internal sealed partial class EffectExecution
         if (loop.Remaining is not [var seat, .. var rest])
             return;
 
+        state.LoopActor = state.LoopActor is null || state.LoopActor == seat ? seat : "";
         var operations = Read<EffectOp[]>("operations")!;
         state.Steps.InsertRange(1, [
             .. operations.Select(operation => Step with { Operation = operation, Seat = seat, SeatLoop = null }),

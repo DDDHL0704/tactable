@@ -187,10 +187,12 @@ public sealed class SkirmishSeatEffectTests
     public async Task LimitOneLetsOnlyTheFirstSeatInOrderResolve(string order, int red, int blue)
     {
         await using var game = new Game();
-        await game.Join(await Package(game,
-            $$$"""{"type":"forEachSeat","order":"{{{order}}}","limit":1,"operations":[{"type":"score","points":1}]}"""));
+        var package = await Package(game,
+            $$$"""{"type":"forEachSeat","order":"{{{order}}}","limit":1,"operations":[{"type":"score","points":1}]}""");
+        await game.Join(package with { Effects = [package.Effects![0] with { LogZh = "巡查结算" }] });
         await Deploy(game);
         var next = await EndRound(game);
+        Assert.Contains(red == 1 ? "红方" : "蓝方", Assert.Single(next.Log, line => line.Text.Contains("巡查结算")).Text);
         Assert.Equal(red, Points(next, "p1"));
         Assert.Equal(blue, Points(next, "p2"));
     }

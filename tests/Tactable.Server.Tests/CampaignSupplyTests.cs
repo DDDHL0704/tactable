@@ -9,6 +9,30 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignSupplyTests
 {
+    [Fact]
+    public async Task LegacySupplyIsPublicOnLoadWithoutRevealingOtherPrivateCards()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id
+        }, token);
+        var kit = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
+        // 旧档的补给与私有牌都有归属标记。
+        var room = Assert.Single(game.Store.LoadActive());
+        var zone = room.Board.Zones.Single(z => z.Id == HeroZone(claimed).Id);
+        for (var i = 0; i < zone.Cards.Count; i++)
+            zone.Cards[i] = zone.Cards[i] with { SecretOwner = "p2" };
+        game.Store.Save(room);
+
+        var restored = await game.ReconnectHero();
+        Assert.True(HeroZone(restored).Cards.Length > 1);
+        Assert.Equal(kit.Id, Assert.Single(HeroZone(game.OfficerStart!).Cards).Id);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -67,8 +91,13 @@ public sealed class CampaignSupplyTests
         await using var game = new SupplyGame(token);
         var start = await game.Open(customize: package =>
         {
+            for (var i = 0; i < 4; i++)
+                package["cards"]!.AsArray().Add(new JsonObject
+                {
+                    ["id"] = $"kit-{i}", ["name"] = $"物资{i}", ["deck"] = "补给", ["side"] = "p2"
+                });
             package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
-                keep < 0 ? new JsonArray("field-kit") : new JsonArray("field-kit", "field-kit", "field-kit", "field-kit");
+                keep < 0 ? new JsonArray("field-kit") : new JsonArray("kit-0", "kit-1", "kit-2", "kit-3");
             package["effects"] = JsonNode.Parse("""
                 [{"id":"supply-pair","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
                   "mode":"triggered","timing":["interact.beforeSupplyDraw","card.draw"],
@@ -104,7 +133,11 @@ public sealed class CampaignSupplyTests
         Assert.Equal(original[..2], choice.Options!.Select(option => option.Id));
         var other = await game.Officer.View(view => view.Action.Choice is not null, token);
         Assert.Null(other.Action.Choice!.Options);
+        Assert.Equal(0, other.Action.Choice.OptionCount);
+        Assert.DoesNotContain(HeroZone(other).Cards, c => c.Supply == true);
+        Assert.DoesNotContain(other.Log, line => line.Text.Contains("物资"));
         var restored = await game.ReconnectHero();
+        Assert.DoesNotContain(HeroZone(game.OfficerStart!).Cards, c => c.Supply == true);
         var result = await game.Hero.Apply(new
         {
             type = "choice.resolve", choiceId = choice.Id, optionId = original[keep],
@@ -115,8 +148,11 @@ public sealed class CampaignSupplyTests
         Assert.Equal("scout", card.HeroId);
         Assert.Equal([original[2], original[3], original[1 - keep]], Order());
         Assert.Equal(direct ? 0 : 1, game.SavedBoard().ClaimedSupplyCrates);
-        var officer = await game.Officer.View(view => view.Seq == result.Seq, token);
-        Assert.DoesNotContain(HeroZone(officer).Cards, c => c.Supply == true);
+        var officer = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
+        Assert.Contains(card, HeroZone(officer).Cards);
+        AssertHiddenDeck(officer, 3);
+        Assert.Contains(officer.Log, entry => entry.Text.Contains(choice.Options![keep].Label));
+        Assert.DoesNotContain(officer.Log, entry => entry.Text.Contains(choice.Options![1 - keep].Label));
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.DoesNotContain(HeroZone(undone).Cards, c => c.Supply == true);
         Assert.Equal(original, Order());
@@ -157,6 +193,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(original.Skip(1).Take(3), choice.Options!.Select(o => o.Id));
         var other = await game.Officer.View(view => view.Action.Choice is not null, token);
         Assert.Null(other.Action.Choice!.Options);
+        Assert.Equal(0, other.Action.Choice.OptionCount);
         var restored = await game.ReconnectHero();
         var result = await game.Hero.Apply(new
         {
@@ -164,6 +201,10 @@ public sealed class CampaignSupplyTests
             seq = restored.Seq, requestId = Guid.NewGuid().ToString()
         }, token);
         var recipient = Assert.IsType<ChoiceView>(result.Action.Choice);
+        // 同一批次换待选时序号不变，用牌堆张数区分选牌和转交。
+        var receiving = await game.Officer.View(view => view.Seq == result.Seq
+            && view.Zones.Single(z => z.Id == "supply-deck").Count == size - 2, token);
+        Assert.Contains(HeroZone(receiving).Cards, c => c.Id == original[2]);
         var target = Assert.Single(recipient.Options!);
         Assert.Equal(Hero(result, "hero-2").Id, target.Id);
         result = await game.Hero.Apply(new
@@ -178,8 +219,8 @@ public sealed class CampaignSupplyTests
         Assert.DoesNotContain(HeroZone(result).Cards, c => c.Supply == true);
         Assert.Equal(original.Skip(1).Except([received.Id]).Order(), Order().Order());
         Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
-        var officer = await game.Officer.View(view => view.Seq == result.Seq, token);
-        Assert.DoesNotContain(officer.Zones.SelectMany(zone => zone.Cards), c => c.Id == received.Id);
+        var officer = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
+        Assert.Contains(officer.Zones.SelectMany(zone => zone.Cards), c => c.Id == received.Id);
         await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(original, Order());
     }
@@ -255,7 +296,7 @@ public sealed class CampaignSupplyTests
             Assert.Equal(heroId, drawn.HeroId);
             Assert.True(drawn.FaceUp);
             Assert.Equal(drawn, Assert.Single(restored.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true));
-            Assert.DoesNotContain(game.OfficerStart.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true);
+            Assert.Contains(game.OfficerStart.Zones.Single(zone => zone.Id == zoneId).Cards, card => card.Supply == true);
         }
         Assert.Equal(0, game.SavedBoard().ClaimedSupplyCrates);
         AssertHiddenDeck(restored, 0);
@@ -305,20 +346,37 @@ public sealed class CampaignSupplyTests
         var line = Assert.Single(taken.Log, entry => entry.Text.Contains("展示部署牌"));
         Assert.Contains("手牌区「测试组3」，预备区「测试组2」", line.Text);
         Assert.Contains(other.Log, entry => entry.Text == line.Text);
-        Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("急修包"));
+        foreach (var view in new[] { taken, other })
+        {
+            Assert.Contains(view.Log, entry => entry.Text.Contains("使用补给牌「急修包」"));
+            Assert.Contains(view.Log, entry => entry.Text.Contains("弃置补给牌「急修包」"));
+        }
         Assert.DoesNotContain(taken.Groups, g => g.UnitDefId is "p1-unit-2" or "p1-unit-3");
         Assert.DoesNotContain(HeroZone(taken).Cards, card => card.Supply == true);
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
         AssertHiddenDeck(undone, 1);
     }
 
-    [Fact]
-    public async Task ClaimKeepsDrawPrivateBelongsToOneHeroAndCanBeUndone()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClaimIsPublicBelongsToOneHeroAndCanBeUndone(bool manual)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         await using var game = new SupplyGame(token);
-        var start = await game.Open();
+        var start = await game.Open(customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"kit-use","schemaVersion":1,"source":{"kind":"card","ref":"field-kit"},
+                  "mode":"triggered","timing":["attack.roll"],"textZh":"核对物资","operations":[]}]
+                """);
+            var effect = package["effects"]![0]!;
+            if (manual)
+                effect["fallback"] = "manual";
+            else
+                effect["operations"] = JsonNode.Parse("""[{"type":"exhaust","card":"self"}]""");
+        });
         var officerStart = game.OfficerStart!;
         AssertHiddenDeck(start, 1);
         AssertHiddenDeck(officerStart, 1);
@@ -334,15 +392,16 @@ public sealed class CampaignSupplyTests
         Assert.False((await game.Hero.Do(new { type = "card.draw", fromZoneId = "supply-deck", toZoneId = "p2-play", count = 1 }, token)).Ok);
 
         var claimed = await game.Hero.Apply(claim, token);
-        var publicView = await game.Officer.View(view => view.Seq == claimed.Seq, token);
+        var publicView = await game.Officer.View(view => view.Seq == claimed.Seq && view.Action.Choice is null, token);
         Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
         AssertHiddenDeck(claimed, 0);
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
-        Assert.Equal("manual", drawn.Fallback);
+        Assert.Equal(manual ? "manual" : null, drawn.Fallback);
+        Assert.Contains(drawn, HeroZone(publicView).Cards);
         Assert.True(drawn.FaceUp);
-        Assert.DoesNotContain(HeroZone(publicView).Cards, card => card.Supply == true);
-        Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Contains(HeroZone(publicView).Cards, card => card.Supply == true);
+        Assert.Contains(publicView.Log, entry => entry.Text.Contains("急修包"));
         Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取补给箱"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
@@ -353,6 +412,9 @@ public sealed class CampaignSupplyTests
         Assert.False((await game.Hero.Do(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-hero-hero-2" }, token)).Ok);
         Assert.False((await game.Hero.Do(new { type = "card.draw", fromZoneId = "p2-hero-scout", toZoneId = "p2-hero-hero-2", count = HeroZone(claimed).Cards.Length }, token)).Ok);
         Assert.False((await game.Officer.Do(new { type = "card.removeInstance", cardId = drawn.Id }, token)).Ok);
+        Assert.False((await game.Officer.Do(new { type = "card.exhaust", cardId = drawn.Id }, token)).Ok);
+        Assert.False((await game.Officer.Do(new { type = "card.shuffle", zoneId = "p2-hero-scout" }, token)).Ok);
+        Assert.False((await game.Officer.Do(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token)).Ok);
 
         var restored = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(claimed.Seq + 1, restored.Seq);
@@ -363,18 +425,22 @@ public sealed class CampaignSupplyTests
         var replayed = await game.Hero.Apply(claim, token);
         Assert.Contains(drawn, HeroZone(replayed).Cards);
         var exhausted = await game.Hero.Apply(new { type = "card.exhaust", cardId = drawn.Id }, token);
-        Assert.DoesNotContain((await game.Officer.View(view => view.Seq == exhausted.Seq, token)).Log,
-            entry => entry.Text.Contains("急修包"));
+        var seen = await game.Officer.View(view => view.Seq == exhausted.Seq, token);
+        foreach (var view in new[] { exhausted, seen })
+        {
+            var line = Assert.Single(view.Log, entry => entry.Seq == exhausted.Seq && entry.Text.Contains("急修包"));
+            Assert.Equal(manual, line.Text.Contains("按牌面手动处理"));
+        }
         var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
         Assert.Contains(drawn with { Exhausted = true }, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
-        Assert.DoesNotContain((await game.Officer.View(view => view.Seq == discarded.Seq, token)).Log,
-            entry => entry.Text.Contains("急修包"));
+        Assert.Contains((await game.Officer.View(view => view.Seq == discarded.Seq, token)).Log,
+            entry => entry.Seq == discarded.Seq && entry.Text.Contains("急修包"));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DiscardResponseRecoversOnlySupplyAndKeepsItPrivate(bool onDraw)
+    public async Task DiscardResponseRecoversOnlySupplyAndRevealsIt(bool onDraw)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -425,14 +491,15 @@ public sealed class CampaignSupplyTests
         Assert.Equal("hero-2", recovered.HeroId);
         Assert.DoesNotContain(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == supply.Id);
         Assert.True(Assert.Single(recipient.Cards, card => card.DefId == "hero-start").ExhaustedForTask);
-        var officer = await game.Officer.View(view => view.Seq == resolved.Seq, token);
-        Assert.DoesNotContain(officer.Zones.SelectMany(zone => zone.Cards), card => card.Id == supply.Id);
+        var officer = await game.Officer.View(view => view.Seq == resolved.Seq && view.Action.Choice is null, token);
+        Assert.Contains(recovered, officer.Zones.Single(zone => zone.Id == recipient.Id).Cards);
+        Assert.Contains(officer.Log, entry => entry.Text.Contains("取回补给牌「急修包」"));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AdjacentInteractionDrawsPrivatelyAndRecordsTheClaim(bool choose)
+    public async Task AdjacentInteractionDrawsPubliclyAndRecordsTheClaim(bool choose)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -468,13 +535,13 @@ public sealed class CampaignSupplyTests
         {
             claimed = await game.Hero.Apply(interact, token);
         }
-        var other = await game.Officer.View(view => view.Seq == claimed.Seq, token);
+        var other = await game.Officer.View(view => view.Seq == claimed.Seq && view.Action.Choice is null, token);
         Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
         Assert.Equal("field-kit", Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true).DefId);
-        Assert.DoesNotContain(HeroZone(other).Cards, card => card.Supply == true);
+        Assert.Contains(HeroZone(other).Cards, card => card.Supply == true);
         Assert.Contains(claimed.Log, entry => entry.Text.Contains("领取补给箱"));
-        Assert.DoesNotContain(claimed.Log, entry => entry.Text.Contains("急修包"));
-        Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Contains(other.Log, entry => entry.Text.Contains("急修包"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
@@ -571,6 +638,7 @@ public sealed class CampaignSupplyTests
             var officer = await game.Officer.View(view => view.Action.Choice is not null, token);
             Assert.Null(officer.Action.Choice!.Id);
             Assert.Null(officer.Action.Choice.Options);
+            Assert.Equal(0, officer.Action.Choice.OptionCount);
             var restored = await game.ReconnectHero();
             Assert.Equal(choice.Id, restored.Action.Choice!.Id);
             result = await game.Hero.Apply(new
@@ -579,11 +647,12 @@ public sealed class CampaignSupplyTests
                 seq = restored.Seq, requestId = Guid.NewGuid().ToString()
             }, token);
             var card = Assert.Single(HeroZone(result).Cards, card => card.Supply == true);
-            Assert.Equal(("field-kit", "manual"), (card.DefId, card.Fallback));
+            Assert.Equal("field-kit", card.DefId);
+            Assert.Null(card.Fallback);
             Assert.Equal("scout", card.HeroId);
-            var publicResult = await game.Officer.View(view => view.Seq == result.Seq, token);
-            Assert.DoesNotContain(HeroZone(publicResult).Cards, card => card.Supply == true);
-            Assert.DoesNotContain(publicResult.Log, item => item.Text.Contains("急修包"));
+            var publicResult = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
+            Assert.Contains(HeroZone(publicResult).Cards, card => card.Supply == true);
+            Assert.Contains(publicResult.Log, item => item.Text.Contains("急修包"));
         }
         else
         {
@@ -739,7 +808,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(start.Tokens, searched.Tokens);
         Assert.Equal(0, game.SavedBoard().ClaimedSupplyCrates);
         Assert.Equal([firstCrate.Id], game.SavedBoard().Interaction.SearchedSupplyCrateIds);
-        Assert.DoesNotContain(HeroZone(await game.Officer.View(view => view.Seq == searched.Seq, token)).Cards,
+        Assert.Contains(HeroZone(await game.Officer.View(view => view.Seq == searched.Seq && view.Action.Choice is null, token)).Cards,
             card => card.Supply == true);
 
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
@@ -794,6 +863,7 @@ public sealed class CampaignSupplyTests
         var officer = await game.Officer.View(view => view.Action.Choice is not null, token);
         Assert.Null(officer.Action.Choice!.Id);
         Assert.Null(officer.Action.Choice.Options);
+        Assert.Equal(0, officer.Action.Choice.OptionCount);
         var restored = await game.ReconnectHero();
         var result = await game.Hero.Apply(new
         {
@@ -808,9 +878,9 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(result, 2);
         Assert.Equal(originalDeck.Where(card => card.Id != selected.Id).Select(card => card.Id).Order().ToArray(),
             game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.Select(card => card.Id).Order().ToArray());
-        var publicResult = await game.Officer.View(view => view.Seq == result.Seq, token);
-        Assert.DoesNotContain(HeroZone(publicResult).Cards, card => card.Supply == true);
-        Assert.DoesNotContain(publicResult.Log, entry => entry.Text.Contains("旅行包"));
+        var publicResult = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
+        Assert.Contains(HeroZone(publicResult).Cards, card => card.Supply == true);
+        Assert.Contains(publicResult.Log, entry => entry.Text.Contains("旅行包"));
         Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
 
         var undone = await game.Hero.Apply(new { type = "undo" }, token);
@@ -845,7 +915,7 @@ public sealed class CampaignSupplyTests
     }
 
     [Fact]
-    public async Task SupplyDrawResponseAfterRestartDiscardsOnlyTheCurrentPrivateCard()
+    public async Task SupplyDrawResponseAfterRestartDiscardsOnlyTheCurrentSupplyCard()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -884,7 +954,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(second.Seq, restored.Seq);
         Assert.Single(await game.ActiveChoices(game.Officer.PlayerId));
         var response = await Respond(restored, "activate");
-        Assert.DoesNotContain(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
+        Assert.Contains(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
         var resolved = await game.Hero.View(view => view.Seq == response.Seq && view.Action.Choice is null, token);
 
         Assert.Equal(firstCard, Assert.Single(HeroZone(resolved).Cards, card => card.Supply == true));
@@ -904,7 +974,7 @@ public sealed class CampaignSupplyTests
         async Task<TableView> Respond(TableView heroView, string option)
         {
             var officerView = await game.Officer.View(view => view.Seq == heroView.Seq && view.Action.Choice?.Kind == "effect", token);
-            Assert.DoesNotContain(HeroZone(officerView).Cards, card => card.Supply == true);
+            Assert.Equal(HeroZone(heroView).Cards.Where(c => c.Supply == true), HeroZone(officerView).Cards.Where(c => c.Supply == true));
             return await game.Officer.Apply(new
             {
                 type = "choice.resolve", choiceId = officerView.Action.Choice!.Id, optionId = option,
@@ -1488,10 +1558,10 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(first, extraDraw ? 0 : 1);
         var next = await game.OpenNext();
         AssertHiddenDeck(next, extraDraw ? 0 : 1);
-        Assert.DoesNotContain(game.OfficerStart!.Zones.SelectMany(z => z.Cards), c => c.Supply == true && c.FaceUp);
         if (!extraDraw)
         {
             var retained = Assert.Single(HeroZone(next).Cards, c => c.Supply == true);
+            Assert.Contains(retained, HeroZone(game.OfficerStart!).Cards);
             Assert.Equal(Assert.Single(HeroZone(claimed).Cards, c => c.Supply == true).DefId, retained.DefId);
             await game.Hero.Apply(new
             {
@@ -1644,7 +1714,7 @@ public sealed class CampaignSupplyTests
             http?.Dispose();
             http = restarted.CreateClient();
             http.DefaultRequestHeaders.Add("X-Player-Id", Officer.PlayerId);
-            await Officer.Connect(roomId, "巡查指挥", token);
+            OfficerStart = await Officer.Connect(roomId, "巡查指挥", token);
             return await Hero.Connect(roomId, "运输队", token);
         }
 
@@ -1664,8 +1734,8 @@ public sealed class CampaignSupplyTests
             response.EnsureSuccessStatusCode();
         }
 
-        public BoardState SavedBoard() =>
-            (restarted ?? app).Services.GetRequiredService<RoomStore>().LoadActive().Single(room => room.RoomId == roomId).Board;
+        public RoomStore Store => (restarted ?? app).Services.GetRequiredService<RoomStore>();
+        public BoardState SavedBoard() => Store.LoadActive().Single(room => room.RoomId == roomId).Board;
 
         public async ValueTask DisposeAsync()
         {

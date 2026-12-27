@@ -62,6 +62,7 @@ internal sealed class RuleHooks
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
         continuations.Add(ModePreset.AllyThreatContinuation, ModePreset.AfterRegularThreat);
         continuations.Add(ModePreset.StatusReadyContinuation, ModePreset.ReadyAfterStatusThreat);
+        continuations.Add(CampaignSupply.FinishDraw, CampaignSupply.FinishDirectDraw);
         continuations.Add(ResourceIncrease.Continuation, ResourceIncrease.Complete);
         continuations.Add(EffectExecution.ResourceContinuation, EffectExecution.ContinueAfterResource);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);

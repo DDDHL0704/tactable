@@ -20,6 +20,8 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public string? Awaiting { get; set; }
     public string? SkipOption { get; set; }
     public List<string> Details { get; init; } = [];
+    public string? LoopActor { get; set; }
+    public bool UseActualThreat { get; set; }
     public bool HasAutomaticTarget { get; set; }
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
@@ -505,8 +507,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             var figure = Board.Figures.Find(figure => figure.Id == Source.FigureId);
             // 战役任务自己的效果不算哪一方的，只写效果名。遭遇战双方轮流用任务效果得分，照旧写明是谁。
             var fromMission = rules.Room.Mode == "campaign" && Definition.Source.Kind is "scenario" or "mission" or "storybook";
+            // 循环结束后步骤已出队。汇总用实际执行席，多席共同结算只署任务名。
+            var seat = state.Steps.Count == 0 && Source.Scope == RuleHookScope.Mission ? state.LoopActor ?? Seat : Seat;
             var actor = figure is not null ? GroupDisplay.Figure(Board, figure)
-                : fromMission ? null : rules.Room.Seats.GetValueOrDefault(Seat)?.Label;
+                : fromMission || seat == "" ? null : rules.Room.Seats.GetValueOrDefault(seat)?.Label;
             var label = Source.AbilityName ?? (Definition.Source.Kind switch
             {
                 "condition" => FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref),
@@ -683,7 +687,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private void LogCompletion()
     {
-        var summary = Definition.LogZh?.Trim().TrimEnd('。', '.');
+        var summary = state.UseActualThreat ? null : Definition.LogZh?.Trim().TrimEnd('。', '.');
         if (Source.Scope == RuleHookScope.Mission && Source.AbilityName is null && state.Details.Count == 0)
         {
             // 得分、伤害等已有独立记录，不另报一句空泛的任务生效。
@@ -698,6 +702,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             }
         }
         var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
+        // 私有结算只公开用过哪张补给，不公开其候选或效果细节。
+        if (Source.CardId is { } id && Board.Zones.SelectMany(zone => zone.Cards)
+            .FirstOrDefault(card => card.Id == id && card.Supply == true && card.FaceUp && card.SecretOwner is null) is { } supply)
+        {
+            var name = CampaignSupply.Name(rules.Room, supply);
+            if (Audience is not (null or "all") || !description.Contains(name, StringComparison.Ordinal))
+                rules.Log("supply.use", $"使用补给牌「{name}」。");
+        }
         rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
     }
 
