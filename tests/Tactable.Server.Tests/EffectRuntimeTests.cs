@@ -15633,7 +15633,11 @@ public sealed class EffectRuntimeTests
         if (mode is "inserted" or "extra")
             effects.Add(Effect("order", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
                 ? """{"type":"insertAction","actionKind":"attack","target":{"kind":"self"}}"""
-                : """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}"""));
+                : """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}""") with
+            {
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
         var room = await Create(http, token, [.. effects], demo => demo with
         {
             Cards = demo.Cards.Select(c => c.Id == card ? c with
@@ -15649,7 +15653,7 @@ public sealed class EffectRuntimeTests
         await red.Join(room, "甲", "p1", token);
         var actor = await Place(red, "p1", 1, 1, token);
         await Place(red, "p1", 2, 1, token);
-        await Place(red, "p2", 3, 1, token);
+        var target = await Place(red, "p2", 3, 1, token);
         var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
         var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
@@ -15666,7 +15670,11 @@ public sealed class EffectRuntimeTests
         if (mode == "ability")
             Assert.Equal(2, view.Trackers.Single(t => t.Id == "vp-p1").Value);
         else
-            Assert.Equal(actor.FigureIds[0], Assert.Single(view.Rolls).AttackerFigureId);
+        {
+            var roll = Assert.Single(view.Rolls);
+            Assert.Equal(actor.FigureIds[0], roll.AttackerFigureId);
+            Assert.Equal(target.FigureIds[0], roll.TargetFigureId);
+        }
         Assert.DoesNotContain("stalled", view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
     }
 
