@@ -248,7 +248,6 @@ internal sealed partial class BoardActions
         var unavailableDeployments = new HashSet<string>();
         var contentSurges = FindContentSurges(rules, remainingSurges, unavailableDeployments);
         RegisterContentSurges(contentSurges.Values, remainingSurges);
-        var definitions = CurrentAttack.Surges;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
@@ -271,15 +270,7 @@ internal sealed partial class BoardActions
                 var previewRoll = effectId is null ? roll : source is null ? null : PreviewContentSurge(roll, source.Definition);
                 var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
                     [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
-                var index = ChoiceIndex(ability.Id);
-                var definition = definitions[index];
-                var label = SurgeLabel(definition, index);
-                // 按原始顺序编号，花掉其中一项后其余项不改号。
-                if (definitions.Count(item => item == definition) > 1)
-                {
-                    var ordinal = definitions.Take(index + 1).Count(item => item == definition);
-                    label += $"（第 {ordinal} 项）";
-                }
+                var label = SurgeLabel(CurrentAttack, ChoiceIndex(ability.Id), publicOnly: false);
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
                 {
                     Preview = next?.SummaryZh,
@@ -288,7 +279,36 @@ internal sealed partial class BoardActions
             }), new(Pass, "结束花费")], SurgeChoice);
     }
 
-    private string SurgeLabel(SurgeDef definition, int index)
+    private string SurgeLabel(AttackState state, int index, bool publicOnly)
+    {
+        bool Visible(int position)
+        {
+            if (!publicOnly)
+                return true;
+            var id = position.ToString(CultureInfo.InvariantCulture);
+            return state.ContentSurges?.ContainsKey(id) != true || state.PublicContentSurges.Contains(id);
+        }
+
+        // 公开明细既不能写出暗牌名称，也不能通过编号透露还有同名暗牌。
+        if (!Visible(index))
+            return "涌动能力";
+
+        var definition = state.Surges[index];
+        var label = SurgeName(definition, index);
+        var matches = 0;
+        var ordinal = 0;
+        for (var i = 0; i < state.Surges.Length; i++)
+        {
+            if (state.Surges[i] != definition || !Visible(i))
+                continue;
+            matches++;
+            if (i == index)
+                ordinal = matches;
+        }
+        return matches > 1 ? $"{label}（第 {ordinal} 项）" : label;
+    }
+
+    private string SurgeName(SurgeDef definition, int index)
     {
         var text = (definition.TextZh ?? definition.Text)?.Trim().TrimEnd('。', '.', '，', ',').TrimEnd();
         if (!string.IsNullOrWhiteSpace(text))
@@ -586,10 +606,7 @@ internal sealed partial class BoardActions
             + $"花费 {surges.Spent}，剩余 {surges.Remaining}。");
         foreach (var ability in purchased)
         {
-            var index = ChoiceIndex(ability.Id);
-            // 来自没亮出的牌时不能写名字，攻击明细只公开花费。
-            var label = state.ContentSurges?.ContainsKey(ability.Id) == true && !state.PublicContentSurges.Contains(ability.Id)
-                ? "涌动能力" : SurgeLabel(state.Surges[index], index);
+            var label = SurgeLabel(state, ChoiceIndex(ability.Id), publicOnly: true);
             details.Add($"花费 {ability.Cost} 点涌动，使用「{label}」。");
         }
         if (outcome.RequiredAccuracy is { } requiredAccuracy)
