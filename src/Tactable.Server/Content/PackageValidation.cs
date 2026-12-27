@@ -300,6 +300,9 @@ internal static partial class PackageValidation
                 && unit.Defense is not null && unit.Defense.All(dice.Contains)
                 && unit.Surges is not null && ValidSurges(unit.Surges, conditions),
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
+            Require(unit.AllySpeedBonus is not { } speedBonus
+                || !string.IsNullOrWhiteSpace(speedBonus.Tag) && speedBonus.Amount > 0,
+                $"单位 {unit.Id} 的友方速度加成须指定标签和正整数加值");
             Require(unit.Mode is null or "skirmish" or "campaign", $"单位 {unit.Id} 的可用模式无效");
             Require(unit.Faction is null || !string.IsNullOrWhiteSpace(unit.Faction), $"单位 {unit.Id} 的阵营编号无效");
             Require(unit.CardId is null || cards.Contains(unit.CardId),
