@@ -6,6 +6,7 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
 {
     [Theory]
     [InlineData("group.setActivated")]
+    [InlineData("activation.setActions")]
     [InlineData("tracker.adjust")]
     [InlineData("tracker.set")]
     public async Task BothSeatsSeeTheOptionalCorrectionReason(string type)
@@ -13,9 +14,15 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
         await using var game = new SkirmishOpeningTests.Game();
         await game.Join(await game.Demo());
         var group = await game.Group("p1", 3);
+        if (type == "activation.setActions")
+        {
+            await game.Red.Apply(new { type = "figure.move", figureId = group.FigureIds.Single(), x = 1, y = 1 }, game.Token);
+            await game.Red.Apply(new { type = "activation.start", groupId = group.Id }, game.Token);
+        }
         const string reason = "补记上一轮结算";
         object change = type switch
         {
+            "activation.setActions" => new { type, actionsLeft = 1, reason },
             "group.setActivated" => new { type, groupId = group.Id, activated = true, reason },
             "tracker.adjust" => new { type, trackerId = "vp-p1", delta = 1, reason },
             _ => new { type, trackerId = "vp-p1", value = 1, reason }
@@ -25,7 +32,13 @@ public sealed class SkirmishScoringTests(TactableApp app) : IClassFixture<Tactab
         Assert.Single(red.Log, entry => entry.Seq == red.Seq && entry.Text.Contains(reason));
         Assert.Single(blue.Log, entry => entry.Seq == red.Seq && entry.Text.Contains(reason));
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);
-        Assert.False(undo.Groups.Single().Activated);
+        if (type == "activation.setActions")
+        {
+            Assert.Equal(1, red.Activation!.ActionsLeft);
+            Assert.Equal(2, undo.Activation!.ActionsLeft);
+        }
+        else
+            Assert.False(undo.Groups.Single().Activated);
         Assert.Equal(0, undo.Trackers.Single(t => t.Id == "vp-p1").Value);
     }
 
