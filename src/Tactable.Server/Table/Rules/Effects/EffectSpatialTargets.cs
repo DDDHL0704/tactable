@@ -96,7 +96,7 @@ internal sealed partial class EffectExecution
             if (target.Figure is { } subject && observer.Id != subject.Id
                 && EffectRuntime.BlocksFigureSight(rules.Room, Board, geometry, observer, subject))
                 return false;
-            sight = EffectRuntime.ObserverSight(rules.Room, Board, geometry, observer, sight);
+            sight = EffectRuntime.ObserverSight(rules.Room, Board, geometry, observer, sight, target.Figure);
         }
         return Points(anchor).Any(origin => Points(target).Any(destination =>
             sight.CanSee(geometry, origin, destination, ignoreTargetOccupants: target.Kind is "token" or "damageable")));

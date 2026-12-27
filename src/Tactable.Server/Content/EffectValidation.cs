@@ -480,6 +480,15 @@ internal sealed partial class EffectValidation
         }
         if (effectTimings.Contains(RuleTiming.VisibilityCheck))
         {
+            if (effect.Operations is [{ Type: "ignoreFigureBlockers", Arguments: null or { Count: 0 } }])
+            {
+                Require(OnlyAt(effectTimings, RuleTiming.VisibilityCheck)
+                    && effect.Source is { Kind: "card", SecretAgenda: false, GroupAttachment: null }
+                    && effect is { Mode: "passive", Fallback: null, Cost: null, Limits: null, Duration: null,
+                        Choices: null, Target: null, Completion: null },
+                    $"{label}的 ignoreFigureBlockers 需要场上卡牌的被动视线检查");
+                return;
+            }
             var figureSource = effect.Source.Kind is "unit" or "condition"
                 || effect.Source is { Kind: "card", SecretAgenda: false, GroupAttachment: "attached" };
             Require(OnlyAt(effectTimings, RuleTiming.VisibilityCheck) && figureSource && effect is

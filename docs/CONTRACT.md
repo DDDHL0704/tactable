@@ -313,7 +313,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **第二批时点**
 
-- `visibility.check` 在自动攻击及效果视线判断中检查观察者能否看到另一枚棋子。来源可为被观察棋子的单位、状态或附属牌。填 `mode: "passive"`，时点只填此项，操作只填一个 `blockFigureSight`。条件成立时，观察者看不到来源棋子。操作可加 `transparent: true`，使该棋子也不遮挡同一观察者看向其他目标的视线。组附属牌逐枚判断。条件可读取 `visibility.observer` 和 `visibility.subject` 的棋子编号及各自的 `.owner`，以及双方底座间的最短数格距离 `visibility.distance`。
+- `visibility.check` 在自动攻击及效果视线判断中检查观察者能否看到另一枚棋子。场上卡牌可用单个被动操作 `ignoreFigureBlockers`，让己方看向符合条件的棋子时忽略中间棋子，墙、门与目标自身的隐藏条件照常生效。阻挡视线的来源可为被观察棋子的单位、状态或附属牌。填 `mode: "passive"`，时点只填此项，操作只填一个 `blockFigureSight`。条件成立时，观察者看不到来源棋子。操作可加 `transparent: true`，使该棋子也不遮挡同一观察者看向其他目标的视线。组附属牌逐枚判断。条件可读取 `visibility.observer` 和 `visibility.subject` 的棋子编号及各自的 `.owner`，以及双方底座间的最短数格距离 `visibility.distance`。
 - 单位来源的主动效果可在 `effect.activate` 使用无参数操作 `ignoreFiguresForActivation`。本次激活期间，来源棋子攻击及效果选目标时忽略其他棋子的遮挡。地形、墙、门以及目标自身的视线限制仍有效。
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个目标规则。`blockAttackTarget` 在条件成立时排除候选，也可由本次候选棋子自身提供。`attackTargetAdjacentToVisibleSpace` 仅扩展远程攻击的候选。默认可指定与视线内空格相邻的敌方棋子。设 `includeObjects: true` 后也可指定相邻的可攻击标记物。仍按实际目标格计算距离和精度。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.targetCanSeeAttacker`、`attack.seat` 和 `attack.weaponType`。`attack.targetCanSeeAttacker` 表示目标按当前地图和 `visibility.check` 规则能否看到攻击者。棋子目标在自动攻击宣告和后续攻防时点也可读取此字段。棋子距离取双方占格间的最短数格距离。单位、状态及 `source.groupAttachment: "attached"` 的附属卡牌可用 `modifyAttackSight` 提供被动视线规则。填 `ignoreSourceFigure: true` 可使符合条件的敌方来源棋子不再遮挡本次攻击视线。填 `ignoreFigures: true` 可让来源棋子的攻击视线忽略所有挡线棋子，地图遮挡照常判定。正面场上牌也可填 `source.attackScope` 和 `modifyAttackSight.ignoreFigures: true`，使范围和条件都满足的同方攻击忽略挡线棋子。`attack.sourceDistance` 表示来源棋子到攻击者的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
 - `attack.replaceTarget` 在确认占格后、`attack.beforeDeclare` 前处理。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。`attackReplacementIgnoreRange: true` 只跳过原攻击射程检查，仍检查目标状态和视线。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
@@ -594,6 +594,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
 | `blockControl` | `target?`（棋子目标筛选）。`control.check` 被动限制，筛选命中的棋子不参与控制计数 |
 | `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。省略时长时，目标棋子本轮不再触发所列能力，下轮自动恢复。正面场上牌用 `grantTo` 在 `activation.start` 授予主动效果时，首步可用 `duration: {type: "activation"}`，不填目标和前置选择。只停用激活棋子当前面持有且尚未停用的所列能力，没有匹配项就不询问、不付费。该次激活结束即恢复。附属牌可在 `group.attached` 使用 `duration: {type: "attachment"}` 代替 `target`，其所附部署组的棋子（含增援）在该牌生效期间停用所列能力 |
+| `ignoreFigureBlockers` | 无参数。用于 `visibility.check`，同时作用于攻击和能力。 |
 | `blockFigureSight` | 无参数。用于 `visibility.check` |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的涌动照常花费，其余效果继续结算。 |

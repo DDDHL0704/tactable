@@ -14572,6 +14572,33 @@ public sealed class EffectRuntimeTests
         Assert.Contains(roll.AttackDetails!, detail => detail.Contains("攻击棋子已离场"));
     }
 
+    [Theory]
+    [InlineData(true, "p1", true)]
+    [InlineData(false, "p1", false)]
+    [InlineData(true, "p2", false)]
+    public async Task FriendlySightSupportOnlyIgnoresFiguresTowardMarkedSubjects(bool marked, string owner, bool expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0].Id;
+        var sight = Effect("support", "card", card, RuleTiming.VisibilityCheck,
+            """{"type":"ignoreFigureBlockers"}""") with
+        {
+            Mode = "passive",
+            Conditions = new("markerCount") { Ref = "visibility.subject", MarkerId = "charge",
+                Operator = "gt", Value = JsonSerializer.SerializeToElement(0) }
+        };
+        var room = TestRoom(package with { Effects = [sight] });
+        var observer = NoticeFigure("observer", "first", "p1", Unit, 1, 1);
+        var subject = NoticeFigure("subject", "last", "p2", Enemy, 3, 1) with
+            { Markers = marked ? [new("charge", "充能", 1)] : [] };
+        room.Board.Zones.Add(new("support", owner, "play", "支援区", "all", [new CardView("active", card, true, false)]));
+        room.Board.Figures.AddRange([observer, NoticeFigure("middle", "second", "p1", Unit, 2, 1), subject]);
+        Assert.Equal(expected, EffectRuntime.CanFigureSee(room, room.Board, observer, subject));
+        Assert.False(EffectRuntime.CanFigureSee(room, room.Board, subject, observer));
+    }
+
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利分", "p1", 0)] });
