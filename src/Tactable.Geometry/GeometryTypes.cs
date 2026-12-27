@@ -8,6 +8,7 @@ public record Figure(string Id, string Owner, IReadOnlyList<Cell> Cells)
 {
     public bool Incapacitated { get; init; }
     public bool Mobile { get; init; }
+    public bool Companion { get; init; }
     public bool Massive { get; init; }
 }
 
@@ -34,12 +35,14 @@ public readonly record struct MeasureTarget
     public string? FigureId { get; }
     public Cell Cell { get; }
     internal bool HasDesignatedCell { get; }
+    internal bool IsObject { get; private init; }
     internal bool IsMobileObject { get; }
     internal bool AllowObjectSight { get; }
 
     public static MeasureTarget ForFigure(string figureId) => new(figureId, default);
     public static MeasureTarget ForFigureCell(string figureId, Cell cell) => new(figureId, cell, designatedCell: true);
     public static MeasureTarget At(Cell cell) => new(null, cell);
+    public static MeasureTarget ForObject(Cell cell) => new(null, cell) { IsObject = true };
     public static MeasureTarget ForMobileObject(Cell cell, bool allowSight = false) =>
-        new(null, cell, mobileObject: true, allowSight: allowSight);
+        new(null, cell, mobileObject: true, allowSight: allowSight) { IsObject = true };
 }

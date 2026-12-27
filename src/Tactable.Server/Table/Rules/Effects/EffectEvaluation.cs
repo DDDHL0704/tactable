@@ -474,7 +474,7 @@ internal sealed partial class EffectExecution
                     && (minimumFigureCost is null || figureCost >= minimumFigureCost)) &&
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
-                (spec.Kind != "adjacent" || Distance(item) == 1 && !AcrossLookoutWall(item)) &&
+                (spec.Kind != "adjacent" || Adjacent(item)) &&
                 (spec.TokensOnly != true || item.Figure is null) &&
                 (spec.Range is null && spec.MinRange is null || Distance(item) is { } distance
                     && (spec.Range is null || distance <= spec.Range && (spec.Range != 1 || !AcrossLookoutWall(item)))
@@ -507,6 +507,13 @@ internal sealed partial class EffectExecution
             result = result.Select(item => (Item: item, Distance: Distance(item))).Where(item => item.Distance is not null)
                 .GroupBy(item => item.Distance).MinBy(group => group.Key)?.Select(item => item.Item).ToArray() ?? [];
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
+
+        bool Adjacent(EffectTarget target)
+        {
+            if (target.Kind == "door" || anchor!.Kind == "door" || TestTeamDistance(anchor, target) is not null)
+                return Distance(target) == 1 && !AcrossLookoutWall(target);
+            return Points(anchor).Any(from => Points(target).Any(to => geometry!.IsAdjacent(from, to)));
+        }
 
         int? Distance(EffectTarget target) => TestTeamDistance(anchor!, target) ??
             (from origin in Points(anchor!)
