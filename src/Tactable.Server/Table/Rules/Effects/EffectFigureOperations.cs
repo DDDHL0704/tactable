@@ -18,7 +18,13 @@ internal sealed partial class EffectExecution
         if (Target(legal: item => item.Figure is not null || item.Kind is "damageable" or "door") is not { } target)
             return;
         var amount = Number("amount");
-        var resolveHooks = Arg("resolveDamageHooks").ValueKind == JsonValueKind.True;
+        // 后续操作（例如按控制计分）要看到击败响应结束后的棋盘。
+        var resolveHooks = Arg("resolveDamageHooks").ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => state.Steps.Count > 1
+        };
         var start = resolveHooks ? rules.AppendedHookIndex : 0;
         if (area || target.Kind == "door")
             new BoardActions(rules.Room, Board, Seat, default, rules)
