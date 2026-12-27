@@ -587,7 +587,12 @@ export type TableView = {
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
   pendingDefeat?: { figureId: string } | null;
   /** 遭遇战服务器判出的胜负（#889）：全灭对方普通棋子，或胜利分到 40 且领先。撤销会一起撤回。 */
-  skirmishResult?: { winner: Seat; reason: "elimination" | "points" } | null;
+  skirmishResult?: {
+    winner: Seat;
+    reason: "elimination" | "points";
+    /** 双方各自累计击败的部署组费用，含击败时附着的升级牌，同分时比的就是它；旧服务器没有。 */
+    defeatedCosts?: Record<Seat, number>;
+  } | null;
   /**
    * 遭遇战标准开场的组军期（#1342）：已经确认阵容的座位。没有这个字段是自由桌面、已经开始部署，或者升级前开的旧房间。
    * 期间只发本方的部署组和牌；两席都在表示阵容公开过、部署被撤销，等着重新部署。

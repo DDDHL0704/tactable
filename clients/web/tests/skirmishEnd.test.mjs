@@ -1,4 +1,4 @@
-// 遭遇战结局卡：击败了对方几组。写法同 cardRow.test.mjs。
+// 遭遇战结局卡：击败了对方几组、几点。写法同 cardRow.test.mjs。
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -39,4 +39,9 @@ const beaten = (v) => [...renderToStaticMarkup(createElement(SkirmishEnd, { view
 
 test("只数对方全灭的部署组，同伴和中立的不算；服务器没给击败费用就只写组数", () => {
   assert.deepEqual(beaten(view()), ["击败 1 组", "\u00a0"]);
+});
+
+test("点数照服务器累计的击败费用写", () => {
+  const skirmishResult = { winner: "p1", reason: "points", defeatedCosts: { p1: 6, p2: 0 } };
+  assert.deepEqual(beaten(view({ skirmishResult })), ["击败 1 组 · 6 点", "\u00a0"]);
 });

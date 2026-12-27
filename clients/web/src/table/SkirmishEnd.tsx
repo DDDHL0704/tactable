@@ -60,6 +60,8 @@ export function SkirmishEnd({ view, goal, onClose }: { view: TableView; goal: nu
             const extra = bonus(s);
             const total = score(s) + extra;
             const groups = beaten(s);
+            // 附着的牌在击败时已经离开那一组，桌面上算不回来，点数只照服务器给的写。
+            const cost = result.defeatedCosts?.[s];
             return [
               i === 1 && (
                 <span key="colon" className="end-colon">
@@ -78,7 +80,7 @@ export function SkirmishEnd({ view, goal, onClose }: { view: TableView; goal: nu
                 <i className="end-bar">
                   <i style={{ width: `${Math.min(100, (total / goal) * 100)}%` }} />
                 </i>
-                <span className="end-beat">{groups.length > 0 ? `击败 ${groups.length} 组` : "\u00a0"}</span>
+                <span className="end-beat">{groups.length > 0 ? `击败 ${groups.length} 组${cost === undefined ? "" : ` · ${cost} 点`}` : "\u00a0"}</span>
               </div>,
             ];
           })}
