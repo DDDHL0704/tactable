@@ -720,7 +720,7 @@ internal sealed partial class EffectExecution
 
         if (stateFilter is "ready" or "all")
             foreach (var group in ReadyDeploymentGroups())
-                yield return DeploymentGroupTarget(group, group.Label);
+                yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
 
         if (stateFilter is "open" or "all")
         {
