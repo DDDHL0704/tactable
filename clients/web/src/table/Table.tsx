@@ -50,14 +50,14 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
-import { actionsFix, fixableTrackers, freelyCounted, freeTokens, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
+import { actionsFix, fixableTrackers, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useReveal } from "../ui/reveal";
-import { canAttackDoor, doorObjects, objectHost, objectParts, withObjectHealth, type DoorObject } from "./objects";
+import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
@@ -200,6 +200,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 触屏拖不动小编号时用它。换选别的、开始激活、出现待选、按 Esc 或已经放上去了都退出（见下面 benchOn），免得看完详情误落子。
   // reason：战役状态阶段在详情的手动修正里摆一枚（#669），点了格子先问理由。
   const [benchPick, setBenchPick] = useState<{ id: string; reason: boolean } | null>(null);
+  // 标记详情的手动修正里点了“移动”：记下是哪一枚，下一次点的格子就是新位置，写完理由才发。
+  // 换选别的、关掉详情、出现待选、按 Esc 都退出（见下面 tokenOn）。
+  const [tokenPick, setTokenPick] = useState<{ id: string; name: string } | null>(null);
   // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
   const [interacting, setInteracting] = useState<string | null>(null);
   // 英雄放门、开门（#768）：点了状态条上的“放门”或“开门”（有好几扇能开时），地图标出能放门的边或能开的门，点到了就提交。
@@ -434,19 +437,20 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const onAgenda = live.campaignId ? agenda : undefined;
 
   useEffect(() => {
-    if (!targeting && !interacting && !ask && !benchPick && !doorPick && !figurePick) return;
+    if (!targeting && !interacting && !ask && !benchPick && !tokenPick && !doorPick && !figurePick) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setTargeting(null);
       setInteracting(null);
       setAsk(null);
       setBenchPick(null);
+      setTokenPick(null);
       setDoorPick(null);
       setFigurePick(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [targeting, interacting, ask, benchPick, doorPick, figurePick]);
+  }, [targeting, interacting, ask, benchPick, tokenPick, doorPick, figurePick]);
   // 打开了门或标记物的详情、换了行动的棋子、或者这次激活结束了，互动提示就收起。
   // 只认“打开了”详情：点“互动”时会先关掉详情（select），那一下不能把刚进的互动又收掉（审计 TAU-075）。
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
@@ -685,6 +689,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => {
     if (benchPick && !benchOn) setBenchPick(null);
   }, [benchPick, benchOn]);
+  const tokenOn =
+    tokenPick && tokenPick.id === selectedToken?.id && !selectedToken.carrierFigureId && !targeting && !interacting && !view.action?.choice && !over ? selectedToken : undefined;
+  useEffect(() => {
+    if (tokenPick && !tokenOn) setTokenPick(null);
+  }, [tokenPick, tokenOn]);
+  /** 点了新位置：先写理由。点回原来那一格就是不挪了。 */
+  const placeToken = (x: number, y: number) => {
+    setTokenPick(null);
+    if (tokenOn && (tokenOn.x !== x || tokenOn.y !== y))
+      askReason(`把 ${tokenPick!.name} 挪到第 ${y + 1} 行第 ${x + 1} 列`, { type: "token.move", tokenId: tokenOn.id, x, y });
+  };
   const choiceMarks = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o): { x: number; y: number; key: string; tokenId?: string; cell?: boolean }[] => {
@@ -961,9 +976,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 正在选攻击目标、互动对象或落点时，状态条第一行就是这件事：可选的目标、武器和取消都在这里（审计第 23 条）。
   // Esc 也能取消（见上面的键盘处理）。
   const cancelPrompt = () =>
-    benchOn ? setBenchPick(null) : doorMode ? setDoorPick(null) : targeting ? setTargeting(null) : interacting ? setInteracting(null) : setFigurePick(null);
+    benchOn ? setBenchPick(null) : tokenOn ? setTokenPick(null) : doorMode ? setDoorPick(null) : targeting ? setTargeting(null) : interacting ? setInteracting(null) : setFigurePick(null);
   const hudPrompt = benchOn ? (
     <b>点要放 {figureName(benchOn, units)} 的格子</b>
+  ) : tokenOn ? (
+    <b>点 {tokenPick!.name} 的新位置</b>
   ) : doorMode ? (
     <b>{doorMode === "place" ? "点要放门的位置" : "点要打开的门"}</b>
   ) : targeting ? (
@@ -1080,7 +1097,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             // 选攻击、互动目标时不标可落格：这时点空格是取消，不是走过去。
             reach: choiceCells.length
               ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true }))
-              : targeting || interacting || doorMode
+              : targeting || interacting || doorMode || tokenOn
                 ? null
                 : (walkCells ?? reach),
             marks,
@@ -1123,6 +1140,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               const cell = at ?? (f && f.x !== null && f.y !== null ? { x: f.x, y: f.y } : undefined);
               if (e.altKey && cell) return void actions.ping(cell.x, cell.y);
               if (e.shiftKey && f && selected && f.id !== selected.id) return measureTo({ figureId: f.id }, figureName(f, units));
+              // 给标记挑新位置时，点到的棋子、别的标记都只当它脚下那一格。
+              if (tokenOn && cell && !e.shiftKey) return placeToken(cell.x, cell.y);
               const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
               // 巨型棋子能停进失去行动能力的棋子（#253）和非巨型棋子（#505，服务器推开原来的棋子）的格子：
               // 移动中点到站在可停格上的别的棋子，当作点那一格。点中的那格能停就用它，大底座点在不能停的格上才找它别的可停格。
@@ -1161,6 +1180,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               }
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
+              else if (tokenOn) placeToken(x, y);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
               else if (interacting && regionAt(x, y)) interactWith(interacting, { kind: "region", id: regionAt(x, y)! });
               else if (targeting || interacting || doorMode || pickFigures.length) {
@@ -1191,12 +1211,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (normal) void run(op);
               else askReason(`把 ${figureName(f, units)} 挪到第 ${y + 1} 行第 ${x + 1} 列`, op);
             },
-            onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
+            // 标准遭遇战和有剧本的战役里标记拖不动（手机上滑地图最容易误拖），要挪从详情的“手动修正”里走。
+            onTokenDrop: freeObjects(view) ? (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }) : undefined,
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
               // 和点棋子一样先认按键，攻击、互动之前（审计 TAU-017）。
               if (e.altKey && t) return void actions.ping(t.x, t.y);
               if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
+              if (tokenOn && t) return placeToken(t.x, t.y);
               const picked = t && !e.altKey && !e.shiftKey ? choiceOnToken(t) : undefined;
               if (picked) return resolveChoice(picked);
               if (targeting) {
@@ -1230,7 +1252,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                     ? { slots: [], span: 1, glow: doors.filter((d) => choiceDoorIds.has(d.id)).flatMap((d) => d.edgeIds) }
                     : null,
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
-            onDoorClick: view.you && !roster
+            // 给标记挑新位置时门边不单独认，点到的都是格子。
+            onDoorClick: view.you && !roster && !tokenOn
               ? (edgeId) => {
                   const door = doors.find((d) => d.edgeIds.includes(edgeId));
                   if (!door) return;
@@ -1246,9 +1269,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                   if (interacting) return interactWith(interacting, { kind: "door", id: door.id });
                   // 自己的棋子正在行动、服务器说它开得了这扇门：点一下就是一次互动。
                   if (myActor && !door.open && door.health === null && interactIds.includes(door.id)) return interactWith(myActor, { kind: "door", id: door.id });
-                  // 关着的普通门点一下就开（最常用）。开着的、能攻击的、限定了开门阵营的门，以及正在行动却开不了的门，
-                  // 点开详情：那里说明谁能开、为什么开不了；关门收在“更多”里，免得误关又触发剧本。
-                  if (door.health !== null || door.open || door.openSeats !== null || myActor) {
+                  // 自由桌面和没有剧本的战役里，关着的普通门点一下就开（最常用）。开着的、能攻击的、限定了开门阵营的门，
+                  // 正在行动却开不了的门，以及别的房间里的门，点开详情：那里说明谁能开、为什么开不了，手动开关收在里面。
+                  if (door.health !== null || door.open || door.openSeats !== null || myActor || !freeObjects(view)) {
                     setSelectedId(null);
                     setTokenId(null);
                     openDetails();
@@ -1421,7 +1444,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               seatName={seatName}
               reclaim={placement?.doorIds.includes(selectedDoor.id) ? placement.strainCost : null}
               onClose={() => setDoorId(null)}
+              free={freeObjects(view)}
+              paused={Boolean(view.action?.choice)}
               run={run}
+              askReason={askReason}
             />
           )}
           {selectedToken && !detailsHidden && (
@@ -1438,6 +1464,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               onClose={() => setTokenId(null)}
               run={run}
               askReason={askReason}
+              moving={tokenOn?.id === selectedToken.id}
+              onMove={(name) => {
+                if (tokenOn) return setTokenPick(null);
+                setAsk(null);
+                setBenchPick(null);
+                setDoorPick(null);
+                setFigurePick(null);
+                setTargeting(null);
+                setInteracting(null);
+                setTokenPick({ id: selectedToken.id, name });
+                // 地图窄时详情盖着半张图，先收起来好点格子。
+                if (narrow) shutDetails();
+              }}
             />
           )}
         </div>
@@ -3667,7 +3706,8 @@ const reachOf = (f: Figure, x: number, y: number) =>
 /**
  * 标记物详情：点地图上的标记物打开。剧本房间里能让自己的棋子和它互动，
  * 默认用最近选过的棋子，没有就用离得最近的。互动合不合规矩由玩家自己判断，平台只记下来给剧情条件用。
- * 翻面、移除和改伤害都是手动修正：自由桌面直接点，其余收在“手动修正”里（见 freeTokens），翻面和移除要写理由。
+ * 翻面、移除、挪位置和改伤害都是手动修正：自由桌面直接点（挪位置是拖），其余收在“手动修正”里（见 freeObjects），
+ * 除了改伤害都要写理由。
  */
 function TokenInspector(p: {
   token: Token;
@@ -3682,6 +3722,9 @@ function TokenInspector(p: {
   onClose: () => void;
   run: Run;
   askReason: (label: string, op: Op) => void;
+  /** 正在地图上给它挑新位置。 */
+  moving: boolean;
+  onMove: (name: string) => void;
 }) {
   const { token, view, def } = p;
   // 地形、入格费、挡数格（#1091），和地图上的提示同一份说法。
@@ -3711,7 +3754,7 @@ function TokenInspector(p: {
   // 多格物件的附加格（#1078）：生命、伤害和摧毁都是整个物件的，读写主标记；互动、移动、翻面照旧用这一枚。
   // 按摧毁移除也落在主标记上，剧本据此清掉其余几格。
   const host = objectHost(view.tokens, token);
-  const free = freeTokens(view);
+  const free = freeObjects(view);
   const [manualOn, setManual] = useState(false);
   // 有待选时服务器只收选择和撤销（choicePending），先收起，选完自动回来。
   const paused = Boolean(view.action?.choice);
@@ -3830,6 +3873,12 @@ function TokenInspector(p: {
         {hands && (
           <div className="actions">
             {manual && !p.scoring && <button onClick={flip}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>}
+            {/* 被带着的跟着棋子走，服务器不收挪动。 */}
+            {manual && !free && !carrier && (
+              <button className={p.moving ? "on" : undefined} aria-pressed={p.moving} onClick={() => p.onMove(name)}>
+                移动
+              </button>
+            )}
             {!manual ? null : p.story ? (
               <>
                 <button className={removing ? "on" : broken ? "primary" : undefined} aria-expanded={removing || broken} onClick={() => setRemoving((v) => !v)}>
@@ -3894,10 +3943,10 @@ const toggleDoor = (door: DoorObject): Op =>
   door.grouped ? { type: "door.toggle", doorId: door.id } : { type: "door.toggle", edgeId: door.edgeIds[0] };
 
 /**
- * 门的详情：开关、伤害、摧毁。锁着的门开不了，由任务规则（剧本）解锁。
- * 摧毁要玩家自己点，打到生命值时标亮；摧毁后门从地图上拿掉，算作打开过。
- * 本方棋子正在行动时，开门是它的一次互动（花 1 个行动），能不能开看服务器给的互动目标（actor.canOpen）。
- * 限定了开门阵营的门（openSeats）只能这样开，手动开关服务器不收；没限定的门不在行动中时照旧手动开。
+ * 门的详情：开门、伤害、摧毁。锁着的门开不了，由任务规则（剧本）解锁。
+ * 本方棋子正在行动时，开门是它的一次互动（花 1 个行动），能不能开看服务器给的互动目标（见 doorOpening）。
+ * 手动开关、摧毁和改伤害：自由桌面直接点（关门收在“更多”里），其余收在“手动修正”里，除了改伤害都要写理由。
+ * 攻击打到生命值时服务器当场摧毁，只有手动改伤害改到生命值才要玩家自己点摧毁，这时标亮；摧毁后门从地图上拿掉，算作打开过。
  */
 function DoorInspector({
   door,
@@ -3905,47 +3954,43 @@ function DoorInspector({
   seatName,
   reclaim,
   onClose,
+  free,
+  paused,
   run,
+  askReason,
 }: {
   door: DoorObject;
-  actor: { id: string; canOpen: boolean; reason: string | null } | null;
+  actor: DoorActor | null;
   seatName: (s: Seat) => string;
   /** 英雄放置的门，激活中的英雄这时能打开收回（#768）：要受的疲劳；不能时是 null。 */
   reclaim: number | null;
   onClose: () => void;
+  /** 门能随手开关、摧毁的房间（freeObjects）。 */
+  free: boolean;
+  /** 有待选时服务器只收选择和撤销，手动修正先收起。 */
+  paused: boolean;
   run: Run;
+  askReason: (label: string, op: Op) => void;
 }) {
   const target = { kind: "door", id: door.id };
   // 打满后留在原地的门（#404）不标亮摧毁，开门照常是主按钮。
   const broken = door.health !== null && door.damage >= door.health && !door.incapacitated;
   const [more, setMore] = useState(false);
-  const seats = door.openSeats;
-  // 限定了开门阵营（不是双方都行）时说谁能开。
-  const who = seats === null || (seats.includes("p1") && seats.includes("p2")) ? null : seats.length ? `只有${seatName(seats[0])}能开` : "谁都不能开";
-  // 限定了开门阵营时以它为准，锁只挡别的几方；没限定时才看锁（和服务器一致）。
-  const lockBlocks = seats === null && door.locked;
+  const [manualOn, setManual] = useState(false);
+  const manual = free || (manualOn && !paused);
+  const opening = doorOpening(door, { actor, reclaim: reclaim !== null, free }, seatName);
+  const { reason, who } = opening;
   // 服务器把这扇门列进了正在行动的棋子的互动目标，就以它为准：剧情检定的门锁着也能互动，结果由服务器按任务规则定（审计 TAU-074）。
-  const check = Boolean(actor?.canOpen) && (lockBlocks || door.shut);
-  // 开门按钮不能点时的原因：锁着、这一方开不了、行动中的棋子开不了（不在门边、没行动了）、限定了阵营的门不在行动中。
-  const reason = actor?.canOpen || reclaim !== null
-    ? null
-    : lockBlocks
-    ? "门已锁"
-    : door.shut
-      ? who
-      : actor
-        ? actor.canOpen
-          ? null
-          : (actor.reason ?? "当前棋子不在这扇门旁边")
-        : seats !== null
-          ? "轮到本方棋子行动时，用它互动开门"
-          : null;
+  const check = Boolean(actor?.canOpen) && (opening.locked || door.shut);
   // 关着的门下面一句话：开不了就说为什么（单纯锁着的有锁标，不再重复），开得了只在限定了阵营时说谁能开。
-  const note = door.open || lockBlocks ? null : (reason ?? who);
+  const note = door.open || opening.locked ? null : (reason ?? who);
   const open = () =>
     void run(
-      reclaim !== null ? { type: "story.doorPlacement", doorId: door.id } : actor?.canOpen ? { type: "interact", figureId: actor.id, target } : toggleDoor(door),
-    ).then((ok) => ok && reclaim !== null && onClose());
+      opening.by === "reclaim" ? { type: "story.doorPlacement", doorId: door.id } : opening.by === "interact" ? { type: "interact", figureId: actor!.id, target } : toggleDoor(door),
+    ).then((ok) => ok && opening.by === "reclaim" && onClose());
+  const what = door.name ? ` ${door.name}` : "这扇门";
+  /** 手动改这扇门：自由桌面直接发，其余先写理由。 */
+  const fix = (verb: string, op: Op) => (free ? void run(op).then((ok) => ok && onClose()) : askReason(verb + what, op));
   return (
     <section className="inspector door-inspector">
       <div className="inspector-body">
@@ -3955,7 +4000,7 @@ function DoorInspector({
             {door.incapacitated && <span className="face-tag">失去行动能力</span>}
           </strong>
           {door.shut && !door.open && (
-            <span className="door-lock" title={lockBlocks ? "已锁" : (who ?? "")}>
+            <span className="door-lock" title={opening.locked ? "已锁" : (who ?? "")}>
               <IconLock size={14} />
             </span>
           )}
@@ -3963,10 +4008,12 @@ function DoorInspector({
             ×
           </button>
         </header>
-        {door.health !== null && <ObjectDamage health={door.health} damage={door.damage} onAdjust={(damage) => void run({ type: "object.adjust", target, damage })} />}
+        {door.health !== null && (
+          <ObjectDamage health={door.health} damage={door.damage} onAdjust={manual ? (damage) => void run({ type: "object.adjust", target, damage }) : undefined} />
+        )}
         {note && <p className="door-note">{note}</p>}
         <div className="actions">
-          {/* 开门是常用操作；行动中是一次互动，否则是手动开（要检定的门由玩家先掷骰，通过了再点）。关门只在规则或任务要求时用，收在“更多”里。 */}
+          {/* 开门是常用操作：行动中是一次互动（要检定的门由服务器按任务规则定），自由桌面点了就开。 */}
           {!door.open && (
             <button
               className={broken ? undefined : "primary"}
@@ -3985,19 +4032,25 @@ function DoorInspector({
               {reclaim !== null ? `开门${reclaim ? `（${reclaim} 疲劳）` : ""}` : check ? "互动" : "开门"}
             </button>
           )}
-          {door.health !== null && !door.open && (
-            <button className={broken ? "primary" : undefined} onClick={() => void run({ type: "door.destroy", target }).then((ok) => ok && onClose())}>
+          {!free && manual && !door.open && opening.force && <button onClick={() => fix("打开", toggleDoor(door))}>直接开门</button>}
+          {manual && door.health !== null && !door.open && (
+            <button className={broken ? "primary" : undefined} onClick={() => fix("摧毁", { type: "door.destroy", target })}>
               摧毁
             </button>
           )}
-          {door.open && (
+          {free && door.open && (
             <button className={more ? "on" : ""} aria-expanded={more} onClick={() => setMore((v) => !v)}>
               更多
             </button>
           )}
-          {door.open && more && (
-            <button title="只在规则效果或任务要求关门时用；挡住的大型棋子按规则推开" onClick={() => void run(toggleDoor(door)).then((ok) => ok && onClose())}>
+          {door.open && (free ? more : manual) && (
+            <button title="只在规则效果或任务要求关门时用；挡住的大型棋子按规则推开" onClick={() => fix("关上", toggleDoor(door))}>
               关门
+            </button>
+          )}
+          {!free && (
+            <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} disabled={paused} onClick={() => setManual((v) => !v)}>
+              手动修正
             </button>
           )}
         </div>

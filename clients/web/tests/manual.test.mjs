@@ -1,4 +1,4 @@
-// 激活圆点、比分、场景计数器和桌上的标记只展示：哪些能随手点、哪些收进“手动修正”、写理由时接着点怎么算。写法同 cardRow.test.mjs。
+// 激活圆点、比分、场景计数器、桌上的标记和门只展示：哪些能随手点、哪些收进“手动修正”、写理由时接着点怎么算。写法同 cardRow.test.mjs。
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { actionsFix, fixableTrackers, freelyCounted, freeTokens, settledByRules, trackerFix, withReason } = await vite.ssrLoadModule("/src/table/manual.ts");
+const { actionsFix, fixableTrackers, freelyCounted, freeObjects, settledByRules, trackerFix, withReason } = await vite.ssrLoadModule("/src/table/manual.ts");
 
 const tracker = (id, owner = null, more = {}) => ({ id, name: id, owner, value: 0, ...more });
 const scenario = {
@@ -78,18 +78,22 @@ test("剩余行动只能改成 0 到 2，改回原数就不用改", () => {
   assert.equal(actionsFix(0, 1, actionsFix(0, 1).op).op.actionsLeft, 2);
 });
 
-test("标记只有自由桌面和没有剧本的战役能直接翻面、移除", () => {
-  assert.equal(freeTokens({ mode: "skirmish", freeSetup: true }), true);
-  assert.equal(freeTokens({ mode: "campaign", story: null }), true);
-  assert.equal(freeTokens({ mode: "skirmish" }), false);
-  assert.equal(freeTokens({ mode: "campaign", story: {} }), false);
+test("标记和门只有自由桌面和没有剧本的战役能随手改", () => {
+  assert.equal(freeObjects({ mode: "skirmish", freeSetup: true }), true);
+  assert.equal(freeObjects({ mode: "campaign", story: null }), true);
+  assert.equal(freeObjects({ mode: "skirmish" }), false);
+  assert.equal(freeObjects({ mode: "campaign", story: {} }), false);
 });
 
-test("标记的修正理由写在 correction，剧本里怎么没的照旧写在 reason", () => {
+test("标记和门的修正理由写在 correction，剧本里标记怎么没的照旧写在 reason", () => {
   const remove = { type: "token.remove", tokenId: "t1", reason: "claimed" };
   assert.deepEqual(withReason({ label: "", op: remove }, "点错了"), { ...remove, correction: "点错了" });
   const flip = { type: "token.flip", tokenId: "t1", seq: 7 };
   assert.deepEqual(withReason({ label: "", op: flip }, "点错了"), { ...flip, correction: "点错了" });
+  const move = { type: "token.move", tokenId: "t1", x: 2, y: 3 };
+  assert.deepEqual(withReason({ label: "", op: move }, "放错了"), { ...move, correction: "放错了" });
+  for (const op of [{ type: "door.toggle", doorId: "d1", seq: 7 }, { type: "door.destroy", target: { kind: "door", id: "d1" } }])
+    assert.deepEqual(withReason({ label: "", op }, "点错了"), { ...op, correction: "点错了" });
   const score = { type: "tracker.adjust", trackerId: "vp-p1", delta: 1 };
   assert.deepEqual(withReason({ label: "", op: score }, "记漏了"), { ...score, reason: "记漏了" });
 });
