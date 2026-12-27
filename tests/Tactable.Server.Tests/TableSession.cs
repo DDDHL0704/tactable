@@ -58,10 +58,10 @@ internal sealed class TableSession : IAsyncDisposable
 
     public ValueTask DisposeAsync() => connection.DisposeAsync();
 
-    public static async Task<string> Create(HttpClient http, CancellationToken token, string mode = "skirmish", string packageId = "demo")
+    public static async Task<string> Create(HttpClient http, CancellationToken token, string mode = "skirmish", string packageId = "demo", bool freeSetup = true)
     {
         using var response = await http.PostAsJsonAsync("/api/rooms",
-            new { name = "货运站", mode, packageId, scenarioId = "supplies" }, token);
+            new { name = "货运站", mode, packageId, scenarioId = "supplies", freeSetup }, token);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<RoomCreated>(cancellationToken: token))!.RoomId;
     }

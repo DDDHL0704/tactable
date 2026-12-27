@@ -104,7 +104,7 @@ public sealed class SeededSetupTests : IDisposable
         {
             Id = id, MapId = $"map-{id}", Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
         }).ToArray();
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Maps = [.. demo.Maps, .. missions.Select(m => demo.Maps[0] with { Id = m.MapId })],
             Scenarios = [start, .. missions],
@@ -113,6 +113,7 @@ public sealed class SeededSetupTests : IDisposable
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         StartReplay(game.App, seed);
         var before = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var result = await game.Choose(game.Red, before, initiative);

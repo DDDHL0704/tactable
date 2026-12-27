@@ -25,7 +25,10 @@ internal sealed partial class EffectExecution
             JsonValueKind.False => false,
             _ => state.Steps.Count > 1
         };
-        var start = resolveHooks ? rules.AppendedHookIndex : 0;
+        // 一次范围伤害要先命中全部目标，再一起处理响应。否则首个目标就可能提前触发判胜。
+        if (Step.DamageStep is { } shared && state.Steps.Count > 1 && state.Steps[1].DamageStep == shared)
+            resolveHooks = false;
+        var start = Step.DamageHookStart ?? rules.AppendedHookIndex;
         if (area || target.Kind == "door")
             new BoardActions(rules.Room, Board, Seat, default, rules)
                 .ApplyAreaTargetDamage(AsAttackTarget(target)!, amount, Audience, Source.FigureId, "效果");

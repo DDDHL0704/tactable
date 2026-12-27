@@ -132,7 +132,7 @@ public sealed class SkirmishRegionTests
         {
             Zones = [new("p1", "北区", [[0, 0]]), new("p2", "南区", [[11, 9]])]
         };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             Cards = [.. demo.Cards, upgrade], Scenarios = [start, mission],
             Units = demo.Units.Select(u => u.Id == "p2-unit-3" ? u with { Cost = 9 } : u).ToArray(),
@@ -150,6 +150,7 @@ public sealed class SkirmishRegionTests
         await game.Group("p2", 3);
         await game.Blue.Apply(new { type = "card.add", defId = "scout", zoneId = "p2-play" }, game.Token);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var drawn = await game.Choose(game.Red, await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token), "p2");
         // 蓝方选了原来标给红方的北区，红方去南区。
         var chosen = await game.Choose(game.Blue, await game.Pending(game.Blue, drawn), "p1");

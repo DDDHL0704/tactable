@@ -161,7 +161,7 @@ public sealed class SkirmishTokenFaceTests
         var demo = WithSecret(await game.Demo());
         var start = demo.Scenarios.Single(s => s.Id == "supplies");
         var dark = start with { Tokens = [.. start.Tokens, new(SecretId, 4, 2) { FaceUp = false }] };
-        await game.Join(demo with
+        await game.JoinStandard(demo with
         {
             // 双方同费，掷先手骰后立刻抽任务。
             Units = demo.Units.Select(u => u with { Cost = 3 }).ToArray(),
@@ -178,15 +178,17 @@ public sealed class SkirmishTokenFaceTests
         await game.Group("p1", 1);
         await game.Group("p2", 1);
         await game.Decks();
-        var red = await game.Red.Apply(new { type = "dice.roll", dice = new[] { "guard" }, label = "看一眼" }, game.Token);
+        var red = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var blue = await game.Blue.View(v => v.Seq == red.Seq, game.Token);
         if (drawn)
         {
             Assert.DoesNotContain(red.Tokens, t => !t.FaceUp);
-            red = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+            blue = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+            red = await game.Red.View(v => v.Seq == blue.Seq, game.Token);
         }
         var id = Assert.Single(red.Tokens, t => !t.FaceUp).Id;
         AssertHidden(red, id, 4, 2);
-        AssertHidden(await game.Blue.View(v => v.Seq == red.Seq, game.Token), id, 4, 2);
+        AssertHidden(blue, id, 4, 2);
         AssertHidden(await game.Restart(), id, 4, 2);
     }
 

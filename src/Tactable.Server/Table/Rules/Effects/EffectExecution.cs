@@ -9,7 +9,8 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
     int AbilityDepth = 0, int? AttacksLeft = null, string? Seat = null, EffectSeatLoop? SeatLoop = null,
-    string? AbilityId = null, EffectCompletion? FinishAbility = null);
+    string? AbilityId = null, EffectCompletion? FinishAbility = null, int? DamageStep = null,
+    int? DamageHookStart = null);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
@@ -442,7 +443,8 @@ internal static partial class EffectRuntime
 
     // 规则参考手册第 2、3 页。只限制牌面特殊行动。任务本身的互动或检定可以重试。
     internal static bool IsSpecialAction(EffectDef definition) =>
-        definition.Source.Kind is "unit" or "card" or "condition" && definition.Mode == "activated"
+        (definition.SpecialAction || definition.Source.Kind is "unit" or "card" or "condition")
+        && definition.Mode == "activated"
         && definition.Timing.Contains(RuleTiming.EffectActivate) && EffectExecution.ActionCost(definition.Cost) > 0;
 
     internal static EffectLimits? EffectiveLimits(EffectDef definition)
@@ -617,8 +619,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             {
                 // 同一步里的范围伤害同时结算，随后单独击败来源则是下一步。
                 if (rules.Room.Mode == "skirmish")
-                    rules.BeginDamageStep();
-                execute(this);
+                    rules.RunDamageStep(step.DamageStep, () => execute(this));
+                else
+                    execute(this);
             }
             if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;

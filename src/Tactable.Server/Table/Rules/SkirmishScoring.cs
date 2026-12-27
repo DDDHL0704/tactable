@@ -53,7 +53,7 @@ internal static class SkirmishScoring
             blueLost = blueStep < redStep;
         }
         // 额外胜利分只参与判胜，不写进已得分。
-        long Score(string seat) => (long)EffectRuntime.TrackerValue(board, $"vp-{seat}") + SkirmishBonusPoints.Total(board, seat)
+        long Score(string seat) => SkirmishBonusPoints.Score(board, seat)
             + awards.Where(a => a.Seat == seat).Sum(a => (long)a.Points);
         var red = Score("p1");
         var blue = Score("p2");

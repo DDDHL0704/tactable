@@ -83,7 +83,7 @@
 | GET | `/api/assets/{assetId}` | 取文件，带长缓存头。GLB 的 `Content-Type` 是 `model/gltf-binary` |
 | GET | `/api/rooms` | 没归档、没结算的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt, finished?}]`。已经分出胜负的带 `finished: true`，撤销回对局后不再带 |
 | GET | `/api/rooms/{roomId}/package` | 房间开局时的内容包公开快照，已结算房间仍可读取。和 `/api/packages/{id}` 一样支持 gzip、br 压缩和 `ETag`，快照没变时返回 304。未知或已归档的房间返回 404 |
-| POST | `/api/rooms` | `{name, mode, packageId, scenarioId}` → `{roomId, code}` |
+| POST | `/api/rooms` | `{name, mode, packageId, scenarioId, freeSetup?: boolean}` → `{roomId, code}` |
 | POST | `/api/rooms/{roomId}/archive` | 结束并隐藏房间 |
 
 `mode` 是 `skirmish`（遭遇战）或 `campaign`（战役）。
@@ -182,6 +182,7 @@
 - 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
 - `massive?: boolean` 标记巨型单位，省略时视为 false。移动时可穿过阻挡和不可通行地形及对应地形边，困难地形和敌方占格不加费。墙和关闭的门仍挡路，不能经过其他巨型棋子的占格。移动结束和部署落位时可推离非巨型棋子。向巨型棋子或从巨型棋子画视线时，沿途棋子不挡线，沿途阻挡地形仍挡线。巨型棋子所在的阻挡格可作视线和测距端点。这些规则不授予机动关键字。
+- 单位可填 `allySpeedBonus: {tag, amount}`。`tag` 是非空标签，`amount` 是正整数。来源在场且未失能时，其他同方、带指定标签的棋子速度增加 `amount`。同一来源定义只加一次。普通移动和插入移动都按当前盘面计算，不再另配激活开始的速度修正。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
@@ -301,7 +302,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 秘密议程还可在 `figure.defeated` 以 `groupAttachment: "available"`、`groupAttachmentSeat: "source"` 及 `mode: "triggered"` 配置单个 `attachToGroup`。仅向该组所属的指挥方询问是否附到刚发生减员且仍在场的组，跳过时不公开手牌。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
-- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
+- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。场景、任务、故事书以 `source.activationActor: true` 授予当前棋子且消耗行动的能力可在效果上标 `specialAction: true`，同样受禁用、次数限制，并在完成后触发特殊行动响应。普通互动、花移动点和轮末操作不标。
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - `limits.perRoundPerGroup` 填正整数，用于单位效果，或带 `source.activationActor: true` 的任务主动效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
@@ -332,6 +333,7 @@ type EffectOp = { type: string; [key: string]: unknown };
   - 场景来源只能用 `blockInteraction`，省略 `target` 时限制所有棋子。检查开门时提供 `interact.targetKind: "door"` 和门的编号 `interact.target`，其余互动不提供。比编号可以只限制某一扇门，比如只对室内的棋子上锁。例如部署区外的棋子不能互动开门：`conditions` 写成“`interact.targetKind` 等于 `door`，且 `interact.figure` 不在双方部署区”。
 - `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。剧情标记的 `controlled` 条件和遭遇战终端都调用该只读查询。省略 `target` 时仅排除来源棋子。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
+- 同伴不遮挡视线，同格其他棋子照常遮挡。同伴不作为独立的常规激活组或插入组，仍可随所属组或由能力明确激活。职业、物品和补给牌不能把使用权泛授予同伴。指定 `source.companion` 或 `source.companion.<unitDefId>` 的授权和被动受益不受影响。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子、`move.action` 的行动棋子或 `activation.start` 刚开始激活的棋子。后一种用 `mode: "activated"`，可选择发动或跳过，可用 `source.speed` 读取该棋子的当前速度。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - 正面场上牌的 `activated` 效果也可以在 `attack.dicePool` 用 `source.grantTo` 筛选持牌方本次攻击的在场棋子。由实际攻击者所属座位确认发动并选择骰子，`cost.strain` 由该棋子支付。用 `attack.dicePool.attack > 0` 检查当前攻击骰池还有可换的骰子。
 - 场上牌可用 `source.duringAnyActivation: true` 让持牌方在任一方棋子激活期间使用 `effect.activate`。仅支持以 `cost.exhaustForTask: true` 为唯一费用的主动效果，不与授予能力或部署组附属混用。攻击、部署和待选期间没有该入口。持牌方从自己的 `action.available` 发动，当前激活棋子和剩余行动数保持不变。
@@ -375,6 +377,7 @@ type EffectOp = { type: string; [key: string]: unknown };
   - 一张牌结算完，还有能打的就再列一次。打过的同名牌不再列出。响应之间夹着会生效的其他效果时，先结算那个效果，再列后面的牌。
   - 这些选项和取消响应、选实体牌的选项都带 `options[].cardId`，值是要打的手牌实例编号。借用的牌在对手公开弃牌区里找。对方和旁观者收到的 `optionCount` 固定为 0，不透露有几张。
 - 遭遇战指令牌响应 `source.commandResponse: "afterSpecial"` 仅用于 `special.after`，须设置 `commandUser.duringActivation: true`。当前棋子花行动发动的特殊能力、花行动打出的指令牌或弃置状态行动全部结算完毕后，由该棋子响应一次。普通行动、未支付行动的效果、被取消的指令牌和插入行动不触发。
+- 遭遇战指令牌可设 `commandUser.declareAttack`（`any`、`melee` 或 `ranged`）或 `commandUser.declareAbility`（主动效果编号）。两者互斥，只配一个给自己加状态的出牌效果。正常激活时由当前棋子单独出牌，按加状态后的合法目标预检，出牌成功随即宣告并照常支付行动。插入攻击和追加攻击会在选目标前给攻击者单独询问可用的攻击指令，沿用原攻击的额度和目标限制。
 - 指令牌响应 `source.commandResponse: "effectUser"` 仅用于 `effect.after`，须配置 `commandUser`。单位主动能力全部结算后，按 `effect.figure` 检查本方原使用者。可用 `effect.id` 限定能力。通过 `completion.targetRef` 导出原目标时，首步追加攻击可用 `effect.target` 锁定目标，并设置 `requireCandidate: true`，目标失效时不询问。
 - 指令牌响应 `source.commandResponse: "exchange"` 仅用于 `effect.after`。原效果须为单项 `exchangeCommandDiscards` 并设置 `completion.targetRef: "exchange.payment"`。双方实际弃牌后，`effect.target` 指向本次支付的己方牌实例。用 `effect.figure` 核对使用者，并可按 `effect.id` 限定来源效果。跳过支付或该实例已不在本方公开弃牌区时不询问。
 - 持牌方私下选择打出或跳过。首项操作须为 `returnExchangePayment`。打出后沿用取消流程，取消或跳过不撤回原支付，整批撤销时一并恢复。
@@ -698,7 +701,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?`、`roller?`（棋子引用） |
 | `test` | `attribute` 或 `attributes`、`target`（仅 `mission.event` 可改填 `heroRole` 岗位 ID，直接由任职英雄检定，离图也有效。无有效人选时跳过并向 `storeAs` 写 0）、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。`successModifier?` 为有符号整数，与疲劳奖励和检定响应合计后应用，最终成功数最低为零，骰面数不变。`strainBonus?` 可填 `{cost, successes}` 固定支付，或 `{maxCost, successesPerCost}` 选择额度，两项均为正整数。选择额度时，检定英雄的控制方可在 0 至 `maxCost` 点间选择，且不能超过剩余耐力，每点增加 `successesPerCost` 个成功。费用在创建骰记录前通过通用效果待选处理，所获成功数计入 `test.successModifier`。费用窗口不使用 `strainBonus`。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。岗位检定可加 `adjacentAllies: true`。仅在该次检定的三个响应窗口内，同方任职英雄、换图暂收的开场盟友及在场友军彼此视为相邻、距离 1 且有视线。响应沿用持有者及实际费用，不改变落点。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正）。指挥方在 `deploy.cost` 对本次 `deploy` 改价还可指定 `figureCount`，为 1 到组人数的整数，同次只能指定一次，不与 `duration` 合用 |
-| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子、标记物或部署组 `target`，或牌实例引用 `card` |
+| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子、标记物或部署组 `target`，或牌实例引用 `card`。发放一枚普通标记时可设正整数 `supplyLimit`，同种标记按全场合计，到上限不再增加。加 `moveExisting: true` 时可选从其他位置挪一枚，也可跳过。 |
 | `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。同一棋子可接收多枚。默认每种最多选一次。可用 `powerId` 固定发放一种强化，允许重复，不能同时按防御骰分配。可填 `powerByDefenseDie`，键为防御骰编号，值为强化编号。此时只列当前面含匹配防御骰的棋子，每枚只选匹配的强化，允许重复。此操作作为首步且没有匹配棋子时跳过费用和待选。 |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |
@@ -943,7 +946,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 |---|---|---|
 | `group.create` | `unitDefId, owner, label?` | 建部署组，按单位卡的 `figures` 生成棋子，放在备战区（坐标为 null） |
 | `group.remove` | `groupId` | 删组和它的棋子 |
-| `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
+| `group.setActivated` | `groupId, activated, reason?` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数。可填修正理由，双方日志可见 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
@@ -987,15 +990,16 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `roll.modify` | `rollId, damage?, surge?, accuracy?, block?, evade?, dodge?, pierce?, surgeSpent?, note?` | 手动修正，都是增减量 |
 | `attack.apply` | `rollId` | 把净伤害记到目标身上，标记已结算 |
 | `tracker.create` | `name, owner?, value` | |
-| `tracker.set` | `trackerId, value` | |
-| `tracker.adjust` | `trackerId, delta` | |
+| `tracker.set` | `trackerId, value, reason?` | 可填修正理由，双方日志可见。私有计数器的名称和数值仍保密 |
+| `tracker.adjust` | `trackerId, delta, reason?` | 修正理由同 `tracker.set`，省略时沿用原日志 |
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
 | `status.deploy` | `groupId, cells?, regionId?, chooseCells?` | 战役状态阶段和剧本部署窗口内由 p1 使用。默认部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]`。费用效果指定人数时只部署前几枚，落点可给实际数量，给满组数量时只取前几格。余员标记 `awaitingReinforcement: true`，不触发击败。组内还有在场棋子时可以按现有规则增援，全部离场后仍按原限制重新部署 |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
 | `status.reinforce` | `groupId, cell?, regionId?, chooseCells?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
-| `skirmish.prepare` | 无 | 双方入座并在备战区组军后，任一方可开始标准开场。按第 9 节校验、定先手、选区并依次部署。 |
+| `skirmish.prepare` | 无 | 双方入座后各确认自己的阵容。第二席确认后同时公开，按第 9 节定先手、选区、部署。撤销部署后用同一操作重新部署。 |
+| `skirmish.unready` | 无 | 双方公开前，已确认的一方可取消准备并修改自己的阵容。 |
 | `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。可选部署期间，指挥官方可使用已列出的同伴部署效果。 |
@@ -1377,7 +1381,16 @@ type Roll = {
 
 **遭遇战标准开场**
 
-双方入座并在备战区建组，尚未摆放棋子，场景有两个非空部署区或已配置双方的任务牌堆时，任一方可发 `skirmish.prepare`。服务端按以下顺序结算。已经手摆的对局沿用自由开场和 `skirmish.setupComplete`。
+遭遇战场景有两个非空部署区或配置了双方任务牌堆时，新房间默认先分别组军。按规则参考手册第 18 页，双方确认后同时公开。建房选 `freeSetup: true` 则用自由桌面，允许手摆并用 `skirmish.setupComplete` 完成开场。只有明确选了自由桌面的遭遇战房间才在 `TableView` 返回 `freeSetup: true`，重连和重启后保留，再来一局时建房沿用。没有标准部署条件的场景仍可手摆。升级前已公开阵容的旧房间沿用原流程，双方入座、备战区各有组且未摆棋时，任一方仍可发 `skirmish.prepare` 开始部署。
+
+`TableView.skirmishReadySeats` 有四种状态。
+
+- 省略或为 `null` 时不在保密组军期。标准开场已公开、自由桌面和战役都属于这种情况。
+- `[]` 表示双方正在准备。
+- `["p1"]` 或 `["p2"]` 表示该席已确认。该席须先取消准备才能编辑。
+- `["p1","p2"]` 表示撤销了已公开的部署。双方阵容锁定，只能重新部署，不能取消准备或继续撤回组军。
+
+组军期快照、推送、牌区数量、操作日志和撤销提示只含本方阵容信息。观众看不到任何一方的阵容。未确认的一方可操作本方的 `group.create`、`group.remove`、`plan.apply`、`card.add`、`card.removeInstance`、`card.move`、`card.draw`、`card.shuffle`，不能手摆。撤销只允许本人撤销最近一步。自己的组或牌区未清空时不能离座或换座。首次确认只检查本方，另一席确认时复核双方，全部通过才公开并继续以下步骤。
 
 1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; allowedArmyUnitIds?: string[]; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; commandDrawSearchTag?: string; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; transferOnDefeat?: boolean; openingCommandId?: string; deployAfterSpentGroups?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。标准开场可用 `allowedArmyUnitIds` 限制本方所有部署组（含备战区，不含同伴和升级牌）。名单为不重复的遭遇战部署单位定义编号，至少一个，多张限制须同时满足。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
@@ -1758,7 +1771,7 @@ type Roll = {
 | PUT | `/api/plans/{id}` | 提交 `{name, packageId, groups, cards}` 并返回保存后的方案。新方案的 `id` 由客户端生成 UUID |
 | DELETE | `/api/plans/{id}` | 删除自己的方案，成功返回 HTTP 204 |
 | SignalR | `Do({type: "campaign.settle", sides, notes?})` | 提交双方最终资料，返回 `Result` |
-| SignalR | `Do({type: "plan.apply", planId})` | 将自己的方案载入当前座位，返回 `Result` |
+| SignalR | `Do({type: "plan.apply", planId})` | 载入自己的方案。保密组军期替换本方，其他阶段追加。返回 `Result` |
 
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
 
@@ -1829,11 +1842,11 @@ type CampaignTask = {
 }
 ```
 
-`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误时整次载入失败。战役房间里单位的 `side` 非空且与当前座位不同，也整次载入失败。遭遇战不看 `side`。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
+`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误时整次载入失败。战役房间里单位的 `side` 非空且与当前座位不同，也整次载入失败。遭遇战不看 `side`。保密组军期仅未确认的一方可载入。整份校验通过后，先清空本方部署组、棋子和各牌区，再装入新方案。失败时保留原阵容，对方始终不受影响。自由桌面、战役及其他允许载入的阶段仍追加部署组和牌库卡牌。每组和每张卡使用新生成的实例 id。
 
 ### 撤销和重启
 
-- `plan.apply` 将一次载入作为一个桌面操作记日志和递增 `seq`。桌面 `undo` 可以一次撤销这批组和卡。前端防止连续点击载入。战役结算是任务结束点，结算后的桌面拒绝所有 `Do`，返回“任务已结算”。`Chat` 和 `Ping` 照常。战役存档、历史任务和保存的方案独立写入 SQLite，房间 `undo` 只作用于桌面。
+- `plan.apply` 将一次载入作为一个桌面操作记日志和递增 `seq`。桌面 `undo` 可一次撤销这批组和卡，替换前的本方阵容和所有牌区随之还原。前端防止连续点击载入。战役结算是任务结束点，结算后的桌面拒绝所有 `Do`，返回“任务已结算”。`Chat` 和 `Ping` 照常。战役存档、历史任务和保存的方案独立写入 SQLite，房间 `undo` 只作用于桌面。
 - 服务重启后，存档、任务记录、保存的方案、活跃房间关联和最后的桌面快照都能恢复，玩家用原 UUID 重连。重启后仍能撤销最近的步骤，任务结算后清空撤销记录。
 
 ## 11. 战役剧本

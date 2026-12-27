@@ -14,6 +14,63 @@ namespace Tactable.Server.Tests;
 public sealed class EffectRuntimeTests
 {
     [Theory]
+    [InlineData(2, 2, 0, 2)]
+    [InlineData(8, 4, 3, 5)]
+    [InlineData(8, 4, 4, 4)]
+    public async Task MarkerSupplyIsSharedAcrossFigures(int limit, int carried, int other, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var gain = Effect("gain", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"charge","delta":1,"supplyLimit":LIMIT,"target":{"kind":"self"}}"""
+                .Replace("LIMIT", limit.ToString()));
+        var room = TestRoom(package with { Effects = [gain] });
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1) with { Markers = [new("charge", "充能", carried)] };
+        room.Board.Figures.Add(actor);
+        if (other > 0)
+            room.Board.Figures.Add(NoticeFigure("other", "other-group", "p2", Enemy, 2, 1)
+                with { Markers = [new("charge", "充能", other)] });
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("supply"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "supply", new("p1", actor.Id));
+        rules.Drain();
+        Assert.Equal(expected, InstanceMarkers.Count(room.Board.Figures[0].Markers, "charge"));
+    }
+
+    [Theory]
+    [InlineData("tool")]
+    [InlineData("crate")]
+    [InlineData("@skip")]
+    public async Task EmptySupplyAllowsMovingOneMarkerOrLeavingBothInPlace(string choice)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var gain = Effect("gain", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"changeMarker","markerId":"charge","delta":1,"supplyLimit":2,"moveExisting":true,"target":{"kind":"self"}}""");
+        var room = TestRoom(package with { Effects = [gain] });
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        var play = room.Board.Zones.Single(zone => zone.Id == "p1-play");
+        play.Cards.Add(new("tool", "p1-card-01", true, false) { Markers = [new("charge", "充能", 1)] });
+        room.Board.Tokens.Add(new("crate", null, "箱子", null, 2, 1, true, null) { Markers = [new("charge", "充能", 1)] });
+        var batch = new RuleBatch("supply");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "supply", new("p1", actor.Id));
+        rules.Drain();
+        Assert.Equal(["crate", "tool", "@skip"], batch.Choice!.Options!.Select(item => item.Id));
+        Assert.Null(room.Board.Figures[0].Markers);
+        rules.Resolve(choice);
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(choice == "@skip" ? 0 : 1, InstanceMarkers.Count(room.Board.Figures[0].Markers, "charge"));
+        Assert.Equal(choice == "crate" ? 0 : 1, InstanceMarkers.Count(room.Board.Tokens[0].Markers, "charge"));
+        Assert.Equal(choice == "tool" ? 0 : 1, InstanceMarkers.Count(play.Cards[0].Markers, "charge"));
+    }
+
+    [Theory]
     [InlineData(true, true, 1)]
     [InlineData(true, false, 0)]
     [InlineData(false, true, 0)]
@@ -10514,6 +10571,9 @@ public sealed class EffectRuntimeTests
     [InlineData("command")]
     [InlineData("free")]
     [InlineData("discard")]
+    [InlineData("scenario")]
+    [InlineData("restricted")]
+    [InlineData("interact")]
     public async Task AfterSpecialRespondsOnceAndWaitsForAdditionalAction(string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -10528,6 +10588,12 @@ public sealed class EffectRuntimeTests
             Mode = "activated", Cost = mode == "free" ? null : new("action", 1) { CountsAsAttack = mode == "attackLimit" },
             Completion = new(null)
         };
+        if (mode is "scenario" or "restricted" or "interact")
+            ability = ability with
+            {
+                Source = new("scenario", "supplies") { ActivationActor = true },
+                Completion = null, SpecialAction = mode != "interact"
+            };
         var command = Effect("order", "card", other, RuleTiming.CommandCardPlay, bonus)
             with { Cost = new("action", 2) };
         var response = Effect("follow", "card", card, RuleTiming.SpecialAfter,
@@ -10537,7 +10603,8 @@ public sealed class EffectRuntimeTests
             with { Source = new("card", card) { CommandResponse = "afterSpecial" } };
         var room = await Create(http, token, [ability, command, response], demo => demo with
         {
-            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa")],
+            Conditions = [.. demo.Conditions, new("stunned", "眩晕", "#8866aa"),
+                new("limited", "限制", "#334455") { PreventSpecialActions = true }],
             Cards = demo.Cards.Select(c => c.Id is card or other ? c with
             {
                 Cost = 0, CommandUser = new(null, null, null) { AnyFigure = true, DuringActivation = true }
@@ -10549,7 +10616,14 @@ public sealed class EffectRuntimeTests
         var figureId = actor.FigureIds[0];
         await Place(red, "p2", 2, 1, token);
         await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = card }, token);
+        if (mode is "restricted" or "interact")
+            await red.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "limited" } }, token);
         var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "restricted")
+        {
+            Assert.DoesNotContain(view.Action.Available, a => a.Type == "effect.activate");
+            return;
+        }
         if (mode == "last")
         {
             view = await red.Apply(new { type = "action.move" }, token);
@@ -10571,10 +10645,10 @@ public sealed class EffectRuntimeTests
             var action = Assert.Single(view.Action.Available, a => a.Type == "effect.activate");
             view = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
         }
-        if (mode == "free")
+        if (mode is "free" or "interact")
         {
             Assert.Null(view.Action.Choice);
-            Assert.Equal(2, view.Action.ActionsLeft);
+            Assert.Equal(mode == "free" ? 2 : 1, view.Action.ActionsLeft);
             return;
         }
         var left = mode is "last" or "command" ? 0 : 1;
@@ -14043,6 +14117,68 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task NewlyDeployedCompanionDoesNotTakeAnIndependentTurn()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var owner = NoticeFigure("owner", "owner-group", "p1", Unit, 1, 1);
+        var helper = NoticeFigure("helper", "helper-group", "p1", Unit, 2, 1);
+        room.Board.Figures.AddRange([owner, helper]);
+        room.Board.Groups.AddRange([
+            new(owner.GroupId, "p1", Unit, "普通组", false, [owner.Id]),
+            new(helper.GroupId, "p1", Unit, "同伴组", false, [helper.Id]) { CompanionOfFigureId = owner.Id }
+        ]);
+
+        Assert.Equal(owner.GroupId, Assert.Single(BoardActions.ReadyRegularActivationGroups(room.Board)).Id);
+        Assert.False(ActionEngine.CanInsertGroup(room.Board, room.Board.Groups[1], "p1"));
+    }
+
+    [Theory]
+    [InlineData(false, "class")]
+    [InlineData(true, "class")]
+    [InlineData(true, "armor")]
+    [InlineData(true, "supply")]
+    public async Task GeneralCardGrantsExcludeCompanions(bool companion, string kind)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0] with { Id = "field-tool", ItemCategory = kind == "armor" ? "armor" : null };
+        var effect = Effect("tool", "card", card.Id, RuleTiming.EffectActivate,
+            """{"type":"changeMarker","markerId":"tool-charge","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Mode = "activated",
+            Source = new("card", card.Id) { GrantTo = new("playerChoice") { ObjectKind = "figure" } }
+        };
+        var side = new StorySide("演习方", null, null, null, null);
+        var book = new Storybook("practice", "演习", null, new("演习", null), new(side, side), null, [], null, null)
+        {
+            Preparation = new([new("class", "heroClass", "xp", kind == "class" ? [card.Id] : [], Unit, null, null)],
+                null, null, new(0, 0, 0, 0), null)
+        };
+        var room = TestRoom(package with { Cards = [.. package.Cards, card], Effects = [effect], Storybooks = [book] });
+        room = room with { Mode = "campaign", Board = room.Board with { Story = new(book.Id, "supplies", 1) } };
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        room.Board.Groups.Add(new(actor.GroupId, "p1", Unit, "行动组", false, [actor.Id])
+            { CompanionOfFigureId = companion ? "owner" : null });
+        room.Board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(
+            new CardView("tool", card.Id, true, false) { Supply = kind == "supply" });
+        var window = new EffectWindow("p1", actor.Id, EffectId: effect.Id,
+            Values: EffectRuntime.Fields(("activation.figure", actor.Id)));
+        var trigger = new RuleTrigger(RuleTiming.EffectActivate, "activation",
+            JsonSerializer.SerializeToElement(window, Database.Json), "p1");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("tool"));
+        var offered = EffectRuntime.Discover(rules, trigger, offerActivated: true);
+        if (companion)
+            Assert.Empty(offered);
+        else
+            Assert.Single(offered);
+    }
+
+    [Fact]
     public async Task AttachedCardCanGrantAnActivatedEffectToItsBoundCompanion()
     {
         await using var app = new TactableApp();
@@ -15725,6 +15861,83 @@ public sealed class EffectRuntimeTests
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Null(In(undone, "hand").AttachedToGroupId);
         Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Theory]
+    [InlineData("attack")]
+    [InlineData("wrongType")]
+    [InlineData("inserted")]
+    [InlineData("extra")]
+    [InlineData("ability")]
+    public async Task DeclarationCommandStartsOnlyItsMatchingAction(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var effects = new List<EffectDef>
+        {
+            Effect("enabler", "card", card, RuleTiming.CommandCardPlay,
+                """{"type":"applyCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}""") with
+            {
+                Conditions = new("compare") { Ref = "card.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.card" }) }
+            },
+            Effect("clear", "condition", "stalled", RuleTiming.AttackAfter,
+                """{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}"""),
+            Effect("sight", "condition", "stalled", RuleTiming.AttackTargetCheck,
+                """{"type":"modifyAttackSight","ignoreFigures":true}""") with { Mode = "passive" },
+            Effect("signal", "unit", Unit, RuleTiming.EffectActivate,
+                """{"type":"removeCondition","target":{"kind":"self","objectKind":"figure"},"conditionId":"stalled"}""",
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""") with { Mode = "activated" }
+        };
+        if (mode is "inserted" or "extra")
+            effects.Add(Effect("order", "unit", Unit, RuleTiming.ActivationStart, mode == "inserted"
+                ? """{"type":"insertAction","actionKind":"attack","target":{"kind":"self"}}"""
+                : """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}""") with
+            {
+                Conditions = new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            });
+        var room = await Create(http, token, [.. effects], demo => demo with
+        {
+            Cards = demo.Cards.Select(c => c.Id == card ? c with
+            {
+                CommandUser = new(null, null, null) { AnyFigure = true,
+                    DeclareAttack = mode == "ability" ? null : mode == "wrongType" ? "melee" : "ranged",
+                    DeclareAbility = mode == "ability" ? "signal" : null }
+            } : c).ToArray(),
+            Units = demo.Units.Select(u => u with { Size = new(1, 1), Figures = 1, Health = 20,
+                Attack = new("ranged", ["strike"]), Surges = [], Defense = [] }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p1", 2, 1, token);
+        var target = await Place(red, "p2", 3, 1, token);
+        var hand = await red.Apply(new { type = "card.add", defId = card, zoneId = "p1-hand" }, token);
+        var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
+        var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        Assert.False((await red.Do(play, token)).Ok);
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (mode == "wrongType")
+        {
+            Assert.False((await red.Do(play, token)).Ok);
+            return;
+        }
+        if (mode == "inserted")
+            view = await red.Apply(Choose(view, "attack"), token);
+        view = await red.Apply(mode is "inserted" or "extra" ? Choose(view, cardId) : play, token);
+        if (mode == "ability")
+            Assert.Equal(2, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+        else
+        {
+            var roll = Assert.Single(view.Rolls);
+            Assert.Equal(actor.FigureIds[0], roll.AttackerFigureId);
+            Assert.Equal(target.FigureIds[0], roll.TargetFigureId);
+        }
+        Assert.DoesNotContain("stalled", view.Figures.Single(f => f.Id == actor.FigureIds[0]).Conditions);
     }
 
     [Fact]

@@ -109,7 +109,7 @@ public sealed class SkirmishTrackerTests
     {
         await using var game = new Game();
         var package = await Package(game, [Fog]);
-        await game.Join(package with
+        await game.JoinStandard(package with
         {
             Dice = (await game.Demo()).Dice,
             // 蓝方费用更高，固定由红方决定先手，不靠掷骰。
@@ -124,6 +124,7 @@ public sealed class SkirmishTrackerTests
         await game.Group("p1", 3);
         await game.Group("p2", 3);
         await game.Decks();
+        await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var asked = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
         var drawn = await game.Choose(game.Red, asked, asked.Action.Choice!.Options![0].Id);
         Assert.Equal(["vp-p1", "vp-p2", "favor-p1", "favor-p2"], drawn.Trackers.Select(t => t.Id));

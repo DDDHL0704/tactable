@@ -28,6 +28,7 @@ internal sealed partial class RoomService
         try
         {
             var seat = room.SeatOf(client.PlayerId);
+            room = Rules.SkirmishOpening.ForViewer(room, seat);
             var start = TableGeometry.Target(room.Board, from, seat);
             var end = TableGeometry.Target(room.Board, to, seat);
             var actor = start.FigureId is { } id ? room.Board.Figures.Find(figure => figure.Id == id) : null;

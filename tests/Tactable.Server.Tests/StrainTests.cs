@@ -309,7 +309,7 @@ public sealed class StrainTests
         {
             var created = await opponent.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
             var id = created.Groups[^1].FigureIds[0];
-            await opponent.Apply(new { type = "figure.move", figureId = id, x, y }, token);
+            await opponent.Apply(new { type = "figure.move", figureId = id, x, y, reason = "补记剧本布置" }, token);
             return id;
         }
     }
@@ -366,7 +366,7 @@ public sealed class StrainTests
         await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 1, y = 1, reason = "布置测试棋子" }, token);
         var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var defender = created.Groups[^1].FigureIds[0];
-        await guard.Apply(new { type = "figure.move", figureId = defender, x = 2, y = 1 }, token);
+        await guard.Apply(new { type = "figure.move", figureId = defender, x = 2, y = 1, reason = "补记剧本布置" }, token);
         await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
 
         var view = await hero.Apply(new
@@ -433,7 +433,7 @@ public sealed class StrainTests
         var created = await opponent.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var target = created.Groups[^1].FigureIds[0];
         await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 1, reason = "布置测试棋子" }, token);
-        await opponent.Apply(new { type = "figure.move", figureId = target, x = 3, y = 1 }, token);
+        await opponent.Apply(new { type = "figure.move", figureId = target, x = 3, y = 1, reason = "补记剧本布置" }, token);
         await hero.Apply(new { type = "figure.strain", figureId = figure.Id, amount = 2, mode = "pay" }, token);
         await hero.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
 

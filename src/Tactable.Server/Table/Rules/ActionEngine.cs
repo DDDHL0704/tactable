@@ -535,7 +535,7 @@ internal static class ActionEngine
 
     internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
         group.Owner == seat && BoardActions.CanActivateThisRound(board, group)
-        && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
+        && !group.Activated && !group.IsCompanion && group.SharedActivationWith is null && board.Story?.ResultId is null
         && board.Story?.PendingRoundEndGroups is null && board.Story?.RoundEndGroups.Contains(group.Id) != true
         && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
         && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
@@ -854,6 +854,15 @@ internal static class ActionEngine
         speed += SkirmishCarry.Speed(room, board, figure);
         if (figure.IsWounded)
             speed += CampaignSupply.Bonuses(room, board, figure).Sum(bonus => (long)bonus.WoundedSpeed);
+        // 插入移动不经过本人的激活开始。按来源定义现查，在场多份也只加一次。
+        foreach (var source in room.Package.Units)
+        {
+            if (source.AllySpeedBonus is { } bonus
+                && board.Figures.Any(f => f.UnitDefId == source.Id && f.Owner == figure.Owner && f.Id != figure.Id
+                    && EffectRuntime.InPlay(f) && !f.IsIncapacitated)
+                && EffectRuntime.FigureTags(room, board, figure).Contains(bonus.Tag))
+                speed += bonus.Amount;
+        }
         // 按当前组和牌区计算，增援与退还附属牌不需要另外同步修正。
         foreach (var definition in room.Package.Cards)
         {

@@ -66,6 +66,9 @@ public sealed record UnitDef(
     SurgeDef[] Surges, int Cost, string? Notes)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AllySpeedBonus? AllySpeedBonus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Faction { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -211,6 +214,12 @@ public sealed record CommandCancelDef(bool OpponentOnly, int? MaxCost, string? F
 public sealed record CommandUserDef(string? UnitName, string? Faction, string[]? Tags)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DeclareAttack { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DeclareAbility { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? UnitDefIds { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -249,6 +258,7 @@ public sealed record TimePeriodRange([property: JsonRequired] int Min, [property
 public sealed record SupplyBonus(int ObjectRange = 1, int WoundedSpeed = 0, int WoundedEndurance = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StoreStrainUntil = null);
 
+public sealed record AllySpeedBonus(string Tag, int Amount);
 public sealed record FigureSpeedBonus(int Amount, string? Seat = null, string? Tag = null, bool RequiresAttachment = false);
 
 public sealed record CardDef(
