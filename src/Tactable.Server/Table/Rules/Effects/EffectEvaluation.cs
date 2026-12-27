@@ -480,12 +480,14 @@ internal sealed partial class EffectExecution
                     && (spec.Range is null || distance <= spec.Range && (spec.Range != 1 || !AcrossLookoutWall(item)))
                     && (spec.MinRange is null || distance >= spec.MinRange)) &&
                 (spec.LineOfSight is not { } los ||
-                    // 显式允许看见自己只影响正向选人，不改变攻击视线。
+                    // 允许选自己只影响能力选人，不改变攻击视线。
                     los && spec.IncludeSelf == true && anchor!.Figure is { } origin &&
                         origin.Id == item.Figure?.Id && StatusDeployment.IsOnMap(origin) ||
                     HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
                 (sightDestination is null || item.Figure is { } observer
-                    && HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true)) &&
+                    && (relation == "ally" && spec.IncludeSelf == true && observer.Id == sightDestination.Figure?.Id
+                        && StatusDeployment.IsOnMap(observer)
+                        || HasSight(Geometry(observer), item, sightDestination, spec.IgnoreFigures == true))) &&
                 (spec.AttackableBy is null || item.Figure is not null
                     && spec.AttackableBy.All(reference => CanAttack(Reference(reference), item.Id))) &&
                 (spec.NearFigure is not { } nearby || (nearbyFigures is not null

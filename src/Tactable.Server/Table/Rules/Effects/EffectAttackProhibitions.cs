@@ -7,7 +7,7 @@ internal static partial class EffectRuntime
     internal static IEnumerable<FigureView> VisibleFigures(RuleBatchContext rules, FigureView observer, string owner) =>
         rules.Board.Figures.Where(f => f.Owner == owner && InPlay(f) && !f.IsIncapacitated
             && StoryVisibility.CanSeeGroup(rules.Board, f.GroupId, observer.Owner)
-            && CanFigureSee(rules.Room, rules.Board, observer, f));
+            && (observer.Id == f.Id || CanFigureSee(rules.Room, rules.Board, observer, f)));
 }
 
 internal sealed partial class EffectExecution
