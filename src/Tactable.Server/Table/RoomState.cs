@@ -42,6 +42,9 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public HashSet<string> ReturnedAgendaIds { get; init; } = [];
     public List<int> CampaignCreditPayments { get; init; } = [];
     public string Phase { get; set; } = ActivationPhase;
+    // 剧情已交给状态阶段处理，部署前的响应仍可能跨多次选择。只供顶栏显示。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PreparingStatusDeployment { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public SkirmishResult? SkirmishResult { get; set; }
     public HashSet<string> ControlFlips { get; init; } = [];
@@ -227,7 +230,7 @@ internal sealed record RoomState(
             Doors = SkirmishDoors.View(this, Board),
             Phase = Board.Phase,
             // 阶段开始的待选还没结清，保持原有操作权限和威胁结算时点。
-            StatusStarting = Board.Story?.StatusStartPending == true,
+            StatusStarting = Board.Story?.StatusStartPending == true || Board.PreparingStatusDeployment,
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
             {

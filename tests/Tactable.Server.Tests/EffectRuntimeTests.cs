@@ -1736,9 +1736,14 @@ public sealed class EffectRuntimeTests
         var started = await hero.Apply(new { type = "round.end" }, token);
         var pending = await guard.View(view => view.Seq == started.Seq, token);
         Assert.NotNull(pending.Action.Choice);
+        Assert.True(started.StatusStarting);
+        Assert.True(pending.StatusStarting);
+        Assert.Equal("activation", pending.Phase);
         Assert.Equal(4, pending.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var finished = await guard.Apply(Choose(pending, response), token);
         Assert.Null(finished.Action.Choice);
+        Assert.False(finished.StatusStarting);
+        Assert.Equal("status", finished.Phase);
         Assert.Equal(4 + gained, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.True((await guard.Do(new { type = "round.statusDone" }, token)).Ok);
     }
@@ -1768,6 +1773,7 @@ public sealed class EffectRuntimeTests
         var started = await hero.Apply(new { type = "round.end" }, token);
         var pending = await guard.View(view => view.Seq == started.Seq, token);
         Assert.NotNull(pending.Action.Choice);
+        Assert.True(pending.StatusStarting);
         Assert.Equal(0, pending.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var finished = await guard.Apply(Choose(pending, "activate"), token);
         Assert.Null(finished.Action.Choice);
@@ -1788,6 +1794,7 @@ public sealed class EffectRuntimeTests
         await guard.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
         await guard.Apply(new { type = "tracker.set", trackerId = "threat", value = 19 }, token);
         var pending = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
+        Assert.False(pending.StatusStarting);
         var full = await guard.Apply(Choose(pending, "activate"), token);
         Assert.Equal(20, full.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var unchanged = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
@@ -1832,6 +1839,8 @@ public sealed class EffectRuntimeTests
             Assert.NotNull(pending.Action.Choice?.Id);
             var visible = await officer.View(view => view.Seq == pending.Seq, token);
             Assert.Equal("p2", visible.Action.WaitingFor);
+            Assert.True(pending.StatusStarting);
+            Assert.True(visible.StatusStarting);
             Assert.Equal(0, visible.Trackers.Single(tracker => tracker.Id == "threat").Value);
             seq = pending.Seq;
         }
@@ -1842,12 +1851,21 @@ public sealed class EffectRuntimeTests
         await resumed.Connect(room, "斥候", token);
         await officerAgain.Connect(room, "守卫", token);
         var pendingAgain = await resumed.View(view => view.Seq == seq, token);
+        Assert.True(pendingAgain.StatusStarting);
+        Assert.Equal("activation", pendingAgain.Phase);
         var finished = await resumed.Apply(Choose(pendingAgain, response), token);
         Assert.Null(finished.Action.Choice);
+        Assert.False(finished.StatusStarting);
+        Assert.Equal("status", finished.Phase);
         var officerView = await officerAgain.View(view => view.Seq == finished.Seq && view.Action.Choice is null, token);
         Assert.Equal(gained, officerView.Trackers.Single(tracker => tracker.Id == "threat").Value);
         await officerAgain.Apply(new { type = "round.statusDone" }, token);
         var nextStatus = await resumed.Apply(new { type = "round.end" }, token);
+        Assert.True(nextStatus.StatusStarting);
+        var undone = await resumed.Apply(new { type = "undo" }, token);
+        Assert.False(undone.StatusStarting);
+        Assert.Equal("activation", undone.Phase);
+        nextStatus = await resumed.Apply(new { type = "round.end" }, token);
         var nextFinished = await resumed.Apply(Choose(nextStatus, "@skip"), token);
         officerView = await officerAgain.View(view => view.Seq == nextFinished.Seq && view.Action.Choice is null, token);
         Assert.Equal(gained + 3, officerView.Trackers.Single(tracker => tracker.Id == "threat").Value);

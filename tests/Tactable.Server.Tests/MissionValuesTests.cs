@@ -65,6 +65,7 @@ public sealed class MissionValuesTests
         {
             Assert.All(status.Figures.Where(f => f.Owner == "p1"), f => Assert.True(f.Defeated));
             Assert.Equal("done", status.Story!.Result?.Id);
+            Assert.False(status.StatusStarting);
             return;
         }
 
