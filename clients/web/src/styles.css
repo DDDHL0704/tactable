@@ -2592,12 +2592,13 @@ button.initiative:hover {
   box-shadow: var(--board-shade);
   border-radius: var(--radius-l);
 }
-/* 棋盘上不选字：拖棋子会带出一段选区，下一次按下就被浏览器当成拖这段字，棋子拖不动（RE-025）。 */
+/* 棋盘上不选字：拖棋子会带出一段选区，下一次按下就被浏览器当成拖这段字，棋子拖不动（RE-025）。Safari 只认带前缀的。 */
 .map {
   position: absolute;
   inset: 0;
   overflow: hidden;
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
   cursor: grab;
 }
