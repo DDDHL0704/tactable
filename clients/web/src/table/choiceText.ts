@@ -1,4 +1,4 @@
-// 花涌动这类待选的按钮上写什么。
+// 待选和选目标的按钮上写什么。
 
 /**
  * 带估算的选项拆成两截：前面是花费，后面是得到什么。触屏第一下只摆出估算（armed），前面那截换成“再点确认”。
@@ -13,4 +13,9 @@ export function optionParts(label: string, armed: boolean): [lead: string, gain:
 export function optionLabel(label: string, prompt: string | null | undefined): string {
   const left = label === "结束花费" ? Number(/^剩余 (\d+) 点涌动/.exec(prompt ?? "")?.[1] ?? 0) : 0;
   return left > 0 ? `放弃剩余 ${left} 点` : label;
+}
+
+/** 重名的几项（三个“终端”）光看名字分不清：只给重名的补上行列，写法和日志一样（审计 TAU-068）。 */
+export function placed<T extends { label: string; at: { x: number; y: number } | null }>(items: T[]): T[] {
+  return items.map((n) => (n.at && items.some((m) => m !== n && m.label === n.label) ? { ...n, label: `${n.label}（第 ${n.at.y + 1} 行第 ${n.at.x + 1} 列）` } : n));
 }
