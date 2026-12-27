@@ -226,6 +226,8 @@ internal sealed record RoomState(
             TokenPools = SkirmishTokens.View(this),
             Doors = SkirmishDoors.View(this, Board),
             Phase = Board.Phase,
+            // 阶段开始的待选还没结清，保持原有操作权限和威胁结算时点。
+            StatusStarting = Board.Story?.StatusStartPending == true,
             ActivationTurn = BoardActions.ActivationTurn(Board),
             Action = action with
             {

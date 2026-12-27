@@ -931,11 +931,14 @@ internal sealed partial class StoryEngine
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
             && InRange(figure) && ActionEngine.CanGainMovementPoints(board, figure)
             && (action.RequireAdjacent is null || required.Any(other => Adjacent(figure, other)))).ToArray();
+        if (figures.Length == 0)
+            return null;
         var nearby = Candidates(action.ReduceByAdjacent);
-        // 先为全部棋子冻结额度，再交给玩家逐一选择，前一枚移动不会重算后一枚的额度。
-        foreach (var figure in figures)
+        // 插入移动和事件提示共用同一批额度，前一枚移动不会改变后一枚的额度。
+        var grants = figures.Select(figure => (Figure: figure,
+            Points: Math.Max(0, points - nearby.Count(other => Adjacent(figure, other))))).ToArray();
+        foreach (var (figure, granted) in grants)
         {
-            var granted = Math.Max(0, points - nearby.Count(other => Adjacent(figure, other)));
             if (granted == 0)
                 continue;
             if (board.Activation?.FigureId == figure.Id && action.ChooseSeat is null)
@@ -944,9 +947,20 @@ internal sealed partial class StoryEngine
                 batch!.InsertAction(new(figure.Id, "move", granted, null,
                     ChooseSeat: action.ChooseSeat, CountSpaces: action.CountSpaces));
         }
-        return figures.Length == 0 ? null : new(action.Type, action.CountSpaces
-            ? $"符合条件的 {figures.Length} 枚棋子可各移动至多 {points} 格"
-            : $"符合条件的 {figures.Length} 枚棋子获得至多 {points} 点移动点");
+
+        string Describe(int granted)
+        {
+            var budget = action.CountSpaces ? $"可移动至多 {granted} 格" : $"获得 {granted} 点移动点";
+            if (granted == points)
+                return budget;
+            var side = action.ReduceByAdjacent?.Seat switch { "p1" => "指挥官方", "p2" => "英雄方", _ => "" };
+            return $"{budget}（因相邻的{side}棋子扣减 {points - granted} {(action.CountSpaces ? "格" : "点")}）";
+        }
+
+        if (grants.All(item => item.Points == grants[0].Points))
+            return new(action.Type, $"符合条件的 {grants.Length} 枚棋子{(grants.Length > 1 ? "各" : "")}{Describe(grants[0].Points)}");
+        return new(action.Type, string.Join("；", grants.Select(item =>
+            $"{item.Figure.Label}（{CellLabel.For(item.Figure.X!.Value, item.Figure.Y!.Value)}）{Describe(item.Points)}")));
     }
 
     private void AddActiveMovementPoints(int points) =>

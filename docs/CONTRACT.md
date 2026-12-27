@@ -1181,6 +1181,7 @@ type TableView = {
   mode: "skirmish" | "campaign"; packageId: string; scenarioId: string;
   viewOrder: number; // 当前连接的完整视图顺序，重连后重新计数
   seq: number; round: number; initiative: Seat; phase: "activation" | "status" | "resolution" | "ended";
+  statusStarting?: true;                 // 战役状态阶段开始的待选尚未结清，仅供显示
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
@@ -1736,7 +1737,7 @@ type Roll = {
 
 遭遇战胜利分用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
-战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
+战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。这段待选期间，`TableView.statusStarting` 为 `true`，顶栏显示“状态阶段开始”。此时 `phase` 仍为 `activation`，可用操作仍以 `action.available` 为准。其他时候省略该字段。任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
 
 - 战役 `round.beforeStatus` 在计算本轮应得威胁前触发。可用主动效果响应并使用 `modifyThreatLevel` 影响本轮发放。待选完成后才进入部署和增援。
 - `resource.beforeIncrease` 在战役威胁正向增量入账前触发，可用主动效果响应。此时可读 `resource.id`（`threat`）、`resource.source` 和 `resource.increase`（扣除先前响应后，本次尚待增加的点数）。来源为状态阶段 `status`、开场盟友部署 `openingAlly`、效果操作 `effect`、剧情调整 `mission` 或手动调整 `adjust`。
