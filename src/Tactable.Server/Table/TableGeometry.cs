@@ -14,12 +14,13 @@ internal static partial class TableGeometry
     {
         var map = board.Map;
         var settings = package.Settings?.Geometry;
+        var companions = board.Groups.Where(group => group.IsCompanion).Select(group => group.Id).ToHashSet();
         var massiveUnits = package.Units.Where(unit => unit.Massive).Select(unit => unit.Id).ToHashSet();
         var figures = board.Figures.Where(figure => !figure.Defeated && figure.X is not null && figure.Y is not null)
             .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height))
             {
                 Incapacitated = figure.IsIncapacitated, Mobile = EffectRuntime.IsMobile(board, figure),
-                Massive = massiveUnits.Contains(figure.UnitDefId)
+                Companion = companions.Contains(figure.GroupId), Massive = massiveUnits.Contains(figure.UnitDefId)
             });
 
         // 以前保存的内容包可能带有旧版契约的占位值。
@@ -104,7 +105,7 @@ internal static partial class TableGeometry
         var mobile = MissionInteractions.TokenRef(board, token.Id) is { } reference
             && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
                 .Script?.MobileDistanceEndpointRefs?.Contains(reference) == true;
-        return mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell);
+        return mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.ForObject(cell);
     }
 
     internal static MeasureTarget ObjectSightEndpoint(RoomState room, BoardState board, TokenView token)
@@ -113,7 +114,7 @@ internal static partial class TableGeometry
         var enabled = MissionInteractions.TokenRef(board, token.Id) is { } reference
             && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
                 .Script?.ObjectSightEndpointRefs?.Contains(reference) == true;
-        return enabled ? MeasureTarget.ForMobileObject(cell, allowSight: true) : MeasureTarget.At(cell);
+        return enabled ? MeasureTarget.ForMobileObject(cell, allowSight: true) : MeasureTarget.ForObject(cell);
     }
 
     public static MeasureTarget Target(BoardState board, JsonElement value, string? seat)

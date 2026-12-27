@@ -142,7 +142,16 @@ public sealed partial class BoardGeometry
         CountSpaces(Resolve(from), Resolve(to), from, to);
 
     // 瞭望格只改数格和视线。隔着墙的格仍不相邻。
-    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => NearDistance(from, to) == 1;
+    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => Adjacent(from, to, NearDistance(from, to));
+
+    // 同伴与同格的其他棋子和物件互相相邻。裸坐标仍表示格子，数格仍为零。
+    private bool Adjacent(MeasureTarget from, MeasureTarget to, int? distance) =>
+        distance == 1 || distance == 0 && from.FigureId != to.FigureId
+        && (SharesCellAsCompanion(from, to) || SharesCellAsCompanion(to, from));
+
+    private bool SharesCellAsCompanion(MeasureTarget from, MeasureTarget to) =>
+        from.FigureId is { } id && _figures.TryGetValue(id, out var figure) && figure.Companion
+        && (to.FigureId is not null || to.IsObject);
 
     // 1 格以内就是同格或相邻，所以隔着墙的瞭望格不算。2 格以上按数格。
     public bool IsWithin(MeasureTarget from, MeasureTarget to, int spaces) =>
@@ -158,7 +167,7 @@ public sealed partial class BoardGeometry
         var targets = Resolve(to);
         var distance = CountSpaces(sources, targets, from, to);
         var lines = FindSightLines(sources, targets, from, to, ignoreTargetCellOccupants);
-        return new(distance, _lookouts is null ? distance == 1 : IsAdjacent(from, to), lines is not null, lines);
+        return new(distance, _lookouts is null ? Adjacent(from, to, distance) : IsAdjacent(from, to), lines is not null, lines);
     }
 
     public bool HasSight(MeasureTarget from, MeasureTarget to, Cell? sightOrigin = null, bool ignoreFigures = false,

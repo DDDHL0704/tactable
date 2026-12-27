@@ -4,6 +4,26 @@ namespace Tactable.Geometry.Tests;
 
 public class TraversalTests
 {
+    [Fact]
+    public void CompanionIsAdjacentToOtherOccupantsButNotItsOwnSpace()
+    {
+        var cell = new Cell(0, 0);
+        var board = new BoardGeometry(1, 1, ["."], [],
+            [new Figure("helper", "p1", [cell]) { Companion = true }, new("guard", "p2", [cell])]);
+        var helper = MeasureTarget.ForFigure("helper");
+        var guard = MeasureTarget.ForFigure("guard");
+        var item = MeasureTarget.ForObject(cell);
+        foreach (var other in new[] { guard, item })
+        {
+            Assert.True(board.IsAdjacent(helper, other));
+            Assert.True(board.Measure(other, helper).Adjacent);
+            Assert.Equal(0, board.Distance(helper, other));
+        }
+        Assert.False(board.IsAdjacent(helper, helper));
+        Assert.False(board.IsAdjacent(helper, MeasureTarget.At(cell)));
+        Assert.False(board.IsAdjacent(guard, item));
+    }
+
     [Theory]
     [InlineData("wall", false, false)]
     [InlineData("wall", true, false)]
