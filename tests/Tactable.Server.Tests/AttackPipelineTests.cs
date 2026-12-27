@@ -2107,6 +2107,7 @@ public sealed class AttackPipelineTests
                   "source":{"kind":"unit","ref":"p2-unit-1"},"mode":"triggered",
                   "timing":["attack.roll"],"operations":[
                     {"type":"rerollDie","pool":"defense","count":1,"choose":"required"},
+                    {"type":"resource","target":"p1","resourceId":"vp-p1","delta":1},
                     {"type":"convertRoll","pool":"defense","from":"evade","to":["block","block","evade"],"count":1},
                     {"type":"if","condition":{"type":"all","all":[
                        {"type":"compare","ref":"attack.targetHasMelee","operator":"eq","value":false},
@@ -2125,7 +2126,9 @@ public sealed class AttackPipelineTests
         var attackView = await attacker.Apply(Attack(source.Id, target.Id), token);
         Assert.Equal("p2", attackView.Action.WaitingFor);
         var offered = await defender.View(view => view.Action.Choice?.Kind == "effect", token);
+        Assert.Equal(0, offered.Trackers.Single(t => t.Id == "vp-p1").Value);
         var reroll = await defender.Apply(Choose(offered, "1"), token);
+        Assert.Equal(1, reroll.Trackers.Single(t => t.Id == "vp-p1").Value);
         while (reroll.Action.Choice?.Kind == "surge")
             reroll = await attacker.Apply(Choose(reroll, "finish"), token);
         var roll = Assert.Single(reroll.Rolls);

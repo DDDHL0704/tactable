@@ -32,6 +32,7 @@ internal static partial class EffectRuntime
 {
     internal const string ChoiceHandlerId = "content.effect.resume";
     internal const string AttackContinuationId = "content.effect.resumeAfterAttack";
+    internal const string RerollContinuationId = "content.effect.resumeAfterReroll";
     internal const string MovementContinuationId = "content.effect.resumeAfterMovement";
     internal const string AbilityContinuationId = "content.effect.resumeAfterAbility";
     internal const string DamageContinuationId = "content.effect.resumeAfterDamage";
@@ -622,6 +623,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
             CompleteStep();
+            if (step.Operation.Type == "rerollDie" && state.Trigger.Timing == RuleTiming.AttackRoll && state.Steps.Count > 0)
+            {
+                // 先排好续步，选骰和重掷响应会插在它之前，不能提前看见后续抽牌。
+                RecordUse();
+                rules.ContinueAfterAppendedHooks(rules.AppendedHookIndex, EffectRuntime.RerollContinuationId,
+                    JsonSerializer.SerializeToElement(state, Database.Json));
+                BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
+                return;
+            }
         }
         // 插入行动先排队，等移动、攻击和待选都结束才结算付费者的行动。
         if (state.ActionPayerId is not null && rules.HasPendingInsertedActions)
