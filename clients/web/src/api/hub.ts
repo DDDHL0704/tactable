@@ -1,5 +1,6 @@
 import * as signalR from "@microsoft/signalr";
 import { once } from "./once";
+import { resend, withRequestId, type Unsure } from "./resend";
 import type { Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView } from "./types";
 
 /** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
@@ -22,9 +23,6 @@ function reason(e: unknown) {
   const text = e instanceof Error ? e.message : String(e);
   return text.replace(/^.*HubException:\s*/s, "");
 }
-
-/** 发出后断线、不知道服务器做没做的操作。base 是发出时已知的最大序号。 */
-type Unsure = { op: Op; base: number; resolve: (r: Result) => void; reject: (e: unknown) => void };
 
 /**
  * 一个房间的 SignalR 连接。服务器每次状态变化都推一份完整的 TableView，
@@ -142,7 +140,8 @@ export class TableClient {
     }
     console.info(`[tactable] 房间 ${this.roomId} 进房 座位 ${view.you ?? "旁观"} 序号 ${view.seq}`);
     this.show(view);
-    if (await this.settleUnsure()) this.setState("online");
+    // 核对途中房间被归档、或者人已经离开，就不再放开操作。
+    if ((await this.settleUnsure()) && !this.stopped) this.setState("online");
   }
 
   private fail(message: string) {
@@ -174,62 +173,12 @@ export class TableClient {
     this.viewListeners.forEach((f) => f(v));
   }
 
-  /**
-   * 断线时没回音的操作，按刚拿到的桌面判断：每个生效的操作都会以自己的座位记一条新序号的日志
-   * （剧本跟着的动作同一序号），数一下自己生效了几步。没生效的，如果桌面在那之后没人动过，
-   * 补发就等于晚到一会儿，直接补发；有人动过就不补，交给玩家看过桌面再决定。
-   * 带 requestId 的待选提交（#904）不数日志：对手可能已经接着操作，日志判断不了。按原请求原样重发，
-   * 服务器按 requestId 去重，做过的返回当时的结果，没做过的这次才做。
-   * 返回 false 表示补发途中又断了。
-   */
+  /** 断线时没回音的操作逐个问服务器要结果（见 resend.ts）。返回 false 表示途中又断了，剩下的等下次重连。 */
   private async settleUnsure() {
-    if (!this.unsure.length || !this.last) return true;
-    const view = this.last;
-    const keyed = this.unsure.filter((u) => "requestId" in u.op && u.op.requestId);
-    let list = this.unsure.filter((u) => !keyed.includes(u));
-    this.unsure = [];
-    const keyedSeqs = new Set<number>();
-    if (keyed.length) console.info(`[tactable] 房间 ${this.roomId} 断线时 ${keyed.length} 个待选提交没有回音，按原请求重发核对`);
-    for (const [i, u] of keyed.entries()) {
-      try {
-        const r = await this.invokeDo(u.op);
-        if (r.ok && r.seq != null) keyedSeqs.add(r.seq);
-        u.resolve(r);
-      } catch (e) {
-        if (this.conn.state === Connected) {
-          u.reject(e);
-          continue;
-        }
-        this.unsure.push(...keyed.slice(i), ...list);
-        return false;
-      }
-    }
-    if (!list.length) return true;
-    const from = Math.max(list[0].base, this.acked);
-    // 待选提交记下的序号不算进普通操作里。
-    const mine = [...new Set(view.log.filter((l) => l.seq > from && l.seat === view.you && !keyedSeqs.has(l.seq)).map((l) => l.seq))].sort((a, b) => a - b);
-    list.slice(0, mine.length).forEach((u, i) => u.resolve({ ok: true, seq: mine[i] }));
-    list = list.slice(mine.length);
-    if (!list.length) return true;
-    console.info(`[tactable] 房间 ${this.roomId} 断线时 ${mine.length} 步已生效，${list.length} 步没生效`);
-    if (view.seq > (mine.at(-1) ?? from)) {
-      list.forEach((u) => u.resolve({ ok: false, error: "断线时这步没有生效，桌面已经有变化，看一眼再重做" }));
-      return true;
-    }
-    for (const [i, u] of list.entries()) {
-      try {
-        u.resolve(await this.invokeDo(u.op));
-      } catch (e) {
-        if (this.conn.state === Connected) {
-          u.reject(e);
-          continue;
-        }
-        const base = Math.max(view.seq, this.acked);
-        this.unsure.push(...list.slice(i).map((x) => ({ ...x, base })));
-        return false;
-      }
-    }
-    return true;
+    if (!this.unsure.length) return true;
+    console.info(`[tactable] 房间 ${this.roomId} 断线时 ${this.unsure.length} 个操作没有回音，按原请求号重发核对`);
+    this.unsure = await resend(this.unsure, this.acked, (op) => this.invokeDo(op), () => this.conn.state === Connected);
+    return !this.unsure.length;
   }
 
   private async invokeDo(op: Op) {
@@ -259,15 +208,16 @@ export class TableClient {
 
   do = once((op) => this.submit(op));
 
-  private async submit(op: Op): Promise<Result> {
+  private async submit(raw: Op): Promise<Result> {
     // 恢复完之前不发：界面这时是锁着的，这里挡住快捷键之类漏过来的。
     if (this.state !== "online") return { ok: false, error: "正在重新连接，这步没有发出" };
+    const op = withRequestId(raw);
     const base = Math.max(this.last?.seq ?? -1, this.acked);
     try {
       return await this.invokeDo(op);
     } catch (e) {
       if (this.conn.state === Connected) throw e;
-      // 发出去后断线，服务器可能已经做了：先挂着，进房拿到最新桌面再判断。
+      // 发出去后断线，服务器可能已经做了：先挂着，重新进房后再问。
       console.info(`[tactable] 房间 ${this.roomId} 操作 ${op.type} 断线时没有回音，等恢复后核对`);
       return new Promise<Result>((resolve, reject) => this.unsure.push({ op, base, resolve, reject }));
     }

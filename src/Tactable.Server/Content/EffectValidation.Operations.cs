@@ -1212,6 +1212,8 @@ internal sealed partial class EffectValidation
                     {
                         if (String(args["amount"]) != "all")
                             args.Value("amount", 1);
+                        else if (args.Has("destination"))
+                            args.Check("allowStop", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     }
                     else
                     {

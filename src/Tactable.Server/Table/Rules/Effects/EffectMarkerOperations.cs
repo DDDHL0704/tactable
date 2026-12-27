@@ -114,7 +114,7 @@ internal sealed partial class EffectExecution
     }
 
     private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<MarkerHolder, bool>? legal = null,
-        bool allowDefeatedSource = false)
+        bool allowDefeatedSource = false, bool canStop = false)
     {
         if (ArgText(cardKey) is { } card)
         {
@@ -135,7 +135,8 @@ internal sealed partial class EffectExecution
                 EffectRuntime.FigureTags(rules.Room, Board, figure), figure, origin?.Cells ?? []);
             return Candidates(spec, limit: false, contextTarget: source, targetable: true).Length == 1 ? defeated : null;
         }
-        var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true));
+        var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true),
+            canStop ? "请选择接收者，跳过即不再转交。" : null, optional: canStop);
         return target is null ? null : Holder(target);
 
         MarkerHolder? Holder(EffectTarget item) => item.Kind == "deploymentGroup"
@@ -383,7 +384,7 @@ internal sealed partial class EffectExecution
         var from = SelectMarkerHolder("target", "card", item => HasMarkers(item.Markers), allowDefeatedSource: true);
         if (from is null)
             return;
-        var to = SelectMarkerHolder("destination", "destinationCard");
+        var to = SelectMarkerHolder("destination", "destinationCard", canStop: Step.CanStopTransfer);
         if (to is null || (from.Id == to.Id && from.Zone == to.Zone && from.IsDeploymentGroup == to.IsDeploymentGroup))
             return;
 
@@ -427,7 +428,8 @@ internal sealed partial class EffectExecution
                 };
                 operation = operation with { Arguments = arguments };
             }
-            state.Steps.Insert(1, Step with { Operation = operation });
+            // 第一枚必须分出，只有续转时才允许保留余下的标记。
+            state.Steps.Insert(1, Step with { Operation = operation, CanStopTransfer = Arg("allowStop").ValueKind == JsonValueKind.True });
         }
     }
 

@@ -90,13 +90,27 @@ public sealed class StoryNeutralMovementTests
         Assert.DoesNotContain(initial.Action.Available.Where(action => action.Type == "activation.start")
             .SelectMany(action => action.TargetIds ?? []), id => neutrals.Any(figure => figure.GroupId == id));
         var pending = await hero.Apply(new { type = "round.end" }, token);
+        var summary = Assert.Single(pending.Story!.Events, item => item.Id == "escort").Actions[0];
+        Assert.Contains(pending.Log, item => item.Text.Contains(summary));
         if (points == 1)
         {
+            Assert.Equal("符合条件的 2 枚棋子各获得 0 点移动点（因相邻的指挥官方棋子扣减 1 点）", summary);
+            Assert.False(pending.StatusStarting);
             Assert.Null(pending.Action.Choice);
             Assert.All(pending.Figures.Where(figure => figure.Owner == "neutral"), figure => Assert.Equal(5, figure.X));
             return;
         }
 
+        Assert.True(pending.StatusStarting);
+        if (requireSentry)
+            Assert.Equal(evacuateOnEntry
+                ? "符合条件的 1 枚棋子可移动至多 2 格（因相邻的指挥官方棋子扣减 2 格）"
+                : "符合条件的 1 枚棋子获得 2 点移动点（因相邻的指挥官方棋子扣减 2 点）", summary);
+        else
+        {
+            Assert.Contains($"{neutrals.Single(f => f.Y == 4).Label}（第 5 行第 6 列）获得 2 点移动点（因相邻的指挥官方棋子扣减 2 点）", summary);
+            Assert.Contains($"{neutrals.Single(f => f.Y == 6).Label}（第 7 行第 6 列）获得 3 点移动点（因相邻的指挥官方棋子扣减 1 点）", summary);
+        }
         var hidden = await officer.View(view => view.Seq == pending.Seq, token);
         Assert.Null(hidden.Action.Choice?.Options);
         var first = Assert.IsType<ChoiceView>(pending.Action.Choice);
@@ -114,11 +128,13 @@ public sealed class StoryNeutralMovementTests
             return;
         }
         var second = Assert.IsType<ChoiceView>(next.Action.Choice);
+        Assert.True(next.StatusStarting);
         Assert.Contains(second.Options!, option => option.Id == "cell:8:6");
         Assert.DoesNotContain(second.Options!, option => option.Id == "cell:9:6");
         var resolved = await hero.Apply(new { type = "choice.resolve", choiceId = second.Id,
             optionId = skip ? "pass" : "cell:8:6", seq = next.Seq, requestId = "second-courier" }, token);
         Assert.Null(resolved.Action.Choice);
+        Assert.False(resolved.StatusStarting);
         Assert.All(resolved.Figures.Where(figure => neutrals.Any(neutral => neutral.Id == figure.Id)),
             figure => Assert.Equal("neutral", figure.Owner));
         var undone = await hero.Apply(new { type = "undo" }, token);

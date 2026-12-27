@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Op, Plan, Seat, UnitDef, Zone } from "../api/types";
+import { newId } from "../ids";
 import { CardFace, CardPeek } from "./CardArea";
 import { origName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -10,7 +11,7 @@ type Run = (op: Op) => Promise<boolean>;
 /** 方案放到桌面后的收尾：洗牌库，或从牌库顶抽 count 张到场上。 */
 type Step = { to: "deck" | "play"; count: number };
 
-const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "开局方案", packageId, groups: [], cards: [] });
+const blank = (packageId: string): Plan => ({ id: newId(), name: "开局方案", packageId, groups: [], cards: [] });
 
 /**
  * 本方能用的单位。战役按座位分工：没标 side 的，或者 side 和座位一致的。遭遇战（#1126）两边都能选任意阵营，不看 side，
