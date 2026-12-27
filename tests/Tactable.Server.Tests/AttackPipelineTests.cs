@@ -5166,6 +5166,44 @@ public sealed class AttackPipelineTests
         return placed.Figures.Single(item => item.Id == figure.Id);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task IdenticalSurgesKeepTheirNumbersAndSeparateLimits(int first)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(u => (string?)u!["id"] == "p1-unit-1")!["surges"] =
+                JsonNode.Parse("""[{"cost":1,"damage":1},{"cost":1,"damage":1}]""");
+            units.Single(u => (string?)u!["id"] == "p2-unit-1")!["health"] = 10;
+            SetFaces(package["dice"]!.AsArray().Single(d => (string?)d!["id"] == "strike")!, damage: 3, surge: 3);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        var items = view.Action.Choice!.Options!.Where(o => o.Id != "finish").ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.Contains("第 1 项", items[0].Label);
+        Assert.Contains("第 2 项", items[1].Label);
+        view = await player.Apply(Choose(view, items[first].Id), token);
+        var other = Assert.Single(view.Action.Choice!.Options!, o => o.Id != "finish");
+        Assert.Equal(items[1 - first].Id, other.Id);
+        Assert.Equal(items[1 - first].Label, other.Label);
+        view = await player.Apply(Choose(view, other.Id), token);
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(2, Assert.Single(view.Rolls).Modifiers.SurgeSpent);
+        Assert.Equal(3, view.Figures.Single(f => f.Id == target.Id).Damage);
+    }
+
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
         int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null,
         bool chooseDice = false, bool scenarioAttack = false, int? testSurge = null, bool blockAdjacent = false,

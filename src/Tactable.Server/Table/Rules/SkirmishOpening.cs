@@ -158,14 +158,10 @@ internal static class SkirmishOpening
         hooks.RegisterChoice(Place, (rules, option, data) =>
         {
             var next = data!.Value.Deserialize<Placement>(Database.Json)!;
-            var index = rules.Board.Figures.FindIndex(f => f.Id == next.FigureId);
-            var figure = rules.Board.Figures[index];
             var position = option.Split(',');
             var x = int.Parse(position[0], System.Globalization.CultureInfo.InvariantCulture);
             var y = int.Parse(position[1], System.Globalization.CultureInfo.InvariantCulture);
-            rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
-            rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到{CellLabel.For(x, y)}");
-            ChooseFigure(rules, figure.Owner, next.ZoneSeat, Scope(rules, figure));
+            PlaceFigure(rules, next, x, y);
         });
     }
 
@@ -375,6 +371,12 @@ internal static class SkirmishOpening
     private static void ChooseCell(RuleBatchContext rules, string zone, SkirmishPlacement candidate)
     {
         var figure = candidate.Figure;
+        var placement = new Placement(zone, figure.Id, figure.W, figure.H);
+        if (candidate.Cells is [var only])
+        {
+            PlaceFigure(rules, placement, only.X, only.Y);
+            return;
+        }
         var seat = figure.Owner;
         var reserved = Scope(rules, figure);
         var total = Deploying(rules.Board, seat, reserved).Count();
@@ -382,7 +384,16 @@ internal static class SkirmishOpening
         var options = candidate.Cells.Select(cell => new ChoiceOptionView(
             FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
         rules.Ask(seat, StoryEngine.PlacementChoiceKind, "选择部署格", options, Place,
-            JsonSerializer.SerializeToElement(new Placement(zone, figure.Id, figure.W, figure.H), Database.Json),
+            JsonSerializer.SerializeToElement(placement, Database.Json),
             new(figure.Id, GroupDisplay.Figure(rules.Board, figure), index, total, []), reserved?.Owner ?? rules.Board.Initiative);
+    }
+
+    private static void PlaceFigure(RuleBatchContext rules, Placement next, int x, int y)
+    {
+        var index = rules.Board.Figures.FindIndex(f => f.Id == next.FigureId);
+        var figure = rules.Board.Figures[index];
+        rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
+        rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到{CellLabel.For(x, y)}");
+        ChooseFigure(rules, figure.Owner, next.ZoneSeat, Scope(rules, figure));
     }
 }

@@ -276,7 +276,12 @@ internal static class PreparationEffects
             return AdvanceCommander(campaign, round with { Start = start with { Sources = start.Sources[1..] } });
 
         if (source.Effect.Op == "payToDiscardAtCommanderStart")
+        {
+            // 指挥方整备开始时，英雄方已经结束整备，不能再卖装备凑钱。
+            if (Balance(campaign, "p2", "credits") < source.Effect.Cost!.Value)
+                return ChooseStart(campaign, round, start, "skip");
             return WithRound(campaign, round with { Start = start with { Seat = "p2" } });
+        }
 
         var candidates = campaign.Preparation!.AgendaPool.Take(source.Effect.Amount!.Value).ToArray();
         if (candidates.Length == 0)

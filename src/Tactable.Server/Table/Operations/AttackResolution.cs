@@ -272,7 +272,15 @@ internal sealed partial class BoardActions
                 var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
                     [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
                 var index = ChoiceIndex(ability.Id);
-                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{SurgeLabel(definitions[index], index)}")
+                var definition = definitions[index];
+                var label = SurgeLabel(definition, index);
+                // 按原始顺序编号，花掉其中一项后其余项不改号。
+                if (definitions.Count(item => item == definition) > 1)
+                {
+                    var ordinal = definitions.Take(index + 1).Count(item => item == definition);
+                    label += $"（第 {ordinal} 项）";
+                }
+                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{label}")
                 {
                     Preview = next?.SummaryZh,
                     Source = source is null ? null : ChoiceSource.Of(rules, source)
