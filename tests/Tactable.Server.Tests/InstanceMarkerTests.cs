@@ -2097,7 +2097,8 @@ public sealed class InstanceMarkerTests
     {
         var created = await player.Apply(new { type = "group.create", unitDefId = unitDefId ?? seat + "-unit-1", owner = seat }, token);
         var group = created.Groups[^1];
-        await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y }, token);
+        await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y,
+            reason = created.Story is not null && seat == "p1" ? "补记指挥官方站位" : null }, token);
         return group;
     }
 }

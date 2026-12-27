@@ -174,7 +174,7 @@ internal sealed partial class BoardActions
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
         return board.Groups.Where(group => group.Owner is "p1" or "p2"
-            && !group.Activated && !group.SeatCompanion && group.SharedActivationWith is null
+            && !group.Activated && !group.IsCompanion && group.SharedActivationWith is null
             && (board.Story?.RoundEndGroups.Contains(group.Id) == true) == roundEnd
             && !UsesAnotherGroupsActivation(board, group.Id)
             && deployedGroups.Contains(ActingGroupId(board, group.Id))
@@ -188,7 +188,7 @@ internal sealed partial class BoardActions
         var waiting = board.Effects.WaitingForReadyLead;
         if (waiting.Count == 0)
             return;
-        var groups = ReadyRegularActivationGroups(board).Where(group => !group.IsCompanion).ToArray();
+        var groups = ReadyRegularActivationGroups(board);
         waiting.RemoveWhere(seat => groups.Count(g => g.Owner == seat) > groups.Count(g => g.Owner != seat));
     }
 
@@ -263,7 +263,7 @@ internal sealed partial class BoardActions
             || ActivationTurn(board) != seat || board.Effects.WaitingForReadyLead.Any(owner => owner != seat))
             return false;
         // 比较待激活的部署卡数。下一组受限时，未被指定的组仍是未横置的组。
-        var groups = ReadyRegularActivationGroups(board).Where(g => !g.IsCompanion).ToArray();
+        var groups = ReadyRegularActivationGroups(board);
         return groups.Count(g => g.Owner == seat) < groups.Count(g => g.Owner != seat);
     }
 
