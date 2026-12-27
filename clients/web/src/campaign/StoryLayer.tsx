@@ -285,6 +285,7 @@ export function StoryControls({ view, pkg, actions }: { view: TableView; pkg: Co
         pending={pending}
         switches={switches}
         results={story.script?.results ?? []}
+        rewardsAt={{ storybookId: story.storybookId, heroes: new Set(view.groups.flatMap((g) => g.heroId ?? [])).size, trackers: view.trackers }}
         note={failure}
         onTrigger={(eventId) => void run({ type: "story.trigger", eventId }, "触发没有成功")}
         onSwitch={setSwitching}
