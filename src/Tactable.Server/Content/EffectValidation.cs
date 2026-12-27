@@ -309,6 +309,9 @@ internal sealed partial class EffectValidation
             Require(effect.Source is { Kind: "card", GrantTo: not null, GroupAttachment: null }
                 && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate],
                 $"{label}的 source.grantToAnySeat 只用于场上牌以 grantTo 授予激活期间的主动效果");
+        if (effect.SpecialAction)
+            Require(effect.Source.ActivationActor && (effect.Cost is { Type: "action", Amount: > 0 } or { Actions: > 0 }),
+                $"{label}的 specialAction 需要任务授予当前棋子且消耗行动");
         if (effect.Source.ActivationActor)
             Require(effect.Source.Kind is "scenario" or "mission" or "storybook"
                 && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate] && !manual,

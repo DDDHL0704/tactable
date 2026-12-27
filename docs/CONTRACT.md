@@ -301,7 +301,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 秘密议程还可在 `figure.defeated` 以 `groupAttachment: "available"`、`groupAttachmentSeat: "source"` 及 `mode: "triggered"` 配置单个 `attachToGroup`。仅向该组所属的指挥方询问是否附到刚发生减员且仍在场的组，跳过时不公开手牌。
 - 指挥方也可在己方棋子激活期间将秘密议程附到在场组。将卡牌来源设为 `groupAttachment: "available"`，填 `mode: "activated"` 和 `timing: ["effect.activate"]`，第一步为 `attachToGroup`，省略 `cost` 和 `secretAgenda`。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
-- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。不花行动的能力和场景、任务、故事书本身的操作没有这项默认限制。
+- 单位、卡牌和状态来源中花费行动的主动特殊行动（`mode: "activated"` 且含 `effect.activate`）默认每次激活限用一次。牌面允许重复时显式填 `limits.perActivation`。场景、任务、故事书以 `source.activationActor: true` 授予当前棋子且消耗行动的能力可在效果上标 `specialAction: true`，同样受禁用、次数限制，并在完成后触发特殊行动响应。普通互动、花移动点和轮末操作不标。
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - `limits.perRoundPerGroup` 填正整数，用于单位效果，或带 `source.activationActor: true` 的任务主动效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
@@ -700,7 +700,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?`、`roller?`（棋子引用） |
 | `test` | `attribute` 或 `attributes`、`target`（仅 `mission.event` 可改填 `heroRole` 岗位 ID，直接由任职英雄检定，离图也有效。无有效人选时跳过并向 `storeAs` 写 0）、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。`successModifier?` 为有符号整数，与疲劳奖励和检定响应合计后应用，最终成功数最低为零，骰面数不变。`strainBonus?` 可填 `{cost, successes}` 固定支付，或 `{maxCost, successesPerCost}` 选择额度，两项均为正整数。选择额度时，检定英雄的控制方可在 0 至 `maxCost` 点间选择，且不能超过剩余耐力，每点增加 `successesPerCost` 个成功。费用在创建骰记录前通过通用效果待选处理，所获成功数计入 `test.successModifier`。费用窗口不使用 `strainBonus`。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。岗位检定可加 `adjacentAllies: true`。仅在该次检定的三个响应窗口内，同方任职英雄、换图暂收的开场盟友及在场友军彼此视为相邻、距离 1 且有视线。响应沿用持有者及实际费用，不改变落点。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正）。指挥方在 `deploy.cost` 对本次 `deploy` 改价还可指定 `figureCount`，为 1 到组人数的整数，同次只能指定一次，不与 `duration` 合用 |
-| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子、标记物或部署组 `target`，或牌实例引用 `card` |
+| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子、标记物或部署组 `target`，或牌实例引用 `card`。发放一枚普通标记时可设正整数 `supplyLimit`，同种标记按全场合计，到上限不再增加。加 `moveExisting: true` 时可选从其他位置挪一枚，也可跳过。 |
 | `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。同一棋子可接收多枚。默认每种最多选一次。可用 `powerId` 固定发放一种强化，允许重复，不能同时按防御骰分配。可填 `powerByDefenseDie`，键为防御骰编号，值为强化编号。此时只列当前面含匹配防御骰的棋子，每枚只选匹配的强化，允许重复。此操作作为首步且没有匹配棋子时跳过费用和待选。 |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |

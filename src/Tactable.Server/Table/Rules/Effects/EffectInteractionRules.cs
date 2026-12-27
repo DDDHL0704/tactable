@@ -38,8 +38,19 @@ internal static partial class EffectRuntime
     }
 
     internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor, string? targetKind = null,
-        string? targetId = null) =>
-        InteractionChecks(room, board, actor, "blockInteraction", targetKind, targetId).Any() ? "该棋子当前不能互动" : null;
+        string? targetId = null, bool asHero = false, bool allowCrate = true)
+    {
+        if (!asHero && board.Groups.Find(g => g.Id == actor.GroupId)?.IsCompanion == true
+            && !(allowCrate && targetKind is null && CanCarrySupplyCrates(room, board, actor)))
+            return "同伴不能进行普通互动";
+        return InteractionChecks(room, board, actor, "blockInteraction", targetKind, targetId).Any()
+            ? "该棋子当前不能互动" : null;
+    }
+
+    internal static bool CanCarrySupplyCrates(RoomState room, BoardState board, FigureView actor) =>
+        board.Story is not null && actor.Owner == "p2"
+        && board.Groups.Find(group => group.Id == actor.GroupId)?.CompanionOfFigureId is not null
+        && room.Package.Units.Any(unit => unit.Id == actor.UnitDefId && unit.CanCarrySupplyCrates);
 
     internal static bool CanUseHeroInteraction(RoomState room, BoardState board, FigureView actor, string attribute) =>
         InteractionChecks(room, board, actor, "allowHeroInteraction").Any(operation =>

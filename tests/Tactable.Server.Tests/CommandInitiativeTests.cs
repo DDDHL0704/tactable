@@ -56,7 +56,7 @@ public sealed class CommandInitiativeTests
         var a = await Place(red, "p1", 3, 1);
         if (mode != "wait")
             await Place(red, "p1", 4, 2);
-        var b = await Place(blue, "p2", 3, 3);
+        var b = await Place(blue, "p2", 3, 6);
         var c = mode == "ahead" ? null : await Place(blue, "p2", 4, 4);
         var player = wait ? red : blue;
         await player.Apply(new { type = "card.add", zoneId = $"{seat}-hand", defId = id }, token);
