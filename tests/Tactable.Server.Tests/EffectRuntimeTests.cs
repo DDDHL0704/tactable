@@ -9033,6 +9033,47 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, finished.Figures.Single(figure => figure.Id == blueId).Damage);
     }
 
+    [Theory]
+    [InlineData("@skip", false, true)]
+    [InlineData("yes", false, false)]
+    [InlineData("yes", true, true)]
+    public async Task RoundEndScoringWaitsForActualRecovery(string answer, bool blocked, bool defeated)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effects = new List<EffectDef>
+        {
+            Effect("pulse", "unit", Enemy, RuleTiming.RoundEnd,
+                """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}""",
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":4}"""),
+            Effect("rescue", "unit", Unit, RuleTiming.FigureBeforeDefeat,
+                """{"type":"choose","choiceId":"save","source":[{"id":"yes","label":"恢复"}],"required":false,"prompt":"是否恢复"}""",
+                """
+                {"type":"if","condition":{"type":"compare","ref":"choice.save","operator":"eq","value":"yes"},
+                 "then":[{"type":"recover","resource":"damage","target":{"kind":"self"},"amount":2}]}
+                """),
+            Effect("bonus", "unit", Enemy, RuleTiming.FigureDefeated,
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""")
+        };
+        if (blocked)
+            effects.Add(Effect("block", "unit", Unit, RuleTiming.DamageRecoverCheck,
+                """{"type":"blockDamageRecovery"}""") with { Mode = "passive" });
+        var room = await Create(http, token, [.. effects], package => NestedAttackPackage(package, redHealth: 3));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        await blue.Join(room, "乙", "p2", token);
+        var id = (await Place(red, "p1", 1, 1, token)).FigureIds[0];
+        await Place(blue, "p2", 2, 1, token);
+        var pending = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(0, pending.Trackers.Single(t => t.Id == "vp-p2").Value);
+        var view = await red.Apply(Choose(pending, answer), token);
+        Assert.Equal(defeated, view.Figures.Single(f => f.Id == id).Defeated);
+        Assert.Equal(defeated ? 5 : 4, view.Trackers.Single(t => t.Id == "vp-p2").Value);
+    }
+
     [Fact]
     public async Task DamageWaitsForLastAttackAndDefeatBeforeScoring()
     {
