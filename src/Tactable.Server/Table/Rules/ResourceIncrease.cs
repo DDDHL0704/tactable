@@ -15,7 +15,7 @@ internal static class ResourceIncrease
     internal static bool CanRespond(RuleBatchContext? rules, TrackerView tracker, long delta, string source)
     {
         // 任务结局同批的威胁变更直接入账，此时普通响应已关闭。
-        if (rules is null || rules.Story?.IsEnded == true || tracker.Id != ModePreset.Threat || delta <= 0 || tracker.Value >= 20
+        if (rules is null || rules.Story?.IsEnded == true || tracker.Id != ModePreset.Threat || delta <= 0 || tracker.Value >= ModePreset.ThreatLimit
             || rules.Board.Story?.TrackersWithIncreaseBlocked.Contains(tracker.Id) == true
             || rules.Room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.ResourceBeforeIncrease)) != true)
             return false;
@@ -51,9 +51,8 @@ internal static class ResourceIncrease
         var index = board.Trackers.FindIndex(tracker => tracker.Id == increase.TrackerId);
         var tracker = board.Trackers[index];
         var updated = ModePreset.SetTracker(rules.Room, board, index, tracker.Value + amount);
-        rules.Log("resource.increase",
-            $"增加 {tracker.Name}，计划增加 {increase.Amount}，结算增加 {amount}，{tracker.Value} → {updated.Value}。",
-            tracker.Owner);
+        var result = ModePreset.ThreatChange(board, tracker.Value, updated.Value, increase.Source == "status" ? "按威胁等级" : "");
+        rules.Log("resource.increase", $"原定 {increase.Amount} 点威胁，{result}。", tracker.Owner);
         if (increase.After is { } after && rules.Story?.IsEnded != true)
             rules.EnqueueContinuationNext(after, increase.AfterData);
     }

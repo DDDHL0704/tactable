@@ -12,6 +12,12 @@ internal sealed partial class EffectExecution
         rules.Log(type, $"{EffectLabel}，{GroupDisplay.Figure(Board, figure)} {detail}",
             Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)));
 
+    private string ConditionLogName(string id)
+    {
+        var name = FigureConditionHooks.ConditionName(rules.Room.Package, id);
+        return name is [.., '！' or '？' or '。' or '!' or '?' or '.'] ? $"「{name}」" : name;
+    }
+
     private void Damage()
     {
         var area = TargetSpecFor("target")?.AttackTargetRadius is not null;
@@ -283,7 +289,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         // 替换由牌本身执行，不再作为原棋子的又一次施加。
         FigureConditionHooks.NotifyConditionChanges(rules, changed, figure.Conditions, changed.Conditions);
-        LogFigureResult(changed, $"弃置{label}，获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
+        LogFigureResult(changed, $"弃置{label}，获得{ConditionLogName(id)}。");
         state.Changed = true;
     }
 
@@ -332,7 +338,7 @@ internal sealed partial class EffectExecution
         if (ReferenceEquals(changed, figure))
             return;
         FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true, Source.FigureId);
-        LogFigureResult(figure, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
+        LogFigureResult(figure, $"获得{ConditionLogName(id)}。");
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {
             if (duration.Amount is > 1)
@@ -409,7 +415,7 @@ internal sealed partial class EffectExecution
         if (!ReferenceEquals(changed, figure))
         {
             FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: false);
-            LogFigureResult(figure, $"弃置{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
+            LogFigureResult(figure, $"弃置{ConditionLogName(id)}。");
         }
         state.Changed = true;
     }
@@ -437,8 +443,14 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.SetConditions(Board, figure, remaining);
         foreach (var condition in removed)
             FigureConditionHooks.NotifyConditionChange(rules, changed, condition.Id, applied: false);
-        var scope = category is null ? "全部状态" : $"类别 {category} 的状态";
-        LogFigureResult(figure, $"移除{scope}（{removed.Length} 项）。");
+        var scope = category switch
+        {
+            "harmful" => "有害状态",
+            "beneficial" => "有益状态",
+            null => "状态",
+            _ => "指定类别的状态"
+        };
+        LogFigureResult(figure, $"移除 {removed.Length} 项{scope}。");
         state.Changed = true;
     }
 

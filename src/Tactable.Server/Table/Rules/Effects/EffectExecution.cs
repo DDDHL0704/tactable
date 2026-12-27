@@ -648,9 +648,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (!state.Changed)
             return;
         RecordUse();
-        var description = string.IsNullOrWhiteSpace(Definition.LogZh) ? $"{EffectLabel}生效。" :
-            $"{EffectLabel}生效，{Definition.LogZh.Trim().TrimEnd('。', '.')}。";
-        rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
+        LogCompletion();
         // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
         if (state.Trigger.Timing == RuleTiming.AttackRoll)
             BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
@@ -671,6 +669,26 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 两次弃牌事件和完成响应按原顺序先结算，再询问剩余涌动。
         if (exchangeStart >= 0)
             rules.PrioritizeAppendedHooks(exchangeStart);
+    }
+
+    private void LogCompletion()
+    {
+        var summary = Definition.LogZh?.Trim().TrimEnd('。', '.');
+        if (Source.Scope == RuleHookScope.Mission && Source.AbilityName is null && state.Details.Count == 0)
+        {
+            // 得分、伤害等已有独立记录，不另报一句空泛的任务生效。
+            if (string.IsNullOrEmpty(summary))
+                return;
+            // 对全场逐枚结算的规则由当前席触发，不能把全场说明写成该席的能力。
+            if (Definition.Operations is [{ Type: "forEachTarget", Arguments: { } args }]
+                && EffectRuntime.Text(EffectRuntime.Field(args.GetValueOrDefault("target"), "kind")) == "all")
+            {
+                rules.Log("effect.execute", summary + "。", Audience);
+                return;
+            }
+        }
+        var description = string.IsNullOrEmpty(summary) ? $"{EffectLabel}生效。" : $"{EffectLabel}生效，{summary}。";
+        rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
     }
 
     private void EnqueueCompletion(EffectCompletion completion, string? borrowed = null)

@@ -1745,6 +1745,14 @@ public sealed class EffectRuntimeTests
         Assert.False(finished.StatusStarting);
         Assert.Equal("status", finished.Phase);
         Assert.Equal(4 + gained, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var report = Assert.Single(finished.Log, entry => entry.Text.Contains($"原定 {level} 点威胁"));
+        if (gained == 0)
+        {
+            Assert.Contains("威胁保持 4 点", report.Text);
+            Assert.DoesNotContain("增加", report.Text);
+        }
+        else
+            Assert.Contains($"增加 {gained} 点威胁，4 → {4 + gained}", report.Text);
         Assert.True((await guard.Do(new { type = "round.statusDone" }, token)).Ok);
     }
 
@@ -12420,6 +12428,7 @@ public sealed class EffectRuntimeTests
             {"type":"setActivationActionAvailability","target":{"kind":"self"},"actions":["attack"],"available":false}
             """) with
         {
+            NameZh = "移动后禁攻",
             Conditions = new("activationMovement") { State = "leftStartingSpace" }
         };
         var room = await Create(http, token, [restriction]);
@@ -12442,6 +12451,8 @@ public sealed class EffectRuntimeTests
 
         Assert.Equal((1, 1), (returned.Figures.Single(figure => figure.Id == figureId).X,
             returned.Figures.Single(figure => figure.Id == figureId).Y));
+        Assert.Single(moved.Log, entry => entry.Text.Contains("移动后禁攻"));
+        Assert.DoesNotContain(returned.Log, entry => entry.Seq == returned.Seq && entry.Text.Contains("移动后禁攻"));
         var attack = Assert.Single(returned.Action.Available, option => option.Type == "attack");
         Assert.False(attack.Enabled);
         Assert.Equal("本次激活不能执行该行动", attack.Reason);
@@ -12773,7 +12784,7 @@ public sealed class EffectRuntimeTests
                 """)
         ], package => package with
         {
-            Conditions = [.. package.Conditions, new("stunned", "眩晕", "#8866aa")]
+            Conditions = [.. package.Conditions, new("stunned", "停下！", "#8866aa")]
         });
 
         await using var player = new TableSession(app);
@@ -12783,6 +12794,7 @@ public sealed class EffectRuntimeTests
         var activated = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
 
         Assert.Empty(activated.Figures.Single(figure => figure.Id == group.FigureIds[0]).Conditions);
+        Assert.Contains(activated.Log, entry => entry.Text.Contains("获得「停下！」。"));
         var undone = await player.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Figures.Single(figure => figure.Id == group.FigureIds[0]).Conditions);
     }
@@ -12877,6 +12889,7 @@ public sealed class EffectRuntimeTests
 
         var current = FigureDamage.RequireFigure(room.Board, actor.Id);
         Assert.Equal(applied[1..], FigureDamage.Conditions(room.Board, current));
+        Assert.Contains(rules.Logs, entry => entry.Text.Contains("移除 1 项有害状态。"));
         var granted = Assert.Single(current.Markers!);
         Assert.Equal("power.damage", granted.Id);
         Assert.Equal(2, granted.Count);

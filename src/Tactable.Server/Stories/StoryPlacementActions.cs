@@ -103,7 +103,8 @@ internal sealed partial class StoryEngine
     // 出现第一条英雄方看得到的动作时，把标题也公开。中途等过选择的，原来那条已经写进房间日志，另补一条给英雄方。
     private void RevealEventTitle(StoryEventDef item, PlacementFrame frame)
     {
-        var title = EventTitle(item, frame.Timing, frame.Reason, frame.ChoiceSeat);
+        if (EventTitle(item, frame.Timing, frame.Reason, frame.ChoiceSeat) is not { } title)
+            return;
         var hidden = title with { Audience = StoryVisibility.Intersect(item.Audience, "p1") };
         var index = logs.FindLastIndex(entry => entry == hidden);
         if (index >= 0)

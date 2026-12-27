@@ -570,8 +570,8 @@ internal sealed partial class BoardActions
             // 保存确认花费前的骰面和修正。防御窗口之后的重掷只影响攻击的其余结果。
             board.Attack = state with
             {
-                SurgeSources = $"攻击骰涌动 {attack.Sum(face => face.Surge)}，修正 {Signed(modifiers.Surge)}。"
-                    + $"防御骰闪避 {defense.Sum(face => face.Evade)}，修正 {Signed(modifiers.Evade)}。"
+                SurgeSources = $"攻击骰涌动 {attack.Sum(face => face.Surge)}，修正{Signed(modifiers.Surge)}。"
+                    + $"防御骰闪避 {defense.Sum(face => face.Evade)}，修正{Signed(modifiers.Evade)}。"
             };
         }
         details.Add($"{CurrentAttack.SurgeSources}涌动 {surges.Total}，闪避抵消 {surges.Evaded}，"
