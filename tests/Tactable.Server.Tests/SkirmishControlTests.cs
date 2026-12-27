@@ -151,7 +151,7 @@ public sealed class SkirmishControlTests
         await game.Blue.Apply(new { type = "activation.end" }, game.Token);
         await game.Blue.Apply(new { type = "tracker.adjust", trackerId = "vp-p2", delta = 31 }, game.Token);
         var win = await game.Blue.Apply(new { type = "round.end" }, game.Token);
-        Assert.Equal(new SkirmishResult("p2", "points"), win.SkirmishResult);
+        Assert.Equal(new SkirmishResult("p2", "points", new(0, 0)), win.SkirmishResult);
         Assert.Equal(40, Value(win, "vp-p2"));
         Assert.Equal(2, win.Round);
     }
