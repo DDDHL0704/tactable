@@ -12,6 +12,7 @@ internal sealed partial class BoardActions
     private const string EffectRerollChoice = "attack.effectReroll";
     private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false)
     {
+        public int CheckedDice { get; init; }
         public string? Roller { get; init; }
         public Dictionary<int, string> Replacements { get; init; } = [];
         public Dictionary<int, int> Faces { get; init; } = [];
@@ -31,28 +32,36 @@ internal sealed partial class BoardActions
             : null;
         if (position.Target.Kind == "figure" && defender is null)
             return [];
+        var outputs = rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
         var (attack, defense, _, _) = actions.AttackDicePools(rules, attacker,
-            actions.CurrentAttackDefinition(attacker), defender, position.Target);
-        // 前面的效果已确定改骰结果，预览照同一顺序应用，留到掷骰时才取走。
-        actions.ApplyAttackDicePool(attack, defense, attacker,
-            rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)));
+            actions.CurrentAttackDefinition(attacker), defender, position.Target, outputs);
         return (pool == "attack" ? attack : defense).ToArray();
     }
 
     private (List<string> Attack, List<string> Defense, int FixedBlock, ConditionRollSnapshot Offense)
-        AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target)
+        AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target,
+            EffectOutput[] outputs)
     {
         var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
         var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (MissionValues.DefenseBlockBonus(board, defender), AttackFace(defender).Defense);
-        return ([.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice],
-            CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
+        // 属性只替代武器的基础骰。专注和额外骰仍参与后续换骰。
+        var attribute = outputs.LastOrDefault(o => o.Type == "setDiceFromAttribute");
+        if (attribute is not null)
+        {
+            var face = FigureRules.CurrentFace(ActionEngine.Unit(room, attacker), attacker.IsWounded);
+            baseDice = face.Attributes?.GetValueOrDefault(attribute.Arguments["attribute"].GetString()!)
+                ?? throw new OperationError("棋子缺少效果所需的攻击属性骰池");
+        }
+        List<string> attackDice = [.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice];
+        List<string> defenseDice = CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice];
+        ApplyAttackDicePool(attackDice, defenseDice, outputs);
+        return (attackDice, defenseDice, fixedBlock, offense);
     }
 
-    private void ApplyAttackDicePool(List<string> attack, List<string> defense, FigureView attacker,
-        IEnumerable<EffectOutput> outputs)
+    private void ApplyAttackDicePool(List<string> attack, List<string> defense, EffectOutput[] outputs)
     {
         foreach (var output in outputs)
         {
@@ -68,16 +77,6 @@ internal sealed partial class BoardActions
 
             switch (output.Type)
             {
-                case "setDiceFromAttribute":
-                    var unit = ActionEngine.Unit(room, attacker);
-                    var face = FigureRules.CurrentFace(unit, attacker.IsWounded);
-                    var attribute = args["attribute"].GetString()!;
-                    var attributeDice = face.Attributes?.GetValueOrDefault(attribute)
-                        ?? throw new OperationError("棋子缺少效果所需的攻击属性骰池");
-                    CheckDiceCount(checked(attributeDice.Length + defense.Count));
-                    attack.Clear();
-                    attack.AddRange(attributeDice);
-                    break;
                 case "addDie":
                     var count = args["count"].GetInt32();
                     CheckDiceCount(checked(attack.Count + defense.Count + count));
@@ -291,10 +290,10 @@ internal sealed partial class BoardActions
         {
             var choosingSeat = args.TryGetValue("chooseSeat", out var chooser)
                 ? chooser.GetString()! : choice.Output.Seat ?? seat;
-            var forced = args.ContainsKey("opponentRerolls");
+            var forced = args.ContainsKey("opponentRerolls") || args.ContainsKey("rolledByOwner");
             if ((forced || args.ContainsKey("chooseSeat")) && !StoryVisibility.CanSeeRoll(board, roll, choosingSeat))
                 return false;
-            if (forced)
+            if (args.ContainsKey("opponentRerolls"))
                 choice = choice with { Roller = choosingSeat == "p1" ? "p2" : "p1" };
             var options = candidates.SelectMany(item => RerollOptions(item.Index, item.Die,
                 choosingSeat, forced || args.ContainsKey("attackIcons"), allowReplacement: !forced)).ToArray();
@@ -313,13 +312,10 @@ internal sealed partial class BoardActions
             return true;
         }
 
-        var dice = roll.Dice.ToArray();
-        var selected = candidates.Take(choice.Remaining).ToArray();
-        foreach (var (die, index) in selected)
-            RerollAttackDie(rules, roll, dice, die, index);
-        SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
-        return OfferRerollResponse(rules, roll, choice.Output.Seat ?? seat,
-            selected.Select(item => item.Index).ToArray(), choice.Timing, choice.WithinWindow);
+        return FinishEffectReroll(rules, choice with
+        {
+            Selected = candidates.Take(choice.Remaining).Select(item => item.Index).ToArray()
+        });
     }
 
     private void SaveEffectReroll(RollView roll, AttackFlag? flag)
@@ -336,47 +332,58 @@ internal sealed partial class BoardActions
         if (option != Pass)
         {
             var (selected, replacement, face) = RerollSelection(option);
-            // 选骰方只指定骰子。若实际重掷方有换骰或指定骰面的能力，由其决定是否使用。
-            if (choice.Roller is { } roller && choice.Selected.Length == 0)
-            {
-                var roll = CurrentAttackRoll;
-                var options = RerollOptions(selected, roll.Dice[selected], roller, true).ToArray();
-                if (options.Length > 1)
-                {
-                    rules.Ask(roller, "effect", "请选择这颗攻击骰的重掷方式", options, EffectRerollChoice,
-                        JsonSerializer.SerializeToElement(choice with { Selected = [selected] }, Database.Json),
-                        resumeSeat: rules.Seat, rollId: roll.Id, source: choice.Output.Source);
-                    return;
-                }
-            }
             if (face is { } chosen)
                 choice.Faces.Add(selected, chosen);
             if (replacement is not null)
                 choice.Replacements.Add(selected, replacement);
-            choice = choice with
+            if (choice.CheckedDice == 0)
             {
-                Remaining = choice.Remaining - 1,
-                Selected = choice.Roller is null ? [.. choice.Selected, selected] : [selected]
-            };
-            if (OfferEffectReroll(rules, choice))
-                return;
+                choice = choice with { Remaining = choice.Remaining - 1, Selected = [.. choice.Selected, selected] };
+                if (OfferEffectReroll(rules, choice))
+                    return;
+            }
         }
-        // 同一效果的所有骰子选齐后一起重掷，后续选骰不能看到新骰面。
-        if (choice.Selected.Length > 0)
+        if (!FinishEffectReroll(rules, choice))
+            ContinueEffectReroll(rules, choice.Timing, choice.WithinWindow);
+    }
+
+    private bool FinishEffectReroll(RuleBatchContext rules, EffectReroll choice)
+    {
+        if (choice.Selected.Length == 0)
+            return false;
+        var roll = CurrentAttackRoll;
+        if (choice.Output.Arguments.ContainsKey("rolledByOwner"))
         {
-            var roll = CurrentAttackRoll;
-            var dice = roll.Dice.ToArray();
-            foreach (var index in choice.Selected)
-                RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index),
-                    choice.Faces.TryGetValue(index, out var face) ? face : null);
-            SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
-            var roller = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
-                ? chooser.GetString()! : choice.Output.Seat ?? seat;
-            if (OfferRerollResponse(rules, roll, choice.Roller ?? roller, choice.Selected, choice.Timing, choice.WithinWindow,
-                choice.Replacements.Count == 0 ? null : [.. choice.Replacements.Keys]))
-                return;
+            var defender = CurrentAttack.Position?.Target is { Kind: "figure" } target
+                ? board.Figures.Find(f => f.Id == target.Id)?.Owner : null;
+            var owner = roll.Dice[choice.Selected[0]].Pool == "attack" ? seat
+                : defender is "p1" or "p2" ? defender : seat == "p1" ? "p2" : "p1";
+            choice = choice with { Roller = owner };
         }
-        ContinueEffectReroll(rules, choice.Timing, choice.WithinWindow);
+        // 选骰方只指定骰子。实际重掷方决定每颗骰的换骰或改面，选齐才公开结果。
+        if (choice.Roller is { } roller)
+        {
+            for (var i = choice.CheckedDice; i < choice.Selected.Length; i++)
+            {
+                var index = choice.Selected[i];
+                var options = RerollOptions(index, roll.Dice[index], roller, true).ToArray();
+                if (options.Length <= 1)
+                    continue;
+                rules.Ask(roller, "effect", "请选择这颗骰的重掷方式", options, EffectRerollChoice,
+                    JsonSerializer.SerializeToElement(choice with { CheckedDice = i + 1 }, Database.Json),
+                    resumeSeat: rules.Seat, rollId: roll.Id, source: choice.Output.Source);
+                return true;
+            }
+        }
+        var dice = roll.Dice.ToArray();
+        foreach (var index in choice.Selected)
+            RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index),
+                choice.Faces.TryGetValue(index, out var face) ? face : null);
+        SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
+        var chooserSeat = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
+            ? chooser.GetString()! : choice.Output.Seat ?? seat;
+        return OfferRerollResponse(rules, roll, choice.Roller ?? chooserSeat, choice.Selected, choice.Timing, choice.WithinWindow,
+            choice.Replacements.Count == 0 ? null : [.. choice.Replacements.Keys]);
     }
 
     private void ContinueEffectReroll(RuleBatchContext rules, string timing, bool withinWindow)

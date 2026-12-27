@@ -28,9 +28,9 @@ internal static partial class EffectRuntime
         foreach (var observer in figures)
         {
             var geometry = TableGeometry.For(board, room.Package, observer);
-            var options = ObserverSight(room, board, geometry, observer);
+
             sight[observer.Id] = figures.Where(subject => subject.Id != observer.Id
-                && options.CanSee(geometry, MeasureTarget.ForFigure(observer.Id), MeasureTarget.ForFigure(subject.Id))
+                && ObserverSight(room, board, geometry, observer, subject: subject).CanSee(geometry, MeasureTarget.ForFigure(observer.Id), MeasureTarget.ForFigure(subject.Id))
                 && !BlocksFigureSight(room, board, geometry, observer, subject)).Select(subject => subject.Id).ToArray();
         }
         board.ActionState = board.ActionState with { StartingSight = sight };
@@ -48,18 +48,19 @@ internal static partial class EffectRuntime
     internal static bool CanFigureSee(RoomState room, BoardState board, FigureView observer, FigureView subject)
     {
         var geometry = TableGeometry.For(board, room.Package, observer);
-        return ObserverSight(room, board, geometry, observer).CanSee(geometry,
+        return ObserverSight(room, board, geometry, observer, subject: subject).CanSee(geometry,
                 MeasureTarget.ForFigure(observer.Id), MeasureTarget.ForFigure(subject.Id))
             && !BlocksFigureSight(room, board, geometry, observer, subject);
     }
 
     internal static AttackSight ObserverSight(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView observer, AttackSight sight = default)
+        FigureView observer, AttackSight sight = default, FigureView? subject = null)
     {
         if (board.ActionState.IgnoreAttackFigureBlockers && board.Activation?.FigureId == observer.Id)
             return sight with { IgnoreFigures = true };
         if (sight.IgnoreFigures || room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.VisibilityCheck)
-                && effect.Operations[0].Arguments?.ContainsKey("transparent") == true) != true)
+                && (effect.Operations[0].Arguments?.ContainsKey("transparent") == true
+                    || subject is not null && effect.Operations[0].Type == "ignoreFigureBlockers")) != true)
             return sight;
 
         // 附属牌可覆盖整个组。对每枚来源棋子单独测距，只移除符合条件的遮挡。
@@ -70,12 +71,21 @@ internal static partial class EffectRuntime
         var ignored = new HashSet<string>(sight.IgnoredFigureIds ?? [], StringComparer.Ordinal);
         foreach (var effect in Discover(rules, trigger))
         {
-            if (effect.Definition.Operations[0].Arguments?.ContainsKey("transparent") != true
-                || board.Figures.Find(item => item.Id == effect.FigureId) is not { } subject || subject.Id == observer.Id)
+            if (effect.Definition.Operations[0].Type == "ignoreFigureBlockers")
+            {
+                // 仅放宽观察者看向指定目标时的棋子遮挡，墙、门和目标自身的隐蔽照常处理。
+                if (subject is not null && effect.Seat == observer.Owner
+                    && new EffectExecution(rules, new(effect, trigger, VisibilityWindow(geometry, observer, subject)))
+                        .Matches(effect.Definition.Conditions))
+                    return sight with { IgnoreFigures = true };
                 continue;
-            var window = VisibilityWindow(geometry, observer, subject);
+            }
+            if (effect.Definition.Operations[0].Arguments?.ContainsKey("transparent") != true
+                || board.Figures.Find(item => item.Id == effect.FigureId) is not { } blocker || blocker.Id == observer.Id)
+                continue;
+            var window = VisibilityWindow(geometry, observer, blocker);
             if (new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions))
-                ignored.Add(subject.Id);
+                ignored.Add(blocker.Id);
         }
         return sight with { IgnoredFigureIds = [.. ignored] };
     }
@@ -91,7 +101,7 @@ internal static partial class EffectRuntime
             JsonSerializer.SerializeToElement(window, Database.Json), subject.Owner);
         var rules = new RuleBatchContext(room, board, subject.Owner, null, ProjectedHooks,
             new("figure-sight"), preview: true);
-        return Discover(rules, trigger).Any(effect => effect.FigureId == subject.Id
+        return Discover(rules, trigger).Any(effect => effect.Definition.Operations[0].Type == "blockFigureSight" && effect.FigureId == subject.Id
             && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions));
     }
 

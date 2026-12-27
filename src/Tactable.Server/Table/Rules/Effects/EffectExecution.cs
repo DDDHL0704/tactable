@@ -8,7 +8,8 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
-    int AbilityDepth = 0, int? AttacksLeft = null, string? Seat = null, EffectSeatLoop? SeatLoop = null);
+    int AbilityDepth = 0, int? AttacksLeft = null, string? Seat = null, EffectSeatLoop? SeatLoop = null,
+    string? AbilityId = null, EffectCompletion? FinishAbility = null);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
@@ -31,7 +32,9 @@ internal static partial class EffectRuntime
 {
     internal const string ChoiceHandlerId = "content.effect.resume";
     internal const string AttackContinuationId = "content.effect.resumeAfterAttack";
+    internal const string RerollContinuationId = "content.effect.resumeAfterReroll";
     internal const string MovementContinuationId = "content.effect.resumeAfterMovement";
+    internal const string AbilityContinuationId = "content.effect.resumeAfterAbility";
     internal const string DamageContinuationId = "content.effect.resumeAfterDamage";
     internal const string Skip = "@skip";
     private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target", "targetCell", "weaponCardId", "chosenDice"];
@@ -488,6 +491,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private EffectDef Definition => Source.Definition;
     // 任务效果可以替双方轮流结算。步骤写了座位时，由那一方选择和计分。
     private string Seat => state.Steps.FirstOrDefault()?.Seat ?? Source.Seat;
+    private string AttackOrigin => state.Steps.FirstOrDefault()?.AbilityId ?? Definition.Id;
     private EffectStep Step => state.Steps[0];
     private bool attackStarted;
     private bool waitingForHooks;
@@ -619,6 +623,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
             CompleteStep();
+            if (step.Operation.Type == "rerollDie" && state.Trigger.Timing == RuleTiming.AttackRoll && state.Steps.Count > 0)
+            {
+                // 先排好续步，选骰和重掷响应会插在它之前，不能提前看见后续抽牌。
+                RecordUse();
+                rules.ContinueAfterAppendedHooks(rules.AppendedHookIndex, EffectRuntime.RerollContinuationId,
+                    JsonSerializer.SerializeToElement(state, Database.Json));
+                BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
+                return;
+            }
         }
         // 插入行动先排队，等移动、攻击和待选都结束才结算付费者的行动。
         if (state.ActionPayerId is not null && rules.HasPendingInsertedActions)
@@ -657,7 +670,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             rules.PrioritizeAppendedHooks(exchangeStart);
     }
 
-    private void EnqueueCompletion(EffectCompletion completion)
+    private void EnqueueCompletion(EffectCompletion completion, string? borrowed = null)
     {
         var target = EffectRuntime.Text(Value(completion.TargetRef));
         if (completion.TargetRef is not null && target is null)
@@ -665,13 +678,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 只传显式导出的目标。其他待选和本地变量仍留在原效果里。
         var values = new Dictionary<string, JsonElement>(state.Window.Values!)
         {
-            ["effect.id"] = JsonSerializer.SerializeToElement(Definition.Id),
+            ["effect.id"] = JsonSerializer.SerializeToElement(borrowed ?? Definition.Id),
             ["effect.figure"] = JsonSerializer.SerializeToElement(Source.FigureId),
             ["effect.seat"] = JsonSerializer.SerializeToElement(Seat),
             ["effect.target"] = JsonSerializer.SerializeToElement(target),
             ["effect.audience"] = JsonSerializer.SerializeToElement(Audience),
         };
-        EffectRuntime.Enqueue(rules, RuleTiming.EffectAfter, $"effect-after:{state.Trigger.Key}:{Source.Id}",
+        if (borrowed is not null)
+            values["effect.caller"] = JsonSerializer.SerializeToElement(Source.Id);
+        var key = $"effect-after:{state.Trigger.Key}:{Source.Id}";
+        EffectRuntime.Enqueue(rules, RuleTiming.EffectAfter, borrowed is null ? key : $"{key}:{borrowed}:{state.StepsRun}",
             new(Seat, state.Window.FigureId, AttackId: state.Window.AttackId, Values: values));
     }
 
@@ -1220,5 +1236,5 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private void Insert(IEnumerable<EffectOp> operations, string? target = null) =>
         state.Steps.InsertRange(1, operations.Select(operation => new EffectStep(operation,
-            target ?? Step.DefaultTarget, Step.TargetOverride, Step.AbilityDepth, Seat: Step.Seat)).ToArray());
+            target ?? Step.DefaultTarget, Step.TargetOverride, Step.AbilityDepth, Seat: Step.Seat, AbilityId: Step.AbilityId)).ToArray());
 }

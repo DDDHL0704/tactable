@@ -15,7 +15,7 @@ internal sealed partial class EffectExecution
         var token = Board.Tokens.Single(item => item.Id == target.Id);
         // 标记所在格放得下就放那里，被占了改放最近的空位。
         var prototype = new FigureView("", "", Seat, unit.Id, label, null, null, unit.Size.W, unit.Size.H, 0, 0, [], [], false);
-        var cells = StoryPlacement.NearestDeploymentCells(rules.Room, Board, prototype, [new(token.X, token.Y)], [], 0);
+        var cells = StoryPlacement.NearestDeploymentCells(rules.Room, Board, prototype, [new(token.X, token.Y)], [], 0, replacingToken: token);
         if (PickCell("unitCell", cells, $"选择 {label} 的落点") is not { } cell)
             return;
 

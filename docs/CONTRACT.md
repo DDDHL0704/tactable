@@ -198,6 +198,7 @@
 - 指定 `attribute` 时，当次激活的棋子可用 `interact` 对自己做一次免费检定，目标为 `{kind:"figure", id:figureId}`。互动选项的 `targetIds` 和 `targetLabels` 给出自身编号及检定说明。同一标记定义共享一次机会，零成功也计次。最终成功数逐点抵扣本次激活每一步的该项费用，最低为零。移动点用完后仍按 `figure.move` 的 `enabled`、`cellOptions` 和 `rotationOptions` 展示免费移动。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
 - 标记物定义可加 `tokens[].neutralFigure: true` 表示中立单位。公开、正面朝上且未被携带时，该格按棋子挡视线。经过不额外收费，移动、推动、放置或部署棋子都不能停在上面。攻击与互动仍由任务另行指定。若同时设 `transparentToSight: true`，只豁免中立单位本身的视线遮挡，仍占格。
+- 标记物定义可加 `tokens[].hostileFigure: true`。占格和视线同中立单位。双方按穿过敌人计算移动费。这类单位在区域内或在标记物同格、相邻格时阻止双方取得通常的控制收益，自身不获得收益。彼此不敌对。标记转换为棋子时，原格不受该标记自身占位影响。
 - 标记物定义可加 `tokens[].preventVoluntaryStop: true`。标记公开、正面朝上且未被携带时，主动移动或转向结束后的完整底座不得覆盖该格。可经过该格，照常计算移动费用并触发入格效果。推动和被推离不受此限制。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
@@ -312,7 +313,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **第二批时点**
 
-- `visibility.check` 在自动攻击及效果视线判断中检查观察者能否看到另一枚棋子。来源可为被观察棋子的单位、状态或附属牌。填 `mode: "passive"`，时点只填此项，操作只填一个 `blockFigureSight`。条件成立时，观察者看不到来源棋子。操作可加 `transparent: true`，使该棋子也不遮挡同一观察者看向其他目标的视线。组附属牌逐枚判断。条件可读取 `visibility.observer` 和 `visibility.subject` 的棋子编号及各自的 `.owner`，以及双方底座间的最短数格距离 `visibility.distance`。
+- `visibility.check` 在自动攻击及效果视线判断中检查观察者能否看到另一枚棋子。场上卡牌可用单个被动操作 `ignoreFigureBlockers`，让己方看向符合条件的棋子时忽略中间棋子，墙、门与目标自身的隐藏条件照常生效。阻挡视线的来源可为被观察棋子的单位、状态或附属牌。填 `mode: "passive"`，时点只填此项，操作只填一个 `blockFigureSight`。条件成立时，观察者看不到来源棋子。操作可加 `transparent: true`，使该棋子也不遮挡同一观察者看向其他目标的视线。组附属牌逐枚判断。条件可读取 `visibility.observer` 和 `visibility.subject` 的棋子编号及各自的 `.owner`，以及双方底座间的最短数格距离 `visibility.distance`。
 - 单位来源的主动效果可在 `effect.activate` 使用无参数操作 `ignoreFiguresForActivation`。本次激活期间，来源棋子攻击及效果选目标时忽略其他棋子的遮挡。地形、墙、门以及目标自身的视线限制仍有效。
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个目标规则。`blockAttackTarget` 在条件成立时排除候选，也可由本次候选棋子自身提供。`attackTargetAdjacentToVisibleSpace` 仅扩展远程攻击的候选。默认可指定与视线内空格相邻的敌方棋子。设 `includeObjects: true` 后也可指定相邻的可攻击标记物。仍按实际目标格计算距离和精度。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.targetCanSeeAttacker`、`attack.seat` 和 `attack.weaponType`。`attack.targetCanSeeAttacker` 表示目标按当前地图和 `visibility.check` 规则能否看到攻击者。棋子目标在自动攻击宣告和后续攻防时点也可读取此字段。棋子距离取双方占格间的最短数格距离。单位、状态及 `source.groupAttachment: "attached"` 的附属卡牌可用 `modifyAttackSight` 提供被动视线规则。填 `ignoreSourceFigure: true` 可使符合条件的敌方来源棋子不再遮挡本次攻击视线。填 `ignoreFigures: true` 可让来源棋子的攻击视线忽略所有挡线棋子，地图遮挡照常判定。正面场上牌也可填 `source.attackScope` 和 `modifyAttackSight.ignoreFigures: true`，使范围和条件都满足的同方攻击忽略挡线棋子。`attack.sourceDistance` 表示来源棋子到攻击者的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
 - `attack.replaceTarget` 在确认占格后、`attack.beforeDeclare` 前处理。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。`attackReplacementIgnoreRange: true` 只跳过原攻击射程检查，仍检查目标状态和视线。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
@@ -433,7 +434,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `TargetSpec.attackSightThrough: true` 用于 `token` 和 `damageable`，只留本次攻击的视线经过的标记物，写“借路障加防御骰”这类规则用。视线由攻击方来画：只要有一种合法画法不经过任何候选，就算都没经过。每种画法都绕不开时，任一画法经过的候选都算。攻击方和目标自己占的格不算经过。只在攻击棋子的时点有结果，按宣告的目标格和攻击方当前的视线能力计算。
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`，遭遇战可用的编号与 `regionControlled.ref` 相同。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
 - 战役的非空间英雄筛选可用 `objectKind: "hero"` 与 `includeWithdrawn: true` 纳入撤离英雄。要同时纳入失去行动能力的英雄，再填 `includeIncapacitated: true`。用 `forEachTarget` 逐人发放标记时，内层 `changeMarker.target` 用 `kind: "context"`、`selector: "iteration.target"`、`objectKind: "hero"` 和相同的纳入选项。
-- `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。对单位来源效果可填 `perActivation` 覆盖本次激活内最多执行次数，按单位棋子实例计数；同一调用的 `times` 受剩余次数限制。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
+- `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。对单位来源效果可填 `perActivation` 覆盖本次激活内最多执行次数，按单位棋子实例计数；同一调用的 `times` 受剩余次数限制。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。被引用能力的攻击保留其原编号。每次执行完按原能力的 `completion` 发结束通知，导出该次选择的目标，调用者自身不再响应这次通知。
 - 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - 棋子目标可用 `nearFigure` 要求附近有另一枚符合条件的可见棋子。内层填 `kind: "adjacent"` 或 `kind: "range"`，`objectKind` 填 `figure` 或 `hero`，可用 `minCount` 要求更多棋子。起点是正在筛选的外层候选，内层省略 `anchor` 和 `nearFigure`。秘密议程可在 `hasTargets` 和首个 `choose.source` 使用同一目标筛选。 `objectKind: "space"` 也可用 `nearFigure`，按格子到棋子完整底座的距离算，内层不能写视线和 `minRange`。
@@ -587,12 +588,13 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
 | `revealDeploymentGroup` | 战役卡牌在 `attack.declare` 用 `unitDefIds` 指定指挥官方单位名单。指挥官方私下从己方在场、开放、预备组中选一组，公开日志只显示所选单位名。原组保留其位置、可见范围和部署资格。首步无候选时跳过费用和响应。同一效果后续用 `sharedTag` 的 `ref` 或 `otherRef` 填 `revealedGroup` 比较单位特性，`revealedGroup.unitDefId` 可读单位定义编号。 |
 | `replaceAttackDiceFromOpenGroup` | 无参数。战役卡牌可在 `attack.declare` 让所属座位选择一张备战区部署牌。候选沿用 `deploymentState: "open"`，牌上须有至少一枚伤害或涌动强化标记，单位须有攻击骰池。作为首步时，没有候选便跳过费用和效果。可用 `cost.exhaust` 横置来源牌。所选单位的固定骰池或选骰规则用作本次基本攻击骰池。攻击类型、防御骰及其他改骰效果照常结算，强化标记留在备战组上。与 `setAttackDiceChoice` 同时使用时，采用最后结算的宣告骰池效果 |
-| `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换本次攻击骰池 |
+| `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换武器的基础骰池，保留专注和额外骰，再按顺序处理加骰、移骰和换骰 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `allowHeroInteraction` | `attributes`（非空属性名数组）。用于单位被动效果的 `interact.check`。允许来源棋子满足门和标记物互动中的 `hero: true` 发起者条件。只开放列出的属性检定，组合检定要求每项属性都在清单内。其余条件、检定方式和累计进度沿用原规则。 |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
 | `blockControl` | `target?`（棋子目标筛选）。`control.check` 被动限制，筛选命中的棋子不参与控制计数 |
 | `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。省略时长时，目标棋子本轮不再触发所列能力，下轮自动恢复。正面场上牌用 `grantTo` 在 `activation.start` 授予主动效果时，首步可用 `duration: {type: "activation"}`，不填目标和前置选择。只停用激活棋子当前面持有且尚未停用的所列能力，没有匹配项就不询问、不付费。该次激活结束即恢复。附属牌可在 `group.attached` 使用 `duration: {type: "attachment"}` 代替 `target`，其所附部署组的棋子（含增援）在该牌生效期间停用所列能力 |
+| `ignoreFigureBlockers` | 无参数。用于 `visibility.check`，同时作用于攻击和能力。 |
 | `blockFigureSight` | 无参数。用于 `visibility.check` |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的涌动照常花费，其余效果继续结算。 |
@@ -601,6 +603,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce`、状态定义编号 `conditionId` 或正费用涌动能力 `ability` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
 | `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional`、`required` 或仅攻击掷骰窗口可用的 `oneOrMore`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
+| `rerollDie` 按骰池归属重掷 | `attack.roll` 可填 `rolledByOwner: true`，不与 `chooseSeat` 或 `opponentRerolls` 同用。效果方选骰，攻击骰由攻击方重掷，防御骰由防御方重掷。混合池只能选一颗。同池多颗先决定全部换骰方式，再一起重掷。重掷和响应完成后才执行下一步。 |
 | `rerollDie` 指定对手重掷 | `attack.roll` 时用 `pool: "attack"`、`choose: "required"`、`count: 1`、`opponentRerolls: true`，不填 `chooseSeat`。效果方指定一颗骰，由对手重掷。若有换骰或指定骰面能力，仅对手选择重掷方式。重掷响应按对手实际重掷处理。 |
 | `rerollDie` 按检定协助者计数 | 在 `test.roll` 用 `pool: "test"` 和 `choose` 时，可用 `countTargets: TargetSpec` 代替 `count`。每名匹配的棋子提供一次重掷额度，零名时跳过。由检定者从可重掷的骰子中选择。用 `excludeRef: "test.figure"` 排除检定者。 |
 | `removeDefenseDieResult` | 仅用于 `attack.beforeSurges`。从重掷后有权查看的防御骰中选一颗，移除其结果。保留骰面、重掷记录、其他骰与固定修正。同一颗不能重复选择。此时 `attack.remainingDefenseDice` 返回还能选的颗数，结果已锁定时为零。 |

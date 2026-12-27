@@ -38,7 +38,7 @@ internal static partial class TableGeometry
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
             GroundCells(board, package, def => def.BlocksSight), GroundCells(board, package, def => def.BlocksDistance),
             map.LookoutCells?.Select(cell => new Cell(cell[0], cell[1])),
-            GroundCells(board, package, def => def.NeutralFigure && !def.TransparentToSight));
+            GroundCells(board, package, def => def.CountsAsFigure && !def.TransparentToSight));
     }
 
     internal static IEnumerable<Cell>? GroundCells(BoardState board, PackageDef package, Func<TokenDef, bool> applies,
@@ -52,8 +52,8 @@ internal static partial class TableGeometry
             .Select(token => new Cell(token.X, token.Y));
     }
 
-    internal static HashSet<Cell>? NeutralCells(BoardState board, PackageDef package) =>
-        GroundCells(board, package, def => def.NeutralFigure)?.ToHashSet();
+    internal static HashSet<Cell>? NeutralCells(BoardState board, PackageDef package, string? ignoredTokenId = null) =>
+        GroundCells(board, package, def => def.CountsAsFigure, ignoredTokenId)?.ToHashSet();
 
     internal static string? TokenController(RoomState room, BoardState board, TokenView token, BoardGeometry geometry)
     {
@@ -62,6 +62,10 @@ internal static partial class TableGeometry
         if (board.Effects.TerminalController is { } owner && SkirmishCommandCards.IsTerminal(room, board, token))
             return owner;
         var target = TokenEndpoint(room, board, token);
+        // 对两席都敌对的任务单位只争夺控制，自己没有领取收益的座位。
+        if (GroundCells(board, room.Package, def => def.HostileFigure)?.Any(cell =>
+                geometry.IsWithin(target, MeasureTarget.At(cell), 1)) == true)
+            return null;
         return Controller(room, board, "token", token.Id,
             figure => geometry.IsWithin(target, MeasureTarget.ForFigure(figure.Id), 1));
     }
@@ -70,6 +74,8 @@ internal static partial class TableGeometry
     {
         // 规则参考手册第 9 页。区域只看底座实际占格，相邻的棋子不算。
         var cells = region.Cells.Select(point => new Cell(point[0], point[1])).ToHashSet();
+        if (GroundCells(board, room.Package, def => def.HostileFigure)?.Any(cells.Contains) == true)
+            return null;
         return Controller(room, board, "tile", region.Id, figure => BoardActions.OccupiedCells(board, figure).Any(cells.Contains));
     }
 

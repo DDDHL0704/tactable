@@ -767,6 +767,39 @@ public sealed class EffectRuntimeTests
         Assert.Equal(wall ? null : "p2", TableGeometry.TokenController(room, room.Board, beacon, TableGeometry.For(room.Board, room.Package)));
     }
 
+    [Theory]
+    [InlineData(true, "p1")]
+    [InlineData(true, "p2")]
+    [InlineData(false, "p1")]
+    public async Task MissionFigureBlocksLandingAndSightButOnlyHostilesContest(bool hostile, string seat)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(demo with
+        {
+            Tokens = [new("guard", "守卫", "#806040", null) { NeutralFigure = !hostile, HostileFigure = hostile }]
+        });
+        var board = room.Board;
+        var scout = NoticeFigure("scout", "scouts", seat, Unit, 1, 1);
+        board.Figures.Add(scout);
+        var beacon = new TokenView("beacon", null, "信标", "#806040", 1, 1, true, null);
+        board.Tokens.Add(beacon);
+        board.Tokens.Add(new("guard-1", "guard", "守卫", "#806040", 2, 1, true, null));
+        var geometry = TableGeometry.For(board, room.Package);
+        var from = MeasureTarget.ForFigure(scout.Id);
+        Assert.True(geometry.HasSight(from, MeasureTarget.At(new(2, 1))));
+        Assert.False(geometry.HasSight(from, MeasureTarget.At(new(3, 1))));
+        var through = ActionEngine.Movement(room, board, scout).Reach(3).Single(r => r.Cell == new Cell(2, 1));
+        Assert.False(through.CanEnd);
+        Assert.Equal(hostile ? 2 : 1, through.Cost);
+        Assert.Equal(hostile ? null : seat, TableGeometry.TokenController(room, board, beacon, geometry));
+        Assert.Equal(hostile ? null : seat, TableGeometry.RegionController(room, board,
+            new("camp", "营地", null, [[1, 1], [2, 1]], null)));
+        board.Tokens.RemoveAt(1);
+        Assert.Equal(seat, TableGeometry.TokenController(room, board, beacon, TableGeometry.For(board, room.Package)));
+    }
+
     [Fact]
     public async Task FriendlyObserverCountIncludesTheDestinationOnlyWhenSelfIsAllowed()
     {
@@ -2525,11 +2558,33 @@ public sealed class EffectRuntimeTests
         Assert.Empty(room.Board.Effects.Choices);
     }
 
+    [Fact]
+    public async Task RepeatedAbilityNotifiesSupportTwiceWithoutCallingItselfAgain()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var signal = Effect("signal", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with { Completion = new() };
+        var repeat = Effect("repeat", "unit", Unit, RuleTiming.EffectAfter,
+            """{"type":"resolveAbility","effectId":"signal"}""");
+        var support = Effect("support", "unit", Unit, RuleTiming.EffectAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":3}""");
+        var room = TestRoom(package with { Effects = [signal, repeat, support] });
+        room.Board.Figures.Add(NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("repeat"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "start", new(FigureId: "actor"));
+        rules.Drain();
+        Assert.Equal(8, room.Board.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
     [Theory]
     [InlineData("near")]
     [InlineData("far")]
     [InlineData("@skip")]
-    public async Task AbilityCompletionUsesTheActualChoiceAfterResuming(string selected)
+    [InlineData("near", true)]
+    [InlineData("far", true)]
+    public async Task AbilityCompletionUsesTheActualChoiceAfterResuming(string selected, bool borrowed = false)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -2546,7 +2601,11 @@ public sealed class EffectRuntimeTests
             Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
                 Value = JsonSerializer.SerializeToElement(command.Id) }
         };
-        var room = TestRoom(package with { Effects = [command, response] });
+        var caller = Effect("relay", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"resolveAbility","effectId":"signal"}""");
+        var room = TestRoom(package with { Effects = borrowed
+            ? [caller, command with { Timing = [RuleTiming.EffectActivate], Mode = "activated" }, response]
+            : [command, response] });
         room.Board.Figures.AddRange([
             NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1),
             NoticeFigure("near", "near-group", "p1", Enemy, 2, 1),
@@ -14513,6 +14572,33 @@ public sealed class EffectRuntimeTests
         Assert.Contains(roll.AttackDetails!, detail => detail.Contains("攻击棋子已离场"));
     }
 
+    [Theory]
+    [InlineData(true, "p1", true)]
+    [InlineData(false, "p1", false)]
+    [InlineData(true, "p2", false)]
+    public async Task FriendlySightSupportOnlyIgnoresFiguresTowardMarkedSubjects(bool marked, string owner, bool expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0].Id;
+        var sight = Effect("support", "card", card, RuleTiming.VisibilityCheck,
+            """{"type":"ignoreFigureBlockers"}""") with
+        {
+            Mode = "passive",
+            Conditions = new("markerCount") { Ref = "visibility.subject", MarkerId = "charge",
+                Operator = "gt", Value = JsonSerializer.SerializeToElement(0) }
+        };
+        var room = TestRoom(package with { Effects = [sight] });
+        var observer = NoticeFigure("observer", "first", "p1", Unit, 1, 1);
+        var subject = NoticeFigure("subject", "last", "p2", Enemy, 3, 1) with
+            { Markers = marked ? [new("charge", "充能", 1)] : [] };
+        room.Board.Zones.Add(new("support", owner, "play", "支援区", "all", [new CardView("active", card, true, false)]));
+        room.Board.Figures.AddRange([observer, NoticeFigure("middle", "second", "p1", Unit, 2, 1), subject]);
+        Assert.Equal(expected, EffectRuntime.CanFigureSee(room, room.Board, observer, subject));
+        Assert.False(EffectRuntime.CanFigureSee(room, room.Board, subject, observer));
+    }
+
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利分", "p1", 0)] });
@@ -15859,9 +15945,11 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ForcedRerollSeparatesDieSelectionFromReplacementAndResponse(bool replace)
+    [InlineData(false, "opponentRerolls")]
+    [InlineData(true, "opponentRerolls")]
+    [InlineData(true, "rolledByOwner")]
+    [InlineData(true, "all")]
+    public async Task ForcedRerollSeparatesDieSelectionFromReplacementAndResponse(bool replace, string mode)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -15872,7 +15960,8 @@ public sealed class EffectRuntimeTests
             Effect("response", "card", card, RuleTiming.DiceReroll, """{"type":"removeRerolledResult"}""") with
                 { Source = new("card", card) { CommandResponse = "support" } },
             Effect("retry", "unit", "p2-unit-1", RuleTiming.AttackRoll,
-                """{"type":"rerollDie","pool":"attack","count":1,"choose":"required","opponentRerolls":true}""")
+                mode == "all" ? """{"type":"rerollDie","pool":"attack","count":2,"rolledByOwner":true}""" :
+                $$"""{"type":"rerollDie","pool":"attack","count":1,"choose":"required","{{mode}}":true}""")
         ], demo => demo with
         {
             Cards = demo.Cards.Select(c => c.Id == card ? c with { CommandUser = new(null, null, null) { AnyFigure = true } } : c).ToArray(),
@@ -15891,21 +15980,34 @@ public sealed class EffectRuntimeTests
         await red.Apply(new { type = "activation.start", groupId = user.Id }, token);
         var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = user.FigureIds[0],
             target = new { kind = "figure", id = enemy.FigureIds[0] } }, token);
-        Assert.Null(attack.Action.Choice!.Options);
         var view = await blue.View(v => v.Seq == attack.Seq, token);
-        Assert.Equal(["0", "1"], view.Action.Choice!.Options!.Select(o => o.Id));
-        view = await blue.Apply(Choose(view, "1"), token);
+        TableView? first = null;
+        if (mode == "all")
+        {
+            Assert.Null(view.Action.Choice!.Options);
+            first = await red.Apply(Choose(attack, "0"), token);
+            Assert.DoesNotContain(Assert.Single(first.Rolls).Dice, die => die.Rerolled);
+            view = await blue.View(v => v.Seq == first.Seq, token);
+        }
+        else
+        {
+            Assert.Null(attack.Action.Choice!.Options);
+            Assert.Equal(["0", "1"], view.Action.Choice!.Options!.Select(o => o.Id));
+            view = await blue.Apply(Choose(view, "1"), token);
+        }
         if (replace)
         {
             Assert.Null(view.Action.Choice!.Options);
-            var prompt = await red.View(v => v.Seq == view.Seq, token);
+            var prompt = first ?? await red.View(v => v.Seq == view.Seq, token);
             Assert.All(prompt.Action.Choice!.Options!, o => Assert.StartsWith("1", o.Id));
             var changed = await red.Apply(Choose(prompt, "1:extra"), token);
             view = await blue.View(v => v.Seq == changed.Seq, token);
         }
         var resolved = await blue.Apply(Choose(view, enemy.FigureIds[0]), token);
+        if (mode == "all")
+            resolved = await blue.Apply(Choose(resolved, "1"), token);
         var dice = Assert.Single(resolved.Rolls).Dice;
-        Assert.False(dice[0].Rerolled);
+        Assert.Equal(mode == "all", dice[0].Rerolled);
         Assert.True(dice[1].Rerolled);
         Assert.Equal(replace ? "extra" : "aim", dice[1].DieId);
         Assert.True(dice[1].ResultRemoved);

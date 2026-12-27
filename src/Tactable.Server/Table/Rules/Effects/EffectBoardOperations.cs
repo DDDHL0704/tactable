@@ -490,7 +490,7 @@ internal sealed partial class EffectExecution
     // 公开在地的中立人物也占格，普通标记物可以共格。
     private HashSet<Cell> OccupiedFigureCells() => Board.Figures.Where(EffectRuntime.InPlay)
         .SelectMany(figure => MovementFootprint.Of(figure).Cells())
-        .Concat(TableGeometry.GroundCells(Board, rules.Room.Package, def => def.NeutralFigure) ?? []).ToHashSet();
+        .Concat(TableGeometry.GroundCells(Board, rules.Room.Package, def => def.CountsAsFigure) ?? []).ToHashSet();
 
     private void PlaceToken()
     {
