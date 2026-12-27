@@ -50,7 +50,7 @@ import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack,
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
-import { actionsFix, fixableTrackers, freelyCounted, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, type Fix } from "./manual";
+import { actionsFix, fixableTrackers, freelyCounted, freeTokens, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
@@ -1350,7 +1350,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             label={ask.label}
             onCancel={() => setAsk(null)}
             onSubmit={(reason) => {
-              const op = { ...ask.op, reason };
+              const op = withReason(ask, reason);
               setAsk(null);
               void run(op);
             }}
@@ -1437,6 +1437,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               seatName={seatName}
               onClose={() => setTokenId(null)}
               run={run}
+              askReason={askReason}
             />
           )}
         </div>
@@ -3664,8 +3665,9 @@ const reachOf = (f: Figure, x: number, y: number) =>
   Math.max(f.x! - x, 0, x - (f.x! + f.w - 1), f.y! - y, y - (f.y! + f.h - 1));
 
 /**
- * 标记物详情：点地图上的标记物打开。入座的人可以翻面、移除；剧本房间里还能让自己的棋子和它互动，
+ * 标记物详情：点地图上的标记物打开。剧本房间里能让自己的棋子和它互动，
  * 默认用最近选过的棋子，没有就用离得最近的。互动合不合规矩由玩家自己判断，平台只记下来给剧情条件用。
+ * 翻面、移除和改伤害都是手动修正：自由桌面直接点，其余收在“手动修正”里（见 freeTokens），翻面和移除要写理由。
  */
 function TokenInspector(p: {
   token: Token;
@@ -3679,6 +3681,7 @@ function TokenInspector(p: {
   seatName: (s: Seat) => string;
   onClose: () => void;
   run: Run;
+  askReason: (label: string, op: Op) => void;
 }) {
   const { token, view, def } = p;
   // 地形、入格费、挡数格（#1091），和地图上的提示同一份说法。
@@ -3708,10 +3711,23 @@ function TokenInspector(p: {
   // 多格物件的附加格（#1078）：生命、伤害和摧毁都是整个物件的，读写主标记；互动、移动、翻面照旧用这一枚。
   // 按摧毁移除也落在主标记上，剧本据此清掉其余几格。
   const host = objectHost(view.tokens, token);
-  const remove = (reason?: string) =>
-    void p.run({ type: "token.remove", tokenId: reason === "destroyed" ? host.id : token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
-  // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
-  // 设定了打满后留在原地的（#404）不用摧毁，不标亮。
+  const free = freeTokens(view);
+  const [manualOn, setManual] = useState(false);
+  // 有待选时服务器只收选择和撤销（choicePending），先收起，选完自动回来。
+  const paused = Boolean(view.action?.choice);
+  const manual = hands && (free || (manualOn && !paused));
+  const flip = () => {
+    const op: Op = { type: "token.flip", tokenId: token.id };
+    if (free) void p.run(op);
+    else p.askReason(`把 ${name} 翻到${token.faceUp ? "背面" : "正面"}`, op);
+  };
+  const remove = (reason?: string, text = "移除") => {
+    const op: Op = { type: "token.remove", tokenId: reason === "destroyed" ? host.id : token.id, ...(reason ? { reason } : {}) };
+    if (free) void p.run(op).then((ok) => ok && p.onClose());
+    else p.askReason(`${text} ${name}`, op);
+  };
+  // 攻击和效果打到生命值时服务器当场摧毁，只有手动改伤害改到生命值才要玩家自己点摧毁（第 12 节），
+  // 这时把“摧毁”（普通房间是“移除”）标亮。设定了打满后留在原地的（#404）不用摧毁，不标亮。
   const broken = host.health != null && (host.damage ?? 0) >= host.health && !host.incapacitated;
   // 剧本房间按原因移除收在“移除”里：“拿取”是记一笔拿走、把标记移出地图，不是带在身上，和上面的互动挨着容易点错（审计 TAU-073）。
   const [removing, setRemoving] = useState(false);
@@ -3743,7 +3759,11 @@ function TokenInspector(p: {
         </header>
         {rules.length > 0 && <p className="token-rules">{rules.join("；")}</p>}
         {hands && host.health != null && (
-          <ObjectDamage health={host.health} damage={host.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: host.id }, damage })} />
+          <ObjectDamage
+            health={host.health}
+            damage={host.damage ?? 0}
+            onAdjust={manual ? (damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: host.id }, damage }) : undefined}
+          />
         )}
         {/* 身上的标记（#421）：和棋子一样只写名字和数量，增减由效果做。 */}
         {token.markers?.length ? (
@@ -3809,27 +3829,35 @@ function TokenInspector(p: {
         )}
         {hands && (
           <div className="actions">
-            {!p.scoring && <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>}
-            {p.story ? (
+            {manual && !p.scoring && <button onClick={flip}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>}
+            {!manual ? null : p.story ? (
               <>
                 <button className={removing ? "on" : broken ? "primary" : undefined} aria-expanded={removing || broken} onClick={() => setRemoving((v) => !v)}>
                   移除
                 </button>
                 {(removing || broken) &&
-                  REMOVE_REASONS.map(([reason, text]) => (
-                    <button
-                      key={reason}
-                      className={broken && reason === "destroyed" ? "primary" : undefined}
-                      title={reason === "claimed" ? "记作被拿走，标记移出地图；要带着走用上面的互动" : undefined}
-                      onClick={() => remove(reason)}
-                    >
-                      {reason === "removed" ? "直接移除" : `按${text}移除`}
-                    </button>
-                  ))}
+                  REMOVE_REASONS.map(([reason, cause]) => {
+                    const text = reason === "removed" ? "直接移除" : `按${cause}移除`;
+                    return (
+                      <button
+                        key={reason}
+                        className={broken && reason === "destroyed" ? "primary" : undefined}
+                        title={reason === "claimed" ? "记作被拿走，标记移出地图；要带着走用上面的互动" : undefined}
+                        onClick={() => remove(reason, text)}
+                      >
+                        {text}
+                      </button>
+                    );
+                  })}
               </>
             ) : (
               <button className={broken ? "primary" : undefined} onClick={() => remove()}>
                 移除
+              </button>
+            )}
+            {!free && (
+              <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} disabled={paused} onClick={() => setManual((v) => !v)}>
+                手动修正
               </button>
             )}
           </div>
@@ -3839,21 +3867,25 @@ function TokenInspector(p: {
   );
 }
 
-/** 标记物和门的伤害：和棋子一样，“−”是受 1 点伤害，“+”是恢复 1 点。 */
-function ObjectDamage({ health, damage, onAdjust }: { health: number; damage: number; onAdjust: (damage: number) => void }) {
+/** 标记物和门的伤害：和棋子一样，“−”是受 1 点伤害，“+”是恢复 1 点；没给 onAdjust 时只看。 */
+function ObjectDamage({ health, damage, onAdjust }: { health: number; damage: number; onAdjust?: (damage: number) => void }) {
   return (
     <div className="hp-control">
-      <button onClick={() => onAdjust(1)} title="受到 1 点伤害">
-        −
-      </button>
+      {onAdjust && (
+        <button onClick={() => onAdjust(1)} title="受到 1 点伤害">
+          −
+        </button>
+      )}
       <span title="剩余生命 / 生命上限">
         <small className="hp-name">生命</small>
         <b>{Math.max(0, health - damage)}</b>
         <small>/{health}</small>
       </span>
-      <button onClick={() => onAdjust(-1)} disabled={damage === 0} title="恢复 1 点生命">
-        +
-      </button>
+      {onAdjust && (
+        <button onClick={() => onAdjust(-1)} disabled={damage === 0} title="恢复 1 点生命">
+          +
+        </button>
+      )}
     </div>
   );
 }
