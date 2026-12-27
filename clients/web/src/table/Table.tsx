@@ -39,7 +39,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
+import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, turnKnown, usedOf, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
 import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -2124,21 +2124,17 @@ function StatusHud({
         ) : (
           <span className={`hud-phase status ${deploySeat}`}>{storyWindowWait(view, name)}</span>
         ))}
-      {status &&
-        (view.you === "p1" && !ended ? (
-          <span className="hud-phase status p1">
-            状态阶段：{name("p1")}部署和增援
-            {!choosing && (
-              // 服务器先弹一个“完成 / 继续部署”的待选（askConfirmation），选了“完成”才结算轮末、进入下一轮。
-              <button className="primary hud-end" title="部署和增援做完了：结算这一轮的轮末效果，进入下一轮" onClick={() => void run({ type: "round.statusDone", askConfirmation: true })}>
-                部署和增援完成
-              </button>
-            )}
-          </span>
-        ) : (
-          // 等对方做剧情待选（比如轮末二选一）时，部署和增援其实已经做完，“等谁选”由下面的待选区说，这里只留阶段名。
-          <span className="hud-phase status p1">状态阶段{ended || choosing ? "" : `：等${name("p1")}部署和增援`}</span>
-        ))}
+      {status && (
+        <span className="hud-phase status p1">
+          {statusText(view, name("p1"))}
+          {view.you === "p1" && !ended && !choosing && (
+            // 服务器先弹一个“完成 / 继续部署”的待选（askConfirmation），选了“完成”才结算轮末、进入下一轮。
+            <button className="primary hud-end" title="部署和增援做完了：结算这一轮的轮末效果，进入下一轮" onClick={() => void run({ type: "round.statusDone", askConfirmation: true })}>
+              部署和增援完成
+            </button>
+          )}
+        </span>
+      )}
       {skirmishStatus && !ended && (
         <span className="hud-phase status">
           状态阶段
