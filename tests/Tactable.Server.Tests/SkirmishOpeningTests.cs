@@ -1692,6 +1692,47 @@ public sealed class SkirmishOpeningTests
     }
 
     [Theory]
+    [InlineData("p1", false)]
+    [InlineData("p2", false)]
+    [InlineData("p1", true)]
+    [InlineData("p2", true)]
+    public async Task LeavingAfterUndoingDeploymentKeepsBothArmiesLocked(string departing, bool swap)
+    {
+        await using var game = new Game();
+        await game.JoinStandard(await game.Demo());
+        var red = await game.Group("p1", 3);
+        var blue = await game.Group("p2", 3);
+        await game.Decks();
+        await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
+        var opened = await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Equal(2, opened.Groups.Count);
+        await game.Blue.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(2, (await game.Restart()).SkirmishReadySeats!.Length);
+
+        var leaving = departing == "p1" ? game.Red : game.Blue;
+        var other = departing == "p1" ? game.Blue : game.Red;
+        Assert.True((await leaving.Invoke<TableResult>("LeaveSeat", [], game.Token)).Ok);
+        await leaving.View(v => v.You != departing, game.Token);
+        var next = swap ? other : leaving;
+        Assert.True((await next.Invoke<TableResult>("TakeSeat", [departing], game.Token)).Ok);
+        var returned = await next.View(v => v.You == departing, game.Token);
+        Assert.Equal(2, returned.SkirmishReadySeats!.Length);
+        Assert.Equal(departing == "p1" ? red.Id : blue.Id, Assert.Single(returned.Groups).Id);
+        Assert.Equal(15, returned.Zones.Single(z => z.Id == $"{departing}-deck").Count);
+        if (swap)
+        {
+            var vacant = departing == "p1" ? "p2" : "p1";
+            Assert.True((await leaving.Invoke<TableResult>("TakeSeat", [vacant], game.Token)).Ok);
+        }
+        Assert.False((await game.Red.Do(new { type = "skirmish.unready" }, game.Token)).Ok);
+        Assert.False((await game.Blue.Do(new { type = "skirmish.unready" }, game.Token)).Ok);
+        var deployed = await next.Apply(new { type = "skirmish.prepare" }, game.Token);
+        Assert.Null(deployed.SkirmishReadySeats);
+        Assert.Equal(red.Id, deployed.Groups.Single(g => g.Owner == "p1").Id);
+        Assert.Equal(blue.Id, deployed.Groups.Single(g => g.Owner == "p2").Id);
+    }
+
+    [Theory]
     [InlineData("p1")]
     [InlineData("p2")]
     public async Task LeavingDuringSetupClearsOnlyDepartingArmyEvenAfterOtherSeatUndoes(string readySeat)

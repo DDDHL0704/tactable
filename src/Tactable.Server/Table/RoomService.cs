@@ -139,7 +139,8 @@ internal sealed partial class RoomService(
         if (requestedSeat is not null && room.Seats[requestedSeat].PlayerId is not null)
             return new TableResult(false, "座位已被占用");
 
-        if (current is not null && room.Board.SkirmishReadySeats is not null)
+        // 双方已确认说明阵容公开后撤销了部署。此时换人也只能重新部署。
+        if (current is not null && room.Board.SkirmishReadySeats is { Length: < 2 })
             room = SkirmishOpening.LeaveRoster(room, current);
 
         (string Seat, Guid Player)? binding = null;
