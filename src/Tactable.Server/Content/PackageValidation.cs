@@ -163,6 +163,9 @@ internal static partial class PackageValidation
             return (mods?.Activation is null or "extra" or "rotatingExtra")
                 && (mods?.ModificationSlots is null or >= 0);
         }), "英雄修正无效");
+        Require(package.Cards.All(card => card.Preparation?.PersistentHeroMarker is not { } id
+            || !string.IsNullOrWhiteSpace(id) && id != "power" && !id.StartsWith("power.", StringComparison.Ordinal)),
+            "跨任务保留的英雄标记编号无效");
         var allyUnits = package.Units.Where(unit => unit.Side == "p2" && unit.Mode is null or "campaign")
             .Select(unit => unit.Id).ToHashSet();
         foreach (var card in package.Cards)

@@ -50,6 +50,42 @@ internal static class CampaignCards
         }
     }
 
+    private static HashSet<string> PersistentMarkers(Campaign campaign) =>
+        (from owned in campaign.OwnedCards
+         join card in campaign.Story!.Package.Cards on owned.CardDefId equals card.Id
+         where card.Preparation?.PersistentHeroMarker is not null
+         select card.Preparation!.PersistentHeroMarker!).ToHashSet();
+
+    internal static Campaign SaveHeroMarkers(BoardState board, Campaign campaign)
+    {
+        var ids = PersistentMarkers(campaign);
+        var saved = new Dictionary<string, InstanceMarkerView[]>();
+        foreach (var figure in board.Figures)
+        {
+            if (board.Story!.HeroIdsByGroup.TryGetValue(figure.GroupId, out var heroId)
+                && figure.Markers?.Where(marker => ids.Contains(marker.Id)).ToArray() is { Length: > 0 } remaining)
+                saved[heroId] = remaining;
+        }
+        return campaign with { HeroMarkers = saved.Count == 0 ? null : saved };
+    }
+
+    internal static void RestoreHeroMarkers(BoardState board, Campaign campaign)
+    {
+        if (campaign.HeroMarkers is not { } saved)
+            return;
+
+        // 新任务重建组和棋子，只有战役英雄编号不变。开场效果随后才检查是否需要补发。
+        var ids = PersistentMarkers(campaign);
+        for (var i = 0; i < board.Figures.Count; i++)
+        {
+            var figure = board.Figures[i];
+            if (board.Story!.HeroIdsByGroup.TryGetValue(figure.GroupId, out var heroId)
+                && saved.TryGetValue(heroId, out var markers)
+                && markers.Where(marker => ids.Contains(marker.Id)).ToArray() is { Length: > 0 } kept)
+                board.Figures[i] = figure with { Markers = kept };
+        }
+    }
+
     internal static Campaign SaveHeroChoices(BoardState board, Campaign campaign)
     {
         // 结算时只保存仍持有的实例。撤销、放弃任务或已弃掉的议程都不会留下新绑定。
@@ -69,6 +105,14 @@ internal static class CampaignCards
             cards[index] = cards[index] with { AgendaHeroChoices = choices };
         }
         return campaign with { OwnedCards = cards };
+    }
+
+    internal static bool ExhaustForTask(RuleBatchContext context, CardView card)
+    {
+        if (!context.Board.Interaction.ExhaustedCardIds.Add(card.Id))
+            return false;
+        context.Story?.RemoveTaskHealth(context, card);
+        return true;
     }
 
     internal static void RegisterLifecycleHooks(RuleHooks hooks)

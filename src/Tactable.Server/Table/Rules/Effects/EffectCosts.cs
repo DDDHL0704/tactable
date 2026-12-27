@@ -121,7 +121,7 @@ internal sealed partial class EffectExecution
         if (exhaust is { } entry)
         {
             if (cost.ExhaustForTask)
-                Board.Interaction.ExhaustedCardIds.Add(entry.Card.Id);
+                CampaignCards.ExhaustForTask(rules, entry.Card);
             else
                 entry.Zone.Cards[entry.Index] = CardLifecycle.Exhaust(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)).Card;
             var action = cost.ExhaustForTask ? "耗尽" : "横置";

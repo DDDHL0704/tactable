@@ -36,7 +36,7 @@ internal sealed partial class EffectExecution
         if (Arg("forTask").ValueKind == JsonValueKind.True)
         {
             if (CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null)
-                state.Changed |= Board.Interaction.ExhaustedCardIds.Add(entry.Card.Id);
+                state.Changed |= CampaignCards.ExhaustForTask(rules, entry.Card);
         }
         else
         {
