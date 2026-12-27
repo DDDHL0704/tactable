@@ -125,15 +125,23 @@ public sealed class CampaignAgendaTests
         await hero.Apply(new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides }, game.Token);
     }
 
-    [Fact]
-    public async Task StaleSettlementIsRejectedButReloadRebuildsActivePreview()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaleSettlementIsRejectedButReloadRebuildsActivePreview(bool restart)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup();
+        await game.Setup(configure: package =>
+            package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"value","resource":"influence","name":"增援","amount":1}]
+                """));
+        await game.JoinHero();
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);
+        await hero.Connect(room, "运输队", game.Token);
         var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
         var before = ended.Story!.Result!.RewardPreview!;
         game.Version = before.CampaignVersion!.Value;
@@ -141,16 +149,39 @@ public sealed class CampaignAgendaTests
         {
             reason = "补记影响力", values = new[] { new { resource = "influence", value = 6 } }
         });
-        var rejected = await officer.Do(new { type = "campaign.settle", campaignVersion = before.CampaignVersion, sides = before.Sides }, game.Token);
-        Assert.Equal("campaign_version_conflict", rejected.Code);
+        if (restart)
+        {
+            // 模拟升级前已经留下旧预览的房间，不先用一次提交触发在线刷新。
+            await using var restarted = new TactableApp(app.DataPath);
+            await using var returning = new TableSession(restarted, game.OfficerId);
+            var restored = await returning.Connect(room, "守卫", game.Token);
+            await returning.Apply(Confirm(restored), game.Token);
+        }
+        else
+        {
+            var rejected = await officer.Do(new
+            {
+                type = "campaign.settle", requestId = "old-preview", campaignVersion = before.CampaignVersion, sides = before.Sides
+            }, game.Token);
+            Assert.Equal("campaign_version_conflict", rejected.Code);
+            bool Refreshed(TableView view) => view.Story?.Result?.RewardPreview?.CampaignVersion == game.Version;
+            var first = await officer.View(Refreshed, game.Token);
+            var second = await hero.View(Refreshed, game.Token);
+            await hero.Apply(Confirm(second), game.Token);
+            Assert.False((await officer.Do(Confirm(first), game.Token)).Ok);
+        }
+        var saved = await game.Read(game.OfficerHttp);
+        Assert.Single(saved["tasks"]!.AsArray());
+        Assert.Equal(7, (double)saved["sides"]!["p1"]!["values"]!.AsArray()
+            .Single(item => (string?)item!["resource"] == "influence")!["value"]!);
 
-        await using var restarted = new TactableApp(app.DataPath);
-        await using var returning = new TableSession(restarted, game.OfficerId);
-        var restored = await returning.Connect(room, "守卫", game.Token);
-        var preview = restored.Story!.Result!.RewardPreview!;
-        Assert.Equal(game.Version, preview.CampaignVersion);
-        Assert.Equal(6, preview.Sides.P1.Values.Single(v => v.Resource == "influence").Value);
-        await returning.Apply(new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides }, game.Token);
+        object Confirm(TableView view)
+        {
+            var preview = view.Story!.Result!.RewardPreview!;
+            Assert.Equal(game.Version, preview.CampaignVersion);
+            Assert.Equal(7, preview.Sides.P1.Values.Single(v => v.Resource == "influence").Value);
+            return new { type = "campaign.settle", campaignVersion = preview.CampaignVersion, sides = preview.Sides };
+        }
     }
 
     [Theory]
