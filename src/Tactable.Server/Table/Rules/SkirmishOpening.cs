@@ -45,6 +45,27 @@ internal static class SkirmishOpening
         };
     }
 
+    internal static RoomState LeaveRoster(RoomState room, string seat)
+    {
+        // 对方还可以撤销自己的操作，但旧快照不能把已离座玩家的阵容带回来。
+        BoardState Clear(BoardState board) => board with
+        {
+            SkirmishReadySeats = board.SkirmishReadySeats?.Where(s => s != seat).ToArray(),
+            Groups = board.Groups.Where(g => g.Owner != seat).ToList(),
+            Figures = board.Figures.Where(f => f.Owner != seat).ToList(),
+            Zones = board.Zones.Select(z => z.Owner == seat ? z with { Cards = [] } : z).ToList()
+        };
+
+        return room with
+        {
+            Seq = room.Seq + 1,
+            Board = Clear(room.Board),
+            Log = room.Log.Where(entry => entry.Seat != seat).ToList(),
+            UndoSnapshots = room.UndoSnapshots.Where(step => step.Seat != seat)
+                .Select(step => step with { Board = Clear(step.Board) }).ToList()
+        };
+    }
+
     internal static void RequireRosterAction(BoardState board, string seat, string type, OperationInput input)
     {
         if (board.SkirmishReadySeats is not { } ready)

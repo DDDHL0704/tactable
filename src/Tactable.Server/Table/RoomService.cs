@@ -139,10 +139,8 @@ internal sealed partial class RoomService(
         if (requestedSeat is not null && room.Seats[requestedSeat].PlayerId is not null)
             return new TableResult(false, "座位已被占用");
 
-        if (current is not null && room.Board.SkirmishReadySeats is not null
-            && (room.Board.Groups.Any(g => g.Owner == current)
-                || room.Board.Zones.Any(z => z.Owner == current && z.Cards.Count > 0)))
-            return new TableResult(false, "请先清空本方阵容和牌区再离座");
+        if (current is not null && room.Board.SkirmishReadySeats is not null)
+            room = SkirmishOpening.LeaveRoster(room, current);
 
         (string Seat, Guid Player)? binding = null;
         if (requestedSeat is not null && room.MissionId is not null)
