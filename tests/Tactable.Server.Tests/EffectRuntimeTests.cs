@@ -14831,6 +14831,33 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 11)]
+    public async Task DirectDefeatKeepsDefeatWindowWithoutSufferingDamage(bool direct, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("strike", "unit", Unit, RuleTiming.ActivationStart, direct
+                ? """{"type":"defeat","target":{"kind":"enemy","range":1}}"""
+                : """{"type":"damage","target":{"kind":"enemy","range":1},"amount":3}"""),
+            Effect("injured", "unit", Unit, RuleTiming.FigureDamageSuffered,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":10}"""),
+            Effect("before-loss", "unit", Unit, RuleTiming.FigureBeforeDefeat,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+        ], package => NestedAttackPackage(package, blueHealth: 3));
+        await using var red = new TableSession(app);
+        await red.Join(room, "甲", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var target = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.True(view.Figures.Single(f => f.Id == target).Defeated);
+        Assert.Equal(expected, view.Trackers.Single(t => t.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData(5, 36, false, false)]
     [InlineData(6, 37, false, false)]
     [InlineData(1, 39, false, false)]

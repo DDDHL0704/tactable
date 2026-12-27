@@ -324,10 +324,12 @@ internal static class FigureDamage
     {
         // 直接击败也借用满伤流程。只有实际承受致命伤害才提供手牌响应。
         var suffered = fromDamage ?? after.Damage > before.Damage;
-        BoardActions.QueueDamageDrop(context, before, after.Damage - before.Damage);
+        var increased = suffered && after.Damage > before.Damage;
+        if (increased)
+            BoardActions.QueueDamageDrop(context, before, after.Damage - before.Damage);
         Store(context.Board, after);
         // 只算这一次实际增加的伤害。致命时先响应受伤，再进入击败流程。
-        if (after.Damage > before.Damage)
+        if (increased)
             EffectRuntime.Enqueue(context, RuleTiming.FigureDamageSuffered, $"damage:{RoomState.NewId()}",
                 new(before.Owner, before.Id, Values: EffectRuntime.Fields(("damage.figure", before.Id),
                     ("damage.figure.owner", before.Owner),
