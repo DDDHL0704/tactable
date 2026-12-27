@@ -607,7 +607,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave`、`pierce`、状态定义编号 `conditionId` 或正费用涌动能力 `ability` 之一）。仅用于 `attack.targeting`。选中的 `conditionId` 在继续攻击宣告前施加给攻击者。无费用的 `triggered` 效果可只填一个 `modifyAttack`，直接让攻击方从合法分支中必选一项 |
 | `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional`、`required` 或仅攻击掷骰窗口可用的 `oneOrMore`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `rerollDie` 按骰池归属重掷 | `attack.roll` 可填 `rolledByOwner: true`，不与 `chooseSeat` 或 `opponentRerolls` 同用。效果方选骰，攻击骰由攻击方重掷，防御骰由防御方重掷。混合池只能选一颗。同池多颗先决定全部换骰方式，再一起重掷。重掷和响应完成后才执行下一步。 |
-| `rerollDie` 指定对手重掷 | `attack.roll` 时用 `pool: "attack"`、`choose: "required"`、`count: 1`、`opponentRerolls: true`，不填 `chooseSeat`。效果方指定一颗骰，由对手重掷。若有换骰或指定骰面能力，仅对手选择重掷方式。重掷响应按对手实际重掷处理。 |
+| `rerollDie` 指定对手重掷 | `attack.roll` 时用 `pool: "attack"`、`choose: "required"`、`count: 1`、`opponentRerolls: true`，不填 `chooseSeat`。效果方指定一颗骰，符合下文唯一公开选项规则时直接选定。仍由对手重掷，只有对手能选择换骰或指定骰面。重掷响应按对手实际重掷处理。 |
 | `rerollDie` 按检定协助者计数 | 在 `test.roll` 用 `pool: "test"` 和 `choose` 时，可用 `countTargets: TargetSpec` 代替 `count`。每名匹配的棋子提供一次重掷额度，零名时跳过。由检定者从可重掷的骰子中选择。用 `excludeRef: "test.figure"` 排除检定者。 |
 | `removeDefenseDieResult` | 仅用于 `attack.beforeSurges`。从重掷后有权查看的防御骰中选一颗，移除其结果。保留骰面、重掷记录、其他骰与固定修正。同一颗不能重复选择。此时 `attack.remainingDefenseDice` 返回还能选的颗数，结果已锁定时为零。 |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
@@ -914,7 +914,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。
 
-在普通目标操作里，如果合法候选超过一个，控制方通过通用待选选一个。 `playerChoice` 即使只有一个候选也请求选择。待选和同批次余下的效果随桌面存档，选完后接着结算。
+普通效果目标（含 `playerChoice`）、`modifyAttack` 的攻击修正和攻击中的效果重掷，先算出全部合法选项。效果必发或已经决定发动，来源和效果对双方公开，不能跳过或提前结束，且只剩一项公开选择时，服务端直接选定。战报照常写明选了什么。撤销退回整次操作之前。多项仍由玩家选，同名的不同目标分别计数。待选和同批次余下的效果随桌面存档，选完后接着结算。
+
+自动选定只适用于双方可见的棋子、格子、门、已部署的组、公开骰子和攻击修正。前提是棋子上图时，棋子和所属组都已向双方公开。自动选定的战报只用公共名称和公共序号，不复制回答席的选项文字。
+
+按规则判断候选范围。选标记或可受伤物件、按标记距离筛选、从可能含未公开组的名单选组，都保留询问。即使唯一合法目标是公开棋子，也不能据此跳过。牌、暗牌来源、私有选择、看牌确认、支付、是否发动、是否推动、宣告攻击选目标、移动或推动选落点仍照常询问。通用 `choose` 保留确认步骤。选定攻击修正后，是否顺劈和顺劈目标仍由玩家决定。
 
 `choose.excludeChoiceId` 从本次候选中排除先前选中的编号，再应用目标的 `limit`。先前待选被跳过或尚未选择时保留全部候选。
 
@@ -1130,7 +1134,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `attack.sourceEffect` 读取发起本次攻击的效果定义编号。通过 `extraAttack` 或 `insertAction` 发起的攻击，从候选预检到结算都使用同一个编号。普通攻击的值为 JSON `null`。同一效果发起多次攻击时，每次攻击都使用该效果编号，可再按 `attack.weaponType` 筛选。嵌套攻击读取各自的来源。
 
-在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。同一效果选齐或提前结束选择后，服务器才一起重掷，选择期间保留原骰面。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。`oneOrMore` 至少选择一颗后才可提前结束。省略 `choose` 时按骰池顺序重掷相符的骰。
+在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。同一效果选齐或提前结束选择后，服务器才一起重掷，选择期间保留原骰面。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。`oneOrMore` 至少选择一颗后才可提前结束。换骰、指定骰面和提前结束都算独立选项。符合唯一公开选项规则时，直接选定剩下的必选骰。省略 `choose` 时按骰池顺序重掷相符的骰。
 
 在 `attack.roll` 重掷攻击骰并指定 `choose` 时，可用 `countAttribute`（属性名）和 `attributeOwner`（唯一棋子的 TargetSpec）代替 `count`。按该棋子当前面的属性骰数计次，`excludeDie` 可排除指定骰种。没有唯一对象或可计骰时跳过。
 
@@ -1308,7 +1312,7 @@ type Roll = {
 
 地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
 
-无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`，选项是手牌时对方收到 0。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。 仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
+无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选手牌，或普通效果选标记、可受伤物件、按标记距离筛选的目标、可能含未公开组的名单时，另一方和旁观者收到 0，表示数量保密。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
 `choice.source` 写明这次待选从哪来，例如 `{"kind": "card", "id": "card-field-kit", "label": "野战工具包"}`。`kind` 是 `card`（卡）、`unit`（单位）、`condition`（状态）或 `mission`（任务），`id` 是对应的内容编号，任务用剧本编号，`label` 可以直接显示。同一种单位有几枚时，`label` 带编号。各选项来自不同的牌或单位时，写在每项的 `options[].source`，例如先结算哪个效果、打哪张手牌、花涌动买哪项效果和插入行动里的能力。“跳过”一类选项，还有单位和武器自带的涌动没有来源。规则本身的询问（选武器、选攻击格、重掷次数等）和升级前存下的待选也没有来源，两个字段都可能省略。
 

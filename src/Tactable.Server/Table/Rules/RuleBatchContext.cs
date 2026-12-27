@@ -337,7 +337,8 @@ internal sealed partial class RuleBatchContext
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
-        string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null)
+        string? rollId = null, string? movingTokenId = null, ChoiceSource? source = null, string? figureId = null,
+        bool hideOptionCount = false)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -349,6 +350,7 @@ internal sealed partial class RuleBatchContext
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
         batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
             {
+            HideOptionCount = hideOptionCount,
             Placement = placement,
             MovingTokenId = movingTokenId,
             FigureId = figureId,

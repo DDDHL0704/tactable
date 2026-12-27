@@ -225,7 +225,11 @@ public sealed class SkirmishGroupMarkTests
         Assert.Null(Secret(fallen, 0));
         Assert.Equal([groups[0].Id], Marked(fallen, "cache"));
         Assert.Equal(4, Points(fallen, "p2"));
-        view = await Defeat(game, groups[1].FigureIds[0]);
+        // 场上只剩最后一枚，轮末必发效果直接击败它。
+        await game.Red.Apply(new { type = "initiative.set", seat = "p1" }, game.Token);
+        view = await game.Red.Apply(new { type = "round.end" }, game.Token);
+        Assert.Null(view.Action.Choice);
+        Assert.True(view.Figures.Single(f => f.Id == groups[1].FigureIds[0]).Defeated);
         Assert.Equal(4 + 4 + 10, Points(view, "p2"));
         view = await game.Red.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(("trap", 4), (Secret(view, 1)!.Single().Id, Points(view, "p2")));

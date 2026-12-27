@@ -555,6 +555,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             _ => null
         });
 
+    // 费用或发动意愿尚未确认时，即使只有一项也不能替玩家决定。
+    private bool PublicEffectStarted => state.CostPaid && !Source.Hidden && Audience is null or "all"
+        && (Source.FigureId is null || StoryVisibility.CanSeeFigure(Board, Source.FigureId, null));
+
     private bool AttackResultChangeBlocked(string operation) =>
         Board.Attack is { ResultsLocked: true } attack && attack.Id == state.Window.AttackId
         && operation is "modifyRoll" or "convertRoll" or "pierce" or "reducePierce" or "rerollDie"
@@ -1210,7 +1214,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     }
 
     private string? Pick(string key, ChoiceOptionView[] options, string prompt, PlacementChoiceView? placement = null, bool always = false,
-        bool optional = false, string? choosingSeat = null, string? movingTokenId = null, string? figureId = null)
+        bool optional = false, string? choosingSeat = null, string? movingTokenId = null, string? figureId = null,
+        bool hideOptionCount = false)
     {
         if (state.Selections.TryGetValue(key, out var selected))
             return selected == state.SkipOption ? null : options.FirstOrDefault(option => option.Id == selected)?.Id
@@ -1233,7 +1238,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId, movingTokenId: movingTokenId,
-            source: ChoiceSource, figureId: figureId);
+            source: ChoiceSource, figureId: figureId, hideOptionCount: hideOptionCount);
         return null;
     }
 

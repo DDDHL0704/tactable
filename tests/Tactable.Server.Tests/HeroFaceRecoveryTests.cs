@@ -133,9 +133,8 @@ public sealed class HeroFaceRecoveryTests
         await hero.Apply(new { type = "figure.adjust", figureId, damage = 2 }, token);
         var prompt = await hero.Apply(use, token);
         Assert.Equal(2, prompt.Action.Choice!.Options!.Length);
-        var target = await Choose(prompt, "treat");
-        Assert.Equal(figureId, Assert.Single(target.Action.Choice!.Options!).Id);
-        var done = await Choose(target, figureId);
+        var done = await Choose(prompt, "treat");
+        Assert.Null(done.Action.Choice);
         var restored = done.Figures.Single(f => f.Id == figureId);
         Assert.False(restored.IsWounded);
         Assert.Equal(12, restored.Health);

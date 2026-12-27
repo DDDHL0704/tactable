@@ -631,15 +631,12 @@ public sealed class CampaignAgendaTests
             var group = Assert.Single(pending.Groups, item => item.UnitDefId == "p2-unit-2");
             groupId = group.Id;
             Assert.Equal("story.placeCell", pending.Action.Choice!.Kind);
-            while (pending.Action.Choice is { Kind: "story.placeCell" } placement)
-            {
-                Assert.Equal(0, Threat(pending));
-                Assert.All(pending.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
-                pending = await Pick(hero, pending, placement.Options![0].Id, game.Token);
-            }
-            choiceId = pending.Action.Choice!.Id!;
+            // 最后一格确认后立即结算唯一的费用修正目标，在第二枚落位前重启。
+            pending = await Pick(hero, pending, pending.Action.Choice.Options![0].Id, game.Token);
+            Assert.Equal("story.placeCell", pending.Action.Choice!.Kind);
+            choiceId = pending.Action.Choice.Id!;
             Assert.Equal(0, Threat(pending));
-            Assert.Equal(group.FigureIds[0], Assert.Single(pending.Action.Choice.Options!).Id);
+            Assert.All(pending.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
         }
 
         await using var restarted = new TactableApp(app.DataPath);
@@ -647,7 +644,8 @@ public sealed class CampaignAgendaTests
         await using var officer = new TableSession(restarted, game.OfficerId);
         var resumed = await restored.Connect(room, "运输队", game.Token);
         Assert.Equal(choiceId, resumed.Action.Choice!.Id);
-        var deployed = await Pick(restored, resumed, Assert.Single(resumed.Action.Choice.Options!).Id, game.Token);
+        var deployed = await Pick(restored, resumed, resumed.Action.Choice.Options![0].Id, game.Token);
+        Assert.Null(deployed.Action.Choice);
         Assert.Equal(2, Threat(deployed));
         Assert.Equal("p1", deployed.Action.DeploymentWindowSeat);
         Assert.Equal(2, deployed.Figures.Where(figure => figure.GroupId == groupId)
@@ -2934,8 +2932,8 @@ public sealed class CampaignAgendaTests
             var first = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
             var partial = await Pick(officer, first, targetGroup.FigureIds[0], game.Token);
             Assert.Contains(Cards(partial, "p1-play"), card => card.OwnedCardId == ownedId);
-            var last = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
-            discarded = await Pick(officer, last, targetGroup.FigureIds[1], game.Token);
+            discarded = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
+            Assert.Null(discarded.Action.Choice);
         }
         Assert.DoesNotContain(discarded.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == ownedId);
         Assert.DoesNotContain((await game.Read(game.HeroHttp))["ownedCards"]!.AsArray(),
