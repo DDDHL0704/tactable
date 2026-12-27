@@ -1868,8 +1868,9 @@ select {
   gap: 8px;
   pointer-events: none;
 }
-/* 点开的大图能点，下面一排是这张牌的按钮。 */
-.peek.pinned {
+/* 点开的大图能点，下面一排是这张牌的按钮；手指点开的预览也接手指，长说明才滚得动。 */
+.peek.pinned,
+.peek.solid {
   pointer-events: auto;
 }
 .peek-side,
@@ -1899,6 +1900,12 @@ select {
   flex: none;
   align-self: flex-start;
   width: min(220px, calc(var(--peek-max) * 5 / 7));
+}
+/* 部署牌比别的牌长一些（约 5:8），按高度收窄，整张都在屏幕里。 */
+.peek.side .unit-peek {
+  flex: none;
+  align-self: flex-start;
+  width: min(220px, calc(var(--peek-max) * 0.6));
 }
 .peek.side .peek-side {
   flex: 1;
