@@ -28,11 +28,14 @@ export function heldWeapons(f: Figure, view: TableView, pkg: ContentPackage): He
 
 /**
  * 这一面能花的涌动，按来源分组，没有涌动的组不列。用武器攻击时服务器只认那件武器的涌动，单位自己的只在没有武器时用。
- * 有两件以上武器才写武器名（from）。
+ * 有两件以上武器才写武器名（from）。usedId 是这次攻击用的武器牌，还在手上就只列它的。
  */
-export function surgeSets(face: Face): { id: string; from?: string; surges: SurgeOption[] }[] {
-  const sets = face.weapons?.length
-    ? face.weapons.map((w) => ({ id: w.id, from: face.weapons!.length > 1 ? w.name : undefined, surges: w.surges }))
+export function surgeSets(face: Face, usedId?: string | null): { id: string; from?: string; surges: SurgeOption[] }[] {
+  const all = face.weapons ?? [];
+  const used = all.filter((w) => w.id === usedId);
+  const weapons = used.length > 0 ? used : all;
+  const sets = weapons.length
+    ? weapons.map((w) => ({ id: w.id, from: weapons.length > 1 ? w.name : undefined, surges: w.surges }))
     : [{ id: face.id, surges: face.surges ?? [] }];
   return sets.filter((x) => x.surges.length > 0);
 }

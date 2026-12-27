@@ -503,7 +503,7 @@ function RollCard(p: {
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
   // 英雄用手上武器的涌动，没有武器的按当前这一面；遭遇战附了专属升级牌的用牌上换的涌动（#1056）。
   const unit = attacker ? figureFace(units.get(attacker.unitDefId), attacker, p.view, p.pkg) : undefined;
-  const surges = unit ? surgeSets(unit) : [];
+  const surges = unit ? surgeSets(unit, r.weaponCardId) : [];
   const t = r.tally;
   const fall = r.kind === "attack" ? fallOf(r, p.view) : null;
   const pools = r.kind === "attack" ? (["attack", "defense"] as const) : r.kind === "test" ? (["test"] as const) : (["free"] as const);
@@ -631,7 +631,7 @@ function RollCard(p: {
       {t && !locked && surges.length > 0 && (
         <Reveal after={settled} token={anim?.token} className="surge-buttons">
           <span className="surge-lead">花涌动：</span>
-          {/* 手动掷骰不记用的是哪件武器，有两件就都列出来，按武器名分开。 */}
+          {/* 掷骰记录里没写用的是哪件武器时，手上有两件就都列出来，按武器名分开。 */}
           {surges.map((set) => (
             <Fragment key={set.id}>
               {set.from && <span className="surge-lead">{set.from}</span>}

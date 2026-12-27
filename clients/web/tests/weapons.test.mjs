@@ -128,3 +128,14 @@ test("涌动有文字用文字，没有就按数值拼", () => {
   assert.equal(surgeText({ cost: 1, recoverDamage: 1, recoverStrain: 2 }), "恢复 1 点伤害，恢复 2 点疲劳");
   assert.equal(surgeText({ cost: 1, condition: "slow", conditionOnAttacker: true }, pkg.conditions), "自身获得迟缓");
 });
+
+test("掷骰记了用的武器，只列那一件的涌动", () => {
+  const face = figureFace(ranger, hero, table([held("new"), held("knife"), held("club")]), pkg);
+  const list = (id) => surgeSets(face, id).map((s) => [s.from, s.surges.length]);
+  assert.deepEqual(list("c-knife"), [[undefined, 1]]);
+  // 用的那件没有涌动，就没有可花的，不拿别的武器的来凑。
+  assert.deepEqual(list("c-club"), []);
+  // 没记，或者那件已经不在手上：都列出来。
+  assert.deepEqual(list(undefined), [["新步枪", 2], ["短刀", 1]]);
+  assert.deepEqual(list("不在手上"), list(null));
+});

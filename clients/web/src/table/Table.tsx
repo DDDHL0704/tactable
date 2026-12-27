@@ -505,13 +505,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       return;
     }
     const hand = heldWeapons(a, view, pkg);
+    const used = hand.find((w) => w.id === weapon) ?? hand[0];
     void run({
       type: "attack.roll",
       attackerFigureId: a.id,
+      // 服务器按这件武器是近战还是远程来量距离。
+      ...(used ? { weaponCardId: used.id } : {}),
       // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
       ...(t ? { targetFigureId: t.id } : { target }),
-      // 手动掷骰时服务器照单掷，不看武器：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面）的骰池。
-      attackDice: (hand.find((w) => w.id === weapon) ?? hand[0] ?? faceOf(units.get(a.unitDefId), a))?.attack.dice ?? [],
+      // 手动掷骰时骰子由前端给，服务器照单掷：英雄按选中的武器给骰，没有武器的按当前这一面（负伤面）的骰池。
+      attackDice: (used ?? faceOf(units.get(a.unitDefId), a))?.attack.dice ?? [],
       // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
       defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
     });
