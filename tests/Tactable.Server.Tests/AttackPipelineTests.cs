@@ -2815,8 +2815,10 @@ public sealed class AttackPipelineTests
             Assert.Equal(damage, Assert.Single(view.Tokens, item => item.Id == cover.Id).Damage ?? 0);
     }
 
-    [Fact]
-    public async Task AttackDicePoolCanBeReplacedWithTheAttackerAttributeDice()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttackDicePoolCanBeReplacedWithTheAttackerAttributeDice(bool focused)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -2832,6 +2834,18 @@ public sealed class AttackPipelineTests
                     {"type":"setDiceFromAttribute","pool":"attack","attribute":"insight"}
                   ]}]
                 """);
+            if (focused)
+            {
+                var effects = package["effects"]!.AsArray();
+                effects.Add(JsonNode.Parse("""
+                    {"id":"prepare","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                     "mode":"triggered","timing":["activation.start"],
+                     "operations":[{"type":"applyCondition","conditionId":"focus","target":{"kind":"self"}}]}
+                    """));
+                effects[0]!["operations"]!.AsArray().Insert(0, JsonNode.Parse("""
+                    {"type":"addDie","pool":"attack","die":"aim","count":1}
+                    """));
+            }
         });
         await using var attacker = new TableSession(app);
         await using var defender = new TableSession(app);
@@ -2845,7 +2859,8 @@ public sealed class AttackPipelineTests
         while (rolled.Rolls.Count == 0 && rolled.Action.Choice is { } choice)
             rolled = await attacker.Apply(Choose(rolled, choice.Options![0].Id), token);
 
-        Assert.Equal(new[] { "aim", "strike" },
+        string[] expected = focused ? ["aim", "strike", "green", "aim"] : ["aim", "strike"];
+        Assert.Equal(expected,
             Assert.Single(rolled.Rolls).Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
     }
 

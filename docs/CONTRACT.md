@@ -586,7 +586,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
 | `revealDeploymentGroup` | 战役卡牌在 `attack.declare` 用 `unitDefIds` 指定指挥官方单位名单。指挥官方私下从己方在场、开放、预备组中选一组，公开日志只显示所选单位名。原组保留其位置、可见范围和部署资格。首步无候选时跳过费用和响应。同一效果后续用 `sharedTag` 的 `ref` 或 `otherRef` 填 `revealedGroup` 比较单位特性，`revealedGroup.unitDefId` 可读单位定义编号。 |
 | `replaceAttackDiceFromOpenGroup` | 无参数。战役卡牌可在 `attack.declare` 让所属座位选择一张备战区部署牌。候选沿用 `deploymentState: "open"`，牌上须有至少一枚伤害或涌动强化标记，单位须有攻击骰池。作为首步时，没有候选便跳过费用和效果。可用 `cost.exhaust` 横置来源牌。所选单位的固定骰池或选骰规则用作本次基本攻击骰池。攻击类型、防御骰及其他改骰效果照常结算，强化标记留在备战组上。与 `setAttackDiceChoice` 同时使用时，采用最后结算的宣告骰池效果 |
-| `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换本次攻击骰池 |
+| `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换武器的基础骰池，保留专注和额外骰，再按顺序处理加骰、移骰和换骰 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `allowHeroInteraction` | `attributes`（非空属性名数组）。用于单位被动效果的 `interact.check`。允许来源棋子满足门和标记物互动中的 `hero: true` 发起者条件。只开放列出的属性检定，组合检定要求每项属性都在清单内。其余条件、检定方式和累计进度沿用原规则。 |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
