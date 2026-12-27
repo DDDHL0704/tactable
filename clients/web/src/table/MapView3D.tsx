@@ -10,6 +10,7 @@ import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
+import { DOOR_GRIP, onLitCell } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /*
@@ -983,6 +984,7 @@ class Board3D {
       );
       m.position.set((x1 + x2) / 2, FLOOR + h / 2, (y1 + y2) / 2);
       m.castShadow = !e.open;
+      m.userData.door = e.id;
       this.doorLayer.add(m);
       // 点击范围不跟门板走：开着的门只剩地上一条细条，单靠它很难点中。
       const hit = new THREE.Mesh(new THREE.BoxGeometry(horizontal ? 0.94 : 0.3, 0.5, horizontal ? 0.3 : 0.94), new THREE.MeshBasicMaterial({ visible: false }));
@@ -1700,8 +1702,18 @@ class Board3D {
     const hit = this.ray.intersectObjects(boxes, false)[0];
     if (hit?.object.parent?.userData.pick) return hit.object.parent.userData.pick as Pick;
     if (this.latest.current.onDoorClick) {
-      const door = this.ray.intersectObjects(this.doorLayer.children, false).find((h) => h.object.userData.pick);
-      if (door) return door.object.userData.pick as Pick;
+      const hits = this.ray.intersectObjects(this.doorLayer.children, false);
+      const door = hits.find((h) => h.object.userData.pick)?.object;
+      if (door) {
+        // 点击范围比门板高、比门板厚，斜着看会盖住门后大半格，连格心也盖住。那一格是要点的亮格时，
+        // 只有点在看得见的门板上或门线边上才算门（RE-014）；这次能选的门照旧先认门。
+        const pick = door.userData.pick as Pick;
+        const { aim } = this.latest.current;
+        const at = this.groundAt(e);
+        const far = at && (pick.id.startsWith("h") ? Math.abs(at[1] - door.position.z) : Math.abs(at[0] - door.position.x)) > DOOR_GRIP;
+        const spare = far && !hits.some((h) => h.object.userData.door === pick.id) && !aim?.edges.includes(pick.id);
+        if (!spare || !onLitCell(aim, this.cellAt(e))) return pick;
+      }
     }
     return null;
   }
@@ -1855,7 +1867,10 @@ class Board3D {
       if (lookingClick(mods, p.selectedId, p.figures)) {
         const cell = this.cellAt(e);
         if (cell) p.onCellClick(cell[0], cell[1], mods);
-      } else if (d.pick.kind === "door") p.onDoorClick?.(d.pick.id);
+      } else if (d.pick.kind === "door") {
+        const cell = this.cellAt(e);
+        p.onDoorClick?.(d.pick.id, cell ? { x: cell[0], y: cell[1] } : undefined);
+      }
       else if (d.pick.kind === "slot") p.onDoorSlot?.(d.pick.id);
       else p.onRotate?.(d.pick.id);
       return;
