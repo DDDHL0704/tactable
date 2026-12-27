@@ -54,7 +54,18 @@ internal static class ResourceIncrease
         var result = ModePreset.ThreatChange(board, tracker.Value, updated.Value, increase.Source == "status" ? "按威胁等级" : "");
         rules.Log("resource.increase", $"原定 {increase.Amount} 点威胁，{result}。", tracker.Owner);
         if (increase.After is { } after && rules.Story?.IsEnded != true)
-            rules.EnqueueContinuationNext(after, increase.AfterData);
+        {
+            var data = increase.AfterData;
+            if (after == EffectExecution.ResourceContinuation && data is { } saved && !tracker.Hidden
+                && updated.Value - tracker.Value != increase.Amount)
+            {
+                var state = saved.Deserialize<EffectContinuation>(Database.Json)!;
+                state.UseActualThreat = true;
+                state.Details.Add(result + "。");
+                data = JsonSerializer.SerializeToElement(state, Database.Json);
+            }
+            rules.EnqueueContinuationNext(after, data);
+        }
     }
 
     private static Increase? Read(RuleTrigger trigger) =>

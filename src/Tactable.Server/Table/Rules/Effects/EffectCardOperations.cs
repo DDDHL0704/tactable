@@ -215,7 +215,7 @@ internal sealed partial class EffectExecution
     {
         if (state.Trigger.Timing != RuleTiming.SupplyDraw || state.Window.CardId is not { } id)
             return;
-        // 可以拦截这次抽牌，但牌身份对另一方保持隐藏。只能移动窗口绑定的补给实例。
+        // 只能拦截窗口绑定的补给实例。
         var zone = Board.Zones.Find(zone => zone.Kind == "play" && zone.Owner == "p2"
             && zone.Cards.Any(card => card.Id == id && card.Supply == true));
         if (zone is null)
@@ -294,7 +294,6 @@ internal sealed partial class EffectExecution
         if (moved.Supply == true)
         {
             // 直接转交不重置横置和标记。只有从弃牌堆取回才重置横置。
-            moved = moved with { SecretOwner = "p2" };
             if (destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
                 moved = moved with
                 {
@@ -307,8 +306,11 @@ internal sealed partial class EffectExecution
         // 从弃牌堆抽回才是一次新抽牌。英雄之间转交同一实例不能再次触发。
         if (moved.Supply == true && entry.Zone.Kind == "discard"
             && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
+        {
+            rules.Log("supply.recover", $"取回补给牌「{CampaignSupply.Name(rules.Room, moved)}」。");
             EffectRuntime.EnqueueDraw(rules, $"recover:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}",
                 "p2", moved.Id, entry.Zone.Id);
+        }
         state.Changed = true;
     }
 
@@ -877,7 +879,7 @@ internal sealed partial class EffectExecution
                 .OrderBy(card => card.Id, StringComparer.Ordinal)
                 .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh))).ToArray();
         }
-        var selected = Pick("chooseSupplyCard", options, ArgText("prompt")!, always: true);
+        var selected = Pick("chooseSupplyCard", options, ArgText("prompt")!, always: true, hideOptionCount: true);
         if (rules.IsPaused)
             return;
 
@@ -889,7 +891,8 @@ internal sealed partial class EffectExecution
             if (top)
                 EffectRuntime.EnqueueDraw(rules, state.Window.DrawEvent ?? $"supply:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}",
                     Seat, kept.Id, deck.Id);
-            rules.Log("supply.claim", $"领取补给牌「{options.Single(option => option.Id == selected).Label}」。", Seat);
+            else
+                CampaignSupply.LogClaim(rules, kept);
         }
 
         ShuffleDeck(deck);
@@ -911,7 +914,7 @@ internal sealed partial class EffectExecution
                 return;
             var first = deck.Cards[0];
             var second = deck.Cards[1];
-            if (Pick("supplyPair", [CardOption(first), CardOption(second)], ArgText("prompt")!, always: true) is not { } keep)
+            if (Pick("supplyPair", [CardOption(first), CardOption(second)], ArgText("prompt")!, always: true, hideOptionCount: true) is not { } keep)
                 return;
             var returned = keep == first.Id ? second : first;
             deck.Cards.Remove(returned);
@@ -928,14 +931,20 @@ internal sealed partial class EffectExecution
             return;
         var index = zone.Cards.FindIndex(card => card.Id == id);
         var drawn = zone.Cards[index];
-        if (Pick("supplyPair", [CardOption(drawn), CardOption(next)], ArgText("prompt")!, always: true) is not { } selected)
+        if (drawn.SecretOwner != "p2") // 已经确定领取，后续同类效果不能再把它放回牌底。
+            return;
+        if (Pick("supplyPair", [CardOption(drawn), CardOption(next)], ArgText("prompt")!, always: true, hideOptionCount: true) is not { } selected)
             return;
         deck.Cards.RemoveAt(0);
         zone.Cards[index] = (selected == drawn.Id ? drawn : next) with
         {
-            FaceUp = drawn.FaceUp, HeroId = drawn.HeroId, SecretOwner = drawn.SecretOwner
+            FaceUp = true, HeroId = drawn.HeroId, SecretOwner = null
         };
-        deck.Cards.Add((selected == drawn.Id ? next : drawn) with { FaceUp = false, HeroId = null, SecretOwner = null });
+        deck.Cards.Add((selected == drawn.Id ? next : drawn) with
+        {
+            FaceUp = false, HeroId = null, SecretOwner = null
+        });
+        CampaignSupply.LogClaim(rules, zone.Cards[index]);
         state.Changed = true;
     }
 
@@ -959,7 +968,7 @@ internal sealed partial class EffectExecution
             .OrderBy(card => card.Id, StringComparer.Ordinal)
             .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh)))
             .ToArray();
-        var selected = Pick("replaceSupplyDraw", options, ArgText("prompt")!, always: true, choosingSeat: Seat);
+        var selected = Pick("replaceSupplyDraw", options, ArgText("prompt")!, always: true, hideOptionCount: true, choosingSeat: Seat);
         if (rules.IsPaused || selected is null)
             return;
 
@@ -1020,10 +1029,7 @@ internal sealed partial class EffectExecution
             var privateHand = destination.Owner == owner && destination.Visibility == "owner" && HiddenOwner(destination, cards[i]) is null;
             var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" || privateHand ? null : owner };
             if (card.Supply == true && destination.Id.StartsWith(HeroZonePrefix, StringComparison.Ordinal))
-            {
-                // 和领取补给一样，英雄可使用场上的牌，另一方仍由 SecretOwner 隔离。
-                card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = card.FaceUp || card.SecretOwner == "p2" };
-            }
+                card = card with { HeroId = destination.Id[HeroZonePrefix.Length..], FaceUp = true, SecretOwner = null };
             destination.Cards.Add(card);
             EffectRuntime.EnqueueCardMove(rules, deck, destination, card);
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";

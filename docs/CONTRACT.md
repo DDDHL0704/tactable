@@ -667,7 +667,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceSupplyDraw` | `count?`（正整数，默认 1）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。只用于 `interact.beforeSupplyDraw`。英雄方从牌堆顶 `count` 张中筛选匹配牌定义，选一张代替默认抽牌并放入本次领取者的英雄牌区，然后洗匀剩余牌。没有匹配项时不待选，默认抽牌照常完成。候选只发给英雄方。 |
 | `exhaust` | `card`（卡牌引用）、`zone`（牌区引用）、`weaponOf`（英雄棋子引用）三选一。待选参数同 `readyCard`。`weaponOf` 可加 `weaponType?: "melee" \| "ranged"`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
-| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
+| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。英雄区和弃牌区的正面补给牌对双方公开。补给牌在英雄牌区之间转交时同步持有者，保留横置和标记。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，可用 `source.cardZone` 指向来源牌区。补给牌直接抽入英雄牌区时登记接收英雄，不增加领取箱数）。`ifAvailable: true` 时若剩余张数不足则跳过这次抽取 |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组）。从手牌区公开弃置指令牌时，后续步骤可用 `discardedCommand.cost` 读取该牌登记的费用。 |
 | `preventMutualAttacks` | 先选使用者视线内的一枚敌方棋子，再选视线内的一枚友方棋子。本轮这两枚棋子不能互相宣告攻击。重定向、顺劈等后续结算不受影响。 |
@@ -778,7 +778,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。替代后主目标没有受伤时，爆破和顺劈不触发。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256，或仅在 `attack.after` 填 `"printedAttackDice"`，按在场攻击者当前面的基础攻击骰数，选骰池取可选数量，不算临时增减）、`storeAs`、`prompt`。默认所属座位逐个选择。棋子选项的 `cell` 为底座锚点。用 `<storeAs>.count` 读取选择时的数量，后续目标离场不扣减。若目标为棋子（`objectKind: "figure"`），可用 `chooseSeat: "opponent"` 让对手从双方都可见的候选中选择。敌友关系仍按效果所属座位计算。已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?`（`selection` 或方向）。默认按实例编号处理。`order` 填 `north`、`south`、`east` 或 `west` 时，从最靠这一边的目标开始，占多格的看最靠边的一格。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
-| `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
+| `forEachSeat` | 非空 `operations`、`order?`（`initiative` 默认，先手在前；`reverse` 后手在前）、`limit?`（1 或 2，默认 2）。只用于任务来源。双方依次把 `operations` 完整做一遍，前一方的待选结清后才轮到后一方。其中的 `owner`、`ally`、`enemy`、`controlledBy` 和待选都按轮到的一方算。填 `limit: 1` 时只由排在前面的一方做。遭遇战任务汇总按实际执行席署名，双方共同执行时只写任务名。填 `repeatWhile`（条件）时，双方都做完一遍后条件还成立就再来一遍，例如还有标记没移动过。每一遍都要让条件更接近不成立，否则会报错中止。一方跳过待选时不会沿用另一方的选择。`choose.oncePerOption` 在双方之间共用，可表示同一个对象只能被选一次。 |
 | `score` | `points`（非负整数或数值表达式）、`per?`（目标筛选）、`reason?`（写进日志）。只用于任务来源。给当前这一方加胜利分。填 `per` 时得分为 `points` 乘符合筛选的对象数，只数数、不弹待选，因此 `per.kind` 不能填 `playerChoice` 或 `random`。得 0 分时不记日志。非遭遇战房间不加分。 |
 | `collectTargets` | `target`（目标筛选，不能用 `playerChoice` 或 `random`）、`storeAs`。把符合筛选的全部对象记进名单，不弹待选。同一效果里多次用同一个 `storeAs` 时合并，重复的只留一个。之后用 `kind: "context"`、`selector: "<storeAs>"` 逐个处理，`<storeAs>.count` 是个数。名单在 `forEachSeat` 换边后保留，适合“双方各自选定后，被选中的棋子各受一次伤害”。 |
 | `discardCarried` | `tokenDefIds`、`target?`（一枚棋子）、`count?`（数值或 `"all"`，默认 1）、`storeAs?`。弃掉该棋子携带的标记，不够时有几个弃几个，实际枚数记入 `storeAs`。没带时记 0 并继续 |
@@ -2624,12 +2624,14 @@ type MissionLoadoutView = {
 - 启用整备的书可在 `preparation.supply` 配置补给牌堆，随故事书固定在存档中，通过 ZIP 更新。`cardIds` 按实体牌份数列定义 ID，同一 ID 可写多次。`creditsPerCrate` 是每箱团队信用点，为非负整数。补给牌用英雄方或不限阵营的卡定义，与同一本书的可购牌分开。
 - `preparation.supply.collection` 可指定一组跨任务收集的补给和一张独立的团队奖励牌。组内至少两种，每种在牌堆中恰好一张。按结算预览时英雄区持有的牌记录进度，确认结算后才写入战役。未集齐的下关回原英雄区，不触发抽牌。首次集齐时发一次团队奖励，整组退出游戏。已收集的牌始终从补给堆排除。
 - 开任务时洗好本关可用的补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
-- `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志只写领取者，牌名在 `p2` 看到的英雄牌区显示。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
+- 确定领取后，补给牌正面朝上放在英雄区。双方都能看到牌面，领取、使用和弃置的公开战报写明牌名。开箱、同伴搜箱、效果抽取、指定领取、弃牌取回和跨任务带入都适用。旧存档中已领取的正面补给牌也按公开处理。
+- `chooseSupplyPair`、`chooseSupplyCard`（含 `topCount`）和 `replaceSupplyDraw` 只向英雄方显示候选和数量。另一席收到的 `optionCount` 为 0。选择完成前，直接抽出供挑选的第一张也保密。放回或放到牌底的牌不公开，不在战报里点名。
+- `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志写明领取者和牌名。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
 - 单位定义的 `canCarrySupplyCrates: true` 让绑定英雄方棋子的同伴通过 `interact` 或 `token.pickup` 拾取普通补给箱。每次花一个互动行动，沿用同格和相邻判定。场景有专用互动时仍按场景处理。拾取时不抽牌也不记领取。箱子跟随同伴移动，英雄可在互动范围内领取，正常抽牌并记账。
 - `interact.supplyDraw` 的卡牌来源可用布尔引用 `source.isDrawnSupply` 判断本次抽到的是否为该牌实例。
-- 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。英雄方可用 `replaceSupplyDraw` 从牌堆顶限定张数中选匹配牌，代替默认抽牌。无匹配牌时仍抽牌堆顶。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，牌面仍只对英雄方可见。
-- 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。只有明确允许转交的效果能转交补给。普通补给只在本任务使用，确认结算时收回并洗匀，含本局已经用掉的牌。
-- `chooseSupplyCard` 的候选只发给 `p2`。`topCount` 模式按牌顶顺序列出实例，余牌不足时列出剩余实例，选中的牌触发 `card.draw`，未选的不触发。按定义检索时每种牌只列一次，`choice.resolve.optionId` 填所选定义编号。筛不到牌时跳过待选并洗牌。领取沿用英雄牌区的保密规则，任务领取箱数和剧情箱子事件仍由箱子互动结算。
+- 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。英雄方可用 `replaceSupplyDraw` 从牌堆顶限定张数中选匹配牌，代替默认抽牌。无匹配牌时仍抽牌堆顶。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，弃牌后双方仍能看见牌面。
+- 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。只有英雄方能操作补给牌。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。只有明确允许转交的效果能转交补给。普通补给只在本任务使用，确认结算时收回并洗匀，含本局已经用掉的牌。
+- `chooseSupplyCard` 的候选只发给 `p2`。`topCount` 模式按牌顶顺序列出实例，余牌不足时列出剩余实例，选中的牌触发 `card.draw`，未选的不触发。按定义检索时每种牌只列一次，`choice.resolve.optionId` 填所选定义编号。筛不到牌时跳过待选并洗牌。任务领取箱数和剧情箱子事件仍由箱子互动结算。
 - 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。该行的 `crateCount` 是领取箱数，零箱时也返回。默认金额为箱数乘每箱金额。编辑金额时箱数沿用原值。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 

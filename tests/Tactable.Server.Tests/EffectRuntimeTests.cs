@@ -1756,6 +1756,33 @@ public sealed class EffectRuntimeTests
         Assert.True((await guard.Do(new { type = "round.statusDone" }, token)).Ok);
     }
 
+    [Theory]
+    [InlineData(20, "保持 20 点")]
+    [InlineData(19, "增加 1 点威胁")]
+    public async Task ThreatSummaryUsesActualGainForBothSeats(int before, string expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var increase = Effect("reinforce", "card", "p1-card-01", RuleTiming.RoundBeforeStatus,
+            """{"type":"resource","resourceId":"threat","target":"p1","delta":3}""") with { LogZh = "威胁增加 3" };
+        var room = await Create(http, token, [increase], mode: "campaign");
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await guard.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await guard.Apply(new { type = "tracker.set", trackerId = "threat", value = before }, token);
+        await using var hero = new TableSession(app);
+        await hero.Join(room, "运输队", "p2", token);
+        var started = await hero.Apply(new { type = "round.end" }, token);
+        var officer = await guard.View(view => view.Seq == started.Seq, token);
+        foreach (var view in new[] { started, officer })
+        {
+            Assert.DoesNotContain(view.Log, line => line.Text.Contains("威胁增加 3"));
+            Assert.Contains(view.Log, line => line.Text.Contains("生效") && line.Text.Contains(expected));
+        }
+    }
+
     [Fact]
     public async Task EffectReadsThreatAfterTheIncreaseResponse()
     {
@@ -1767,6 +1794,7 @@ public sealed class EffectRuntimeTests
             """{"type":"resource","resourceId":"threat","target":"p1","delta":3}""");
         increase = increase with
         {
+            LogZh = "威胁增加 3",
             Operations = [.. increase.Operations, Effect("record", "card", "p1-card-01", RuleTiming.RoundBeforeStatus,
                 """{"type":"modifyThreatLevel","delta":{"ref":"threat"},"duration":{"type":"round"}}""").Operations[0]]
         };
@@ -1785,6 +1813,8 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, pending.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var finished = await guard.Apply(Choose(pending, "activate"), token);
         Assert.Null(finished.Action.Choice);
+        Assert.DoesNotContain(finished.Log, line => line.Text.Contains("威胁增加 3"));
+        Assert.Contains(finished.Log, line => line.Text.Contains("生效") && line.Text.Contains("增加 1 点威胁"));
         // 效果先实收 1，再用当前威胁把等级调到 2，状态阶段随后发放 2。
         Assert.Equal(3, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
     }

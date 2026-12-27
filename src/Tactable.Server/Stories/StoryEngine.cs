@@ -245,6 +245,9 @@ internal sealed partial class StoryEngine
         var engine = new StoryEngine(room, board, 0, () => campaign);
         var batch = new RuleBatch(RoomState.NewId());
         var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
+        foreach (var zone in board.Zones.Where(zone => zone.Kind == "play" && zone.Owner == "p2"))
+            foreach (var card in zone.Cards.Where(card => card.Supply == true))
+                rules.Log("supply.restore", $"{zone.Name} 带入补给牌「{CampaignSupply.Name(room, card)}」。");
         board.Story!.OpeningRulesPending = true;
         engine.Setup(campaign);
         var missionId = room.MissionId!;

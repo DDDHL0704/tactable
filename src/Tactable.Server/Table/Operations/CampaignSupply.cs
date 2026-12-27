@@ -9,6 +9,52 @@ internal static class CampaignSupply
 {
     public const string ZoneId = "supply-deck";
 
+    internal const string FinishDraw = "supply.finishDraw";
+
+    internal static void RestoreVisibility(IEnumerable<ZoneState> zones, RuleBatch? batch)
+    {
+        // 旧档把已领取的牌也记成私牌。正在二选一的实例仍可能回到牌底。
+        foreach (var zone in zones.Where(z => z.Id == "p2-discard" || z.Id.StartsWith("p2-hero-", StringComparison.Ordinal)))
+        {
+            for (var i = 0; i < zone.Cards.Count; i++)
+            {
+                var card = zone.Cards[i];
+                if (card is not { Supply: true, FaceUp: true, SecretOwner: "p2" })
+                    continue;
+                if (batch?.Choice is { } choice && EffectRuntime.Text(EffectRuntime.Field(choice.Data, "awaiting")) == "supplyPair"
+                    && choice.Options.Any(option => option.Id == card.Id))
+                    continue;
+                if (batch?.Queue.Any(h => h.EffectId == FinishDraw
+                    && EffectRuntime.Text(EffectRuntime.Field(h.Trigger.Data, "cardId")) == card.Id) != true)
+                    zone.Cards[i] = card with { SecretOwner = null };
+            }
+        }
+    }
+
+    internal static string Name(RoomState room, CardView card)
+    {
+        var def = room.Package.Cards.Single(item => item.Id == card.DefId);
+        return ContentName.Display(def.Name, def.NameZh);
+    }
+
+    internal static void LogClaim(RuleBatchContext rules, CardView card) =>
+        rules.Log("supply.claim", $"领取补给牌「{Name(rules.Room, card)}」。");
+
+    internal static void FinishDirectDraw(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var id = EffectRuntime.Field(trigger.Data, "cardId").GetString();
+        foreach (var zone in rules.Board.Zones)
+        {
+            var index = zone.Cards.FindIndex(card => card.Id == id && card.Supply == true && card.SecretOwner == "p2");
+            if (index < 0)
+                continue;
+            var kept = zone.Cards[index] with { SecretOwner = null };
+            zone.Cards[index] = kept;
+            LogClaim(rules, kept);
+            return;
+        }
+    }
+
     // 每次从当前英雄区读取，转交、弃牌和撤销都不额外保存派生值。
     internal static IEnumerable<SupplyBonus> Bonuses(RoomState room, BoardState board, FigureView figure) =>
         HeldBonuses(room, board, figure).Select(item => item.Bonus);
@@ -47,12 +93,12 @@ internal static class CampaignSupply
                 zone.Cards.Remove(card);
                 discard.Cards.Add(updated with { FaceUp = discard.Visibility == "all" });
                 if (rules is not null)
-                    EffectRuntime.EnqueueDiscard(rules, "p2", updated, zone.Id);
+                    EffectRuntime.EnqueueDiscard(rules, "p2", updated, zone.Id, logSupply: false);
             }
             else
                 zone.Cards[zone.Cards.IndexOf(card)] = updated;
             var result = count >= threshold ? "，弃置此牌" : "";
-            rules?.Log("supply.strain", $"补给牌放置 {amount} 点疲劳，累计 {count} 点{result}。", "p2");
+            rules?.Log("supply.strain", $"补给牌「{Name(room, card)}」放置 {amount} 点疲劳，累计 {count} 点{result}。");
             return after with { Strain = before.Strain };
         }
         return after;
@@ -74,7 +120,7 @@ internal static class CampaignSupply
         foreach (var id in collection.CardIds)
             if (collected.TryGetValue(id, out var hero))
                 board.Zones.Single(zone => zone.Id == $"p2-hero-{hero}").Cards.Add(
-                    new(RoomState.NewId(), id, true, false) { Supply = true, HeroId = hero, SecretOwner = "p2" });
+                    new(RoomState.NewId(), id, true, false) { Supply = true, HeroId = hero });
     }
 
     public static CardView Draw(BoardState board, string heroId, string? selectedCardId = null)
@@ -99,7 +145,7 @@ internal static class CampaignSupply
 
     internal static CardView Claim(ZoneState deck, ZoneState target, string heroId, int index)
     {
-        var card = deck.Cards[index] with { FaceUp = true, HeroId = heroId, SecretOwner = "p2" };
+        var card = deck.Cards[index] with { FaceUp = true, HeroId = heroId, SecretOwner = null };
         deck.Cards.RemoveAt(index);
         target.Cards.Add(card);
         return card;

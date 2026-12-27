@@ -1355,6 +1355,9 @@ internal static partial class EffectRuntime
         if (expired.Length == 0)
             return;
         board.Effects.Stats.RemoveAll(stat => ended(stat));
+        // 结局回看保留最后一刻的生命上限。下一关重新布置棋子。
+        if (board.Story?.ResultId is not null)
+            return;
         foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
             RefreshHealth(room, board, id);
     }
