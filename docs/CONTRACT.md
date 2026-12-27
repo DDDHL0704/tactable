@@ -745,7 +745,7 @@ type EffectOp = { type: string; [key: string]: unknown };
       { "type": "score", "points": 2 } ] } ] }
 ```
 
-`distributePowerMarkers` 指定 `powerId` 时最多分配 32 枚，其余模式最多四枚。数量为 0 或无合法接收者时直接跳过。用 `sameGroupAs: "activation.groupId"` 可限定到当前激活组。超出持有上限时，各棋子的控制方分别选保留项，整批选择完成后一起写入。待选沿用 `effect`，支持重连续跑和撤销。
+`distributePowerMarkers` 指定 `powerId` 时最多分配 32 枚，其余模式最多四枚。指定 `powerId` 时可加 `allowStop: true`，即使只有一个接收者也逐枚询问。选择跳过后不再分配，保留已分配的标记，已付费用不退。省略时仍按指定数量发放。数量为 0 或无合法接收者时直接跳过。用 `sameGroupAs: "activation.groupId"` 可限定到当前激活组。超出持有上限时，各棋子的控制方分别选保留项，整批选择完成后一起写入。待选沿用 `effect`，支持重连续跑和撤销。
 
 `figure.defeated` 在棋子离场时保留离场前的标记余额。同一击败事件的响应共享余额，转交后立即扣减，响应结束后未转出的标记随事件结束。棋子留在地图上的负伤事件继续读取棋子当前余额。`markerCount` 用 `ref: "defeat.figure"` 检查余额，`readMarker` 和 `transferMarker` 可用 `{"kind":"context","selector":"defeat.figure"}` 作为读取或转出的来源。接收棋子可用 `anchor: "defeat.origin"` 按离场前的占格筛选。
 

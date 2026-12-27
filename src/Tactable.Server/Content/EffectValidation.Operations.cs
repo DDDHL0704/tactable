@@ -1232,6 +1232,7 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "distributePowerMarkers" && args.Has("powerId"))
                     {
                         args.Check("powerId", PowerMarkerId);
+                        args.Check("allowStop", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                         Require(!args.Has("powerByDefenseDie"), $"{position}指定强化种类后不能再按防御骰选择");
                     }
                     else if (operation.Type == "distributePowerMarkers")

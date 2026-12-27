@@ -1046,6 +1046,42 @@ public sealed class InstanceMarkerTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task FixedPowerCanStopEvenWithOnlyOneRecipient(int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("support", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+            [{"type":"distributePowerMarkers","amount":2,"powerId":"power.block","allowStop":true,
+              "target":{"kind":"playerChoice","objectKind":"figure"}}]
+            """);
+        var room = await Create(http, token, effect);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var source = await Place(player, "p1", 1, token);
+        var figure = source.FigureIds[0];
+        var view = await player.Apply(new { type = "activation.start", groupId = source.Id }, token);
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(0, MarkerCount(view, figure));
+            var options = view.Action.Choice!.Options!;
+            Assert.Equal(2, options.Length);
+            var stop = Assert.Single(options, option => option.Label == "跳过");
+            view = await Resolve(player, view, i == count ? stop.Id : figure, token);
+            if (i == count)
+                break;
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(count, MarkerCount(view, figure));
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, MarkerCount(undone, figure));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PowerDistributionUsesEachRecipientsDefenseDice(bool hasRecipients)
