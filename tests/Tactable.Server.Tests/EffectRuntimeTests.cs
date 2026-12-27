@@ -14850,6 +14850,12 @@ public sealed class EffectRuntimeTests
         Assert.True(Assert.Single(view.Zones.Single(z => z.Id == "p1-play").Cards).Exhausted);
         if (fromEffect)
         {
+            // 重掷后的骰面可能产生涌动。此时只能进入花费涌动，不能再问最后一颗骰。
+            if (view.Action.Choice is { } next)
+            {
+                Assert.Equal("surge", next.Kind);
+                view = await red.Apply(Choose(view, "finish"), token);
+            }
             Assert.Null(view.Action.Choice);
             // 最后一颗必选骰和手选骰只结算一批，各记一次。
             Assert.Single(view.Log, entry => entry.Text.Contains("第 1 颗重掷骰"));
