@@ -330,9 +330,20 @@ internal sealed partial class RoomService
         }
         catch (CampaignException exception)
         {
-            return Remember(room, player, requestId, exception.Latest is { } campaign
-                ? new TableResult(false, exception.Message, Code: CampaignException.VersionConflict, Campaign: campaign)
-                : new TableResult(false, exception.Message));
+            if (exception.Latest is not { } campaign)
+                return Remember(room, player, requestId, new TableResult(false, exception.Message));
+
+            var conflict = new TableResult(false, exception.Message, Code: CampaignException.VersionConflict, Campaign: campaign);
+            if (room.CampaignTaskStatus == RoomState.ActiveTask && campaign.ActiveRoomId == room.RoomId
+                && input.OptionalInt("campaignVersion") < campaign.Version
+                && room.Board.Story?.Resolution?.RewardPreview.CampaignVersion < campaign.Version)
+            {
+                // 只保存拒绝回执和新预览，不能把刚才尝试结算的桌面或旧快照写回去。
+                room = Save(WithReplay(room, requestId, player, conflict), updateTime: false, refreshRewards: true);
+                Broadcast(room);
+                return conflict;
+            }
+            return Remember(room, player, requestId, conflict);
         }
         catch (OverflowException)
         {

@@ -154,7 +154,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
     public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null,
-        BoardState? previousBoard = null)
+        BoardState? previousBoard = null, bool refreshRewards = false)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -170,7 +170,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         }
         if (agenda is not null)
             state = state with { CampaignVersion = CampaignStore.ChangeAgenda(transaction, state, agenda) };
-        if (state.CampaignVersion != version)
+        if (refreshRewards || state.CampaignVersion != version)
             state = RefreshRewards(state, connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;

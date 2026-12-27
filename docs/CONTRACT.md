@@ -2292,6 +2292,7 @@ type StoryResultDef = {
 - `Reward` 为 `{seat, kind: "value" | "item" | "note" | "agendaDraw" | "earnedVillain", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, unitDefId?, group?, heroId?, heroUnitDefId?, chooseHero?, chooseCardDefIds?, when?, text?, textZh?, mayDefer?, optionalAgendaDraw?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。`heroUnitDefId` 适用于英雄方的结构化奖励，服务器按开场登记的英雄单位定义映射到战役内英雄 ID。物品引用已有卡定义。`earnedVillain` 仅供 `p1` 使用，`unitDefId` 指向 `mode` 为空或 `campaign` 的 `p1` 单位定义，数量只能为一且不能带其他结构化字段。结构化资源、奖励牌和额外议程抽牌见第 12 节。
 - 结束时服务器按清理后的快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes, calculations?, earnedVillainUnitDefIds?}`。其中 `sides` 是可编辑的双方结算后资料，`notes` 是说明文本数组，`earnedVillainUnitDefIds` 是本批次要永久加入 `story.earnedVillains` 的单位定义编号，预览中按编号排重。`calculations` 每项为 `{text}`，列出奖励来源和计算，例如每名英雄的金额和人数。私有奖励和计数器的明细按座位过滤。历史预览也可带该字段。结算成功后，房间同一批日志列出余额、数量变化、发放的卡和新增的永久单位，私有卡只向领取座位显示。故事奖励的永久单位仅在确认 `campaign.settle` 时写入，任务撤销不会写入，任务奖励来源牌编号为空。该名单与起始牌及整备购牌取得的单位共用，按单位定义编号排重，后续开放部署组沿用同一名单。自动结束用第 7 节的待选处理接收者和延后领取。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。同一个 `requestId` 重试复用结果，该房间只入账一次。手动 `story.end` 可用于人工裁定，仍在结算时指定接收者。普通战役继续用第 10 节的手动结算。
 - 本房间同步议程、扣款或绑定座位使存档版本前进时，未结算的任务按同步后的存档重算奖励预览和待选。旧房间读回时，只有战役仍指向该房间且预览版本落后才重算。使用最新预览的 `campaignVersion` 和奖励编号确认，旧版本提交仍会被拒绝。
+- 房间外修改存档后，用旧版本确认仍返回 `campaign_version_conflict`。若战役仍指向本房间且奖励预览已过期，服务器会重算、保存并向两席推送新预览，玩家核对后可以再次确认，无需重启。已结算的房间不会重算。
 
 ### 战役推进
 
