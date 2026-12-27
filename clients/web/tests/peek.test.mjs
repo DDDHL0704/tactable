@@ -48,15 +48,15 @@ test("桌面和平板照旧：宽 220，贴着那张牌；悬停底边那排的�
   assert.deepEqual(peekAt(card(900, 560), 220, 480, view, false), { left: 900, top: 68 });
 });
 
-test("部署牌的大图横屏也左图右文，整张牌都在屏幕里；竖屏和桌面照旧宽 300", () => {
-  // 牌宽按高度收窄的那一档写在样式里；部署牌最长的是 478×750，上下边框 4 像素。
+test("牌的大图横屏左图右文，整张牌都在屏幕里；部署牌竖屏和桌面照旧宽 300", () => {
+  // 牌宽按高度收窄的那一档写在样式里，两种牌共用；最长的牌是 472×750，部署牌上下边框共 4 像素。
   const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   const [, wide, share] = /\.peek\.side \.unit-peek \{[^}]*width: min\((\d+)px, calc\(var\(--peek-max\) \* ([\d.]+)\)\)/.exec(css);
   for (const view of [{ w: 844, h: 390 }, { w: 740, h: 360 }, { w: 667, h: 375 }, { w: 568, h: 320 }]) {
     const box = peekBox(view, true, 300, 508);
     assert.equal(box.side, true);
     const width = Math.min(Number(wide), box.max * Number(share));
-    assert.ok((width * 750) / 478 + 4 <= box.max, `${view.w}×${view.h} 牌太高`);
+    assert.ok((width * 750) / 472 + 4 <= box.max, `${view.w}×${view.h} 牌太高`);
     // 右边的说明至少排得下十几个字一行。
     assert.ok(box.width - width - 8 >= 220, `${view.w}×${view.h} 说明太窄`);
   }
@@ -88,4 +88,14 @@ test("竖屏下半截点开的预览转成横屏，整张都在屏幕里；转�
 test("鼠标指着的都在屏幕里，放正上方时位置不变", () => {
   const view = { w: 1280, h: 720 };
   for (const top of [560, 640, 712]) assert.equal(peekAt(card(600, top), 220, 480, view, false).top, top - 12 - 480);
+});
+
+test("鼠标悬停的说明太长、上下排比屏幕还高时改成左图右文；放得下的、窄屏的照旧", () => {
+  const view = { w: 1280, h: 720 };
+  assert.deepEqual(peekBox(view, false, 220, 508, true), { side: true, width: 508, max: 704 });
+  assert.deepEqual(peekBox(view, false, 220, 508, false), { side: false, width: 220, max: 704 });
+  assert.deepEqual(peekBox({ w: 390, h: 844 }, false, 220, 508, true), { side: false, width: 220, max: 828 });
+  // 只有一张图、没有说明的不并排。
+  assert.equal(peekBox(view, false, 560, undefined, true).side, false);
+  for (const left of [20, 600, 1190]) assert.ok(inScreen(peekAt(card(left, 600), 508, 350, view, false), 508, 350, view));
 });

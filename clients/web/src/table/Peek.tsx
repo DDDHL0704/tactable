@@ -24,10 +24,11 @@ function useWindowSize(): Size {
 /**
  * 放大层多宽、最多多高。held 是点开的（不是鼠标悬停）：手机横屏（高度不到 500）改成左图右文，wide 是并排时的宽度；
  * 太窄排不下两列的照旧上下排。矮屏上大图会占满高度，旁边至少留出一条，点那里能关掉。
+ * over 是上下排比屏幕还高：鼠标悬停的滚不了，也改成并排。
  */
-export function peekBox(view: Size, held: boolean, width: number, wide?: number) {
+export function peekBox(view: Size, held: boolean, width: number, wide?: number, over = false) {
   const short = held && view.h < 500;
-  const side = short && wide !== undefined && view.w >= 500;
+  const side = (short || over) && wide !== undefined && view.w >= 500;
   return { side, width: Math.min(side ? wide : width, view.w - (short ? 96 : 16)), max: view.h - 16 };
 }
 
@@ -59,10 +60,13 @@ export function Peek({ rect, width, wide, pinned = false, onClose, children }: {
   // 按弹出那一刻算：开着的时候换用鼠标，排法不跟着变。
   const touch = useMemo(() => !pinned && finger.touching(), [rect, pinned]);
   const held = pinned || touch;
-  const box = peekBox(view, held, width, wide);
+  // 量出来放不下的是哪一次弹出，换一张重新量。
+  const [over, setOver] = useState<DOMRect | null>(null);
+  const box = peekBox(view, held, width, wide, over === rect);
   const [at, setAt] = useState({ left: 0, top: 0, tall: false });
   const place = () => {
     const h = ref.current?.scrollHeight ?? 0;
+    if (!held && h > box.max) setOver(rect);
     const next = { ...peekAt(rect, box.width, Math.min(h, box.max), view, pinned), tall: held && h > box.max };
     setAt((cur) => (cur.left === next.left && cur.top === next.top && cur.tall === next.tall ? cur : next));
   };
@@ -111,7 +115,7 @@ export function Peek({ rect, width, wide, pinned = false, onClose, children }: {
     <div
       ref={ref}
       className={["peek", pinned && "pinned", solid === rect && "solid", box.side && "side", at.tall && "tall"].filter(Boolean).join(" ")}
-      style={{ left: at.left, top: at.top, width: box.width, ...(held && { maxHeight: box.max, "--peek-max": `${box.max}px` }) } as CSSProperties}
+      style={{ left: at.left, top: at.top, width: box.width, ...((held || box.side) && { maxHeight: box.max, "--peek-max": `${box.max}px` }) } as CSSProperties}
       {...(touch && {
         onClick: (e: React.MouseEvent) => {
           // 挂在 body 上，但 React 的事件还会冒到开它的那张牌。

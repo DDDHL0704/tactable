@@ -1896,12 +1896,8 @@ select {
 .peek.side {
   display: flex;
 }
-.peek.side .card-peek {
-  flex: none;
-  align-self: flex-start;
-  width: min(220px, calc(var(--peek-max) * 5 / 7));
-}
-/* 部署牌比别的牌长一些（约 5:8），按高度收窄，整张都在屏幕里。 */
+/* 牌最长的约 5:8，按高度收窄，整张都在屏幕里。 */
+.peek.side .card-peek,
 .peek.side .unit-peek {
   flex: none;
   align-self: flex-start;
@@ -1995,6 +1991,21 @@ select {
   padding: 30px 14px 14px;
   border-radius: var(--radius-l);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
+}
+/* 放大的牌图按原图比例定高，不裁边（小卡照旧裁成 5:7）；载入前先按常见的比例占位。费用原图上印着，圆点会压住它，不画。 */
+.card-peek:has(> img) {
+  display: block;
+  aspect-ratio: auto;
+  padding: 0;
+}
+.card-peek img {
+  position: static;
+  display: block;
+  height: auto;
+  aspect-ratio: auto 9 / 14;
+}
+.card-peek img ~ .mini-cost {
+  display: none;
 }
 .unit-peek {
   border-radius: var(--radius-l);
