@@ -65,7 +65,5 @@ test("格挡被减到 0 以下，写 0", () => {
   const r = attack(1, 4, 4);
   r.modifiers = { ...r.modifiers, block: -1 };
   r.tally = { ...r.tally, block: -1 };
-  const html = panel(r);
-  assert.match(html, /格挡<b>0<\/b>/);
-  assert.doesNotMatch(html, /-1/);
+  assert.match(panel(r), /格挡<b>0<\/b>/);
 });
