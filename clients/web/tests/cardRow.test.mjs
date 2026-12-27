@@ -41,3 +41,16 @@ test("手牌、议程、场上的牌、英雄的物品：没有鼠标指着就�
     assert.doesNotMatch(html, /<button|card-tools/);
   }
 });
+
+test("只有服务器标了人工处理的牌才写“手动”，补给牌不再一律算", () => {
+  const supply = { faceUp: true, supply: true };
+  assert.doesNotMatch(row("play", [card("g", "order", supply)], { hero: true }), /手动/);
+  assert.match(row("play", [card("h", "order", { ...supply, fallback: "manual" })], { hero: true }), /手动/);
+});
+
+test("对方看英雄区里的补给牌：有牌面、点得开，没有按钮", () => {
+  const html = row("play", [card("i", "order", { faceUp: true, supply: true })], { hero: true, mine: false, seat: "p2" });
+  assert.match(html, /集火/);
+  assert.match(html, /tabindex="0"/);
+  assert.doesNotMatch(html, /<button|card-tools/);
+});
