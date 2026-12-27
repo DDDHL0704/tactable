@@ -6576,4 +6576,13 @@ button:disabled .deploy-cost {
     position: relative;
     width: 100%;
   }
+  /* 对方最后一步：放宽到右下角的骰子按钮旁边，长句不挤成窄条；底部展开骰卡或详情时让开。 */
+  .foe-step {
+    left: 8px;
+    bottom: 8px;
+    max-width: calc(100% - 104px);
+  }
+  .foe-step:has(+ .board-dock :is(.dice-panel, .inspector)) {
+    display: none;
+  }
 }
