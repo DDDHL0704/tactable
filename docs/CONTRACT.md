@@ -1116,6 +1116,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。`attack.target.unitDefId` 是目标棋子的单位编号，用来写“除某个单位以外”，例如 `{"type":"not","not":{"type":"compare","ref":"attack.target.unitDefId","operator":"eq","value":"infantry"}}`。攻击物件时同样没有。 `attack.attacker.faction` 读取攻击者单位定义的 `faction`，适用于目标预检和正式攻击窗口。单位没有配置阵营时，该引用缺失。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆破和顺劈在主目标承伤后结算。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 
+从目标预检到结算，`attack.weaponType` 始终表示这次攻击的类型。`attack.printedWeaponType` 表示所用武器牌原有的攻击类型，没用武器牌时为空。`attack.unitAttackType` 只看攻击者当前单位面的攻击类型，没有骰池和选骰规则时为空。临时改变攻击类型不会改变后两项。`attack.targetHasMelee` 和 `attack.targetHasRanged` 计入目标携带的武器，忽略空骰池的占位类型。
+
 `attack.sourceEffect` 读取发起本次攻击的效果定义编号。通过 `extraAttack` 或 `insertAction` 发起的攻击，从候选预检到结算都使用同一个编号。普通攻击的值为 JSON `null`。同一效果发起多次攻击时，每次攻击都使用该效果编号，可再按 `attack.weaponType` 筛选。嵌套攻击读取各自的来源。
 
 在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。同一效果选齐或提前结束选择后，服务器才一起重掷，选择期间保留原骰面。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。`oneOrMore` 至少选择一颗后才可提前结束。省略 `choose` 时按骰池顺序重掷相符的骰。

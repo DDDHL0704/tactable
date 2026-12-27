@@ -320,8 +320,19 @@ public sealed class CampaignLoadoutTests
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: package => ConfigureWeapons(package, insertedAttack,
-            insertedAttackType: retypeWeapon ? "ranged" : null));
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package, insertedAttack, insertedAttackType: retypeWeapon ? "ranged" : null);
+            if (retypeWeapon)
+            {
+                var effect = package["effects"]!.AsArray().Single(row => (string?)row!["id"] == "guide-start-attack")!;
+                effect["conditions"] = JsonNode.Parse("""
+                    {"type":"all","all":[
+                      {"type":"compare","ref":"attack.printedWeaponType","operator":"eq","value":"melee"},
+                      {"type":"compare","ref":"attack.weaponType","operator":"eq","value":"ranged"}]}
+                    """);
+            }
+        });
         var campaign = await JoinHeroes(game);
         var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
         var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;

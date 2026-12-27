@@ -2015,6 +2015,7 @@ public sealed class AttackPipelineTests
     [Theory]
     [InlineData("ranged", 3, 0, 0)]
     [InlineData("melee", 2, 1, 1)]
+    [InlineData("none", 2, 1, 1)]
     public async Task DefenseRerollCanExpandAnEvadeAndCheckTargetMelee(string targetAttackType, int expectedBlock,
         int expectedNetDamage, int expectedTargetDamage)
     {
@@ -2027,7 +2028,9 @@ public sealed class AttackPipelineTests
             var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
             defender["health"] = 10;
             defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
-            defender["attack"] = JsonNode.Parse($$"""
+            defender["attack"] = targetAttackType == "none"
+                ? JsonNode.Parse("""{"type":"ranged","dice":[]}""")
+                : JsonNode.Parse($$"""
                 {"type":"{{targetAttackType}}","dice":["strike"],"rerolls":0}
                 """);
             SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!, damage: 3, accuracy: 3);
