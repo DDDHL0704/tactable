@@ -1251,13 +1251,30 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                   : choiceDoorIds.size
                     ? { slots: [], span: 1, glow: doors.filter((d) => choiceDoorIds.has(d.id)).flatMap((d) => d.edgeIds) }
                     : null,
+            // 点了有结果的格子和这次能选的门：手指落在这些格子里时不被旁边的门、标记抢走（RE-014）。
+            aim: {
+              any: Boolean(tokenOn || benchOn),
+              cells: [...choiceCells, ...(marks ?? []), ...(targeting || interacting || doorMode ? [] : (walkCells ?? []))],
+              edges: doors.filter((d) => choiceDoorIds.has(d.id) || pickTargets.includes(d.id)).flatMap((d) => d.edgeIds),
+            },
             onDoorSlot: doorMode === "place" ? (edgeId) => submitDoor({ edgeId }) : undefined,
             // 给标记挑新位置时门边不单独认，点到的都是格子。
             onDoorClick: view.you && !roster && !tokenOn
-              ? (edgeId) => {
+              ? (edgeId, at) => {
                   const door = doors.find((d) => d.edgeIds.includes(edgeId));
                   if (!door) return;
+                  const showDoor = () => {
+                    setSelectedId(null);
+                    setTokenId(null);
+                    openDetails();
+                    setDoorId(door.id);
+                  };
                   if (choiceDoorIds.has(door.id)) return resolveChoice(door.id);
+                  // 有待选时服务器只收选择和撤销，点到不相干的门不发操作（RE-014）：压在要点的亮格上就选那一格，不然只看详情。
+                  if (view.action?.choice) {
+                    const picked = at && choiceAt([at]);
+                    return picked ? resolveChoice(picked) : showDoor();
+                  }
                   // 开门模式下点能开的门就开它；点别的门先退出模式，再按平常处理。
                   if (doorMode === "open" && placement!.doorIds.includes(door.id)) return submitDoor({ doorId: door.id });
                   setDoorPick(null);
@@ -1271,13 +1288,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                   if (myActor && !door.open && door.health === null && interactIds.includes(door.id)) return interactWith(myActor, { kind: "door", id: door.id });
                   // 自由桌面和没有剧本的战役里，关着的普通门点一下就开（最常用）。开着的、能攻击的、限定了开门阵营的门，
                   // 正在行动却开不了的门，以及别的房间里的门，点开详情：那里说明谁能开、为什么开不了，手动开关收在里面。
-                  if (door.health !== null || door.open || door.openSeats !== null || myActor || !freeObjects(view)) {
-                    setSelectedId(null);
-                    setTokenId(null);
-                    openDetails();
-                    setDoorId(door.id);
-                    return;
-                  }
+                  if (door.health !== null || door.open || door.openSeats !== null || myActor || !freeObjects(view)) return showDoor();
                   void run(toggleDoor(door));
                 }
               : undefined,
@@ -3967,7 +3978,7 @@ function DoorInspector({
   onClose: () => void;
   /** 门能随手开关、摧毁的房间（freeObjects）。 */
   free: boolean;
-  /** 有待选时服务器只收选择和撤销，手动修正先收起。 */
+  /** 有待选时服务器只收选择和撤销：手动修正先收起，开关门、摧毁都点不了。 */
   paused: boolean;
   run: Run;
   askReason: (label: string, op: Op) => void;
@@ -4017,7 +4028,7 @@ function DoorInspector({
           {!door.open && (
             <button
               className={broken ? undefined : "primary"}
-              disabled={reason !== null}
+              disabled={reason !== null || paused}
               title={
                 reclaim !== null
                   ? "打开放置的门，门收回备用；放门、开门每次激活只能用一次"
@@ -4034,7 +4045,7 @@ function DoorInspector({
           )}
           {!free && manual && !door.open && opening.force && <button onClick={() => fix("打开", toggleDoor(door))}>直接开门</button>}
           {manual && door.health !== null && !door.open && (
-            <button className={broken ? "primary" : undefined} onClick={() => fix("摧毁", { type: "door.destroy", target })}>
+            <button className={broken ? "primary" : undefined} disabled={paused} onClick={() => fix("摧毁", { type: "door.destroy", target })}>
               摧毁
             </button>
           )}
@@ -4044,7 +4055,7 @@ function DoorInspector({
             </button>
           )}
           {door.open && (free ? more : manual) && (
-            <button title="只在规则效果或任务要求关门时用；挡住的大型棋子按规则推开" onClick={() => fix("关上", toggleDoor(door))}>
+            <button title="只在规则效果或任务要求关门时用；挡住的大型棋子按规则推开" disabled={paused} onClick={() => fix("关上", toggleDoor(door))}>
               关门
             </button>
           )}

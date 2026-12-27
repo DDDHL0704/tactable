@@ -6,6 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
 import type { DoorObject } from "./objects";
+import { onLitCell, pressedOn, type Aim } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
@@ -96,8 +97,10 @@ export type MapViewProps = {
   onTokenDrop?: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
-  /** 点门（传点中的门边）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
-  onDoorClick?: (edgeId: string) => void;
+  /** 点门（传点中的门边和落点那一格）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
+  onDoorClick?: (edgeId: string, at?: { x: number; y: number }) => void;
+  /** 现在点哪里有结果：指尖落在这些格子里时，不让给旁边的门和标记，见 tap.ts。 */
+  aim?: Aim;
   /** 桌面上的门（见 objects.ts）：锁着的标锁，可攻击的标剩余生命。 */
   doors?: DoorObject[];
   /**
@@ -238,6 +241,9 @@ export function routeOpen(
 export function lookingClick(e: { altKey: boolean; shiftKey: boolean }, selectedId: string | null, figures: Figure[]) {
   return e.altKey || (e.shiftKey && figures.some((f) => f.id === selectedId && f.x !== null));
 }
+
+/** 地图上点得到的东西。 */
+const TAPPABLE = "[data-figure],[data-token],[data-door],[data-rotate],[data-slot]";
 
 /** W、A、S、D 各往哪边挪镜头（x 向右、y 向下为正）。按物理键位认，换了键盘布局也是左手那四个键。 */
 const WASD: Record<string, [number, number]> = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
@@ -556,7 +562,12 @@ export function MapView(props: MapViewProps) {
     // 第二根手指落下就不是在拖棋子了（ZS-033）：以前会改成拖它按到的标记，第一根手指一松就把标记挪走。
     // 手指全部离开之前 isPrimary 一直是 false，中途换手指也不会又拖起来。
     if (drag.current || !e.isPrimary) return cancelDrag();
-    const target = (e.target as Element).closest("[data-figure],[data-token],[data-door],[data-rotate],[data-slot]");
+    let target = (e.target as Element).closest(TAPPABLE);
+    // 指尖落在要点的亮格里：手机浏览器可能已经把 target 让给了旁边的门，按坐标重新认一次（RE-014）。用鼠标时两次认到的一样。
+    if (props.aim && onLitCell(props.aim, cellAt(e.clientX, e.clientY))) {
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      if (under && e.currentTarget.contains(under)) target = pressedOn(target, under.closest(TAPPABLE), props.aim);
+    }
     const figureId = target?.getAttribute("data-figure");
     const tokenId = target?.getAttribute("data-token");
     // 按在门上也先当平移：拖开了照常平移，没拖动松手才算点门。
@@ -610,9 +621,9 @@ export function MapView(props: MapViewProps) {
       if (d.token) return props.onSelectToken?.(d.token, mods);
       const looking = lookingClick(mods, props.selectedId, props.figures);
       if (!looking && d.slot && props.onDoorSlot) return props.onDoorSlot(d.slot);
-      if (!looking && d.door && props.onDoorClick) return props.onDoorClick(d.door);
-      if (!looking && d.rotate && props.onRotate) return props.onRotate(d.rotate);
       const cell = cellAt(e.clientX, e.clientY);
+      if (!looking && d.door && props.onDoorClick) return props.onDoorClick(d.door, cell ? { x: cell[0], y: cell[1] } : undefined);
+      if (!looking && d.rotate && props.onRotate) return props.onRotate(d.rotate);
       if (cell) props.onCellClick(cell[0], cell[1], mods);
       else props.onSelectFigure(null, mods);
       return;
