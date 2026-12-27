@@ -655,7 +655,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围）、`perActivation?`（单位来源效果在本次激活内的执行上限） |
 | `payOpponentScore` | 防守方指令牌在 `attack.beforeSurges` 的首步。打出且未被取消后，由防守方选择正整数胜利分，最多支付现有余额。双方计分等额转移，后续操作用 `storeAs` 指定的键引用实付值。无可支付点数或结果已锁定时不询问。 |
 | `transferScore` | `amount?`（正整数，默认 1），用于 `round.end` 或 `attack.declare`。将目标棋子所属座位的对手计分转给该座位，最多转移对手现有计分。省略目标时使用效果来源棋子。 |
-| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。也可引用部署组，如 `activation.groupId`，用来做“每组每轮第一次”。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 `activation` 范围在没有棋子激活时仍可用。从上一激活结束到下一激活开始共用一次计数，首个激活之前也单独计数。 |
+| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared`、`seat` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。`per: "seat"` 额外区分使用方，同一方的多个来源共用次数，对方单独计数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。也可引用部署组，如 `activation.groupId`，用来做“每组每轮第一次”。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 `activation` 范围在没有棋子激活时仍可用。从上一激活结束到下一激活开始共用一次计数，首个激活之前也单独计数。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、`attack.beforeSurges`、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure?` 为发起棋子实例的上下文引用，例如 `attack.attacker`。省略 `figure` 时发出无发起棋子的信号。效果操作完成后按队列顺序处理。指定棋子但找不到实例，或任务已结束时跳过。 |
 | `revealStoryEvent` | 可填 `prompt`。任务结束前由指挥官方从带 `earlyReveal` 且尚未触发、跳过或提前公开的事件中选择一项。候选为空时直接继续。选中后通过 `story.revealedEvents` 公开说明，事件照常等待自己的触发条件。 |
@@ -950,7 +950,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
-| `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
+| `activation.setActions` | `actionsLeft, reason?` | 手动修正剩余行动，范围 0～2。可填修正理由，双方日志可见。普通操作由服务器扣减 |
 | `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
 | `activation.pass` | 无 | 遭遇战常规让过，或剧本允许的让过。交给对方，不消耗激活标记 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
@@ -972,7 +972,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带且定义允许主动放下的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
-| `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
+| `door.toggle` | `doorId` 或旧 `edgeId` | 手动开关整扇门。遭遇战关门时，跨门棋子有多个最近空位的，由所属方回答 `door.push`。全部选完后一起关门和移位，一次撤销。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌。效果中的 `draw` 还可指定目标牌区 |
@@ -1390,7 +1390,7 @@ type Roll = {
 - `["p1"]` 或 `["p2"]` 表示该席已确认。该席须先取消准备才能编辑。
 - `["p1","p2"]` 表示撤销了已公开的部署。双方阵容锁定，只能重新部署，不能取消准备或继续撤回组军。
 
-组军期快照、推送、牌区数量、操作日志和撤销提示只含本方阵容信息。观众看不到任何一方的阵容。未确认的一方可操作本方的 `group.create`、`group.remove`、`plan.apply`、`card.add`、`card.removeInstance`、`card.move`、`card.draw`、`card.shuffle`，不能手摆。撤销只允许本人撤销最近一步。自己的组或牌区未清空时不能离座或换座。首次确认只检查本方，另一席确认时复核双方，全部通过才公开并继续以下步骤。
+组军期快照、推送、牌区数量、操作日志和撤销提示只含本方阵容信息。观众看不到任何一方的阵容。未确认的一方可操作本方的 `group.create`、`group.remove`、`plan.apply`、`card.add`、`card.removeInstance`、`card.move`、`card.draw`、`card.shuffle`，不能手摆。撤销只允许本人撤销最近一步。组军期主动离座或换到空座时，自动清空原座位的部署组、棋子、各牌区、确认状态和私有记录。对方的阵容和确认状态保留，撤销也不会恢复离座方的内容。断线不算离座。首次确认只检查本方，另一席确认时复核双方，全部通过才公开并继续以下步骤。
 
 1. 校验双方部署费用各不超过 40。按同名部署牌分别限制独特 1 份、精英 2 份、普通 4 份。独特牌取逗号前的主名称。已标注的阵营默认须相同，混编由升级牌或部署单位的 `validateRoster` 规则检查。无棋子的升级牌由 `cards[].skirmishUpgrade?: {faction?: string; rank?: "regular" | "elite"; unique?: boolean; allowedArmyUnitIds?: string[]; requiredUnitId?: string; commandCostBonus?: number; uniqueArmy?: boolean; chooseZoneDeployLast?: boolean; doubleEnemyStrainDiscard?: boolean; commandDrawSearchTag?: string; attachment?: {tagsAny?: string[]; grantedTags?: string[]; unique?: boolean; massive?: boolean; allyRange?: number; outsideActivationMoveBonus?: number; replaceEnemyStrainWithDiscard?: boolean; transferOnDefeat?: boolean; openingCommandId?: string; deployAfterSpentGroups?: number; surges?: SurgeDef[]}; allies?: {faction: string; limit: number}}` 声明，费用取 `cost`。标准开场可用 `allowedArmyUnitIds` 限制本方所有部署组（含备战区，不含同伴和升级牌）。名单为不重复的遭遇战部署单位定义编号，至少一个，多张限制须同时满足。专属升级牌填写本方必须部署的独特单位编号 `requiredUnitId`，同一单位只可配一张。仅专属升级牌允许负费用，抵扣不得超过该单位费用。抵扣计入组军总价和先手比较，不改变单位定义的击败分值。升级牌放在所属方场上区且正面公开，计入费用和份数。可用 `commandCostBonus` 提高指令牌总费用上限（非负整数，张数不变），`uniqueArmy` 要求本方所有部署牌含升级牌均独特。带阵营的升级牌可用 `allies` 允许指定的另一阵营加入，按部署组和升级牌合计，`limit` 为正整数。单张授权须覆盖完整阵容。
 2. 双方各备 15 张 `deck: "command"` 的指令牌，费用合计不超过 15 加本方升级牌的指令费用加值，手牌和弃牌区为空。重复的同名指令牌必须声明 `cards[].commandLimit` 正整数，按牌面上限检查。错误不含对方牌名或牌序。
@@ -1732,7 +1732,7 @@ type Roll = {
        "tokenSide": "front", "controlledBy": "owner" } }] }] }]
 ```
 
-每项效果结清后判胜。击败前插入的攻击连同其击败响应结清时，先判这次攻击的胜负。若对局已结束，不再恢复外层击败。只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利分达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points"}`。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
+每项效果结清后判胜。击败前插入的攻击连同其击败响应结清时，先判这次攻击的胜负。若对局已结束，不再恢复外层击败。只有一方的全部普通棋子被击败时对方胜出。否则，任一方胜利分达到 40 即比较总分，高分胜出。同分依次比较击败的对方部署组总费用（高者胜）、本方在场棋子的总伤害（低者胜），再相同由本轮先手胜出。同分判胜沿用 `points`，日志记录比较依据。桌面新增可选 `skirmishResult: {winner: "p1" | "p2", reason: "elimination" | "points", defeatedCosts?: {p1: number, p2: number}}`。每席的 `defeatedCosts` 是该席累计击败对方部署组的费用，含当时的附属费用，与同分比较共用一份记录。旧结局若没有累计记录则省略，不能按剩余单位或总分倒推。结束后 `action.phase` 为 `ended`，不提供行动候选。桌面只接受撤销，撤销会一起回退得分和判胜。
 
 遭遇战胜利分用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
@@ -2489,8 +2489,9 @@ type OwnedCard = {
 
 - 牌堆可填写显示名 `name` 和 `nameZh`。内容包 GET 在 `storybooks[].preparation.decks` 返回显示名。PUT 按书和牌堆 ID 更新已存在的牌堆的显示名。在提交的牌堆中省略某个名字或传 `null` 会清除该名字。牌堆成员和整备规则通过 ZIP 更新。
 - 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
-- 卡定义可加 `preparation: {sellable?, sellUnpriced?, sellFor?, agendaKind?, missionId?, deploymentOnly?, requiredForMission?, heroMods?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。`requiredForMission: true` 将该持有实例绑定到开局发放时的英雄，并在整备中禁止转交、出售或留在存档，开房时强制随英雄携带。整备响应的 `loadout.items[]` 增加 `requiredForMission: boolean`。
-- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra"; modificationSlots?: number }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给另一名只有 1 个标记、未被击败、退出或撤离的英雄。多人可接时由英雄方通过 `choice.resolve` 选组，选择前仍在本轮状态阶段。只有一人可接时自动交接。没有可交接的英雄时留在原组。每张由英雄携带且带有 `modificationSlots` 的牌，为该英雄每件武器增加对应数量的改装槽。 同一张牌启用自动 `mission.start` 效果时，顶层 `modifyStat(health)` 和 `extraActivation(grant)` 分别接管对应的旧加成。用 `self` 指向持牌英雄。迁移轮转标记时，内容包也要用 `extraActivation(transfer)` 定义交接时机。
+- 卡定义可加 `preparation: {sellable?, sellUnpriced?, sellFor?, agendaKind?, missionId?, deploymentOnly?, requiredForMission?, heroMods?, persistentHeroMarker?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。`requiredForMission: true` 将该持有实例绑定到开局发放时的英雄，并在整备中禁止转交、出售或留在存档，开房时强制随英雄携带。整备响应的 `loadout.items[]` 增加 `requiredForMission: boolean`。
+- `persistentHeroMarker?: string` 指定战役持有该牌时要跨任务保留的一种普通英雄标记。确认结算才按战役英雄编号保存剩余标记及数量，放弃任务不覆盖。新任务在 `mission.start` 前还原。旧档或全员都没有时不放标记，由开场效果决定是否发放。强化标记不能指定。
+- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra"; modificationSlots?: number }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。本任务耗尽此牌时立即扣回这部分生命上限，按已有伤害检查负伤或撤退。普通横置不扣。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给另一名只有 1 个标记、未被击败、退出或撤离的英雄。多人可接时由英雄方通过 `choice.resolve` 选组，选择前仍在本轮状态阶段。只有一人可接时自动交接。没有可交接的英雄时留在原组。每张由英雄携带且带有 `modificationSlots` 的牌，为该英雄每件武器增加对应数量的改装槽。 同一张牌启用自动 `mission.start` 效果时，顶层 `modifyStat(health)` 和 `extraActivation(grant)` 分别接管对应的旧加成。用 `self` 指向持牌英雄。迁移轮转标记时，内容包也要用 `extraActivation(transfer)` 定义交接时机。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
 - 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开。单个英雄的奖励可带 `heroId`，或用 `heroUnitDefId` 按单位定义指定开场登记的英雄，或用 `chooseHero: true` 让玩家在结算时选择。数值奖励的 `resourceGrants` 项含 `id, resource, amount, seat, heroId?, chooseHero?`。需要选人的项通过 `resourceRecipients?: {grantId, heroId}[]` 提交。
 - 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出。个人卡奖励可带 `heroId` 或 `chooseHero: true`，也可用 `eachHero` 给每名英雄各发一份。手动结束的任务用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。物品奖励可用 `chooseCardDefIds: ["spare-lamp","spare-rope"]` 代替 `cardDefId`，由所属座位从里面选一张，已经拥有的不列出，只剩一张时直接发，一张不剩就不发。候选要两张以上，不能是议程牌，也不能和 `cardDefId`、选英雄、延后一起用。任务结束后服务器用 `kind: "campaign.reward"` 的待选来问，选项 ID 是 `card:<cardDefId>`，自动和手动结束都一样。选定前 `cardGrants` 那一项带 `options: string[]`，`cardDefId` 先放第一张；选定后写回 `cardDefId`，去掉 `options`。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。

@@ -529,6 +529,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 confirmed = CampaignRewards.ClaimFinalRewards(confirmed);
             logs = [.. logs, .. CampaignSettlementLog.Cards(campaign, confirmed, room)];
             campaign = CampaignCards.SaveHeroChoices(room.Board, confirmed);
+            campaign = CampaignCards.SaveHeroMarkers(room.Board, campaign);
             after = campaign.Sides;
             round = currentStory.DeferredPreparation;
             if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)

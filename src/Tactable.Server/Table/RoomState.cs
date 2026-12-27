@@ -219,7 +219,10 @@ internal sealed record RoomState(
         {
             FreeSetup = FreeSetup,
             SkirmishReadySeats = Board.SkirmishReadySeats,
-            SkirmishResult = Board.SkirmishResult,
+            // 直接读取同分比较的账本。附属在击败时已解除，不能从结局棋盘重算。
+            SkirmishResult = Board.SkirmishResult is { } result && Board.SkirmishDefeatedCosts is { } costs
+                ? result with { DefeatedCosts = new(costs.GetValueOrDefault("p1"), costs.GetValueOrDefault("p2")) }
+                : Board.SkirmishResult,
             TokenPools = SkirmishTokens.View(this),
             Doors = SkirmishDoors.View(this, Board),
             Phase = Board.Phase,

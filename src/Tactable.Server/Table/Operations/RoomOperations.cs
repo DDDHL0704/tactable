@@ -463,7 +463,7 @@ internal sealed partial class RoomService
             audience = tracker.Owner;
         }
         var description = actions.Apply(type);
-        if (type is "group.setActivated" or "tracker.adjust" or "tracker.set"
+        if (type is "group.setActivated" or "activation.setActions" or "tracker.adjust" or "tracker.set"
             && input.OptionalText("reason")?.Trim() is { Length: > 0 } correction)
         {
             // 理由公开，未揭示的组名和私有计数仍沿用原来的可见范围。

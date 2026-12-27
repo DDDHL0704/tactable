@@ -428,6 +428,9 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
     public HeroMods? HeroMods { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PersistentHeroMarker { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationEffect? Effect { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

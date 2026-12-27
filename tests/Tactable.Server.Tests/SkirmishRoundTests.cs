@@ -143,7 +143,7 @@ public sealed class SkirmishRoundTests
         await returned.Connect(room, "红队", token);
         var ended = await returned.Apply(new { type = "round.end" }, token);
         Assert.All(ended.Trackers, tracker => Assert.Equal(40, tracker.Value));
-        Assert.Equal(new SkirmishResult(winner, "points"), ended.SkirmishResult);
+        Assert.Equal(new SkirmishResult(winner, "points", new(defeat is "keep" or "remove" ? 7 : 0, 0)), ended.SkirmishResult);
         if (defeat == "remove")
             Assert.Contains(ended.Log, entry => entry.Text.Contains("击败费用 7 比 0"));
         Assert.Equal(1, ended.Round);
@@ -201,7 +201,7 @@ public sealed class SkirmishRoundTests
         static void CheckTie(TableView view)
         {
             Assert.All(view.Trackers, tracker => Assert.Equal(40, tracker.Value));
-            Assert.Equal(new SkirmishResult("p1", "points"), view.SkirmishResult);
+            Assert.Equal(new SkirmishResult("p1", "points", new(7, 0)), view.SkirmishResult);
             Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("击败费用 7 比 0"));
         }
     }

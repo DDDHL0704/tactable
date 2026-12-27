@@ -6176,13 +6176,16 @@ button:disabled .deploy-cost {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* 窄屏一行放不下，输入框和按钮换到下一行。 */
+  flex-wrap: wrap;
+  max-width: calc(100% - 28px);
   padding: 10px 14px 10px 20px;
   background: var(--panel-2);
   box-shadow: var(--float-shadow), inset 4px 0 0 var(--accent);
-  white-space: nowrap;
 }
 .reason-ask input {
-  width: 240px;
+  flex: 1 1 240px;
+  min-width: 0;
 }
 .act-left b {
   font: 700 17px var(--font-num);
