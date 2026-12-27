@@ -371,11 +371,17 @@ internal sealed partial class StoryEngine
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
         foreach (var group in board.Groups.Where(group => newlyDeployed.Contains(group.Id)).ToArray())
-            GroupAttachments.Deployed(batch!, FinishDeployment(group, newlyDeployed: true));
+            CompleteGroupDeployment(group.Id);
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
         return new(action.Type, $"放置 {figures.Length} 个棋子");
+    }
+
+    internal void CompleteGroupDeployment(string groupId)
+    {
+        var group = board.Groups.Single(item => item.Id == groupId);
+        GroupAttachments.Deployed(batch!, FinishDeployment(group, newlyDeployed: true));
     }
 
     private static void WritePlacement(BoardState target, FigureView figure, Cell cell)

@@ -237,7 +237,10 @@ internal sealed partial class EffectExecution
                 new(figure.Id, label, 1, 1, [])) is not { } cell)
             return;
 
+        var newlyDeployed = GroupAttachments.OffMap(Board, figure.GroupId);
         BoardActions.RestoreDefeatedFigure(rules, figure, cell);
+        if (newlyDeployed)
+            rules.Story!.CompleteGroupDeployment(figure.GroupId);
         rules.Log("figure.redeploy", $"将 {label} 重新部署到{CellLabel.For(cell.X, cell.Y)}。", Audience);
         state.Changed = true;
     }

@@ -271,6 +271,8 @@ internal sealed partial class BoardActions
         var board = rules.Board;
         if (board.Activation is { } active && active.FigureId == figure.Id)
             ActionEngine.EndActivation(rules, active);
+        // 同一击败响应中提前返场时，延后的退牌检查会看见新组员，必须在落位前结清旧附属。
+        GroupAttachments.AfterDefeat(board, figure.GroupId, FigureDefeatKind.Defeated);
         WriteStatusPlacement(board, figure, cell);
         DeploymentPush(rules, figure);
         var unit = FigureDamage.Unit(rules.Room.Package, figure);
