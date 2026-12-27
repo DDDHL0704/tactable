@@ -6,6 +6,59 @@ namespace Tactable.Server.Tests;
 public sealed class StoryNeutralMovementTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingDoorResumesOriginalSeatForNeutralAfterOtherOwnerChooses(bool scripted)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-4")!.DeepClone();
+        unit["id"] = "cart";
+        unit["name"] = "货车";
+        unit["side"] = null;
+        package["units"]!.AsArray().Add(unit);
+        var map = package["maps"]![0]!;
+        map["terrain"] = new JsonArray(Enumerable.Range(0, 10).Select(_ => (JsonNode?)JsonValue.Create("............")).ToArray());
+        map["edges"] = JsonNode.Parse("""
+            [{"id":"v:6,4","kind":"door","open":true},{"id":"v:6,5","kind":"door","open":true}]
+            """);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""[{"id":"gate","edgeIds":["v:6,4","v:6,5"]}]""");
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"first","unitDefId":"cart","seat":"p2","cells":[[5,4]]},
+             {"ref":"second","unitDefId":"cart","seat":"neutral","cells":[[5,5]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"close","name":"关门","mode":"manual","when":{"type":"manual"},"hint":{"text":"关门"},
+              "actions":[{"type":"door.set","doorId":"gate","state":"closed"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "甲", token);
+        await officer.Join(room, "乙", "p1", token);
+        var pending = scripted
+            ? await officer.Apply(new { type = "story.trigger", eventId = "close" }, token)
+            : await officer.Apply(new { type = "door.toggle", edgeId = "v:6,4" }, token);
+        var first = await hero.View(v => v.Seq == pending.Seq, token);
+        Assert.Equal(scripted ? "story.doorPush" : "door.push", first.Action.Choice!.Kind);
+        var next = await hero.Apply(new { type = "choice.resolve", choiceId = first.Action.Choice.Id,
+            optionId = "cell:4:4", seq = first.Seq, requestId = "first" }, token);
+        Assert.Equal("p1", next.Action.ActiveSeat);
+        var second = await officer.View(v => v.Seq == next.Seq, token);
+        var closed = await officer.Apply(new { type = "choice.resolve", choiceId = second.Action.Choice!.Id,
+            optionId = "cell:4:5", seq = second.Seq, requestId = "second" }, token);
+        Assert.Null(closed.Action.Choice);
+        Assert.All(closed.Map.Edges, edge => Assert.False(edge.Open));
+        Assert.Equal(4, closed.Figures.Single(f => f.Owner == "neutral").X);
+    }
+
+    [Theory]
     [InlineData("\"chooseSeat\":\"neutral\"")]
     [InlineData("\"reduceByAdjacent\":{\"seat\":\"missing\"}")]
     [InlineData("\"reduceByAdjacent\":{\"seat\":\"p1\",\"match\":\"all\"}")]

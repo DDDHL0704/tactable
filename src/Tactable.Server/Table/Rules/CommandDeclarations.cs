@@ -159,6 +159,8 @@ internal static partial class CommandPlay
 
     private static void FinishDeclaration(RuleBatchContext rules, Batch batch, CommandUserDef? user)
     {
+        // 最后一个响应者可能是对方，宣告攻击和发动能力仍由出牌方执行。
+        rules.ResumeAs(batch.Seat);
         var id = batch.Plays[0].FigureId!;
         if (rules.Board.Figures.Find(f => f.Id == id && EffectRuntime.InPlay(f)) is not { } figure)
             return;

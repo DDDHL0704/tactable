@@ -591,9 +591,11 @@ internal sealed partial class StoryEngine
                 return options[0].Id;
             }
             var data = new DoorPushChoice([.. placementFrames], SaveChoiceSignals(timing), [.. selected]);
+            // 对方只为自己的棋子选格，后续中立棋子仍由原操作方决定。
             var owner = figure.Owner is "p1" or "p2" ? figure.Owner : batch.Seat;
             batch.Ask(owner, DoorPushKind, $"为 {GroupDisplay.Figure(board, figure)} 选择最近空位", options,
-                DoorPushKind, JsonSerializer.SerializeToElement(data, Database.Json), source: ChoiceSource.Mission(room));
+                DoorPushKind, JsonSerializer.SerializeToElement(data, Database.Json), resumeSeat: batch.Seat,
+                source: ChoiceSource.Mission(room));
             return null;
         });
     }

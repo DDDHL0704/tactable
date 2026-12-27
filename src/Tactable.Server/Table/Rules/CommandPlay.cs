@@ -24,7 +24,13 @@ internal static partial class CommandPlay
         hooks.RegisterChoice(PhaseChoice, ResolvePhase);
         hooks.RegisterContinuation(PhaseChoice, (rules, trigger) => AskPhase(rules, trigger.Data!.Value.Deserialize<PhaseCard>(Database.Json)!));
         hooks.RegisterContinuation(EndAfterStatus, (rules, _) => ActionEngine.EndRound(rules));
-        hooks.RegisterContinuation(Next, (rules, trigger) => Reveal(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
+        hooks.RegisterContinuation(Next, (rules, trigger) =>
+        {
+            // 上一张牌的出牌或弃牌响应可能由对方回答。
+            var batch = trigger.Data!.Value.Deserialize<Batch>(Database.Json)!;
+            rules.ResumeAs(batch.Seat);
+            Reveal(rules, batch);
+        });
         hooks.RegisterContinuation(Discard, (rules, trigger) => Finish(rules, trigger.Data!.Value.Deserialize<Batch>(Database.Json)!));
     }
 
