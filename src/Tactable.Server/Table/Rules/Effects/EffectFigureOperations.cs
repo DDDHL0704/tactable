@@ -88,7 +88,8 @@ internal sealed partial class EffectExecution
     private void ApplyFigureDamage(FigureView figure, int amount)
     {
         var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
-        FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience, sourceFigureId: Source.FigureId);
+        FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience, sourceFigureId: Source.FigureId,
+            attackId: state.Window.AttackId);
         LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
     }
 
@@ -339,7 +340,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         if (ReferenceEquals(changed, figure))
             return;
-        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true, Source.FigureId);
+        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true, Source.FigureId, state.Window.AttackId);
         LogFigureResult(figure, $"获得{ConditionLogName(id)}。");
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {
@@ -416,7 +417,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
         if (!ReferenceEquals(changed, figure))
         {
-            FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: false);
+            FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: false, attackId: state.Window.AttackId);
             LogFigureResult(figure, $"弃置{ConditionLogName(id)}。");
         }
         state.Changed = true;
@@ -444,7 +445,7 @@ internal sealed partial class EffectExecution
         var remaining = conditions.Where(condition => !removedInstances.Contains(condition.InstanceId)).ToArray();
         var changed = FigureDamage.SetConditions(Board, figure, remaining);
         foreach (var condition in removed)
-            FigureConditionHooks.NotifyConditionChange(rules, changed, condition.Id, applied: false);
+            FigureConditionHooks.NotifyConditionChange(rules, changed, condition.Id, applied: false, attackId: state.Window.AttackId);
         var scope = category switch
         {
             "harmful" => "有害状态",

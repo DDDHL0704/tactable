@@ -1317,10 +1317,10 @@ public sealed class SkirmishOpeningTests
         await game.Decks();
         await game.Blue.Apply(new { type = "skirmish.prepare" }, game.Token);
         var start = await game.Red.Apply(new { type = "skirmish.prepare" }, game.Token);
-        var rolls = start.Log.Where(entry => entry.Text.Contains("先手骰精度")).ToArray();
+        var rolls = start.Log.Where(entry => entry.Text.Contains("先手骰距离")).ToArray();
         Assert.NotEmpty(rolls);
         Assert.All(rolls.SkipLast(1), roll => Assert.Contains("平手重掷", roll.Text));
-        var last = System.Text.RegularExpressions.Regex.Match(rolls[^1].Text, @"精度 (\d+) 比 (\d+)");
+        var last = System.Text.RegularExpressions.Regex.Match(rolls[^1].Text, @"距离 (\d+) 比 (\d+)");
         var a = int.Parse(last.Groups[1].Value);
         var b = int.Parse(last.Groups[2].Value);
         Assert.NotEqual(a, b);

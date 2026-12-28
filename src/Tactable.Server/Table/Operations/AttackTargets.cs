@@ -23,7 +23,7 @@ internal sealed record RangedPosition(Cell? Attacker, Cell? Defender, int Accura
     internal string Label =>
         (Attacker is { } from ? $"攻击方借位 {CellLabel.For(from.X, from.Y)}，" : "")
         + (Defender is { } to ? $"目标借位 {CellLabel.For(to.X, to.Y)}，" : "")
-        + $"精度 {Accuracy:+0;-0;0}";
+        + $"距离 {Accuracy:+0;-0;0}";
 }
 
 internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null)
@@ -554,9 +554,10 @@ internal sealed partial class BoardActions
     {
         var label = candidate.Target.Kind == "token"
             ? TokenFaces.ChoiceLabel(board, seat, candidate.Target.Id, candidate.Label) : candidate.Label;
-        return candidate.Positions[0].Cell is { } cell
+        var option = candidate.Positions[0].Cell is { } cell
             ? Option(index, $"{label}（{CellLabel.For(cell.X, cell.Y)}）") with { Cell = cell }
             : Option(index, label);
+        return option with { Target = candidate.Target };
     }
 
     private string? AttackAudience(string attackerId, AttackTarget target) =>
