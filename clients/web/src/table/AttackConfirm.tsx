@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
-import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
+import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, defenseIds, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -84,7 +84,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const distance = preview ? preview.distance : ((spot && measured.get(cellKey(spot))?.distance) ?? null);
   const melee = (preview?.weapon.type ?? printed?.type) === "melee";
   const attackDice = rule ? [] : (preview?.attackDice.map((d) => d.dieId) ?? printed?.attack ?? []);
-  const defenseDice = preview?.defenseDice.map((d) => d.dieId) ?? printed?.defense ?? [];
+  const defenseDice = defenseIds(preview, printed);
   const odds = ready ? preview?.odds : null;
   const refused = reply && !stale && !reply.canSubmit && ready ? (reply.reason ?? "现在不能这样攻击") : null;
   const blocked = Boolean(refused) || !ready;
