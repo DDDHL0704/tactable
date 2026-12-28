@@ -2178,6 +2178,8 @@ select {
   position: fixed;
   z-index: 50;
   display: grid;
+  /* 宽度听 Peek 的，不让按钮上的长句子撑开：手机上会伸出屏幕。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   pointer-events: none;
 }
@@ -2297,6 +2299,8 @@ select {
 }
 .peek-tools button {
   flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
   padding: 5px 10px;
   font-size: 13px;
 }
