@@ -973,7 +973,7 @@ button.duel-die.empty {
   animation: burst-rise 1.5s ease-out both;
 }
 .burst-text text {
-  font: 800 30px var(--font-num);
+  font: 800 36px var(--font-num);
   fill: #ff6a5f;
   text-anchor: middle;
   dominant-baseline: central;
@@ -985,7 +985,7 @@ button.duel-die.empty {
   fill: #6fe0a0;
 }
 .burst.down .burst-text text {
-  font: 800 22px var(--font-ui);
+  font: 800 28px var(--font-ui);
 }
 .burst-text rect {
   fill: #4a4f55;
@@ -993,15 +993,17 @@ button.duel-die.empty {
 .burst.tired .burst-text rect {
   fill: #9a6a1c;
 }
+.burst.rest .burst-text rect {
+  fill: #26804c;
+}
 .burst.come .burst-text rect {
   fill: #1f6f8c;
 }
-.burst:is(.gain, .lose, .tired, .come) .burst-text text {
-  font: 700 14px var(--font-ui);
+.burst:is(.gain, .lose, .tired, .rest, .come) .burst-text text {
+  font: 700 20px var(--font-ui);
   fill: #fff;
   stroke-width: 2;
   stroke: rgba(0, 0, 0, 0.5);
-  transform: translateY(-5px);
 }
 @keyframes burst-rise {
   0% {
@@ -1017,7 +1019,7 @@ button.duel-die.empty {
   }
   100% {
     opacity: 0;
-    transform: translateY(-26px);
+    transform: translateY(-8px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

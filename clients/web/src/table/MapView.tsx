@@ -976,18 +976,18 @@ export function TerrainMarks({ map }: { map: MapDef }) {
   return <g pointerEvents="none">{cells}</g>;
 }
 
-/** 头上冒一件事：底座闪一下，字往上走。数字最大；状态是带自己颜色的小牌。 */
+/** 头上冒一件事：底座闪一下，字往上走，几件事一行行往上摞。数字最大；状态是带自己颜色的小牌。 */
 function BurstMark({ b }: { b: Burst }) {
-  const [cx, top] = [(b.x + b.w / 2) * CELL, b.y * CELL];
+  const [cx, y] = [(b.x + b.w / 2) * CELL, b.y * CELL + 4 - b.row * 32];
   const pill = !["hurt", "heal", "down"].includes(b.kind);
-  const width = b.text.length * 14 + 14;
+  const width = [...b.text].reduce((n, c) => n + (c < "\u0100" ? 11 : 20), 18);
   const late = { animationDelay: `${b.delay}ms` };
   return (
     <g className={`burst ${b.kind}`} pointerEvents="none">
-      {!pill && <rect className="burst-flash" x={b.x * CELL + 2} y={top + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
+      {(b.kind === "hurt" || b.kind === "heal") && <rect className="burst-flash" x={b.x * CELL + 2} y={b.y * CELL + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
       <g className="burst-text" style={late}>
-        {pill && <rect x={cx - width / 2} y={top - 6} width={width} height={22} rx={4} style={b.color ? { fill: b.color } : undefined} />}
-        <text x={cx} y={top + 10}>
+        {pill && <rect x={cx - width / 2} y={y - 14} width={width} height={28} rx={5} style={b.color ? { fill: b.color } : undefined} />}
+        <text x={cx} y={y}>
           {b.text}
         </text>
       </g>
