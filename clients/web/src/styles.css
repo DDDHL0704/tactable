@@ -1408,6 +1408,10 @@ select {
   filter: grayscale(0.85);
   opacity: 0.55;
 }
+/* 现在打不了的手牌：照样能点开看。 */
+.mini-card.unplayable {
+  filter: grayscale(0.85) brightness(0.55);
+}
 /* 激活标记：右上角一排小圆点，实心是还没用的，空心是这一回合用过的。 */
 .act-dots {
   flex: none;

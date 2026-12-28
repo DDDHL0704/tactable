@@ -8,6 +8,8 @@ import type {
   CardDef,
   CampaignSides,
   ChoiceSource,
+  CommandPlay,
+  CommandPlays,
   ConditionDef,
   ContentPackage,
   DieDef,
@@ -84,6 +86,7 @@ export type TableActions = {
   takeSeat: (seat: Seat) => Promise<Result>;
   queryReach: (figureId: string, mp: number) => Promise<{ cells: ReachCell[] }>;
   queryMeasure: (from: MeasureTarget, to: MeasureTarget) => Promise<Measure>;
+  queryCommandPlays: (plays: CommandPlay[]) => Promise<CommandPlays>;
   ping: (x: number, y: number) => void;
   chat: (text: string) => void;
 };
@@ -1546,7 +1549,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           )
         )}
       </main>
-      <SeatPanel side="near" planning={planning} onPlanning={setPlanning} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+      <SeatPanel side="near" planning={planning} onPlanning={setPlanning} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
@@ -3336,6 +3339,7 @@ function SeatPanel(p: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   run: Run;
+  queryPlays?: TableActions["queryCommandPlays"];
   onAgenda?: (ownedCardId: string, action: AgendaAction) => void;
   /** 自己的待选里能选的部署组（选项编号是组实例编号），点组卡选。 */
   pickGroups?: Set<string>;
@@ -3478,7 +3482,7 @@ function SeatPanel(p: {
             <IconLock size={18} />
           </div>
         ) : (
-          <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
+          <CardArea view={view} pkg={pkg} seat={seat} run={p.run} queryPlays={p.queryPlays} onAgenda={p.onAgenda} />
         )}
       </div>
       {mine && picking && (!stage || stage.editing) && (

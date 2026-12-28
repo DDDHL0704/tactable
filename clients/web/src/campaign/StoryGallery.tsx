@@ -44,6 +44,7 @@ const noop: TableActions = {
   takeSeat: async () => ({ ok: true }),
   queryReach: async () => ({ cells: [] }),
   queryMeasure: async () => ({ distance: null, adjacent: false, los: false, losLines: null }),
+  queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
   ping: () => {},
   chat: () => {},
 };

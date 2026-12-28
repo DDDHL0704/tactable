@@ -297,18 +297,6 @@ export type ContentPackage = {
   scenarios: ScenarioDef[];
   /** 故事书（CONTRACT 第 11 节，见 campaign/story.ts）。 */
   storybooks?: Storybook[];
-  /**
-   * 效果定义。前端只看指令牌相关的几项：来源配了攻防或掷骰响应（#992）的由服务器在攻击流程里询问，
-   * 同一牌编号另配 commandAction 行动用法的（#1004）还能主动打出；card.commandPlay 时点的行动费用决定只能由正在激活的棋子打出。
-   */
-  effects?:
-    | {
-        id: string;
-        source: { kind: string; ref: string; commandResponse?: string | null; commandAction?: boolean };
-        timing?: string[];
-        cost?: { type?: string; amount?: number; actions?: number | null } | null;
-      }[]
-    | null;
 };
 export type PackageSummary = { id: string; name: string; nameZh?: string | null; version: number };
 
@@ -721,6 +709,27 @@ export type Measure = {
   adjacent: boolean;
   los: boolean;
   losLines: [number, number, number, number][] | null;
+};
+
+/** 遭遇战打出指令牌（#901）：一条是一张牌，有使用条件的带上用它的棋子。 */
+export type CommandPlay = { cardId: string; figureId?: string };
+/** 主动出牌预览（QueryCommandPlays）：在已选的那一批上，再加哪张牌还行。只给本席。 */
+export type CommandPlays = {
+  viewOrder: number;
+  /** 已选的整批能不能提交；一张没选时是 false。 */
+  canSubmit: boolean;
+  reason?: string | null;
+  cards: {
+    cardId: string;
+    playable: boolean;
+    /** 加上这张就能提交的棋子。 */
+    figureIds: string[];
+    /** 不用指定棋子。 */
+    withoutFigure: boolean;
+    reason?: string | null;
+    /** 还要再配别的牌才能提交的棋子。 */
+    queueOnlyFigureIds?: string[] | null;
+  }[];
 };
 
 export const otherSeat = (s: Seat): Seat => (s === "p1" ? "p2" : "p1");

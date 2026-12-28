@@ -29,6 +29,7 @@ export function FixtureTable() {
     takeSeat: async () => ({ ok: true }),
     queryReach: async () => ({ cells: [] }),
     queryMeasure: async () => ({ distance: null, adjacent: false, los: false, losLines: null }),
+    queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     ping: (x, y) => {
       const id = Date.now();
       setPings((list) => [...list, { id, x, y, seat: view.you }]);
