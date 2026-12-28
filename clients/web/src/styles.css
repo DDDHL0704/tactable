@@ -6809,6 +6809,10 @@ button:disabled .deploy-cost {
   .status-hud .hud-effects > button {
     max-width: 220px;
   }
+  /* 选目标、选格子时收起回合、能力、威胁，地图多露一两行格子；行动按钮留着，能直接改主意。 */
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active) {
+    display: none;
+  }
 }
 @keyframes choice-in {
   from {
