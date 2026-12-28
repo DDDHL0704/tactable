@@ -13,10 +13,11 @@ internal sealed partial class BoardActions
     private int? nearestEnemy;
     private (int Distance, string Label)? nearestObject;
     private string? interactionBlock;
+    private string? markerRangeHint;
 
     internal string AttackHint => attackBlock ?? (noSight ? "视线里没有可攻击的敌人"
         : nearestEnemy is { } distance ? $"近战范围内没有敌人，最近的相距 {distance} 格" : "没有可攻击的敌人");
-    internal string InteractionHint => interactionBlock ?? (nearestObject is { } item
+    internal string InteractionHint => interactionBlock ?? markerRangeHint ?? (nearestObject is { } item
         ? $"附近没有能互动的东西，最近的{item.Label}相距 {item.Distance} 格" : "附近没有能互动的东西");
     internal string InteractionHintKind => interactionBlock is null ? "range" : "blocked";
 

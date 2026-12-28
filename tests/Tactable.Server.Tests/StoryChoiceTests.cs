@@ -24,13 +24,24 @@ public sealed class StoryChoiceTests
         script["setup"]!["groups"] = JsonNode.Parse("""
             [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2]]}]
             """);
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"hidden","name":"暗区","cells":[[8,4]],"hidden":true}"""));
         script["events"] = JsonNode.Parse("""
             [{"id":"plan","name":"选择方案","when":{"type":"round","timing":"end"},
-              "choice":{"seat":"p2","options":["look","give"]}},
+              "choice":{"seat":"p2","options":["look","give","repair","place","hidden-place","private-place","both"]}},
              {"id":"look","name":"查看","mode":"manual","when":{"type":"manual"},"hint":{"text":"查看"},
               "actions":[{"type":"token.flip","ref":"crate"}]},
              {"id":"give","name":"交给守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"交给守卫"},
-              "actions":[{"type":"token.carry","ref":"crate","groupRef":"guard","index":1}]}]
+              "actions":[{"type":"token.carry","ref":"crate","groupRef":"guard","index":1}]},
+             {"id":"repair","name":"修补","mode":"manual","when":{"type":"manual"},"hint":{"text":"修补"},
+              "actions":[{"type":"figure.adjust","groupRef":"guard","damage":-1}]},
+             {"id":"place","name":"设置","mode":"manual","when":{"type":"manual"},"hint":{"text":"设置"},
+              "actions":[{"type":"token.place","ref":"signal","defId":"beacon","x":5,"y":4}]},
+             {"id":"hidden-place","name":"备用位置","mode":"manual","when":{"type":"manual"},"hint":{"text":"备用位置"},
+              "actions":[{"type":"token.place","ref":"extra","defId":"beacon","x":8,"y":4}]},
+             {"id":"private-place","name":"内部设置","mode":"manual","when":{"type":"manual"},"hint":{"text":"内部设置"},
+              "actions":[{"type":"token.place","ref":"internal","defId":"beacon","x":4,"y":4,"audience":"p1"}]},
+             {"id":"both","name":"两项都做","mode":"manual","when":{"type":"manual"},"hint":{"text":"两项都做"},
+              "actions":[{"type":"token.flip","ref":"crate"},{"type":"figure.adjust","groupRef":"guard","damage":-1}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -54,6 +65,14 @@ public sealed class StoryChoiceTests
         Assert.Equal(5, carrier.Cell?.X);
         Assert.Equal(2, carrier.Cell?.Y);
         Assert.Null(carrier.TokenId);
+        Assert.Equal(carrier.Cell, options.Single(o => o.Id == "repair").Cell);
+        var place = options.Single(o => o.Id == "place");
+        Assert.Equal(5, place.Cell?.X);
+        Assert.Equal(4, place.Cell?.Y);
+        Assert.Null(place.TokenId);
+        Assert.Null(options.Single(o => o.Id == "hidden-place").Cell);
+        Assert.Null(options.Single(o => o.Id == "private-place").Cell);
+        Assert.Null(options.Single(o => o.Id == "both").Cell);
     }
 
     [Fact]
@@ -317,6 +336,8 @@ public sealed class StoryChoiceTests
             Assert.Equal("story.event", choice.Kind);
             Assert.Equal("仓库防守", choice.Prompt);
             Assert.Equal(new[] { "reinforce", "lock" }, choice.Options!.Select(option => option.Id));
+            Assert.Equal(new Tactable.Geometry.Cell(6, 4), choice.Options!.Single(o => o.Id == "lock").Cell);
+            Assert.NotNull(choice.Options!.Single(o => o.Id == "reinforce").TokenId);
             Assert.Equal("inspect", Assert.Single(paused.Story!.Pending!).Id);
 
             var waiting = await hero.View(view => view.Seq == paused.Seq, token);

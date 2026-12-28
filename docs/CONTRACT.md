@@ -1350,7 +1350,7 @@ type Movement = MovementCost & {
   path: { x: number | null; y: number | null; w: number; h: number }[];
 };
 type ActionOption = {
-  reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。不要按 reason 原文判断。
+  reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标或需要走近标记，blocked 表示费用、条件或行动受限。暗面标记只提示公开的距离要求。不要按 reason 原文判断。
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
@@ -1433,7 +1433,7 @@ type Roll = {
 
 地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
 
-`story.event` 选项只翻开、揭示或移除一枚可见的在地标记时，选择席收到 `cell` 和 `tokenId`。指定一名在场的可见携带者时，只带该棋子的 `cell`。多项分配不猜位置，等待席不收选项。
+`story.event` 选项的动作能确定唯一可见位置时，选择席收到 `cell`。在地标记另带 `tokenId`，移动标记时指移动前的位置。指定携带者、行动者或组内唯一在场棋子时指该棋子，门用门边的可用格。固定放置和单格区域直接给格子。部署或放置还需选格时，只标唯一的公开起点，不代表最终落点。多目标、位置不确定或目标对选择席不可见时不标。等待席不收选项。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选手牌，或普通效果选标记、可受伤物件、按标记距离筛选的目标、可能含未公开组的名单时，另一方和旁观者收到 0，表示数量保密。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 

@@ -31,6 +31,53 @@ public sealed class StoryTokenInteractionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CoveredMarkersWithDifferentFacesGiveTheSamePublicRangeHint(bool requireAdjacent)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http);
+        var definitions = package["tokens"]!.AsArray();
+        var alternate = definitions.Single(t => (string?)t!["id"] == "beacon")!.DeepClone();
+        alternate["id"] = "alternate";
+        alternate["name"] = "备用装置";
+        definitions.Add(alternate);
+        var scene = package["scenarios"]![0]!;
+        scene["tokens"] = JsonNode.Parse("""
+            [{"ref":"cart","defId":"beacon","faceUp":false,"publicKind":"装置","x":5,"y":1},
+             {"ref":"exit","defId":"alternate","faceUp":false,"publicKind":"装置","x":5,"y":2}]
+            """);
+        scene["script"]!["interactions"] = JsonNode.Parse("""
+            [{"id":"inspect-a","target":{"kind":"token","ref":"cart"},"label":"检查装置","publicWhileHidden":true},
+             {"id":"inspect-b","target":{"kind":"token","ref":"exit"},"label":"检查装置","publicWhileHidden":true}]
+            """);
+        foreach (var rule in scene["script"]!["interactions"]!.AsArray())
+            rule!["requireAdjacent"] = requireAdjacent;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var actor = initial.Figures.First(f => f.Owner == "p2");
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var markers = active.Tokens.Where(t => t.PublicKind == "装置").ToArray();
+        Assert.Equal(2, markers.Length);
+        foreach (var marker in markers)
+        {
+            var preview = await hero.Invoke<InteractionPreview>("QueryInteractionPreview",
+                [new { figureId = actor.Id, target = new { kind = "token", id = marker.Id } }], token);
+            Assert.False(preview.CanSubmit);
+            Assert.Equal("要走到标记旁边才能互动", preview.Reason);
+        }
+        var button = Assert.Single(active.Action.Available, o => o.Type == "interact");
+        Assert.Equal("range", button.ReasonKind);
+        Assert.Equal("要走到标记旁边才能互动", button.Reason);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
