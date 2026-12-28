@@ -9312,7 +9312,7 @@ public sealed class EffectRuntimeTests
             }, token);
             Assert.Equal(1, pending.Action.ActionsLeft);
             Assert.Equal(blueId, pending.Action.Choice?.Attack?.AttackerFigureId);
-            Assert.Equal(new ChoiceView(2), pending.Action.Choice! with { Attack = null });
+            Assert.Equal(new ChoiceView(2) { WaitText = "选攻击目标" }, pending.Action.Choice! with { Attack = null });
             if (timing == RuleTiming.AttackRoll)
                 Assert.False(Assert.Single(pending.Rolls).Applied);
             else
