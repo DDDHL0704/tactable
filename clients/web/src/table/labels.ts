@@ -11,7 +11,7 @@ export function surgeText(s: SurgeOption, conditions: ConditionDef[] = []): stri
   return [
     s.damage ? `+${s.damage} 伤害` : "",
     s.pierce ? `穿透 ${s.pierce}` : "",
-    s.accuracy ? `+${s.accuracy} 精度` : "",
+    s.accuracy ? `+${s.accuracy} 距离` : "",
     s.blast ? `爆炸 ${s.blast}` : "",
     s.cleave ? `顺劈 ${s.cleave}` : "",
     s.recoverDamage ? `恢复 ${s.recoverDamage} 点伤害` : "",
@@ -115,3 +115,12 @@ export const ATTRIBUTE_NAMES: Record<string, string> = { strength: "力量", ins
 // 合并检定（几项属性一起掷）服务器把名字写成“insight + tech”，逐项翻。
 export const attributeName = (key: string | null | undefined) =>
   key ? key.split(/\s*\+\s*/).map((k) => ATTRIBUTE_NAMES[k] ?? k).join(" + ") : "属性";
+
+/**
+ * 状态悬停时的说明：用内容包里的中文牌面，去掉最后引号里的台词，只留效果（“有害状态。你无法攻击……”）。
+ * 内容包没写效果时，说明这个按钮做什么。
+ */
+export function conditionTip(c: ConditionDef, on: boolean): string {
+  const text = c.textZh?.split("「")[0].replace(/\s+/g, " ").trim();
+  return text || (on ? "点一下去掉这个状态" : "点一下给这个棋子加上这个状态");
+}

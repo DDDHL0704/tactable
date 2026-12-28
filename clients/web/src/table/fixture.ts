@@ -245,7 +245,7 @@ function insertedChoice(v: TableView): ChoiceView {
   return { id: "fx-inserted", kind: "action.inserted", prompt: `${figureLabel(v, f)} 可以插入行动`, optionCount: options.length, options };
 }
 
-/** 本地样例的攻击掷骰：伤害减格挡算净伤害，有闪避成功就未命中；不看精度。 */
+/** 本地样例的攻击掷骰：伤害减格挡算净伤害，有闪避成功就未命中；不看距离。 */
 function attackRoll(v: TableView, attackerFigureId: string, target: AttackTarget, attackDice: string[], defenseDice: string[]) {
   const pool = [...attackDice.map((d) => ["attack", d] as const), ...defenseDice.map((d) => ["defense", d] as const)];
   const dice = pool.map(([p, dieId]) => ({ dieId, pool: p, face: Math.floor(Math.random() * 6), rerolled: false }));

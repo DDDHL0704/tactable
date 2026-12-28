@@ -1,7 +1,7 @@
 // 战役里改装牌装在哪件武器上：按存档里的持有编号配对（改装的 attachedToOwnedCardId 对武器的 ownedCardId），
 // 不按牌名和房间里的牌编号，带两把同名武器也分得清。只在同一区里找，被弃掉、挪走的不算。
 
-import type { CardDef, CardInstance, ContentPackage, Figure, SurgeOption, TableView, UnitDef, Zone } from "../api/types";
+import type { CardDef, CardInstance, ContentPackage, Figure, Roll, SurgeOption, TableView, UnitDef, Zone } from "../api/types";
 import { surgeText, zhName } from "./labels";
 
 /** 英雄手上一件能用的武器。id 是房间里的牌编号，name 带上装着的改装。 */
@@ -50,6 +50,17 @@ export function surgeSets(face: Face, usedId?: string | null): { id: string; fro
     ? weapons.map((w) => ({ id: w.id, from: weapons.length > 1 ? w.name : undefined, surges: w.surges }))
     : [{ id: face.id, surges: face.surges ?? [] }];
   return sets.filter((x) => x.surges.length > 0);
+}
+
+/**
+ * 这次攻击用的什么：武器牌的名字，加上近战还是远程。没用武器牌（单位自带的攻击、旧记录）时 name 是 null。
+ * 近战远程先看这次掷骰记下的，旧记录没有就看用的武器、再看攻击方这一面。
+ */
+export function attackWith(r: Roll, view: TableView, pkg: ContentPackage, face?: UnitDef): { name: string | null; kind: "近战" | "远程" | null } {
+  const card = r.weaponCardId ? view.zones.flatMap((z) => z.cards).find((c) => c.id === r.weaponCardId) : undefined;
+  const def = card?.defId ? pkg.cards.find((d) => d.id === card.defId) : undefined;
+  const type = r.measure ? (r.measure.ranged ? "ranged" : "melee") : (def?.weapon?.attack.type ?? face?.attack.type);
+  return { name: def ? zhName(def) : null, kind: type ? (type === "melee" ? "近战" : "远程") : null };
 }
 
 /** 选武器时按钮上的字：武器名后面带上它装着的改装，没装就只有武器名。weaponCardId 是房间里的武器牌编号。 */

@@ -92,13 +92,13 @@ const show = (view, from = pkg) => {
 };
 
 test("换了武器，详情写新武器的攻击骰和涌动，不再写起始武器的", () => {
-  assert.equal(show(table([held("new"), held("kit")])), "速度 4 远程攻击骰 绿 黄 防御骰 无 机警。 1 +2 精度 1 +1 伤害，穿透 1");
+  assert.equal(show(table([held("new"), held("kit")])), "速度 4 远程攻击骰 绿 黄 防御骰 无 机警。 1 +2 距离 1 +1 伤害，穿透 1");
   // 对方看同一个英雄，牌区是公开的，结果一样。
   assert.equal(show(table([held("new")], { you: "p1" })), show(table([held("new")])));
 });
 
 test("两件武器分开写并标武器名，没有涌动的那件只写骰子", () => {
-  assert.equal(show(table([held("new"), held("knife")])), "速度 4 新步枪 远程 绿 黄 短刀 近战 红 防御骰 无 机警。 新步枪 1 +2 精度 1 +1 伤害，穿透 1 短刀 2 目标获得迟缓");
+  assert.equal(show(table([held("new"), held("knife")])), "速度 4 新步枪 远程 绿 黄 短刀 近战 红 防御骰 无 机警。 新步枪 1 +2 距离 1 +1 伤害，穿透 1 短刀 2 目标获得迟缓");
   assert.equal(show(table([held("club"), held("knife")])), "速度 4 木棍 近战 黄 短刀 近战 红 防御骰 无 机警。 短刀 2 目标获得迟缓");
   // 装着的改装跟在武器名后面，两把同名的也分得清。
   const twin = [held("new"), held("new", { id: "c2", ownedCardId: "o2" }), held("scope", { attachedToOwnedCardId: "o2" })];
@@ -122,7 +122,7 @@ test("剧情收走装备：没轮到他行动也写徒手的骰子，不列起�
   const own = "速度 4 远程攻击骰 蓝 蓝 防御骰 无 机警。 1 单位自己的涌动。";
   const bare = "速度 4 近战攻击骰 绿 黄 防御骰 无 机警。";
   assert.equal(show(at([held("new", { faceUp: false })]), scene(fist)), bare);
-  assert.match(show(at([held("new")]), scene(fist)), /远程攻击骰 绿 黄 .* 1 \+2 精度/);
+  assert.match(show(at([held("new")]), scene(fist)), /远程攻击骰 绿 黄 .* 1 \+2 距离/);
   // 场景给了徒手的涌动就照它列。
   assert.equal(show(at([]), scene({ ...fist, surges: [{ cost: 1, textZh: "推开。" }] })), `${bare} 1 推开。`);
   // 写给别的单位、另一方、别的场景的不算。

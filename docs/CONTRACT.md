@@ -102,6 +102,7 @@
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
+| `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
 | `Chat(text)` | 无 | 聊天，进 `view.chat` |
@@ -115,6 +116,46 @@
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
+
+`QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
+
+```ts
+type AttackPreviewRequest = {
+  attackerFigureId: string;
+  target: { kind: string; id: string };
+  weaponCardId?: string;
+  cell?: { x: number; y: number };
+  attackDice?: string[]; // 先选骰的攻击，玩家选好的骰子
+};
+type AttackPreview = {
+  viewOrder: number;
+  canSubmit: boolean;
+  reason?: string;
+  weapon: { cardId?: string; name?: string; type: "melee" | "ranged"; reach?: number };
+  distance: number | null;
+  requiredAccuracy: number | null; // 近战没有门槛时为 null
+  attackDice: { dieId: string; source?: string }[];
+  defenseDice: { dieId: string; source?: string }[];
+  modifiers: { field: "damage" | "surge" | "accuracy" | "block" | "evade" | "pierce" | "dodge"; amount: number; source?: string }[];
+  surges: { cost: number; label: string }[];
+  targetHealth: { left: number; max: number } | null;
+  odds: null | {
+    hit: number;              // 0 到 1
+    fullDodge: number;        // 被完全避开的概率
+    accuracyMean: number;
+    surgeMean: number;        // 抵消后可用的
+    damageRolledMean: number;
+    blockMean: number;
+    damageMean: number;       // 按伤害最高的花法花涌动，未命中按 0
+    damage: { value: number; p: number }[];
+    defeat: number | null;
+  };
+  needsDiceChoice?: { count: number; options: string[] };
+  notes: string[];            // 没算进去的，例如可选重掷、对方可能的反应
+};
+```
+
+合并相同骰面结果，按可用涌动选净伤害最高的组合，同伤害优先命中。未命中按零伤害计。均值中的掷出伤害只算骰面，格挡计入固定修正，尚未扣穿透。预览不预测双方后续可选响应。
 
 `QueryCommandPlays` 只接收一个数组参数，格式同 `card.playCommands.plays`，即已选的 `[{cardId, figureId?}]`，初始传 `[]`。须已入座。手牌面板打开、已选项改变或收到新视图时按需查询。只采用当前连接、当前选项和最新 `View.viewOrder` 对应的结果，过期就丢弃重查。撤销、重连后按新视图重查。
 
@@ -1301,7 +1342,7 @@ type Roll = {
 
 自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。因效果失手的攻击在 `missReason` 返回 `"effect"`，骰卡可显示「未命中：效果使攻击失手」。
 
-效果固定或提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。
+效果固定或提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。界面上 `accuracy` 写作“距离”，目标有多远写“相距几格”。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 

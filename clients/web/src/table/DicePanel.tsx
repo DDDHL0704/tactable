@@ -11,7 +11,7 @@ import { landTimes, reducedMotion } from "./moments";
 import { scrollOffset } from "./scroll";
 import { targetName } from "./objects";
 import { SurgeIcon } from "./UnitStats";
-import { surgeSets } from "./weapons";
+import { attackWith, surgeSets } from "./weapons";
 
 type Props = {
   view: TableView;
@@ -55,9 +55,9 @@ const sym = {
 };
 
 /** 符号的中文名，和术语表、日志里的叫法一致。dodge 是整次攻击落空，叫“闪避成功”，和 evade（闪避，抵涌动）分开。 */
-const symName = { damage: "伤害", surge: "涌动", accuracy: "精度", block: "格挡", evade: "闪避", dodge: "闪避成功" } as const;
+const symName = { damage: "伤害", surge: "涌动", accuracy: "距离", block: "格挡", evade: "闪避", dodge: "闪避成功" } as const;
 
-/** 一个骰面写成一句话，放在骰子的悬停提示里，比如“精度 3、伤害 2”。 */
+/** 一个骰面写成一句话，放在骰子的悬停提示里，比如“距离 3、伤害 2”。 */
 export function faceText(face: DieFace | undefined) {
   if (!face) return "未知面";
   if (face.label) return face.label;
@@ -528,18 +528,18 @@ function Stat({ k, n, note, warn }: { k: keyof typeof symName; n?: number; note?
   );
 }
 
-/** 命中要的精度：效果提高了门槛（#765）就按服务器给的 requiredAccuracy，否则就是目标距离。 */
+/** 命中要掷出的距离：效果提高了门槛（#765）就按服务器给的 requiredAccuracy，否则就是相距几格。 */
 function neededAccuracy(r: Roll) {
   return r.requiredAccuracy ?? r.measure?.distance ?? null;
 }
 
-/** 精度那一项的说明。门槛和距离不同时两个数都写：地图上量的仍是距离，多出来的是效果加的。 */
+/** 掷出的距离那一项的说明。目标有多远写“相距几格”，和掷出来的分开；门槛更高时两个数都写，多出来的是效果加的。 */
 function accuracyNote(r: Roll, accuracy: number) {
   const d = r.measure?.distance;
   const need = neededAccuracy(r);
-  if (need == null) return "距离未知";
-  const head = r.requiredAccuracy != null && r.requiredAccuracy !== d ? `${d == null ? "" : `目标 ${d} 格，`}要 ${need} 格` : `目标 ${need} 格`;
-  return accuracy >= need ? `${head}，够得到` : `${head}，差 ${need - accuracy} 格`;
+  if (need == null) return "没量出相距几格";
+  const head = r.requiredAccuracy != null && r.requiredAccuracy !== d ? `${d == null ? "" : `相距 ${d} 格，`}要 ${need}` : `相距 ${need} 格`;
+  return accuracy >= need ? `${head}，够得到` : `${head}，差 ${need - accuracy}`;
 }
 
 /** 攻击的结论，一句话。 */
@@ -547,7 +547,7 @@ function verdictText(r: Roll) {
   const t = r.tally!;
   const need = neededAccuracy(r);
   if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
-  if (t.hit === false) return need != null ? `未命中：精度差 ${need - t.accuracy} 格` : "未命中";
+  if (t.hit === false) return need != null ? `未命中：掷出的距离差 ${need - t.accuracy}` : "未命中";
   if (t.netDamage > 0) return `命中，${t.netDamage} 点伤害`;
   return t.damage > 0 ? "命中，但伤害被格挡完了" : "命中，没有伤害";
 }
@@ -590,29 +590,26 @@ function RollCard(p: {
     r.targetMultiCell === true ||
     (!r.targetLabel &&
       (Boolean(targetFigure && targetFigure.w * targetFigure.h > 1) || p.view.tokens.some((t) => targetObject && t.attackTargetId === targetObject)));
-  const weapon = r.kind === "attack" ? weaponName(r, p.view, p.pkg) : null;
+  const using = r.kind === "attack" ? attackWith(r, p.view, p.pkg, unit) : null;
 
   return (
     <div className={`roll-card ${r.seat}`}>
       <header>
         <i className={`seat-tick ${r.seat}`} />
         <strong>{rollTitle(r, p.view, units, p.tokenDefs)}</strong>
-        {/* 用的武器写在距离前面；名字太长时只截武器名，距离和视线照常显示。 */}
-        {(weapon || (m && (!ranged || !m.los))) && (
-          <span className="roll-measure">
-            {weapon && (
-              <span className="roll-weapon" title={weapon}>
-                {weapon}
+        {using && (
+          <span className="roll-with">
+            {/* 有武器牌写牌名，单位自带的攻击写“近战攻击”“远程攻击”。 */}
+            <b>{using.name ?? `${using.kind ?? ""}攻击`}</b>
+            {using.name && using.kind}
+            {m && !ranged && <span>相距 {m.distance ?? "?"} 格</span>}
+            {/* 大型目标指定的那一格：距离和视线按它算。 */}
+            {r.targetCell && bigTarget && (
+              <span>
+                瞄准第 {r.targetCell.y + 1} 行第 {r.targetCell.x + 1} 列
               </span>
             )}
-            {m && !ranged && `近战，相距 ${m.distance ?? "?"} 格`}
             {m && !m.los && <em>无视线</em>}
-          </span>
-        )}
-        {/* 大型目标指定的那一格：距离和视线按它算。 */}
-        {r.targetCell && bigTarget && (
-          <span className="roll-measure">
-            瞄准第 {r.targetCell.y + 1} 行第 {r.targetCell.x + 1} 列
           </span>
         )}
       </header>
@@ -660,7 +657,7 @@ function RollCard(p: {
           <div className="tally">
             <Stat k="damage" n={Math.max(0, t.damage)} />
             <Stat k="surge" n={t.surge} note={t.evade > 0 || r.modifiers.surgeSpent > 0 ? `可用 ${t.netSurge}` : undefined} />
-            {/* 近战本来不看精度；效果给近战加了门槛（#765）时也列出来。 */}
+            {/* 近战本来不看距离；效果给近战加了门槛（#765）时也列出来。 */}
             {(ranged || r.requiredAccuracy != null) && (
               <Stat
                 k="accuracy"
@@ -679,7 +676,7 @@ function RollCard(p: {
           <div className={t.hit === false ? "verdict miss" : "verdict"}>
             {verdictText(r)}
             {fall && <b className="verdict-fall">{fall}</b>}
-            {t.hit === null && <small>距离未知，自己确认够不够得到</small>}
+            {t.hit === null && <small>没量出相距几格，自己确认够不够得到</small>}
           </div>
         </Reveal>
       )}
@@ -809,4 +806,4 @@ function FreeTotal({ roll, dice }: { roll: Roll; dice: Map<string, DieDef> }) {
   return <div className="tally">{shown.map((k) => (k === "dodge" ? <Stat key={k} k={k} /> : <Stat key={k} k={k} n={sum[k]} />))}</div>;
 }
 
-const modName = { damage: "伤害", surge: "涌动", accuracy: "精度", pierce: "穿透", block: "格挡", evade: "闪避", dodge: "闪避成功" };
+const modName = { damage: "伤害", surge: "涌动", accuracy: "距离", pierce: "穿透", block: "格挡", evade: "闪避", dodge: "闪避成功" };

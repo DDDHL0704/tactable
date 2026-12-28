@@ -806,7 +806,7 @@ function ScenariosTab(c: Common) {
 // ---------- 骰子和状态 ----------
 
 const faceKeys = { attack: ["damage", "surge", "accuracy"], defense: ["block", "evade", "dodge"] } as const;
-const faceName: Record<keyof Omit<DieFace, "label">, string> = { damage: "伤害", surge: "涌动", accuracy: "精度", block: "格挡", evade: "闪避", dodge: "躲开" };
+const faceName: Record<keyof Omit<DieFace, "label">, string> = { damage: "伤害", surge: "涌动", accuracy: "距离", block: "格挡", evade: "闪避", dodge: "躲开" };
 
 function DiceTab(c: Common) {
   return (
