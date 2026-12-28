@@ -102,6 +102,7 @@
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
+| `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
@@ -116,6 +117,25 @@
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
+
+`QueryInteractionPreview({figureId, target: {kind, id}})` 在副本上按 `interact` 校验，不消耗行动、状态或掷骰随机数，不写战报和撤销记录。只有能操作该棋子的一席可查。返回的 `viewOrder` 过期就丢弃。不能执行时返回 `canSubmit=false`、`reason` 和空的选项列表。
+
+```ts
+type InteractionPreview = {
+  viewOrder: number; canSubmit: boolean; reason?: string | null; notes: string[]
+  options: {
+    label: string; result?: string | null
+    check?: {
+      attribute: string; dice: {dieId: string; source?: string | null}[]
+      automaticSuccesses?: 0 | 1 | null; required: number; priorRetained: number
+      modifiers: {amount: number; source?: string | null}[]; keeps: boolean
+      odds: {pass: number; successMean: number; successes: {value: number; p: number}[]} | null
+    }
+  }[]
+}
+```
+
+顺序和名称同 `interact.choose`，单项也返回。暗面标记只提示互动，不公开正面和隐藏结果。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 
@@ -1320,6 +1340,7 @@ type Movement = MovementCost & {
   path: { x: number | null; y: number | null; w: number; h: number }[];
 };
 type ActionOption = {
+  reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。不要按 reason 原文判断。
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
@@ -1413,7 +1434,9 @@ type Roll = {
 - `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
 - `visibility: "all"`：都看得到。
 
-任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。只有内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰面和结果日志只发给操作方。
+任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。只有内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰卡和结果日志沿用检定方的可见范围。英雄方检定时双方可见，指挥官方的私有检定不发给英雄方。暗面棋子继续按原可见性过滤。
+
+`interact.checkThreat` 在掷骰前预留 `rollId`，之后的骰卡沿用这个编号。`interact.checkStrainReroll` 带当前检定的 `rollId`。仅双方都可见时，等待方收到 `waitText`。旧待选可能没有编号。
 
 `figures[].markers`、`groups[].markers` 和 `zones[].cards[].markers` 每个编号最多一项，数量为正整数。实例上没有标记时省略字段。标记随房间快照、重连和撤销保存。牌换区或组部署时沿用原实例的标记。棋子被击败并移出地图时清除标记。暗牌和未公开组的标记明细只发给能看到对应实例的座位。
 
@@ -2355,6 +2378,14 @@ type StoryResultDef = {
 | `story.doorPlacement` | 激活中的英雄方 | 填 `edgeId` 放门，或填 `doorId` 打开英雄放置的门。每次激活限一次，消耗配置的疲劳。打开后收走门并返还一扇备用门。 |
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
+
+桌面只读提示随当前视图刷新。撤销、读档和重连后按该时刻的公开范围重算。旧内容没标进度时可不显示。
+
+- `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
+- `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
+- 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。
+- `action.choice.waitText?: string` 只给另一席。开场选英雄及其格子时显示“摆放英雄”，双方都已看到对应事件时显示“决定剧情”，战后分配时显示“选奖励”。在公开的攻击选目标、占格、确认、重掷、用涌动或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。
+- `action.available` 中 `effect.activate` 的 `cardId?: string` 是来源牌实例编号。非牌来源省略，不解析选项编号。
 
 双方和旁观者都能看 `TableView.story.supplyCrates?: { total: number; byHero: Record<string, number> }`。按英雄 ID 统计还持有的物资箱，领取、花费和撤销都会更新。零箱时省略。旧房间可能缺领取人，数量以 `total` 为准。
 

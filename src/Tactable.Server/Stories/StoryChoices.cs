@@ -24,6 +24,19 @@ internal sealed partial class StoryEngine
             interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart,
             TokenInteractionId, tokenSteps.Count == 0 ? null : [.. tokenSteps]);
 
+    internal static bool PublicChoice(RoomState room, PendingChoice choice)
+    {
+        // 任务来源公开不代表引出选择的事件也已公开。旧待选缺少父事件时不提示。
+        if (choice.Data is not { ValueKind: JsonValueKind.Object } data
+            || !data.TryGetProperty("parentId", out var parent) || parent.GetString() is not { } id
+            || room.Board.Story?.Events.LastOrDefault(item => item.Id == id) is not { } entry)
+            return false;
+        var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
+        return script?.Events.SingleOrDefault(item => item.Id == id) is { } definition
+            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p1")
+            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p2");
+    }
+
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
     private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing, bool extra = false)
