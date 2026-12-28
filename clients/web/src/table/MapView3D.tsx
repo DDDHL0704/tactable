@@ -1043,7 +1043,7 @@ class Board3D {
 
   /**
    * 状态条变高、待选区展开或收起、换人行动。没手动动过镜头时和 2D 一样重新摆：
-   * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上再放。
+   * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上或有一截挪出了画面再放。
    */
   setHud(space: number, inset: number, turnKey: string, settled: boolean, homeKey: string) {
     const base = space !== this.hudSpace;
@@ -1059,7 +1059,7 @@ class Board3D {
     // 还在跟着看时不动，免得和播报抢镜头。
     if (this.latest.current.glide || this.steady()) return;
     const { top, close } = this.shot();
-    const grow = this.regrow && (close || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
+    const grow = this.regrow && (close || this.cut(top) || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
     if (grow) this.regrow = false;
     // 只取一块时换个地方看是滑过去的，和 2D 一样。
     if (close && this.framed.close && (back || grow || walked)) return this.glide(() => this.recenter());
@@ -1071,6 +1071,19 @@ class Board3D {
     const { b } = this.framed;
     this.camera.updateMatrixWorld();
     return ((1 - new THREE.Vector3(b.x + b.w / 2, 0, b.y).project(this.camera).y) / 2) * this.viewHeight;
+  }
+
+  /** 让位时挪过镜头，框住的那一块有一截出了画面或压在状态条下面。 */
+  private cut(top: number) {
+    const { b } = this.framed;
+    this.camera.updateMatrixWorld();
+    return [b.x, b.x + b.w].some((x) =>
+      [b.y, b.y + b.h].some((z) => {
+        const v = new THREE.Vector3(x, 0, z).project(this.camera);
+        const y = ((1 - v.y) / 2) * this.viewHeight;
+        return Math.abs(v.x) > 1.02 || y < top - 10 || y > this.viewHeight + 10;
+      }),
+    );
   }
 
   private get tan() {
