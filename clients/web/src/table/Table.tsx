@@ -974,7 +974,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         props: {
           attackerId: asked.attackerFigureId, target: asked.target, clicked: asked.cell ?? undefined,
           weapons: [], weaponId: asked.weaponCardId ?? null, onWeapon: () => {},
-          onAttack: () => resolveChoice("attack"),
+          onAttack: (order) => {
+            // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。
+            pickedDice.current = [...(order.attackDice ?? [])];
+            struckAt.current = performance.now();
+            return resolveChoice("attack");
+          },
           onBack: back && (() => void resolveChoice(back.id)), backLabel: back?.label,
         },
       };
