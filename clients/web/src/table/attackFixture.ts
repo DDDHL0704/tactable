@@ -121,7 +121,7 @@ const BY_P1: Record<string, Case> = {
   f9: { ...ASSAULT, distance: 4, defenseDice: [agile], odds: ODDS.hero, notes: ["巡逻兵可以受 1 点疲劳，让你重掷 1 颗攻击骰"] },
   f7: { ...ASSAULT, distance: 7, defenseDice: [agile], modifiers: [{ field: "accuracy", amount: -2, source: "隐匿" }], odds: ODDS.far },
   k2: { ...ASSAULT, distance: 2, modifiers: [{ field: "block", amount: 1, source: "任务规则" }], odds: ODDS.terminal },
-  f8: { ...ASSAULT, distance: 9, defenseDice: [agile], canSubmit: false, reason: "视线被墙挡住，打不到侦察兵 2", odds: null },
+  f8: { canSubmit: false, reason: "视线被墙挡住，打不到侦察兵 2", odds: null },
 };
 const EXPOSED = [{ ...armor, source: "任务规则" }];
 /** 蓝方：步枪打、铲子打、打步行机的近格和远格（任务规则拿掉它一颗防御骰）、打门、炸箱子（伤害高、柱子多，看不到是谁拿掉了防御骰）。 */
@@ -130,7 +130,7 @@ const BY_P2: Record<string, Case> = {
   "f4 w2": { weapon: { cardId: "w2", type: "melee", reach: 1 }, attackDice: [heavy, heavy], surges: [{ cost: 1, label: "穿透 2" }, { cost: 2, label: "+2 伤害" }], distance: 1, requiredAccuracy: null, defenseDice: [armor], odds: ODDS.bladeHeavy },
   "f12 near": { ...RIFLE, distance: 4, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, odds: ODDS.walker4 },
   "f12 far": { ...RIFLE, distance: 5, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, odds: ODDS.walker5 },
-  "f12 hidden": { ...RIFLE, distance: 5, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, canSubmit: false, reason: "墙挡住了这一格，换一格瞄准", odds: null },
+  "f12 hidden": { canSubmit: false, reason: "墙挡住了这一格，换一格瞄准", odds: null },
   "v:10,4 w1": { ...RIFLE, distance: 2, defenseDice: [], odds: ODDS.door },
   "k1 w1": { ...RIFLE, distance: 7, defenseDice: [], removedDefenseDice: [armor], modifiers: [...RIFLE.modifiers, { field: "damage", amount: 10, source: "爆破标记" }], odds: ODDS.crate },
 };
@@ -147,6 +147,8 @@ export function attackPreview(v: TableView, r: AttackPreviewRequest): AttackPrev
         : BY_P2[r.target.id === "f12" ? `f12 ${r.cell?.x === 5 ? "near" : r.cell?.y === 5 ? "hidden" : "far"}` : `${r.target.id} ${r.weaponCardId ?? "w1"}`];
   const base: AttackPreview = { viewOrder: v.viewOrder ?? 0, canSubmit: true, weapon: { cardId: r.weaponCardId, type: "ranged" }, distance: null, requiredAccuracy: null, attackDice: [], defenseDice: [], modifiers: [], surges: [], targetHealth: null, odds: null, notes: [] };
   if (!found) return { ...base, canSubmit: false, reason: "样例没有准备这一种攻击" };
+  // 打不了时服务器只给原因，别的是空的，武器固定写近战。
+  if (found.canSubmit === false) return { ...base, canSubmit: false, reason: found.reason, weapon: { cardId: null, type: "melee" } };
   // 巡逻兵有满血和只剩 1 点两种样子，打不打得倒按还剩多少现算。
   const left = r.target.id === "f9" ? 10 - v.figures.find((f) => f.id === "f9")!.damage : null;
   const odds = found.odds && left !== null ? { ...found.odds, defeat: found.odds.damage.reduce((n, d) => n + (d.value >= left ? d.p : 0), 0) } : found.odds;

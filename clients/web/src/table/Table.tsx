@@ -961,7 +961,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       return {
         key: myChoice!.id!,
         props: {
-          attackerId: asked.attackerFigureId, target: asked.target, clicked: asked.cell ?? undefined,
+          attackerId: asked.attackerFigureId, target: asked.target, settled: asked.cell ?? null,
           weapons: [], weaponId: asked.weaponCardId ?? null, onWeapon: () => {},
           onAttack: (order) => {
             // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。

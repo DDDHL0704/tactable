@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, removedDice, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -73,6 +73,13 @@ test("骰子和加成写来源，攻防两边分开；自带的骰子不列", ()
   };
   assert.deepEqual(extras("attack", preview).map((x) => [x.dieId, x.count, x.text]), [["b", 2, "专注"], [undefined, 1, "+1 伤害，枪托"], [undefined, 1, "−2 距离，隐匿"], [undefined, 1, "穿透 2"]]);
   assert.deepEqual(extras("defense", preview).map((x) => x.text), ["掩护", "+1 格挡，任务规则"]);
+});
+
+test("服务器拒绝时只有原因，不当成“近战、没有骰子”摆出来；等着挑骰子的那份照用", () => {
+  const no = { canSubmit: false, reason: "看不见", weapon: { cardId: null, type: "melee" }, attackDice: [] };
+  assert.equal(spelled(no), null);
+  assert.equal(spelled(null), null);
+  for (const more of [{ needsDiceChoice: { count: 2, options: ["a"] } }, { canSubmit: true }, { attackDice: [{ dieId: "a" }] }]) assert.ok(spelled({ ...no, ...more }));
 });
 
 test("被拿掉的骰子：攻防分开，同一来源的并在一起，写少几颗；不知道来源就只有骰子", () => {
