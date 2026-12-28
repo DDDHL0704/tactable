@@ -257,9 +257,14 @@ function showResult(panel: HTMLElement | null, rolling: boolean) {
   if (!panel || !outer) return;
   if (rolling) return void (panel.scrollTop = outer.scrollTop = 0);
   if (!result) return;
-  const room = Math.min(panel.clientHeight, outer.clientHeight);
+  // 标题贴在骰卡顶上，它盖住的那一截不算看得见。
+  const head = panel.querySelector<HTMLElement>(".roll-card header")?.offsetHeight ?? 0;
+  const room = Math.min(panel.clientHeight - head, outer.clientHeight);
   const el = result.offsetHeight <= room ? result : (result.querySelector<HTMLElement>(".verdict") ?? result);
-  for (const box of [panel, outer]) box.scrollTop += scrollOffset(el.getBoundingClientRect(), box.getBoundingClientRect());
+  for (const box of [panel, outer]) {
+    const { top, bottom } = box.getBoundingClientRect();
+    box.scrollTop += scrollOffset(el.getBoundingClientRect(), { top: box === panel ? top + head : top, bottom });
+  }
 }
 
 // ---------- 面板 ----------
@@ -369,7 +374,7 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
             .filter((r) => r !== shown)
             .map((r) => (
               <li key={r.id}>
-                <button disabled={Boolean(choiceRoll)} onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
+                <button disabled={Boolean(choiceRoll)} onClick={() => (setFolded(null), setExpanded({ id: r.id, under: anchor.id }))}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
                   {r.tally && !settling(r) && <b className={r.tally.hit === false ? "miss" : undefined}>{r.tally.hit === false ? "未命中" : historyDamage(r, r.tally.netDamage)}</b>}

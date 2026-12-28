@@ -118,7 +118,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda }: { view:
   // 画的时候就拿掉，不等画完再改，免得拿旧的一批多问服务器一次。
   const inHand = (q: CommandPlay) => playable.some((c) => c.id === q.cardId);
   if (!queue.every(inHand)) setQueue(queue.filter(inHand));
-  // 有待选时手牌只看不能点，不用问；选完照上一次的亮灰，等新的回答。
+  // 有待选时手牌只看不能点，不用问；选完照上一次的描亮边，等新的回答。
   const answer = useCommandPlays(view.mode === "skirmish" && act && playable.length > 0, view, queue, queryPlays);
   const standing = view.figures.filter((f) => f.owner === seat && !f.defeated && f.x !== null && !f.flags.withdrawn && !f.flags.incapacitated).map((f) => f.id);
   const commands: Commands | undefined =
@@ -177,7 +177,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda }: { view:
   const piles = (
     <div className="piles">
       {supply && (
-        <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取补给箱时从这里抽`}>
+        <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取物资箱时从这里抽`}>
           <i className="card-back supply" />
           <b>{supply.count}</b>
         </span>
@@ -420,7 +420,7 @@ export function CardRow(p: {
               {m.label}
             </button>
           ));
-    const { lit, withoutFigure, users, direct, reason } = cmd.how(c, def);
+    const { allowed, withoutFigure, users, direct, reason } = cmd.how(c, def);
     const figureId = users.length === 1 ? users[0] : users.find((id) => id === userOf[c.id]);
     const ready = withoutFigure || Boolean(figureId);
     const alone = withoutFigure || (figureId ? direct.includes(figureId) : direct.length > 0);
@@ -448,14 +448,14 @@ export function CardRow(p: {
             <button disabled={!alone || (big && !ready)} title={alone ? undefined : (reason ?? undefined)} onClick={act(() => cmd.play([play]))}>
               打出
             </button>
-            <button disabled={!lit || (big && !ready)} title={lit ? undefined : (reason ?? undefined)} onClick={act(() => cmd.setQueue([play]))}>
+            <button disabled={!allowed || (big && !ready)} title={allowed ? undefined : (reason ?? undefined)} onClick={act(() => cmd.setQueue([play]))}>
               同时打出
             </button>
           </>
         ) : queued ? (
           <button onClick={() => cmd.setQueue(cmd.queue.filter((q) => q.cardId !== c.id))}>移出同时打出</button>
         ) : (
-          <button disabled={!lit || (big && !ready)} title={lit ? undefined : (reason ?? undefined)} onClick={act(() => cmd.setQueue([...cmd.queue, play]))}>
+          <button disabled={!allowed || (big && !ready)} title={allowed ? undefined : (reason ?? undefined)} onClick={act(() => cmd.setQueue([...cmd.queue, play]))}>
             加入同时打出
           </button>
         )}
@@ -542,7 +542,7 @@ export function CardRow(p: {
             <li
               key={c.id}
               data-card={c.id}
-              className={["mini-card", color, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", howOf(c)?.lit === false && "unplayable", pinned?.id === c.id && "open"]
+              className={["mini-card", color, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", howOf(c)?.lit && "playable", pinned?.id === c.id && "open"]
                 .filter(Boolean)
                 .join(" ")}
               tabIndex={def ? 0 : undefined}

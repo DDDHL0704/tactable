@@ -1,4 +1,4 @@
-// 遭遇战手牌的亮灰（QueryCommandPlays）：什么时候问、过期的回答丢不丢、每张牌怎么读。
+// 遭遇战手牌哪张能打（QueryCommandPlays）：什么时候问、过期的回答丢不丢、每张牌怎么读。
 // 跑法：cd clients/web && npm test
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -100,7 +100,7 @@ const bound = { id: "bound", name: "Bound", nameZh: "突击", deck: "command", c
 const option = (cardId, more = {}) => ({ cardId, playable: false, figureIds: [], withoutFigure: false, reason: null, ...more });
 const standing = ["f1", "f2"];
 
-test("亮灰照服务器的回答；要和别的牌合用的也亮，但不能单独打", () => {
+test("描亮边照服务器的回答；要和别的牌合用的也描，但不能单独打", () => {
   const queue = [];
   const answer = {
     ...reply(1),
@@ -113,25 +113,29 @@ test("亮灰照服务器的回答；要和别的牌合用的也亮，但不能�
     ],
   };
   const of = (id, def = bound) => cardPlay(answer, queue, id, def, standing);
-  assert.deepEqual(of("a", free), { lit: true, withoutFigure: true, users: [], direct: [], reason: null });
-  assert.deepEqual(of("b"), { lit: true, withoutFigure: false, users: ["f1"], direct: ["f1"], reason: null });
-  assert.deepEqual(of("c"), { lit: true, withoutFigure: false, users: ["f2"], direct: [], reason: "没有合法目标" });
-  assert.deepEqual(of("d"), { lit: false, withoutFigure: false, users: [], direct: [], reason: "没有合法目标" });
+  assert.deepEqual(of("a", free), { lit: true, allowed: true, withoutFigure: true, users: [], direct: [], reason: null });
+  assert.deepEqual(of("b"), { lit: true, allowed: true, withoutFigure: false, users: ["f1"], direct: ["f1"], reason: null });
+  assert.deepEqual(of("c"), { lit: true, allowed: true, withoutFigure: false, users: ["f2"], direct: [], reason: "没有合法目标" });
+  assert.deepEqual(of("d"), { lit: false, allowed: false, withoutFigure: false, users: [], direct: [], reason: "没有合法目标" });
 });
 
-test("还没有回答、刚抽到手的牌：不灰，要棋子的给在场的挑", () => {
-  assert.deepEqual(cardPlay(null, [], "a", free, standing), { lit: true, withoutFigure: true, users: [], direct: [], reason: null });
-  assert.deepEqual(cardPlay(null, [], "b", bound, standing), { lit: true, withoutFigure: false, users: standing, direct: standing, reason: null });
+test("还没有回答、刚抽到手的牌：不描边，按钮放行，要棋子的给在场的挑", () => {
+  assert.deepEqual(cardPlay(null, [], "a", free, standing), { lit: false, allowed: true, withoutFigure: true, users: [], direct: [], reason: null });
+  assert.deepEqual(cardPlay(null, [], "b", bound, standing), { lit: false, allowed: true, withoutFigure: false, users: standing, direct: standing, reason: null });
   const old = { ...reply(1), plays: [], cards: [option("a")] };
-  assert.equal(cardPlay(old, [], "new", bound, standing).lit, true);
+  const fresh = cardPlay(old, [], "new", bound, standing);
+  assert.deepEqual([fresh.lit, fresh.allowed], [false, true]);
+  // 查询失败时排着的牌也不描，但照样能拿下来、能交。
+  const queued = cardPlay(null, [{ cardId: "a" }], "a", free, standing);
+  assert.deepEqual([queued.lit, queued.allowed], [false, true]);
 });
 
-test("一张都没列还带原因：整手都灰，写同一句", () => {
+test("一张都没列还带原因：整手都不能打，写同一句", () => {
   const answer = { ...reply(1), plays: [], reason: "本轮不能打出指令牌" };
-  assert.deepEqual(cardPlay(answer, [], "a", free, standing), { lit: false, withoutFigure: false, users: [], direct: [], reason: "本轮不能打出指令牌" });
+  assert.deepEqual(cardPlay(answer, [], "a", free, standing), { lit: false, allowed: false, withoutFigure: false, users: [], direct: [], reason: "本轮不能打出指令牌" });
 });
 
-test("整批能不能交看这一批的回答；排上的牌一直亮，交不了的原因写在它上面", () => {
+test("整批能不能交看这一批的回答；排上的牌一直描着，交不了的原因写在它上面", () => {
   const queue = [{ cardId: "c", figureId: "f2" }];
   const wait = { ...reply(1), plays: [], cards: [] };
   assert.equal(canSubmit(null, queue), true);
@@ -139,21 +143,21 @@ test("整批能不能交看这一批的回答；排上的牌一直亮，交不�
   assert.equal(canSubmit(wait, queue), false);
   const short = { ...reply(1), plays: queue, reason: "还不能宣告攻击", cards: [option("c", { reason: "不能同名" }), option("e", { playable: true, figureIds: ["f2"] })] };
   assert.equal(canSubmit(short, queue), false);
-  assert.deepEqual(cardPlay(short, queue, "c", bound, standing), { lit: true, withoutFigure: false, users: [], direct: [], reason: "还不能宣告攻击" });
+  assert.deepEqual(cardPlay(short, queue, "c", bound, standing), { lit: true, allowed: true, withoutFigure: false, users: [], direct: [], reason: "还不能宣告攻击" });
   assert.equal(canSubmit({ ...short, canSubmit: true, reason: null }, queue), true);
-  // 刚拿下来：上一次的回答说它不能再排一张，不能拿来把它画灰。
+  // 刚拿下来：上一次的回答说它不能再排一张，不能拿来把亮边去掉。
   assert.deepEqual([cardPlay(short, [], "c", bound, standing).lit, cardPlay(short, [], "c", bound, standing).reason], [true, null]);
 });
 
-test("手牌区只有亮灰，没有原因那行字；别的牌、只能看的时候不灰", () => {
+test("手牌区只给能打的描亮边，没有原因那行字；别的牌、只能看的时候不描", () => {
   const defs = new Map([["bound", bound], ["plan", { id: "plan", name: "Plan", nameZh: "增援" }]]);
   const card = (id, defId) => ({ id, defId, faceUp: false, exhausted: false });
   const noop = () => {};
-  const how = () => ({ lit: false, withoutFigure: false, users: [], direct: [], reason: "没有合法目标" });
+  const how = (c) => ({ lit: c.id === "a", allowed: c.id === "a", withoutFigure: false, users: [], direct: [], reason: "没有合法目标" });
   const commands = { queue: [], setQueue: noop, how, nameOf: String, play: noop };
-  const row = (more) => renderToStaticMarkup(createElement(CardRow, { kind: "hand", cards: [card("a", "bound"), card("b", "plan")], defs, seat: "p1", mine: true, onMove: noop, onExhaust: noop, onRemove: noop, commands, ...more }));
-  assert.equal(row().match(/unplayable/g).length, 1);
+  const row = (more) => renderToStaticMarkup(createElement(CardRow, { kind: "hand", cards: [card("a", "bound"), card("c", "bound"), card("b", "plan")], defs, seat: "p1", mine: true, onMove: noop, onExhaust: noop, onRemove: noop, commands, ...more }));
+  assert.equal(row().match(/playable/g).length, 1);
   assert.doesNotMatch(row(), /没有合法目标/);
   assert.match(row(), /tabindex="0"[^>]*>.*突击/);
-  assert.doesNotMatch(row({ mine: false }), /unplayable/);
+  assert.doesNotMatch(row({ mine: false }), /playable/);
 });

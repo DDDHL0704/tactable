@@ -37,7 +37,7 @@ export function playsAsker(send: (plays: CommandPlay[]) => Promise<CommandPlays>
   };
 }
 
-/** 视图或已选变了就问一次。等回答时照旧给上一次的，免得整排闪；null 是还没问到或问失败。 */
+/** 视图或已选变了就问一次。等回答时照旧给上一次的，免得亮边闪；null 是还没问到或问失败。 */
 export function useCommandPlays(on: boolean, view: TableView, plays: CommandPlay[], query: ((plays: CommandPlay[]) => Promise<CommandPlays>) | undefined) {
   const [answer, setAnswer] = useState<PlaysAnswer | null>(null);
   const latest = useRef(query);
@@ -52,27 +52,30 @@ export function useCommandPlays(on: boolean, view: TableView, plays: CommandPlay
 }
 
 /**
- * 一张手牌现在怎么打。lit 是亮着（能单独打，或能和别的牌合用）；withoutFigure 是不用指定棋子。
+ * 一张手牌现在怎么打。lit 是服务器说能打（单独打，或和别的牌合用），描亮边；allowed 是按钮放行，没有回答时也放行。
+ * withoutFigure 是不用指定棋子。
  * users 是能选的棋子，其中 direct 的加上这张就能交，其余的还得再配别的牌。
  */
-export type CardPlay = { lit: boolean; withoutFigure: boolean; users: string[]; direct: string[]; reason: string | null };
+export type CardPlay = { lit: boolean; allowed: boolean; withoutFigure: boolean; users: string[]; direct: string[]; reason: string | null };
 
 /** standing 是本方在场的棋子，只在没有服务器回答时给玩家挑。 */
 export function cardPlay(answer: PlaysAnswer | null, queue: CommandPlay[], cardId: string, def: CardDef, standing: string[]): CardPlay {
   const none = { withoutFigure: false, users: [], direct: [] };
   // 已经排上的牌一直亮着，好拿下来；整批交不了时原因写在它这里。
-  if (queue.some((q) => q.cardId === cardId)) return { ...none, lit: true, reason: answer?.plays === queue && !answer.canSubmit ? (answer.reason ?? null) : null };
+  if (queue.some((q) => q.cardId === cardId)) return { ...none, lit: answer !== null, allowed: true, reason: answer?.plays === queue && !answer.canSubmit ? (answer.reason ?? null) : null };
   // 刚从已选里拿下来的，上一次的回答是按它已经排上算的（同名不能再排），不作数。
-  const option = answer?.plays.some((q) => q.cardId === cardId) ? undefined : answer?.cards.find((c) => c.cardId === cardId);
+  const dropped = answer?.plays.some((q) => q.cardId === cardId) ?? false;
+  const option = dropped ? undefined : answer?.cards.find((c) => c.cardId === cardId);
   if (option) {
     const users = [...option.figureIds, ...(option.queueOnlyFigureIds ?? [])];
-    return { lit: option.withoutFigure || users.length > 0, withoutFigure: option.withoutFigure, users, direct: option.figureIds, reason: option.reason ?? null };
+    const can = option.withoutFigure || users.length > 0;
+    return { lit: can, allowed: can, withoutFigure: option.withoutFigure, users, direct: option.figureIds, reason: option.reason ?? null };
   }
   // 一张都没列还带着原因：现在整手都不能打。
-  if (answer?.reason && !answer.cards.length) return { ...none, lit: false, reason: answer.reason };
-  // 第一次还没回来、查询失败、刚抽到手还没问到：不灰，交给服务器在提交时判断。
+  if (answer?.reason && !answer.cards.length) return { ...none, lit: false, allowed: false, reason: answer.reason };
+  // 第一次还没回来、查询失败、刚抽到手还没问到：不描边，按钮放行，由服务器在提交时判断。
   const users = def.commandUser ? standing : [];
-  return { lit: true, withoutFigure: !def.commandUser, users, direct: users, reason: null };
+  return { lit: dropped, allowed: true, withoutFigure: !def.commandUser, users, direct: users, reason: null };
 }
 
 /** 排好的这一批能不能交。刚改过已选、回答还没到时先等着；没有回答就放行。 */

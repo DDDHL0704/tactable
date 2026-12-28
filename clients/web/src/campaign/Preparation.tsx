@@ -1004,7 +1004,7 @@ export function Holdings(props: {
 export const needsHero = (g: CardGrant | ResourceGrant) => Boolean(g.chooseHero && !g.deferred);
 
 /**
- * 加余额那一行：有叫法的写在前面（“补给箱 信用点 +100”）。可改金额的项给一个数字框，填非负整数，
+ * 加余额那一行：有叫法的写在前面（“物资箱 信用点 +100”）。可改金额的项给一个数字框，填非负整数，
  * 按规则算好的数（比如领了几箱乘每箱金额）预填在里面，玩家对照实际情况改。
  */
 function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: (n: number) => void, perCrate?: number): ReactNode {
@@ -1018,7 +1018,7 @@ function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: 
       ? g.label
         ? `${g.label} ${name}`
         : name
-      : `${g.label ?? "补给箱"} ${crates} 个${perCrate ? `，每个 ${perCrate} ` : " "}${name}`;
+      : `${g.label ?? "物资箱"} ${crates} 个${perCrate ? `，每个 ${perCrate} ` : " "}${name}`;
   if (g.deferred) return `${head} +${g.amount}`;
   // 金额和“箱数 × 每箱”对不上，就是结算时手动改过：只读时单独写出改成了多少。
   const adjusted = crates !== null && perCrate !== undefined && value !== crates * perCrate;

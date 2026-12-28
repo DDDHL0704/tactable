@@ -39,6 +39,7 @@ import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
+import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
@@ -2611,22 +2612,26 @@ function ChoicePanel({
   onHover: (optionId: string | null) => void;
   at: (optionId: string) => { x: number; y: number } | null;
 }) {
-  // 鼠标指着（或键盘停在）哪个选项：地图准星由上层画，这里只用来显示这一项的估算。
-  // 上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
+  // 鼠标指着（或键盘停在）哪个选项。上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
   const [hot, setHot] = useState<string | null>(null);
-  const hover = (id: string | null) => {
-    setHot(id);
-    onHover(id);
-  };
   // 触屏没有悬停，点一下按钮先得到焦点再提交，估算来不及看（审计 TAU-020）。
   // 触屏点带估算的选项：第一下只摆出估算，再点同一项才提交；鼠标、键盘照旧一步。
   const touch = useRef(false);
-  const [armed, setArmed] = useState<string | null>(null);
-  // 指针离开按钮区：回到触屏点过的那一项。鼠标换成手指时，浏览器会在点击之后按鼠标原来的位置补一次移出，不能把刚摆出来的估算带走。
-  const leave = () => hover(armed);
+  // 点的是牌面选项时，大图也跟着这一下走，记在 card 里。
+  const [armed, setArmed] = useState<{ id: string; card?: { def: CardDef; rect: DOMRect } } | null>(null);
+  // 估算、地图准星和大图说的都是同一项：手指点过、等确认的优先，没有才看鼠标指着的。
+  // 鼠标停在别的按钮上时，手指点完浏览器会在那里补一次移入，不能把刚点的那项换掉（RG-026）；鼠标真的挪了才放下。
+  const focus = armed?.id ?? hot;
+  useEffect(() => onHover(focus), [focus]);
+  useEffect(() => finger.onMouseMove(() => setArmed(null)), []);
   // 指着牌面选项时的大图。
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
-  const bigCard = peek && view.you && <CardPeek def={peek.def} rect={peek.rect} seat={view.you} onClose={() => setPeek(null)} />;
+  const closeBig = () => {
+    setPeek(null);
+    setArmed((a) => a && { id: a.id });
+  };
+  const big = armed?.card ?? peek;
+  const bigCard = big && view.you && <CardPeek def={big.def} rect={big.rect} seat={view.you} onClose={closeBig} />;
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
@@ -2656,7 +2661,7 @@ function ChoicePanel({
           ? dice.find((d) => o.label.endsWith(`，${zhName(d)}`))?.color
           : undefined;
     const previews = choice.options.some((o) => o.preview);
-    const hotPreview = choice.options.find((o) => o.id === hot)?.preview;
+    const hotPreview = choice.options.find((o) => o.id === focus)?.preview;
     // 选地图板块（#1018 选项编号是板块名，#1019 是 "tile:板块名"）：指着哪项地图上就描出哪块，
     // 按钮只写板块名，服务器附的“第几行第几列”去掉，一屏摆得下二十多块。
     // 选武器（选项编号是武器牌实例）：武器名后面带上它的改装，两把枪分得清哪把装了什么。
@@ -2692,22 +2697,18 @@ function ChoicePanel({
     const optionButton = (o: (typeof plain)[number]) => {
       const text = names.get(o.id)!;
       const die = rolled(o) ?? faceOf(o);
-      const [lead, gain] = o.preview ? optionParts(text, armed === o.id) : ["", optionLabel(text, choice.prompt)];
+      const [lead, gain] = o.preview ? optionParts(text, armed?.id === o.id) : ["", optionLabel(text, choice.prompt)];
       const color = dieColor(o);
       return (
         <button
           key={o.id}
-          className={armed === o.id ? "armed" : undefined}
+          className={armed?.id === o.id ? "armed" : undefined}
           disabled={sending}
           onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
-          onMouseEnter={() => hover(o.id)}
-          onFocus={() => hover(o.id)}
+          onMouseEnter={() => setHot(o.id)}
+          onFocus={() => setHot(o.id)}
           onClick={() => {
-            if (touch.current && o.preview && armed !== o.id) {
-              setArmed(o.id);
-              hover(o.id);
-              return;
-            }
+            if (touch.current && o.preview && armed?.id !== o.id) return setArmed({ id: o.id });
             onResolve(o.id);
           }}
         >
@@ -2727,7 +2728,7 @@ function ChoicePanel({
           {choice.prompt}
         </p>
         {ahead.length > 0 && (
-          <div className="choice-options ahead" onMouseLeave={leave}>
+          <div className="choice-options ahead" onMouseLeave={() => setHot(null)}>
             {ahead.map(optionButton)}
           </div>
         )}
@@ -2749,19 +2750,15 @@ function ChoicePanel({
             {picks.map(({ o, def }) => (
               <button
                 key={o.id}
-                className={armed === o.id ? "choice-card armed" : "choice-card"}
+                className={armed?.id === o.id ? "choice-card armed" : "choice-card"}
                 aria-label={o.label}
                 disabled={sending}
                 onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
                 onMouseEnter={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
                 onFocus={(e) => setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
                 onClick={(e) => {
-                  if (touch.current && armed !== o.id) {
-                    setArmed(o.id);
-                    setPeek({ def, rect: e.currentTarget.getBoundingClientRect() });
-                    return;
-                  }
-                  setPeek(null);
+                  if (touch.current && armed?.id !== o.id) return setArmed({ id: o.id, card: { def, rect: e.currentTarget.getBoundingClientRect() } });
+                  closeBig();
                   onResolve(o.id);
                 }}
               >
@@ -2774,7 +2771,7 @@ function ChoicePanel({
           </div>
         )}
         {bigCard}
-        <div className="choice-options" onMouseLeave={leave}>
+        <div className="choice-options" onMouseLeave={() => setHot(null)}>
           {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
           {rest.map(optionButton)}
         </div>
@@ -3921,7 +3918,7 @@ function TokenInspector(p: {
               title={noUse ?? (use.actor ? "用一个行动和它互动" : crate ? "拿走箱子，从补给牌堆顶抽一张给这位英雄" : objective ? "拾取后标记跟着这个棋子走" : undefined)}
               onClick={interact}
             >
-              {crate ? "领取补给箱" : objective ? "拾取" : "互动"}
+              {crate ? "领取" : objective ? "拾取" : "互动"}
             </button>
           </div>
         )}

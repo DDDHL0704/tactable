@@ -20,8 +20,9 @@ const page = () => {
   const target = new EventTarget();
   const finger = watchFinger(target);
   const send = (type, pointerType = "touch") => target.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+  const at = (type, pointerType, clientX, clientY) => target.dispatchEvent(Object.assign(new Event(type), { pointerType, clientX, clientY }));
   let solid = 0;
-  return { finger, send, open: () => finger.afterTap(() => solid++), solid: () => solid };
+  return { finger, send, at, open: () => finger.afterTap(() => solid++), solid: () => solid };
 };
 
 test("大图在点击派发完以后才画出来：当场就接手指，多快的第二下都接得住", () => {
@@ -67,6 +68,27 @@ test("等不到点击时定时器兜底", (t) => {
   assert.equal(p.solid(), 0);
   t.mock.timers.tick(1);
   assert.equal(p.solid(), 1);
+});
+
+test("鼠标停着、手指点过，浏览器补报的移入不算挪；位置变了才算", () => {
+  const p = page();
+  let moved = 0;
+  const stop = p.finger.onMouseMove(() => moved++);
+  const { at } = p;
+  at("pointerover", "mouse", 40, 200);
+  at("pointermove", "mouse", 40, 200);
+  assert.equal(moved, 0);
+  // 手指点在别处，随后浏览器按鼠标原来的位置补一次。
+  at("pointerdown", "touch", 40, 120);
+  at("pointermove", "touch", 42, 121);
+  at("pointerover", "mouse", 40, 200);
+  at("pointermove", "mouse", 40, 200);
+  assert.equal(moved, 0);
+  at("pointermove", "mouse", 40, 201);
+  assert.equal(moved, 1);
+  stop();
+  at("pointermove", "mouse", 60, 201);
+  assert.equal(moved, 1);
 });
 
 test("分得出鼠标和手指，鼠标按着不算手指没走完", () => {
