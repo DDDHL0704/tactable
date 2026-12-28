@@ -3791,7 +3791,7 @@ public sealed class AttackPipelineTests
             Assert.Empty(selecting.Rolls);
             Assert.Empty(stages);
             var waiting = await opponent.View(view => view.Seq == selecting.Seq, token);
-            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null) }, waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null), WaitText = "选目标占格" }, waiting.Action.Choice);
             Assert.Equal("p1", waiting.Action.WaitingFor);
             Assert.Equal("这个待选由另一方选择",
                 (await opponent.Do(Choose(selecting, "1"), token)).Error);
