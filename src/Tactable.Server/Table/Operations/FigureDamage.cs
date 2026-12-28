@@ -28,7 +28,8 @@ internal static class FigureDamage
 
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
         string? audience = null, bool fromInteractionCheck = false, string? sourceFigureId = null,
-        bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null)
+        bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null,
+        string attackReason = "effect", string? attackId = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
@@ -36,6 +37,11 @@ internal static class FigureDamage
             return figure;
 
         var suffered = CappedDamage(figure, context.Room.Package, amount);
+        if (suffered > 0 && audience is null)
+            BoardActions.NoteAttackChange(context.Board, figureId, steps => steps with
+            {
+                Others = [.. steps.Others, new(figureId, GroupDisplay.Figure(context.Board, figure), suffered, attackReason)]
+            }, attackId, secondaryOnly: true);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) },
             audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat);
     }

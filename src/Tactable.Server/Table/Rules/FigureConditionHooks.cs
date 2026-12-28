@@ -78,10 +78,14 @@ internal static class FigureConditionHooks
     }
 
     internal static void NotifyConditionChange(RuleBatchContext? context, FigureView figure, string conditionId, bool applied,
-        string? applierId = null)
+        string? applierId = null, string? attackId = null)
     {
         if (context is null)
             return;
+        BoardActions.NoteAttackChange(context.Board, figure.Id, steps => steps with
+        {
+            Conditions = [.. steps.Conditions, new(figure.Id, conditionId, applied ? "gained" : "removed")]
+        }, attackId);
         var timing = applied ? RuleTiming.ConditionApplied : RuleTiming.ConditionDiscarded;
         var key = $"condition:{context.Sequence}:{figure.Id}:{conditionId}:{(applied ? "applied" : "discarded")}";
         var values = EffectRuntime.Fields(("condition.figure", figure.Id), ("condition.id", conditionId));
@@ -380,7 +384,7 @@ internal static class FigureConditionHooks
     private static Dictionary<string, FigureConditionDefinition> Definitions(PackageDef package, FigureView figure, string? focusDieId = null) =>
         figure.Conditions.Distinct().ToDictionary(id => id, id => Definition(package, id, focusDieId));
 
-    private static FigureConditionDefinition Definition(PackageDef package, string id, string? focusDieId)
+    internal static FigureConditionDefinition Definition(PackageDef package, string id, string? focusDieId)
     {
         return ConditionEngine.CanonicalId(package, id) switch
         {

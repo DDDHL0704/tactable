@@ -164,7 +164,7 @@ internal static class ActionEngine
 
     internal static void CompleteInsertedAttack(RuleBatchContext rules, OperationInput input, ActivationView? before)
     {
-        if (before is not null && rules.Board.Attack is { } attack && EffectRuntime.HasAttackTargeting(rules.Room))
+        if (before is not null && rules.Board.Attack is { } attack && (attack.NeedsConfirmation || EffectRuntime.HasAttackTargeting(rules.Room)))
         {
             rules.Board.Attack = attack with
             {

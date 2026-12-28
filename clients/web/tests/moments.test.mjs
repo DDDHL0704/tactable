@@ -29,7 +29,7 @@ test("挪位、掉血、开门、换轮各算一处变化", () => {
   const m = diffMoments(view(), view({ seq: 2, round: 2, figures: [figure({ x: 3, damage: 2 })], map: { id: "m", edges: [door(true)] } }), 0);
   assert.deepEqual(m.moved.map((s) => [s.id, s.trail]), [["f1", [[-2, 0], [0, 0]]]]);
   // 数字冒在挨打时站的格子上。
-  assert.deepEqual(m.marks.map((k) => [k.kind, k.text, k.x]), [["hurt", "-2", 1]]);
+  assert.deepEqual(m.marks.map((k) => [k.kind, k.text, k.x]), [["hurt", "-2", 1], ["come", "打开", 2.5]]);
   assert.deepEqual(m.doors.map((d) => d.edgeId), ["v:3,1"]);
   assert.equal(m.round, true);
 });
@@ -79,6 +79,8 @@ test("同一枚的几件事一件接一件冒，记账用的状态不冒", () =>
   const up = stack([], list);
   assert.deepEqual(up.map((b) => b.row), [0, 1]);
   assert.deepEqual(stack(up, list).map((b) => b.row), [0, 1, 2, 3]);
+  // 前面的散了就从最低一行再来。
+  assert.deepEqual(stack(up, list.map((b) => ({ ...b, start: b.start + 5000 }))).map((b) => b.row), [0, 1, 0, 1]);
   // 没分好坏的内容包，状态都冒。
   assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 7, 1000, 0).length, 3);
 });

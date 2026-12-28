@@ -858,6 +858,8 @@ internal sealed partial class EffectExecution
         var effects = attack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
         Board.Attack = attack with
         {
+            StepModifiers = [.. attack.StepModifiers, .. BoardActions.Bonuses(new(Damage: modifier.Damage,
+                Pierce: modifier.Pierce), ChoiceSource.For(null)?.Label ?? "攻击修正")],
             ModifiedReach = modifier.Reach is { } reach ? Math.Max(currentReach, reach) : attack.ModifiedReach,
             RecoverStrain = checked(attack.RecoverStrain + modifier.RecoverStrain),
             Cleave = checked(attack.Cleave + modifier.Cleave),
@@ -943,7 +945,7 @@ internal sealed partial class EffectExecution
             && Definition.Source.Kind is not ("scenario" or "mission")
             && rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId)?.Script?.IgnoreAccuracyPenalties == true)
         {
-            state.Details.Add("本任务忽略精度减值。");
+            state.Details.Add("本任务忽略距离减值。");
             return;
         }
         var rerollFlag = operation.Type == "rerollDie" && ArgText("recordFlag") is { } flag
@@ -1009,7 +1011,7 @@ internal sealed partial class EffectExecution
 
     private static string RollFieldLabel(string? field, bool isTest = false) => field switch
     {
-        "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
+        "damage" => "伤害", "accuracy" => "距离", "block" => "格挡",
         "surge" when isTest => "成功数",
         "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功", "successes" => "成功数",
         _ => "掷骰结果"
@@ -1177,7 +1179,7 @@ internal sealed partial class EffectExecution
         new(figure.Id, ArgText("actionKind"), points, target, attack, surges,
             CountsAsAction: Arg("countsAsAction").ValueKind == JsonValueKind.True,
             Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
-            Modifiers: Read<InsertedAttackModifiers>("attackModifiers"),
+            Modifiers: AttackModifiersWithSource(),
             CountsAsAttack: Arg("countsAsAttack").ValueKind == JsonValueKind.True, SourceEffectId: AttackOrigin)
             { Source = ChoiceSource, PartOfPaidAction = state.ActionPayerId == figure.Id };
 
@@ -1233,7 +1235,7 @@ internal sealed partial class EffectExecution
             return true;
         if (!TryGetExtraAttackDefinition(out var attack, out _))
             return false;
-        var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
+        var modifiers = AttackModifiersWithSource();
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
         return TargetCandidates(TargetSpecFor("attacker"))
             .Any(candidate => CanStartExtraAttack(candidate, attack, weapon, ArgText("attackType"),
@@ -1323,6 +1325,10 @@ internal sealed partial class EffectExecution
                 ExtraOrder(attacker, target, attack, weapon, weaponAttackType, excludedWeaponCardId, modifiers));
     }
 
+    private InsertedAttackModifiers? AttackModifiersWithSource() =>
+        Read<InsertedAttackModifiers>("attackModifiers") is { } modifiers
+            ? modifiers with { SourceLabel = ChoiceSource.For(null)?.Label } : null;
+
     private InsertedAction ExtraOrder(FigureView attacker, AttackTarget? target, AttackDef? attack, string? weapon,
         string? weaponAttackType, string? excludedWeaponCardId, InsertedAttackModifiers? modifiers) =>
         new(attacker.Id, "attack", null, target, attack, Weapon: weapon, WeaponAttackType: weaponAttackType,
@@ -1352,7 +1358,7 @@ internal sealed partial class EffectExecution
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var weaponAttackType = ArgText("attackType");
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
-        var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
+        var modifiers = AttackModifiersWithSource();
         if (!TryGetExtraAttackDefinition(out var attack, out var count))
         {
             EffectRuntime.StoreNestedAttackResult(state, storeAs);
@@ -1572,7 +1578,7 @@ internal sealed partial class EffectExecution
         rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
         {
             RerollFlag = rerollFlag,
-            Source = type == "rerollDie" ? ChoiceSource : null,
+            Source = type == "rerollDie" || state.Window.AttackId is not null ? ChoiceSource : null,
             PublicReroll = type == "rerollDie" && PublicEffectStarted
         });
         state.Changed = true;

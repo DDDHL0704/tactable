@@ -161,6 +161,11 @@ public sealed record ActionOptionView(
     public int? BaseCost { get; init; }
 }
 public sealed record AttackWeaponOption(string CardId, string Label, string[] TargetIds);
+public sealed record ChoiceAttack(string AttackerFigureId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AttackTarget? Target,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WeaponCardId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Cell? Cell);
+
 public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
@@ -169,6 +174,8 @@ public sealed record ChoiceView(int OptionCount,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlacementChoiceView? Placement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceAttack? Attack { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MovingTokenId { get; init; }
     // 这次选择是替哪枚棋子做的。
@@ -189,6 +196,8 @@ public sealed record PlacementChoiceView(string FigureId, string FigureLabel, in
 public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackTarget? Target { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MovementCost? MoveCost { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
