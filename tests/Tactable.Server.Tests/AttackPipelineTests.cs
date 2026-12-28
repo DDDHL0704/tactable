@@ -4107,7 +4107,7 @@ public sealed class AttackPipelineTests
         Assert.Equal((3, 1), (dropped.X, dropped.Y));
         var stored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
         Assert.DoesNotContain(marker.Id, stored.Board.Interaction.Carriers.Keys);
-        Assert.Contains(settled.Log, entry => entry.Seq == settled.Seq && entry.Text.Contains("任务标记 落在"));
+        Assert.Contains(settled.Log, entry => entry.Seq == settled.Seq && entry.Text.Contains("任务标记 落地"));
 
         await commander.Apply(new { type = "undo" }, token);
         var restored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);

@@ -39,6 +39,23 @@ internal sealed partial class StoryEngine
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
+    private ChoiceOptionView StoryOption(StoryEventDef item, StoryChoiceDef choice, int surcharge)
+    {
+        var option = new ChoiceOptionView(item.Id, ChoiceLabel(item, choice, surcharge));
+        // 按操作本身找目标，不从标题、触发条件或多个分配动作中猜一个。
+        if (item.Actions is not [var action])
+            return option;
+        if (action.Type == "token.carry" && CarryRecipient(action) is { } figure
+            && StoryVisibility.CanSeeFigure(board, figure.Id, choice.Seat))
+            return option with { Cell = new(figure.X!.Value, figure.Y!.Value) };
+        if (action.Type is "token.flip" or "token.remove" or "token.reveal"
+            && action.Ref is { } reference && ObjectToken(reference) is { } token
+            && StoryVisibility.CanSeeToken(state, token.Id, choice.Seat)
+            && !board.Interaction.Carriers.ContainsKey(token.Id))
+            return option with { Cell = new(token.X, token.Y), TokenId = token.Id };
+        return option;
+    }
+
     private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing, bool extra = false)
     {
         var surcharge = extra ? choice.ExtraThreatCost ?? 0 : 0;
@@ -46,7 +63,7 @@ internal sealed partial class StoryEngine
             .Where(item => CanUseChoiceOption(item, timing, repeatResource: extra && choice.RepeatResourceId is not null)
                 && Matches(item.When, timing, manual: true)
                 && CanPayChoiceCost(item, choice, surcharge))
-            .Select(item => new ChoiceOptionView(item.Id, ChoiceLabel(item, choice, surcharge))).ToList();
+            .Select(item => StoryOption(item, choice, surcharge)).ToList();
         if (options.Count == 0)
             return;
         if (choice.Optional || extra)

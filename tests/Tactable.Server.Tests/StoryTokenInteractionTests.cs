@@ -31,6 +31,75 @@ public sealed class StoryTokenInteractionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CoveredTokenShowsOnlyPublishedKindAndPossibleChecks(bool published, bool reverse)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await Package(http);
+        var definitions = package["tokens"]!.AsArray();
+        var alternate = definitions.Single(t => (string?)t!["id"] == "beacon")!.DeepClone();
+        alternate["id"] = "alternate";
+        alternate["name"] = "备用装置";
+        definitions.Add(alternate);
+        package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-3")!["fixedAttributeSuccesses"] = 1;
+        var scene = package["scenarios"]![0]!;
+        var marker = scene["tokens"]![0]!;
+        marker["faceUp"] = false;
+        marker["defId"] = reverse ? "alternate" : "beacon";
+        var script = scene["script"]!;
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"repair","target":{"kind":"token","ref":"cart"},"label":"检查装置",
+              "check":{"byTokenDef":{"beacon":{"attribute":"strength","requiredSuccesses":2},
+                "alternate":{"attribute":"insight","requiredSuccesses":1}}}}]
+            """);
+        if (published)
+        {
+            marker["publicKind"] = "装置";
+            script["interactions"]![0]!["publicWhileHidden"] = true;
+        }
+        script["events"] = JsonNode.Parse("""
+            [{"id":"lit","name":"亮灯","when":{"type":"token","state":"interacted","refs":["cart"]},
+              "story":{"text":"修复完成"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        var other = await guard.Join(room, "守卫", "p1", token);
+        var cart = initial.Tokens.Single(t => t.X == 3);
+        Assert.Null(cart.DefId);
+        Assert.Null(cart.Color);
+        Assert.Equal(published ? "装置" : "暗面标记", cart.Label);
+        Assert.Equal(published ? "装置" : null, other.Tokens.Single(t => t.Id == cart.Id).PublicKind);
+        var actor = initial.Figures.First(f => f.Owner == "p2");
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var labels = Assert.Single(active.Action.Available, o => o.Type == "interact").TargetLabels;
+        var preview = await hero.Invoke<InteractionPreview>("QueryInteractionPreview",
+            [new { figureId = actor.Id, target = new { kind = "token", id = cart.Id } }], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Equal(published ? true : (bool?)null, preview.Undecided);
+        if (!published)
+        {
+            Assert.Null(labels?.GetValueOrDefault(cart.Id));
+            Assert.Equal(new InteractionOptionPreview("互动", null, null), Assert.Single(preview.Options));
+            return;
+        }
+        Assert.Equal("检查装置", labels![cart.Id]);
+        Assert.Equal(new[] { "insight", "strength" }, preview.Options.Select(o => o.Check!.Attribute));
+        Assert.Equal(new[] { 1, 2 }, preview.Options.Select(o => o.Check!.Required));
+        Assert.Equal(new[] { 1d, 0d }, preview.Options.Select(o => o.Check!.Odds!.Pass));
+        Assert.All(preview.Options, option => Assert.Null(option.Result));
+    }
+
+    [Theory]
+    [InlineData("publicWithoutLabel")]
     [InlineData("wrongRule")]
     [InlineData("limitOnReference")]
     [InlineData("zeroLimit")]
@@ -53,6 +122,8 @@ public sealed class StoryTokenInteractionTests
             [{"id":"shift","target":{"kind":"token","ref":"cart"},"requireAdjacent":true}]
             """);
         var rule = script["interactions"]![0]!;
+        if (error == "publicWithoutLabel")
+            rule["publicWhileHidden"] = true;
         if (error is "zeroLimit" or "mixedRules")
         {
             package["tokens"]!.AsArray().Single(t => (string?)t!["id"] == "beacon")!["kind"] = "objective";
@@ -148,6 +219,7 @@ public sealed class StoryTokenInteractionTests
         Assert.True(preview.CanSubmit, preview.Reason);
         Assert.Equal(first.ViewOrder, preview.ViewOrder);
         Assert.Equal(before, StoredState());
+        Assert.Null(preview.Undecided);
         var check = Assert.IsType<CheckPreview>(Assert.Single(preview.Options).Check);
         Assert.Equal(1, check.AutomaticSuccesses);
         Assert.Equal(shared ? 1 : 0, check.PriorRetained);
@@ -340,7 +412,7 @@ public sealed class StoryTokenInteractionTests
             var stopped = await hero.Apply(Choose(selected, "3,1"), token);
             Assert.Null(stopped.Action.Choice);
             Assert.Contains(stopped.Tokens, item => item.X == 3);
-            Assert.Contains(stopped.Log, entry => entry.Text.Contains("停在"));
+            Assert.Contains(stopped.Log, entry => entry.Text.EndsWith("留在原地", StringComparison.Ordinal));
             await hero.Apply(new { type = "undo" }, token);
             selected = await hero.Apply(new { type = "interact", figureId = actor.Id,
                 target = new { kind = "token", id = cart.Id } }, token);

@@ -229,8 +229,14 @@ internal sealed partial class BoardActions
             candidate.Rule.Id, IsMarkedCrate(figure, candidate.Target) ? null : payOnSelection ? operation : null)).ToArray();
         if (choices.Length == 1)
         {
+            var context = InteractionBatch;
+            var logs = context.Story?.Logs ?? context.Logs;
+            var start = logs.Count;
             ResolveInteraction(choices[0]);
-            return "完成互动";
+            // 只从本次公开的结果提取动作，不复述私有选项、检定或未公开的标记。
+            var result = logs.Skip(start).FirstOrDefault(entry => entry.Audience is null
+                && entry.Type is "interact" or PickUp or ClaimSupply);
+            return result?.Text ?? "完成互动";
         }
 
         InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
@@ -289,9 +295,9 @@ internal sealed partial class BoardActions
         regions = areas.Length > 0 ? areas : null;
         var targets = candidates.GroupBy(candidate => candidate.Target.Id).ToArray();
         // 只有一种互动时提交就直接结算，先把要做什么、花多少告诉玩家。多种互动会弹待选，不在这里写。
-        // 看不到正面的标记也不写，剧本给它起的名字会说出它是什么。
         labels = targets.Where(target => (target.Count() == 1 || target.Key == figure.Id)
-                && !(target.First().Target.Kind == "token" && !SeesFace(target.Key)))
+                && (target.First().Target.Kind != "token" || SeesFace(target.Key)
+                    || MissionInteractions.PublicInteraction(room, board, target.First().Rule.MissionInteractionId) is not null))
             .ToDictionary(target => target.Key, target => InteractionChoiceLabel(target.First()));
         if (labels.Count == 0)
             labels = null;
@@ -874,14 +880,14 @@ internal sealed partial class BoardActions
         if (candidate.Rule.ResultActionId == InteractWithClosedDoor)
         {
             context.Story!.RecordDoorInteraction(door!.Id, figure, seat);
-            context.Log("interact", $"{figure.Label} 与 {DoorLabel.For(board.Map, door)} 互动");
+            context.Log("interact", $"{figure.Label} 与 {DoorLabel.ForLog(room, board, door)} 互动");
         }
         else if (candidate.Rule.ResultActionId == OpenDoor)
         {
             context.Story?.RecordDoorInteraction(door!.Id, figure, seat);
             DoorObjects.Open(board, door!);
             context.Story?.AfterOperation(room.Board, seat);
-            context.Log("interact", $"打开{DoorLabel.For(board.Map, door!)}");
+            context.Log("interact", $"打开{DoorLabel.ForLog(room, board, door!)}");
         }
         else if (candidate.Rule.ResultActionId == FlipControlToken)
         {
@@ -1157,7 +1163,7 @@ internal sealed partial class BoardActions
                 board.Story!.Tokens[id] = storyToken;
             }
             var audience = storyToken?.Audience;
-            context.Log("token.drop", $"{TokenLabel(token)} 落在{CellLabel.For(cell.X, cell.Y)}", audience);
+            context.Log("token.drop", $"{TokenLabel(token)} 落地{LogLocation.To(context.Room, board, cell.X, cell.Y, "，位于")}", audience);
         }
     }
 

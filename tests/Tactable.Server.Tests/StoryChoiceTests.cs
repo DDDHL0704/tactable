@@ -5,6 +5,57 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryChoiceTests
 {
+    [Theory]
+    [InlineData("all")]
+    [InlineData("p1")]
+    public async Task StoryOptionPointsOnlyToVisibleMarkerOrCarrier(string audience)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 1;
+        package["tokens"]![1]!["kind"] = "objective";
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        scenario["tokens"]![0]!["audience"] = audience;
+        var script = scenario["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"plan","name":"选择方案","when":{"type":"round","timing":"end"},
+              "choice":{"seat":"p2","options":["look","give"]}},
+             {"id":"look","name":"查看","mode":"manual","when":{"type":"manual"},"hint":{"text":"查看"},
+              "actions":[{"type":"token.flip","ref":"crate"}]},
+             {"id":"give","name":"交给守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"交给守卫"},
+              "actions":[{"type":"token.carry","ref":"crate","groupRef":"guard","index":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var marker = Assert.Single(initial.Tokens, t => !t.FaceUp);
+        await hero.Apply(new { type = "round.end" }, token);
+        var first = await officer.Apply(new { type = "round.statusDone", askConfirmation = true }, token);
+        var waiting = await officer.Apply(Resolve(first, "finish"), token);
+        Assert.Null(waiting.Action.Choice!.Options);
+        var view = await hero.View(v => v.Action.Choice?.Kind == "story.event", token);
+        var options = view.Action.Choice!.Options!;
+        var look = options.Single(o => o.Id == "look");
+        Assert.Equal(audience == "all" ? marker.Id : null, look.TokenId);
+        Assert.Equal(audience == "all" ? marker.X : (int?)null, look.Cell?.X);
+        Assert.Equal(audience == "all" ? marker.Y : (int?)null, look.Cell?.Y);
+        var carrier = options.Single(o => o.Id == "give");
+        Assert.Equal(5, carrier.Cell?.X);
+        Assert.Equal(2, carrier.Cell?.Y);
+        Assert.Null(carrier.TokenId);
+    }
+
     [Fact]
     public async Task RejoiningSeatReceivesNextChoiceWhilePreviousSeatRetriesOnSameSequence()
     {
@@ -221,8 +272,11 @@ public sealed class StoryChoiceTests
             var roll = Assert.Single(resolved.Rolls);
             Assert.Equal(selected.Id, roll.TargetFigureId);
             Assert.Equal(2, roll.Dice.Length);
-            Assert.Empty((await hero.View(view => view.Seq == resolved.Seq, token)).Rolls);
+            var otherView = await hero.View(view => view.Seq == resolved.Seq, token);
+            Assert.Empty(otherView.Rolls);
+            Assert.DoesNotContain(otherView.Log, entry => entry.Text.Contains($"{selected.Label}受到 2 点伤害"));
         }
+        Assert.Contains(resolved.Log, entry => entry.Text.Contains($"{selected.Label}受到 2 点伤害"));
         Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == selected.Id).Damage);
         Assert.All(resolved.Figures.Where(f => f.Id != selected.Id), f => Assert.Equal(0, f.Damage));
         Assert.Null(resolved.Action.Choice);

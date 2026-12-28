@@ -8,6 +8,37 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryVisibilityTests
 {
+    [Theory]
+    [InlineData(false, "objective")]
+    [InlineData(true, null)]
+    public async Task OnlyPublicGoalsExplainTheEnding(bool privateCounter, string? expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"score","name":"进度","value":1}]""");
+        if (privateCounter)
+            script["setup"]!["trackers"]![0]!["owner"] = "p1";
+        script["events"]![0]!["actions"] = JsonNode.Parse("""[{"type":"tracker.adjust","id":"score","delta":1}]""");
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p1","story":{"text":"守住了"},
+              "when":{"type":"tracker","id":"score","op":"gte","value":2}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var ended = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        Assert.Equal(expected, ended.Story!.Result!.Reason);
+        Assert.Equal(expected, (await hero.View(view => view.Seq == ended.Seq, token)).Story!.Result!.Reason);
+    }
+
     [Fact]
     public async Task GoalsFollowDisclosureAndSurviveReload()
     {

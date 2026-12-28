@@ -396,7 +396,7 @@ internal static class SkirmishOpening
         var reserved = Scope(rules, figure);
         rules.ResumeAs(reserved?.Owner ?? rules.Board.Initiative);
         rules.Board.Figures[index] = figure with { X = x, Y = y, W = next.Width, H = next.Height };
-        rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到{CellLabel.For(x, y)}");
+        rules.Log(Place, $"{GroupDisplay.Figure(rules.Board, figure)} 部署到本方部署区");
         ChooseFigure(rules, figure.Owner, next.ZoneSeat, reserved);
     }
 }

@@ -115,9 +115,15 @@ internal static class PackageEndpoints
         return Results.Bytes(bytes, "application/json; charset=utf-8", entityTag: tag);
     }
 
-    internal static PackageDef PublicPackage(PackageDef package) => package with
+    internal static PackageDef PublicPackage(PackageDef package,
+        Func<Storybook, StoryMission, bool>? showMissionCard = null) => package with
     {
-        Storybooks = package.Storybooks.Select(book => book with { Flow = null, Opening = null }).ToArray(),
+        Storybooks = package.Storybooks.Select(book => book with
+        {
+            Flow = null, Opening = null,
+            Missions = book.Missions.Select(mission => mission.CardDefId is null || showMissionCard?.Invoke(book, mission) == true
+                ? mission : mission with { CardDefId = null }).ToArray()
+        }).ToArray(),
         Maps = StoryMapReveal.PublicMaps(package),
         Scenarios = package.Scenarios.Select(scenario => scenario with
         {
