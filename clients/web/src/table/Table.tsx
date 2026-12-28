@@ -59,6 +59,8 @@ import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY
 import { optionLabel, optionParts, placed } from "./choiceText";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
+import { FoeBeat } from "./FoeBeat";
+import type { Follower } from "./follow";
 import { LayerMenu } from "./LayerMenu";
 import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
@@ -111,6 +113,8 @@ export type TableActions = {
 
 type Props = {
   view: TableView;
+  /** 对方连着走几步时 view 是正放到的那一步，后面的在这里排着。 */
+  follow?: Follower | null;
   pkg: ContentPackage;
   actions: TableActions;
   connection: ConnectionState;
@@ -125,7 +129,7 @@ type Run = (op: Op) => Promise<boolean>;
 /** 遭遇战的胜利分。 */
 const VICTORY = 40;
 
-export function Table({ view: live, pkg, actions, connection, pings, purse = null }: Props) {
+export function Table({ view: live, follow = null, pkg, actions, connection, pings, purse = null }: Props) {
   // 分出胜负或战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
   // 判胜后、结算前服务器只收撤销，所以撤销、结局页还按自己的座位（live）给；撤回结局，操作入口跟着回来。
   const settled = live.campaignTaskStatus === "settled";
@@ -161,7 +165,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     if (moments.round) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
-  const awaiting = awaitingMe(live);
+  // 对方连着走了几步、还在一步步放时，等放到那里再提醒；人不在这一页就按最新的来。
+  const awaiting = awaitingMe(document.hidden && follow ? follow.live : live);
   useAttention(awaiting ? [{ key: "table", text: awaiting, name: live.mode === "campaign" && scenario ? zhName(scenario) : live.name }] : [], connection === "online");
   // 选中的棋子存在本标签页，刷新后还选着；棋子不在了 selected 自然是空。
   const selKey = `table-sel:${live.roomId}`;
@@ -994,6 +999,9 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
+  const watching = stageOn && !battle.review && battle.roll!.applied;
+  useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
@@ -1103,6 +1111,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
       ]
     : undefined;
   const askedFor = view.figures.find((f) => f.id === view.action?.choice?.figureId && f.x !== null);
+  // 对方刚动过的地方，镜头跟过去；轮到自己走棋子了就不管它。
+  const beatCells = !mover && follow?.beat?.cells.length ? follow.beat.cells : undefined;
   // 攻击结算完、还有移动点：接下来要点的是可落格，不再只顾着露出交战双方。
   const walkOn = Boolean(mover && walkCells && fightRoll?.applied);
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
@@ -1295,7 +1305,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (fightCells ?? moverFocus),
+            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
+            glide: beatCells !== undefined && !(hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor),
             focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
@@ -1594,13 +1605,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
         )}
         <Notices view={view} />
         <BattleStrip battle={battle} look={{ view: live, pkg, units, tokenDefs, doors }} />
-        {foeStep && !stageOn && !battle.folded && (
-          <p key={foeStep.key} className={`foe-step ${foeStep.seat}`}>
-            {foeStep.summary.slice(0, 3).map((s, i) => (
-              <span key={i}>{s}</span>
-            ))}
-          </p>
-        )}
+        {foeStep && !stageOn && !battle.folded && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">

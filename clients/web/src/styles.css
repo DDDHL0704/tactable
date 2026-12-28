@@ -6650,28 +6650,6 @@ button:disabled .deploy-cost {
   fill: #101412;
 }
 
-/* 对方刚做的最后一步：地图左下角一条，左边的竖条是对方的颜色。 */
-.foe-step {
-  --seat: var(--p1);
-  position: absolute;
-  left: 14px;
-  bottom: 16px;
-  z-index: 3;
-  max-width: min(520px, 46%);
-  margin: 0;
-  padding: 9px 14px 9px 18px;
-  display: grid;
-  gap: 3px;
-  background: var(--panel-2);
-  box-shadow: var(--float-shadow), inset 4px 0 0 var(--seat);
-  font-size: 13px;
-  line-height: 1.45;
-  pointer-events: none;
-}
-.foe-step.p2 {
-  --seat: var(--p2);
-}
-
 /* 效果运行时的提醒：地图左上角、状态条下面一列淡色小条，不挡操作。贴着状态条下沿，待选区展开时一起往下让。 */
 .notices {
   position: absolute;
@@ -6991,14 +6969,5 @@ button:disabled .deploy-cost {
   .hud-dice .dice-toggle {
     padding: 2px 10px;
     font-size: 12px;
-  }
-  /* 对方最后一步：底部展开骰卡或详情时让开。 */
-  .foe-step {
-    left: 8px;
-    bottom: 8px;
-    max-width: calc(100% - 16px);
-  }
-  .foe-step:has(+ .board-dock :is(.dice-panel, .inspector)) {
-    display: none;
   }
 }

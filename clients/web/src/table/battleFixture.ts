@@ -128,8 +128,14 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
     going.set(ask.choice.id!, { ...st });
     return next;
   }
+  const name = (id: string | null | undefined) => {
+    const f = v.figures.find((x) => x.id === id);
+    return f && `${attackPackage.units.find((u) => u.id === f.unitDefId)?.name} ${f.label}`;
+  };
+  const result = r.tally!.hit ? `命中，造成 ${hurt} 点伤害。` : "未命中。";
   return {
     ...next,
+    log: [...next.log, { seq, at: next.log.at(-1)!.at, seat: r.seat, text: `${name(r.attackerFigureId)} 攻击 ${name(r.targetFigureId) ?? r.targetLabel}，${result}`, undone: false }],
     figures: next.figures.map((f) => {
       const gains = r.steps!.conditions.filter((c) => c.figureId === f.id).map((c) => c.conditionId);
       const extra = r.steps!.others.find((o) => o.figureId === f.id)?.damage ?? 0;

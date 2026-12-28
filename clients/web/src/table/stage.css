@@ -848,3 +848,109 @@ button.duel-die.empty {
     transition: none;
   }
 }
+
+/* 对方刚做的一步：地图左下角，谁、做了什么、带来什么；后面还排着几步写在右边。 */
+.foe-beat {
+  --seat: var(--p1);
+  position: absolute;
+  left: 14px;
+  bottom: 16px;
+  z-index: 3;
+  width: max-content;
+  max-width: min(560px, 56%);
+  display: flex;
+  align-items: center;
+  background: var(--panel-2);
+  border-radius: var(--radius-l);
+  box-shadow: var(--float-shadow), inset 0 3px 0 var(--seat);
+  /* 底下的格子照样点得到，只有“跳过”接点击。 */
+  pointer-events: none;
+}
+.foe-beat.p2 {
+  --seat: var(--p2);
+}
+.foe-beat-now {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px 10px 12px;
+  animation: beat-in 0.24s ease-out;
+}
+@keyframes beat-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+.foe-beat .duel-art {
+  width: 56px;
+  height: 56px;
+}
+.foe-beat .duel-art > b {
+  font-size: 24px;
+}
+.foe-beat p {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.foe-beat p b {
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--text);
+}
+.foe-beat button {
+  flex: none;
+  align-self: stretch;
+  margin: 3px 0 0;
+  padding: 0 16px;
+  border: 0;
+  border-left: 1px solid var(--line-2);
+  border-radius: 0 0 var(--radius-l) 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: auto;
+}
+.foe-beat button:hover {
+  background: var(--panel-3);
+}
+@media (max-width: 600px) {
+  .foe-beat {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-width: none;
+  }
+  .foe-beat-now {
+    flex: 1;
+    gap: 10px;
+    padding: 10px 12px 8px 10px;
+  }
+  .foe-beat .duel-art {
+    width: 44px;
+    height: 44px;
+  }
+  .foe-beat p b {
+    font-size: 15px;
+  }
+  .foe-beat button {
+    min-width: 84px;
+    padding: 0 12px;
+  }
+  /* 骰卡、详情摊开时地图下沿没地方了。 */
+  .foe-beat:has(+ .board-dock :is(.dice-panel, .inspector)) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .foe-beat-now {
+    animation: none;
+  }
+}
