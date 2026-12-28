@@ -31,9 +31,11 @@ public sealed class StoryTokenInteractionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CoveredMarkersWithDifferentFacesGiveTheSamePublicRangeHint(bool requireAdjacent)
+    [InlineData(false, "beacon")]
+    [InlineData(false, "alternate")]
+    [InlineData(true, "beacon")]
+    [InlineData(true, "alternate")]
+    public async Task CoveredMarkersWithDifferentFacesGiveTheSamePublicRangeHint(bool requireAdjacent, string nearerFace)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
@@ -50,6 +52,7 @@ public sealed class StoryTokenInteractionTests
             [{"ref":"cart","defId":"beacon","faceUp":false,"publicKind":"装置","x":5,"y":1},
              {"ref":"exit","defId":"alternate","faceUp":false,"publicKind":"装置","x":5,"y":2}]
             """);
+        scene["tokens"]!.AsArray().Single(t => (string?)t!["defId"] == nearerFace)!["x"] = 4;
         scene["script"]!["interactions"] = JsonNode.Parse("""
             [{"id":"inspect-a","target":{"kind":"token","ref":"cart"},"label":"检查装置","publicWhileHidden":true},
              {"id":"inspect-b","target":{"kind":"token","ref":"exit"},"label":"检查装置","publicWhileHidden":true}]
@@ -74,7 +77,7 @@ public sealed class StoryTokenInteractionTests
         }
         var button = Assert.Single(active.Action.Available, o => o.Type == "interact");
         Assert.Equal("range", button.ReasonKind);
-        Assert.Equal("要走到标记旁边才能互动", button.Reason);
+        Assert.Equal("附近没有能互动的东西，最近的装置相距 2 格", button.Reason);
     }
 
     [Theory]

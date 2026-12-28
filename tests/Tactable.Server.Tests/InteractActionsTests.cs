@@ -2980,9 +2980,38 @@ public sealed class InteractActionsTests
         Assert.Contains("终端", far.Reason);
         board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
         var hidden = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
-        Assert.DoesNotContain("终端", hidden.Reason);
+        Assert.Equal("附近没有能互动的东西，最近的盖着的标记相距 2 格", hidden.Reason);
         board.Tokens[0] = board.Tokens[0] with { X = 3 };
-        Assert.Equal(hidden.Reason, ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact").Reason);
+        var adjacent = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.Equal("blocked", adjacent.ReasonKind);
+        Assert.Equal("当前棋子不符合互动条件", adjacent.Reason);
+    }
+
+    [Theory]
+    [InlineData(2, 3, null, "装置相距 2 格")]
+    [InlineData(3, 2, null, "物资箱相距 2 格")]
+    [InlineData(2, 3, "p1", "物资箱相距 3 格")]
+    public void InteractionHintUsesNearestVisibleObject(int markerX, int crateX, string? audience, string expected)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("inspect", new("token", "controls"), null, null, null)
+            { RequireAdjacent = true });
+        room = room with { Package = room.Package with
+        {
+            Tokens = [.. room.Package.Tokens, new("crate", "物资箱", null, null) { Kind = "crate" }]
+        } };
+        var board = room.Board;
+        board.Map = board.Map with { Edges = [] };
+        board.Groups[0] = board.Groups[0] with { HeroId = "worker" };
+        board.Zones.Add(new("supply-deck", "p2", "deck", "补给", "none", [new("item", "tool", false, false)]));
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        board.Tokens[0] = board.Tokens[0] with { X = markerX, FaceUp = false, PublicKind = "装置" };
+        board.Story!.Tokens[board.Tokens[0].Id] = new("controls", audience);
+        board.Tokens.Add(new("box", "crate", "物资箱", null, crateX, 0, true, null));
+
+        var button = Assert.Single(ActionProjection.Create(room, "p2").Available, a => a.Type == "interact");
+        Assert.Equal("range", button.ReasonKind);
+        Assert.Equal($"附近没有能互动的东西，最近的{expected}", button.Reason);
     }
 
     [Fact]

@@ -284,7 +284,11 @@ internal sealed partial class BoardActions
             {
                 if (CanSelectInteraction(figure, candidate))
                     return true;
-                if (ExplainActions && (candidate.Target.Kind != "token" || SeesFace(candidate.Target.Id)))
+                if (!ExplainActions)
+                    return false;
+                if (candidate.Target.Kind == "token" && !SeesFace(candidate.Target.Id))
+                    interactionBlock ??= "当前棋子不符合互动条件";
+                else
                     interactionBlock ??= candidate.Rule.MovementPointCost is { } cost
                         ? $"互动还差 {cost - board.ActionState.MovementPoints} 个移动点"
                         : InteractionCostReason(figure, candidate.Rule);
@@ -642,16 +646,13 @@ internal sealed partial class BoardActions
                     $"{actionLabel}（{AttributeNames.Display(attribute)}检定）"));
             }
         }
-        var options = LegalOptions(geometry, actor, target, position, choices.ToArray());
-        if (options.Length == 0 && (strict || ExplainActions) && target.Kind == "token"
+        var options = LegalOptions(geometry, actor, target, position, choices.ToArray(), needsAdjacent);
+        if (strict && options.Length == 0 && target.Kind == "token"
             && (needsAdjacent || choices.Count > 0 && !SeesFace(target.Id))
             && (publicRange || SeesFace(target.Id) || RequireInteractionToken(target.Id).PublicKind is not null))
         {
             var extended = !needsAdjacent && CampaignSupply.Bonuses(room, board, actor).Any(item => item.ObjectRange > 1);
-            var hint = extended ? "标记不在互动范围内" : "要走到标记旁边才能互动";
-            if (strict)
-                throw new OperationError(hint);
-            markerRangeHint = hint;
+            throw new OperationError(extended ? "标记不在互动范围内" : "要走到标记旁边才能互动");
         }
         if (strict && choices.Count == 0)
             throw new OperationError("当前棋子不符合互动条件");
@@ -746,13 +747,15 @@ internal sealed partial class BoardActions
 
     private InteractionCandidate[] LegalOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget candidate,
-        (InteractionRule Rule, string Label)[] choices)
+        (InteractionRule Rule, string Label)[] choices, bool needsAdjacent = false)
     {
         var figure = new Figure(actor.Id, actor.Owner, []);
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
         var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
+        // 明确要求相邻的互动已在组装选项时跳过，仍要和其他目标一起比较距离。
         if (ExplainActions && legal.Count == 0)
-            ExplainInteraction(geometry, actor, target, candidate, choices.Length == 0 ? "当前棋子不符合互动条件" : null);
+            ExplainInteraction(geometry, actor, target, candidate,
+                choices.Length == 0 && !needsAdjacent ? "当前棋子不符合互动条件" : null);
         return choices.Where(choice => legal.Any(option => option.Rule.Id == choice.Rule.Id))
             .Select(choice => new InteractionCandidate(target, choice.Rule, choice.Label)).ToArray();
     }
