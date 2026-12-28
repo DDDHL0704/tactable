@@ -41,6 +41,9 @@ test("服务器没给进度时，还是看得到剩几台、几位英雄负伤",
   const text = board(missionView("p1"));
   assert.match(text, /^指挥官方 .* 英雄方 摧毁四台终端。 终端还剩 3 个 .* 英雄负伤 1\/4$/);
   assert.equal(board({ ...missionView("p1"), story: null }), "");
+  // 只给了英雄方的进度时，几位英雄负伤照样写。
+  const v = missionView("p2");
+  assert.match(board({ ...v, story: { ...v.story, progress: v.story.progress.filter((p) => p.seat === "p2") } }), /摧毁终端 1\/4 .* 英雄负伤 1\/4$/);
 });
 
 test("盖着的标记不说有几点生命，打满伤害留在原地的不算剩下的", () => {

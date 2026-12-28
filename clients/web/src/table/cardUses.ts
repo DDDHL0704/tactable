@@ -3,14 +3,14 @@
 import type { ActionOption, TableView } from "../api/types";
 
 /**
- * 每张牌现在能用的能力。能力编号是 `content:["内容包","效果","来源"]`，来源是牌编号，由某枚棋子来用的后面再接“:棋子编号”。
+ * 每张牌现在能用的能力，来源牌看 cardId。旧服务器不发 cardId，从能力编号里认：编号是 `content:["内容包","效果","来源"]`，来源是牌编号，由某枚棋子来用的后面再接“:棋子编号”。
  * 单位自己的能力、任务效果不在牌上，不列。
  */
 export function usesByCard(view: TableView): Map<string, ActionOption[]> {
   const cards = new Set(view.zones.flatMap((z) => z.cards.map((c) => c.id)));
   const uses = new Map<string, ActionOption[]>();
   for (const o of view.action?.available ?? []) {
-    const id = o.type === "effect.activate" ? sourceCard(o.id, cards) : null;
+    const id = o.type === "effect.activate" ? (o.cardId ?? sourceCard(o.id, cards)) : null;
     if (id) uses.set(id, [...(uses.get(id) ?? []), o]);
   }
   return uses;

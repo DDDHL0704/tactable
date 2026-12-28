@@ -36,8 +36,8 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero }: { view: TableVi
   const sides = [me, otherSeat(me)].filter((s) => objectives.some((o) => o.seat === s) || progress.some((p) => p.seat === s));
   if (!sides.length) return null;
   const things = breakables(view, tokenDefs);
-  // 服务器给了进度就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
-  const wounded = progress.length ? null : woundedHeroes(view, isHero);
+  // 指挥官方的进度服务器给了就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
+  const wounded = progress.some((p) => p.seat === "p1") ? null : woundedHeroes(view, isHero);
   return (
     <section className="goals" aria-label="任务目标">
       {sides.map((s) => (

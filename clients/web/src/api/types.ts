@@ -765,6 +765,8 @@ export type ActionOption = {
   baseCost?: number;
   /** effect.activate 的费用文字（“1 个行动、1 疲劳”）和任务效果的说明（#1203）。 */
   cost?: string | null;
+  /** effect.activate 的来源牌实例；不是牌给的能力没有，旧服务器也不发。 */
+  cardId?: string | null;
   description?: string | null;
   /** 互动项里能选的区域（#1147）：点区域任一格都提交 target {kind: "region", id}。没有区域时不带。 */
   targetRegions?: TargetRegion[] | null;
