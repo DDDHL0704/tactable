@@ -721,6 +721,8 @@ export function MapView(props: MapViewProps) {
         setOver(null);
         pointAt(null);
       }}
+      // 滚轮一缩放，指着的东西就挪了位置：名字先收起，鼠标再动按新位置写。
+      onWheel={() => pointAt(null)}
       // 系统手势、来电打断时没有 pointerup。
       onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
