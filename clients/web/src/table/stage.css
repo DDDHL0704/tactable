@@ -21,6 +21,10 @@
   box-shadow: var(--modal-shadow);
   animation: duel-in 0.16s ease-out;
 }
+/* 键盘焦点先落在面板上，不给整块面板描一圈白边；里面的按钮照常描。 */
+.duel:focus {
+  outline: none;
+}
 @keyframes duel-in {
   from {
     opacity: 0;
