@@ -203,14 +203,16 @@ export function StoryGallery() {
   const someCards = pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : [...pkg.cards].sort((a, b) => Number(b.deck === "mission") - Number(a.deck === "mission"));
   const sdCards = list("sd").length ? list("sd") : someCards.slice(0, 6).map((c) => c.id);
   // 前两个候选配上任务牌，其余的只有名字，两种格子摆在一起看。
-  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: progress.next.slice(0, 2).map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })), chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
+  // 样例里的任务配自己那张牌；真实内容包按顺序借几张。
+  const sdCard = (missionId: string, i: number) => (pkg.cards.some((c) => c.id === `m-${missionId}`) ? `m-${missionId}` : sdCards[i % sdCards.length]);
+  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: progress.next.slice(0, 2).map((missionId, i) => ({ cardDefId: sdCard(missionId, i), missionId })), chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
   const sdState: SideDeckState | null =
     deckMode === "pre"
       ? { built: true, revealed: [], remaining: 12, needsChoice: false }
       : deckMode === "open"
         ? {
             built: true,
-            revealed: progress.next.map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })),
+            revealed: progress.next.map((missionId, i) => ({ cardDefId: sdCard(missionId, i), missionId })),
             remaining: 10,
             needsChoice: false,
             threat: { revealed: [0, 1].map((i) => ({ cardDefId: sdCards[(i + 2) % sdCards.length], missionId: `t${i}`, rewardCardDefId: sdCards[(i + 4) % sdCards.length] })), remaining: 3 },
