@@ -1459,8 +1459,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
                 : (walkCells ?? reach),
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
+            // 都没有时是自己正在行动的棋子：缩放过地图的，刚激活时状态条多一行会压住它。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
+            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && view.activation?.seat === view.you ? figureCells(acting) : undefined)),
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             settled: !glide && awaitingMe(live) !== null,
