@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -12,7 +12,6 @@ import type {
   ChoiceSource,
   CommandPlay,
   CommandPlays,
-  ConditionDef,
   ContentPackage,
   DieDef,
   Figure,
@@ -39,6 +38,7 @@ import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
 import { MuteButton, playCue } from "../ui/sound";
 import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
+import { scriptFor } from "../campaign/scriptText";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
@@ -52,12 +52,12 @@ import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./Atta
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
-import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
+import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { optionLabel, optionParts, placed } from "./choiceText";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { LayerMenu } from "./LayerMenu";
-import { figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
+import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
 import { mapHints, tokenRules } from "./hints";
@@ -70,7 +70,9 @@ import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
 import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
+import { HeroVitals, HeroWeapons } from "./HeroVitals";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
+import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
 import { heldWeapons, weaponLabel, type Face } from "./weapons";
@@ -105,6 +107,8 @@ type Props = {
   actions: TableActions;
   connection: ConnectionState;
   pings: Ping[];
+  /** 战役存档里的信用点和经验，不是战役房间或读不到就是 null。 */
+  purse?: Purse | null;
 };
 
 /** 发一个操作；失败时弹提示，返回是否成功。 */
@@ -113,7 +117,7 @@ type Run = (op: Op) => Promise<boolean>;
 /** 遭遇战的胜利分。 */
 const VICTORY = 40;
 
-export function Table({ view: live, pkg, actions, connection, pings }: Props) {
+export function Table({ view: live, pkg, actions, connection, pings, purse = null }: Props) {
   // 分出胜负或战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
   // 判胜后、结算前服务器只收撤销，所以撤销、结局页还按自己的座位（live）给；撤回结局，操作入口跟着回来。
   const settled = live.campaignTaskStatus === "settled";
@@ -123,6 +127,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
   const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
   const storyBook = live.story ? (pkg.storybooks?.find((b) => b.id === live.story!.storybookId) ?? null) : null;
+  const crates = cratesOwed(live, storyBook);
   const scenario = pkg.scenarios.find((s) => s.id === live.scenarioId);
   const scenarioNotes = scenario?.notes?.trim();
   useSeatPalette(storyBook);
@@ -504,6 +509,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const p1Regions = useMemo(() => (storyZones ?? []).filter((r) => r.deployment?.seat === "p1"), [storyZones]);
 
   const [planning, setPlanning] = useState(false);
+  // 本方的部署组列表开着没有：剧本战役里从状态条的“手动修正”打开，所以由牌桌记。
+  const [adding, setAdding] = useState(false);
   // 遭遇战标准开场的组军期：服务器只收组军和确认，桌上别的手动操作都先收起。
   const roster = rosterStage(view);
   // 确认了、开始部署了，开着的开局方案也收起：再载入服务器不收。
@@ -1183,6 +1190,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             : undefined
         }
         onBriefing={view.mode === "campaign" || scenarioNotes ? () => setStoryAsk({ what: "brief", n: Date.now() }) : undefined}
+        // 只有指挥官方有这个入口。
+        onScript={scriptFor(live) ? () => setStoryAsk({ what: "script", n: Date.now() }) : undefined}
         locked={settled}
         connection={connection}
         actions={actions}
@@ -1198,7 +1207,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         onTurnView={(cw) => turnView.current?.(cw)}
         mission={hasMission ? mission : null}
       />
-      <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+      <SeatPanel side="far" purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -1464,6 +1473,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onSwitchNext={switchNext}
           onShowResult={() => setWinSeen(null)}
           onPlan={() => setPlanning(true)}
+          onAddGroup={() => setAdding((v) => !v)}
           prompt={hudPrompt && (
             <>
               {hudPrompt}
@@ -1633,7 +1643,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           )
         )}
       </main>
-      <SeatPanel side="near" planning={planning} onPlanning={setPlanning} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
+      <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
@@ -1692,6 +1702,8 @@ function TopBar(p: {
   onSettle?: () => void;
   /** 战役任务房间，或写了备注的遭遇战场景才有：重新打开简报。 */
   onBriefing?: () => void;
+  /** 指挥官方才有：翻开整份剧本。 */
+  onScript?: () => void;
   locked: boolean;
   /** 任务目标和指挥官方的剧本控制，点“目标”展开。 */
   mission: ReactNode;
@@ -1708,6 +1720,11 @@ function TopBar(p: {
         {p.onBriefing && (
           <button className="ghost brief-open" onClick={p.onBriefing}>
             简报
+          </button>
+        )}
+        {p.onScript && (
+          <button className="ghost brief-open" onClick={p.onScript}>
+            剧本
           </button>
         )}
         {p.mission && (
@@ -2107,6 +2124,7 @@ function StatusHud({
   prompt,
   onShowResult,
   onPlan,
+  onAddGroup,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -2126,6 +2144,7 @@ function StatusHud({
   /** 遭遇战结局收起后，点状态条上的“某方获胜”再打开。 */
   onShowResult?: () => void;
   onPlan?: () => void;
+  onAddGroup: () => void;
   askReason: (label: string, op: Op) => void;
   askFix: (next: (open?: Op) => Fix | null) => void;
   /** 给操作记上点这一下时看到的桌面序号；要二次确认的在第一下就记。 */
@@ -2419,6 +2438,11 @@ function StatusHud({
           {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
           {!status && !ended && turn && (
             <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} seq={view.seq} onConfirm={() => void run(pin({ type: "round.end" }))} />
+          )}
+          {view.mode === "campaign" && !freeObjects(view) && (
+            <button className="hud-end" onClick={onAddGroup}>
+              加部署组
+            </button>
           )}
         </div>
       )}
@@ -3452,6 +3476,10 @@ function SeatPanel(p: {
   /** 本方的“开局方案”开着没有：状态条上也有一个按钮能打开，所以由牌桌记。 */
   planning?: boolean;
   onPlanning?: (open: boolean) => void;
+  adding?: boolean;
+  onAdding?: (open: boolean) => void;
+  purse: Purse | null;
+  crates: ReturnType<typeof cratesOwed>;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -3463,7 +3491,9 @@ function SeatPanel(p: {
     .map((g) => ({ g, figures: g.figureIds.map(figureOf).filter((f): f is Figure => Boolean(f?.evacuated)) }))
     .filter((e) => e.figures.length > 0);
   const mine = view.you === seat;
-  const [picking, setPicking] = useState(false);
+  // 本席的英雄各占一列，自己的牌平铺在状态下面；对方那边只摆状态，牌照旧收着放在右边。
+  const slotted = view.mode === "campaign" && p.side === "near" ? cards.flatMap((g) => g.heroId ?? []) : [];
+  const heroSide = view.mode === "campaign" && seat === "p2";
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   // 遭遇战的升级牌（#989）正面放在场上区，和部署组一起计入 40 点部署费，和服务器开局检查的口径一致。
   const cardDefs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
@@ -3506,7 +3536,7 @@ function SeatPanel(p: {
     <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
       <div
-        className={view.mode === "campaign" ? "seat-strip campaign" : "seat-strip"}
+        className={`seat-strip${view.mode === "campaign" ? " campaign" : ""}${slotted.length ? " slots" : ""}${view.mode === "campaign" && cards.some((g) => g.heroId) ? " heroes" : ""}`}
         onWheel={(e) => {
           // 竖着滚的滚轮也让这一条横着走；本来就在横滚（触控板）时不管。指在部署组或牌区、那段放不下时滚那段，否则滚整条。
           if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -3528,10 +3558,26 @@ function SeatPanel(p: {
               共 {armyCost} 点
             </span>
           )}
+          {heroSide && p.purse?.credits != null && (
+            <span className="purse">
+              信用点 <b>{p.purse.credits}</b>
+            </span>
+          )}
+          {heroSide && p.crates && (
+            <span className="crates">
+              物资箱 {p.crates.count} 个{p.crates.credits != null && "，"}
+              {p.crates.credits != null && (
+                <span>
+                  任务结束 <b>+{p.crates.credits}</b>
+                </span>
+              )}
+            </span>
+          )}
           {stage && info.playerId && <span className={stage.ready.includes(seat) ? "seat-ready on" : "seat-ready"}>{stage.ready.includes(seat) ? "已准备" : "组军中"}</span>}
-          {mine && (!stage || stage.editing) && (
+          {/* 有剧本的战役由服务器布置双方的组，自己加组只用来补救，收在状态条的“手动修正”里。 */}
+          {mine && (view.mode === "campaign" ? freeObjects(view) : !stage || stage.editing) && (
             <div className="seat-actions">
-              <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={picking} onClick={() => setPicking((v) => !v)} disabled={roster.length === 0 || Boolean(view.action?.choice)}>
+              <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={p.adding} onClick={() => p.onAdding?.(!p.adding)} disabled={roster.length === 0 || Boolean(view.action?.choice)}>
                 + 加部署组
               </button>
               {deck && view.mode !== "campaign" && (
@@ -3545,9 +3591,11 @@ function SeatPanel(p: {
         </div>
         {cards.length > 0 && (
           <ul className="unit-cards edge-fade" ref={setCardsBox} data-more={cardsMore || undefined}>
-            {cards.map((g) => (
-              <Fragment key={g.id}>
+            {cards.map((g) => {
+              const slot = g.heroId && slotted.includes(g.heroId) ? g.heroId : null;
+              const card = (
                 <UnitCard
+                  as={slot ? "div" : "li"}
                   group={g}
                   view={view}
                   pkg={pkg}
@@ -3557,11 +3605,26 @@ function SeatPanel(p: {
                   onSelect={p.onSelect}
                   run={p.run}
                   peek={unitPeek.bind}
+                  xp={g.heroId ? p.purse?.xp[g.heroId] : undefined}
                   onPick={p.pickGroups?.has(g.id) && p.onPickGroup ? () => p.onPickGroup!(g.id) : undefined}
                 />
-                <AttachedCards view={view} pkg={pkg} group={g} run={p.run} />
-              </Fragment>
-            ))}
+              );
+              return (
+                <Fragment key={g.id}>
+                  {slot ? (
+                    <li className="hero-slot">
+                      <div>
+                        {card}
+                        <HeroCards view={view} pkg={pkg} seat={seat} heroId={slot} run={p.run} />
+                      </div>
+                    </li>
+                  ) : (
+                    card
+                  )}
+                  <AttachedCards view={view} pkg={pkg} group={g} run={p.run} />
+                </Fragment>
+              );
+            })}
           </ul>
         )}
         {escaped.length > 0 && (
@@ -3587,10 +3650,10 @@ function SeatPanel(p: {
             <IconLock size={18} />
           </div>
         ) : (
-          <CardArea view={view} pkg={pkg} seat={seat} run={p.run} queryPlays={p.queryPlays} onAgenda={p.onAgenda} />
+          <CardArea view={view} pkg={pkg} seat={seat} run={p.run} queryPlays={p.queryPlays} onAgenda={p.onAgenda} slotted={slotted} />
         )}
       </div>
-      {mine && picking && (!stage || stage.editing) && (
+      {mine && p.adding && (!stage || stage.editing) && (
         <div className="roster">
           {roster.map((u) => (
             <button
@@ -3599,7 +3662,7 @@ function SeatPanel(p: {
               disabled={excluded.has(u.id)}
               title={excluded.has(u.id) ? `本任务的阵容不能加入 ${zhName(u)}` : undefined}
               onClick={() => {
-                setPicking(false);
+                p.onAdding?.(false);
                 void p.run({ type: "group.create", unitDefId: u.id, owner: seat });
               }}
             >
@@ -3608,7 +3671,7 @@ function SeatPanel(p: {
               <span className="unit-cost">{u.cost}</span>
             </button>
           ))}
-          <button className="ghost" onClick={() => setPicking(false)}>
+          <button className="ghost" onClick={() => p.onAdding?.(false)}>
             收起
           </button>
         </div>
@@ -3641,8 +3704,12 @@ function UnitCard(p: {
   peek: PeekBind;
   /** 待选要自己选一个部署组、这组是选项之一时给（轮流部署 #1101、任务暗选 #1098）：点整张卡就选它。 */
   onPick?: () => void;
+  /** 英雄没花掉的经验。 */
+  xp?: number;
+  /** 本席英雄的卡放在英雄那一列里，外面已经有 li。 */
+  as: "li" | "div";
 }) {
-  const { group: g, unit, view } = p;
+  const { group: g, unit, view, as: Box } = p;
   const tokens = tokensOf(g);
   const used = usedOf(g);
   // 同伴没有自己的激活：不画激活标记、不因“已激活”变暗，随哪个组行动写在名字旁边。
@@ -3661,16 +3728,30 @@ function UnitCard(p: {
   // 全组阵亡的也一样：这一组现在激活不了，不能还亮着。
   const wiped = g.figureIds.length > 0 && g.figureIds.every((id) => view.figures.find((f) => f.id === id)?.defeated);
   const withdrawn = Boolean(first?.flags.withdrawn) || wiped;
+  // 战役英雄：状态和武器直接写在卡上，名字就是选中他的按钮，不再另摆编号。
+  const hero = view.mode === "campaign" && g.heroId && first && !first.evacuated ? first : null;
   // 按棋子记行动时：正在行动的、这次已行动完的、还没轮到的棋子各有标记。编号只管选中查看，换棋子行动在状态条和棋子详情里（会放弃余点，要确认）。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
+  // 名字折行时优先在“·”后面断（<wbr>，不往文字里塞零宽字符），不把名字最后一个字单独甩到第二行。
+  const name = groupName(g, unit)
+    .split("·")
+    .map((part, i, all) => (i < all.length - 1 ? [part + "·", <wbr key={i} />] : part));
+  // 还在备战区、能自己拖上场的棋子。
+  const dragFrom = (f: Figure) => ({
+    draggable: p.mine && !paused && !roster && f.x === null && !f.defeated && !f.awaitingReinforcement && !g.setAside,
+    onDragStart: (e: DragEvent) => {
+      e.dataTransfer.setData("text/x-figure", f.id);
+      e.dataTransfer.effectAllowed = "move";
+    },
+  });
   // 删组按钮压在头像角上，平时只在真鼠标指着时给；触屏在棋子详情的手动修正里删，要点两下。
   // 组军时删组是常用的一步，撤销也收得回，按钮一直摆着，触屏也点得到。
   const [over, bindOver] = useReveal(false);
   return (
-    <li
+    <Box
       {...bindOver}
-      className={`unit-card ${g.owner}${g.activated && !withdrawn && !companion ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}${p.onPick ? " pickable" : ""}`}
+      className={`unit-card ${g.owner}${hero ? " hero" : ""}${hero && p.selectedId === hero.id ? " chosen" : ""}${g.activated && !withdrawn && !companion ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}${p.onPick ? " pickable" : ""}`}
       // 选组时点卡上任何地方都是选这组，不再落到编号、激活标记这些按钮上。
       onClickCapture={
         p.onPick
@@ -3683,13 +3764,20 @@ function UnitCard(p: {
     >
       {/* 放大预览里的能力说明也按当前面（负伤后是负伤面的） */}
       <UnitArt unit={face} seat={g.owner} size="s" peek={p.peek} />
-      <div className="unit-body">
+      <div
+        className="unit-body"
+        // 英雄卡上点哪儿都是选中他；自由桌面能点着改的激活标记除外。
+        onClick={hero ? (e) => e.target instanceof Element && !e.target.closest(".activate") && p.onSelect(hero.id) : undefined}
+      >
         <div className="unit-title">
-          {/* 名字折行时优先在“·”后面断（<wbr>，不往文字里塞零宽字符），不把名字最后一个字单独甩到第二行。 */}
           <strong title={origName(unit)}>
-            {groupName(g, unit)
-              .split("·")
-              .map((part, i, all) => (i < all.length - 1 ? [part + "·", <wbr key={i} />] : part))}
+            {hero ? (
+              <button className="unit-name" aria-pressed={p.selectedId === hero.id} {...dragFrom(hero)}>
+                {name}
+              </button>
+            ) : (
+              name
+            )}
           </strong>
           {/* 一组一枚（英雄）时状态写在名字旁边；多枚的组看各枚的编号。 */}
           {g.figureIds.length === 1 &&
@@ -3728,7 +3816,7 @@ function UnitCard(p: {
             </span>
           )}
           {/* 激活标记：实心是还没用的，空心是用过的。只有自由桌面能点着改；其余的由规则记，记错了在棋子详情的“手动修正”里改。 */}
-          {!companion && !roster && <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
+          {!companion && !roster && <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}${hero && tokens > 1 ? "。每回合英雄先各激活一次，再轮第二次" : ""}`}>
             {Array.from({ length: tokens }, (_, i) => {
               const spent = i >= tokens - used;
               const look = spent ? "activate spent" : "activate";
@@ -3744,16 +3832,12 @@ function UnitCard(p: {
                 <i key={i} className={look} />
               );
             })}
-            {tokens > 1 && (
-              <small>
-                {used}/{tokens}
-              </small>
-            )}
+            {tokens > 1 && (hero ? used < tokens && <small>第 {used + 1}/{tokens} 次</small> : <small>{used}/{tokens}</small>)}
           </span>}
         </div>
         <GroupMarks group={g} />
-        {face && <UnitStats unit={face} pkg={p.pkg} hp={first && maxHealth(first, face)} />}
-        <div className="chips">
+        {hero && face ? <HeroVitals figure={hero} face={face} pkg={p.pkg} xp={p.xp} /> : face && <UnitStats unit={face} pkg={p.pkg} hp={first && maxHealth(first, face)} />}
+        {!hero && <div className="chips">
           {g.figureIds.map((id) => {
             const f = p.view.figures.find((x) => x.id === id);
             if (!f || f.evacuated) return null;
@@ -3789,11 +3873,7 @@ function UnitCard(p: {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                draggable={p.mine && !paused && !roster && f.x === null && !f.defeated && !f.awaitingReinforcement && !g.setAside}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("text/x-figure", id);
-                  e.dataTransfer.effectAllowed = "move";
-                }}
+                {...dragFrom(f)}
               >
                 {figureNo(f, unit)}
                 {!f.defeated && (
@@ -3809,14 +3889,15 @@ function UnitCard(p: {
             const left = Math.max(0, max - first.damage);
             return max > 0 ? <span className={left * 3 <= max ? "hp-left low" : "hp-left"}>{left}/{max}</span> : null;
           })()}
-        </div>
+        </div>}
       </div>
+      {hero && face && <HeroWeapons face={face} pkg={p.pkg} />}
       {p.mine && !paused && (over || roster) && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
         </button>
       )}
-    </li>
+    </Box>
   );
 }
 
@@ -3853,15 +3934,6 @@ function GroupMarks({ group: g }: { group: Group }) {
 }
 
 // ---------- 选中棋子 ----------
-
-/**
- * 状态悬停时的说明：用内容包里的中文牌面，去掉最后引号里的台词，只留效果（“有害状态。你无法攻击……”）。
- * 内容包没写效果时，说明这个按钮做什么。
- */
-function conditionTip(c: ConditionDef, on: boolean): string {
-  const text = c.textZh?.split("「")[0].replace(/\s+/g, " ").trim();
-  return text || (on ? "点一下去掉这个状态" : "点一下给这个棋子加上这个状态");
-}
 
 /** 剧本房间里移除标记物要说明怎么没的，剧情条件靠它区分拿走、拆掉和打爆。 */
 const REMOVE_REASONS = [

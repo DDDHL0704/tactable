@@ -234,8 +234,14 @@ internal sealed partial class BoardActions
     {
         ApplyAttackResultModifiers(rules);
         var roll = RefreshResultConditions(rules, CurrentAttackRoll);
-        if (CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AddedSurges is not { Length: > 0 }
-            || FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId)))
+        var prevented = CurrentAttack.SuppressAttackerAbilities && CurrentAttack.AddedSurges is not { Length: > 0 }
+            || FigureConditionHooks.PreventsSurgeAbilities(room.Package, board.Figures.Find(f => f.Id == CurrentAttack.AttackerId));
+        if (rules.PreviewAttack is { } run)
+        {
+            run.Result = Forecast(rules, roll, prevented);
+            return;
+        }
+        if (prevented)
         {
             var available = SurgeAbilities(roll.Target!.Kind == "figure");
             var tally = ResolveAttack(roll, available, CurrentAttack.Purchases);

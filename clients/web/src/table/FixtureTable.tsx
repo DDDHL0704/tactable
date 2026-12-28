@@ -5,6 +5,7 @@ import { Table, type TableActions } from "./Table";
 import { attackMeasure, attackPackage, attackPreview, attackView, type AttackScene } from "./attackFixture";
 import { answerBattle, beginBattle } from "./battleFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
+import { missionPackage, missionPurse, missionView } from "./missionFixture";
 
 /** 还没有逐步明细的服务器：不给 steps，等人重掷时合计也还没算出来。 */
 const plain = (v: TableView): TableView => ({
@@ -22,12 +23,15 @@ const plain = (v: TableView): TableView => ({
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
  * #/fixture/attack 是攻击确认和战斗过程，加 /p2 是英雄方打人；/dice 自己挑骰子，/confirm 效果引出的攻击，/old 服务器没有攻击预览和逐步明细，
  * /watch 是坐着看对方打过来。轮到对方选的，过两秒自己选第一项。
+ * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  */
 export function FixtureTable() {
   const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch))?/.exec(location.hash);
+  const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
     if (scene) return attackView((scene[1] ?? "attack") as AttackScene, hash.endsWith("/p2") ? "p2" : "p1");
+    if (mission) return missionView(hash.endsWith("/p2") ? "p2" : "p1");
     const base = hash.startsWith("#/fixture/campaign") ? fixtureCampaignView : hash.startsWith("#/fixture/inserted") ? fixtureInsertedView : fixtureView;
     return location.hash.endsWith("/p2") ? { ...base, you: "p2" as const } : base;
   });
@@ -91,5 +95,5 @@ export function FixtureTable() {
   // 和服务器一样，待选的选项只发给选择方；另一方只知道有几项。
   const choice = view.action?.choice;
   const shown = view.action && choice && view.action.waitingFor !== view.you ? { ...view, action: { ...view.action, choice: { optionCount: choice.optionCount } } } : view;
-  return <Table view={shown} pkg={scene ? attackPackage : fixturePackage} actions={actions} connection="online" pings={pings} />;
+  return <Table view={shown} pkg={scene ? attackPackage : mission ? missionPackage : fixturePackage} actions={actions} connection="online" pings={pings} purse={mission ? missionPurse : null} />;
 }
