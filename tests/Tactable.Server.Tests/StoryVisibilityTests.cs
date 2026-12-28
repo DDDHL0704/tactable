@@ -9,6 +9,96 @@ namespace Tactable.Server.Tests;
 public sealed class StoryVisibilityTests
 {
     [Fact]
+    public async Task GoalsFollowDisclosureAndSurviveReload()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["trackers"] = JsonNode.Parse("""
+                [{"id":"score","name":"进度","value":1},{"id":"reserve","name":"预备","value":1,"owner":"p1"}]
+                """);
+            script["objectives"] = JsonNode.Parse("""
+                [{"id":"goal","seat":"p1","text":"守住仓库","progressKinds":["wounded","tracker"]}]
+                """);
+            script["events"]![0]!["story"]!["text"] = "守到第六轮";
+            script["events"]![0]!["actions"] = JsonNode.Parse("""
+                [{"type":"objective.set","objective":{"id":"goal","seat":"p1","audience":"all",
+                  "text":"守住仓库","progressKinds":["wounded","tracker"]}}]
+                """);
+            script["results"] = JsonNode.Parse("""
+                [{"id":"done","winner":"p1","story":{"text":"守住了"},"when":{"type":"any","conditions":[
+                  {"type":"round","timing":"end","rounds":[6]},
+                  {"type":"figure","state":"wounded","selector":{"heroes":true,"match":"all"}},
+                  {"type":"all","conditions":[{"type":"tracker","id":"score","op":"gte","value":3},
+                    {"type":"tracker","id":"reserve","op":"gte","value":2}]}]}}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            await using var hero = new TableSession(app, heroId);
+            await using var officer = new TableSession(app);
+            room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+            var before = await hero.Connect(room, "运输队", token);
+            Assert.Equal(6, before.Story!.RoundLimit);
+            Assert.Null(before.Story.Progress);
+            Assert.Null(before.Story.Script);
+            var host = await officer.Join(room, "守卫", "p1", token);
+            Verify(host);
+            Assert.Contains(host.Story!.Script!.Tokens!, item => item.Ref == "crate" && item.Name.Length > 0);
+            var fired = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+            Verify(await hero.View(view => view.Seq == fired.Seq, token));
+        }
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, heroId);
+        Verify(await rejoined.Connect(room, "运输队", token));
+
+        static void Verify(TableView view)
+        {
+            Assert.Equal(6, view.Story!.RoundLimit);
+            Assert.Collection(view.Story.Progress!,
+                item => Assert.Equal(("p1", "英雄负伤", 0, 2), (item.Seat, item.Label.Text, item.Done, item.Total)),
+                item => Assert.Equal(("goal", "进度", 1, 3), (item.ObjectiveId, item.Label.Text, item.Done, item.Total)));
+        }
+    }
+
+    [Theory]
+    [InlineData("all", 4)]
+    [InlineData("p1", null)]
+    public async Task ChangedDeadlineRequiresPublicNotice(string audience, int? expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"]![0]!["audience"] = audience;
+        script["events"]![0]!["story"]!["text"] = "三轮后结束";
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p2","story":{"text":"完成"},"when":{"type":"any","conditions":[
+              {"type":"all","conditions":[{"type":"not","condition":{"type":"event","eventId":"check"}},
+                {"type":"round","timing":"end","rounds":[6]}]},
+              {"type":"round","timing":"end","eventId":"check","roundOffset":3}]}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        Assert.Equal(6, (await hero.Connect(room, "运输队", token)).Story!.RoundLimit);
+        await officer.Join(room, "守卫", "p1", token);
+        var fired = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        Assert.Equal(4, fired.Story!.RoundLimit);
+        Assert.Equal(expected, (await hero.View(view => view.Seq == fired.Seq, token)).Story!.RoundLimit);
+    }
+
+    [Fact]
     public async Task HeroConnectionNeverReceivesUnrevealedStoryText()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

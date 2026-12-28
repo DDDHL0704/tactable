@@ -158,6 +158,7 @@ internal static class StoryValidation
             objectives.UnionWith(Ids(script.Objectives, objective => objective.Id));
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
+            Require(script.Tokens is null, $"场景 {scenario.Id} 的标记必须写在场景里");
             results = Ids(script.Results, item => item.Id);
             Require(script.RosterExclusions?.All(entry => IsSeat(entry.Key)
                 && entry.Value is { Length: > 0 }
@@ -665,6 +666,8 @@ internal static class StoryValidation
             && ids.All(id => !string.IsNullOrWhiteSpace(id)) && ids.Distinct().Count() == ids.Length;
 
         private static bool ValidObjective(Objective? objective) => objective is not null && IsSeat(objective.Seat)
+            && (objective.ProgressKinds is null || objective.ProgressKinds.All(kind =>
+                kind is "removed" or "wounded" or "tracker" or "checked" or "retainedSuccesses"))
             && IsAudience(objective.Audience) && !string.IsNullOrWhiteSpace(objective.Id) && !string.IsNullOrWhiteSpace(objective.Text);
 
         private bool ValidCondition(StoryCondition? condition) => (condition?.InteractionId is null
