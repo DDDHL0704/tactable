@@ -38,9 +38,17 @@ internal sealed partial class BoardActions
         return (pool == "attack" ? attack : defense).ToArray();
     }
 
+    // 每次重建骰池都重新收集。只有最终掷骰才把记录带到骰卡上。
+    private sealed class DicePoolTrace
+    {
+        public List<string?> Sources { get; } = [];
+        public List<PreviewDie> RemovedAttack { get; } = [];
+        public List<PreviewDie> RemovedDefense { get; } = [];
+    }
+
     private (List<string> Attack, List<string> Defense, int FixedBlock, ConditionRollSnapshot Offense)
         AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target,
-            EffectOutput[] outputs, List<string?>? sources = null)
+            EffectOutput[] outputs, DicePoolTrace? trace = null)
     {
         var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
         var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
@@ -56,23 +64,30 @@ internal sealed partial class BoardActions
                 ?? throw new OperationError("棋子缺少效果所需的攻击属性骰池");
         }
         List<string> attackDice = [.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice];
-        List<string> defenseDice = CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice];
+        List<string> defenseDice = [.. baseDefenseDice, .. CurrentAttack.DefenseDice];
+        var sources = trace?.Sources;
         sources?.AddRange(Enumerable.Repeat(attribute?.Source?.For(null)?.Label, baseDice.Length));
         sources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraSource ?? "追加攻击", CurrentAttack.AttackDice.Length));
         sources?.AddRange(Enumerable.Repeat("专注", offense.Modifier.AddedDice.Length));
         List<string?>? defenseSources = sources is null ? null : [];
-        if (!CurrentAttack.ClearDefenseDice)
+        if (CurrentAttack.ClearDefenseDice)
+        {
+            foreach (var die in defenseDice)
+                trace?.RemovedDefense.Add(new(die, CurrentAttack.ExtraSource));
+            defenseDice.Clear();
+        }
+        else
         {
             defenseSources?.AddRange(Enumerable.Repeat<string?>(null, baseDefenseDice.Length));
             defenseSources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraSource ?? "追加攻击", CurrentAttack.DefenseDice.Length));
         }
-        ApplyAttackDicePool(attackDice, defenseDice, outputs, sources, defenseSources);
+        ApplyAttackDicePool(attackDice, defenseDice, outputs, trace, defenseSources);
         sources?.AddRange(defenseSources!);
         return (attackDice, defenseDice, fixedBlock, offense);
     }
 
     private void ApplyAttackDicePool(List<string> attack, List<string> defense, EffectOutput[] outputs,
-        List<string?>? sources, List<string?>? defenseSources)
+        DicePoolTrace? trace, List<string?>? defenseSources)
     {
         foreach (var output in outputs)
         {
@@ -86,8 +101,9 @@ internal sealed partial class BoardActions
             if (dice is null)
                 continue;
 
-            var labels = dice == attack ? sources : defenseSources;
-            var source = output.Source?.For(null)?.Label ?? "攻击效果";
+            var labels = dice == attack ? trace?.Sources : defenseSources;
+            var publicLabel = output.Source?.For(null)?.Label;
+            var source = publicLabel ?? "攻击效果";
             switch (output.Type)
             {
                 case "addDie":
@@ -97,6 +113,7 @@ internal sealed partial class BoardActions
                     dice.AddRange(Enumerable.Repeat(args["die"].GetString()!, count));
                     break;
                 case "removeDie":
+                    var removed = dice == attack ? trace?.RemovedAttack : trace?.RemovedDefense;
                     var selector = args.GetValueOrDefault("selector");
                     var remaining = args["count"].GetInt32();
                     for (var i = 0; i < dice.Count && remaining > 0;)
@@ -106,6 +123,7 @@ internal sealed partial class BoardActions
                             i++;
                             continue;
                         }
+                        removed?.Add(new(dice[i], publicLabel));
                         labels?.RemoveAt(i);
                         dice.RemoveAt(i);
                         remaining--;
