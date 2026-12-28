@@ -3055,7 +3055,7 @@ button.initiative:hover {
 }
 .reach-cost {
   fill: #cfeee9;
-  font: 700 11px var(--font-num);
+  font: 700 14px var(--font-num);
   text-anchor: end;
   paint-order: stroke;
   stroke: rgba(0, 0, 0, 0.8);
@@ -3420,6 +3420,10 @@ button.initiative:hover {
   stroke-width: 2;
   pointer-events: none;
 }
+.drop-ghost.base {
+  fill: rgba(232, 177, 74, 0.38);
+  stroke-width: 3;
+}
 /* 拖着正在行动的棋子走过的路线：松手就按这条路走。 */
 .move-trail {
   fill: none;
@@ -3439,6 +3443,22 @@ button.initiative:hover {
   stroke-width: 2;
   stroke-dasharray: 6 5;
   opacity: 0.85;
+}
+/* 困难地形：贴图上的水域、碎石认不出来，实线描一圈，角上写多花几点。 */
+.map-hint.rough .hint-line {
+  stroke: #e8b14a;
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+  opacity: 1;
+}
+.hint-tag,
+.reach-extra {
+  fill: #ffd27a;
+  font: 700 11px var(--font-num);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 3;
+  pointer-events: none;
 }
 .map-hint.edge .hint-line {
   stroke-width: 3;
@@ -6401,6 +6421,10 @@ button:disabled .deploy-cost {
   background: var(--panel-2);
   border-color: var(--line-2);
 }
+.choice-options button.primary {
+  background: var(--primary-bg);
+  border-color: var(--primary-line);
+}
 /* 花费和“再点确认”换着写，宽度固定，按钮不跟着变宽挪位。 */
 .choice-lead {
   display: inline-block;
@@ -6428,6 +6452,33 @@ button:disabled .deploy-cost {
   align-self: center;
   font-size: 14px;
   color: var(--text-2);
+}
+/* 横放、竖放：连成一组的开关，图标就是底座的样子。 */
+.choice-pose {
+  display: inline-flex;
+}
+.choice-pose button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.choice-pose button + button {
+  margin-left: -1px;
+}
+.choice-pose button[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.choice-pose i {
+  width: 16px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+}
+.choice-pose i.tall {
+  width: 9px;
+  height: 16px;
 }
 .choice-options button:hover:not(:disabled),
 .choice-options button.armed {

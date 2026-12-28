@@ -1,4 +1,4 @@
-import type { Figure, LogEntry, Roll, Seat, TableView } from "../api/types";
+import type { Figure, LogEntry, Movement, Roll, Seat, TableView } from "../api/types";
 import { logBatches, type LogBatch } from "./logBatches";
 
 /**
@@ -8,8 +8,8 @@ import { logBatches, type LogBatch } from "./logBatches";
 export type Moments = {
   /** 什么时候算出来的（performance.now）：切换平面和立体时地图重新挂上，过时的不重播。 */
   at: number;
-  /** 棋子和标记物从哪滑过来：旧位置减新位置，按底座中心，单位是格。 */
-  moved: { id: string; dx: number; dy: number }[];
+  /** 挪了位置的棋子和标记物，各自走一条路过来。 */
+  moved: Slide[];
   /** 刚摆上地图的棋子。 */
   placed: string[];
   /** 掉血的数字。after 是晚多少毫秒冒：同一步里掷了骰子，要等骰子落定。 */
@@ -23,9 +23,18 @@ export type Moments = {
   after: number;
 };
 
-/** 单个动画的时长（毫秒），都不超过半秒。 */
+/** 相对新位置的偏移，按底座中心，单位是格。 */
+type Offset = [number, number];
+/** 从旧位置走到新位置：trail 从起点开始，最后一项是 [0, 0]；ms 是全程用时。 */
+export type Slide = { id: string; trail: Offset[]; ms: number };
+
+/** 落下、掉血、开门这些单个动画的时长（毫秒），都不超过半秒。 */
 export const SLIDE_MS = 300;
 export const BURST_MS = 500;
+/** 沿路走时每格的用时。再远的路也在 TRAVEL_MAX 里走完，不让人等。 */
+export const STEP_MS = 170;
+const TRAVEL_MAX = 1700;
+const TRAVEL_MIN = 240;
 
 export const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -42,17 +51,78 @@ export function landTimes(n: number): number[] {
 
 const dice = (r: Roll) => r.dice.map((d) => `${d.dieId}:${d.face}`).join();
 
-/** 这一步的变化；没有变化、隔了不止一步（重连后补上来的）、换了地图或是在撤销，都返回 null。 */
-export function diffMoments(prev: TableView, next: TableView, at: number): Moments | null {
+/** 隔了不止一步（重连后补上来的）、换了地图或是在撤销：直接显示新的样子，还在播的动画也停下。 */
+export function jumped(prev: TableView, next: TableView): boolean {
   const steps = next.seq - prev.seq;
-  if (steps < 0 || steps > 1 || prev.map.id !== next.map.id || /^撤销第 \d+ 步/.test(next.log.at(-1)?.text ?? "")) return null;
+  // 记录前面带着座位名，如“红方 撤销第 3 步”。
+  return steps < 0 || steps > 1 || prev.map.id !== next.map.id || /(^| )撤销第 \d+ 步$/.test(next.log.at(-1)?.text ?? "");
+}
+
+function lastIndexWhere<T>(list: T[], ok: (v: T) => boolean): number {
+  let i = list.length - 1;
+  while (i >= 0 && !ok(list[i])) i--;
+  return i;
+}
+
+/** 这一步新添的位移记录，按发生先后。接不上上一份的最后一行时当作没有，免得把旧记录又走一遍。 */
+function newMovements(prev: TableView, next: TableView): Movement[] {
+  const last = prev.log.at(-1);
+  const from = last ? lastIndexWhere(next.log, (l) => l.seq === last.seq && l.at === last.at && l.text === last.text) : -1;
+  if (last && from < 0) return [];
+  return next.log.slice(from + 1).flatMap((l) => (l.movement && !l.undone ? [l.movement] : []));
+}
+
+type Base = { x: number; y: number; w: number; h: number };
+const same = (a: Base, b: { x: number | null; y: number | null; w: number; h: number }) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
+/**
+ * 从 was 走到 now 的路。服务器给了路线就一格一格接起来，接不上的一段（没给路线、直接放置）走直线。
+ * 中途停下来选过东西的移动，走完时给的是整条路，前面已经播过的那段跳过。
+ */
+export function slideOf(id: string, was: Base, now: Base, movements: Movement[] = []): Slide {
+  const stops: Base[] = [was];
+  let walked = 0;
+  for (const m of movements) {
+    const i = m.figureId === id && m.mode !== "place" ? lastIndexWhere(m.path, (p) => same(stops.at(-1)!, p)) : -1;
+    if (i < 0) continue;
+    const rest = m.path.slice(i + 1).flatMap((p) => (p.x === null || p.y === null ? [] : [{ x: p.x, y: p.y, w: p.w, h: p.h }]));
+    stops.push(...rest);
+    walked += rest.length;
+  }
+  if (!same(now, stops.at(-1)!)) stops.push(now);
+  const trail = stops.map((p): Offset => [p.x + p.w / 2 - now.x - now.w / 2, p.y + p.h / 2 - now.y - now.h / 2]);
+  // 直线那种按跨过的格数算，快一点。
+  const cells = walked || Math.max(Math.abs(trail[0][0]), Math.abs(trail[0][1])) * 0.6;
+  return { id, trail, ms: Math.round(Math.min(TRAVEL_MAX, Math.max(TRAVEL_MIN, cells * STEP_MS))) };
+}
+
+/** 上一段还没走完又挪了：从现在看到的位置（offset，相对上一段的终点）接着走，不跳一下。 */
+export function resumed(s: Slide, offset: Offset | null): Slide {
+  if (!offset || (Math.abs(offset[0]) < 0.01 && Math.abs(offset[1]) < 0.01)) return s;
+  const [x, y] = s.trail[0];
+  return { ...s, trail: [[x + offset[0], y + offset[1]], ...s.trail], ms: Math.min(TRAVEL_MAX, s.ms + STEP_MS) };
+}
+
+/** 走到全程的 k（0 到 1）时的偏移：每格用时一样，起步和停下放缓。 */
+export function along(trail: Offset[], k: number): Offset {
+  const t = k * k * (3 - 2 * k) * (trail.length - 1);
+  const i = Math.min(Math.floor(t), trail.length - 2);
+  if (i < 0) return [0, 0];
+  const [a, b] = [trail[i], trail[i + 1]];
+  return [a[0] + (b[0] - a[0]) * (t - i), a[1] + (b[1] - a[1]) * (t - i)];
+}
+
+/** 这一步的变化；没有变化，或者 jumped（见上）时返回 null。 */
+export function diffMoments(prev: TableView, next: TableView, at: number): Moments | null {
+  if (jumped(prev, next)) return null;
   const before = new Map(prev.figures.map((f) => [f.id, f]));
   const tokens = new Map(prev.tokens.map((t) => [t.id, t]));
   const rolls = new Map(prev.rolls.map((r) => [r.id, dice(r)]));
   const thrown = next.rolls.filter((r) => r.dice.length > 0 && (!rolls.has(r.id) || (rolls.get(r.id) !== dice(r) && r.dice.some((d) => d.rerolled))));
   const after = thrown.length ? landTimes(thrown[thrown.length - 1].dice.length).at(-1)! : 0;
 
-  const moved: Moments["moved"] = [];
+  const movements = newMovements(prev, next);
+  const moved: Slide[] = [];
   const placed: string[] = [];
   const hurt: Moments["hurt"] = [];
   const wound = (id: string, text: string, p: { x: number; y: number; w?: number }) => hurt.push({ key: `${id}:${next.seq}`, at, after, text, x: p.x, y: p.y, w: p.w ?? 1 });
@@ -68,13 +138,13 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
     }
     if (f.x === null || f.y === null || f.defeated) continue;
     if (!was) placed.push(f.id);
-    else if (f.x !== was.x || f.y !== was.y) moved.push({ id: f.id, dx: was.x + was.w / 2 - f.x - f.w / 2, dy: was.y + was.h / 2 - f.y - f.h / 2 });
+    else if (f.x !== was.x || f.y !== was.y) moved.push(slideOf(f.id, was, { x: f.x, y: f.y, w: f.w, h: f.h }, movements));
   }
   for (const t of next.tokens) {
     const p = tokens.get(t.id);
     if (!p) continue;
     if ((t.damage ?? 0) > (p.damage ?? 0)) wound(t.id, `-${(t.damage ?? 0) - (p.damage ?? 0)}`, p);
-    if (t.x !== p.x || t.y !== p.y) moved.push({ id: t.id, dx: p.x - t.x, dy: p.y - t.y });
+    if (t.x !== p.x || t.y !== p.y) moved.push(slideOf(t.id, { x: p.x, y: p.y, w: 1, h: 1 }, { x: t.x, y: t.y, w: 1, h: 1 }));
   }
   const now = new Map(next.map.edges.map((e) => [e.id, e]));
   const doors = prev.map.edges
@@ -122,7 +192,8 @@ export const centerOf = (f: Figure | undefined): [number, number] | null => (f &
 
 /** 对方这次激活留在地图上的痕迹：谁从哪走到哪，最后一次攻击从谁打到谁。坐标是格，r 是终点那一方底座的半径。 */
 type Line = { from: [number, number]; to: [number, number]; r: number };
-export type FoeTrail = { seat: Seat; moves: Line[]; shot: Line | null };
+/** moves 的 via 是中间拐过的格子中心，没有就是直线。 */
+export type FoeTrail = { seat: Seat; moves: (Line & { via?: Offset[] })[]; shot: Line | null };
 
 /** 从 from 指向 to、停在终点底座外沿的线段；两头挨得太近画不出来时返回 null。 */
 export function trimmed({ from, to, r }: Line): { x1: number; y1: number; x2: number; y2: number; angle: number } | null {
@@ -131,4 +202,16 @@ export function trimmed({ from, to, r }: Line): { x1: number; y1: number; x2: nu
   if (len <= r) return null;
   const k = (len - r) / len;
   return { x1: from[0], y1: from[1], x2: from[0] + dx * k, y2: from[1] + dy * k, angle: Math.atan2(dy, dx) };
+}
+
+/** 走过的路只留到棋子现在站的地方：撤销后退回去的那几格不算。路上没有这个位置（被手动挪走）时，从起点直接连过去。 */
+export function walkedTo(path: Offset[], at: Offset): Offset[] {
+  const i = lastIndexWhere(path, ([x, y]) => Math.hypot(x - at[0], y - at[1]) < 0.01);
+  return i < 0 ? [path[0], at] : path.slice(0, i + 1);
+}
+
+/** 一段一段接起来的路线，最后一段停在终点底座外沿（trimmed）。 */
+export function legs({ from, via = [], to, r }: Line & { via?: Offset[] }): { x1: number; y1: number; x2: number; y2: number; angle: number }[] {
+  const stops = [from, ...via, to];
+  return stops.slice(1).flatMap((p, i) => trimmed({ from: stops[i], to: p, r: i === stops.length - 2 ? r : 0 }) ?? []);
 }

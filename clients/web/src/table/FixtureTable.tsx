@@ -6,7 +6,7 @@ import { attackMeasure, attackPackage, attackPreview, attackView, type AttackSce
 import { answerBattle, beginBattle } from "./battleFixture";
 import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { missionPackage, missionPurse, missionView } from "./missionFixture";
+import { landView, missionPackage, missionPurse, missionView, walkView, withRoute } from "./missionFixture";
 
 /** 还没有逐步明细的服务器：不给 steps，等人重掷时合计也还没算出来。 */
 const plain = (v: TableView): TableView => ({
@@ -26,6 +26,8 @@ const plain = (v: TableView): TableView => ({
  * /watch 是坐着看对方打过来。轮到对方选的，过两秒自己选第一项。
  * #/fixture/check/p2 是检定确认和检定过程，/old 没有互动预览，/watch 是效果逼自己的两枚棋子检定。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
+ * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
+ * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向。
  */
 export function FixtureTable() {
   const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch))?/.exec(location.hash);
@@ -33,6 +35,8 @@ export function FixtureTable() {
   const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
+    if (hash.endsWith("/walk")) return walkView();
+    if (hash.endsWith("/land")) return landView();
     if (check) return checkView(check[1], hash.endsWith("/p2") ? "p2" : "p1");
     if (scene) return attackView((scene[1] ?? "attack") as AttackScene, hash.endsWith("/p2") ? "p2" : "p1");
     if (mission) return missionView(hash.endsWith("/p2") ? "p2" : "p1");
@@ -87,7 +91,7 @@ export function FixtureTable() {
         return { ok: true, seq: latest.current.seq };
       }
       const r = applyFixtureOp(latest.current, raw);
-      latest.current = r.view;
+      latest.current = mission && r.result.ok ? withRoute(latest.current, r.view, raw) : r.view;
       setView(latest.current);
       return r.result;
     },

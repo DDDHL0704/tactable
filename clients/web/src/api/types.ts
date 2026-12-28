@@ -571,7 +571,11 @@ export type AttackSteps = {
   conditions: { figureId: string; conditionId: string; change: "gained" | "removed" }[];
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
-export type LogEntry = { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean };
+export type LogEntry = { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement };
+/** 移动点花费：cost 是总数，已经含困难地形和穿过敌方占格多花的。 */
+export type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };
+/** 一次位移的路线：从起点开始每步一项，坐标是底座左上格。place（直接放置）只有起点和终点，备战区坐标为 null。 */
+export type Movement = MovementCost & { figureId: string; mode: "move" | "push" | "place"; path: { x: number | null; y: number | null; w: number; h: number }[] };
 export type ChatEntry = { at: string; seat: Seat | null; nickname: string; text: string };
 
 export type TableView = {
@@ -719,7 +723,7 @@ export type Plan = {
 export type Op = { type: string } & Record<string, unknown>;
 /** code 为 campaign_version_conflict 时 campaign 是按本人权限过滤的最新存档。 */
 export type Result = { ok: boolean; error?: string; seq?: number; code?: string; campaign?: Campaign };
-export type ReachCell = { x: number; y: number; cost: number; canEnd: boolean };
+export type ReachCell = { x: number; y: number; cost: number; canEnd: boolean; difficultExtra?: number; enemyExtra?: number };
 export type MeasureTarget = { figureId: string } | { x: number; y: number };
 export type Measure = {
   distance: number | null;
@@ -826,10 +830,13 @@ export type ActionOption = {
   /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
   cellOptions?: [number, number][] | null;
+  /** 走到上面每个格子的花费，下标一一对应。旧服务器没有。 */
+  moveCosts?: MovementCost[] | null;
   /** 花费移动点项里大型棋子能一步转向的落点（#252），坐标是转向后的左上格。 */
   rotationOptions?: [number, number][] | null;
   /** 上面每个落点要花的移动点，下标一一对应；检定减费后可能是 0。旧服务器没有。 */
   rotationCosts?: number[] | null;
+  rotationDetails?: MovementCost[] | null;
   /** 战役英雄攻击项按武器分的合法目标（#274），cardId 是房间里的武器牌实例；targetIds 是各武器的汇总。 */
   weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
   /** 剧本部署窗口另定的基础费用（#1114），只在部署、增援两项上：对这一项的所有候选组都适用，0 是免费；没另定就不带，按各组卡上的费用。 */
@@ -854,11 +861,12 @@ export type ChoiceView = {
   kind?: string;
   prompt?: string;
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
+  /** w、h：棋子放在 cell（左上格）时占几列几行（#1414）；同一格可能横竖两项，按 id 提交。旧待选没有。 */
   /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
