@@ -133,6 +133,7 @@ internal sealed partial class RuleBatchContext
             or EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
 
     public long Sequence { get; }
+    internal PreviewRun? PreviewAttack { get; set; }
     internal bool IsPreview { get; }
     public bool IsPaused => batch.Choice is not null;
     internal bool IsDraining => draining;
@@ -489,6 +490,8 @@ internal sealed partial class RuleBatchContext
                     batch.Queue.RemoveAt(0);
                     var previous = Story?.CaptureHookState();
                     hooks.Run(this, hook);
+                    if (PreviewAttack?.Result is not null)
+                        return;
                     BoardActions.ReleaseActivationWaits(Board);
                     SyncCarriedTokens();
                     if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))

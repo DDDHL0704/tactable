@@ -649,7 +649,7 @@ internal sealed partial class BoardActions
             ? SkirmishAttachments.UnitSurges(room, board, provider) : [];
         SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
             .. extraSurges];
-        var seed = ReplayRandom.GetBytes(32);
+        var seed = rules.PreviewAttack is null ? ReplayRandom.GetBytes(32) : new byte[32];
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var accuracy = checked(defense.Accuracy + (currentPosition.Borrowed?.Accuracy ?? 0)
