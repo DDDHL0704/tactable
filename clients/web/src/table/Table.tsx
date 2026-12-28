@@ -60,6 +60,7 @@ import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGE
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
 import { carryOver, centerOf, diffMoments, jumped, lastFoeStep, reducedMotion, walkedTo, type FoeTrail, type Moments } from "./moments";
+import { describe, MapTip, type Pointed } from "./MapTip";
 import { MapView, regionLabelAt, routeOpen, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
@@ -73,6 +74,7 @@ import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
+import { WhyButton } from "./WhyButton";
 import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
@@ -204,6 +206,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
   const resetView = useRef<(() => void) | null>(null);
   const turnView = useRef<((cw: boolean) => void) | null>(null);
+  const mapPoint = useRef<((p: Pointed | null) => void) | null>(null);
   // 新的掷骰一出来，详情先收起，地图右侧留给骰卡（审计第 6 条）；之后再点棋子、标记物或门就照常打开。
   // 记下最后一次打开详情时最新掷骰的序号，有更新的掷骰就收起；进房间时已有的不算，撤销掉掷骰也不收。
   // 在渲染里算而不是事后改状态：骰卡出来的同一次画面里详情就收了，地图量到的就是收好以后的那块。
@@ -961,7 +964,16 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const walkCells = reach !== null && selectedId !== movingId ? null : moveCells;
   // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
   const occupiedWalk = myChoice || targeting || interacting || doorMode ? [] : (walkCells ?? []).filter(occupied);
-  const marks = choiceMarks.length || occupiedChoice.length || hotTile.length
+  // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
+  const [seek, setSeek] = useState<{ ids: string[]; hold: boolean } | null>(null);
+  useEffect(() => {
+    if (!seek?.hold) return;
+    const t = setTimeout(() => setSeek(null), 4000);
+    return () => clearTimeout(t);
+  }, [seek]);
+  // 占好几格的物件，附加的几格也一起框。
+  const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
+  const pickable = choiceMarks.length || occupiedChoice.length || hotTile.length
     ? [
         ...[...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption })),
         ...hotFootprint.map((c) => ({ ...c, key: `${hoverOption}:${c.x},${c.y}`, cell: true, hot: true })),
@@ -976,6 +988,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
         : occupiedWalk.length
         ? occupiedWalk.map((c) => ({ x: c.x, y: c.y, key: `walk:${c.x},${c.y}`, cell: true }))
         : undefined;
+  const marks: MapViewProps["marks"] = seekMarks.length ? [...(pickable ?? []), ...seekMarks] : pickable;
 
   // 点开正在走的棋子的详情时，详情停在地图右下，常把棋子和它身边的可落格盖住（棋子在图右半边时）：
   // 让地图挪开。挪一下就能把全部可落格露出来最好（focusWide），不然只露棋子和周围两格，免得走得远的棋子一选就把地图缩小。
@@ -1281,8 +1294,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (fightCells ?? moverFocus),
-            focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
+            focus: seek?.hold && seekMarks.length ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (fightCells ?? moverFocus),
+            focusWide: seek?.hold || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
@@ -1295,6 +1308,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             landing: big ? (x, y) => landingAt(spots, x, y) : undefined,
             landed: ready,
             rotations,
+            onPoint: (at) => mapPoint.current?.(at),
             onRotate: (key) => {
               if (!rotating) return;
               const [x, y] = key.split(",").map(Number);
@@ -1481,6 +1495,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             <MapView {...mapProps} />
           );
         })()}
+        <MapTip point={mapPoint} tell={(p) => describe(p, { figures: view.figures, tokens: mapTokens, doors, units, tokenDefs, map: view.map, hints, zones: p1Regions, names: { units, trackers: view.trackers, seatName } })} />
         {settled && live.campaignId && (
           <a className="settled-banner" href={`#/campaign/${encodeURIComponent(live.campaignId)}`}>
             任务已结算 · 回战役
@@ -1624,7 +1639,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
       </main>
       <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
-        <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} />
+        <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} onSeek={(ids, hold = false) => setSeek((was) => (ids ? { ids, hold } : was?.hold ? was : null))} />
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
@@ -2255,9 +2270,9 @@ function StatusHud({
           <span className={`hud-phase status ${deploySeat}`}>
             剧本部署
             {/* 直接点也行，等于跳过部署；部署和关窗都能撤销。 */}
-            <button className="primary hud-end" disabled={!deployDone.enabled} title={deployDone.reason ?? undefined} onClick={() => void run({ type: "status.deployDone" })}>
+            <WhyButton className="primary hud-end" on={deployDone.enabled} reason={deployDone.reason} onClick={() => void run({ type: "status.deployDone" })}>
               {deployDone.label}
-            </button>
+            </WhyButton>
           </span>
         ) : (
           <span className={`hud-phase status ${deploySeat}`}>{storyWindowWait(view, name)}</span>
@@ -2359,9 +2374,9 @@ function StatusHud({
               </span>
               {/* 按规则让过（遭遇战待激活组比对方少，或剧本允许）：服务器给了才摆，点了直接交给对方，不用写理由。 */}
               {passOption && (
-                <button className="hud-end" disabled={!passOption.enabled} title={passOption.reason ?? `不消耗激活标记，交给${name(otherSeat(turn))}激活`} onClick={() => void run({ type: "activation.pass" })}>
+                <WhyButton className="hud-end" on={passOption.enabled} reason={passOption.reason} title={`不消耗激活标记，交给${name(otherSeat(turn))}激活`} onClick={() => void run({ type: "activation.pass" })}>
                   {passOption.label || "让过"}
-                </button>
+                </WhyButton>
               )}
             </span>
           ) : null
@@ -2560,9 +2575,10 @@ function StatusDeploy({
       {effects.length > 0 && (
         <span className="deploy-list">
           {effects.map((o) => (
-            <button
+            <WhyButton
               key={o.id}
-              disabled={!o.enabled}
+              on={o.enabled}
+              reason={o.reason}
               title={effectTitle(o)}
               onClick={() => {
                 // 落点走效果自己的待选（先选部署点、再选格），手上正选着的组先放下，免得点格时放错。
@@ -2572,7 +2588,7 @@ function StatusDeploy({
             >
               {o.label}
               {o.cost && <small>{o.cost}</small>}
-            </button>
+            </WhyButton>
           ))}
         </span>
       )}
@@ -2952,16 +2968,17 @@ function EffectButtons({ view, run }: { view: TableView; run: Run }) {
   return (
     <span className="hud-effects">
       {effects.map((o) => (
-        <button
+        <WhyButton
           key={o.id}
           className="hud-end"
-          disabled={!o.enabled}
+          on={o.enabled}
+          reason={o.reason}
           title={effectTitle(o)}
           onClick={() => void run({ type: "effect.activate", effectId: o.id, requestId: newId(), seq: view.seq })}
         >
           <span>{o.label}</span>
           {o.cost && <small>{o.cost}</small>}
-        </button>
+        </WhyButton>
       ))}
     </span>
   );
@@ -3258,25 +3275,26 @@ function ActivationStatus({
       <span className="hud-btns">
         {showButtons &&
           actions.map((b) => (
-            <button key={b.type} className="hud-act" disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
+            <WhyButton key={b.type} className="hud-act" on={b.enabled} reason={b.enabled ? null : b.title} title={b.title} onClick={handlers[b.type]}>
               {b.label}
               {b.note && <small>{b.note}</small>}
-            </button>
+            </WhyButton>
           ))}
         {showButtons &&
           current &&
           discardIds.map((id) => {
             const c = pkg.conditions.find((x) => x.id === id);
             return (
-              <button
+              <WhyButton
                 key={id}
                 className="hud-end"
-                disabled={!discardEnabled}
-                title={discardEnabled ? `花 1 个行动弃置${c ? zhName(c) : "这个状态"}` : (discardReason ?? "")}
+                on={discardEnabled}
+                reason={discardReason}
+                title={`花 1 个行动弃置${c ? zhName(c) : "这个状态"}`}
                 onClick={() => void run({ type: "figure.conditionDiscard", figureId: current.id, conditionId: id })}
               >
                 解除{c ? zhName(c) : id}
-              </button>
+              </WhyButton>
             );
           })}
         {placement && placement.edgeIds.length > 0 && (

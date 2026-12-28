@@ -1497,8 +1497,8 @@ class Board3D {
     const lift = 0.07;
     for (const m of marks ?? []) {
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
-      // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）。
-      const color = m.cell ? REACH : CHOICE;
+      // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）；目标说的那几个用强调色（.seek）。
+      const color = m.seek ? ACCENT : m.cell ? REACH : CHOICE;
       this.choiceLayer.add(flatSquare(x, y, s, s, color, m.hot ? 0.28 : 0.1, lift));
       // 线宽、虚线长短按 2D 的描边折成格子比例（一格 48 像素）；实线的横边两头各伸出半个线宽，补上四个角。
       const t = m.hot ? 0.07 : 0.045;
@@ -2009,6 +2009,7 @@ class Board3D {
 
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
+    this.point(null);
     // 第二根手指落下就不拖了，和 2D 一样（ZS-033）。先按住的是空地时镜头没停，接着就能双指缩放。
     if (this.down || !e.isPrimary) return this.cancelDrag();
     const pick = this.pick(e);
@@ -2060,7 +2061,22 @@ class Board3D {
     this.showGhost(b ? [b.x, b.y] : null, b?.w, b?.h);
   }
 
-  private onLeave = () => this.showLanding(null);
+  private onLeave = () => {
+    this.showLanding(null);
+    this.point(null);
+  };
+
+  private pointed = "";
+  /** 鼠标指着的棋子、标记或门换了就说一声，旁边写出名字。 */
+  private point(pick: Pick | null, at?: { clientX: number; clientY: number }) {
+    const named = pick && at && (pick.kind === "figure" || pick.kind === "token" || pick.kind === "door") ? { kind: pick.kind, id: pick.id } : null;
+    const key = named ? `${named.kind}:${named.id}` : "";
+    if (this.pointed === key) return;
+    this.pointed = key;
+    if (!named) return this.latest.current.onPoint?.(null);
+    const box = this.box.getBoundingClientRect();
+    this.latest.current.onPoint?.({ ...named, x: at!.clientX - box.left, y: at!.clientY - box.top - 14 });
+  }
 
   private queueHover(e: PointerEvent) {
     if (this.hoverQueued) return;
@@ -2075,7 +2091,9 @@ class Board3D {
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" || this.fixedToken(pick) ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
       this.hoverSlot(pick?.kind === "slot" ? pick.id : null);
-      this.hoverHint(at, pick?.kind === "rotate" ? this.latest.current.rotations?.find((r) => r.key === pick.id)?.title : undefined);
+      if (mouse) this.point(pick, at);
+      // 名字旁边已经带上这格的说明，原生提示就不再写一遍。
+      this.hoverHint(at, pick?.kind === "rotate" ? this.latest.current.rotations?.find((r) => r.key === pick.id)?.title : this.pointed ? "" : undefined);
     });
   }
 

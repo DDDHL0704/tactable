@@ -644,6 +644,9 @@ select {
   .side-right > .goals .goal-side h4 {
     line-height: 1.6;
   }
+  .side-right > .goals .goal-seek {
+    padding-block: 7px;
+  }
   .side-right > .log-box {
     min-height: 60vh;
     padding-top: 10px;
@@ -5866,12 +5869,27 @@ a.button.primary {
   gap: 4px;
   color: var(--text-2);
 }
+/* 指着或点一下，地图上把这几个框出来。整行是按钮，看着还是一行字。 */
+.goal-seek {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  color: inherit;
+}
 .goal-hp {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 8px;
-  margin-left: 10px;
 }
 .mission {
   padding: 4px 16px;
@@ -6735,6 +6753,77 @@ button:disabled .deploy-cost {
 }
 .choice-mark.cell.hot {
   fill: rgba(var(--reach), 0.22);
+}
+/* 目标里说的就是这几个：强调色，一明一暗，不是要点的准星。 */
+.choice-mark.seek {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: none;
+  animation: seek 1s ease-in-out infinite;
+}
+@keyframes seek {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-mark.seek {
+    animation: none;
+  }
+}
+/* 鼠标指着的棋子、标记、门叫什么：贴在它上方，不接点击。 */
+.map-tip {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-50%, calc(-100% - 8px));
+  width: max-content;
+  max-width: 240px;
+  display: grid;
+  gap: 2px;
+  padding: 5px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.map-tip.under {
+  transform: translate(-50%, 36px);
+}
+.map-tip b {
+  font-size: 14px;
+  color: var(--text);
+}
+/* 灰按钮点一下，原因写在它下面；浮在地图上，不把状态条撑高。 */
+.why-box {
+  position: relative;
+  display: inline-flex;
+}
+.why-box > button {
+  flex: 1;
+  opacity: 0.5;
+}
+.why {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: min(260px, 60vw);
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  font: 400 13px/1.5 var(--font-ui);
+  white-space: normal;
+  color: var(--text);
+}
+.why.left {
+  left: auto;
+  right: 0;
 }
 /* 逐枚放置已选的格子（#251）：实线框加选取序号，和还没选的准星区分开。 */
 .picked-marks rect {

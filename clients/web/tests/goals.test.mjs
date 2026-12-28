@@ -49,7 +49,7 @@ test("服务器没给进度时，还是看得到剩几台、几位英雄负伤",
 test("盖着的标记不说有几点生命，打满伤害留在原地的不算剩下的", () => {
   const v = missionView("p2");
   const tokens = v.tokens.map((t) => (t.id === "term0" ? { ...t, faceUp: false } : t.id === "term1" ? { ...t, damage: 7, incapacitated: true } : t));
-  assert.deepEqual(breakables({ ...v, tokens }, tokenDefs), [{ name: "终端", left: 1, hp: [{ now: 7, max: 7, count: 1 }] }]);
+  assert.deepEqual(breakables({ ...v, tokens }, tokenDefs), [{ name: "终端", ids: ["term2"], left: 1, hp: [{ now: 7, max: 7, count: 1 }] }]);
   assert.equal(woundedHeroes({ ...v, mode: "skirmish" }, isHero), null);
 });
 

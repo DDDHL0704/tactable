@@ -6,6 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
 import type { Base } from "./landing";
+import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { onLitCell, pressedOn, type Aim } from "./tap";
@@ -30,8 +31,9 @@ export type MapViewProps = {
    * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
    * 带 tokenId 的（剧情检定选目标标记，#666）同格叠着几枚时，准星只框那一枚。
    * 带 cell 的是站着棋子的待选落点（#833、#851），框成可落格的颜色，不是攻击准星。
+   * 带 seek 的只是告诉人“目标说的是这几个”，不能点选，用强调色画。
    */
-  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean }[];
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean }[];
   /** 轮末逐枚移动危险标记时正在挪的那枚（#1060）：单独描一圈，和它能去的可落格对上。 */
   movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
@@ -102,6 +104,8 @@ export type MapViewProps = {
   onTokenDrop?: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
+  /** 鼠标指着的棋子、标记或门换了（没指着是 null）：旁边写出它的名字，见 MapTip。 */
+  onPoint?: (at: Pointed | null) => void;
   /** 点门（传点中的门边和落点那一格）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
   onDoorClick?: (edgeId: string, at?: { x: number; y: number }) => void;
   /** 现在点哪里有结果：指尖落在这些格子里时，不让给旁边的门和标记，见 tap.ts。 */
@@ -589,6 +593,7 @@ export function MapView(props: MapViewProps) {
     if (e.button !== 0) return;
     // 第二根手指落下就不是在拖棋子了（ZS-033）：以前会改成拖它按到的标记，第一根手指一松就把标记挪走。
     // 手指全部离开之前 isPrimary 一直是 false，中途换手指也不会又拖起来。
+    pointAt(null);
     if (drag.current || !e.isPrimary) return cancelDrag();
     let target = (e.target as Element).closest(TAPPABLE);
     // 指尖落在要点的亮格里：手机浏览器可能已经把 target 让给了旁边的门，按坐标重新认一次（RE-014）。用鼠标时两次认到的一样。
@@ -613,8 +618,22 @@ export function MapView(props: MapViewProps) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
+  // 鼠标正指着哪个棋子、标记或门，换了才说一声。按着拖的时候不说。
+  const pointed = useRef("");
+  const pointAt = (e: React.PointerEvent | null) => {
+    const el = e?.pointerType === "mouse" ? (e.target as Element).closest("[data-figure],[data-token],[data-door]") : null;
+    const kind = (["figure", "token", "door"] as const).find((k) => el?.hasAttribute(`data-${k}`));
+    const id = kind ? el!.getAttribute(`data-${kind}`)! : "";
+    if (pointed.current === `${kind}:${id}`) return;
+    pointed.current = `${kind}:${id}`;
+    if (!kind) return props.onPoint?.(null);
+    const [at, box] = [el!.getBoundingClientRect(), boxRef.current!.getBoundingClientRect()];
+    props.onPoint?.({ kind, id, x: at.left + at.width / 2 - box.left, y: at.top - box.top });
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (!d) pointAt(e);
     if (props.landing && e.pointerType === "mouse") {
       const c = cellAt(e.clientX, e.clientY);
       setOver((o) => (o?.[0] === c?.[0] && o?.[1] === c?.[1] ? o : c));
@@ -698,7 +717,10 @@ export function MapView(props: MapViewProps) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerLeave={() => setOver(null)}
+      onPointerLeave={() => {
+        setOver(null);
+        pointAt(null);
+      }}
       // 系统手势、来电打断时没有 pointerup。
       onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
@@ -737,7 +759,7 @@ export function MapView(props: MapViewProps) {
           {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
-          {props.onDoorClick && <DoorHits map={map} hints={props.hints} />}
+          {props.onDoorClick && <DoorHits map={map} />}
           {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
@@ -765,7 +787,7 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} hints={props.hints} zoom={view.k} />}
+          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.hurt.map((h) => (
@@ -791,7 +813,7 @@ export function MapView(props: MapViewProps) {
                 const half = place ? (place.top ? CELL / 2 - 4 : 14) * place.s : CELL / 2 - 2;
                 const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
                 const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
-                return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
+                return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.seek ? " seek" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
               })}
             </g>
           )}
@@ -1034,7 +1056,7 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
  * 有板块贴图、门的标注藏起来时也能点，和 3D 一样。
  * 它和门中间的小牌盖住了通行提示那一层，谁能穿过要由它们自己说。
  */
-export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
+export function DoorHits({ map }: { map: MapDef }) {
   return (
     <g>
       {map.edges
@@ -1043,12 +1065,7 @@ export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
           const s = edgeSegment(e.id);
           if (!s) return null;
           const [x1, y1, x2, y2] = s.map((v) => v * CELL);
-          const hint = edgeHint(hints, e.id);
-          return (
-            <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2}>
-              {hint && <title>{hint}</title>}
-            </line>
-          );
+          return <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2} />;
         })}
     </g>
   );
@@ -1059,7 +1076,7 @@ export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
  * 门边常站着棋子，小牌压在棋子上面画，免得被挡住。
  * 开着的门不能攻击、锁也不起作用，不标。
  */
-function DoorBadges({ doors, hints, zoom }: { doors: DoorObject[]; hints?: MapHint[]; zoom: number }) {
+function DoorBadges({ doors, zoom }: { doors: DoorObject[]; zoom: number }) {
   return (
     <g>
       {doors
@@ -1067,10 +1084,8 @@ function DoorBadges({ doors, hints, zoom }: { doors: DoorObject[]; hints?: MapHi
         .map((d) => {
           const hp = d.health === null ? null : Math.max(0, d.health - d.damage);
           const h = barFont(zoom) + 2;
-          const hint = edgeHint(hints, d.edgeIds[0]);
           return (
             <g key={d.id} className="door-badge" data-door={d.edgeIds[0]} transform={`translate(${d.cx * CELL} ${d.cy * CELL})`}>
-              {hint && <title>{hint}</title>}
               {d.shut && (
                 <>
                   <rect className="door-lock" x={-10} y={-8} width={20} height={16} rx={8} />
@@ -1240,9 +1255,7 @@ export function CellHints({ hints, tags }: { hints: MapHint[]; tags: boolean }) 
   );
 }
 
-const edgeHint = (hints: MapHint[] | undefined, edgeId: string) => hints?.find((h) => h.edgeId === edgeId)?.text;
-
-/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门；门上的说明由点击区自己带。 */
+/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门；门上的说明跟着门的名字一起写（见 MapTip）。 */
 function EdgeHints({ hints }: { hints: MapHint[] }) {
   return (
     <g className="map-hints">
@@ -1492,7 +1505,6 @@ function FigureMark(p: {
   const transform = pl ? `translate(${cx + pl.dx * CELL} ${cy + pl.dy * CELL}) scale(${pl.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g className={cls} data-figure={f.id} transform={transform}>
-      {f.flags.incapacitated && <title>失去行动能力</title>}
       <ellipse className="figure-shadow" cx={cx + 2} cy={cy + 5} rx={round ? r + 2 : w / 2 - 4} ry={round ? r : h / 2 - 6} />
       {p.selected && round && <circle className="select-ring" cx={cx} cy={cy} r={r + 8} />}
       <Base className="figure-base" fill={`url(#g-base-${f.owner})`} />
