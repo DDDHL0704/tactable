@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
@@ -9,6 +11,54 @@ namespace Tactable.Server.Tests;
 
 public sealed class CommandPlayTests
 {
+    [Fact]
+    public async Task CommandPreviewIsPrivateAndDoesNotPublishAView()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var package = demo with
+        {
+            Id = "private-hand",
+            Cards = demo.Cards.Select(c => c.Id is "p1-card-01" or "p1-card-02" ? c with { Deck = "command" } : c).ToArray()
+        };
+        using var result = await http.PutAsJsonAsync("/api/packages/private-hand", package, token);
+        result.EnsureSuccessStatusCode();
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await using var observer = new TableSession(app);
+        await red.Join(room, "红队", "p1", token);
+        await blue.Join(room, "蓝队", "p2", token);
+        await observer.Connect(room, "旁观", token);
+        var before = await red.Apply(new { type = "card.add", defId = "p1-card-01", zoneId = "p1-hand" }, token);
+        var other = await blue.View(v => v.Seq == before.Seq, token);
+        var watching = await observer.View(v => v.Seq == before.Seq, token);
+        var cardId = Assert.Single((await red.Commands(token)).Cards).CardId;
+        Assert.Empty((await blue.Commands(token)).Cards);
+        Assert.False((await blue.Commands(token, new { cardId })).CanSubmit);
+        await Assert.ThrowsAsync<HubException>(() => observer.Commands(token));
+
+        // 固定同一份房间快照，只换暗牌。两种非持牌视角的完整推送内容都应相同。
+        var state = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive());
+        var hand = state.Board.Zones.Single(z => z.Id == "p1-hand");
+        var players = new[] { Guid.Parse(blue.PlayerId), Guid.Parse(observer.PlayerId) };
+        string[] PublicViews() => players.Select(p => JsonSerializer.Serialize(state.View(p, []), Database.Json)).ToArray();
+        var original = PublicViews();
+        hand.Cards[0] = hand.Cards[0] with { DefId = "p1-card-02" };
+        Assert.Equal(original, PublicViews());
+
+        var next = await red.Apply(new { type = "card.playCommands", plays = new[] { new { cardId } } }, token);
+        Assert.Equal(before.ViewOrder + 1, next.ViewOrder);
+        Assert.Equal(other.ViewOrder + 1, (await blue.View(v => v.Seq == next.Seq, token)).ViewOrder);
+        Assert.Equal(watching.ViewOrder + 1, (await observer.View(v => v.Seq == next.Seq, token)).ViewOrder);
+        Assert.Empty((await red.Commands(token)).Cards);
+        await red.Apply(new { type = "undo" }, token);
+        Assert.True((await red.Commands(token, new { cardId })).CanSubmit);
+    }
+
     [Theory]
     [InlineData("p1", "红方")]
     [InlineData("p2", "蓝方")]
@@ -74,14 +124,24 @@ public sealed class CommandPlayTests
         await game.Red.Apply(new { type = "card.add", defId = "strike", zoneId = "p1-hand" }, game.Token);
         var view = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
         var cardId = view.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == "strike").Id;
+        var preview = await game.Red.Invoke<JsonElement>("QueryCommandPlays", [Array.Empty<object>()], game.Token);
+        Assert.Equal(view.ViewOrder, preview.GetProperty("viewOrder").GetInt64());
+        var option = preview.GetProperty("cards").EnumerateArray().Single(c => c.GetProperty("cardId").GetString() == cardId);
+        Assert.Equal(adjacent, option.GetProperty("playable").GetBoolean());
+        Assert.Equal(adjacent, option.GetProperty("figureIds").EnumerateArray().Any(id => id.GetString() == red.FigureIds[0]));
+        Assert.False(option.TryGetProperty("queueOnlyFigureIds", out _));
         var result = await game.Red.Do(new { type = "card.playCommands",
             plays = new[] { new { cardId, figureId = red.FigureIds[0] } }, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
         Assert.Equal(adjacent, result.Ok);
         if (adjacent)
             return;
         Assert.Equal("现在没有合法目标，或不满足这张牌的使用条件", result.Error);
+        Assert.Equal(result.Error, option.GetProperty("reason").GetString());
         var blueView = await game.Restart();
         Assert.DoesNotContain(blueView.Zones.SelectMany(z => z.Cards), c => c.DefId == "strike");
+        var restored = Assert.Single((await game.Red.Commands(game.Token)).Cards, c => c.CardId == cardId);
+        Assert.False(restored.Playable);
+        Assert.Equal(result.Error, restored.Reason);
     }
 
     [Theory]

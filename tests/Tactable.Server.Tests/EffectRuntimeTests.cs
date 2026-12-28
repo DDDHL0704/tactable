@@ -16092,8 +16092,12 @@ public sealed class EffectRuntimeTests
         Assert.False((await red.Do(Play(1, actor), token)).Ok);
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         Assert.False((await red.Do(Play(1, other), token)).Ok);
-        Assert.False((await red.Do(Play(0, actor), token)).Ok);
+        var far = (await red.Commands(token)).Cards.Single(c => c.CardId == hand[0].Id);
+        Assert.False(far.Playable);
+        Assert.Equal("没有相邻的敌方棋子", far.Reason);
+        Assert.Equal(far.Reason, (await red.Do(Play(0, actor), token)).Error);
         await red.Apply(new { type = "figure.move", figureId = enemy, x = 3, y = 1, reason = "调整站位" }, token);
+        Assert.Contains(actor.FigureIds[0], (await red.Commands(token)).Cards.Single(c => c.CardId == hand[0].Id).FigureIds);
         var held = await red.Apply(Play(0, actor), token);
         Assert.Equal(1, held.Action.ActionsLeft);
         Assert.DoesNotContain(await Reach(enemy, 2), c => c.Cost > 0);
@@ -16146,8 +16150,12 @@ public sealed class EffectRuntimeTests
         var cardId = hand.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
-        Assert.False((await red.Do(play, token)).Ok);
+        var missing = Assert.Single((await red.Commands(token)).Cards);
+        Assert.False(missing.Playable);
+        Assert.Equal("视线内需要同时有友方和敌方棋子", missing.Reason);
+        Assert.Equal(missing.Reason, (await red.Do(play, token)).Error);
         await red.Apply(new { type = "figure.move", figureId = enemy.FigureIds[0], x = 1, y = 2, reason = "调整站位" }, token);
+        Assert.Contains(actor.FigureIds[0], Assert.Single((await red.Commands(token)).Cards).FigureIds);
         var a = ally.FigureIds[0];
         var b = enemy.FigureIds[0];
         var first = await red.Apply(play, token);
@@ -16394,6 +16402,17 @@ public sealed class EffectRuntimeTests
         }
         else
         {
+            var figureId = actor.FigureIds[0];
+            var options = await red.Commands(token);
+            Assert.All(options.Cards, card =>
+            {
+                Assert.False(card.Playable);
+                Assert.Equal(figureId, Assert.Single(card.QueueOnlyFigureIds!));
+            });
+            var partial = await red.Commands(token, new { cardId = a, figureId });
+            Assert.False(partial.CanSubmit);
+            Assert.Contains(figureId, partial.Cards.Single(c => c.CardId == b).FigureIds);
+            Assert.True((await red.Commands(token, new { cardId = a, figureId }, new { cardId = b, figureId })).CanSubmit);
             Assert.False((await red.Do(Play(a), token)).Ok);
             Assert.False((await red.Do(Play(b), token)).Ok);
             Assert.False((await red.Do(Play(a, a), token)).Ok);
@@ -17093,6 +17112,7 @@ public sealed class EffectRuntimeTests
         var view = await red.Apply(new { type = "card.add", defId = id, zoneId = "p1-hand" }, token);
         var cardId = view.Zones.Single(z => z.Id == "p1-hand").Cards.Single().Id;
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = user.FigureIds[0] } } };
+        Assert.False(Assert.Single((await red.Commands(token)).Cards).Playable);
         Assert.False((await red.Do(play, token)).Ok);
         var defending = use == "defender";
         var actor = defending ? blue : red;
@@ -17106,6 +17126,7 @@ public sealed class EffectRuntimeTests
         await actor.Apply(new { type = "activation.start", groupId = from.Id }, token);
         if (use == "action")
         {
+            Assert.Contains(user.FigureIds[0], Assert.Single((await red.Commands(token)).Cards).FigureIds);
             view = await red.Apply(play, token);
             Assert.Equal(1, view.Action.ActionsLeft);
             Assert.Empty(view.Rolls);
@@ -17180,8 +17201,12 @@ public sealed class EffectRuntimeTests
         var cardId = Assert.Single(Cards(added, "hand")).Id;
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId } } };
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var unavailable = Assert.Single((await red.Commands(token)).Cards);
+        Assert.False(unavailable.Playable);
+        Assert.Equal("当前激活棋子的移动点不足", unavailable.Reason);
         Assert.Contains("移动点", (await red.Do(play, token)).Error);
         var move = await red.Apply(new { type = "action.move" }, token);
+        Assert.Contains(figureId, Assert.Single((await red.Commands(token)).Cards).FigureIds);
         var view = await red.Apply(play, token);
         if (mode == "cancel")
         {
@@ -17332,6 +17357,10 @@ public sealed class EffectRuntimeTests
             await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-03" }, token);
         var start = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
         var play = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
+        var option = Assert.Single((await red.Commands(token)).Cards);
+        Assert.Equal(mode != "isolated", option.FigureIds.Contains(actor.FigureIds[0]));
+        if (mode == "isolated")
+            Assert.Equal("没有相邻的友方棋子", option.Reason);
         if (mode == "isolated")
         {
             Assert.Equal("没有相邻的友方棋子", (await red.Do(play, token)).Error);
@@ -17412,6 +17441,7 @@ public sealed class EffectRuntimeTests
         var cardId = Zone(hand, "p1-hand").Cards.Single().Id;
         var borrow = new { type = "card.playCommands", plays = new[] { new { cardId, figureId = actor.FigureIds[0] } } };
         await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.Equal("对手弃牌堆没有可借用的指令牌", Assert.Single((await red.Commands(token)).Cards).Reason);
         if (mode == "empty")
         {
             Assert.Equal("对手弃牌堆没有可借用的指令牌", (await red.Do(borrow, token)).Error);
@@ -17422,6 +17452,7 @@ public sealed class EffectRuntimeTests
         var first = Zone(await blue.Apply(add, token), discard).Cards.Single().Id;
         var id = mode == "choose" ? Zone(await blue.Apply(add, token), discard).Cards.Last().Id : first;
         Assert.False((await red.Do(Play(id), token)).Ok);
+        Assert.Contains(actor.FigureIds[0], Assert.Single((await red.Commands(token)).Cards).FigureIds);
         var view = await red.Apply(borrow, token);
         if (mode == "choose")
         {
@@ -17434,6 +17465,9 @@ public sealed class EffectRuntimeTests
         Assert.Equal(id, Assert.Single(Zone(view, "p1-hand").BorrowedCommandIds!));
         Assert.Null(Zone(await blue.View(v => v.Seq == view.Seq, token), "p1-hand").BorrowedCommandIds);
         Assert.Contains(Zone(view, discard).Cards, c => c.Id == id);
+        var borrowed = Assert.Single((await red.Commands(token)).Cards);
+        Assert.Equal(id, borrowed.CardId);
+        Assert.True(borrowed.WithoutFigure);
         if (mode is "expired" or "removed")
         {
             if (mode == "expired")
@@ -17724,6 +17758,8 @@ public sealed class EffectRuntimeTests
                 if (mode == "spent")
                     for (var i = 0; i < 2; i++)
                         await red.Apply(new { type = "action.move" }, token);
+                var preview = await red.Commands(token, play.plays[0]);
+                Assert.Equal(mode is not ("empty" or "spent" or "wrongUser" or "wrongTag"), preview.CanSubmit);
                 if (mode is "empty" or "spent" or "wrongUser" or "wrongTag")
                 {
                     Assert.False((await red.Do(play, token)).Ok);

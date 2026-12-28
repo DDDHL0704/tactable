@@ -7,6 +7,7 @@ internal sealed class RoomPush(HubCallerContext caller, IClientProxy proxy, ILog
     private const int Limit = 16;
     private int queued;
     private long viewOrder;
+    public long ViewOrder => viewOrder;
 
     // 进房响应和推送共用同一连接内的顺序。待选、聊天、换座不会推进操作序号。
     public TableView Stamp(TableView view) => view with { ViewOrder = ++viewOrder };

@@ -102,6 +102,7 @@
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
+| `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
 | `Chat(text)` | 无 | 聊天，进 `view.chat` |
 
@@ -114,6 +115,12 @@
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
+
+`QueryCommandPlays` 只接收一个数组参数，格式同 `card.playCommands.plays`，即已选的 `[{cardId, figureId?}]`，初始传 `[]`。须已入座。手牌面板打开、已选项改变或收到新视图时按需查询。只采用当前连接、当前选项和最新 `View.viewOrder` 对应的结果，过期就丢弃重查。撤销、重连后按新视图重查。
+
+- `viewOrder` 是本连接现有的视图顺序。`canSubmit` 表示当前已选的整批能否提交，空数组为 false。`reason` 为拒绝原因，成功时为空。不能主动出牌或已选牌失效时可返回空的 `cards`。响应、取消和后续选模板仍走原待选。
+- `cards` 按本席手牌及可借用的指令牌实例返回 `{cardId, playable, figureIds, withoutFigure, reason, queueOnlyFigureIds?}`。`playable` 表示加上这张牌就可以提交。`figureIds` 是可用的棋子实例，`withoutFigure` 为 true 时直接省略棋子。不能直接打出时，`reason` 给最接近可用的棋子被拒的原因。
+- `queueOnlyFigureIds` 仅在存在可先加入组合的棋子时发送。这些棋子也要点亮，加入后重查，用 `canSubmit` 控制整批提交。一次查询最多试 64 次补牌，达到上限时保留可能的组合。实际出牌仍由服务端按提交时的局面校验。
 
 轮到哪方通过双方的 `View.activationTurn` 同步。当前激活通过 `View.activation` 同步。它包含 `groupId, seat, figureId, actionsLeft, doneFigureIds`。没有当前激活时可省略或为 null。部署组同时同步 `activationTokens` 和 `activationsUsed`。生命补偿通过棋子实例的 `health` 同步。
 
