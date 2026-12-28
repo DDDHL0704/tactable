@@ -83,7 +83,7 @@ import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
-import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, turnedUp, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
+import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, seekTime, turnedUp, withObjectHealth, type DoorActor, type DoorObject, type Seek } from "./objects";
 import { DetailSheet } from "./DetailSheet";
 import { HeroVitals, HeroWeapons, UnitBasics } from "./HeroVitals";
 import { Kit } from "./Kit";
@@ -1110,14 +1110,14 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
   const occupiedWalk = myChoice || targeting || interacting || doorMode ? [] : (walkCells ?? []).filter(occupied);
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
-  // still：标记刚翻开时自己框的。不挪地图，免得抢走正在选的落点；人多半先看剧情窗，多留一会儿。
-  const [seek, setSeek] = useState<{ ids: string[]; hold: boolean; still?: boolean } | null>(null);
+  // still：标记刚翻开时自己框的。不挪地图，免得抢走正在选的落点；地图露出来以后多留一会儿。
+  const [seek, setSeek] = useState<Seek | null>(null);
+  const seekLeft = seekTime(seek, { stage: stageOn, story: storyOn, recap: recapOn });
   useEffect(() => {
-    // 翻标记常要先检定，过程面板盖着地图时不计时，收起来才开始算。
-    if (!seek?.hold || stageOn) return;
-    const t = setTimeout(() => setSeek(null), seek.still ? 12000 : 4000);
+    if (seekLeft === null) return;
+    const t = setTimeout(() => setSeek(null), seekLeft);
     return () => clearTimeout(t);
-  }, [seek, stageOn]);
+  }, [seek, seekLeft]);
   // 问号换成正面没有动静：把刚翻开的这几枚框出来，找得到是哪个变了。
   const lastTokens = useRef(view.tokens);
   useEffect(() => {

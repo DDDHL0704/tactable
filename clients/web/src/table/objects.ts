@@ -126,6 +126,19 @@ export function withObjectHealth(tokens: Token[], t: Token): Token {
 export const turnedUp = (before: Token[], now: Token[]) =>
   now.filter((t) => t.faceUp && before.some((b) => b.id === t.id && !b.faceUp)).map((t) => t.id);
 
+/** 地图上框出来的标记。hold 是点了目标或刚翻开的，自己收；still 是刚翻开的，不挪地图。 */
+export type Seek = { ids: string[]; hold: boolean; still?: boolean };
+
+/**
+ * 框还要留多少毫秒；null 是先不计时。
+ * 刚翻开的，等过程面板、剧情窗、轮末播报都收起、看得到地图了才开始算；自己点目标的只等过程面板。
+ */
+export function seekTime(seek: Seek | null, over: { stage: boolean; story: boolean; recap: boolean }): number | null {
+  if (!seek?.hold || over.stage) return null;
+  if (!seek.still) return 4000;
+  return over.story || over.recap ? null : 12000;
+}
+
 /** 开着的门、失能的门不能攻击；拆掉的已经不在列表里。 */
 export const canAttackDoor = (d: DoorObject) => d.health !== null && !d.open && !d.incapacitated;
 
