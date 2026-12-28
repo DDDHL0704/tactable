@@ -189,9 +189,11 @@ export function StoryGallery() {
   };
   localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
-  // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图就随便取）。
-  const sdCards = list("sd").length ? list("sd") : (pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : pkg.cards).slice(0, 6).map((c) => c.id);
-  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: [], chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
+  // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图，先取任务牌）。
+  const someCards = pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : [...pkg.cards].sort((a, b) => Number(b.deck === "mission") - Number(a.deck === "mission"));
+  const sdCards = list("sd").length ? list("sd") : someCards.slice(0, 6).map((c) => c.id);
+  // 前两个候选配上任务牌，其余的只有名字，两种格子摆在一起看。
+  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: progress.next.slice(0, 2).map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })), chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
   const sdState: SideDeckState | null =
     deckMode === "pre"
       ? { built: true, revealed: [], remaining: 12, needsChoice: false }
@@ -239,7 +241,7 @@ export function StoryGallery() {
           ) : (
             <>
               <Journey
-                book={book}
+                book={{ ...book, preparation: { decks: [], sideDeck: sdConfig } }}
                 progress={{ ...progress, you: seat }}
                 pkg={pkg}
                 onStart={() => go({ s: "brief" })}

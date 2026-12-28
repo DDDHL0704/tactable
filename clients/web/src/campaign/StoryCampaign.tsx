@@ -1,6 +1,6 @@
 // 战役页上和故事书有关的两块：新建战役时选故事书，存档页上的战役星图。
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Seat, UnitDef } from "../api/types";
 import { woundedFace } from "../table/activation";
@@ -10,7 +10,10 @@ import { MapCover } from "../table/MapThumb";
 import { usePinned, ZoomArt } from "../table/Peek";
 import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
 import { roomEntry } from "./activeChoices";
+import { useCardLook } from "./cardLook";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
+import { MissionFace, missionCard } from "./MissionFace";
+import { cardIndex } from "./Preparation";
 import { bookName, cn, reserving, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
 
@@ -544,15 +547,27 @@ export function Journey(props: {
   // 按钮都放在星图上面固定的地方，星图只管看（审计第 20 条）：只有一个候选时就是一个按钮；
   // 几个候选时逐个列出名字和按钮。分岔点（候选太多）在星图上只写个数，名字一直列出来，没按钮的一方也看得到。
   const single = candidates.length === 1 ? choiceAct(candidates[0], missionKind(candidates[0])) : null;
-  const listed = candidates.length > 1 && (stops.some((st) => st.fork) || candidates.some((id) => choiceAct(id, missionKind(id)))) ? candidates : null;
+  // 每个候选配上自己的任务牌，两席都看得到在挑什么。整备没做完时只是预告，照旧只写名字。
+  const { look, layer } = useCardLook("p2");
+  const cards = useMemo(() => cardIndex(pkg?.cards), [pkg]);
+  const faces = new Map(
+    hold ? [] : candidates.flatMap((id) => {
+      const card = missionCard(book, id, agendaSides.has(id) || missionKind(id) === "forced", cards, pkg?.units ?? []);
+      return card ? [[id, <MissionFace id={id} name={title(id)} orig={origName(scenario(id))} card={card} look={look} />] as const] : [];
+    }),
+  );
+  const listed = candidates.length > 1 && (faces.size > 0 || stops.some((st) => st.fork) || candidates.some((id) => choiceAct(id, missionKind(id)))) ? candidates : null;
   const tools = waiting || skipId || canWiden || canRegister;
   // 现在要做的事一条说清：左边是哪一关（或在等谁、要选什么），右边是按钮。放在最上面，打开页面第一眼就是它。
   const acts = activeRoomId || single || tools;
   const lead = nowText || (activeRoomId && progress.active ? title(progress.active) : single ? title(candidates[0]) : null);
   const mine = Boolean(activeRoomId || single || progress.choice?.id);
-  const now = (lead || acts) && (
+  // 只有一关可打：牌面直接摆在这一条里，上面写的就是任务名时不写两遍。
+  const face = candidates.length === 1 ? faces.get(candidates[0]) : undefined;
+  const now = (lead || acts || face) && (
     <div className={mine ? "jr-now mine" : progress.waitingFor ? "jr-now wait" : "jr-now"}>
-      {lead && <p>{lead}</p>}
+      {lead && !(face && lead === title(candidates[0])) && <p>{lead}</p>}
+      {face}
       {acts && (
         <div className="jr-acts">
           {activeRoomId ? (
@@ -607,15 +622,17 @@ export function Journey(props: {
   );
   // 能选的时候名单跟着上面那句“选什么”；整备期间只是预告，留在星图下面，不把整备台往下挤。
   const list = listed && (
-    <ul className="jr-choices">
+    <ul className={faces.size ? "jr-choices faced" : "jr-choices"}>
       {listed.map((id) => {
         const k = missionKind(id);
         const act = choiceAct(id, k);
         return (
-          <li key={id} className={`jr-choice ${k}${picking?.has(id) ? " picked" : ""}`}>
-            <span className="jr-name" title={origName(scenario(id))}>
-              {title(id)}
-            </span>
+          <li key={id} className={`jr-choice ${k}${picking?.has(id) ? " picked" : ""}${faces.has(id) ? " faced" : ""}`}>
+            {faces.get(id) ?? (
+              <span className="jr-name" title={origName(scenario(id))}>
+                {title(id)}
+              </span>
+            )}
             {act && <span className="jr-act">{act}</span>}
           </li>
         );
@@ -684,6 +701,7 @@ export function Journey(props: {
       </div>
       {deck}
       {hold && list}
+      {layer}
     </section>
   );
 }

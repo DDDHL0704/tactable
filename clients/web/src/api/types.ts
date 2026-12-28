@@ -215,6 +215,10 @@ export type CardPreparation = {
   sellFor?: number | null;
   agendaKind?: "secret" | "ongoing" | "sideMission" | "forcedMission" | null;
   missionId?: string | null;
+  /** 议程支线买下以后，英雄方先打完别的支线时指挥官方得到什么：一张牌，或一个、几个单位（第 12 节）。 */
+  otherSideMissionRewardCardDefId?: string | null;
+  otherSideMissionVillainUnitDefId?: string | null;
+  otherSideMissionVillainUnitDefIds?: string[] | null;
   /** 只用于部署选择的奖励，开任务时不上桌。 */
   deploymentOnly?: boolean | null;
   /** 英雄持有时的加成（#853）：modificationSlots 给这名英雄的每件武器多开几个改装槽。 */

@@ -63,6 +63,12 @@ const extraSides = ["盐仓暗哨", "渔市的口信", "废弃船坞", "信号�
 );
 storyPackage.scenarios.push(...extraSides);
 
+/** 任务牌的样例：第一段带小标题的几行会摆到选关的候选上，第二段是由头。 */
+storyPackage.cards.push(
+  { id: "m-old-store", name: "旧仓库的补给", deck: "mission", textZh: "地点\u3000灰港 · 仓库区。\n英雄\u3000码头工。\n支线任务「旧仓库的补给」。\n奖励\u3000「旧船钩」奖励牌。\n\n仓库的封条是新的，锁却是旧的。码头工认得那把锁，三年前是他亲手换上去的，钥匙一直没人来要。" },
+  { id: "m-fog-yard", name: "雾中货场", deck: "mission", textZh: "地点\u3000灰港 · 货场。\n支线任务「雾中货场」。\n奖励\u3000盟友「领航员」。\n\n雾里有人在挪箱子，挪了一夜。天亮以后少了十二只，谁也说不清是哪十二只，只有领航员在账本上画了个圈，托人把那一页捎了出来。" },
+);
+
 /** 选英雄的样例：两个出处的英雄（有疲劳值的才算英雄），没标出处的放最后。 */
 const hero = (id: string, name: string, source?: string) => ({
   id, name, source, side: "p2" as const, figures: 1, size: { w: 1, h: 1 }, health: 10, strain: 4, speed: 5,
