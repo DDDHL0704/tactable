@@ -9,7 +9,7 @@ import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
 import { RoundRecap } from "../table/RoundRecap";
 import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
-import { rewardLines, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
+import { rewardLines, sideName, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
 import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 
