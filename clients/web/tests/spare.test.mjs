@@ -52,9 +52,10 @@ test("提示认准结束激活那一步，再走一步就收起", () => {
   assert.equal(onStep({ left: 2, before: undefined }, "end").step, "end");
 });
 
-test("威胁写每轮涨多少，服务器没给就只写现有的", () => {
+test("威胁写每轮涨多少，不涨也写明，服务器没给就只写现有的", () => {
   const level = { id: "threat-level", name: "威胁等级", owner: "p1", value: 2 };
   assert.equal(text(ThreatValue, { value: 0, level, gain: 2 }), "威胁 0 ，每轮 +2");
+  assert.equal(text(ThreatValue, { value: 5, level, gain: 0 }), "威胁 5 ，本轮不涨");
   assert.equal(text(ThreatValue, { value: 3, level }), "威胁 3");
   assert.match(renderToStaticMarkup(createElement(ThreatValue, { value: 3, level })), /title="用来部署和增援（威胁等级 2）"/);
   assert.match(renderToStaticMarkup(createElement(ThreatCost, { cost: 2 })), /<svg.*<\/svg>2<\/i>$/);
