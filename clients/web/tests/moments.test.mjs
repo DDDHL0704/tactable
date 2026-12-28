@@ -79,7 +79,8 @@ test("同一枚的几件事一件接一件冒，记账用的状态不冒", () =>
   const up = stack([], list);
   assert.deepEqual(up.map((b) => b.row), [0, 1]);
   assert.deepEqual(stack(up, list).map((b) => b.row), [0, 1, 2, 3]);
-  // 前面的散了就从最低一行再来。
+  // 前面的散了、快散完了，就从最低一行再来。
+  assert.deepEqual(stack(up, list.slice(0, 1).map((b) => ({ ...b, start: b.start + 1400 }))).map((b) => b.row), [0, 1, 0]);
   assert.deepEqual(stack(up, list.map((b) => ({ ...b, start: b.start + 5000 }))).map((b) => b.row), [0, 1, 0, 1]);
   // 斜着挨在一起的两枚：下面那枚第二行的“击败”和上面那枚第一行一样高，“负伤”就往上让一行；隔开的、窄的不让。
   const near = (x, y, texts) => texts.map(([kind, text], n) => ({ id: `${x},${y}`, kind, text, key: `${x},${y}:${n}`, color: null, x, y, w: 1, h: 1, start: 0, delay: n * 380, row: 0 }));
