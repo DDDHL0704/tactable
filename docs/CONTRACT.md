@@ -1281,6 +1281,7 @@ type TableView = {
   viewOrder: number; // 当前连接的完整视图顺序，重连后重新计数
   seq: number; round: number; initiative: Seat; phase: "activation" | "status" | "resolution" | "ended";
   statusStarting?: true;                 // 战役状态阶段开始的待选尚未结清，仅供显示
+  threatPerRound?: number;               // 按当前局面进入状态阶段会增加的威胁，能确定为零时发 0
   statusEnding?: true;                   // 战役已确认部署和增援完成，仍在结算本轮，仅供显示
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
@@ -2381,6 +2382,8 @@ type StoryResultDef = {
 
 桌面只读提示随当前视图刷新。撤销、读档和重连后按该时刻的公开范围重算。旧内容没标进度时可不显示。
 
+- `TableView.threatPerRound` 按当前威胁等级、增长规则、盟友追加和上限依次计算。私下改变增长规则的剧本、公开区有可改变增量的响应、增长结算中、任务已结束或无法确定时省略。
+- `story.result.reason?: "roundLimit" | "heroesWounded" | "objective"` 表示到回合上限、英雄全部负伤或退出、达成目标。双方和旁观者相同。只在自动判定时记下能明确归类的公开条件。旧结局、手动结束、私有或原因不明时省略。
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
 - 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。

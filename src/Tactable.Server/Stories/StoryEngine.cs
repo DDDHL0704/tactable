@@ -723,7 +723,10 @@ internal sealed partial class StoryEngine
         state.DeployedFigures.UnionWith(board.Figures.Where(IsDeployed).Select(figure => figure.Id));
         if (!state.OpeningRulesPending && state.ResultId is null && script.Results.FirstOrDefault(result =>
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
+        {
+            state.ResultReason = PublicReason(result.When, timing);
             logs.Add(EndMission(result));
+        }
         return state.ResultId is not null;
     }
 
