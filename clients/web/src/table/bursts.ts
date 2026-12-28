@@ -57,11 +57,11 @@ function clash(a: Burst, b: Burst, row: number): boolean {
   return dx < (widthOf(a) + widthOf(b)) / 2 + 2 && dy < 26;
 }
 
-/** 摞上去：放在自己头上最低的、不压着别的字的一行，冒出来时还没散的字占着自己那一行。 */
+/** 摞上去：放在自己头上最低的、不压着别的字的一行，冒出来时还没散的字占着自己那一行；快散完的不算，免得新来的被顶得离棋子老远。 */
 export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
   const out = [...shown];
   for (const b of fresh) {
-    const there = out.filter((x) => x.start + x.delay + lifeOf(x) > b.start + b.delay);
+    const there = out.filter((x) => x.start + x.delay + lifeOf(x) * 0.87 > b.start + b.delay);
     let row = 0;
     while (there.some((x) => clash(x, b, row))) row++;
     out.push({ ...b, row });
