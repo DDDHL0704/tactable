@@ -6,7 +6,7 @@ import {
   type Combatant, type Lookup,
 } from "./attackPlan";
 import { zhName } from "./labels";
-import { Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow } from "./stageParts";
+import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 
 type Cell = { x: number; y: number };
@@ -110,34 +110,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   }, []);
-  // 键盘：回车攻击，Esc 回到选目标。在捕获阶段截住，桌面自己的 Esc 会把选目标也一起取消。
-  const keys = useRef({ attack, back });
-  keys.current = { attack, back };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // 剧情、设置这些窗口盖在上面时按键归它们，别让回车点到底下的“攻击”。
-      if (covered(panel.current)) {
-        if ((e.key === "Enter" || e.key === " ") && panel.current?.contains(document.activeElement)) e.preventDefault();
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        return keys.current.back();
-      }
-      if (e.key === "Tab") return keepInside(panel.current, e);
-      if (e.key !== "Enter") return;
-      // 用键盘点目标时手指还按着回车，连发的不算。
-      if (e.repeat) return e.preventDefault();
-      // 停在别的按钮上（换武器、挑骰子、换个目标）时，回车就是点那个按钮。
-      const on = document.activeElement;
-      if (on instanceof HTMLButtonElement && on !== go.current && panel.current?.contains(on)) return;
-      e.preventDefault();
-      void keys.current.attack();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  useDuelKeys(panel, go, { enter: () => void attack(), escape: back });
 
   if (!attacker || !me || !foe) return null;
   const only = p.weapons.length > 1 ? null : (preview?.weapon.name ?? p.weapons[0]?.label ?? null);
@@ -274,7 +247,7 @@ const About = ({ n, unit }: { n: string; unit: string }) => (
 );
 
 /** 一方：头像、名字、身上的状态，进攻方下面是武器。 */
-function Side({ who, foe, children }: { who: Combatant; foe?: boolean; children?: ReactNode }) {
+export function Side({ who, foe, children }: { who: Combatant; foe?: boolean; children?: ReactNode }) {
   return (
     <div className={`duel-side ${foe ? "foe" : ""} ${who.seat ?? "neutral"}`}>
       <Portrait who={who} />
@@ -397,22 +370,4 @@ function usePreview(query: AttackConfirmProps["queryPreview"], request: AttackPr
     // key 就是这次提问的全部内容。
   }, [key]);
   return { preview: got?.preview ?? null, stale: got?.key !== key };
-}
-
-/** 面板正中间是不是被别的窗口盖住了。 */
-function covered(box: HTMLElement | null) {
-  if (!box) return false;
-  const r = box.getBoundingClientRect();
-  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return top !== null && !box.contains(top);
-}
-
-/** Tab 在面板里转圈，不跑到后面的桌面上。 */
-function keepInside(box: HTMLElement | null, e: KeyboardEvent) {
-  const stops = [...(box?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];
-  const at = stops.indexOf(document.activeElement as HTMLElement);
-  if (!stops.length) return;
-  const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === stops.length - 1 ? 0 : at + 1;
-  e.preventDefault();
-  stops[next].focus();
 }

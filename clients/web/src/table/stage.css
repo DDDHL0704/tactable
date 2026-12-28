@@ -5,10 +5,13 @@
   /* 剧情和任务简报（35）要盖得住它。 */
   z-index: 34;
   background: rgba(5, 6, 8, 0.55);
+  /* 顶上对齐：确认换成过程、每行出来时，双方和骰子留在原处，只往下长。 */
+  align-items: start;
+  padding-top: clamp(16px, calc((100dvh - 600px) / 2), 140px);
 }
 .duel {
   width: min(680px, calc(100vw - 40px));
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 16px - clamp(16px, calc((100dvh - 600px) / 2), 140px));
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   background: var(--panel);
@@ -445,6 +448,220 @@ button.duel-die.empty {
   font-size: 17px;
 }
 
+/* ---- 战斗过程 ---- */
+
+/* 从确认面板原地变过来，不再弹一次。 */
+.duel.still {
+  animation: none;
+}
+/* 每一行演到了才出来：说明淡入，右边的结果压下来。 */
+.duel-row.in .duel-m,
+.duel-row.in .duel-v {
+  animation: duel-row-in 0.22s ease-out;
+}
+.duel-row.in .duel-v {
+  animation-name: duel-value-in;
+}
+@keyframes duel-row-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes duel-value-in {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+.duel-dice .die-face {
+  min-width: 46px;
+  height: 46px;
+  border-radius: 6px;
+}
+.duel-dice .die-face .die-symbols {
+  max-width: 42px;
+}
+.duel-dice .die-symbols svg {
+  width: 15px;
+  height: 15px;
+}
+.duel-dice .die-symbols .acc {
+  font-size: 20px;
+}
+/* 能重掷的骰子：信号黄框，按下去就重掷这一颗。 */
+.duel-reroll {
+  padding: 0;
+  line-height: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.duel-reroll .die-face {
+  line-height: 1;
+  cursor: pointer;
+}
+.duel-reroll:hover:not(:disabled) {
+  background: none;
+  filter: brightness(1.2);
+}
+.duel-why {
+  color: var(--danger);
+}
+.duel-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.duel-options button {
+  min-height: 36px;
+  padding: 4px 12px;
+}
+.duel-options.surge button {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 132px;
+  text-align: left;
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.duel-options.surge button.pass {
+  align-content: center;
+  border-color: var(--line-2);
+}
+.duel-options.surge span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+}
+.duel-options.surge small {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: normal;
+}
+.duel-options i {
+  display: inline-flex;
+}
+/* 伤害算式：数字大、说明小，一项一项排。 */
+.duel-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.duel-sum span {
+  white-space: nowrap;
+}
+.duel-sum b {
+  margin-right: 4px;
+  font: 700 19px/1.2 var(--font-num);
+  color: var(--text);
+}
+.duel-sum i {
+  margin-right: 8px;
+  font: 700 17px/1 var(--font-num);
+}
+.duel-rows.battle .duel-bar i.keep {
+  transition: width 0.5s ease-out;
+}
+.duel-rows.battle .duel-bar i.lose {
+  background: color-mix(in srgb, var(--danger) 75%, transparent);
+}
+.duel-after {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 13px;
+}
+.duel-after b {
+  margin-left: 4px;
+}
+.duel .duel-ask .choice-panel {
+  margin: 0;
+  padding: 12px 20px;
+}
+.duel .roll-details {
+  padding: 4px 20px 12px;
+}
+.duel-foot .duel-end,
+.duel-foot .duel-wait {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+.duel-foot .duel-wait {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.duel-fast {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* 收起来看地图时，地图底部留一条能回去。 */
+.duel-strip {
+  position: absolute;
+  z-index: 6;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: calc(100% - 28px);
+  padding: 8px 16px;
+  background: var(--float-bg);
+  border: 1px solid var(--accent);
+  box-shadow: var(--float-shadow);
+}
+.duel-strip b {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* 骰卡收成的历史：平时一行，点右边的尖角列出前几次。 */
+.dice-panel.quiet {
+  padding: 4px 4px 4px 0;
+}
+.dice-panel .roll-history li {
+  display: flex;
+}
+.dice-panel .roll-history li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.dice-panel .roll-history li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dice-panel .roll-history b {
+  white-space: nowrap;
+}
+.dice-panel .roll-history .roll-more {
+  flex: none;
+  width: auto;
+  padding: 3px 8px;
+}
+.roll-more[aria-expanded="false"] svg {
+  transform: rotate(180deg);
+}
+.dice-panel > .roll-history:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* 矮屏笔记本：压紧一点，最长的一种（多武器加瞄准）也不用滚。 */
 @media (max-height: 700px) and (min-width: 641px) {
   .duel-sides {
@@ -511,6 +728,13 @@ button.duel-die.empty {
     width: 42px;
     height: 42px;
   }
+  .duel-dice .die-face {
+    min-width: 42px;
+    height: 42px;
+  }
+  .duel-options button {
+    min-height: 44px;
+  }
   .duel-dice,
   .duel-picks {
     gap: 6px;
@@ -558,8 +782,13 @@ button.duel-die.empty {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .duel {
+  .duel,
+  .duel-row.in .duel-m,
+  .duel-row.in .duel-v {
     animation: none;
+  }
+  .duel-rows.battle .duel-bar i.keep {
+    transition: none;
   }
   .duel-rows.stale .duel-m,
   .duel-rows.stale .duel-v {

@@ -553,6 +553,22 @@ export type Roll = {
   /** 效果提高了这次命中要的精度（#765）时，结算用的门槛；没提高就不发，门槛就是 measure.distance。 */
   requiredAccuracy?: number;
   applied: boolean;
+  /** 自动攻击一步步怎么算的。待选期间按当前情况给，结算后是最终结果；旧记录没有。 */
+  steps?: AttackSteps | null;
+};
+/** 攻击步骤。dieIndex 是 Roll.dice 的下标。 */
+export type AttackSteps = {
+  /** 额外骰子的来源。 */
+  attackSources: { dieIndex: number; source: string }[];
+  modifiers: { field: string; amount: number; source?: string | null }[];
+  accuracy: { dice: number; modifiers: number; surge: number; total: number; need: number | null };
+  surge: { dice: number; modifiers: number; evaded: number; spent: number; left: number };
+  surgesSpent: { label: string; cost: number; damage?: number; pierce?: number; accuracy?: number }[];
+  damage: { dice: number; modifiers: number; surge: number; block: number; pierce: number; net: number };
+  rerolls: { dieIndex: number; seat: Seat; source?: string | null; fromFace: number; toFace: number }[];
+  target: { before: number; after: number; max: number; defeated: boolean } | null;
+  others: { figureId?: string | null; label: string; damage: number; reason: "blast" | "cleave" | "effect" }[];
+  conditions: { figureId: string; conditionId: string; change: "gained" | "removed" }[];
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
 export type LogEntry = { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean };
