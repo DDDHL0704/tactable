@@ -1568,7 +1568,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
-        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} onDone={closeRecap} />}
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} topInset={hudBottom} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}
