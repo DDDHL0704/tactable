@@ -6407,8 +6407,13 @@ button:disabled .deploy-cost {
   box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
   animation: choice-in 0.2s ease-out;
 }
+/* 来源和提示一行放不下时，提示整句换到下一行，不留一两个字单独掉下去。 */
 .choice-prompt {
   margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   font: 400 20px/1.3 var(--font-display);
   color: var(--text);
   white-space: normal;
@@ -6416,20 +6421,17 @@ button:disabled .deploy-cost {
 /* 待选来源（#1169）：提示前面一枚小牌，来源是牌时指着放大牌面。 */
 .choice-source {
   display: inline-block;
-  margin-right: 10px;
   padding: 1px 8px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius);
   font: 600 13px/1.5 var(--font-ui);
   color: var(--text-2);
-  vertical-align: 3px;
 }
 .choice-source.card {
   cursor: zoom-in;
 }
 .choice-panel.wait .choice-source {
-  margin: 0 0 0 8px;
-  vertical-align: 0;
+  margin-left: 8px;
 }
 /* 逐项来源：按钮里写在选项文字前面，小一号、淡一些。 */
 .choice-src {
