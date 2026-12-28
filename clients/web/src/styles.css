@@ -1098,6 +1098,223 @@ select {
 .seat-strip.campaign .card-hero:focus-within .mini-card + .mini-card {
   margin-left: 0;
 }
+/*
+ * 本席有英雄时：一名英雄一列，上面是状态，下面平铺他自己的牌，谁的牌不用再写。
+ * 列宽够（两名英雄、宽屏）时牌挪到状态右边，整条矮一截，高度让给地图。
+ */
+.seat-area.near .seat-strip.campaign.slots {
+  grid-template-columns: 104px minmax(0, 1fr) auto;
+}
+.seat-strip.campaign.slots > .seat-head {
+  grid-row: 1;
+}
+.seat-strip.campaign.slots > .piles {
+  grid-area: 2 / 1;
+  flex-wrap: wrap;
+}
+.seat-strip.campaign.slots > .unit-cards {
+  grid-row: 1 / 3;
+}
+/* 对方的牌堆多于两堆时折到下一行，不压到英雄卡上。 */
+.seat-area.far .seat-strip.campaign.heroes > .piles {
+  flex-wrap: wrap;
+}
+.hero-slot {
+  flex: 1 1 0;
+  min-width: 196px;
+  container-type: inline-size;
+}
+.hero-slot > div {
+  display: grid;
+  /* 几位英雄的牌对齐在同一条线上：状态那格撑满，牌贴底。 */
+  grid-template-rows: 1fr auto;
+  height: 100%;
+  gap: 4px;
+}
+.seat-strip.campaign .hero-slot .unit-card {
+  width: auto;
+}
+.slot-cards {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  padding: 3px 2px 0;
+}
+.slot-cards .card-row.play {
+  padding: 0;
+  gap: 4px;
+  background: none;
+  border: 0;
+}
+/* 带上 .hero-slot：下面通用的小卡宽度写在后面，同级会盖过这里。 */
+.hero-slot .slot-cards .mini-card {
+  width: 62px;
+  padding: 5px 4px 4px;
+}
+/* 牌图缩小后标题看不清，常常还是外文：顶上盖一条牌名。价格、经验花费在牌桌上用不着。 */
+.hero-slot .mini-card img ~ strong {
+  display: block;
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 3px 4px;
+  background: rgba(10, 13, 17, 0.86);
+}
+.seat-strip.campaign .hero-slot .mini-cost,
+.seat-strip.campaign .card-hero .mini-cost {
+  display: none;
+}
+.slot-cards .mini-card strong {
+  font-size: 10px;
+}
+.slot-cards .mini-card small {
+  display: none;
+}
+@container (min-width: 330px) {
+  .hero-slot .slot-cards .mini-card {
+    width: 68px;
+  }
+}
+@container (min-width: 440px) {
+  .hero-slot > div {
+    grid-template-columns: 212px minmax(0, 1fr);
+    grid-template-rows: 1fr;
+  }
+  .hero-slot .slot-cards .mini-card {
+    width: 72px;
+  }
+}
+/* 英雄卡：名字、状态占头像右边，武器在下面通栏一件一行。 */
+.seat-strip.campaign .unit-card.hero {
+  flex-basis: 200px;
+  align-content: start;
+  row-gap: 3px;
+  padding-block: 6px;
+}
+/* 名字和激活标记放得下就在一行。 */
+.seat-strip.campaign .unit-card.hero .unit-title strong {
+  flex: 1 1 auto;
+}
+.unit-card.hero .act-dots {
+  margin-left: 0;
+}
+.unit-card.hero .unit-body {
+  align-content: start;
+  gap: 3px;
+  cursor: pointer;
+}
+.unit-card.hero.chosen {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
+}
+.unit-name {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.hero-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 9px;
+  font: 500 12px/16px var(--font-num);
+  color: var(--text-2);
+}
+.hero-vitals b {
+  font: 700 15px/16px var(--font-num);
+  color: var(--text);
+}
+.hero-vitals small {
+  margin-right: 3px;
+  font: 500 11.5px/1 var(--font-ui);
+  color: var(--muted);
+}
+/* 生命、疲劳下面各一条细线，长短就是剩多少、受了多少。 */
+.hero-vitals .hp,
+.hero-vitals .strain {
+  padding-bottom: 2px;
+  background: linear-gradient(var(--bar), var(--bar)) 0 100% / calc(var(--part) * 100%) 2px no-repeat, linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) 0 100% / 100% 2px no-repeat;
+}
+.hero-vitals .hp {
+  --bar: var(--hp-high);
+}
+.hero-vitals .hp.low {
+  --bar: var(--danger);
+}
+.hero-vitals .strain {
+  --bar: var(--accent);
+}
+.hero-vitals .hp.low b,
+.hero-vitals .strain.full b {
+  color: var(--danger);
+}
+.hero-vitals .cond {
+  padding: 0 6px;
+  font: 500 11.5px/16px var(--font-ui);
+}
+.hero-weapons {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  /* 骰子紧跟武器名，几件武器的骰子对齐成一列。 */
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content;
+  align-items: center;
+  gap: 1px 10px;
+  font: 600 12px/16px var(--font-num);
+  color: var(--text-2);
+}
+.hero-weapons li {
+  display: contents;
+}
+.hero-weapons li > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px/16px var(--font-ui);
+  color: var(--text);
+}
+/* 英雄方的家底：现有的信用点，和任务结束才到手的物资箱。 */
+.purse,
+.crates {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.purse b {
+  font: 700 17px/1 var(--font-num);
+  color: var(--text);
+}
+.crates span {
+  display: inline-block;
+}
+.crates b {
+  font-family: var(--font-num);
+  color: var(--supply);
+}
+/* 现在能用的牌：“使用”常驻在牌面底部，最先看到、直接点。 */
+.card-use {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  z-index: 1;
+  padding: 3px 0;
+  font: 650 11px/1.2 var(--font-ui);
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 0;
+  border-radius: 4px;
+}
+.mini-card:has(.card-use) .card-markers {
+  bottom: 24px;
+}
 .unit-card {
   flex: none;
   width: 236px;
@@ -1622,6 +1839,44 @@ select {
   }
   .seat-strip.campaign > .unit-cards {
     max-width: 216px;
+  }
+  /*
+   * 有英雄的一方：名字、余额、牌堆并成上面一行，英雄一屏两位，其余往左滑；别的牌接在英雄后面。
+   * 地图让出一截高度，自己的英雄不用往下翻就看得到。
+   */
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes {
+    grid-template-columns: auto max-content max-content;
+    grid-template-rows: auto auto;
+  }
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes > .seat-head {
+    grid-area: 1 / 1;
+    width: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+  }
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes > .piles {
+    grid-area: 1 / 2;
+    flex-wrap: nowrap;
+    justify-self: end;
+    align-self: center;
+  }
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes > .unit-cards {
+    grid-area: 2 / 1 / auto / span 2;
+    width: calc(100vw - 28px);
+    max-width: none;
+  }
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes > .card-zone {
+    grid-area: 2 / 3;
+  }
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes .hero-slot,
+  .seat-area:is(.near, .far) .seat-strip.campaign.heroes .unit-card.hero:not(.hero-slot *) {
+    flex: 0 0 calc(50% - 3px);
+    min-width: 0;
+  }
+  .table:has(.seat-strip.heroes) > .board {
+    height: max(360px, 50vh);
   }
 }
 /* 本轮借来的对手指令牌（#1034）：紧跟手牌，虚线框是对手的颜色，一眼看出不是自己的手牌。 */
@@ -3624,29 +3879,29 @@ button.initiative:hover {
   background: var(--panel-2);
 }
 .roll-card header strong {
-  font-size: 13.5px;
+  font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.roll-measure {
-  margin-left: auto;
-  display: inline-flex;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
+/* 用什么打：单独一行，名字和“谁打谁”一样醒目；近战远程、距离这些跟在后面。 */
+.roll-with {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding-left: 15px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
 }
-/* 标题一行放不下时，武器和距离换到下一行；那一行还放不下才截武器名。 */
-.roll-weapon {
-  min-width: 0;
-  max-width: 10em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text);
+.roll-with b {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--accent);
 }
-.roll-measure em {
+.roll-with em {
   font-style: normal;
   color: #ff8a7f;
 }
