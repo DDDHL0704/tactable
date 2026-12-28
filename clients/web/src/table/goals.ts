@@ -5,21 +5,23 @@ import { storyZh } from "../campaign/story";
 import { tokenName } from "./labels";
 
 /** 地图上有生命的标记按名字归在一起；生命一样的合写一次，受伤的排前面。 */
-export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): { name: string; left: number; hp: { now: number; max: number; count: number }[] }[] {
-  const groups = new Map<string, Map<string, { now: number; max: number; count: number }>>();
+export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): { name: string; ids: string[]; left: number; hp: { now: number; max: number; count: number }[] }[] {
+  type Group = { ids: string[]; hp: Map<string, { now: number; max: number; count: number }> };
+  const groups = new Map<string, Group>();
   for (const t of view.tokens) {
     // 盖着的不说是什么；打满伤害还留在原地的不算剩下的。
     if (t.health == null || !t.faceUp || t.incapacitated) continue;
     const now = Math.max(0, t.health - (t.damage ?? 0));
     const name = tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined);
-    const hp = groups.get(name) ?? new Map();
+    const group: Group = groups.get(name) ?? { ids: [], hp: new Map() };
     const key = `${now}/${t.health}`;
-    hp.set(key, { now, max: t.health, count: (hp.get(key)?.count ?? 0) + 1 });
-    groups.set(name, hp);
+    group.hp.set(key, { now, max: t.health, count: (group.hp.get(key)?.count ?? 0) + 1 });
+    group.ids.push(t.id);
+    groups.set(name, group);
   }
-  return [...groups].map(([name, hp]) => {
+  return [...groups].map(([name, { ids, hp }]) => {
     const list = [...hp.values()].sort((a, b) => a.now / a.max - b.now / b.max);
-    return { name, left: list.reduce((n, h) => n + h.count, 0), hp: list };
+    return { name, ids, left: ids.length, hp: list };
   });
 }
 

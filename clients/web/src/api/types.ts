@@ -622,6 +622,8 @@ export type TableView = {
    * 看得到的一步带发起座位、批次号和序号，用它们在本席日志里找那一步；对方的私有操作和旧操作只有确认用的 id。
    */
   undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
+  /** 战役这一轮进状态阶段威胁会涨多少，已算上等级、盟友追加和上限。0 是确定不涨；服务器算不准就不给。 */
+  threatPerRound?: number | null;
   /**
    * 两次整组激活之间轮到哪方开始激活（#104）。双方都没有可激活的组、战役状态阶段或任务结束时为 null。
    * 旧服务器不发（undefined），前端按先手和已用标记推算。
@@ -842,6 +844,8 @@ export type ActionOption = {
   label: string;
   enabled: boolean;
   reason?: string | null;
+  /** 互动项灰着时才有：range 是附近没有合适目标，blocked 是费用、条件或行动受限。判断看它，不比对 reason 的原文。 */
+  reasonKind?: "range" | "blocked";
   targetIds?: string[] | null;
   /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”；互动项按目标编号给的互动名和费用（#1202）。 */
   targetLabels?: Record<string, string> | null;
@@ -859,6 +863,8 @@ export type ActionOption = {
   baseCost?: number;
   /** effect.activate 的费用文字（“1 个行动、1 疲劳”）和任务效果的说明（#1203）。 */
   cost?: string | null;
+  /** effect.activate 的来源牌实例；不是牌给的能力没有，旧服务器也不发。 */
+  cardId?: string | null;
   description?: string | null;
   /** 互动项里能选的区域（#1147）：点区域任一格都提交 target {kind: "region", id}。没有区域时不带。 */
   targetRegions?: TargetRegion[] | null;

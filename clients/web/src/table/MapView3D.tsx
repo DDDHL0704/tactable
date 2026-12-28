@@ -8,8 +8,9 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
+import { frameMap, TILT } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -166,6 +167,8 @@ function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderin
 const HP_W = 100;
 const HP_H = 28;
 const TAG_H = 36;
+/** 生命条按所在的棋子（或格子）在屏幕上的宽度缩小：不宽过它；拉得很远时最小四成。 */
+const lifeZoom = (widthPx: number) => Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
 /** 生命条离编号圆的间隔（屏幕像素）。 */
 const HUD_GAP = 3;
 /** 镜头停稳这么久才重新决定生命条摆哪：转镜头、缩放途中不换位置，免得来回跳。 */
@@ -174,27 +177,30 @@ const BAR_REST_MS = 200;
 const RIM = 0.36;
 
 function hpBarMaterial(hp: number, max: number) {
-  return hudMaterial(`hp:${hp}/${max}`, HP_W, HP_H, (g) => {
-    const ratio = hp / max;
-    g.fillStyle = "rgba(10,14,19,0.88)";
+  return hudMaterial(`hp:${hp}/${max}`, HP_W, HP_H, (g) => drawLife(g, 0, 0, hp, max));
+}
+
+/** 一条生命，棋子、标记物、门用同一种。x、y 是左上角。 */
+function drawLife(g: CanvasRenderingContext2D, x: number, y: number, hp: number, max: number) {
+  const ratio = max > 0 ? hp / max : 1;
+  g.fillStyle = "rgba(10,14,19,0.88)";
+  g.beginPath();
+  g.roundRect(x, y, HP_W, HP_H, 7);
+  g.fill();
+  if (hp > 0) {
+    g.fillStyle = hpBarColor(ratio);
     g.beginPath();
-    g.roundRect(0, 0, HP_W, HP_H, 7);
+    g.roundRect(x + 3, y + 3, (HP_W - 6) * ratio, HP_H - 6, 5);
     g.fill();
-    if (hp > 0) {
-      g.fillStyle = hpBarColor(ratio);
-      g.beginPath();
-      g.roundRect(3, 3, (HP_W - 6) * ratio, HP_H - 6, 5);
-      g.fill();
-    }
-    g.font = "bold 20px 'DIN Alternate', -apple-system, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.lineWidth = 4;
-    g.strokeStyle = "rgba(0,0,0,0.8)";
-    g.strokeText(`${hp}/${max}`, HP_W / 2, HP_H / 2 + 1);
-    g.fillStyle = "#fff";
-    g.fillText(`${hp}/${max}`, HP_W / 2, HP_H / 2 + 1);
-  });
+  }
+  g.font = "bold 20px 'DIN Alternate', -apple-system, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 4;
+  g.strokeStyle = "rgba(0,0,0,0.8)";
+  g.strokeText(`${hp}/${max}`, x + HP_W / 2, y + HP_H / 2 + 1);
+  g.fillStyle = "#fff";
+  g.fillText(`${hp}/${max}`, x + HP_W / 2, y + HP_H / 2 + 1);
 }
 
 /** 编号圆后面跟状态色点，再跟一个写标记总枚数的菱形（#276，和 2D 一样）；markers 为 0 不画。 */
@@ -347,21 +353,25 @@ function rotateKnob(hot: boolean) {
   return s;
 }
 
-/** 门和标记物头上的小牌：锁着画一把锁，可攻击写剩余生命（按比例变色）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
+/** 门和标记物头上的小牌：锁着画一把锁，可攻击画生命条（和棋子的同一种，只有它时不加底框）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
 function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1, markers = 0) {
-  const H = 40;
-  // 从左到右：锁、剩余生命、标记总枚数（#421，琥珀色菱形，和棋子头顶的一样）；有哪样画哪样。
-  const hpX = 4 + (locked ? 34 : 0) + 21;
-  const markerX = 4 + (locked ? 34 : 0) + (hp === null ? 0 : 42) + 15;
-  const W = 8 + (locked ? 34 : 0) + (hp === null ? 0 : 42) + (markers ? 30 : 0);
+  const bare = hp !== null && !locked && !markers;
+  const H = bare ? HP_H : 40;
+  // 从左到右：锁、生命条、标记总枚数（#421，琥珀色菱形，和棋子头顶的一样）；有哪样画哪样。
+  const lifeX = bare ? 0 : 6 + (locked ? 32 : 0);
+  const lifeW = hp === null ? 0 : HP_W;
+  const markerX = lifeX + lifeW + 17;
+  const W = bare ? HP_W : 12 + (locked ? 32 : 0) + lifeW + (markers ? 32 : 0);
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
   const g = c.getContext("2d")!;
-  g.fillStyle = "rgba(10,14,19,0.86)";
-  g.beginPath();
-  g.roundRect(0, 0, W, H, H / 2);
-  g.fill();
+  if (!bare) {
+    g.fillStyle = "rgba(10,14,19,0.86)";
+    g.beginPath();
+    g.roundRect(0, 0, W, H, H / 2);
+    g.fill();
+  }
   if (locked) {
     const x = 4 + 17;
     g.strokeStyle = g.fillStyle = "#d8b169";
@@ -373,14 +383,7 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1,
     g.roundRect(x - 9, 16, 18, 14, 3);
     g.fill();
   }
-  if (hp !== null) {
-    const ratio = max > 0 ? hp / max : 1;
-    g.fillStyle = ratio > 0.6 ? "#5fc98b" : ratio > 0.3 ? "#e8b14a" : "#e0574f";
-    g.font = "bold 28px 'DIN Alternate', -apple-system, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(String(hp), hpX, 22);
-  }
+  if (hp !== null) drawLife(g, lifeX, (H - HP_H) / 2, hp, max);
   if (markers) {
     const y = H / 2;
     g.beginPath();
@@ -399,6 +402,7 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1,
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
   s.userData.px = [W / 2 / scale, H / 2 / scale];
+  s.userData.life = hp !== null;
   sizeBadge(s);
   s.center.set(0.5, 0);
   s.renderOrder = 10;
@@ -698,6 +702,13 @@ class Board3D {
   private lastFrame = 0;
   /** 状态条本身的下沿（像素，见 MapViewProps.hudSpace），默认镜头把整图放在它下面。 */
   private hudSpace = 0;
+  /** 状态条连同展开的待选区的下沿（像素，见 MapViewProps.topInset）。 */
+  private topInset = 0;
+  /** 默认镜头上次给顶上留了多少像素。 */
+  private fitted = 0;
+  /** 换人行动后还没把让位时缩小的整图放回来。 */
+  private turnKey = "";
+  private regrow = false;
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
   private revealing: { cells: { x: number; y: number }[]; topInset: number; covers: () => Cover[] } | null = null;
   private down: {
@@ -764,6 +775,7 @@ class Board3D {
     box.addEventListener("pointermove", this.onMove);
     box.addEventListener("pointerup", this.onUp);
     box.addEventListener("pointerleave", this.onLeave);
+    box.addEventListener("wheel", this.onZoom, { passive: true });
     box.addEventListener("lostpointercapture", this.onLost);
     box.addEventListener("contextmenu", this.onContext);
 
@@ -781,6 +793,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("pointerleave", this.onLeave);
+    this.box.removeEventListener("wheel", this.onZoom);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
     for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
@@ -860,8 +873,18 @@ class Board3D {
     // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
     const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
     for (const layer of [this.markLayer, this.hintLayer]) for (const o of layer.children) if (o.userData.note) o.rotation.z = side;
+    // 带生命条的小牌和棋子的生命条同一个倍数，远了一起变小，不会比旁边的棋子还大。
+    const fitLife = (badge: THREE.Sprite | null | undefined, px: number) => {
+      if (!badge?.userData.life) return;
+      const zoom = lifeZoom(px);
+      if (badge.userData.zoom === zoom) return;
+      badge.userData.zoom = zoom;
+      sizeBadge(badge);
+    };
+    for (const o of this.doorBadgeLayer.children) fitLife(o as THREE.Sprite, cellPx(o));
     for (const g of this.pieces.values()) {
       const mark = g.userData.mark as THREE.Group | undefined;
+      fitLife((g.userData.badge ?? mark?.children[1]) as THREE.Sprite | undefined, cellPx(g) * g.scale.x);
       if (mark) {
         const [dx, dy] = g.userData.corner as [number, number];
         const { x, z, px } = cornerMark(dx, dy, turn, cellPx(g));
@@ -871,7 +894,7 @@ class Board3D {
         face.userData.px = [px, px];
         sizeBadge(face);
         // 剩余生命和标记枚数的小牌贴在图标下沿。
-        if (badge) badge.center.y = 1 + px / 2 / (badge.userData.px as [number, number])[1];
+        if (badge) badge.center.y = 1 + px / 2 / ((badge.userData.px as [number, number])[1] * ((badge.userData.zoom as number | undefined) ?? 1));
       }
       const hud = g.userData.hud as Hud | undefined;
       if (!hud) continue;
@@ -882,7 +905,7 @@ class Board3D {
       hud.bar.position.set(rx * now[2], (ry - hud.bar.parent!.position.y) * now[2], rz * now[2]);
       // 乘上棋子占的格数和所在组的缩放。
       const widthPx = cellPx(hud.tag) * (g.userData.size as [number, number])[0] * g.scale.x;
-      const zoom = Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
+      const zoom = lifeZoom(widthPx);
       if (hud.tag.userData.zoom === zoom) continue;
       hud.tag.userData.zoom = zoom;
       hud.bar.userData.zoom = zoom;
@@ -930,7 +953,7 @@ class Board3D {
         faces.push({ x, y, w: size, h: size * lean });
         const badge = g.userData.badge as THREE.Sprite | null;
         if (badge) {
-          const [w, h] = (badge.userData.px as [number, number]).map((n) => n * g.scale.x);
+          const [w, h] = (badge.userData.px as [number, number]).map((n) => n * g.scale.x * ((badge.userData.zoom as number | undefined) ?? 1));
           const at = onScreen(g, 0, badge.position.y, 0);
           others.push({ x: at.x, y: at.y - h / 2, w, h });
         }
@@ -1011,38 +1034,56 @@ class Board3D {
     this.viewTouched = true;
   }
 
-  /** 镜头从南边斜 50° 看过去，距离按视角算到整张图刚好放下，再留一点边。 */
-  /** 状态条折行变高（窄屏激活时）：没手动动过镜头就重新摆一次，和 2D 一样。 */
-  setHudSpace(px: number) {
-    if (px === this.hudSpace) return;
-    this.hudSpace = px;
-    if (!this.viewTouched) this.recenter();
+  /**
+   * 状态条变高、待选区展开或收起、换人行动。没手动动过镜头时和 2D 一样重新摆：
+   * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上再放。
+   */
+  setHud(space: number, inset: number, turnKey: string) {
+    const base = space !== this.hudSpace;
+    if (turnKey !== this.turnKey) this.regrow = true;
+    [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
+    if (this.viewTouched || !this.map) return;
+    const top = this.topSpace();
+    const grow = this.regrow && this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1;
+    if (grow) this.regrow = false;
+    if (base || grow || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
   }
 
+  /** 整图最北边在屏幕上离地图区顶多少像素。 */
+  private northEdge() {
+    const b = mapBounds(this.map!);
+    this.camera.updateMatrixWorld();
+    return ((1 - new THREE.Vector3(b.x + b.w / 2, 0, b.y).project(this.camera).y) / 2) * this.viewHeight;
+  }
+
+  /** 顶上留多少像素：平常只让出状态条，待选区开着时连它一起让。 */
+  private topSpace() {
+    const base = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
+    return fitTop(base, this.topInset + 6, (top) => 1 / this.fitDistance(top));
+  }
+
+  /** 顶上留出 top 像素时，镜头离地图中心多远整张图刚好放下；留不下时是无穷远。 */
+  private fitDistance(top: number) {
+    // 和 2D 一样按有板块的格子取景。
+    const b = mapBounds(this.map!);
+    return frameMap(b.w, b.h, Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), this.camera.aspect, top, this.viewHeight).distance;
+  }
+
+  /** 镜头从南边斜 50° 看过去，整张图刚好放在状态条下面。 */
   resetView() {
     this.gliding = null;
     const map = this.map;
-    if (!map) return;
-    const tilt = 0.87;
-    // 和 2D 一样按有板块的格子取景。
+    // 还没量到地图区多大时不摆，量到了 resize 会来摆。
+    if (!map || this.viewHeight <= 1) return;
     const b = mapBounds(map);
-    const fullHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    // 顶上让出状态条：纵向只按状态条下面那块算能不能放下（视角的正切按高度同比缩），横向不变。
-    const top = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
-    const vHalf = Math.atan((Math.tan(fullHalf) * (this.viewHeight - top)) / this.viewHeight);
-    const hHalf = Math.atan(Math.tan(fullHalf) * this.camera.aspect);
-    // 斜着看时离镜头最近的南边显得最宽，按南边算横向能不能放下。
-    const dw = b.w / 2 / Math.tan(hHalf) + (b.h / 2) * Math.sin(tilt);
-    const dh = ((b.h / 2) * Math.cos(tilt)) / Math.tan(vHalf) + (b.h / 2) * Math.sin(tilt);
-    const d = Math.max(dw, dh) * 1.06;
-    // 再把镜头和对准点一起沿屏幕向上挪半个状态条高，整图就落在状态条下面那块的正中。
-    // 屏幕向上在世界里是 (0, sin, -cos)；挪的距离按对准点那个深度一个像素多大换算。
-    const shift = ((top / 2) * 2 * d * Math.tan(fullHalf)) / this.viewHeight;
-    const up = new THREE.Vector3(0, Math.sin(tilt), -Math.cos(tilt)).multiplyScalar(shift);
+    this.fitted = this.topSpace();
+    const { distance, raise } = frameMap(b.w, b.h, Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), this.camera.aspect, this.fitted, this.viewHeight);
+    // 屏幕向上在世界里是 (0, sin, -cos)。
+    const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(raise);
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
     this.controls.target.set(cx, 0, cz).add(up);
-    this.camera.position.set(cx, Math.cos(tilt) * d, cz + Math.sin(tilt) * d).add(up);
+    this.camera.position.set(cx, Math.cos(TILT) * distance, cz + Math.sin(TILT) * distance).add(up);
     this.controls.update();
     this.viewTouched = false;
   }
@@ -1492,8 +1533,8 @@ class Board3D {
     const lift = 0.07;
     for (const m of marks ?? []) {
       const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
-      // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）。
-      const color = m.cell ? REACH : CHOICE;
+      // 站着棋子的落点用可落格的绿色实线，和攻击准星区分开（2D 的 .choice-mark.cell）；目标说的那几个用强调色（.seek）。
+      const color = m.seek ? ACCENT : m.cell ? REACH : CHOICE;
       this.choiceLayer.add(flatSquare(x, y, s, s, color, m.hot ? 0.28 : 0.1, lift));
       // 线宽、虚线长短按 2D 的描边折成格子比例（一格 48 像素）；实线的横边两头各伸出半个线宽，补上四个角。
       const t = m.hot ? 0.07 : 0.045;
@@ -2074,6 +2115,7 @@ class Board3D {
 
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
+    this.point(null);
     // 第二根手指落下就不拖了，和 2D 一样（ZS-033）。先按住的是空地时镜头没停，接着就能双指缩放。
     if (this.down || !e.isPrimary) return this.cancelDrag();
     const pick = this.pick(e);
@@ -2125,7 +2167,25 @@ class Board3D {
     this.showGhost(b ? [b.x, b.y] : null, b?.w, b?.h);
   }
 
-  private onLeave = () => this.showLanding(null);
+  private onLeave = () => {
+    this.showLanding(null);
+    this.point(null);
+  };
+
+  /** 滚轮一缩放，指着的东西就挪了位置：名字先收起，鼠标再动按新位置写。 */
+  private onZoom = () => this.point(null);
+
+  private pointed = "";
+  /** 鼠标指着的棋子、标记或门换了就说一声，旁边写出名字。 */
+  private point(pick: Pick | null, at?: { clientX: number; clientY: number }) {
+    const named = pick && at && (pick.kind === "figure" || pick.kind === "token" || pick.kind === "door") ? { kind: pick.kind, id: pick.id } : null;
+    const key = named ? `${named.kind}:${named.id}` : "";
+    if (this.pointed === key) return;
+    this.pointed = key;
+    if (!named) return this.latest.current.onPoint?.(null);
+    const box = this.box.getBoundingClientRect();
+    this.latest.current.onPoint?.({ ...named, x: at!.clientX - box.left, y: at!.clientY - box.top - 14 });
+  }
 
   private queueHover(e: PointerEvent) {
     if (this.hoverQueued) return;
@@ -2140,7 +2200,9 @@ class Board3D {
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" || this.fixedToken(pick) ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
       this.hoverSlot(pick?.kind === "slot" ? pick.id : null);
-      this.hoverHint(at, pick?.kind === "rotate" ? this.latest.current.rotations?.find((r) => r.key === pick.id)?.title : undefined);
+      if (mouse) this.point(pick, at);
+      // 名字旁边已经带上这格的说明，原生提示就不再写一遍。
+      this.hoverHint(at, pick?.kind === "rotate" ? this.latest.current.rotations?.find((r) => r.key === pick.id)?.title : this.pointed ? "" : undefined);
     });
   }
 
@@ -2279,13 +2341,14 @@ export function MapView3D(props: MapViewProps) {
   }, [ready, trailKey]);
 
   const hudSpace = props.hudSpace ?? 0;
+  const topInset = props.topInset ?? 0;
+  const turnKey = props.turnKey ?? "";
   useEffect(() => {
-    if (ready) boardRef.current?.setHudSpace(hudSpace);
-  }, [ready, hudSpace]);
+    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey);
+  }, [ready, hudSpace, topInset, turnKey]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
-  const topInset = props.topInset ?? 0;
   const dockKey = props.dock?.key ?? "";
   useEffect(() => {
     const [cells, covers] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? []];

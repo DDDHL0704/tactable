@@ -205,6 +205,14 @@ export function tokenUse(view: TableView, ids: string[], pickup: boolean): { act
 }
 
 /** 只有一个能互动的目标时，“互动”按钮上直接写会做什么（“拾取……”“领取……”），名字照服务器给的。 */
+/**
+ * 正在行动的棋子能不能互动开这扇门。reason 只在互动整个不能用时给（行动用完、状态不许），照服务器原话；
+ * 只是没有够得着的目标时不给：那句说的是最近的东西，这扇门离得远由门的详情自己说。
+ */
+export function doorActor(view: TableView, figureId: string, doorId: string) {
+  const o = option(view, "interact");
+  return { id: figureId, canOpen: Boolean(o?.enabled && o.targetIds?.includes(doorId)), reason: o?.enabled || o?.reasonKind === "range" ? null : (o?.reason ?? null) };
+}
 export function soleInteraction(o: ActionOption | undefined): string | null {
   const ids = o?.enabled ? [...new Set([...(o.targetIds ?? []), ...(o.targetRegions ?? []).map((r) => r.id)])] : [];
   const label = ids.length === 1 ? o?.targetLabels?.[ids[0]] : null;
