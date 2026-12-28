@@ -43,6 +43,7 @@ internal sealed partial class RoomService
         BoardState board;
         string? audience = null;
         AgendaChange? agenda = null;
+        MovementView? movement = null;
         IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
         RuleBatch? pending = null;
@@ -110,12 +111,13 @@ internal sealed partial class RoomService
                     if (pending is null)
                         SkirmishScoring.Update(rules, previous);
                     storyActions = RuleLogs(rules);
+                    movement = rules.OperationMovement;
                 }
             }
             if (board.SkirmishReadySeats is not null)
                 audience = StoryVisibility.Only(seat);
             var recorded = RecordOperation(room.WithBoard(board) with { PendingBatch = pending }, seat,
-                text, undoneSeq, storyActions, audience, batchId);
+                text, undoneSeq, storyActions, audience, batchId, movement: movement);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
                 snapshots.RemoveAt(snapshots.Count - 1);
@@ -544,14 +546,15 @@ internal sealed partial class RoomService
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
-        bool continuing = false)
+        bool continuing = false, MovementView? movement = null)
     {
         var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
         var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false)
         {
             BatchId = batchId,
-            Audience = audience
+            Audience = audience,
+            Movement = movement
         };
         var details = (storyActions ?? []).TakeLast(199).ToArray();
         var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
@@ -559,7 +562,8 @@ internal sealed partial class RoomService
         log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false)
         {
             BatchId = batchId,
-            Audience = detail.Audience
+            Audience = detail.Audience,
+            Movement = detail.Movement
         }));
         return room with { Seq = seq, Log = log };
     }

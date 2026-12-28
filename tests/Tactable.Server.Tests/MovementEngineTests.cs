@@ -243,6 +243,12 @@ public sealed class MovementEngineTests
         var ignoreTerrain = Engine([".~."], [new(0, 0)], figures: [enemy], difficultTerrainCost: 1);
         var ignoreHostile = Engine([".~."], [new(0, 0)], figures: [enemy], ignoreHostileMovementCost: true);
 
+        var preview = Assert.Single(ordinary.Reach(4), step => step.Cell == new Cell(2, 0));
+        Assert.Equal((4, 1, 1), (preview.Cost, preview.DifficultExtra, preview.EnemyExtra));
+        var report = Table.MovementView.Travel(new("mover", "group", "p1", "unit", "步兵", 0, 0, 1, 1, 0, 0, [], [], false),
+            preview.Path, null, false, ordinary);
+        Assert.Equal((4L, 1, 1), (report.Cost, report.DifficultExtra, report.EnemyExtra));
+        Assert.Equal("，花费 4 点（穿过敌方 +1，困难地形 +1）", report.CostText());
         Assert.Equal(4, ordinary.ValidatePath([new(1, 0), new(2, 0)], 4).Cost);
         Assert.Equal(3, ignoreTerrain.ValidatePath([new(1, 0), new(2, 0)], 3).Cost);
         Assert.Equal(3, ignoreHostile.ValidatePath([new(1, 0), new(2, 0)], 3).Cost);

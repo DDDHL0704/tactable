@@ -269,7 +269,8 @@ internal sealed partial class StoryEngine
         var entries = engine.Logs.ToArray();
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
-            Audience = entry.Audience
+            Audience = entry.Audience,
+            Movement = entry.Movement
         }).ToList();
         return room with { Log = log, InitialStoryLogs = entries };
     }

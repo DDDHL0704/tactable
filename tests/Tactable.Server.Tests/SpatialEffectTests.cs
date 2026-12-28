@@ -992,6 +992,10 @@ public sealed class SpatialEffectTests
         var truck = Assert.Single(room.Board.Figures);
         Assert.Equal((4, 0, 2, 3, 1), (truck.X, truck.Y, truck.W, truck.H, truck.Damage));
         Assert.Contains(rules.RegionMovement!.Footprints!, step => step.W == 3 && step.H == 2);
+        var report = Assert.Single(rules.Story?.Logs ?? rules.Logs, log => log.Movement is not null).Movement!;
+        Assert.Equal("push", report.Mode);
+        Assert.Equal(0, report.Cost);
+        Assert.Contains(report.Path, step => step.W == 3 && step.H == 2);
     }
 
     [Theory]

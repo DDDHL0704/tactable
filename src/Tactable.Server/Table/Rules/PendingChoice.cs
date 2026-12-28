@@ -52,7 +52,12 @@ internal sealed record RegionMovement(string MapId, string FigureId, Cell Start,
 }
 
 internal sealed record PendingMovement(string MapId, string? ActivationId, string FigureId, string Seat, string? Audience,
-    MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0, bool ExitChecked = false);
+    MovementFootprint Origin, MovementFootprint[] Footprints, int NextStep = 0, int Spent = 0, bool ExitChecked = false,
+    int DifficultExtra = 0, int EnemyExtra = 0)
+{
+    internal MovementView Report() => new(FigureId, "move",
+        [MovementView.Step(Origin), .. Footprints.Take(NextStep).Select(MovementView.Step)], Spent, DifficultExtra, EnemyExtra);
+}
 
 internal sealed record RuleBatch(string Id)
 {

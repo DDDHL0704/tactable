@@ -1,0 +1,54 @@
+using Tactable.Geometry;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Table;
+
+public readonly record struct MovementCost(long Cost, int DifficultExtra, int EnemyExtra);
+public readonly record struct MovementStep(int? X, int? Y, int W, int H);
+
+public sealed record MovementView(string FigureId, string Mode, MovementStep[] Path,
+    long Cost, int DifficultExtra, int EnemyExtra)
+{
+    internal static MovementView Place(FigureView from, FigureView to) =>
+        new(from.Id, "place", [new(from.X, from.Y, from.W, from.H), new(to.X, to.Y, to.W, to.H)], 0, 0, 0);
+
+    internal static MovementView Travel(FigureView figure, IReadOnlyList<Cell> path, MovementFootprint[]? footprints,
+        bool push, MovementEngine? engine)
+    {
+        var previous = MovementFootprint.Of(figure);
+        var steps = new MovementStep[path.Count + 1];
+        steps[0] = Step(previous);
+        long cost = 0;
+        int difficult = 0, enemy = 0;
+        for (var i = 0; i < path.Count; i++)
+        {
+            var next = footprints?[i] ?? previous with { Cell = path[i] };
+            // 按格移动、推动和放置不消耗移动点。
+            if (engine is not null)
+            {
+                var entry = engine.Entry(previous, next);
+                cost += entry.Cost;
+                difficult += entry.DifficultExtra;
+                enemy += entry.EnemyExtra;
+            }
+            steps[i + 1] = Step(next);
+            previous = next;
+        }
+        return new(figure.Id, push ? "push" : "move", steps, cost, difficult, enemy);
+    }
+
+    internal static MovementStep Step(MovementFootprint footprint) =>
+        new(footprint.Cell.X, footprint.Cell.Y, footprint.W, footprint.H);
+
+    internal string ExtraText()
+    {
+        List<string> parts = [];
+        if (EnemyExtra > 0)
+            parts.Add($"穿过敌方 +{EnemyExtra}");
+        if (DifficultExtra > 0)
+            parts.Add($"困难地形 +{DifficultExtra}");
+        return parts.Count == 0 ? "" : $"（{string.Join("，", parts)}）";
+    }
+
+    internal string CostText() => Cost == 0 ? "" : $"，花费 {Cost} 点{ExtraText()}";
+}

@@ -226,7 +226,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             var end = footprints?[^1] ?? (start with { Cell = new(x.Value, y.Value) });
             if (rules is not null && !FigureConditionHooks.StepwisePush(rules, figure)
                 && StartMassivePush(rules, figure, end, steps, footprints))
-                return $"{label} 移动到 {destination}，花费 {cost} 点并推离棋子";
+                return $"{label} 开始移动并推离棋子";
             if (rules is not null && steps.Count > 0)
             {
                 if (rules.StartMovement(figure, footprints ?? steps.Select(cell => start with { Cell = cell }).ToArray(), costs[0]))
@@ -237,7 +237,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                 board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - cost };
                 board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
             }
-            return $"移动 {label} 到 {destination}，花费 {cost} 点";
+            return $"移动 {label} 到 {destination}，花费 {cost} 点{rules?.OperationMovement?.ExtraText()}";
         }
 
         if (x is not null && board.Groups.Find(g => g.Id == figure.GroupId) is { SetAside: true } reserved)
@@ -278,6 +278,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                     ? "指定的部署格放不下完整底座或无法推离其他棋子" : "指定的部署格放不下完整底座");
         }
         board.Figures[index] = figure with { X = x, Y = y };
+        if (rules is not null)
+            rules.OperationMovement = MovementView.Place(figure, board.Figures[index]);
         if (massiveDeployment)
             DeploymentPush(rules, figure);
         if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
@@ -509,7 +511,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         board.Map = closed;
         foreach (var (figure, move) in moves)
             FigureConditionHooks.MoveAlongPath(context, figure, [.. move.Path], true, false,
-                end => context.Log(DoorPush, $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}"));
+                (end, report) => context.Log(DoorPush, $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}",
+                    FigureDamage.Audience(board, figure.Id), report));
     }
 
     private string CreateTracker()

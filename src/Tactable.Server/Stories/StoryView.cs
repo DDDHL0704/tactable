@@ -4,10 +4,14 @@ using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
 
+public sealed record SupplyCratesView(int Total, IReadOnlyDictionary<string, int> ByHero);
+
 public sealed record StoryView(
     string StorybookId, string MissionId, int MissionNo, StoryText Briefing, Objective[] Objectives,
     StoryEventView[] Events, StoryDoor[] Doors)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SupplyCratesView? SupplyCrates { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryResultView? Result { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
