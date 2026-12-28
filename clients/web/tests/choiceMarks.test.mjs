@@ -28,7 +28,7 @@ test("门两边的格子不重复，横门竖门都算", () => {
 
 test("一格挨着两扇门，按选项里写的名字认", () => {
   assert.equal(doorAt([west, north], { x: 3, y: 2 }, "打开仓库北门")?.id, "north");
-  assert.equal(doorAt([west, north], { x: 3, y: 2 }, "仓库西门 · 红任务标记")?.id, "west");
+  assert.equal(doorAt([west, north], { x: 3, y: 2 }, "仓库西门 · 甲")?.id, "west");
   // 两扇都挨着、名字又对不上：不猜。
   assert.equal(doorAt([west, north], { x: 3, y: 2 }, "关上大门"), undefined);
 });
