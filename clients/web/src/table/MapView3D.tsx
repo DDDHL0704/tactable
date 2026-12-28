@@ -9,6 +9,7 @@ import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { frameMap, TILT } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -158,8 +159,6 @@ function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderin
   return m;
 }
 
-/** 默认镜头从正上方往南倒多少（弧度，约 50°）。 */
-const TILT = 0.87;
 const HP_W = 100;
 const HP_H = 28;
 const TAG_H = 36;
@@ -1028,37 +1027,27 @@ class Board3D {
     return fitTop(base, this.topInset + 6, (top) => 1 / this.fitDistance(top));
   }
 
-  /** 顶上留出 top 像素时，镜头离多远整张图刚好放下（再留一点边）；留不下时是无穷远。 */
+  /** 顶上留出 top 像素时，镜头离地图中心多远整张图刚好放下；留不下时是无穷远。 */
   private fitDistance(top: number) {
-    if (top >= this.viewHeight) return Infinity;
     // 和 2D 一样按有板块的格子取景。
     const b = mapBounds(this.map!);
-    const fullHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    // 纵向只按状态条下面那块算能不能放下（视角的正切按高度同比缩），横向不变。
-    const vHalf = Math.atan((Math.tan(fullHalf) * (this.viewHeight - top)) / this.viewHeight);
-    const hHalf = Math.atan(Math.tan(fullHalf) * this.camera.aspect);
-    // 斜着看时离镜头最近的南边显得最宽，按南边算横向能不能放下。
-    const dw = b.w / 2 / Math.tan(hHalf) + (b.h / 2) * Math.sin(TILT);
-    const dh = ((b.h / 2) * Math.cos(TILT)) / Math.tan(vHalf) + (b.h / 2) * Math.sin(TILT);
-    return Math.max(dw, dh) * 1.06;
+    return frameMap(b.w, b.h, Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), this.camera.aspect, top, this.viewHeight).distance;
   }
 
   /** 镜头从南边斜 50° 看过去，整张图刚好放在状态条下面。 */
   resetView() {
     const map = this.map;
-    if (!map) return;
+    // 还没量到地图区多大时不摆，量到了 resize 会来摆。
+    if (!map || this.viewHeight <= 1) return;
     const b = mapBounds(map);
-    const top = this.topSpace();
-    this.fitted = top;
-    const d = this.fitDistance(top);
-    // 再把镜头和对准点一起沿屏幕向上挪半个状态条高，整图就落在状态条下面那块的正中。
-    // 屏幕向上在世界里是 (0, sin, -cos)；挪的距离按对准点那个深度一个像素多大换算。
-    const shift = (top * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / this.viewHeight;
-    const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(shift);
+    this.fitted = this.topSpace();
+    const { distance, raise } = frameMap(b.w, b.h, Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), this.camera.aspect, this.fitted, this.viewHeight);
+    // 屏幕向上在世界里是 (0, sin, -cos)。
+    const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(raise);
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
     this.controls.target.set(cx, 0, cz).add(up);
-    this.camera.position.set(cx, Math.cos(TILT) * d, cz + Math.sin(TILT) * d).add(up);
+    this.camera.position.set(cx, Math.cos(TILT) * distance, cz + Math.sin(TILT) * distance).add(up);
     this.controls.update();
     this.viewTouched = false;
   }

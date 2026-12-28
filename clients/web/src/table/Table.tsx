@@ -2000,8 +2000,9 @@ function useHudBottom(onChange: (px: number) => void, onBase: (px: number) => vo
       const px = el.offsetTop + el.offsetHeight;
       board.style.setProperty("--hud-bottom", `${px}px`);
       changed.current(px);
+      // 样式收起来的（矮屏待选时的“轮到你选”）没有位置，量出来全是 0，不能算进去。
       const rows = [...el.children].filter(
-        (c) => !c.matches(".hud-prompt, .choice-panel") && !["absolute", "fixed"].includes(getComputedStyle(c).position),
+        (c) => c.getClientRects().length > 0 && !c.matches(".hud-prompt, .choice-panel") && !["absolute", "fixed"].includes(getComputedStyle(c).position),
       );
       if (!rows.length) return;
       const rects = rows.map((c) => c.getBoundingClientRect());
