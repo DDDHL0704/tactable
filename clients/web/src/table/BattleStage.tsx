@@ -3,10 +3,10 @@ import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
-import { combatant, nobody, roller, unquoted, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, fallOf, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
+import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
+import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
 import { CheckStage } from "./CheckStage";
-import { optionLabel, optionParts } from "./choiceText";
+import { optionLabel, optionParts, surgeResult } from "./choiceText";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
 import { attributeName, figureName, zhName } from "./labels";
 import { asking, RerollRow, StageDice, StageShell, useStage } from "./StageShell";
@@ -96,7 +96,8 @@ export function BattleStrip({ battle, look }: { battle: Battle; look: Lookup }) 
 const foeOf = (r: Roll, look: Lookup, before?: TableView | null) => {
   const target = r.target ?? (r.targetFigureId ? { kind: "figure" as const, id: r.targetFigureId } : null);
   const find = (view: TableView) => target && combatant(target, { ...look, view }, true);
-  return find(look.view) ?? (before ? find(before) : null) ?? nobody(r.targetLabel ?? "目标", null);
+  // 打掉的门还在图上，但已经没有生命，这里也只剩名字：物件写“摧毁”，不写“击败”。
+  return find(look.view) ?? (before ? find(before) : null) ?? { ...nobody(r.targetLabel ?? "目标", null), end: target && target.kind !== "figure" ? "摧毁" : "击败" };
 };
 
 export type BattleStageProps = {
@@ -125,9 +126,12 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
   const fell = fallOf(r, view);
-  const hit = hitLine(r);
+  // 还没定命中：防御骰现在有没有闪避面。
+  const dodges = r.dice.reduce((n, d) => n + (d.pool === "defense" ? (pkg.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.dodge ?? 0) : 0), 0)
+    + (r.steps?.modifiers ?? []).reduce((n, m) => n + (m.field === "dodge" ? m.amount : 0), 0);
+  const hit = hitLine(r, dodges > 0);
   const surge = surgeLine(r);
-  const damage = damageTerms(r);
+  const damage = damageTerms(r, hit.hit === null && Boolean(hit.why));
   const was = battle.before && foeOf(r, { ...look, view: battle.before });
   const life = lifeChange(r, was);
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
@@ -158,7 +162,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   );
 
   return (
-    <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} miss={hit.hit === false} waiting={ask.waiting}>
+    <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} note={fateNote(fate)} miss={hit.hit === false} waiting={ask.waiting}>
       <div className="duel-sides">
         <Side who={me}>
           <span className="duel-with">{armed ?? (melee ? "近战攻击" : "远程攻击")}</span>
@@ -196,6 +200,8 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
           {step >= 3 && counted &&
             (damage.terms.length ? (
               <Sum terms={damage.terms} />
+            ) : hit.hit === null ? (
+              "打不中就没有伤害"
             ) : (
               "没打中，不算伤害"
             ))}
@@ -255,7 +261,7 @@ function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; send
               {cost > 0 && <Cost n={cost} />}
               {cost > 0 ? unquoted(optionParts(o.label, false)[1]) : optionLabel(o.label, choice.prompt)}
             </span>
-            {o.preview && <small>{o.preview}</small>}
+            {o.preview && <small>{surgeResult(o.preview)}</small>}
           </button>
         );
       })}
@@ -263,7 +269,7 @@ function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; send
   );
 }
 
-/** 骰子下面的小字：多出来的骰子是谁给的，哪颗重掷过、原来是什么。 */
+/** 骰子下面的小字：多出来的骰子是谁给的，少掷的是谁拿掉的，哪颗重掷过、原来是什么。 */
 function diceNotes(r: Roll, side: "attack" | "defense", look: Lookup) {
   const s = r.steps;
   if (!s) return [];
@@ -271,9 +277,10 @@ function diceNotes(r: Roll, side: "attack" | "defense", look: Lookup) {
   const def = (i: number) => look.pkg.dice.find((d) => d.id === r.dice[i].dieId);
   return [
     ...s.attackSources.filter((x) => here(x.dieIndex)).map((x) => ({ key: `s${x.dieIndex}`, dieId: r.dice[x.dieIndex].dieId, count: 1, text: x.source })),
+    ...removedDice(side, s),
     ...s.rerolls.filter((x) => here(x.dieIndex)).map((x, i) => ({
       key: `r${i}`, dieId: r.dice[x.dieIndex].dieId, count: 1,
-      text: `${x.source ? `${x.source}：` : ""}重掷，${faceText(def(x.dieIndex)?.faces[x.fromFace])} 换成 ${faceText(def(x.dieIndex)?.faces[x.toFace])}`,
+      text: `${x.source ? `${x.source}：` : ""}重掷，${faceText(def(x.dieIndex)?.faces[x.fromFace])} → ${faceText(def(x.dieIndex)?.faces[x.toFace])}`,
     })),
   ];
 }

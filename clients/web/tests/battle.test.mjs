@@ -38,6 +38,19 @@ test("等人重掷时合计还没算出来：只写要掷出多少，不写掷�
   assert.deepEqual(b.hitLine({ ...r, measure: { distance: 1, los: true, ranged: false } }), { text: "近战，不用比距离", hit: null });
 });
 
+test("还能重掷时按现在的骰面写打不打得中、有几点，不写服务器还没算的 0", () => {
+  const r = roll({ applied: false, tally: null, steps: steps({ damage: { dice: 4, modifiers: 0, surge: 0, block: 2, pierce: 0, net: 0 } }) });
+  assert.equal(b.hitLine(r).why, undefined);
+  assert.equal(b.damageTerms(r).net, 2);
+  // 挡得比掷出的多，写 0，不写负数。
+  assert.equal(b.damageTerms({ ...r, steps: steps({ damage: { dice: 1, modifiers: 0, surge: 0, block: 3, pierce: 0, net: 0 } }) }).net, 0);
+  // 够不到、掷出闪避：说明现在打不中，伤害不列算式。
+  const short = { ...r, steps: steps({ accuracy: { dice: 2, modifiers: 0, surge: 0, total: 2, need: 4 } }) };
+  assert.deepEqual([b.hitLine(short).hit, b.hitLine(short).why], [null, "距离还差 2，现在打不中"]);
+  assert.equal(b.hitLine(r, true).why, "对方掷出闪避，现在打不中");
+  assert.deepEqual(b.damageTerms(r, true), { terms: [], net: 0 });
+});
+
 test("涌动：掷出、抵掉、花掉、剩下", () => {
   assert.deepEqual(b.surgeLine(roll()), { text: "掷出 2，被闪避抵掉 1", left: 1, spent: [] });
   const s = steps({ surge: { dice: 2, modifiers: 1, evaded: 1, spent: 2, left: 0 }, surgesSpent: [{ label: "+1 伤害", cost: 1 }, { label: "穿透 1", cost: 1 }] });
@@ -71,10 +84,15 @@ test("结论一句话", () => {
   assert.equal(b.conclusion(roll({ applied: false }), "哨兵 1", null), null);
   assert.equal(b.conclusion(roll({ damageSuffered: 2 }), "哨兵 1", "击败"), "哨兵 1 受到 2 点伤害，被击败");
   assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", null), "哨兵 1 受到 1 点伤害（算出来 2）");
-  assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", "击败"), "哨兵 1 受到 1 点伤害，被击败");
+  assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", "击败"), "哨兵 1 被击败");
   assert.equal(b.conclusion(roll({ damageSuffered: 0 }), "哨兵 1", null), "命中，但伤害被抵消了");
   assert.equal(b.conclusion(roll({ tally: { ...TALLY, netDamage: 0 } }), "哨兵 1", null), "命中，但没打出伤害");
   assert.equal(b.conclusion(roll({ tally: { ...TALLY, accuracy: 3, hit: false } }), "哨兵 1", null), "未命中，距离差 1，够不到");
+});
+
+test("负伤要写后果，击败、退出不用", () => {
+  assert.equal(b.fateNote("负伤"), "换成负伤面，再被击败就退出任务");
+  assert.deepEqual(["击败", "退出", "摧毁", null].map(b.fateNote), [null, null, null, null]);
 });
 
 test("打倒了没有，认结算那一步的日志，不认同一步里别人的", () => {

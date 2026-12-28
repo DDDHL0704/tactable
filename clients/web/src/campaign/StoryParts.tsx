@@ -28,6 +28,7 @@ import {
   type StoryState,
   type StoryText,
 } from "./story";
+import { isStep } from "./storyNews";
 import "./story.css";
 
 /** 换皮用的类名和变量：阵营色、背景图（先用这一方自己的，没有再用书的公共背景）。旁观按英雄方显示。 */
@@ -109,7 +110,7 @@ export function useEsc(onClose: () => void) {
 export const toBody = (node: ReactNode) => createPortal(node, document.body);
 
 /**
- * 任务简报：进入任务房间时盖在桌面上。左边是全息地图，右边是简报和双方目标。
+ * 任务简报：进入任务房间时盖在桌面上。先是双方目标，下面左边全息地图、右边简报。
  * 没有剧本时只有任务名、地图和场景备注。关掉只影响自己这一侧，顶栏可以再打开。
  */
 export function Briefing(props: {
@@ -148,32 +149,35 @@ export function Briefing(props: {
             </h1>
           </div>
         </header>
-        <div className="brief-body">
-          {map && (
-            <figure className="brief-holo">
-              <MapThumb map={map} />
-            </figure>
+        <div className="brief-main">
+          {/* 双方怎么赢排在最前面，不跟着正文滚走。 */}
+          {objectives.length > 0 && (
+            <section className="brief-objs">
+              {objectives.map((o) => (
+                <div key={o} className={`brief-obj side-${o}`}>
+                  <h2>
+                    <Emblem book={book} seat={o} className="mini-emblem" />
+                    {sideName(book, o)}
+                  </h2>
+                  {objectivesOf(o).map((t) => (
+                    <p key={t.id}>
+                      <St t={t} />
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </section>
           )}
-          <div className="brief-copy">
-            {story?.opening && <Paras className="brief-text brief-opening" text={storyZh(story.opening)} />}
-            {text && <Paras className="brief-text" text={text} />}
-            {objectives.length > 0 && (
-              <section className="brief-objs">
-                {objectives.map((o) => (
-                  <div key={o} className={`brief-obj side-${o}`}>
-                    <h2>
-                      <Emblem book={book} seat={o} className="mini-emblem" />
-                      {sideName(book, o)}
-                    </h2>
-                    {objectivesOf(o).map((t) => (
-                      <p key={t.id}>
-                        <St t={t} />
-                      </p>
-                    ))}
-                  </div>
-                ))}
-              </section>
+          <div className="brief-body">
+            {map && (
+              <figure className="brief-holo">
+                <MapThumb map={map} />
+              </figure>
             )}
+            <div className="brief-copy">
+              {story?.opening && <Paras className="brief-text brief-opening" text={storyZh(story.opening)} />}
+              {text && <Paras className="brief-text" text={text} />}
+            </div>
           </div>
         </div>
         <footer className="brief-foot">
@@ -203,27 +207,6 @@ export function SkipTale({ book, seat, story, onDone }: { book?: Storybook | nul
   );
 }
 
-/** 回合开始的横幅，几秒后自己淡出（hold 时常驻，给样例页截图用）。放在地图区域里。 */
-export function RoundBanner(props: { book?: Storybook | null; seat: Seat | null; round: number; threat?: { from: number; to: number } | null; hold?: boolean; onDone?: () => void }) {
-  const { book, seat, round, threat, hold, onDone } = props;
-  const s = skin(book, seat, hold ? "round-banner hold" : "round-banner");
-  return (
-    <div className={s.className} style={s.style} role="status" onAnimationEnd={(e) => e.target === e.currentTarget && onDone?.()}>
-      <p className="rb-no">
-        第 <b>{round}</b> 回合
-      </p>
-      {threat && threat.to !== threat.from && (
-        <p className="rb-threat">
-          威胁值 <b>{threat.from}</b> → <b>{threat.to}</b>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** 没有正文的流程步骤（改计数器、放标记）。只有英雄方看得到的是情报，不算。 */
-const isStep = (e: StoryEvent) => !e.text && e.onlySeat !== "p2";
-
 /** 一次触发常连着几条：流程步骤并进后面有正文的那一页，只列它做了什么，不单独占一页让人点。 */
 function commPages(events: StoryEvent[]) {
   const pages: { event: StoryEvent; actions: string[] }[] = [];
@@ -242,10 +225,10 @@ function commPages(events: StoryEvent[]) {
 }
 
 /**
- * 剧情通讯：从地图右上角弹出，不挡战场中间。一次触发可能连着几条，逐条读。
- * 剧情文字下面列出平台这次自动做了什么；这一批新公布的目标放在最后一条下面。
+ * 剧情通讯：有正文的（told）摆在正中间念，桌面先停住；只是流程步骤的从地图右上角弹出，过几秒自己收。
+ * 一次触发可能连着几条，逐条读。先是剧情文字，接着是新目标，再列出平台这次自动做了什么。
+ * reasons：按事件编号给出的触发原因（#260，取自同一批日志），没有就只写回合。
  */
-/** reasons：按事件编号给出的触发原因（#260，取自同一批日志），没有就只写回合。 */
 export function StoryComm(props: {
   events: StoryEvent[];
   objectives?: Objective[];
@@ -253,9 +236,10 @@ export function StoryComm(props: {
   seat: Seat | null;
   round: number;
   reasons?: Record<string, string>;
+  told?: boolean;
   onDone: () => void;
 }) {
-  const { book, seat, round, onDone } = props;
+  const { book, seat, round, told, onDone } = props;
   const [i, setI] = useState(0);
   const [held, setHeld] = useState(false);
   useEsc(onDone);
@@ -279,8 +263,8 @@ export function StoryComm(props: {
   const fresh = last ? (props.objectives ?? []) : [];
   const objectives = sidesFor(seat).flatMap((o) => fresh.filter((x) => x.seat === o));
   const s = skin(book, seat, "story-comm sk-panel");
-  return (
-    <aside key={e.id} className={s.className} style={s.style} role="dialog" aria-labelledby="comm-title" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
+  const card = (
+    <aside key={`${e.id}:${e.seq}`} className={s.className} style={s.style} role="dialog" aria-modal={told} aria-labelledby="comm-title" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
       <header className="comm-head">
         <i className="comm-signal" aria-hidden>
           <b />
@@ -311,7 +295,7 @@ export function StoryComm(props: {
         {page.actions.length > 0 && (
           <ul className="comm-actions">
             {page.actions.filter((a, k) => a !== page.actions[k - 1]).map((a, k) => (
-              <li key={k}>{a}</li>
+              <li key={k} style={{ "--i": k } as CSSProperties}>{a}</li>
             ))}
           </ul>
         )}
@@ -328,6 +312,7 @@ export function StoryComm(props: {
       </footer>
     </aside>
   );
+  return told ? toBody(<div className="comm-veil">{card}</div>) : card;
 }
 
 /** 奖励怎么算的（#263）：默认收成一行，点开逐条列出。结局页、结算弹窗共用。 */
@@ -466,6 +451,9 @@ export type RewardLines = Record<Seat, { label: string; delta: string }[]>;
  */
 export function MissionEnd(props: {
   result: MissionResult;
+  /** 因为哪一条结束、结束时的局面（见 goals.ts 的 endReason 和 standing）。 */
+  why: string | null;
+  state: string;
   book?: Storybook | null;
   scenario?: ScenarioDef;
   seat: Seat | null;
@@ -491,7 +479,7 @@ export function MissionEnd(props: {
   /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
+  const { result, why, state, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
   // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
   const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
   // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
@@ -528,6 +516,8 @@ export function MissionEnd(props: {
         <h1 id="me-verdict" className="me-verdict">
           {w ? `${sideName(book, w)}胜利` : "任务结束"}
         </h1>
+        {why && <p className="me-why">{why}</p>}
+        {state && <p className="me-state">{state}</p>}
         <Paras className="me-text" text={storyZh(result.story)} />
         {/* 全书最后一关，任务结局和全书尾声常是同一段，只放一遍。 */}
         {result.epilogue && storyZh(result.epilogue) !== storyZh(result.story) && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}

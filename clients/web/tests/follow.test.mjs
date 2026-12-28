@@ -65,7 +65,9 @@ test("正在看打完的结果时停着，看完接着放", (t) => {
   wait(5000);
   assert.equal(f.view.seq, steps[3].seq);
   f.hold("stage", false);
-  wait(10);
+  wait(800);
+  assert.equal(f.view.seq, steps[3].seq);
+  wait(400);
   assert.equal(f.view.seq, steps[4].seq);
 });
 
@@ -118,6 +120,14 @@ test("旁观的、自己走的不算对方一步；地图上看走过的两头�
   assert.deepEqual(beatOf(steps[0], steps[1], "p2").cells, [{ x: 5, y: 6 }]);
   // 攻击有过程面板慢慢演，不另外占时间。
   assert.equal(beatOf(steps[2], steps[3], "p2").ms, 0);
+});
+
+test("触发了剧情的一步，播报只说引出它的那一句", () => {
+  const first = foeView("p1", "story");
+  const steps = foeTurn(first, "story");
+  const { step } = beatOf(steps[0], steps[1], "p1");
+  assert.ok(step.summary.length > 3);
+  assert.deepEqual(beatLines(step, { view: steps[1], units }), ["巡逻兵 1 打开门"]);
 });
 
 test("走路说走了几格，不写坐标；说得出是谁", () => {

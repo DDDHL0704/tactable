@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
+import { endReason, standing } from "../table/goals";
 import { tokenDefMap } from "../table/tokenIcons";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { scriptFor } from "./scriptText";
-import { parseReadMark, readMark, unreadEvents } from "./readMark";
 import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "./story";
+import type { StoryNews } from "./storyNews";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { ScriptBook } from "./ScriptBook";
-import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
+import { Briefing, MissionEnd, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
 /** 顶栏要它重新打开简报、结局，或指挥官方要看剧本时传进来；n 每次不同，同一个请求点两次也能再开。 */
 export type StoryAsk = { what: "brief" | "end" | "script"; n: number };
@@ -25,6 +26,9 @@ export function StoryLayer({
   pkg,
   ask,
   hold,
+  news,
+  busy,
+  onStart,
   onSettle,
   onConfirm,
   onResolveChoice,
@@ -35,6 +39,11 @@ export function StoryLayer({
   ask: StoryAsk | null;
   /** 正亮着双方阵容：简报等看完再弹，不叠两层。 */
   hold?: boolean;
+  news: StoryNews;
+  /** 攻击、检定的过程面板还开着：看完结果、点了“继续”再说剧情和结局。 */
+  busy?: boolean;
+  /** 第一次关了简报，开局。 */
+  onStart: () => void;
   onSettle: () => void;
   /** 服务器自动结束的任务：按最新预填直接结算（见 MissionEnd）。 */
   onConfirm?: () => Promise<string | null>;
@@ -61,64 +70,14 @@ export function StoryLayer({
     setBrief(!settled && !localStorage.getItem(`story-brief:${key}`));
   }, [key, settled]);
 
-  // 回合横幅：回合数变大才出（撤销结束回合不出），开局那一回合在关简报时出。威胁值取结束回合前后两次推送的差。
-  const threat = view.trackers.find((t) => t.id === "threat")?.value ?? null;
-  const last = useRef({ round: view.round, threat });
-  const [banner, setBanner] = useState<{ round: number; threat: { from: number; to: number } | null } | null>(null);
-  useEffect(() => {
-    const prev = last.current;
-    if (view.round > prev.round) setBanner({ round: view.round, threat: prev.threat !== null && threat !== null ? { from: prev.threat, to: threat } : null });
-    last.current = { round: view.round, threat };
-  }, [view.round, threat]);
-
   const closeBrief = () => {
-    // 第一次关简报就是开局，补出当前回合的横幅；之后从顶栏重开简报再关，不再出。
-    if (!localStorage.getItem(`story-brief:${key}`)) setBanner({ round: view.round, threat: null });
+    // 第一次关简报就是开局，报一声第几回合、谁先手；之后从顶栏重开简报再关，不再出。
+    if (view.mode === "campaign" && !localStorage.getItem(`story-brief:${key}`)) onStart();
     localStorage.setItem(`story-brief:${key}`, "1");
     setBrief(false);
   };
 
-  // 剧情事件：本机没读过的才弹。第一次进房间时，之前发生过的算已读，不补放。
-  const seenKey = `story-seen:${key}`;
-  const [seen, setSeen] = useState(() => {
-    const stored = parseReadMark(localStorage.getItem(seenKey));
-    if (stored) return stored;
-    const all = readMark(story?.events ?? []);
-    localStorage.setItem(seenKey, JSON.stringify(all));
-    return all;
-  });
-  // 同一个人开着两页：在一页读过，另一页的弹窗跟着收起。
-  useEffect(() => {
-    const sync = (e: StorageEvent) => {
-      const mark = e.key === seenKey ? parseReadMark(e.newValue) : null;
-      if (mark) setSeen(mark);
-    };
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, [seenKey]);
-  const fresh = unreadEvents(story?.events ?? [], seen);
-  // 新公布的目标：没有待读通讯时一直跟着当前目标走（入座后才看得到自己的目标），
-  // 有新通讯时和那之前比，多出来的跟着这一批通讯一起念。
-  // 剧本常沿用原编号换内容，所以连文字一起比。
-  const objectiveKey = (o: { id: string; text: string }) => `${o.id}\t${o.text}`;
-  const objectiveKeys = (story?.objectives ?? []).map(objectiveKey).join("\0");
-  const knownObjectives = useRef(new Set(story?.objectives.map(objectiveKey)));
-  useEffect(() => {
-    if (!fresh.length) knownObjectives.current = new Set(objectiveKeys.split("\0"));
-  }, [fresh.length, objectiveKeys]);
-  const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(objectiveKey(o))) : [];
-  // 触发原因（#260）：服务器在同一批日志里写「原因，触发剧情「名字」。」，通讯头上照着说这条是怎么来的。
-  const reasons: Record<string, string> = {};
-  for (const e of fresh) {
-    const line = view.log.find((l) => l.seq === e.seq && l.text.includes(`触发剧情「${storyZh(e.title)}」`));
-    const reason = line?.text.match(/^(.+?)，触发剧情「/)?.[1];
-    if (reason) reasons[e.id] = reason;
-  }
-  const markRead = () => {
-    const all = readMark(story?.events ?? []);
-    localStorage.setItem(seenKey, JSON.stringify(all));
-    setSeen(all);
-  };
+  const { fresh, told, markRead } = news;
 
   // 任务结束：结果出来就揭晓；关掉后从顶栏“结算任务”再打开。
   const result = story?.result ?? null;
@@ -208,7 +167,7 @@ export function StoryLayer({
 
   if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
-  const veil = brief ? "brief" : result && endOpen && !fresh.length ? "end" : null;
+  const veil = brief ? "brief" : result && endOpen && !fresh.length && !busy ? "end" : null;
 
   return (
     <>
@@ -226,6 +185,8 @@ export function StoryLayer({
       {veil === "end" && result && (
         <MissionEnd
           result={result}
+          why={endReason(view)}
+          state={standing(view, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
           book={book}
           scenario={scenario}
           seat={seat}
@@ -246,8 +207,7 @@ export function StoryLayer({
         />
       )}
       {scriptOpen && story && script && !veil && <ScriptBook script={script} story={story} pkg={pkg} book={book} onClose={() => setScriptOpen(false)} />}
-      {!brief && fresh.length > 0 && <StoryComm events={fresh} objectives={newObjectives} book={book} seat={seat} round={view.round} reasons={reasons} onDone={markRead} />}
-      {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
+      {!brief && !busy && fresh.length > 0 && <StoryComm events={fresh} objectives={news.objectives} book={book} seat={seat} round={view.round} reasons={news.reasons} told={told} onDone={markRead} />}
     </>
   );
 }

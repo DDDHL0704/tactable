@@ -4,6 +4,7 @@ import type { ConditionDef, Figure, MapDef, MapImage, Owner, ReachCell, Seat, Ta
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
+import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
 import type { Base } from "./landing";
 import { extraTags } from "./moveCost";
@@ -45,10 +46,10 @@ export type MapViewProps = {
   /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
   hudSpace?: number;
   /**
-   * 地图右下角被骰卡和详情盖住的那块：measure 当场量出左上角离地图左上角的像素（没有就是 null），
-   * key 在那块变了时变。要露出来的格子也避开它。
+   * 地图下沿被盖住的几块：右下角的骰卡和详情，左下角对方那一步的播报。measure 当场量，key 在要再让一次时变。
+   * 要露出来的格子也避开它们。
    */
-  dock?: { key: string; measure: () => { left: number; top: number } | null };
+  dock?: { key: string; measure: () => Cover[] };
   /** 这个值变了（换回合、进状态阶段）就重新整图适配：之前为露出交战格子挪开的地图回到中间。玩家拖过地图就不动。 */
   refitKey?: string;
   /** 正在行动的棋子：换了就把给待选区、详情让位时缩小或挪偏的地图放回来。 */
@@ -68,8 +69,8 @@ export type MapViewProps = {
   /** 正在挑占好几格的棋子放哪：给一格，返回放下去占的整个底座。鼠标指着就画出来；landed 是已经看好、等确认的。 */
   landing?: (x: number, y: number) => Base | undefined;
   landed?: Base;
-  /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
-  fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
+  /** 棋子头上冒的字，倒下的另在原来的格子上画一会儿红叉和名字（见 bursts.ts，只画，不接点击）。 */
+  bursts?: (Burst & { name?: string })[];
   /** 这一步的变化：棋子滑过来、门打开、掉血的数字，各播一次短动画（见 moments.ts）。 */
   moments?: Moments | null;
   /** 对方刚才走的路和打的人：自己动手之前一直画着。 */
@@ -318,37 +319,60 @@ export function nudge(lo: number, hi: number, min: number, max: number) {
   return 0;
 }
 
+/** 屏幕上的一个框：左、右、上、下。 */
+export type Frame = readonly [x0: number, x1: number, y0: number, y1: number];
+/** 盖在地图下沿的一块：从 top 一直盖到底，横着占 left 到 right。 */
+export type Cover = { left: number; right: number; top: number };
+type Screen = { width: number; height: number; top: number };
+
+const under = ([x0, x1, , y1]: Frame, covers: Cover[]) => covers.some((c) => x1 > c.left && x0 < c.right && y1 > c.top);
+const shifted = ([x0, x1, y0, y1]: Frame, dx: number, dy: number): Frame => [x0 + dx, x1 + dx, y0 + dy, y1 + dy];
+
 /**
- * 一批格子（屏幕上的外框 x0..x1、y0..y1）要挪多少才都看得见：先挪进可视区（顶上让出状态条），
- * 再避开右下角的骰卡和详情：往左或往上，挑挪得少的那边（审计第 6 条）。
- * 两边都放不下时第三个数给出要缩到的比例（不小于 0.6），调用方缩完再算一次；缩到 0.6 也放不下就只管可视区。
+ * 一批格子（屏幕上的外框）要挪多少才都看得见：先挪进可视区（顶上让出状态条），
+ * 再避开盖着地图下沿的骰卡、详情和播报：每一块从旁边或上面让开，挑一共挪得最少的（审计第 6 条）。
+ * 怎么都放不下时第三个数给出要缩到的比例（不小于 0.6），调用方缩完再算一次；缩到 0.6 也放不下就只管可视区。
  */
-export function clearShift(
-  x0: number,
-  x1: number,
-  y0: number,
-  y1: number,
-  size: { width: number; height: number; top: number },
-  dock: { left: number; top: number } | null | undefined,
-  pad = 8,
-): [number, number, number] {
-  let dx = nudge(x0, x1, pad, size.width - pad);
-  let dy = nudge(y0, y1, size.top + pad, size.height - pad);
-  if (dock && x1 + dx > dock.left && y1 + dy > dock.top) {
-    const left = x1 + dx - (dock.left - pad);
-    const up = y1 + dy - (dock.top - pad);
-    const roomX = dock.left - 2 * pad;
-    const roomY = dock.top - size.top - 2 * pad;
-    const canLeft = x1 - x0 <= roomX;
-    const canUp = y1 - y0 <= roomY;
-    if (canLeft && (!canUp || left <= up)) dx -= left;
-    else if (canUp) dy -= up;
-    else {
-      const zoom = Math.max(roomX / (x1 - x0), roomY > 0 ? roomY / (y1 - y0) : 0);
-      if (zoom >= 0.6) return [dx, dy, zoom];
-    }
+export function clearShift(box: Frame, size: Screen, covers: Cover[], pad = 8): [number, number, number] {
+  const dx = nudge(box[0], box[1], pad, size.width - pad);
+  const dy = nudge(box[2], box[3], size.top + pad, size.height - pad);
+  const at = shifted(box, dx, dy);
+  if (!under(at, covers)) return [dx, dy, 1];
+  const [w, h] = [box[1] - box[0], box[3] - box[2]];
+  // 没被盖住的几块地方。没变窄、没变矮的那一边照可视区算，本来就比可视区大的不算放不下。
+  const rooms = covers
+    .reduce(
+      (all, c) => all.flatMap((r) => [{ ...r, bottom: Math.min(r.bottom, c.top) }, { ...r, right: Math.min(r.right, c.left) }, { ...r, left: Math.max(r.left, c.right) }]),
+      [{ left: 0, right: size.width, bottom: size.height }],
+    )
+    .map((r) => ({
+      ...r,
+      scale: Math.min(
+        r.left === 0 && r.right === size.width ? Infinity : (r.right - r.left - 2 * pad) / w,
+        r.bottom === size.height ? Infinity : (r.bottom - size.top - 2 * pad) / h,
+      ),
+    }));
+  const moves = rooms
+    .filter((r) => r.scale >= 1)
+    .map((r) => [nudge(at[0], at[1], r.left + pad, r.right - pad), nudge(at[2], at[3], size.top + pad, r.bottom - pad)])
+    .sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]));
+  if (moves.length) return [dx + moves[0][0], dy + moves[0][1], 1];
+  const zoom = Math.max(...rooms.map((r) => r.scale));
+  return [dx, dy, zoom >= 0.6 ? zoom : 1];
+}
+
+/**
+ * 跟着对方看时要挪多少：四周多留 margin，头上留到 headTop，冒的字才不会被状态条切掉。
+ * 地方不够就先不多留，再不够就只管格子（字放不下的往脚下摞，见 bursts.ts 的 rowAt）。
+ */
+export function followShift(box: Frame, headTop: number, size: Screen, covers: Cover[], margin: number): [number, number, number] {
+  const tall: Frame = [box[0], box[1], Math.min(box[2], headTop), box[3]];
+  for (const pad of [margin, 8]) {
+    const [dx, dy] = clearShift(tall, size, covers, pad);
+    const at = shifted(tall, dx, dy);
+    if (at[0] >= 0 && at[1] <= size.width && at[2] >= size.top && at[3] <= size.height && !under(at, covers)) return [dx, dy, 1];
   }
-  return [dx, dy, 1];
+  return clearShift(box, size, covers);
 }
 
 /** 跟着对方看时镜头滑过去的时长，和平面图上一格至少多少像素。 */
@@ -393,8 +417,11 @@ export function MapView(props: MapViewProps) {
   const [fits, setFits] = useState(0);
   // 先同步改 ref：WASD 每帧、适配后紧跟着的露格子都在上一次的基础上接着挪，等不到重新渲染。
   const gliding = useRef(0);
+  /** 正滑向哪里；没在滑就没有。 */
+  const goal = useRef<{ k: number; tx: number; ty: number } | null>(null);
   const putView = (v: { k: number; tx: number; ty: number }) => {
     cancelAnimationFrame(gliding.current);
+    goal.current = null;
     viewRef.current = v;
     setView(v);
   };
@@ -405,9 +432,12 @@ export function MapView(props: MapViewProps) {
       const p = Math.min(1, (now - start) / GLIDE_MS);
       const e = p * p * (3 - 2 * p);
       putView({ k: from.k + (to.k - from.k) * e, tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e });
-      if (p < 1) gliding.current = requestAnimationFrame(step);
+      if (p === 1) return;
+      goal.current = to;
+      gliding.current = requestAnimationFrame(step);
     };
     cancelAnimationFrame(gliding.current);
+    goal.current = to;
     gliding.current = requestAnimationFrame(step);
   };
   useEffect(() => () => cancelAnimationFrame(gliding.current), []);
@@ -497,7 +527,7 @@ export function MapView(props: MapViewProps) {
     };
   }, [props.resetView]);
 
-  // 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
+  // 待选要点的格子、交战双方被状态条或下沿的骰卡、详情、播报盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
   // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批格子再来、或盖住的那块变了时才会再挪。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const wideKey = props.focusWide?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
@@ -510,7 +540,7 @@ export function MapView(props: MapViewProps) {
     const { k, tx, ty } = viewRef.current;
     const parse = (key: string) => key.split(" ").map((c) => c.split(",").map(Number));
     const box2 = { width, height, top: topInset };
-    const dock = measureDock?.();
+    const covers = measureDock?.() ?? [];
     const frame = (v: { k: number; tx: number; ty: number }, cells = parse(focusKey)) => {
       const s = CELL * v.k;
       const xs = cells.map(([x]) => v.tx + x * s);
@@ -518,36 +548,41 @@ export function MapView(props: MapViewProps) {
       return [Math.min(...xs), Math.max(...xs) + s, Math.min(...ys), Math.max(...ys) + s] as const;
     };
     let v = { k, tx, ty };
+    /** 以这批格子的中心为准放大或缩小。 */
+    const scaled = (z: number) => {
+      const [x0, x1, y0, y1] = frame(v);
+      const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+      return { k: v.k * z, tx: cx - (cx - v.tx) * z, ty: cy - (cy - v.ty) * z };
+    };
     if (props.glide) {
       // 对方刚动过的地方：离边太近就让到里面来；一格不到 FOLLOW_CELL 像素（手机上的整图）就以它为中心放大。
       const near = userMoved.current ? k : Math.max(k, Math.min(FOLLOW_CELL / CELL, fitCells(frame({ k: 1, tx: 0, ty: 0 }), width, height - topInset)));
-      const [x0, x1, y0, y1] = frame(v);
-      const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
-      const z = near / k;
-      v = { k: near, tx: cx - (cx - tx) * z, ty: cy - (cy - ty) * z };
+      v = scaled(near / k);
       const margin = Math.min(CELL * near, width * 0.12, (height - topInset) * 0.12);
-      const [dx, dy, zoom] = clearShift(...frame(v), box2, dock, margin);
-      if (zoom < 1 || (!dx && !dy && z === 1)) return;
-      const to = { k: near, tx: v.tx + dx, ty: v.ty + dy };
+      const over = (props.focus ?? []).map((c) => [c.y, linesOver(props.bursts ?? [], c)]).filter(([, n]) => n > 0);
+      const headTop = Math.min(...over.map(([y, n]) => v.ty + (y * CELL - n * LINE) * near));
+      let [dx, dy, zoom] = followShift(frame(v), headTop, box2, covers, margin);
+      if (zoom < 1) {
+        v = scaled(zoom);
+        [dx, dy] = clearShift(frame(v), box2, covers);
+      }
+      if (!dx && !dy && v.k === k) return;
+      const to = { k: v.k, tx: v.tx + dx, ty: v.ty + dy };
       return reducedMotion() ? putView(to) : glideTo(to);
     }
     if (wideKey) {
       const [x0, x1, y0, y1] = frame(v, parse(wideKey));
-      const [dx, dy, zoom] = clearShift(x0, x1, y0, y1, box2, dock);
-      const covered = dock && x1 + dx > dock.left && y1 + dy > dock.top;
-      if (zoom === 1 && !covered && x1 - x0 <= width && y1 - y0 <= height - topInset) {
+      const [dx, dy, zoom] = clearShift([x0, x1, y0, y1], box2, covers);
+      if (zoom === 1 && !under([x0 + dx, x1 + dx, y0 + dy, y1 + dy], covers) && x1 - x0 <= width && y1 - y0 <= height - topInset) {
         if (dx || dy) putView({ k, tx: tx + dx, ty: ty + dy });
         return;
       }
     }
-    let [dx, dy, zoom] = clearShift(...frame(v), box2, dock);
+    let [dx, dy, zoom] = clearShift(frame(v), box2, covers);
     if (zoom < 1) {
       // 放不下就以这批格子的中心为准缩小一点，再挪。
-      const [x0, x1, y0, y1] = frame(v);
-      const cx = (x0 + x1) / 2;
-      const cy = (y0 + y1) / 2;
-      v = { k: k * zoom, tx: cx - (cx - tx) * zoom, ty: cy - (cy - ty) * zoom };
-      [dx, dy] = clearShift(...frame(v), box2, dock);
+      v = scaled(zoom);
+      [dx, dy] = clearShift(frame(v), box2, covers);
     }
     if (dx || dy || v.k !== k) putView({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
   }, [focusKey, wideKey, topInset, dockKey, measureDock, fits]);
@@ -723,6 +758,8 @@ export function MapView(props: MapViewProps) {
   );
   const showMarks = !artMode || props.overlay;
 
+  // 冒的字放头上还是脚下，按地图停稳以后的位置定，滑着的时候不来回跳。
+  const rest = goal.current ?? view;
   return (
     <div
       className="map"
@@ -799,17 +836,15 @@ export function MapView(props: MapViewProps) {
           {props.doors && <DoorBadges doors={props.doors} hints={props.hints} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
-          {props.moments?.hurt.map((h) => (
-            <text key={h.key} className="hurt-mark" x={(h.x + h.w / 2) * CELL} y={h.y * CELL + 20} style={{ animationDelay: `${h.after}ms` }}>
-              {h.text}
-            </text>
+          {props.bursts?.map((b) => (
+            <BurstMark key={b.key} b={b} row={rowAt(b.row, linesAbove(rest.ty + b.y * CELL * rest.k, topInset, LINE * rest.k))} />
           ))}
-          {props.fallen?.map((m) => (
-            <g key={m.key} className="fallen-mark" pointerEvents="none">
+          {props.bursts?.filter((b) => b.kind === "down").map((m) => (
+            <g key={m.key} className="fallen-mark" pointerEvents="none" style={{ animationDelay: `${m.delay}ms` }}>
               <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
               <line x1={(m.x + m.w) * CELL - 10} y1={m.y * CELL + 10} x2={m.x * CELL + 10} y2={(m.y + m.h) * CELL - 10} />
               <text x={(m.x + m.w / 2) * CELL} y={(m.y + m.h) * CELL + 12}>
-                {m.label}
+                {m.name}
               </text>
             </g>
           ))}
@@ -975,6 +1010,25 @@ export function TerrainMarks({ map }: { map: MapDef }) {
     }
   });
   return <g pointerEvents="none">{cells}</g>;
+}
+
+/** 头上冒一件事：底座闪一下，字往上走，几件事一行行往上摞。数字最大；状态是带自己颜色的小牌。 */
+function BurstMark({ b, row }: { b: Burst; row: number }) {
+  const [cx, y] = [(b.x + b.w / 2) * CELL, row < 0 ? (b.y + b.h) * CELL + BELOW - (row + 1) * LINE : b.y * CELL - 6 - row * LINE];
+  const pill = !["hurt", "heal", "down"].includes(b.kind);
+  const width = [...b.text].reduce((n, c) => n + (c < "\u0100" ? 11 : 20), 18);
+  const late = { animationDelay: `${b.delay}ms` };
+  return (
+    <g className={`burst ${b.kind}`} pointerEvents="none">
+      {(b.kind === "hurt" || b.kind === "heal") && <rect className="burst-flash" x={b.x * CELL + 2} y={b.y * CELL + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
+      <g className="burst-text" style={late}>
+        {pill && <rect x={cx - width / 2} y={y - 14} width={width} height={28} rx={5} style={b.color ? { fill: b.color } : undefined} />}
+        <text x={cx} y={y}>
+          {b.text}
+        </text>
+      </g>
+    </g>
+  );
 }
 
 /** 边 id 换成格点线段：h:x,y 是格子 (x,y) 的上边，v:x,y 是左边。 */

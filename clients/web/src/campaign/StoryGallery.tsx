@@ -4,13 +4,19 @@ import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
-import { cardIndex } from "./Preparation";
+import { cardIndex, PrepRound, PrepSetup } from "./Preparation";
+import { prepRound, prepSetup, type PrepStep } from "./prepFixture";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
-import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
-import { rewardLines, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
+import { endReason, standing } from "../table/goals";
+import { tokenDefMap } from "../table/tokenIcons";
+import { RoundRecap } from "../table/RoundRecap";
+import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
+import { rewardLines, sideName, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
-import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { linkedBook, reserveEffect, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { LoadoutSample } from "./LoadoutSample";
+import { MissionPicks } from "./MissionFace";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -18,17 +24,24 @@ import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewOb
 //   scenario  任务（默认第一个有中文名的）      u1 / u2  双方摆上桌的单位，逗号分隔
 //   e1 / e2   双方徽记的资源编号                c1 / c2  双方阵营色
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
+//   why=roundLimit / heroesWounded / none  结束页因为哪一条结束（默认 objective）
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
+//   choice=main  主线两选一，牌面是书里标的
+//   choice=reserve  打完一关当场定下一关：英雄方选，指挥官方在等
+//   choice=started  英雄方已经开了其中一个支线，候选撤下
+//   items=over / fit  星图下面摆关前整理物品：有人带多了、没带多
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
+//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）
 
 const SCREENS = [
   ["shelf", "选书"],
   ["setup", "选英雄"],
   ["journey", "星图"],
+  ["prep", "整备"],
   ["brief", "简报"],
   ["round", "回合"],
   ["event", "剧情"],
@@ -119,10 +132,13 @@ export function StoryGallery() {
   const s = q.get("s");
   const screen = (SCREENS.some(([k]) => k === s) ? s : "brief") as Screen;
   const seat: Seat = q.get("seat") === "p2" ? "p2" : "p1";
+  const step = (q.get("step") ?? "upgrade") as PrepStep;
   const pkgId = q.get("pkg");
   // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
   const deckMode = q.get("deck");
+  const reserve = q.get("choice") === "reserve";
+  const started = q.get("choice") === "started";
   const choiceBase =
     deckMode === "pre" || deckMode === "choose"
       ? { ...sampleCampaignStory, played: [], next: [sampleCampaignStory.played[0].missionId] }
@@ -130,12 +146,24 @@ export function StoryGallery() {
         ? sampleChoiceStory
         : q.get("choice") === "many"
           ? sampleCrowdedStory
-          : q.get("choice")
-            ? sampleChoiceStory
-            : sampleCampaignStory;
+          : q.get("choice") === "main"
+            ? { ...sampleChoiceStory, next: ["broken-bridge", "lighthouse"] }
+            : reserve
+              ? sampleReserveStory(seat)
+              : started
+                ? { ...sampleChoiceStory, active: "fog-yard", next: [], choicesBy: null }
+                : q.get("choice")
+                  ? sampleChoiceStory
+                  : sampleCampaignStory;
+  // 选关时服务器给轮到的一席一句提示，另一席只知道在等谁。
+  const asked = choiceBase.choicesBy
+    ? seat === choiceBase.choicesBy
+      ? { choice: { id: "campaign:2:pick", prompt: q.get("choice") === "main" ? "请选择下一关" : "请选择支线任务", optionCount: choiceBase.next.length } }
+      : { choice: { optionCount: choiceBase.next.length }, waitingFor: choiceBase.choicesBy }
+    : null;
   const progress: CampaignStory = registered
-    ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
-    : choiceBase;
+    ? { ...choiceBase, ...asked, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
+    : { ...choiceBase, ...asked };
 
   // “结束”页点结算：打开结算弹窗，用启用整备的预填（含可改金额的补给箱信用点）。提交只关弹窗。
   const [settling, setSettling] = useState(false);
@@ -170,7 +198,7 @@ export function StoryGallery() {
     name: q.get("bn") ?? base.name,
     sides: { p1: side("p1", "1"), p2: side("p2", "2") },
     background: q.get("bg"),
-    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : base.missions,
+    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : (reserve || q.get("choice") === "main" ? linkedBook : base).missions,
   };
   const books = [book, ...storybooks.slice(1)];
 
@@ -187,18 +215,28 @@ export function StoryGallery() {
     // 桌面自带的仪式层只留指挥官侧栏里的剧本控制，其余按样例页的选择单独摆。
     story: ["round", "event", "play"].includes(screen) ? { ...sampleStory, events: [], result: null } : null,
   };
+  // 结束页的局面：打完一轮，终端只剩一点生命。
+  const why = q.get("why") ?? "objective";
+  const over: TableView = {
+    ...view, phase: "status", tokens: view.tokens.map((t) => (t.defId === "t-terminal" ? { ...t, health: 4, damage: 3 } : t)),
+    story: { ...sampleStory, result: { ...sampleStory.result!, reason: why === "roundLimit" || why === "heroesWounded" || why === "objective" ? why : null } },
+  };
   localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
-  // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图就随便取）。
-  const sdCards = list("sd").length ? list("sd") : (pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : pkg.cards).slice(0, 6).map((c) => c.id);
-  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: [], chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
+  // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图，先取任务牌）。
+  const someCards = pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : [...pkg.cards].sort((a, b) => Number(b.deck === "mission") - Number(a.deck === "mission"));
+  const sdCards = list("sd").length ? list("sd") : someCards.slice(0, 6).map((c) => c.id);
+  // 前两个候选配上任务牌，其余的只有名字，两种格子摆在一起看。
+  // 样例里的任务配自己那张牌；真实内容包按顺序借几张。
+  const sdCard = (missionId: string, i: number) => (pkg.cards.some((c) => c.id === `m-${missionId}`) ? `m-${missionId}` : sdCards[i % sdCards.length]);
+  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: progress.next.slice(0, 2).map((missionId, i) => ({ cardDefId: sdCard(missionId, i), missionId })), chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
   const sdState: SideDeckState | null =
     deckMode === "pre"
       ? { built: true, revealed: [], remaining: 12, needsChoice: false }
       : deckMode === "open"
         ? {
             built: true,
-            revealed: progress.next.map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })),
+            revealed: progress.next.map((missionId, i) => ({ cardDefId: sdCard(missionId, i), missionId })),
             remaining: 10,
             needsChoice: false,
             threat: { revealed: [0, 1].map((i) => ({ cardDefId: sdCards[(i + 2) % sdCards.length], missionId: `t${i}`, rewardCardDefId: sdCards[(i + 4) % sdCards.length] })), remaining: 3 },
@@ -216,11 +254,11 @@ export function StoryGallery() {
   // 样例页每次打开都重播翻牌。
   if (deckMode === "open") localStorage.removeItem("side-seen:fixture");
 
-  const page = screen === "shelf" || screen === "setup" || screen === "journey";
+  const page = screen === "shelf" || screen === "setup" || screen === "journey" || screen === "prep";
   const inBoard = (
     <>
-      {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
-      {screen === "event" && <StoryComm events={Array.from({ length: Number(q.get("n") ?? 1) }, (_, k) => ({ ...sampleStory.events[0], seq: k }))} objectives={sampleNewObjectives} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
+      {screen === "round" && <RoundRecap recap={{ at: "start", round: 3, first: "p2", threat: { from: 5, to: 7 }, scores: [], ready: [], arrivals: [{ owner: "p1", unitDefId: "u-assault", n: 3 }] }} pkg={storyPackage} units={new Map(storyPackage.units.map((u) => [u.id, u]))} seat={seat} seatName={(x) => sideName(book, x)} book={book} hold />}
+      {screen === "event" && <StoryComm events={Array.from({ length: Number(q.get("n") ?? 1) }, (_, k) => ({ ...sampleStory.events[0], seq: k }))} objectives={sampleNewObjectives} book={book} seat={seat} round={3} told onDone={() => go({ s: "play" })} />}
     </>
   );
 
@@ -236,18 +274,25 @@ export function StoryGallery() {
             <div className="story-veil book-veil">
               <BookSetup book={book} pkg={pkg} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
             </div>
+          ) : screen === "prep" ? (
+            <div className="campaign-page">
+              {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step, seat)} />}
+            </div>
           ) : (
             <>
               <Journey
-                book={book}
+                book={{ ...book, preparation: { decks: [], sideDeck: sdConfig } }}
                 progress={{ ...progress, you: seat }}
                 pkg={pkg}
+                activeRoomId={started ? "fixture" : null}
                 onStart={() => go({ s: "brief" })}
                 onChoices={(ids) => setRegistered(ids.length ? ids : null)}
-                hold={sdState && !sdState.built ? (seat === "p2" ? "先挑支线" : `等${book.sides.p2.name}挑支线`) : null}
+                current={reserve && seat === "p2" && <MissionPicks book={book} effect={reserveEffect} cards={cardIndex(pkg.cards)} units={pkg.units} you={seat} busy={false} onPick={() => go({ choice: "main" })} />}
+                hold={reserve ? true : sdState && !sdState.built ? (seat === "p2" ? "先挑支线" : `等${book.sides.p2.name}挑支线`) : null}
                 sideDeck={Boolean(sdState)}
                 deck={sdState?.built && <SideDeckStrip campaignId="fixture" deck={sdState} config={sdConfig} progress={progress} cards={cardIndex(pkg.cards)} />}
               />
+              {q.get("items") && <LoadoutSample key={q.get("items")} over={q.get("items") === "over"} />}
               {sdState && !sdState.built && seat === "p2" && (
                 <div className="journey">
                   <SideDeckChoice deck={sdState} config={sdConfig} cards={cardIndex(pkg.cards)} busy={false} onChoose={(ids) => alert(`放进牌堆：${ids.join("、")}`)} />
@@ -265,6 +310,8 @@ export function StoryGallery() {
       {screen === "end" && (
         <MissionEnd
           result={sampleStory.result!}
+          why={endReason(over)}
+          state={standing(over, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
           book={book}
           scenario={scenario}
           seat={seat}

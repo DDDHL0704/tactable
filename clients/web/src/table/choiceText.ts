@@ -19,3 +19,7 @@ export function optionLabel(label: string, prompt: string | null | undefined): s
 export function placed<T extends { label: string; at: { x: number; y: number } | null }>(items: T[]): T[] {
   return items.map((n) => (n.at && items.some((m) => m !== n && m.label === n.label) ? { ...n, label: `${n.label}（第 ${n.at.y + 1} 行第 ${n.at.x + 1} 列）` } : n));
 }
+
+/** 花涌动的预览只留结果。掷出几点、抵掉几点、还剩几点，过程面板同一行已经写着。 */
+export const surgeResult = (preview: string): string =>
+  preview.split("。").filter((s) => s && !/^涌动 \d+，抵消 /.test(s)).join("。").replace(/^命中，/, "");

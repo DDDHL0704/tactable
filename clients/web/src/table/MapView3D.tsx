@@ -8,7 +8,8 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, FOLLOW_CELL, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -39,6 +40,10 @@ const HINT = 0xb994f0;
 const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
+/** 冒的字从中线到上沿有多高，连同往上飘的那一点。 */
+const HEAD_TOP = 20;
+/** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
+const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", rest: "rgba(38,128,76,0.95)", come: "rgba(31,111,140,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
 /** 可落格的绿。 */
 const REACH = 0x5fc98b;
 /** 困难地形的描边和斜纹，和 2D 的 mark-hatch 同色。 */
@@ -647,7 +652,6 @@ class Board3D {
   private choiceLayer = new THREE.Group();
   /** 逐枚放置已选的落点（带序号）和刚倒下的棋子（红叉加名字），各自一层，和待选框互不清掉。 */
   private pickLayer = new THREE.Group();
-  private fallenLayer = new THREE.Group();
   /** 对方刚才走的路和打的人，和 2D 画同一份数据。 */
   private foeLayer = new THREE.Group();
   /** 掉血数字、落下去的门板：放完就清。burst 记已经放过的，接着来的一步带着它也不重放。 */
@@ -695,7 +699,7 @@ class Board3D {
   /** 状态条本身的下沿（像素，见 MapViewProps.hudSpace），默认镜头把整图放在它下面。 */
   private hudSpace = 0;
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
-  private revealing: { cells: { x: number; y: number }[]; topInset: number; dock: () => { left: number; top: number } | null } | null = null;
+  private revealing: { cells: { x: number; y: number }[]; topInset: number; covers: () => Cover[] } | null = null;
   private down: {
     x: number;
     y: number;
@@ -731,7 +735,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -779,7 +783,7 @@ class Board3D {
     this.box.removeEventListener("pointerleave", this.onLeave);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -943,7 +947,7 @@ class Board3D {
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
   recenter() {
     this.resetView();
-    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.dock);
+    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers);
   }
 
   // ---- 地图 ----
@@ -1526,44 +1530,113 @@ class Board3D {
   }
 
   /** 刚被击败的棋子：原地画红叉、下面写名字，和 2D 一样；Table 两秒多后撤掉。叉画在模型上面，倒下的位置不会被挡住。 */
-  setFallen(fallen: MapViewProps["fallen"]) {
-    clearGroup(this.fallenLayer);
-    const lift = 0.09;
-    const e = 10 / 48;
-    for (const m of fallen ?? []) {
-      const [x1, y1, x2, y2] = [m.x + e, m.y + e, m.x + m.w - e, m.y + m.h - e];
-      dashes(this.fallenLayer, x1, y1, x2, y2, 0.08, 9, 0, lift, true, CHOICE);
-      dashes(this.fallenLayer, x2, y1, x1, y2, 0.08, 9, 0, lift, true, CHOICE);
-      const label = textSprite(m.label);
-      label.center.set(0.5, 1);
-      label.position.set(m.x + m.w / 2, lift, m.y + m.h);
-      this.fallenLayer.add(label);
+  /**
+   * 棋子头上冒的字，和倒下的红叉（bursts.ts）。每件只放一次，放完自己清掉；减少动态效果时字不走，停一会儿就收。
+   * 头上到状态条下沿 topInset 放不下的，往脚下摞。
+   */
+  setBursts(bursts: MapViewProps["bursts"], topInset: number) {
+    // 撤销以后列表里没有了的，还没放完也收掉。
+    const keep = new Set(bursts?.map((b) => b.key));
+    for (const o of [...this.burstLayer.children]) if (o.userData.from && !keep.has(o.userData.from)) clearGroup(wrapOne(this.burstLayer, o));
+    const still = reducedMotion();
+    for (const b of bursts ?? []) {
+      if (this.burst.has(b.key)) continue;
+      this.burst.add(b.key);
+      const [cx, cz, start, life] = [b.x + b.w / 2, b.y + b.h / 2, b.start + b.delay, lifeOf(b)];
+      const add = (o: THREE.Object3D, lasts: number, step: (k: number) => void) => {
+        o.userData.from = b.key;
+        this.addBurst(o, start, lasts, step);
+      };
+      const text = textSprite(b.text, b.color ?? BURST_PILL[b.kind]);
+      if (b.kind === "hurt" || b.kind === "heal" || b.kind === "down") {
+        text.userData.px = (text.userData.px as [number, number]).map((n) => n * 1.5);
+        sizeBadge(text);
+      }
+      text.renderOrder = 30 + b.row;
+      // 按屏幕上的高度摞，镜头远近都不叠。冒出来那一刻才定摞在哪边，这时镜头要滑去哪里已经知道。
+      let base: number | null = null;
+      add(text, 1500, (k) => {
+        if (base === null) {
+          const row = rowAt(b.row, linesAbove(this.restY(cx, 1, cz) + LINE - HEAD_TOP, topInset, LINE));
+          base = row < 0 ? 0.09 : 1;
+          text.center.set(0.5, 0.5 + (row < 0 ? BELOW - (row + 1) * LINE : -row * LINE) / (text.userData.px as [number, number])[1]);
+          text.position.set(cx, base, row < 0 ? b.y + b.h : cz);
+        }
+        if (!still) text.position.y = base + Math.max(0, k - 0.12) * 0.25;
+        text.material.opacity = still ? 1 : Math.min(1, k * 8, (1 - k) * 3.5);
+      });
+      if (!still && (b.kind === "hurt" || b.kind === "heal")) {
+        const flash = flatSquare(b.x + 0.04, b.y + 0.04, b.w - 0.08, b.h - 0.08, b.kind === "hurt" ? CHOICE : 0x46c07a, 0.75, 0.09);
+        add(flash, 500, (k) => ((flash.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - k)));
+      }
+      // 挨打的棋子原地晃两下。
+      const piece = b.kind === "hurt" && !still ? this.pieces.get(b.id) : undefined;
+      if (piece)
+        add(new THREE.Group(), 360, (k) => {
+          if (!this.slides.has(b.id) && this.down?.pick?.id !== b.id) piece.position.x = (piece.userData.at as THREE.Vector3).x + Math.sin(k * Math.PI * 5) * (1 - k) * 0.09;
+        });
+      if (b.kind === "down") {
+        const cross = new THREE.Group();
+        const e = 10 / 48;
+        const [x1, y1, x2, y2] = [b.x + e, b.y + e, b.x + b.w - e, b.y + b.h - e];
+        dashes(cross, x1, y1, x2, y2, 0.08, 9, 0, 0.09, true, CHOICE);
+        dashes(cross, x2, y1, x1, y2, 0.08, 9, 0, 0.09, true, CHOICE);
+        if (b.name) {
+          const label = textSprite(b.name);
+          label.center.set(0.5, 1);
+          label.position.set(cx, 0.09, b.y + b.h);
+          cross.add(label);
+        }
+        add(cross, life, () => {});
+      }
     }
   }
 
-  /** 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。手机上整张图缩得太小时先拉近，和平面图一样。 */
-  follow(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null) {
+  private addBurst(o: THREE.Object3D, start: number, life: number, step: (k: number) => void) {
+    o.visible = false;
+    o.userData.burst = { start, life, step };
+    this.burstLayer.add(o);
+  }
+
+  /** 镜头停稳以后，桌面上一点在屏幕上离地图顶多少像素；正滑着时按要滑到的地方算。 */
+  private restY(x: number, y: number, z: number) {
+    const camera = this.camera.clone();
+    if (this.gliding) {
+      camera.position.copy(this.gliding.to[0]);
+      camera.lookAt(this.gliding.to[1]);
+    }
+    camera.updateMatrixWorld();
+    return ((1 - new THREE.Vector3(x, y, z).project(camera).y) / 2) * this.viewHeight;
+  }
+
+  /**
+   * 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。手机上整张图缩得太小时先拉近，和平面图一样。
+   * lines 是每一格头上要摞几行字，上沿跟着多留。
+   */
+  follow(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], lines: number[]) {
     const { width, height } = this.box.getBoundingClientRect();
     this.glide(() => {
       this.camera.updateMatrixWorld();
       const at = (x: number) => (new THREE.Vector3(x, 0, cells[0].y + 0.5).project(this.camera).x * width) / 2;
       const size = Math.abs(at(cells[0].x + 1) - at(cells[0].x));
       if (size > 0 && size < FOLLOW_CELL) this.camera.position.sub(this.controls.target).multiplyScalar(size / FOLLOW_CELL).add(this.controls.target);
-      this.reveal(cells, topInset, dock, Math.min(width * 0.12, (height - topInset) * 0.12));
+      this.reveal(cells, topInset, covers, { margin: Math.min(width * 0.12, (height - topInset) * 0.12), lines });
     });
   }
 
   /**
    * 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了画面：平移镜头，挪最少的距离露出来。
    * 和 2D 一样只挪不缩放，不算玩家动过镜头；这批格子在屏幕上大到放不下时不挪。
-   * topInset 是状态条下沿离地图顶的像素，dock 当场量出骰卡和详情那块的左上角（见 MapViewProps.dock）。传空的 cells 就是不用再管了。
+   * topInset 是状态条下沿离地图顶的像素，covers 当场量出盖着地图下沿的几块（见 MapViewProps.dock）。传空的 cells 就是不用再管了。
+   * beat 是跟着对方看时才有的（见 follow）。
    */
-  reveal(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null, pad = 8) {
+  reveal(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat?: { margin: number; lines: number[] }) {
     this.gliding = null;
-    this.revealing = cells.length ? { cells, topInset, dock } : null;
+    this.revealing = cells.length ? { cells, topInset, covers } : null;
     const { width, height } = this.box.getBoundingClientRect();
     if (!width || !height || !cells.length) return;
-    const blocked = dock();
+    const blocked = covers();
+    const size = { width, height, top: topInset };
     // 透视下近处和远处挪得不一样多，按框中心算一次再复核一次就够准；放不下要拉远镜头时多复核一次。
     for (let pass = 0; pass < 3; pass++) {
       this.camera.updateMatrixWorld();
@@ -1578,7 +1651,9 @@ class Board3D {
       });
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
-      const [dx, dy, zoom] = clearShift(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), { width, height, top: topInset }, blocked, pad);
+      const box: Frame = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const heads = cells.flatMap((c, i) => (beat?.lines[i] ? [this.restY(c.x + 0.5, 1, c.y + 0.5) - HEAD_TOP - (beat.lines[i] - 1) * LINE] : []));
+      const [dx, dy, zoom] = beat ? followShift(box, Math.min(...heads), size, blocked, beat.margin) : clearShift(box, size, blocked);
       if (zoom < 1) {
         // 放不下就沿视线把镜头拉远（屏幕上的大小大致和距离成反比），下一轮再挪。
         const back = this.camera.position.clone().sub(this.controls.target).multiplyScalar(1 / zoom - 1);
@@ -1831,28 +1906,14 @@ class Board3D {
     for (const v of m.moved) if (v.id !== this.dropped) slide(v, 0);
     for (const id of m.placed) slide({ id, trail: [[0, 0], [0, 0]], ms: SLIDE_MS }, 0.9);
     this.dropped = null;
-    const once = (key: string, o: THREE.Object3D, start: number, step: (k: number) => void) => {
-      this.burst.add(key);
-      o.visible = false;
-      o.userData.burst = { start, step };
-      this.burstLayer.add(o);
-    };
-    for (const h of m.hurt) {
-      if (this.burst.has(h.key)) continue;
-      const s = textSprite(h.text, "rgba(196,44,36,0.95)");
-      s.position.set(h.x + h.w / 2, 0.8, h.y + h.w / 2);
-      once(h.key, s, h.at + h.after, (k) => {
-        s.position.y = 0.8 + k * 0.5;
-        s.material.opacity = Math.min(1, k * 6, (1 - k) * 4);
-      });
-    }
     for (const d of m.doors) {
       const e = edgeSegment(d.edgeId);
       if (!e || this.burst.has(d.key)) continue;
       const flat = e[1] === e[3];
       const panel = new THREE.Mesh(new THREE.BoxGeometry(flat ? 0.94 : 0.12, 0.5, flat ? 0.12 : 0.94), new THREE.MeshStandardMaterial({ color: 0xb8722a, roughness: 0.45, metalness: 0.35 }));
       panel.position.set((e[0] + e[2]) / 2, FLOOR + 0.25, (e[1] + e[3]) / 2);
-      once(d.key, panel, d.at, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
+      this.burst.add(d.key);
+      this.addBurst(panel, d.at, BURST_MS, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
     }
   }
 
@@ -1869,8 +1930,8 @@ class Board3D {
       }
     }
     for (const o of [...this.burstLayer.children]) {
-      const { start, step } = o.userData.burst as { start: number; step: (k: number) => void };
-      const k = (now - start) / BURST_MS;
+      const { start, life, step } = o.userData.burst as { start: number; life: number; step: (k: number) => void };
+      const k = (now - start) / life;
       if (k >= 1) clearGroup(wrapOne(this.burstLayer, o));
       else if (k >= 0) {
         o.visible = true;
@@ -2199,20 +2260,19 @@ export function MapView3D(props: MapViewProps) {
     if (ready) boardRef.current?.setChoiceMarks(latest.current.marks);
   }, [ready, marksKey]);
 
-  // 已选落点和倒下的红叉也按内容比较，和 2D 画同一份数据。
+  // 已选落点也按内容比较，和 2D 画同一份数据。
   const pickedKey = JSON.stringify(props.picked ?? null);
   useEffect(() => {
     if (ready) boardRef.current?.setPicked(latest.current.picked);
   }, [ready, pickedKey]);
-  const fallenKey = JSON.stringify(props.fallen ?? null);
-  useEffect(() => {
-    if (ready) boardRef.current?.setFallen(latest.current.fallen);
-  }, [ready, fallenKey]);
 
   // 排在 setPieces 后面：棋子先摆到新位置，再从旧位置滑过来。
   useEffect(() => {
     if (ready) boardRef.current?.play(props.moments);
   }, [ready, props.moments]);
+  useEffect(() => {
+    if (ready) boardRef.current?.setBursts(props.bursts, latest.current.topInset ?? 0);
+  }, [ready, props.bursts]);
   const trailKey = JSON.stringify(props.foeTrail ?? null);
   useEffect(() => {
     if (ready) boardRef.current?.setFoeTrail(latest.current.foeTrail);
@@ -2228,9 +2288,9 @@ export function MapView3D(props: MapViewProps) {
   const topInset = props.topInset ?? 0;
   const dockKey = props.dock?.key ?? "";
   useEffect(() => {
-    const [cells, dock] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? null];
-    if (ready && latest.current.glide && cells.length) boardRef.current?.follow(cells, topInset, dock);
-    else if (ready) boardRef.current?.reveal(cells, topInset, dock);
+    const [cells, covers] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? []];
+    if (ready && latest.current.glide && cells.length) boardRef.current?.follow(cells, topInset, covers, cells.map((c) => linesOver(latest.current.bursts ?? [], c)));
+    else if (ready) boardRef.current?.reveal(cells, topInset, covers);
   }, [ready, focusKey, topInset, dockKey]);
 
   // 复位视角（顶栏按钮）。

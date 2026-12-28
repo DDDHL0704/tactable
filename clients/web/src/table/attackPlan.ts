@@ -133,6 +133,9 @@ export function printedDice(attacker: Figure, target: AttackTarget, weaponId: st
   };
 }
 
+/** 打不了的时候服务器只说原因，别的都是空的，武器还固定写“近战”：不能照着摆，当作没有预览，只用那句原因。 */
+export const spelled = (p: AttackPreview | null): AttackPreview | null => (p && (p.canSubmit || p.needsDiceChoice || p.attackDice.length > 0) ? p : null);
+
 /** 挑骰子时这一种还能不能再加一颗：总数、每种骰的上限、同一颜色的上限都算上。 */
 export function canPickDie(id: string, picked: string[], rule: NonNullable<UnitDef["attack"]["diceChoice"]>, pkg: Pick<ContentPackage, "dice">): boolean {
   if (picked.length >= rule.count) return false;
@@ -155,11 +158,17 @@ export const mean = (n: number) => n.toFixed(1).replace(/\.0$/, "");
 /** 伤害分布的一根柱子。from 到更大的都并进来时 more 为真；kills 是打到这么多目标就倒下。 */
 export type DamageBar = { from: number; more: boolean; p: number; kills: boolean };
 
-/** 伤害分布画成柱子：0 点起一格一根，中间掷不出来的也留位置；太多时把最高的几格并成最后一根。 */
-export function damageBars(damage: { value: number; p: number }[], left: number | null, max = 10): DamageBar[] {
+/** 一张图排几根，手机上也认得出每一根是几点。 */
+const BARS = 16;
+
+/**
+ * 伤害分布画成柱子：0 点起一格一根，中间掷不出来的也留位置。排不下时只并打过头的：
+ * 刚好打倒目标的那一格和更低的始终各占一根，目标生命特别多时宁可多排几根。
+ */
+export function damageBars(damage: { value: number; p: number }[], left: number | null): DamageBar[] {
   const real = damage.filter((d) => d.p > 1e-9);
   const top = Math.max(0, ...real.map((d) => d.value));
-  const last = Math.min(top, max - 1);
+  const last = Math.min(top, Math.max(BARS - 1, (left ?? 0) + 1));
   return Array.from({ length: last + 1 }, (_, from) => {
     const more = from === last && top > last;
     const p = real.filter((d) => (more ? d.value >= from : d.value === from)).reduce((n, d) => n + d.p, 0);
@@ -179,23 +188,38 @@ export function modifierText(m: Pick<SourcedModifier, "field" | "amount">): stri
   return `${m.amount > 0 ? "+" : "−"}${Math.abs(m.amount)} ${FIELD[m.field]}`;
 }
 
-/** 骰子和固定加成里要写明来源的：dieId 有值是多给的骰子（count 颗），没有就是一项加成。单位和武器自带的骰子不列。 */
-export type Extra = { key: string; dieId?: string; count: number; text: string };
+/**
+ * 骰子和固定加成里要写明来源的：dieId 有值是多给的骰子（count 颗），没有就是一项加成。单位和武器自带的骰子不列。
+ * gone 是被拿掉、这次不掷的骰子，不知道是谁拿的时 text 是空的。
+ */
+export type Extra = { key: string; dieId?: string; count: number; text: string; gone?: boolean };
 
-export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, "attackDice" | "defenseDice" | "modifiers">): Extra[] {
+/** 同一种骰子、同一个来源的并成一项。 */
+function bySource(dice: SourcedDie[], gone = false): Extra[] {
   const out = new Map<string, Extra>();
-  for (const d of (side === "attack" ? preview.attackDice : preview.defenseDice) satisfies SourcedDie[]) {
-    if (!d.source) continue;
-    const key = `${d.dieId}|${d.source}`;
-    const had = out.get(key);
-    out.set(key, { key, dieId: d.dieId, count: (had?.count ?? 0) + 1, text: d.source });
+  for (const d of dice) {
+    const key = `${gone ? "-" : ""}${d.dieId}|${d.source ?? ""}`;
+    out.set(key, { key, dieId: d.dieId, count: (out.get(key)?.count ?? 0) + 1, text: d.source ?? "", ...(gone && { gone }) });
   }
-  preview.modifiers.forEach((m, i) => {
-    if (m.amount === 0 || DEFENSE.has(m.field) !== (side === "defense")) return;
-    out.set(`m${i}`, { key: `m${i}`, count: 1, text: [modifierText(m), m.source].filter(Boolean).join("，") });
-  });
   return [...out.values()];
 }
+
+/** 这一方被拿掉的骰子。确认面板给预览，战斗过程给逐步明细，字段一样。 */
+export const removedDice = (side: "attack" | "defense", from: Pick<AttackPreview, "removedAttackDice" | "removedDefenseDice">): Extra[] =>
+  bySource((side === "attack" ? from.removedAttackDice : from.removedDefenseDice) ?? [], true);
+
+export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, "attackDice" | "defenseDice" | "removedAttackDice" | "removedDefenseDice" | "modifiers">): Extra[] {
+  const mine = side === "attack" ? preview.attackDice : preview.defenseDice;
+  return [
+    ...bySource(mine.filter((d) => d.source)),
+    ...removedDice(side, preview),
+    ...preview.modifiers.flatMap((m, i) =>
+      m.amount === 0 || DEFENSE.has(m.field) !== (side === "defense") ? [] : [{ key: `m${i}`, count: 1, text: [modifierText(m), m.source].filter(Boolean).join("，") }]),
+  ];
+}
+
+/** 涌动能不能让伤害变多：能的话要写一句，不然掷出的减去挡掉的，和右边的期望对不上。 */
+export const surgeHurts = (surges: AttackPreview["surges"], mean: number) => mean > 1e-9 && surges.some((s) => /^\+\d+ ?伤害|穿透/.test(unquoted(s.label)));
 
 /** 命中那一行怎么写。近战没有门槛就不提距离；要掷出的和相距的不一样（效果提高了门槛）时两个都写。 */
 export function hitText(p: Pick<AttackPreview, "weapon" | "distance" | "requiredAccuracy" | "odds">): string {

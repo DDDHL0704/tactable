@@ -42,6 +42,7 @@ import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { scriptFor } from "../campaign/scriptText";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
+import { useStoryNews } from "../campaign/storyNews";
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
@@ -53,6 +54,9 @@ import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
+import { useBursts } from "./bursts";
+import { RoundRecap } from "./RoundRecap";
+import { useRecap } from "./recap";
 import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -69,8 +73,9 @@ import { mapHints, roughHints, tokenRules } from "./hints";
 import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGET, type Pose } from "./landing";
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
-import { carryOver, centerOf, diffMoments, jumped, lastFoeStep, reducedMotion, walkedTo, type FoeTrail, type Moments } from "./moments";
-import { MapView, regionLabelAt, routeOpen, type MapCell, type MapViewProps, type Ping } from "./MapView";
+import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
+import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
+import { MapView, regionLabelAt, routeOpen, type Cover, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
@@ -161,7 +166,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (moments.roll) playCue("roll");
     if (moments.doors.some((d) => d.at === moments.at)) playCue("door", after);
     if (moments.defeat && !staged) playCue("defeat", after);
-    else if (!staged && moments.hurt.some((h) => h.at === moments.at)) playCue("hit", after);
+    else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
     if (moments.round) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
@@ -268,22 +273,6 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     setDoorPick(null);
     void run({ type: "story.doorPlacement", ...target });
   };
-  // 刚被击败的棋子（C 包起攻击满伤自动击败）：在原格子上留两秒多红叉和名字，看得出谁倒在哪，再淡出。
-  const [fallen, setFallen] = useState<{ key: string; x: number; y: number; w: number; h: number; label: string }[]>([]);
-  const lastFigures = useRef(view.figures);
-  useEffect(() => {
-    const prev = lastFigures.current;
-    lastFigures.current = view.figures;
-    const items = view.figures.flatMap((f) => {
-      const p = prev.find((x) => x.id === f.id);
-      if (!f.defeated || !p || p.defeated || p.x === null || p.y === null) return [];
-      return [{ key: `${f.id}:${view.seq}`, x: p.x, y: p.y, w: p.w, h: p.h, label: figureName(f, units) }];
-    });
-    if (!items.length) return;
-    setFallen((list) => [...list, ...items]);
-    // 不在清理函数里取消：下一次桌面推送来得再快，这一批也要按时淡掉。
-    setTimeout(() => setFallen((list) => list.filter((m) => !items.includes(m))), 2700);
-  }, [view.figures]);
   // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
   const [ask, setAsk] = useState<Fix | null>(null);
   // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
@@ -972,9 +961,14 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       return {
         key: myChoice!.id!,
         props: {
-          attackerId: asked.attackerFigureId, target: asked.target, clicked: asked.cell ?? undefined,
+          attackerId: asked.attackerFigureId, target: asked.target, settled: asked.cell ?? null,
           weapons: [], weaponId: asked.weaponCardId ?? null, onWeapon: () => {},
-          onAttack: () => resolveChoice("attack"),
+          onAttack: (order) => {
+            // 挑好的骰子服务器确认后才逐颗问，和自己宣告的攻击一样照着答，不让人再挑一遍。
+            pickedDice.current = [...(order.attackDice ?? [])];
+            struckAt.current = performance.now();
+            return resolveChoice("attack");
+          },
           onBack: back && (() => void resolveChoice(back.id)), backLabel: back?.label,
         },
       };
@@ -999,9 +993,30 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
+  const news = useStoryNews(live);
+  const storyOn = news.told && !stageOn;
+  // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
+  const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live);
+  const recapOn = recap !== null && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
+  // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
+  const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
+  // 只报第几回合的那一道，正播着就开打了：算说完了，不等面板收起再从头播一遍、盖住地图。
+  // 只看开打的那一下；面板开着时才换的轮照旧等收起再说。
+  useEffect(() => {
+    if (stageOn) cutRecap();
+  }, [stageOn]);
+  // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
+  const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
+  const bursts = useMemo(
+    () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: figureName(live.figures.find((f) => f.id === b.id), units).replace(/^\?$/, "") } : b)),
+    [hits.list, units],
+  );
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
+  useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
+  useLayoutEffect(() => follow?.hold("round", recapOn), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
@@ -1112,7 +1127,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     : undefined;
   const askedFor = view.figures.find((f) => f.id === view.action?.choice?.figureId && f.x !== null);
   // 对方刚动过的地方，镜头跟过去；轮到自己走棋子了就不管它。
-  const beatCells = !mover && follow?.beat?.cells.length ? follow.beat.cells : undefined;
+  // 剧情里上场的、打开的先带过去看，自己的棋子正在行动也一样；接着做下一步就回来。
+  const beatCells = hits.cells.length ? hits.cells : !mover && follow?.beat?.cells.length ? follow.beat.cells : undefined;
   // 攻击结算完、还有移动点：接下来要点的是可落格，不再只顾着露出交战双方。
   const walkOn = Boolean(mover && walkCells && fightRoll?.applied);
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
@@ -1283,6 +1299,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       <SeatPanel side="far" purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <main className="board">
         {(() => {
+          const glide = beatCells !== undefined && !(hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor);
           const mapProps: MapViewProps = {
             map: drawnMap,
             movementLinks: view.movementLinks,
@@ -1305,12 +1322,13 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
-            glide: beatCells !== undefined && !(hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor),
+            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !hits.cells.length ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
+            glide,
             focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
-            dock: { key: dock.key, measure: dock.measure },
+            // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
+            dock: { key: glide ? [dock.key, beatOn && foeStep?.key, Boolean(follow?.left), hits.at].join(" ") : dock.key, measure: dock.measure },
             refitKey: `${view.round}:${view.phase ?? ""}`,
             turnKey: view.action?.figureId ?? "",
             resetView,
@@ -1325,7 +1343,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               const [x, y] = key.split(",").map(Number);
               void run({ type: "figure.move", figureId: rotating.id, x, y, path: [{ x, y, rotate: true }] });
             },
-            fallen,
+            bursts,
             moments,
             foeTrail,
             losLines: measure?.result.losLines ?? null,
@@ -1560,11 +1578,15 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} topInset={hudBottom} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}
           ask={storyAsk}
           hold={armiesShown}
+          news={news}
+          busy={stageOn}
+          onStart={openRound}
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}
@@ -1605,7 +1627,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
         )}
         <Notices view={view} />
         <BattleStrip battle={battle} look={{ view: live, pkg, units, tokenDefs, doors }} />
-        {foeStep && !stageOn && !battle.folded && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
+        {foeStep && beatOn && <FoeBeat step={foeStep} look={{ view: live, pkg, units, tokenDefs, doors }} follow={follow} />}
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">
@@ -2038,49 +2060,11 @@ function useMoments(view: TableView, online: boolean): Moments | null {
   return moments && performance.now() - moments.at < 2000 ? moments : null;
 }
 
-/**
- * 对方这次激活走过的路和最后打的人，画在地图上。一组连着走几段时起点留最早的，换了组重新记。
- * 走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。
- */
+/** 对方这次激活走过的路和最后打的人，画在地图上（foeTrail.ts）。走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。 */
 function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | null, doors: DoorObject[]): FoeTrail | null {
-  // paths：每枚棋子这次激活走过的每一格的中心，从出发的那格开始。
-  const ref = useRef<{ at: number; group: string | null; paths: Map<string, [number, number][]> }>({ at: 0, group: null, paths: new Map() });
-  const foe = view.you && otherSeat(view.you);
-  if (!foe || !step) {
-    if (ref.current.group) ref.current = { at: 0, group: null, paths: new Map() };
-    return null;
-  }
-  if (moments && moments.at !== ref.current.at) {
-    ref.current.at = moments.at;
-    for (const m of moments.moved) {
-      const f = view.figures.find((x) => x.id === m.id && x.owner === foe);
-      const to = centerOf(f);
-      if (!f || !to) continue;
-      if (f.groupId !== ref.current.group) ref.current = { at: moments.at, group: f.groupId, paths: new Map() };
-      const stops = m.trail.map(([dx, dy]): [number, number] => [to[0] + dx, to[1] + dy]);
-      const before = ref.current.paths.get(f.id);
-      ref.current.paths.set(f.id, before ? [...walkedTo(before, stops[0]), ...stops.slice(1)] : stops);
-    }
-  }
-  const moves = [...ref.current.paths].flatMap(([id, path]) => {
-    const f = view.figures.find((x) => x.id === id && !x.defeated);
-    const to = centerOf(f);
-    return f && to ? [{ from: path[0], via: walkedTo(path, to).slice(1, -1), to, r: Math.min(f.w, f.h) * 0.38 }] : [];
-  });
-  const roll = view.rolls.at(-1);
-  const attacker = roll?.kind === "attack" && roll.seat === foe ? view.figures.find((f) => f.id === roll.attackerFigureId) : undefined;
-  const from = centerOf(attacker);
-  let shot: FoeTrail["shot"] = null;
-  // 只画这一步或同一组这次激活里的攻击，更早的不翻出来。
-  if (roll && attacker && from && (roll.seq >= step.lines[0].seq || attacker.groupId === ref.current.group)) {
-    const target = view.figures.find((f) => f.id === roll.targetFigureId);
-    const token = roll.target?.kind === "token" ? view.tokens.find((t) => t.id === roll.target!.id) : undefined;
-    const door = roll.target?.kind === "door" ? doors.find((d) => d.id === roll.target!.id) : undefined;
-    const cell = roll.targetCell ?? token;
-    const to: [number, number] | null = centerOf(target) ?? (door ? [door.cx, door.cy] : cell ? [cell.x + 0.5, cell.y + 0.5] : null);
-    if (to) shot = { from, to, r: target ? Math.min(target.w, target.h) * 0.42 : 0.35 };
-  }
-  return moves.length || shot ? { seat: foe, moves, shot } : null;
+  const ref = useRef<FoeWalk | null>(null);
+  ref.current = followFoe(ref.current, view, step, moments);
+  return trailOf(ref.current, doors);
 }
 
 /**
@@ -2103,6 +2087,18 @@ function dockRect(el: HTMLElement | null) {
   return { left: Math.round(Math.min(...kids.map((k) => k.left)) - b.left), top: Math.round(Math.min(...kids.map((k) => k.top)) - b.top) };
 }
 
+/** 地图下沿被盖住的几块（见 MapViewProps.dock）：右下角的骰卡和详情，左下角对方那一步的播报。 */
+function coversOf(el: HTMLElement | null): Cover[] {
+  const board = el?.parentElement;
+  const dock = dockRect(el);
+  const [b, beat] = [board?.getBoundingClientRect(), board?.querySelector(".foe-beat")?.getBoundingClientRect()];
+  return [
+    ...(dock ? [{ ...dock, right: Infinity }] : []),
+    // 手机上骰卡摊开时播报收着，量出来没有宽度。
+    ...(b && beat?.width ? [{ left: 0, right: Math.round(beat.right - b.left), top: Math.round(beat.top - b.top) }] : []),
+  ];
+}
+
 /** 地图窄到这个宽度（手机，或桌面窗口小、地图只剩一半宽）就按窄屏摆，和样式表里 @container (max-width: 600px) 一致。 */
 const NARROW_BOARD = 600;
 /** 地图矮到这个高度（1280×720 下上下两条座位条占掉大半）时，骰卡和详情也一次只展开一个。 */
@@ -2118,7 +2114,7 @@ function useDock() {
   const [short, setShort] = useState(false);
   const elRef = useRef<HTMLDivElement | null>(null);
   const stop = useRef<(() => void) | null>(null);
-  const measure = useCallback(() => dockRect(elRef.current), []);
+  const measure = useCallback(() => coversOf(elRef.current), []);
   const ref = useCallback((el: HTMLDivElement | null) => {
     stop.current?.();
     stop.current = null;

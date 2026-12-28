@@ -7,9 +7,10 @@ import { MuteButton } from "../ui/sound";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { boughtItemsThisRound, cardIndex, discountedBuys, editLoadout, EffectChoice, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
+import { MissionPicks } from "./MissionFace";
 import { Journey, Sides } from "./StoryCampaign";
 import { Paras, skin, SkipTale, useSeatPalette } from "./StoryParts";
-import { bookName, earnedLines, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
+import { bookName, earnedLines, linkedMissions, reserving, sideName, storyZh, type MissionLoadout, type SkippedStep, type Storybook } from "./story";
 import { onCampaignVersion } from "./versionPing";
 import { campaignWaits, choosingIn, type ActiveChoice } from "./activeChoices";
 
@@ -180,6 +181,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
 
   const packageId = campaign?.packageId;
   const storied = Boolean(campaign?.story);
+  // 任务牌只标在此刻看得到的几关上，选关走一步就重读一次；包的版本没变也要读。
+  const linked = campaign?.story ? linkedMissions(campaign.story) : "";
   useEffect(() => {
     if (!packageId) return;
     let live = true;
@@ -194,13 +197,14 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       (e) => {
         if (!live) return;
         pkgLost.current = true;
-        setPkgError(noAnswer(e) ? "没连上服务器，战役内容还没读到，连上后会自动补读" : e.message);
+        // 手上已经有一份时不报错：只是新一关的牌面晚一点出来，跟着轮询补读。
+        if (!pkg) setPkgError(noAnswer(e) ? "没连上服务器，战役内容还没读到，连上后会自动补读" : e.message);
       },
     );
     return () => {
       live = false;
     };
-  }, [campaignId, packageId, storied, pkgTry]);
+  }, [campaignId, packageId, storied, linked, pkgTry]);
 
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
@@ -551,10 +555,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const storyChoice = campaign.story?.choice ?? null;
   const agendaChoice = storyChoice?.kind === "campaign.agenda" && storyChoice.id ? { id: storyChoice.id, options: storyChoice.options ?? [] } : null;
   // 整备牌效果（#333）的待选：双方都可能有，轮到谁谁收到；必须先处理的会带 preparation.choiceRequired。
-  const effectChoice =
+  const asked =
     storyChoice?.kind === "campaign.preparation" && storyChoice.id
       ? { id: storyChoice.id, prompt: storyChoice.prompt ?? "", options: storyChoice.options ?? [], order: storyChoice.agendaReturnOrder ?? [] }
       : null;
+  // 打完一关当场定下一关：有任务牌的摆牌面，一张都没有时和别的待选一样列名字。
+  const nextMission = reserving(campaign.story) && book?.missions.some((m) => m.cardDefId && asked?.options.some((o) => o.id === `mission:${m.id}`)) ? asked : null;
+  const effectChoice = nextMission ? null : asked;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
@@ -566,9 +573,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2" && (
         <SideDeckChoice deck={deck} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
+      {book && you && nextMission && <MissionPicks book={book} effect={nextMission} cards={cards} units={pkg?.units ?? []} you={you} busy={busy} onPick={choose} />}
       {/* 整备轮里的待选摆在整备台里；没有整备轮时（开局发的牌带的待选，#826）单独摆在这里。 */}
       {prep?.setupComplete && !prep.status && effectChoice && (
-        <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} busy={busy} onPick={choose} />
+        <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} you={you ?? "p2"} busy={busy} onPick={choose} />
       )}
       {paused && (
         <section className="prep-panel prep-paused">

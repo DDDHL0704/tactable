@@ -63,6 +63,17 @@ const extraSides = ["盐仓暗哨", "渔市的口信", "废弃船坞", "信号�
 );
 storyPackage.scenarios.push(...extraSides);
 
+/** 任务牌的样例：第一段带小标题的几行会摆到选关的候选上，第二段是由头。奖励一张是牌、一张是盟友，能点开看。 */
+storyPackage.cards.push(
+  { id: "r-hook", name: "旧船钩", deck: "reward", textZh: "船钩敲得弯门闩。撬门时多掷一颗骰子。" },
+  { id: "a-pilot", name: "领航员", deck: "deployment", textZh: "认得每一条水道。相邻的友军移动时多走 1 格。" },
+  { id: "m-broken-bridge", name: "断桥", deck: "mission", rewardUnitDefId: "a-pilot", textZh: "地点\u3000断桥。\n剧情任务「断桥」。\n奖励\u3000盟友「领航员」。\n\n桥断在正中间，两头都有人守着。船期表上写的那艘船，今晚就从桥底下过。" },
+  { id: "m-lighthouse", name: "灯塔", deck: "mission", rewardCardDefId: "r-hook", rewardUnitDefId: "a-pilot", textZh: "地点\u3000灯塔。\n终局任务「灯塔」。\n奖励\u3000「旧船钩」奖励牌和盟友「领航员」。\n\n三天没亮的灯，今晚得有人上去点。守塔的人换了，新来的不认得旧船。" },
+  { id: "m-old-store", name: "旧仓库的补给", deck: "mission", rewardCardDefId: "r-hook", textZh: "地点\u3000灰港 · 仓库区。\n英雄\u3000码头工。\n支线任务「旧仓库的补给」。\n奖励\u3000「旧船钩」奖励牌。\n\n仓库的封条是新的，锁却是旧的。码头工认得那把锁，三年前是他亲手换上去的，钥匙一直没人来要。" },
+  { id: "m-fog-yard", name: "雾中货场", deck: "mission", rewardUnitDefId: "a-pilot", textZh: "地点\u3000灰港 · 货场。\n支线任务「雾中货场」。\n奖励\u3000盟友「领航员」。\n\n雾里有人在挪箱子，挪了一夜。天亮以后少了十二只，谁也说不清是哪十二只，只有领航员在账本上画了个圈，托人把那一页捎了出来。" },
+  { id: "m-night-dock", name: "码头夜袭", deck: "mission", textZh: "地点\u3000灰港 · 三号仓。\n开局任务「码头夜袭」。\n\n雾从海面压上来，探照灯照不出十步。船期表就锁在三号仓里，天亮前得有人摸进去，把它带出来。" },
+);
+
 /** 选英雄的样例：两个出处的英雄（有疲劳值的才算英雄），没标出处的放最后。 */
 const hero = (id: string, name: string, source?: string) => ({
   id, name, source, side: "p2" as const, figures: 1, size: { w: 1, h: 1 }, health: 10, strain: 4, speed: 5,
@@ -75,6 +86,8 @@ storyPackage.units.push(
   hero("h-keeper", "守夜人", "雾港扩展"),
   hero("h-runner", "信使", "灰港基础盒"),
   hero("h-stray", "流浪的水手"),
+  // 奖励里的盟友：没有疲劳值，不进选英雄。
+  { ...hero("a-pilot", "领航员"), strain: undefined, cardId: "a-pilot" },
 );
 
 const t = (text: string) => ({ text });
@@ -216,6 +229,30 @@ export const sampleChoiceStory: CampaignStory = {
   next: ["old-store", "fog-yard"],
   choicesBy: "p2",
 };
+
+/** 主线两选一：服务器给这两关标上任务牌的那本书。 */
+export const linkedBook: Storybook = {
+  ...storybooks[0],
+  missions: storybooks[0].missions.map((m) => ({ ...m, cardDefId: ({ "broken-bridge": "m-broken-bridge", lighthouse: "m-lighthouse" } as Record<string, string>)[m.id] })),
+};
+
+/** 打完第一关、当场要定下一关的时候：英雄方收到选项，指挥官方只知道在等。 */
+export const reserveEffect = {
+  prompt: "请选择要插入的任务，或跳过",
+  options: [
+    { id: "mission:broken-bridge", label: "断桥" },
+    { id: "mission:lighthouse", label: "灯塔" },
+    { id: "skip", label: "跳过" },
+  ],
+};
+export const sampleReserveStory = (you: "p1" | "p2"): CampaignStory => ({
+  ...sampleChoiceStory,
+  you,
+  next: [],
+  choicesBy: null,
+  choice: you === "p2" ? { id: "reserve:4:next", kind: "campaign.preparation", optionCount: 3, ...reserveEffect } : { optionCount: 3 },
+  waitingFor: you === "p2" ? null : "p2",
+});
 
 /** 打完第一关、一下子能选十八个支线的时候（星图一列排不开）。 */
 export const sampleCrowdedStory: CampaignStory = {

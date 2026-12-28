@@ -61,7 +61,7 @@ export function PickDie({ def, label, disabled, onClick }: { def?: DieDef; label
   );
 }
 
-/** 多出来的骰子和固定加成，写明是谁给的。 */
+/** 多出来的骰子、固定加成和被拿掉的骰子，写明是谁给的、谁拿的。 */
 export function Extras({ items, dice }: { items: Extra[]; dice: DieDef[] }) {
   if (!items.length) return null;
   return (
@@ -70,9 +70,21 @@ export function Extras({ items, dice }: { items: Extra[]; dice: DieDef[] }) {
         const def = dice.find((d) => d.id === x.dieId);
         return (
           <li key={x.key}>
-            {def && <i className="duel-swatch" style={{ background: def.color }} title={zhName(def)} />}
-            {x.count > 1 && `${x.count} 颗，`}
-            {x.text}
+            {x.gone ? (
+              <>
+                −{x.count}
+                <span className={`${dieClass(def)} gone`} style={dieStyle(def)}>
+                  {def ? zhName(def) : "骰子"}
+                </span>
+                {x.text}
+              </>
+            ) : (
+              <>
+                {def && <i className="duel-swatch" style={{ background: def.color }} title={zhName(def)} />}
+                {x.count > 1 && `${x.count} 颗，`}
+                {x.text}
+              </>
+            )}
           </li>
         );
       })}

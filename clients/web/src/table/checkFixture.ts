@@ -16,8 +16,11 @@ type Deed = InteractionOptionPreview & { script: Script };
 
 const precise = { dieId: "atk-precise" };
 const heavy = { dieId: "atk-heavy" };
-/** 键是目标编号。门要接着上次的成功数、能付疲劳重掷；终端两种属性任选；箱子旁边有人盯着要扣一个；仓库没有这项属性的骰子。 */
-const DEEDS: Record<string, { deeds: Deed[]; notes: string[] }> = {
+/**
+ * 键是目标编号。门要接着上次的成功数、能付疲劳重掷；终端两种属性任选；箱子旁边有人盯着要扣一个；仓库没有这项属性的骰子。
+ * truth 是盖着的标记翻开后真正要考的那一项，几项都只是可能。
+ */
+const DEEDS: Record<string, { deeds: Deed[]; notes: string[]; truth?: number }> = {
   "v:10,4": {
     notes: ["未计入掷完后付 1 点疲劳的重掷。"],
     deeds: [{
@@ -46,6 +49,18 @@ const DEEDS: Record<string, { deeds: Deed[]; notes: string[] }> = {
       script: { faces: [2, 2], then: ["抽到急救包"] },
     }],
   },
+  k3: {
+    notes: [],
+    truth: 1,
+    deeds: [
+      { label: "打开货柜（可能检定：力量）",
+        check: { attribute: "strength", dice: [heavy, precise], required: 2, priorRetained: 0, modifiers: [], keeps: true, odds: { pass: 0.1111, successMean: 0.6667, successes: [{ value: 0, p: 0.4444 }, { value: 1, p: 0.4444 }, { value: 2, p: 0.1111 }] } },
+        script: { faces: [0, 0], then: [] } },
+      { label: "打开货柜（可能检定：洞察）",
+        check: { attribute: "insight", dice: [precise, precise], required: 1, priorRetained: 0, modifiers: [], keeps: true, odds: { pass: 0.5556, successMean: 0.6667, successes: [{ value: 0, p: 0.4444 }, { value: 1, p: 0.4444 }, { value: 2, p: 0.1111 }] } },
+        script: { faces: [2, 0], then: ["巡逻兵 1 与 货柜 互动", "货柜里是一箱绷带"] } },
+    ],
+  },
   yard: {
     notes: [],
     deeds: [{
@@ -62,12 +77,15 @@ export function checkView(scene: string | undefined, you: Seat): TableView {
   return {
     ...v, you: scene === "watch" ? "p1" : you,
     figures: v.figures.map((f) => (f.id === "f9" ? { ...f, x: 9, y: 4, conditions: ["focus"] } : f)),
-    tokens: v.tokens.map((t) => (t.id === "k2" ? { ...t, x: 8, y: 5 } : t.id === "k1" ? { ...t, x: 8, y: 3 } : t)),
+    tokens: [
+      ...v.tokens.map((t) => (t.id === "k2" ? { ...t, x: 8, y: 5 } : t.id === "k1" ? { ...t, x: 8, y: 3 } : t)),
+      { id: "k3", defId: null, label: "货柜", color: null, x: 9, y: 3, faceUp: false, owner: null },
+    ],
     action: {
       ...v.action!,
       available: [{
-        id: "interact", type: "interact", label: "互动", enabled: true, targetIds: ["v:10,4", "k2", "k1"],
-        targetLabels: { "v:10,4": "闸门", k2: "终端", k1: "物资箱", yard: "后院" }, targetRegions: [{ id: "yard", label: "后院", cells: [{ x: 9, y: 5 }, { x: 9, y: 6 }] }],
+        id: "interact", type: "interact", label: "互动", enabled: true, targetIds: ["v:10,4", "k2", "k1", "k3"],
+        targetLabels: { "v:10,4": "闸门", k2: "终端", k1: "物资箱", k3: "货柜", yard: "后院" }, targetRegions: [{ id: "yard", label: "后院", cells: [{ x: 9, y: 5 }, { x: 9, y: 6 }] }],
       }],
     },
   };
@@ -75,7 +93,7 @@ export function checkView(scene: string | undefined, you: Seat): TableView {
 
 export const checkPreview = (v: TableView, r: InteractionPreviewRequest): InteractionPreview | null => {
   const found = DEEDS[r.target.id];
-  return found ? { viewOrder: v.viewOrder ?? 0, canSubmit: true, options: found.deeds.map(({ script: _, ...o }) => o), notes: found.notes } : null;
+  return found ? { viewOrder: v.viewOrder ?? 0, canSubmit: true, options: found.deeds.map(({ script: _, ...o }) => o), notes: found.notes, ...(found.truth !== undefined ? { undecided: true as const } : {}) } : null;
 };
 
 const surge = (dieId: string, face: number) => attackPackage.dice.find((d) => d.id === dieId)?.faces[face]?.surge ?? 0;
@@ -126,7 +144,8 @@ function settle(v: TableView, roll: Roll, st: State, note: string): TableView {
 
 /** 点了“掷骰”。同一个目标有两种做法时，和服务器一样再问一遍选哪种。 */
 export function beginCheck(v: TableView, a: { figureId: string; target: AttackTarget }): TableView {
-  const deeds = DEEDS[a.target.id].deeds;
+  const { deeds, truth } = DEEDS[a.target.id];
+  if (truth !== undefined) return cast({ ...v, tokens: v.tokens.map((t) => (t.id === a.target.id ? { ...t, faceUp: true } : t)) }, a.target, deeds[truth]);
   if (deeds.length > 1) {
     const id = `pick:${a.target.kind}:${a.target.id}:${v.seq}`;
     return { ...v, seq: v.seq + 1, action: { ...v.action!, waitingFor: "p2", choice: { id, kind: "interact.choose", prompt: "请选择要进行的互动", optionCount: deeds.length, options: deeds.map((d, i) => ({ id: String(i), label: d.label })) } } };

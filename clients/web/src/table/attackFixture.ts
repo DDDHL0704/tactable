@@ -8,7 +8,7 @@ export const attackPackage: ContentPackage = {
   ...fixturePackage,
   units: [
     ...fixturePackage.units,
-    { id: "u-walker", name: "步行机", side: "p1", figures: 1, size: { w: 2, h: 2 }, health: 12, speed: 3, defense: ["def-armor", "def-armor"], attack: { type: "ranged", dice: ["atk-heavy", "atk-heavy"] }, surges: [], cost: 10 },
+    { id: "u-walker", name: "步行机", side: "p1", figures: 1, size: { w: 2, h: 2 }, health: 12, speed: 3, defense: ["def-armor", "def-armor", "def-armor"], attack: { type: "ranged", dice: ["atk-heavy", "atk-heavy"] }, surges: [], cost: 10 },
     // 宣告攻击时自己挑两颗骰子。
     { id: "u-gunner", name: "多管炮手", side: "p1", figures: 1, size: { w: 1, h: 1 }, health: 6, speed: 4, defense: ["def-armor"],
       attack: { type: "ranged", dice: ["atk-heavy", "atk-precise"], diceChoice: { count: 2, limits: { "atk-heavy": 2, "atk-precise": 2 } } }, surges: [{ cost: 1, damage: 1 }], cost: 7 },
@@ -31,6 +31,7 @@ const ODDS = {
   walker4: {hit: 1.0, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 0.5802, damageRolledMean: 3.8333, blockMean: 1.6667, damageMean: 2.6043, damage: [{value: 0, p: 0.0475}, {value: 1, p: 0.1466}, {value: 2, p: 0.2731}, {value: 3, p: 0.2913}, {value: 4, p: 0.1773}, {value: 5, p: 0.0568}, {value: 6, p: 0.0073}], defeat: 0.0},
   walker5: {hit: 0.9516, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 0.5802, damageRolledMean: 3.8333, blockMean: 1.6667, damageMean: 2.4263, damage: [{value: 0, p: 0.0986}, {value: 1, p: 0.1476}, {value: 2, p: 0.2639}, {value: 3, p: 0.2719}, {value: 4, p: 0.161}, {value: 5, p: 0.0505}, {value: 6, p: 0.0064}], defeat: 0.0},
   door: {hit: 1.0, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 1.0, damageRolledMean: 3.8333, blockMean: 0.0, damageMean: 4.537, damage: [{value: 2, p: 0.0046}, {value: 3, p: 0.1157}, {value: 4, p: 0.3565}, {value: 5, p: 0.3843}, {value: 6, p: 0.1389}], defeat: 0.8796},
+  crate: {hit: 0.7407, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 1.0, damageRolledMean: 13.8333, blockMean: 0.0, damageMean: 10.6111, damage: [{value: 0, p: 0.2593}, {value: 12, p: 0.0139}, {value: 13, p: 0.125}, {value: 14, p: 0.2824}, {value: 15, p: 0.2454}, {value: 16, p: 0.0741}], defeat: 0.6019},
   pickHH: {hit: 0.0, fullDodge: 0.1667, accuracyMean: 0.0, surgeMean: 0.4815, damageRolledMean: 3.6667, blockMean: 0.3333, damageMean: 0.0, damage: [{value: 0, p: 1.0}], defeat: 0.0},
   pickHP: {hit: 0.5556, fullDodge: 0.1667, accuracyMean: 3.1667, surgeMean: 0.4815, damageRolledMean: 2.3333, blockMean: 0.3333, damageMean: 1.2593, damage: [{value: 0, p: 0.4537}, {value: 1, p: 0.0972}, {value: 2, p: 0.2269}, {value: 3, p: 0.1806}, {value: 4, p: 0.0417}], defeat: 0.0},
   pickPP: {hit: 0.8333, fullDodge: 0.1667, accuracyMean: 6.3333, surgeMean: 0.4815, damageRolledMean: 1.0, blockMean: 0.3333, damageMean: 0.8241, damage: [{value: 0, p: 0.3565}, {value: 1, p: 0.463}, {value: 2, p: 0.1806}], defeat: 0.0},
@@ -61,7 +62,7 @@ function board(seat: Seat, gunner: boolean): TableView {
       ...(seat === "p2" ? [walker] : []),
       ...(gunner ? [shooter] : []),
     ],
-    tokens: v.tokens.map((t) => (t.id === "k2" ? { ...t, x: 7, y: 5 } : t.id === "k1" ? { ...t, x: 2, y: 5 } : t)),
+    tokens: v.tokens.map((t) => (t.id === "k2" ? { ...t, x: 7, y: 5 } : t.id === "k1" ? { ...t, x: 2, y: 5, ...(seat === "p2" && { health: 14 }) } : t)),
     zones: v.zones.map((z) =>
       z.id === "p2-hero-h2"
         ? { ...z, count: 3, cards: [
@@ -73,14 +74,14 @@ function board(seat: Seat, gunner: boolean): TableView {
   };
 }
 
-export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch";
+export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch" | "wound";
 
-/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。 */
+/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。wound 是英雄再挨一下就负伤。 */
 export function attackView(scene: AttackScene, you: Seat): TableView {
   const seat = scene === "watch" ? "p2" : you;
   const gunner = scene === "dice";
   const who = seat === "p2" ? { group: "g5", figure: "f9" } : gunner ? { group: "g7", figure: "f11" } : { group: "g1", figure: "f1" };
-  const targetIds = seat === "p2" ? ["f4", "f12", "v:10,4"] : ["f7", "f9", "k2"];
+  const targetIds = seat === "p2" ? ["f4", "f12", "v:10,4", "k1"] : ["f7", "f9", "k2"];
   const action: ActionContext = {
     phase: "activation", activeSeat: seat, activationId: "a1", groupId: who.group, figureId: who.figure, actionIndex: 0, baseActions: 2, actionsLeft: 2, movementPoints: 0, strainMoveUses: 0, waitingFor: null,
     available: [{
@@ -91,6 +92,7 @@ export function attackView(scene: AttackScene, you: Seat): TableView {
   const view: TableView = { ...board(seat, gunner), you, activation: { groupId: who.group, seat, actionsLeft: 2, figureId: who.figure, doneFigureIds: [] }, action };
   // 看着挨打的这一场打得死人。
   if (scene === "watch") return { ...view, figures: view.figures.map((f) => (f.id === "f4" ? { ...f, damage: 6 } : f)) };
+  if (scene === "wound") return { ...view, figures: view.figures.map((f) => (f.id === "f9" ? { ...f, damage: 9 } : f)) };
   if (scene !== "confirm") return view;
   return {
     ...view,
@@ -119,16 +121,18 @@ const BY_P1: Record<string, Case> = {
   f9: { ...ASSAULT, distance: 4, defenseDice: [agile], odds: ODDS.hero, notes: ["巡逻兵可以受 1 点疲劳，让你重掷 1 颗攻击骰"] },
   f7: { ...ASSAULT, distance: 7, defenseDice: [agile], modifiers: [{ field: "accuracy", amount: -2, source: "隐匿" }], odds: ODDS.far },
   k2: { ...ASSAULT, distance: 2, modifiers: [{ field: "block", amount: 1, source: "任务规则" }], odds: ODDS.terminal },
-  f8: { ...ASSAULT, distance: 9, defenseDice: [agile], canSubmit: false, reason: "视线被墙挡住，打不到侦察兵 2", odds: null },
+  f8: { canSubmit: false, reason: "视线被墙挡住，打不到侦察兵 2", odds: null },
 };
-/** 蓝方：步枪打、铲子打、打步行机的近格和远格、打门。 */
+const EXPOSED = [{ ...armor, source: "任务规则" }];
+/** 蓝方：步枪打、铲子打、打步行机的近格和远格（任务规则拿掉它一颗防御骰）、打门、炸箱子（伤害高、柱子多，看不到是谁拿掉了防御骰）。 */
 const BY_P2: Record<string, Case> = {
   "f4 w1": { ...RIFLE, distance: 1, defenseDice: [armor], odds: ODDS.rifleHeavy },
   "f4 w2": { weapon: { cardId: "w2", type: "melee", reach: 1 }, attackDice: [heavy, heavy], surges: [{ cost: 1, label: "穿透 2" }, { cost: 2, label: "+2 伤害" }], distance: 1, requiredAccuracy: null, defenseDice: [armor], odds: ODDS.bladeHeavy },
-  "f12 near": { ...RIFLE, distance: 4, defenseDice: [armor, armor], odds: ODDS.walker4 },
-  "f12 far": { ...RIFLE, distance: 5, defenseDice: [armor, armor], odds: ODDS.walker5 },
-  "f12 hidden": { ...RIFLE, distance: 5, defenseDice: [armor, armor], canSubmit: false, reason: "墙挡住了这一格，换一格瞄准", odds: null },
+  "f12 near": { ...RIFLE, distance: 4, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, odds: ODDS.walker4 },
+  "f12 far": { ...RIFLE, distance: 5, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, odds: ODDS.walker5 },
+  "f12 hidden": { canSubmit: false, reason: "墙挡住了这一格，换一格瞄准", odds: null },
   "v:10,4 w1": { ...RIFLE, distance: 2, defenseDice: [], odds: ODDS.door },
+  "k1 w1": { ...RIFLE, distance: 7, defenseDice: [], removedDefenseDice: [armor], modifiers: [...RIFLE.modifiers, { field: "damage", amount: 10, source: "爆破标记" }], odds: ODDS.crate },
 };
 const PICKS: Record<string, AttackPreview["odds"]> = { "atk-heavy,atk-heavy": ODDS.pickHH, "atk-heavy,atk-precise": ODDS.pickHP, "atk-precise,atk-precise": ODDS.pickPP };
 
@@ -143,7 +147,12 @@ export function attackPreview(v: TableView, r: AttackPreviewRequest): AttackPrev
         : BY_P2[r.target.id === "f12" ? `f12 ${r.cell?.x === 5 ? "near" : r.cell?.y === 5 ? "hidden" : "far"}` : `${r.target.id} ${r.weaponCardId ?? "w1"}`];
   const base: AttackPreview = { viewOrder: v.viewOrder ?? 0, canSubmit: true, weapon: { cardId: r.weaponCardId, type: "ranged" }, distance: null, requiredAccuracy: null, attackDice: [], defenseDice: [], modifiers: [], surges: [], targetHealth: null, odds: null, notes: [] };
   if (!found) return { ...base, canSubmit: false, reason: "样例没有准备这一种攻击" };
-  return { ...base, requiredAccuracy: found.distance ?? null, ...found };
+  // 打不了时服务器只给原因，别的是空的，武器固定写近战。
+  if (found.canSubmit === false) return { ...base, canSubmit: false, reason: found.reason, weapon: { cardId: null, type: "melee" } };
+  // 巡逻兵有满血和只剩 1 点两种样子，打不打得倒按还剩多少现算。
+  const left = r.target.id === "f9" ? 10 - v.figures.find((f) => f.id === "f9")!.damage : null;
+  const odds = found.odds && left !== null ? { ...found.odds, defeat: found.odds.damage.reduce((n, d) => n + (d.value >= left ? d.p : 0), 0) } : found.odds;
+  return { ...base, requiredAccuracy: found.distance ?? null, ...found, odds };
 }
 
 /** 样例的量距离：按格数算，不看墙；步行机左下那格当作看不见。 */

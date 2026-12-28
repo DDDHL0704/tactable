@@ -27,7 +27,8 @@ export type Storybook = {
   sides: Record<Seat, StorySide>;
   /** 公共背景图：选书卡片用；某一方没有自己的背景时也用它。 */
   background?: string | null;
-  missions: { id: string; scenarioId: string; kind: StoryMissionKind }[];
+  /** cardDefId 是这关的任务牌：只有战役自己的包里有，而且只标此刻看得到的几关（见 linkedMissions）。 */
+  missions: { id: string; scenarioId: string; kind: StoryMissionKind; cardDefId?: string | null }[];
   /** 战役整备配置（契约第 12 节），没有就是不整备的书。 */
   preparation?: StoryPreparation | null;
 };
@@ -388,6 +389,8 @@ export type SkippedStep = { stepId: string; by: Seat; afterTasks: number; story?
 export type MissionResult = {
   id: string;
   winner: Seat | null;
+  /** 因为哪一条结束的：到回合上限、英雄全部负伤或退出、达成目标。手动结束、分不清或不能公开时没有。 */
+  reason?: "roundLimit" | "heroesWounded" | "objective" | null;
   story: StoryText;
   epilogue?: StoryText | null;
   after?: StoryText | null;
@@ -405,6 +408,10 @@ export type StoryState = {
   opening?: StoryText | null;
   /** 当前能看到的目标，含后来事件公布的。 */
   objectives: Objective[];
+  /** 这一关最晚打到第几轮结束；本席按目标可见范围不该知道时没有。 */
+  roundLimit?: number | null;
+  /** 各方离赢还差多少，服务器按结局条件算；算不成数量的、本席看不到的不发。 */
+  progress?: { objectiveId?: string | null; seat: Seat; label: StoryText; done: number; total: number }[] | null;
   events: StoryEvent[];
   /** 指挥官方用效果提前公开的事件（#705）：text 是写给双方的触发条件和规则，事件本身照常等自己的触发条件。 */
   revealedEvents?: { id: string; seq: number; title: StoryText; text: StoryText }[] | null;
@@ -497,6 +504,10 @@ export type CampaignStory = {
  */
 export const reserving = (story: CampaignStory | null | undefined) =>
   Boolean(story?.choice && (story.choice.id ? story.choice.id.startsWith("reserve:") : !story.nextKind && story.next.length === 0));
+
+/** 服务器此刻会给哪几关标上任务牌：正在打的、已经定下的下一关、本席能选的。一变就要重读战役的包，牌面才跟得上。 */
+export const linkedMissions = (story: CampaignStory): string =>
+  [story.active, ...(story.choicesBy ? [] : story.next), ...(story.choice?.options ?? []).map((o) => /^mission:(.+)$/.exec(o.id)?.[1])].filter(Boolean).join();
 
 /**
  * 桌面上要标出的部署区：当前地图阶段里启用的。后端发了 deployRegions 就用它；

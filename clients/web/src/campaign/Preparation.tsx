@@ -1,11 +1,12 @@
 // 战役整备（契约第 12 节）：开局设置、整备时的买卖、两方持有的牌和余额、手动修正、结算时选英雄领奖励。
 // 规则判断（牌价、余额够不够、能不能卖）以后端为准，这里只按同样的口径把按钮摆对，后端拒绝时显示原话。
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CampaignSide, CardDef, ItemCategory, Resource, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { FadeList } from "../ui/EdgeFade";
+import { useCardLook } from "./cardLook";
 import { shopPrice } from "./shopPrice";
 import { useArm } from "./StoryParts";
 import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
@@ -113,6 +114,7 @@ export function PrepSetup(props: { book: Storybook; prep: PreparationState; card
   const agendas = pick(prep.agendaSetIds);
   const need = prep.agendaSetsToChoose ?? book.preparation?.agenda?.setsToChoose ?? 0;
   const [deck, setDeck] = useState<string | null>(commanders.length === 1 ? commanders[0].id : null);
+  const { look, layer } = useCardLook("p1");
   // 要选的套数不少于可选的（基础战役六选六）时默认全选，不用一套套点。
   const [sets, setSets] = useState<string[]>(() => (need > 0 && need >= agendas.length ? agendas.map((d) => d.id) : []));
   if (you !== "p1")
@@ -124,20 +126,20 @@ export function PrepSetup(props: { book: Storybook; prep: PreparationState; card
       </section>
     );
   const toggle = (id: string) => setSets((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < need ? [...cur, id] : cur));
-  /** 一个选项：牌堆名，下面列组里的牌；起始牌不标价。 */
+  /** 一个选项：牌堆名，下面列组里的牌；起始牌不标价。点牌名看牌，点别处选这一套；选满了，没选上的照样能看牌。 */
   const option = (d: PreparationDeck, on: boolean, click: () => void, disabled = false) => (
-    <li key={d.id}>
-      <button className="prep-option" aria-pressed={on} disabled={disabled} title={d.id} onClick={click}>
-        {deckTitle(d, decks, cards) && <b>{deckTitle(d, decks, cards)}</b>}
-        <span className="prep-deckcards">
-          {d.cardIds.map((id) => (
-            <i key={id} title={cardTip(cards, id)}>
-              {cardName(cards, id)}
-              {!d.startingCardIds?.includes(id) && <small>{cards.get(id)?.cost ?? "?"}</small>}
-            </i>
-          ))}
-        </span>
+    <li key={d.id} className="prep-option" data-on={on || undefined}>
+      <button className="prep-pick" aria-pressed={on} disabled={disabled} onClick={click}>
+        {deckTitle(d, decks, cards) ?? (on ? "已选" : "选这套")}
       </button>
+      <span className="prep-deckcards">
+        {d.cardIds.map((id) => (
+          <button key={id} className="prep-look" {...look(`${d.id}/${id}`, cards.get(id))}>
+            {cardName(cards, id)}
+            {!d.startingCardIds?.includes(id) && <small>{cards.get(id)?.cost ?? "?"}</small>}
+          </button>
+        ))}
+      </span>
     </li>
   );
   return (
@@ -160,6 +162,7 @@ export function PrepSetup(props: { book: Storybook; prep: PreparationState; card
           确定开局
         </button>
       </footer>
+      {layer}
     </section>
   );
 }
@@ -181,7 +184,8 @@ type Row = { key: string; title: string; resource: Resource; heroId: string | nu
  * 关前整理物品要等两方都整备完才有（契约第 12 节），那时整备台已经收起，所以不在这里。
  * 一行一个钱包：每位英雄的职业升级（经验值）、出售和商店（团队信用点）；指挥官方是职业（经验值）和议程（影响力）。
  * 头一笔购买会关掉出售：还有东西能卖时，先在这一行提醒一次，再点一下才成交。
- * 钱包余额写在每行左边，指着一张牌时显示买下后还剩多少；买不了的牌按钮变灰并写原因。
+ * 钱包余额写在每行左边，指着一张牌时显示买下后还剩多少；买不了的牌按钮变灰并写原因。牌图指着或点开看大图和中文。
+ * 标题下面一行是这次整备的几步，点了滚过去；手机上一行牌就占小半屏，不列出来不知道下面还有什么。
  * 能不能买以服务器为准（availableCardIds、议程待选），这里只把原因说清；服务器拒绝时照常显示原话。
  * 整备牌的待选（#333）摆在标题下面；必须先处理时（choiceRequired）下面的牌只看不买，撤销和完成也收起来。
  * 英雄方整备完、指挥官方开始前，持续议程可能要英雄方回应付不付款（#741）：这时英雄方状态仍是 finished，
@@ -219,6 +223,8 @@ export function PrepRound(props: {
   const [receiver, setReceiver] = useState<string | null>(heroes.length === 1 ? heroes[0].id : null);
   // 指着（或用键盘选中）的那张牌；买下后牌变成“已有”，预览自然不再显示。
   const [hover, setHover] = useState<{ row: string; id: string } | null>(null);
+  const { look, layer } = useCardLook(you);
+  const root = useRef<HTMLElement>(null);
   const config = book.preparation!;
   const foe: Seat = you === "p1" ? "p2" : "p1";
   const status = prep.status!;
@@ -371,6 +377,15 @@ export function PrepRound(props: {
   // 头一笔购买会关掉出售：还有能卖的才提醒。
   const sellOpen = rows.some((r) => r.stage === "sell" && r.tiles.some((t) => t.buy));
 
+  // 这次整备的几步，按做的先后；这会儿没有的（还没到、已经过了、没有能卖的）灰着。
+  const steps = [
+    { name: you === "p2" ? "升级" : "职业", row: rows.find((r) => r.stage === "upgrade") },
+    you === "p2" ? { name: "出售", row: rows.find((r) => r.key === "sell:") } : { name: "议程", row: rows.find((r) => r.key === "influence:") },
+    { name: "商店", row: rows.find((r) => r.key === "credits:") },
+    // 指挥官方没有自己的商店，只在等英雄方时能看。
+  ].filter((s) => you === "p2" || s.row || s.name !== "商店");
+  const goTo = (key: string) => root.current?.querySelector(`[data-row="${key}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
   // 整备顺序：英雄方、指挥官方，一步一格。
   const turns: Seat[] = ["p2", "p1"];
   const title = live
@@ -386,7 +401,7 @@ export function PrepRound(props: {
         : `等${sideName(book, foe)}整备`;
 
   return (
-    <section className={`prep-panel prep-round ${you}${live || (responding && you === "p2") ? " live" : ""}`}>
+    <section ref={root} className={`prep-panel prep-round ${you}${live || (responding && you === "p2") ? " live" : ""}`}>
       <header>
         <h3>{title}</h3>
         <ol className="prep-turns">
@@ -397,7 +412,16 @@ export function PrepRound(props: {
           ))}
         </ol>
       </header>
-      {effect && <EffectChoice effect={effect} owned={owned} cards={cards} units={units} busy={busy} onPick={onEffect} />}
+      {mine !== "finished" && (upgrading || rows.length > 1) && (
+        <nav className="prep-steps">
+          {steps.map((s) => (
+            <button key={s.name} disabled={!s.row} onClick={() => goTo(s.row!.key)}>
+              {s.name}
+            </button>
+          ))}
+        </nav>
+      )}
+      {effect && <EffectChoice effect={effect} owned={owned} cards={cards} units={units} you={you} busy={busy} onPick={onEffect} />}
       {mine !== "finished" && rows.map(row)}
       {acting && (
         <footer>
@@ -415,6 +439,7 @@ export function PrepRound(props: {
           )}
         </footer>
       )}
+      {layer}
     </section>
   );
 
@@ -425,7 +450,7 @@ export function PrepRound(props: {
     const after = pointed && now !== null ? now + (pointed.sell ? pointed.cost : -pointed.cost) : null;
     const lose = r.stage === "buy" && sellOpen;
     return (
-      <section key={r.key} className="prep-row">
+      <section key={r.key} className="prep-row" data-row={r.key}>
         <header className="prep-purse">
           <h4>{r.title}</h4>
           {now !== null && (
@@ -457,8 +482,10 @@ export function PrepRound(props: {
                   onPointerEnter={() => setHover({ row: r.key, id })}
                   onPointerLeave={() => setHover(null)}
                 >
-                  <figure className="prep-art" title={cardTip(cards, t.id)}>
-                    {image ? <img src={assetUrl(image)} alt="" loading="lazy" draggable={false} /> : <span>{cardName(cards, t.id)}</span>}
+                  <figure className="prep-art">
+                    <button className="prep-zoom" aria-label={`看${cardName(cards, t.id)}`} {...look(arm, cards.get(t.id))}>
+                      {image ? <img src={assetUrl(image)} alt="" loading="lazy" draggable={false} /> : <span>{cardName(cards, t.id)}</span>}
+                    </button>
                     <b className="prep-cost">
                       {t.was !== undefined && <s>{t.was}</s>}
                       {t.sell ? `+${t.cost}` : t.cost}
@@ -475,7 +502,18 @@ export function PrepRound(props: {
                       onBlur={() => setHover(null)}
                       onClick={lose ? () => press(arm, t.buy!) : t.buy}
                     >
-                      {armed === arm ? "再点一次确认" : t.sell ? verb : <>{verb}<small>剩 {left}</small></>}
+                      {armed === arm ? (
+                        "再点一次确认"
+                      ) : (
+                        <>
+                          {verb}
+                          {!t.sell && (
+                            <small>
+                              买后剩 {left} <span>{RESOURCE_NAME[r.resource]}</span>
+                            </small>
+                          )}
+                        </>
+                      )}
                     </button>
                   ) : t.wait ? (
                     <button disabled title={t.wait}>
@@ -511,10 +549,12 @@ export function EffectChoice(props: {
   owned: OwnedCard[];
   cards: CardIndex;
   units: UnitDef[];
+  you: Seat;
   busy: boolean;
   onPick: (optionId: string) => void;
 }) {
-  const { effect, owned, cards, units, busy, onPick } = props;
+  const { effect, owned, cards, units, you, busy, onPick } = props;
+  const { look, layer } = useCardLook(you);
   const cardOf = (id: string) =>
     id.startsWith("keep:") ? id.slice(5) : id.startsWith("card:") ? id.slice(5) : owned.find((o) => o.id === id)?.cardDefId;
   const verb = (id: string) => (id.startsWith("keep:") ? "放回" : id.startsWith("card:") ? "选这张" : "使用");
@@ -522,10 +562,11 @@ export function EffectChoice(props: {
     const cardDefId = cardOf(o.id);
     if (cardDefId) {
       const card = cards.get(cardDefId);
-      return [{ ...o, image: card?.image, cost: card?.cost, tip: cardTip(cards, cardDefId), verb: verb(o.id) }];
+      return [{ ...o, card, image: card?.image, cost: card?.cost, verb: verb(o.id) }];
     }
     const unit = units.find((u) => u.id === o.id);
-    return unit ? [{ ...o, image: (unit.cardId ? cards.get(unit.cardId)?.image : null) ?? unit.image, cost: undefined, tip: origName(unit), verb: "取得" }] : [];
+    const card = unit?.cardId ? cards.get(unit.cardId) : undefined;
+    return unit ? [{ ...o, card, image: card?.image ?? unit.image, cost: undefined, verb: "取得" }] : [];
   });
   const plain = effect.options.filter((o) => !tiles.some((t) => t.id === o.id));
   return (
@@ -543,8 +584,10 @@ export function EffectChoice(props: {
         <FadeList className="prep-cards">
           {tiles.map((o) => (
             <li key={o.id} className="open">
-              <figure className="prep-art" title={o.tip}>
-                {o.image ? <img src={assetUrl(o.image)} alt="" loading="lazy" draggable={false} /> : <span>{o.label}</span>}
+              <figure className="prep-art">
+                <button className="prep-zoom" aria-label={`看${o.label}`} disabled={!o.card} {...look(o.id, o.card)}>
+                  {o.image ? <img src={assetUrl(o.image)} alt="" loading="lazy" draggable={false} /> : <span>{o.label}</span>}
+                </button>
                 {o.cost != null && <b className="prep-cost">{o.cost}</b>}
               </figure>
               <span className="prep-name">{o.label}</span>
@@ -564,6 +607,7 @@ export function EffectChoice(props: {
           ))}
         </p>
       )}
+      {layer}
     </section>
   );
 }
@@ -645,7 +689,7 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
 
 /**
  * 关前整理物品（#245）：英雄方开任务前，把物品在英雄之间转交，选这一关带哪些。
- * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，右边交给别人（奖励牌不能转交）。
+ * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，点名字看牌，右边交给别人（奖励牌不能转交）。
  * 同一限制组（#553）每人最多带 1 件：组没有名字，一名英雄手里有两件以上同组物品时才在列头用物品名列出这一组。
  * 本关必带的物品（#545）勾着不能取消，也不能转交；服务器照样校验。
  * 改装（#274）在自己那一行选装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽的武器；特性重复由服务器拦。
@@ -661,6 +705,7 @@ export function LoadoutPanel(props: {
 }) {
   const { edit, heroes, cards, busy, onChange, onSave } = props;
   const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, extraSlots, slotsOf, next } = edit;
+  const { look, layer } = useCardLook("p2");
   const plan = loadout.plan;
   // 上一关主动留下的（#678）：玩家点了才把“留下”换成那一份，转交和改装不动；和现在留的一样就不给按钮。
   const last = (loadout.lastLeftBehindCardIds ?? []).filter((id) => items.some((i) => i.ownedCardId === id));
@@ -673,11 +718,22 @@ export function LoadoutPanel(props: {
     const h = heroes.find((x) => x.id === heroId);
     return h ? heroName(h) : heroId;
   };
+  // 谁带多了：超了的方案开不了任务，这一栏得自己展开，不等点“开始任务”被拒才知道。
+  const tooMany = heroes.filter((h) => {
+    const mine = items.filter((i) => holder(i) === h.id && carried(i.ownedCardId));
+    const groups = mine.flatMap((i) => i.itemLimitGroup ?? []);
+    return CATEGORIES.some((c) => mine.filter((i) => i.itemCategory === c).length > loadout.limits[c]) || new Set(groups).size < groups.length;
+  });
+  // 展开过就一直开着，改到不超了也不能当着人的面收起来；玩家自己收起的不再撑开。
+  const want = Boolean(plan) || tooMany.length > 0;
+  const [opened, setOpened] = useState(want);
+  if (want && !opened) setOpened(true);
   if (items.length === 0) return null;
   return (
-    <details className="prep-panel prep-loadout" open={Boolean(plan) || undefined}>
+    <details className="prep-panel prep-loadout" open={opened || undefined}>
       <summary>
         <h3>关前整理物品</h3>
+        {tooMany.length > 0 && <small className="over">{tooMany.map(heroName).join("、")}带多了</small>}
         {plan && !next && <small>开任务时按已存的方案</small>}
       </summary>
       <div className="ld-heroes" inert={busy}>
@@ -723,9 +779,11 @@ export function LoadoutPanel(props: {
                   return (
                     <li key={i.ownedCardId} className={carried(i.ownedCardId) ? undefined : "left"}>
                       <label title={must ? "本关必带" : follow ? "装着它的武器留下了，改装也留在存档里" : carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
-                        <input type="checkbox" checked={carried(i.ownedCardId)} disabled={follow || must} onChange={() => toggle(i.ownedCardId)} />
-                        <span title={cardTip(cards, i.card.cardDefId)}>{cardName(cards, i.card.cardDefId)}</span>
+                        <input type="checkbox" aria-label={`带上${cardName(cards, i.card.cardDefId)}`} checked={carried(i.ownedCardId)} disabled={follow || must} onChange={() => toggle(i.ownedCardId)} />
                       </label>
+                      <button className="prep-look" {...look(i.ownedCardId, card)}>
+                        {cardName(cards, i.card.cardDefId)}
+                      </button>
                       {i.itemCategory && <small>{CATEGORY_NAME[i.itemCategory]}</small>}
                       {must && <small className="ld-must">必带</small>}
                       {slots > 0 && (
@@ -799,6 +857,7 @@ export function LoadoutPanel(props: {
           )
         )}
       </footer>
+      {layer}
     </details>
   );
 }
@@ -829,6 +888,7 @@ export function Holdings(props: {
 }) {
   const { seat, side, owned, heroes, config, cards, editable, busy, onAdjust, resolved, onResolve } = props;
   const [fix, setFix] = useState<Fix | null>(null);
+  const { look, layer } = useCardLook(seat);
   const [adding, setAdding] = useState<{ cardDefId: string; heroId: string | null }>({ cardDefId: "", heroId: null });
 
   type Group = { key: string; title: string | null; wallets: Resource[]; heroId: string | null; cards: OwnedCard[] };
@@ -920,7 +980,9 @@ export function Holdings(props: {
                 const joined = mission && Boolean(resolved?.includes(o.id));
                 return (
                   <li key={o.id} className={[o.visibility === "owner" ? "secret" : "", gone ? "gone" : "", joined ? "joined" : ""].filter(Boolean).join(" ") || undefined}>
-                    <span title={[cardTip(cards, o.cardDefId), o.visibility === "owner" ? "对方看不到" : ""].filter(Boolean).join("\n") || undefined}>{cardName(cards, o.cardDefId)}</span>
+                    <button className="prep-look" {...look(o.id, cards.get(o.cardDefId), o.visibility === "owner" ? "对方看不到这张牌。" : undefined)}>
+                      {cardName(cards, o.cardDefId)}
+                    </button>
                     {joined && !fix && <small className="prep-joined">已加入</small>}
                     {mission && !joined && onResolve && !fix && (
                       <button className="prep-sell" disabled={busy} title="旧存档里没登记的任务型议程，补登记进任务流程" onClick={() => onResolve(o.id)}>
@@ -996,6 +1058,7 @@ export function Holdings(props: {
           </button>
         </footer>
       )}
+      {layer}
     </div>
   );
 }

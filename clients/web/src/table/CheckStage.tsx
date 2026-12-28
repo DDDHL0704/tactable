@@ -50,18 +50,21 @@ export function CheckStage({ look, battle, choice, panel, sending, onResolve, na
         <StageRow name="要求" shown={step >= 2} value={step >= 2 && (r.applied ? (t.passed ? "通过" : "没过") : short > 0 ? <><small>还差</small>{short}<small className="unit">个</small></> : "够了")} tone={step >= 2 ? (t.passed ? "good" : r.applied ? "bad" : undefined) : undefined}>
           <Pips need={t.required} have={step >= 2 ? t.total : 0} />
         </StageRow>
-        <StageRow name="结果" shown={settled}>
-          {settled && (
-            <>
-              {kept && <p>{kept}</p>}
-              {results.lines.map((l, i) => (
-                <p key={i}>{l}</p>
-              ))}
-              {results.more > 0 && <p className="duel-with">战报里还有 {results.more} 条</p>}
-              {!kept && !results.lines.length && <p>{t.passed ? "通过" : "没有成功可以留到下次"}</p>}
-            </>
-          )}
-        </StageRow>
+        {/* 等人决定重不重掷时还没有结果，不摆一行空的。 */}
+        {r.applied && (
+          <StageRow name="结果" shown={settled}>
+            {settled && (
+              <>
+                {kept && <p>{kept}</p>}
+                {results.lines.map((l, i) => (
+                  <p key={i}>{l}</p>
+                ))}
+                {results.more > 0 && <p className="duel-with">战报里还有 {results.more} 条</p>}
+                {!kept && !results.lines.length && <p>{t.passed ? "通过" : "没有成功可以留到下次"}</p>}
+              </>
+            )}
+          </StageRow>
+        )}
       </div>
       {done && ask.mine && !ask.reroll.size && !paying && <div className="duel-ask">{panel}</div>}
     </StageShell>

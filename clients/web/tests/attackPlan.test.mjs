@@ -2,6 +2,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const vite = await createServer({
@@ -13,8 +15,9 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, removedDice, spelled, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
+const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
 const look = (view) => ({ view, pkg: attackPackage, units: new Map(attackPackage.units.map((u) => [u.id, u])), tokenDefs: new Map(attackPackage.tokens.map((t) => [t.id, t])), doors: [] });
 
@@ -32,11 +35,20 @@ test("伤害柱从 0 起一格一根，够打倒的标出来", () => {
   assert.ok(damageBars([{ value: 3, p: 1 }], 0).every((b) => !b.kills));
 });
 
-test("伤害太多档时最高的几档并成一根，概率不丢", () => {
-  const bars = damageBars(Array.from({ length: 14 }, (_, value) => ({ value, p: 1 / 14 })), 5, 10);
-  assert.equal(bars.length, 10);
-  assert.deepEqual([bars[9].from, bars[9].more, bars[8].more], [9, true, false]);
-  assert.ok(Math.abs(bars.reduce((n, b) => n + b.p, 0) - 1) < 1e-9);
+test("伤害柱排得下就一格一根；排不下只并打过头的，刚好击败那一根不并", () => {
+  const flat = (top) => Array.from({ length: top + 1 }, (_, value) => ({ value, p: 1 / (top + 1) }));
+  const last = (bars) => [bars.length, bars.at(-1).from, bars.at(-1).more];
+  // 能打到 10 点以上，每个值都单独一根。
+  assert.deepEqual(last(damageBars(flat(12), 5)), [13, 12, false]);
+  assert.deepEqual(last(damageBars(flat(15), 5)), [16, 15, false]);
+  assert.deepEqual(last(damageBars(flat(20), 5)), [16, 15, true]);
+  // 目标生命很多：击败那一格仍旧自己一根，更高的才并。
+  const tough = damageBars(flat(22), 18);
+  assert.deepEqual(tough.slice(-2).map((b) => [b.from, b.more, b.kills]), [[18, false, true], [19, true, true]]);
+  // 没有生命数据，一样照实列到排满。
+  assert.deepEqual(last(damageBars(flat(12), null)), [13, 12, false]);
+  assert.deepEqual(last(damageBars(flat(20), null)), [16, 15, true]);
+  for (const bars of [damageBars(flat(20), 5), tough]) assert.ok(Math.abs(bars.reduce((n, b) => n + b.p, 0) - 1) < 1e-9);
 });
 
 test("打过头不算成负生命", () => {
@@ -61,6 +73,31 @@ test("骰子和加成写来源，攻防两边分开；自带的骰子不列", ()
   };
   assert.deepEqual(extras("attack", preview).map((x) => [x.dieId, x.count, x.text]), [["b", 2, "专注"], [undefined, 1, "+1 伤害，枪托"], [undefined, 1, "−2 距离，隐匿"], [undefined, 1, "穿透 2"]]);
   assert.deepEqual(extras("defense", preview).map((x) => x.text), ["掩护", "+1 格挡，任务规则"]);
+});
+
+test("服务器拒绝时只有原因，不当成“近战、没有骰子”摆出来；等着挑骰子的那份照用", () => {
+  const no = { canSubmit: false, reason: "看不见", weapon: { cardId: null, type: "melee" }, attackDice: [] };
+  assert.equal(spelled(no), null);
+  assert.equal(spelled(null), null);
+  for (const more of [{ needsDiceChoice: { count: 2, options: ["a"] } }, { canSubmit: true }, { attackDice: [{ dieId: "a" }] }]) assert.ok(spelled({ ...no, ...more }));
+});
+
+test("被拿掉的骰子：攻防分开，同一来源的并在一起，写少几颗；不知道来源就只有骰子", () => {
+  const removed = { removedAttackDice: [{ dieId: "a" }], removedDefenseDice: [{ dieId: "d", source: "任务规则" }, { dieId: "d", source: "任务规则" }, { dieId: "d" }] };
+  assert.deepEqual(removedDice("defense", removed).map((x) => [x.dieId, x.count, x.text, x.gone]), [["d", 2, "任务规则", true], ["d", 1, "", true]]);
+  assert.deepEqual(removedDice("attack", removed).map((x) => [x.dieId, x.count, x.text]), [["a", 1, ""]]);
+  // 没给这两个字段，和以前一样。
+  assert.deepEqual(removedDice("attack", {}), []);
+  // 预览里排在多给的骰子后面、加成前面；多给一颗又拿掉一颗，两样都写。
+  const preview = { attackDice: [], defenseDice: [{ dieId: "d", source: "任务规则" }], removedDefenseDice: [{ dieId: "d", source: "任务规则" }], modifiers: [{ field: "block", amount: 1 }] };
+  const items = extras("defense", preview);
+  assert.deepEqual(items.map((x) => [x.text, x.gone ?? false]), [["任务规则", false], ["任务规则", true], ["+1 格挡", false]]);
+  assert.equal(new Set(items.map((x) => x.key)).size, 3);
+
+  const dice = [{ id: "d", name: "Black", nameZh: "黑骰", color: "#222222", pool: "defense", faces: [] }];
+  const html = renderToStaticMarkup(createElement(Extras, { items: removedDice("defense", removed), dice }));
+  const rows = html.split("<li>").slice(1);
+  assert.deepEqual(rows.map((r) => r.replace(/<[^>]*>/g, "")), ["−2黑骰任务规则", "−1黑骰"]);
 });
 
 test("大型目标默认瞄准看得见的最近一格，一样近时用点中的", () => {
@@ -114,6 +151,11 @@ test("样例里每个能打的目标都有预览", () => {
     const option = view.action.available[0];
     for (const id of option.targetIds) assert.ok(attackPreview(view, { attackerFigureId: view.action.figureId, target: { kind: "figure", id } }).odds, `${seat} ${id}`);
   }
+});
+
+test("涌动能加伤害时才提一句，只能加距离、一点都掷不出来就不提", () => {
+  const can = (label, mean = 0.5) => surgeHurts([{ cost: 1, label }], mean);
+  assert.deepEqual([can("+1【伤害】"), can("+2 伤害"), can("穿透 1"), can("+1【距离】"), can("恢复 1 点伤害"), can("+1 伤害", 0)], [true, true, true, false, false, false]);
 });
 
 test("服务器的规则文字：去掉【】，没算进去的不写两遍", () => {

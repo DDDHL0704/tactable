@@ -5,11 +5,9 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, Seat } from "../api/types";
 import { zhName } from "../table/labels";
+import { useCardLook } from "./cardLook";
 import type { CardIndex } from "./Preparation";
 import type { CampaignStory, SideDeckCard, SideDeckConfig, SideDeckState } from "./story";
-
-/** 悬停看中文牌面，没有中文时看原名。 */
-const cardTip = (def: CardDef | undefined) => def?.textZh?.trim() || (def?.nameZh?.trim() ? def.name : undefined);
 
 /** 卡图，没有图时写牌名。 */
 function Face({ def }: { def: CardDef | undefined }) {
@@ -58,6 +56,7 @@ function Pile(props: {
     if (ids.some((id) => !seen.current!.has(id))) localStorage.setItem(seenKey, JSON.stringify(ids));
   }, [seenKey, idsKey]); // idsKey 就是 ids，变了才写
 
+  const { look, layer } = useCardLook(seat);
   const open = revealed.filter((r) => !settled.has(r.missionId));
   const fresh = open.filter((r) => !seen.current!.has(r.cardDefId));
   return (
@@ -73,15 +72,15 @@ function Pile(props: {
             const reward = r.rewardCardDefId ? cards.get(r.rewardCardDefId) : undefined;
             const order = fresh.indexOf(r);
             return (
-              <li key={r.cardDefId} className={order >= 0 ? "sd-card fresh" : "sd-card"} style={{ "--i": Math.max(order, 0), "--at": at } as CSSProperties} title={cardTip(def)}>
-                <span className="sd-flip">
+              <li key={r.cardDefId} className={order >= 0 ? "sd-card fresh" : "sd-card"} style={{ "--i": Math.max(order, 0), "--at": at } as CSSProperties}>
+                <span className="sd-flip" {...look(r.cardDefId, def)}>
                   <span className="sd-face">
                     <Face def={def} />
                   </span>
                   <span className="sd-back" />
                 </span>
                 {reward && (
-                  <span className="sd-face sd-reward" title={[zhName(reward), cardTip(reward)].filter(Boolean).join("\n")}>
+                  <span className="sd-face sd-reward" {...look(`${r.cardDefId}/${reward.id}`, reward)}>
                     <Face def={reward} />
                   </span>
                 )}
@@ -92,6 +91,7 @@ function Pile(props: {
         </ol>
       )}
       {settled.size === 0 && drawFirst !== undefined && <p className="sd-hint">首关结束后翻 {drawFirst} 张</p>}
+      {layer}
     </div>
   );
 }

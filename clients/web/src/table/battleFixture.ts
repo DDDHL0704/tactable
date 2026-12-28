@@ -45,6 +45,8 @@ const SCRIPTS: Record<string, Script> = {
   "f9 f12": { faces: [0, 1, 0, 2, 0], surges: [PLUS] },
   // 打门。
   "f9 v:10,4": { faces: [3, 0, 3] },
+  // 炸箱子。
+  "f9 k1": { faces: [3, 3, 3] },
 };
 
 type State = { script: Script; health: { left: number; max: number }; ask: number; mods: Mod[]; spent: AttackSteps["surgesSpent"]; rerolls: AttackSteps["rerolls"]; left: number };
@@ -73,7 +75,7 @@ function counted(r: Roll, st: State): Roll {
     modifiers: { ...r.modifiers, pierce: got("pierce"), surgeSpent: spent },
     tally: { damage, surge, accuracy, block, evade: dice("defense", "evade"), dodge, netSurge: st.left, netDamage: net, hit },
     steps: {
-      attackSources: r.steps?.attackSources ?? [], modifiers: st.mods,
+      attackSources: r.steps?.attackSources ?? [], removedAttackDice: r.steps?.removedAttackDice, removedDefenseDice: r.steps?.removedDefenseDice, modifiers: st.mods,
       accuracy: { dice: dice("attack", "accuracy"), modifiers: mod("accuracy"), surge: got("accuracy"), total: accuracy, need },
       surge: { dice: dice("attack", "surge"), modifiers: mod("surge"), evaded, spent, left: st.left },
       surgesSpent: st.spent,
@@ -102,7 +104,8 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
       return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", id: "u-heavy", label: ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes }, { id: "pass", label: "不用" }] } };
     const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
-      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, preview: `命中，造成 ${next.netDamage} 点伤害` };
+      const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
+      return { id: s.label, label: `花 ${s.cost} 点：${s.label}`, preview: `命中，造成 ${next.netDamage} 点伤害。涌动 ${next.surge}，抵消 ${next.surge - next.netSurge - cost}，使用 ${cost}，剩余 ${next.netSurge}。` };
     });
     if (r.tally?.hit && options.length)
       return { seat: r.seat, choice: { ...base, kind: "surge", prompt: `剩余 ${st.left} 点涌动，请选择花法`, optionCount: options.length + 1, options: [...options, { id: "pass", label: "结束花费" }] } };
@@ -116,9 +119,13 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const ask = asking(r, st);
   const seq = v.seq + 1;
   if (!ask) r = counted({ ...r, applied: true, damageSuffered: Math.min(st.health.left, r.tally!.netDamage) }, st);
+  // 和服务器一样：花涌动之前还不定命中，没有合计，净伤害是 0。
+  else if (ask.choice.kind !== "surge") r = { ...r, tally: null, steps: { ...r.steps!, damage: { ...r.steps!.damage, net: 0 } } };
   const rolls = v.rolls.some((x) => x.id === r.id) ? v.rolls.map((x) => (x.id === r.id ? r : x)) : [...v.rolls, r];
   const hurt = r.damageSuffered ?? 0;
   const gone = r.steps!.target?.defeated;
+  // 英雄第一次打满是负伤：换一面，伤害清零，人还在原地。
+  const hero = v.groups.some((g) => g.heroId && g.figureIds.includes(r.targetFigureId ?? "")) && !v.figures.find((f) => f.id === r.targetFigureId)?.flags.wounded;
   const next: TableView = {
     ...v, seq, rolls,
     log: [...v.log, { seq, at: new Date().toISOString(), seat: r.seat, text: log, undone: false }],
@@ -139,7 +146,9 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
     figures: next.figures.map((f) => {
       const gains = r.steps!.conditions.filter((c) => c.figureId === f.id).map((c) => c.conditionId);
       const extra = r.steps!.others.find((o) => o.figureId === f.id)?.damage ?? 0;
-      return { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains], ...(gone && f.id === r.targetFigureId ? { defeated: true, x: null, y: null } : {}) };
+      const after = { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains] };
+      if (!gone || f.id !== r.targetFigureId) return after;
+      return hero ? { ...after, damage: 0, flags: { ...f.flags, wounded: true } } : { ...after, defeated: true, x: null, y: null };
     }),
     // 打坏的物件和服务器一样直接拿走。
     tokens: next.tokens.flatMap((t) => (r.target?.id !== t.id ? [t] : gone ? [] : [{ ...t, damage: (t.damage ?? 0) + hurt }])),
@@ -171,7 +180,7 @@ export function beginBattle(v: TableView, a: { attackerFigureId: string; target:
     measure: { distance: p.distance, los: true, ranged: p.weapon.type === "ranged" }, applied: false,
     dice: pool.map((d, i) => ({ ...d, face: script.faces[i] ?? 0, rerolled: false })),
     modifiers: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] }, tally: null,
-    steps: { attackSources: p.attackDice.flatMap((d, dieIndex) => (d.source ? [{ dieIndex, source: d.source }] : [])) } as AttackSteps,
+    steps: { attackSources: p.attackDice.flatMap((d, dieIndex) => (d.source ? [{ dieIndex, source: d.source }] : [])), removedAttackDice: p.removedAttackDice, removedDefenseDice: p.removedDefenseDice } as AttackSteps,
   };
   // 行动在宣告时就花掉，和服务器一样。
   const left = (v.action?.actionsLeft ?? 1) - 1;

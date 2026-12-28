@@ -158,6 +158,9 @@ export type CardDef = {
   side?: Seat | null;
   /** 战役整备用（契约第 12 节）：能不能卖、议程种类。 */
   preparation?: CardPreparation | null;
+  /** 任务牌正面印着的奖励：给哪张牌、哪个单位。 */
+  rewardCardDefId?: string | null;
+  rewardUnitDefId?: string | null;
   /** 物品分类（#245）：关前整理按它算每名英雄的携带上限。旧卡省略，照常上桌、不计数。 */
   itemCategory?: ItemCategory | null;
   /** 战役武器（#274）：攻击类型和骰池、自带的涌动能力、改装槽数（缺省 0）。 */
@@ -215,6 +218,10 @@ export type CardPreparation = {
   sellFor?: number | null;
   agendaKind?: "secret" | "ongoing" | "sideMission" | "forcedMission" | null;
   missionId?: string | null;
+  /** 议程支线买下以后，英雄方先打完别的支线时指挥官方得到什么：一张牌，或一个、几个单位（第 12 节）。 */
+  otherSideMissionRewardCardDefId?: string | null;
+  otherSideMissionVillainUnitDefId?: string | null;
+  otherSideMissionVillainUnitDefIds?: string[] | null;
   /** 只用于部署选择的奖励，开任务时不上桌。 */
   deploymentOnly?: boolean | null;
   /** 英雄持有时的加成（#853）：modificationSlots 给这名英雄的每件武器多开几个改装槽。 */
@@ -560,6 +567,9 @@ export type Roll = {
 export type AttackSteps = {
   /** 额外骰子的来源。 */
   attackSources: { dieIndex: number; source: string }[];
+  /** 规则或玩家拿掉、没掷的骰子，和预览里的一样。 */
+  removedAttackDice?: SourcedDie[];
+  removedDefenseDice?: SourcedDie[];
   modifiers: { field: string; amount: number; source?: string | null }[];
   accuracy: { dice: number; modifiers: number; surge: number; total: number; need: number | null };
   surge: { dice: number; modifiers: number; evaded: number; spent: number; left: number };
@@ -750,6 +760,9 @@ export type AttackPreview = {
   requiredAccuracy: number | null;
   attackDice: SourcedDie[];
   defenseDice: SourcedDie[];
+  /** 规则拿掉、这次不掷的骰子，不在上面两个里。没有就不给，对方看不到来源时不带 source。 */
+  removedAttackDice?: SourcedDie[];
+  removedDefenseDice?: SourcedDie[];
   modifiers: SourcedModifier[];
   surges: { cost: number; label: string }[];
   targetHealth: { left: number; max: number } | null;
@@ -788,8 +801,11 @@ export type InteractionOptionPreview = {
     odds: { pass: number; successMean: number; successes: { value: number; p: number }[] } | null;
   } | null;
 };
-/** 互动预览：没互动之前服务器按现在的桌面算的。只读，不花行动。notes 是没算进概率的（付疲劳重掷、对方能花威胁）。 */
-export type InteractionPreview = { viewOrder: number; canSubmit: boolean; reason?: string | null; options: InteractionOptionPreview[]; notes: string[] };
+/**
+ * 互动预览：没互动之前服务器按现在的桌面算的。只读，不花行动。notes 是没算进概率的（付疲劳重掷、对方能花威胁）。
+ * undecided：标记还盖着，几项是可能的检定，考哪一项由正面决定，玩家不能挑。
+ */
+export type InteractionPreview = { viewOrder: number; canSubmit: boolean; reason?: string | null; options: InteractionOptionPreview[]; notes: string[]; undecided?: true };
 /** 正在进行、还没掷骰的攻击：谁打谁，已经定下来的才有。 */
 export type PendingAttack = { attackerFigureId: string; target?: AttackTarget | null; weaponCardId?: string | null; cell?: { x: number; y: number } | null };
 
