@@ -67,7 +67,8 @@ internal sealed partial class StoryEngine
 
     private FigureView? DoorPlacementActor(string? seat, StoryDoorPlacement rule)
     {
-        if (seat != "p2" || IsEnded || room.PendingBatch is not null || board.Phase != BoardState.ActivationPhase
+        if (seat != "p2" || IsEnded || state.DeploymentWindowOpen
+            || room.PendingBatch is not null || board.Phase != BoardState.ActivationPhase
             || board.Activation is not { Id: { } id, Seat: "p2", FigureId: { } figureId }
             || id == state.DoorPlacementActivationId || !state.LastTriggered.ContainsKey(rule.AfterEventId))
             return null;

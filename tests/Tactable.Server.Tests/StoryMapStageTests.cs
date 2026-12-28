@@ -1156,7 +1156,8 @@ public sealed class StoryMapStageTests
             [{"id":"claim-door","name":"领取仓门","mode":"manual","when":{"type":"manual"},
               "hint":{"text":"领走仓门"},"actions":[
                 {"type":"door.set","doorId":"removed-door","state":"removed"},
-                {"type":"tracker.adjust","id":"door-supply","delta":1}]}]
+                {"type":"tracker.adjust","id":"door-supply","delta":1},
+                {"type":"deploy.openWindow"}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -1175,7 +1176,17 @@ public sealed class StoryMapStageTests
 
         var enabled = await guard.Apply(new { type = "story.trigger", eventId = "claim-door" }, token);
         Assert.Null(enabled.Story!.DoorPlacement);
-        var heroView = await hero.View(view => view.Seq == enabled.Seq, token);
+        var waiting = await hero.View(view => view.Seq == enabled.Seq, token);
+        Assert.Equal("p1", waiting.Action.DeploymentWindowSeat);
+        Assert.Null(waiting.Story!.DoorPlacement);
+        Assert.Empty(waiting.Action.Available);
+        Assert.NotNull((await hero.Do(place, token)).Error);
+
+        var closed = await guard.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Story!.DoorPlacement);
+        var heroView = await hero.View(view => view.Seq == closed.Seq, token);
+        Assert.Equal(actor.Strain, heroView.Figures.Single(figure => figure.Id == actor.Id).Strain);
+        Assert.Equal(1, heroView.Trackers.Single(tracker => tracker.Id == "door-supply").Value);
         Assert.Contains(place.edgeId, heroView.Story!.DoorPlacement!.EdgeIds);
         Assert.DoesNotContain("v:6,4", heroView.Story.DoorPlacement.EdgeIds);
         Assert.NotNull((await guard.Do(place, token)).Error);
