@@ -25,12 +25,12 @@ const cards: CardDef[] = [
   item("k-aid", "战地包扎", "用 1 个行动：相邻友方恢复 2 点生命。"),
 ];
 
-const hero = (id: string, name: string, health: number, strain: number, speed: number): UnitDef => ({
-  id, name, side: "p2", figures: 1, size: { w: 1, h: 1 }, health, strain, speed,
+const hero = (id: string, name: string, health: number, strain: number, speed: number, textZh?: string): UnitDef => ({
+  id, name, textZh, side: "p2", figures: 1, size: { w: 1, h: 1 }, health, strain, speed,
   defense: ["def-agile"], attack: { type: "melee", dice: ["atk-heavy"] }, surges: [], cost: 0,
 });
 const crew: [UnitDef, string[], Partial<Figure>][] = [
-  [hero("m-scout", "前哨斥候·阿诺", 12, 4, 4), ["w-carbine", "i-grenade", "k-steady", "k-rush"], { x: 3, y: 4, damage: 4, strain: 2, conditions: ["bleed"] }],
+  [hero("m-scout", "前哨斥候·阿诺", 12, 4, 4, "疾行：【特殊行动】受到 1【疲劳】。移动最多 3 格。\n补枪：攻击时可受到 1【疲劳】，重掷 1 颗攻击骰。\n先看路：激活开始时，可以看 1 张盖着的标记。"), ["w-carbine", "i-grenade", "k-steady", "k-rush"], { x: 3, y: 4, damage: 4, strain: 2, conditions: ["bleed"] }],
   [hero("m-guard", "护卫·老石", 14, 5, 4), ["w-staff", "i-vest"], { x: 2, y: 5, damage: 10, strain: 5 }],
   [hero("m-watch", "观测员·林", 10, 4, 5), ["w-rifle", "w-pistol", "i-scope", "k-aid", "c-medkit"], { x: 1, y: 4, conditions: ["focus", "hidden"] }],
   [hero("m-medic", "随队医生·小满", 11, 5, 4), ["w-knife", "k-aid", "c-flare"], { x: 2, y: 3, damage: 1, flags: { wounded: true } }],

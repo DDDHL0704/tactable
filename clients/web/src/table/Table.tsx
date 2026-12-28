@@ -67,7 +67,9 @@ import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
 import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
+import { DetailSheet } from "./DetailSheet";
 import { HeroVitals, HeroWeapons } from "./HeroVitals";
+import { Kit } from "./Kit";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
 import { GoalBoard } from "./GoalBoard";
@@ -205,15 +207,16 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   // 新的掷骰一出来，详情先收起，地图右侧留给骰卡（审计第 6 条）；之后再点棋子、标记物或门就照常打开。
   // 记下最后一次打开详情时最新掷骰的序号，有更新的掷骰就收起；进房间时已有的不算，撤销掉掷骰也不收。
   // 在渲染里算而不是事后改状态：骰卡出来的同一次画面里详情就收了，地图量到的就是收好以后的那块。
+  // 只有玩家自己点开才打开，进房间、刷新和轮到谁行动都不打开；-1 是关着，撤销掉掷骰也不会又弹出来。
   const lastRollSeq = view.rolls[view.rolls.length - 1]?.seq ?? 0;
-  const [openedSeq, setOpenedSeq] = useState(lastRollSeq);
+  const [openedSeq, setOpenedSeq] = useState(-1);
   const detailsShut = lastRollSeq > openedSeq;
   const openDetails = () => setOpenedSeq(lastRollSeq);
-  // 地图窄时骰卡和详情合成地图底部一块，一次只展开一个（界面检查第 7 条）：详情开着时骰卡缩成一个按钮，
+  // 地图窄时骰卡和详情一次只展开一个（界面检查第 7 条）：详情开着时骰卡缩成一个按钮，
   // 点它收起详情；待选指着骰卡（重掷、涌动）时骰卡优先，详情先不摆。地图矮（1280×720 这类窗口）时同样处理，
   // 不然整块骰卡压在上面，详情只剩一百来像素要自己滚。
   const narrow = dock.narrow || dock.short;
-  const shutDetails = () => setOpenedSeq(lastRollSeq - 1);
+  const shutDetails = () => setOpenedSeq(-1);
   const rollChoice = Boolean(view.action?.choice?.rollId);
   const detailsHidden = detailsShut || (narrow && rollChoice);
   // 备战区的棋子点了“放到地图”（审计 TAU-029）：记下是哪一枚，下一次点格子就把它放上去，和从组卡拖进地图一样交 figure.move。
@@ -543,13 +546,12 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     });
   };
 
-  // 玩家在激活中关掉了详情：这一次激活里，开始激活、换下一枚、点状态条的移动攻击互动都只选中、不再弹详情，
-  // 免得每做一步就盖住地图。点棋子照常打开；换了下一组激活就恢复。
-  const activationKey = view.activation ? `${view.round}:${view.activation.groupId}` : null;
-  const quietFor = useRef<string | null>(null);
+  // auto：开始激活、换下一枚、点状态条的移动攻击互动，都只选中、把详情收起来，正要看地图时不挡着。
+  // 能力和涌动在状态条上常驻（Kit），点棋子、点英雄卡才打开详情。
   const select = (id: string | null, auto = false) => {
     if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
-    if (!(auto && activationKey && quietFor.current === activationKey)) openDetails();
+    if (auto) shutDetails();
+    else openDetails();
     setTokenId(null);
     setDoorId(null);
     setSelectedId(id);
@@ -560,10 +562,9 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const closeDetails = () => {
     // 正在挑落点：只收起详情，接着挑；不摆了按状态条上的“取消”。
     if (benchOn) return shutDetails();
-    quietFor.current = activationKey;
     select(null);
-    // 收起要压过 select 里的打开，下一次自动选中时详情才不出来。
-    if (activationKey) shutDetails();
+    // 收起要压过 select 里的打开：换下一枚行动时靠“详情关着”认出该跟过去。
+    shutDetails();
   };
 
   // 替换（#211）后本次激活可能保留编号、换成另一组的棋子：选中的是原来行动的那枚，就跟着选新的；瞄准作废。
@@ -573,9 +574,9 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     prevActing.current = actingFigureId;
     if (prev === actingFigureId) return;
     setTargeting(null);
-    // 什么都没选时开始新激活：只跟自己的棋子。对方的棋子不自动弹详情，免得对方行动时遮住地图。
+    // 什么都没选时开始新激活：只跟自己的棋子。
     const mineActing = view.figures.find((f) => f.id === actingFigureId)?.owner === view.you;
-    // 自己的棋子开始行动时，选着的棋子详情没开（关掉了，或被骰卡收起）也跟过去，和什么都没选一样。
+    // 自己的棋子开始行动时，选着的棋子详情没开也跟过去，和什么都没选一样。
     // 行动的棋子阵亡时中间会空一拍（先没有人行动，再换下一枚），选着的已经阵亡也跟过去。
     // 选着的是自己另一枚棋子（多半是刚行动完的那枚，详情还开着）也跟过去；在看对方的棋子就不打断。
     const leaveOwn = mineActing && selected?.owner === view.you;
@@ -716,6 +717,11 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const clearMap = () => {
     if (narrow) shutDetails();
   };
+  // 手机上详情从屏幕底部盖上来：接着要在地图上点、要答待选或要写理由时，自己先收走。
+  const pending = myChoice?.id;
+  useEffect(() => {
+    if (dock.narrow && (pending || targeting || reach || ask)) shutDetails();
+  }, [pending, targeting, reach, ask]);
   const deployGroup = (g: Group, first?: { x: number; y: number }) => {
     setBenchPick(null);
     clearMap();
@@ -1122,6 +1128,105 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     </>
   ) : null;
 
+  // 右下角（手机上从屏幕底部升起）的详情：选中的棋子、门或标记，同时只有一个。
+  const closeDoor = () => setDoorId(null);
+  const closeToken = () => (tokenOn ? shutDetails() : setTokenId(null));
+  const details = detailsHidden
+    ? null
+    : selected
+      ? {
+          id: selected.id,
+          close: closeDetails,
+          card: (
+            <Inspector
+              figure={selected}
+              view={view}
+              pkg={pkg}
+              unit={figureFace(units.get(selected.unitDefId), selected, view, pkg)}
+              reachOn={reach !== null}
+              measure={measure}
+              onReach={() => showReach(selected)}
+              onPlace={
+                benchable(selected)
+                  ? () => pickSpot(selected, false)
+                  : statusGroup(selected)
+                    ? () => deployGroup(statusGroup(selected)!)
+                    : undefined
+              }
+              placeOn={benchOn?.id === selected.id && !benchPick?.reason}
+              onPlaceOne={statusReserve(selected) ? () => pickSpot(selected, true) : undefined}
+              placeOneOn={benchOn?.id === selected.id && Boolean(benchPick?.reason)}
+              onClose={closeDetails}
+              onAttack={view.you ? () => aimAt(selected.id) : undefined}
+              targeting={targeting === selected.id}
+              run={run}
+              askReason={askReason}
+            />
+          ),
+        }
+      : selectedDoor && view.you && !roster
+        ? {
+            id: selectedDoor.id,
+            close: closeDoor,
+            card: (
+              <DoorInspector
+                key={selectedDoor.id}
+                door={selectedDoor}
+                actor={
+                  myActor
+                    ? {
+                        id: myActor,
+                        canOpen: interactIds.includes(selectedDoor.id),
+                        // 互动整体不能用时照服务器原话说（行动用完了之类）；“没有合法目标”对这扇门来说就是够不着，交给详情里那句。
+                        reason: interactOption?.enabled || interactOption?.reason === "没有合法目标" ? null : (interactOption?.reason ?? null),
+                      }
+                    : null
+                }
+                seatName={seatName}
+                reclaim={placement?.doorIds.includes(selectedDoor.id) ? placement.strainCost : null}
+                onClose={closeDoor}
+                free={freeObjects(view)}
+                paused={Boolean(view.action?.choice)}
+                run={run}
+                askReason={askReason}
+              />
+            ),
+          }
+        : selectedToken
+          ? {
+              id: selectedToken.id,
+              close: closeToken,
+              card: (
+                <TokenInspector
+                  key={selectedToken.id}
+                  token={selectedToken}
+                  view={view}
+                  units={units}
+                  def={selectedToken.defId ? tokenDefs.get(selectedToken.defId) : undefined}
+                  story={Boolean(live.story)}
+                  scoring={Boolean(controlTokenDef) && selectedToken.defId === controlTokenDef}
+                  lastFigure={lastFigure.current}
+                  seatName={seatName}
+                  onClose={closeToken}
+                  run={run}
+                  askReason={askReason}
+                  moving={tokenOn?.id === selectedToken.id}
+                  onMove={(name) => {
+                    if (tokenOn) return setTokenPick(null);
+                    setAsk(null);
+                    setBenchPick(null);
+                    setDoorPick(null);
+                    setFigurePick(null);
+                    setTargeting(null);
+                    setInteracting(null);
+                    setTokenPick({ id: selectedToken.id, name });
+                    clearMap();
+                  }}
+                />
+              ),
+            }
+          : null;
+
   return (
     // 没连上（重连中、进房被拒）时整桌只看不能点：这时发的操作结果没法确认。
     <div className="table" inert={connection !== "online"}>
@@ -1417,6 +1522,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
           pickingGroup={pickGroup?.id ?? null}
           onStartGroup={startGroup}
           onSwitchNext={switchNext}
+          onKit={(id) => select(id)}
           onShowResult={() => setWinSeen(null)}
           onPlan={() => setPlanning(true)}
           onAddGroup={() => setAdding((v) => !v)}
@@ -1496,84 +1602,14 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
               />
             )}
           </div>
-          {selected && !detailsHidden && (
-            <Inspector
-              figure={selected}
-              view={view}
-              pkg={pkg}
-              unit={figureFace(units.get(selected.unitDefId), selected, view, pkg)}
-              reachOn={reach !== null}
-              measure={measure}
-              onReach={() => showReach(selected)}
-              onPlace={
-                benchable(selected)
-                  ? () => pickSpot(selected, false)
-                  : statusGroup(selected)
-                    ? () => deployGroup(statusGroup(selected)!)
-                    : undefined
-              }
-              placeOn={benchOn?.id === selected.id && !benchPick?.reason}
-              onPlaceOne={statusReserve(selected) ? () => pickSpot(selected, true) : undefined}
-              placeOneOn={benchOn?.id === selected.id && Boolean(benchPick?.reason)}
-              onClose={closeDetails}
-              onAttack={view.you ? () => aimAt(selected.id) : undefined}
-              targeting={targeting === selected.id}
-              run={run}
-              askReason={askReason}
-            />
-          )}
-          {selectedDoor && view.you && !roster && !detailsHidden && (
-            <DoorInspector
-              key={selectedDoor.id}
-              door={selectedDoor}
-              actor={
-                myActor
-                  ? {
-                      id: myActor,
-                      canOpen: interactIds.includes(selectedDoor.id),
-                      // 互动整体不能用时照服务器原话说（行动用完了之类）；“没有合法目标”对这扇门来说就是够不着，交给详情里那句。
-                      reason: interactOption?.enabled || interactOption?.reason === "没有合法目标" ? null : (interactOption?.reason ?? null),
-                    }
-                  : null
-              }
-              seatName={seatName}
-              reclaim={placement?.doorIds.includes(selectedDoor.id) ? placement.strainCost : null}
-              onClose={() => setDoorId(null)}
-              free={freeObjects(view)}
-              paused={Boolean(view.action?.choice)}
-              run={run}
-              askReason={askReason}
-            />
-          )}
-          {selectedToken && !detailsHidden && (
-            <TokenInspector
-              key={selectedToken.id}
-              token={selectedToken}
-              view={view}
-              units={units}
-              def={selectedToken.defId ? tokenDefs.get(selectedToken.defId) : undefined}
-              story={Boolean(live.story)}
-              scoring={Boolean(controlTokenDef) && selectedToken.defId === controlTokenDef}
-              lastFigure={lastFigure.current}
-              seatName={seatName}
-              onClose={() => (tokenOn ? shutDetails() : setTokenId(null))}
-              run={run}
-              askReason={askReason}
-              moving={tokenOn?.id === selectedToken.id}
-              onMove={(name) => {
-                if (tokenOn) return setTokenPick(null);
-                setAsk(null);
-                setBenchPick(null);
-                setDoorPick(null);
-                setFigurePick(null);
-                setTargeting(null);
-                setInteracting(null);
-                setTokenPick({ id: selectedToken.id, name });
-                clearMap();
-              }}
-            />
-          )}
+          {details && !dock.narrow && details.card}
         </div>
+        {/* 挂在 body 上，不跟着整桌的 inert 走，断线时先不摆。 */}
+        {details && dock.narrow && connection === "online" && (
+          <DetailSheet key={details.id} onClose={details.close}>
+            {details.card}
+          </DetailSheet>
+        )}
         {error ? (
           <div className="toast" role="alert" onClick={() => setError(null)}>
             {error}
@@ -2049,6 +2085,7 @@ function StatusHud({
   pickingGroup,
   onStartGroup,
   onSwitchNext,
+  onKit,
   prompt,
   onShowResult,
   onPlan,
@@ -2067,6 +2104,8 @@ function StatusHud({
   /** 英雄放门、开门（#768）：正在点哪一种；按钮点了调 onDoor。 */
   doorPick: "place" | "open" | null;
   onDoor: (mode: "place" | "open") => void;
+  /** 点了能力和涌动那一行：打开这枚棋子的详情。 */
+  onKit: (figureId: string) => void;
   /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
   onTakeSeat?: (s: Seat) => void;
   /** 遭遇战结局收起后，点状态条上的“某方获胜”再打开。 */
@@ -2105,6 +2144,9 @@ function StatusHud({
   // 先手按钮紧挨着选组的按钮，点错一下就换了先手：点两下才交出去（第一下只换成提示）。
   const swapArm = useArm(view.seq);
   const turn = whoseTurn(view);
+  // 自己正在行动的棋子，状态条上写它有哪些能力和涌动。
+  const acting = view.you !== null && view.activation?.seat === view.you ? view.figures.find((f) => f.id === view.activation!.figureId) : undefined;
+  const actingFace = acting && figureFace(units.get(acting.unitDefId), acting, view, pkg);
   // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
   const startLabels = option(view, "activation.start")?.targetLabels;
   const passOption = option(view, "activation.pass");
@@ -2335,6 +2377,9 @@ function StatusHud({
         ))
       )}
       {!choosing && <EffectButtons view={view} run={run} />}
+      {!choosing && acting && actingFace && (
+        <Kit face={actingFace} view={view} pkg={pkg} stats={!campaignHero(view, acting, actingFace)} speed={acting.speed} onOpen={() => onKit(acting.id)} />
+      )}
       {shownTrackers.length > 0 && (
         <span className="hud-values">
           {shownTrackers.map((t) => (
