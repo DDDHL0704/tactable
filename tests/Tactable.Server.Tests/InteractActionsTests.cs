@@ -2980,7 +2980,7 @@ public sealed class InteractActionsTests
         Assert.Contains("终端", far.Reason);
         board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
         var hidden = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
-        Assert.Equal("附近没有能互动的东西，最近的盖着的标记相距 2 格", hidden.Reason);
+        Assert.Equal("附近没有能互动的东西，最近的暗面标记相距 2 格", hidden.Reason);
         board.Tokens[0] = board.Tokens[0] with { X = 3 };
         var adjacent = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
         Assert.Equal("blocked", adjacent.ReasonKind);

@@ -1350,7 +1350,7 @@ type Movement = MovementCost & {
   path: { x: number | null; y: number | null; w: number; h: number }[];
 };
 type ActionOption = {
-  reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。最近目标只算本席可见的对象。盖着的标记只写公开种类，没填种类时写“盖着的标记”。不要按 reason 原文判断。
+  reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。最近目标只算本席可见的对象。双面公开的物件翻面后仍写物件名。看不到正面时只写公开种类，没填种类时写“暗面标记”。不要按 reason 原文判断。
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];

@@ -54,7 +54,9 @@ internal sealed partial class EffectExecution
             {
                 // 双面标记朝下也认得出，要区分两面就用 tokenSide 筛选。
                 var known = token.FaceUp || Board.Story is null && TokenFaces.IsTwoSided(rules.Room, token);
-                yield return new(token.Id, known ? token.Label : TokenFaces.HiddenLabel, kind, token.Owner,
+                // 计分标记的背面也能显示名字，但不改变按定义筛选效果目标的范围。
+                var label = known ? token.Label : TokenFaces.PublicLabel(rules.Room, Board, token);
+                yield return new(token.Id, label, kind, token.Owner,
                     TableGeometry.ObjectSightEndpoint(rules.Room, Board, token), [], TokenDefId: known ? token.DefId : null);
             }
             yield break;

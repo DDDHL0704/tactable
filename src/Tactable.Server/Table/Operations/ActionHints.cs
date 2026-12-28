@@ -63,7 +63,7 @@ internal sealed partial class BoardActions
         var label = target.Kind switch
         {
             "door" => "门",
-            "token" when !SeesFace(target.Id) => RequireInteractionToken(target.Id).PublicKind ?? "盖着的标记",
+            "token" when !SeesFace(target.Id) => RequireInteractionToken(target.Id).PublicKind ?? TokenFaces.HiddenLabel,
             "token" => TokenLabel(RequireInteractionToken(target.Id)),
             "figure" => "棋子",
             _ => "区域"

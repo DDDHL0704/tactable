@@ -157,7 +157,7 @@ internal sealed partial class BoardActions
     }
 
     private static int NewDamage(int previous, int delta) => checked((int)Math.Max(0, previous + (long)delta));
-    private static string TokenLabel(TokenView token) => TokenFaces.PublicLabel(token);
+    private string TokenLabel(TokenView token) => TokenFaces.PublicLabel(room, board, token);
 
     // 只在目标已确定或确实要结算正伤害时调用。预览候选和手动修正不能探明暗面。
     private TokenView RevealObject(TokenView token, RuleBatchContext? context)

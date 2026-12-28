@@ -8,7 +8,10 @@ internal static class TokenFaces
 {
     internal const string HiddenLabel = "暗面标记";
 
-    internal static string PublicLabel(TokenView token) => token.FaceUp ? token.Label : HiddenLabel;
+    // 公开文案不能借用翻面那一席私下知道的名字。
+    internal static string PublicLabel(RoomState room, BoardState board, TokenView token) =>
+        token.FaceUp || room.Mode == "skirmish" && board.Story is null && HasPublicBack(room, board, token)
+            ? token.Label : HiddenLabel;
 
     // 用桌面顺序编号。先排除暗面和该席看不到的标记，不能让序号或生命值透露隐藏信息。
     internal static string ChoiceLabel(BoardState board, string? seat, string id, string label,
@@ -16,7 +19,7 @@ internal static class TokenFaces
     {
         // 有些入口也会显示公开双面标记的背面名称。
         bool Named(TokenView item) => item.FaceUp
-            || twoSidedRoom is not null && board.Story is null && IsTwoSided(twoSidedRoom, item);
+            || twoSidedRoom is not null && board.Story is null && HasPublicBack(twoSidedRoom, board, item);
 
         if (board.Tokens.Find(item => item.Id == id) is not { } token || !Named(token))
             return label;
@@ -47,10 +50,13 @@ internal static class TokenFaces
             return true;
         if (room.Mode == "campaign")
             return seat == "p1";
-        // 双面标记和背面也计分的标记两面都公开，朝下只表示状态，不是秘密。
-        return IsTwoSided(room, token)
-            || SkirmishControl.Rule(room, board) is { BackPoints: not null } rule && rule.TokenDefId == token.DefId;
+        return HasPublicBack(room, board, token);
     }
+
+    // 双面标记和背面也计分的标记两面都公开，朝下只表示状态，不是秘密。
+    private static bool HasPublicBack(RoomState room, BoardState board, TokenView token) =>
+        IsTwoSided(room, token)
+        || SkirmishControl.Rule(room, board) is { BackPoints: not null } rule && rule.TokenDefId == token.DefId;
 
     internal static bool IsTwoSided(RoomState room, TokenView token) =>
         room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.TwoSided);
