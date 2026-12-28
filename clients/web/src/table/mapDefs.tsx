@@ -151,7 +151,7 @@ export function MapDefs() {
       </pattern>
 
       <pattern id="mark-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <line x1="0" y1="0" x2="0" y2="8" stroke="#e8b14a" strokeOpacity={0.55} strokeWidth={2.5} />
+        <line x1="0" y1="0" x2="0" y2="8" stroke="#e8b14a" strokeOpacity={0.75} strokeWidth={3} />
       </pattern>
     </defs>
   );

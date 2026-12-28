@@ -1,7 +1,7 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, Roll, TableView, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, Roll, TableView, UnitDef, Zone } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
 import type { Purse } from "./purse";
@@ -130,5 +130,42 @@ export function missionView(you: "p1" | "p2"): TableView {
       // 和服务器一样，剧本只发给指挥官方。
       script: you === "p1" ? script : null, pending: [], result: null,
     },
+  };
+}
+
+/** 斥候从 (3,4) 出发能走到的几格：路线、花费都写死，只为看画面。最后一格是终点。 */
+const walks: { path: [number, number][]; spent: MovementCost }[] = [
+  { path: [[4, 4]], spent: { cost: 1, difficultExtra: 0, enemyExtra: 0 } },
+  { path: [[4, 4], [4, 5]], spent: { cost: 2, difficultExtra: 0, enemyExtra: 0 } },
+  { path: [[4, 4], [4, 5], [3, 6]], spent: { cost: 3, difficultExtra: 0, enemyExtra: 0 } },
+  { path: [[4, 4], [5, 5], [5, 6]], spent: { cost: 4, difficultExtra: 0, enemyExtra: 1 } },
+  { path: [[4, 4], [4, 5], [4, 6], [4, 7]], spent: { cost: 4, difficultExtra: 0, enemyExtra: 0 } },
+  { path: [[4, 4], [4, 5], [4, 6], [4, 7], [4, 8]], spent: { cost: 6, difficultExtra: 1, enemyExtra: 0 } },
+  { path: [[4, 4], [5, 5], [5, 6], [5, 7], [5, 8]], spent: { cost: 7, difficultExtra: 1, enemyExtra: 1 } },
+];
+
+/** 斥候手里有 7 点移动，一名重装兵堵在半路：看可走格上的花费、困难地形的描边，点一格看它沿路走过去。 */
+export function walkView(): TableView {
+  const v = missionView("p2");
+  const move: ActionOption = { id: "walk", type: "figure.move", label: "花费移动点", enabled: true, cellOptions: walks.map((w) => w.path.at(-1)!), moveCosts: walks.map((w) => w.spent) };
+  return {
+    ...v,
+    rolls: [],
+    figures: v.figures.map((f) => (f.id === "f4" ? { ...f, x: 5, y: 5 } : f)),
+    action: { ...v.action!, movementPoints: 7, available: [...v.action!.available, move] },
+  };
+}
+
+/** 服务器会在移动的记录里带上走过的路线，样例照着补一份。 */
+export function withRoute(before: TableView, after: TableView, op: Op): TableView {
+  const from = before.figures.find((f) => f.id === op.figureId);
+  const walk = op.type === "figure.move" && from ? walks.find((w) => w.path.at(-1)!.join() === `${op.x},${op.y}`) : undefined;
+  if (!from || !walk) return after;
+  const path = [[from.x, from.y], ...walk.path].map(([x, y]) => ({ x, y, w: from.w, h: from.h }));
+  return {
+    ...after,
+    pendingDefeat: before.pendingDefeat,
+    log: after.log.map((l, i) => (i === after.log.length - 1 ? { ...l, movement: { figureId: from.id, mode: "move" as const, path, ...walk.spent } } : l)),
+    action: { ...after.action!, movementPoints: after.action!.movementPoints - walk.spent.cost, available: after.action!.available.filter((o) => o.type !== "figure.move") },
   };
 }

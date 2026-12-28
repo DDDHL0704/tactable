@@ -55,11 +55,12 @@ import { LayerMenu } from "./LayerMenu";
 import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
-import { mapHints, tokenRules } from "./hints";
+import { mapHints, roughHints, tokenRules } from "./hints";
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
-import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
-import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
+import { carryOver, centerOf, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
+import { MapView, regionLabelAt, routeOpen, type MapCell, type MapViewProps, type Ping } from "./MapView";
+import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
@@ -267,6 +268,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
   const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
+  const rough = useMemo(() => roughHints(drawnMap), [drawnMap]);
   const bothRoutes = pkg.settings?.geometry?.diagonal === "bothRoutes";
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
@@ -778,7 +780,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
         const c = optionCell(myChoice?.kind, o);
-        return c ? [{ ...c, key: o.id }] : [];
+        return c ? [{ ...c, key: o.id, moveCost: o.moveCost }] : [];
       }),
     [myChoice],
   );
@@ -926,7 +928,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
       : [];
   // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
-  const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
+  const moveCells: MapCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y], i) => ({ x, y, cost: -1, canEnd: true, pick: true, ...moveOption.moveCosts?.[i] })) : null;
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
   // 收起预览或换选中就恢复（审计 TAU-081）。
@@ -979,7 +981,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
         const cx = pick.reduce((s, c) => s + c.x + 0.5, 0) / pick.length;
         const cy = pick.reduce((s, c) => s + c.y + 0.5, 0) / pick.length;
         const cost = moveOption!.rotationCosts?.[i];
-        const title = `转向到这里${cost === undefined ? "" : cost ? `（花 ${cost} 点移动）` : "（不花移动点）"}`;
+        const spent = moveOption!.rotationDetails?.[i] ?? (cost === undefined ? null : { cost, difficultExtra: 0, enemyExtra: 0 });
+        const title = `转向到这里${spent ? `（${costText(spent)}）` : ""}`;
         return { key: `${x},${y}`, x, y, w: rotating.h, h: rotating.w, cx, cy, title };
       })
     : undefined;
@@ -1146,7 +1149,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             selectedId: askedFor?.id ?? selectedId,
             // 选攻击、互动目标时不标可落格：这时点空格是取消，不是走过去。
             reach: choiceCells.length
-              ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true }))
+              ? choiceCells.map((c) => ({ x: c.x, y: c.y, canEnd: true, pick: true, ...(c.moveCost?.cost ? c.moveCost : { cost: -1 }) }))
               : targeting || interacting || doorMode || tokenOn
                 ? null
                 : (walkCells ?? reach),
@@ -1177,7 +1180,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             pings,
             deployZones,
             regions: mapRegions,
-            hints: hints.length ? hints : undefined,
+            hints: rough.length + hints.length ? [...rough, ...hints] : undefined,
             routeFigureId: movingId,
             // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。旁观、打完了和组军期也一样。
             dragLocked: Boolean(view.action?.choice) || view.you === null || roster !== null,
@@ -1834,7 +1837,9 @@ function useMoments(view: TableView, online: boolean): Moments | null {
   // 在渲染里算：棋子在新位置第一次画出来之前，就要知道它从哪滑过来。
   if (ref.current.view !== view || ref.current.online !== online) {
     const next = online && ref.current.online ? diffMoments(ref.current.view, view, performance.now()) : null;
-    ref.current = { view, online, moments: next ? carryOver(ref.current.moments, next) : ref.current.moments };
+    // 撤销、换图、重连补上来的：连正在播的也不要了，棋子直接回到该在的位置。
+    const kept = jumped(ref.current.view, view) ? null : ref.current.moments;
+    ref.current = { view, online, moments: next ? carryOver(kept, next) : kept };
   }
   const { moments } = ref.current;
   return moments && performance.now() - moments.at < 2000 ? moments : null;
@@ -1858,7 +1863,7 @@ function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | 
       const to = centerOf(f);
       if (!f || !to) continue;
       if (f.groupId !== ref.current.group) ref.current = { at: moments.at, group: f.groupId, from: new Map() };
-      if (!ref.current.from.has(f.id)) ref.current.from.set(f.id, [to[0] + m.dx, to[1] + m.dy]);
+      if (!ref.current.from.has(f.id)) ref.current.from.set(f.id, [to[0] + m.trail[0][0], to[1] + m.trail[0][1]]);
     }
   }
   const moves = [...ref.current.from].flatMap(([id, from]) => {

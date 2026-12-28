@@ -3055,7 +3055,7 @@ button.initiative:hover {
 }
 .reach-cost {
   fill: #cfeee9;
-  font: 700 11px var(--font-num);
+  font: 700 14px var(--font-num);
   text-anchor: end;
   paint-order: stroke;
   stroke: rgba(0, 0, 0, 0.8);
@@ -3439,6 +3439,22 @@ button.initiative:hover {
   stroke-width: 2;
   stroke-dasharray: 6 5;
   opacity: 0.85;
+}
+/* 困难地形：贴图上的水域、碎石认不出来，实线描一圈，角上写多花几点。 */
+.map-hint.rough .hint-line {
+  stroke: #e8b14a;
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+  opacity: 1;
+}
+.hint-tag,
+.reach-extra {
+  fill: #ffd27a;
+  font: 700 11px var(--font-num);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 3;
+  pointer-events: none;
 }
 .map-hint.edge .hint-line {
   stroke-width: 3;

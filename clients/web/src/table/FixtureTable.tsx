@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { missionPackage, missionPurse, missionView } from "./missionFixture";
+import { missionPackage, missionPurse, missionView, walkView, withRoute } from "./missionFixture";
 
 /**
  * 不连服务器的本地样例，只用来调界面。移动范围和测量没有几何库，返回空结果。
@@ -10,11 +10,13 @@ import { missionPackage, missionPurse, missionView } from "./missionFixture";
  * #/fixture/campaign 是战役版（分激活和状态阶段、英雄疲劳），同样可以加 /p2。
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
+ * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
  */
 export function FixtureTable() {
   const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
+    if (hash.endsWith("/walk")) return walkView();
     if (mission) return missionView(hash.endsWith("/p2") ? "p2" : "p1");
     const base = hash.startsWith("#/fixture/campaign") ? fixtureCampaignView : hash.startsWith("#/fixture/inserted") ? fixtureInsertedView : fixtureView;
     return location.hash.endsWith("/p2") ? { ...base, you: "p2" as const } : base;
@@ -26,8 +28,9 @@ export function FixtureTable() {
   const actions: TableActions = {
     do: async (op) => {
       const r = applyFixtureOp(latest.current, op);
-      latest.current = r.view;
-      setView(r.view);
+      const next = mission && r.result.ok ? withRoute(latest.current, r.view, op) : r.view;
+      latest.current = next;
+      setView(next);
       return r.result;
     },
     takeSeat: async () => ({ ok: true }),

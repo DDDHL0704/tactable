@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { diffMoments, lastFoeStep } = await vite.ssrLoadModule("/src/table/moments.ts");
+const { along, diffMoments, jumped, lastFoeStep, resumed, slideOf } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
 const { campaignWaits } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -26,7 +26,7 @@ const log = (seq, seat, text) => ({ seq, batchId: `b${seq}`, at: "2026-01-01T00:
 
 test("挪位、掉血、开门、换轮各算一处变化", () => {
   const m = diffMoments(view(), view({ seq: 2, round: 2, figures: [figure({ x: 3, damage: 2 })], map: { id: "m", edges: [door(true)] } }), 0);
-  assert.deepEqual(m.moved, [{ id: "f1", dx: -2, dy: 0 }]);
+  assert.deepEqual(m.moved.map((s) => [s.id, s.trail]), [["f1", [[-2, 0], [0, 0]]]]);
   // 数字冒在挨打时站的格子上。
   assert.deepEqual(m.hurt.map((h) => [h.text, h.x]), [["-2", 1]]);
   assert.deepEqual(m.doors.map((d) => d.edgeId), ["v:3,1"]);
@@ -84,4 +84,55 @@ test("战役页：整备分谁先谁后，自己整备完接着能开任务算�
   assert.deepEqual(keys(camp({ preparation: deck })), []);
   assert.deepEqual(keys(camp({ preparation: deck, story: { you: "p2", choice: null, waitingFor: null, next: ["m1"] } })), [["next", "等你挑支线"]]);
   assert.deepEqual(keys(camp({ activeRoomId: "r" }), true, true).map((k) => k[0]), ["choice", "room"]);
+});
+
+const step = (x, y, w = 1, h = 1) => ({ x, y, w, h });
+const walked = (path, extra) => ({ figureId: "f1", mode: "move", path, cost: path.length - 1, difficultExtra: 0, enemyExtra: 0, ...extra });
+
+test("有路线就一格一格拐着走，双方拿到同一份记录看到的一样", () => {
+  const path = [step(1, 1), step(1, 2), step(2, 3), step(3, 3)];
+  for (const you of ["p1", "p2", null]) {
+    const next = view({ you, seq: 2, figures: [figure({ x: 3, y: 3 })], log: [{ ...log(2, "p1", "移动"), movement: walked(path) }] });
+    const [s] = diffMoments(view({ you }), next, 0).moved;
+    assert.deepEqual(s.trail, [[-2, -2], [-2, -1], [-1, 0], [0, 0]]);
+  }
+});
+
+test("没给路线、直接放置、已撤销的记录都走直线", () => {
+  const to = { x: 4, y: 1 };
+  const line = [[-3, 0], [0, 0]];
+  assert.deepEqual(slideOf("f1", step(1, 1), { ...step(0, 0), ...to }).trail, line);
+  assert.deepEqual(slideOf("f1", step(1, 1), { ...step(0, 0), ...to }, [walked([step(1, 1), step(4, 1)], { mode: "place" })]).trail, line);
+  const next = view({ seq: 2, figures: [figure(to)], log: [{ ...log(2, "p1", "移动"), undone: true, movement: walked([step(1, 1), step(2, 2), step(4, 1)]) }] });
+  assert.deepEqual(diffMoments(view(), next, 0).moved[0].trail, line);
+});
+
+test("中途停下来选过东西：走完时给的是整条路，只播还没走的那一段", () => {
+  const whole = walked([step(1, 1), step(2, 1), step(3, 1), step(3, 2), step(3, 3)]);
+  assert.deepEqual(slideOf("f1", step(3, 1), step(3, 3), [whole]).trail, [[0, -2], [0, -1], [0, 0]]);
+  // 位置没变的那次推送不重走一遍。
+  const last = view({ seq: 2, figures: [figure({ x: 3, y: 3 })], log: [{ ...log(2, "p1", "移动"), movement: whole }] });
+  assert.equal(diffMoments(view({ figures: [figure({ x: 3, y: 3 })] }), last, 0), null);
+});
+
+test("大型棋子原地转向也算一步，按底座中心走", () => {
+  const turn = walked([step(1, 1, 2, 1), step(1, 1, 1, 2), step(1, 2, 1, 2)]);
+  assert.deepEqual(slideOf("f1", step(1, 1, 2, 1), step(1, 2, 1, 2), [turn]).trail, [[0.5, -1.5], [0, -1], [0, 0]]);
+});
+
+test("走得越远用时越长，但有上限；没走完又挪，从看到的位置接着走", () => {
+  const far = (n) => slideOf("f1", step(0, 0), step(n, 0), [walked(Array.from({ length: n + 1 }, (_, i) => step(i, 0)))]);
+  assert.ok(far(1).ms < far(4).ms);
+  assert.ok(far(30).ms < 2000);
+  const s = resumed(far(1), [-0.5, 0]);
+  assert.deepEqual(s.trail, [[-1.5, 0], [-1, 0], [0, 0]]);
+  assert.deepEqual(along(s.trail, 0), [-1.5, 0]);
+  assert.deepEqual(along(s.trail, 1), [0, 0]);
+  assert.equal(resumed(far(1), null).trail.length, 2);
+});
+
+test("撤销、隔了几步都要直接归位", () => {
+  assert.equal(jumped(view(), view({ seq: 2, log: [log(2, "p1", "撤销第 1 步")] })), true);
+  assert.equal(jumped(view(), view({ seq: 4 })), true);
+  assert.equal(jumped(view(), view({ seq: 2 })), false);
 });
