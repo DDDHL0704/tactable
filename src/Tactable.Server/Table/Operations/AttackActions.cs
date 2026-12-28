@@ -684,9 +684,9 @@ internal sealed partial class BoardActions
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
         // 待选可能跨请求。保留骰池效果，恢复时按相同顺序重建候选。
         var dicePoolOutputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
-        var sources = new List<string?>();
+        var trace = new DicePoolTrace();
         var (attackDice, defenseDice, fixedBlock, offense) =
-            AttackDicePools(rules, attacker, attack, defender, target, dicePoolOutputs, sources);
+            AttackDicePools(rules, attacker, attack, defender, target, dicePoolOutputs, trace);
         if (state.RemoveAttackDie && attackDice.Count > 0)
         {
             if (state.RemovedAttackDieIndex is not { } index)
@@ -694,7 +694,8 @@ internal sealed partial class BoardActions
                 OfferAttackDieRemoval(rules, attackDice);
                 return;
             }
-            sources.RemoveAt(index);
+            trace.RemovedAttack.Add(new(attackDice[index], state.ExtraSource));
+            trace.Sources.RemoveAt(index);
             attackDice.RemoveAt(index);
         }
         rules.EffectOutputs.RemoveAll(dicePoolOutputs.Contains);
@@ -731,7 +732,7 @@ internal sealed partial class BoardActions
         };
         board.Attack = state with
         {
-            DieSources = sources.Select((label, i) => label is null ? null : new DieSource(i, label)).OfType<DieSource>().ToArray(),
+            DieSources = trace.Sources.Select((label, i) => label is null ? null : new DieSource(i, label)).OfType<DieSource>().ToArray(),
             ResultSources = ResultSources(attacker.Id, defender?.Id, currentPosition, fixedBlock),
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
             // 攻击者停用自身能力时，仅保留这次攻击明确授予的涌动。
@@ -739,7 +740,12 @@ internal sealed partial class BoardActions
                 : FigureDamage.IsHero(room, board, attacker) ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
         };
-        roll = roll with { Steps = DescribeAttack(roll) };
+        var steps = DescribeAttack(roll) with
+        {
+            RemovedAttackDice = trace.RemovedAttack.Count == 0 ? null : [.. trace.RemovedAttack],
+            RemovedDefenseDice = trace.RemovedDefense.Count == 0 ? null : [.. trace.RemovedDefense]
+        };
+        roll = roll with { Steps = steps };
         RecordAttackRoll(roll, rules);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
             + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience);
