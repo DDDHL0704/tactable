@@ -53,6 +53,7 @@ import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
+import { useBursts } from "./bursts";
 import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -161,7 +162,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     if (moments.roll) playCue("roll");
     if (moments.doors.some((d) => d.at === moments.at)) playCue("door", after);
     if (moments.defeat && !staged) playCue("defeat", after);
-    else if (!staged && moments.hurt.some((h) => h.at === moments.at)) playCue("hit", after);
+    else if (!staged && moments.marks.some((k) => k.kind === "hurt")) playCue("hit", after);
     if (moments.round) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
@@ -268,22 +269,6 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     setDoorPick(null);
     void run({ type: "story.doorPlacement", ...target });
   };
-  // 刚被击败的棋子（C 包起攻击满伤自动击败）：在原格子上留两秒多红叉和名字，看得出谁倒在哪，再淡出。
-  const [fallen, setFallen] = useState<{ key: string; x: number; y: number; w: number; h: number; label: string }[]>([]);
-  const lastFigures = useRef(view.figures);
-  useEffect(() => {
-    const prev = lastFigures.current;
-    lastFigures.current = view.figures;
-    const items = view.figures.flatMap((f) => {
-      const p = prev.find((x) => x.id === f.id);
-      if (!f.defeated || !p || p.defeated || p.x === null || p.y === null) return [];
-      return [{ key: `${f.id}:${view.seq}`, x: p.x, y: p.y, w: p.w, h: p.h, label: figureName(f, units) }];
-    });
-    if (!items.length) return;
-    setFallen((list) => [...list, ...items]);
-    // 不在清理函数里取消：下一次桌面推送来得再快，这一批也要按时淡掉。
-    setTimeout(() => setFallen((list) => list.filter((m) => !items.includes(m))), 2700);
-  }, [view.figures]);
   // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
   const [ask, setAsk] = useState<Fix | null>(null);
   // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
@@ -998,6 +983,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
+  const hits = useBursts(live, moments, stageOn, conditions);
+  const bursts = useMemo(
+    () => hits.map((b) => (b.kind === "down" ? { ...b, name: figureName(live.figures.find((f) => f.id === b.id), units).replace(/^\?$/, "") } : b)),
+    [hits, units],
+  );
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
@@ -1324,7 +1315,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
               const [x, y] = key.split(",").map(Number);
               void run({ type: "figure.move", figureId: rotating.id, x, y, path: [{ x, y, rotate: true }] });
             },
-            fallen,
+            bursts,
             moments,
             foeTrail,
             losLines: measure?.result.losLines ?? null,

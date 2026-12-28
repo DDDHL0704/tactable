@@ -33,7 +33,7 @@ function asSeen(v: TableView): TableView {
  * #/fixture/attack 是攻击确认和战斗过程，加 /p2 是英雄方打人；/dice 自己挑骰子，/confirm 效果引出的攻击，/old 服务器没有攻击预览和逐步明细，
  * /watch 是坐着看对方打过来。轮到对方选的，过两秒自己选第一项。
  * #/fixture/check/p2 是检定确认和检定过程，/old 没有互动预览，/watch 是效果逼自己的两枚棋子检定。
- * #/fixture/foe 是对方连着走五步，一口气推过来，看桌面一步步放。
+ * #/fixture/foe 是对方连着走五步，一口气推过来，看桌面一步步放；/hits 看棋子头上冒的字。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
  * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向。
@@ -89,7 +89,7 @@ export function FixtureTable() {
   }, []);
   useEffect(() => {
     if (!foe) return;
-    const t = setTimeout(() => foeTurn(latest.current).forEach(put), 2500);
+    const t = setTimeout(() => foeTurn(latest.current, location.hash.includes("/hits")).forEach(put), 2500);
     return () => clearTimeout(t);
   }, []);
   const actions: TableActions = {

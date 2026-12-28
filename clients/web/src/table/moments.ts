@@ -1,5 +1,6 @@
 import type { Figure, LogEntry, Movement, Roll, Seat, TableView } from "../api/types";
 import { logBatches, type LogBatch } from "./logBatches";
+import { doorObjects } from "./objects";
 
 /**
  * 相邻两份桌面差了什么：谁挪了、谁上场了、哪扇门开了、谁掉了血。地图上的短动画和音效都按它播。
@@ -12,16 +13,19 @@ export type Moments = {
   moved: Slide[];
   /** 刚摆上地图的棋子。 */
   placed: string[];
-  /** 掉血的数字。after 是晚多少毫秒冒：同一步里掷了骰子，要等骰子落定。 */
-  hurt: { key: string; at: number; after: number; text: string; x: number; y: number; w: number }[];
+  /** 棋子、标记物、门身上的变化，按发生的先后；怎么冒见 bursts.ts。 */
+  marks: Mark[];
   /** 刚打开（或被打掉）的门边。 */
   doors: { key: string; at: number; edgeId: string }[];
-  /** 这一步掷了骰子（含重掷）、有人倒下、进了新回合；after 同上。 */
+  /** 这一步掷了骰子（含重掷）、有人倒下、进了新回合；after 是要等多少毫秒骰子才落定。 */
   roll: boolean;
   defeat: boolean;
   round: boolean;
   after: number;
 };
+
+/** 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子。 */
+export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "gain" | "lose" | "down"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number };
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];
@@ -124,17 +128,31 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
   const movements = newMovements(prev, next);
   const moved: Slide[] = [];
   const placed: string[] = [];
-  const hurt: Moments["hurt"] = [];
-  const wound = (id: string, text: string, p: { x: number; y: number; w?: number }) => hurt.push({ key: `${id}:${next.seq}`, at, after, text, x: p.x, y: p.y, w: p.w ?? 1 });
+  const marks: Mark[] = [];
+  const mark = (id: string, kind: Mark["kind"], text: string, p: { x: number; y: number; w?: number; h?: number }) => marks.push({ id, kind, text, x: p.x, y: p.y, w: p.w ?? 1, h: p.h ?? 1 });
+  /** 伤害、疲劳的差：多了少了各是一种。 */
+  const changed = (id: string, more: Mark["kind"], by: number, name: string, p: Parameters<typeof mark>[3]) => {
+    if (by) mark(id, by > 0 ? more : "heal", name ? `${name} ${by > 0 ? "+" : "-"}${Math.abs(by)}` : `${by > 0 ? "-" : "+"}${Math.abs(by)}`, p);
+  };
   let defeat = false;
   for (const f of next.figures) {
     const p = before.get(f.id);
     const was = p && p.x !== null && p.y !== null && !p.defeated ? { ...p, x: p.x, y: p.y } : null;
     if (was) {
       // 负伤是翻面，伤害清零：没有差值可写，直接写“负伤”。
-      if (f.flags.wounded && !was.flags.wounded) wound(f.id, "负伤", was);
-      else if (f.damage > was.damage) wound(f.id, `-${f.damage - was.damage}`, was);
-      if ((f.defeated && !was.defeated) || (f.flags.incapacitated && !was.flags.incapacitated)) defeat = true;
+      if (f.flags.wounded && !was.flags.wounded) mark(f.id, "hurt", "负伤", was);
+      else {
+        changed(f.id, "hurt", f.damage - was.damage, "", was);
+        changed(f.id, "tired", f.strain - was.strain, "疲劳", was);
+      }
+      if ((f.defeated && !was.defeated) || (f.flags.incapacitated && !was.flags.incapacitated)) {
+        defeat = true;
+        mark(f.id, "down", "击败", was);
+      } else {
+        const place = { id: f.id, x: was.x, y: was.y, w: was.w, h: was.h };
+        for (const conditionId of f.conditions.filter((c) => !was.conditions.includes(c))) marks.push({ ...place, kind: "gain", conditionId });
+        for (const conditionId of was.conditions.filter((c) => !f.conditions.includes(c))) marks.push({ ...place, kind: "lose", conditionId });
+      }
     }
     if (f.x === null || f.y === null || f.defeated) continue;
     if (!was) placed.push(f.id);
@@ -143,23 +161,37 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
   for (const t of next.tokens) {
     const p = tokens.get(t.id);
     if (!p) continue;
-    if ((t.damage ?? 0) > (p.damage ?? 0)) wound(t.id, `-${(t.damage ?? 0) - (p.damage ?? 0)}`, p);
+    changed(t.id, "hurt", (t.damage ?? 0) - (p.damage ?? 0), "", p);
+    // 打满伤害后留在原地的（终端、箱子）。
+    if (t.incapacitated && !p.incapacitated) mark(t.id, "down", "摧毁", p);
     if (t.x !== p.x || t.y !== p.y) moved.push(slideOf(t.id, { x: p.x, y: p.y, w: 1, h: 1 }, { x: t.x, y: t.y, w: 1, h: 1 }));
   }
+  // 被打掉的标记物直接从桌上拿走，只有打它的那次攻击知道；别的拿走（捡起、剧情收掉）不算。
+  const landed = (id: string) => next.rolls.some((r) => r.applied && r.target?.id === id && !prev.rolls.find((x) => x.id === r.id)?.applied);
+  for (const p of prev.tokens) if (landed(p.id) && !next.tokens.some((t) => t.id === p.id)) mark(p.id, "down", "摧毁", p);
   const now = new Map(next.map.edges.map((e) => [e.id, e]));
+  // 门：掉的血写在门上；打坏的这一步就开了或不再列出，看是不是这次攻击打的。自己开的门不算。
+  const doorsOf = (v: TableView) => doorObjects(v.map, v.story?.doors ?? v.doors, v.you);
+  const doorsNow = new Map(doorsOf(next).map((d) => [d.id, d]));
+  for (const p of doorsOf(prev)) {
+    if (p.open || p.health === null) continue;
+    const d = doorsNow.get(p.id);
+    const at = { x: p.cx - 0.5, y: p.cy - 0.5 };
+    if (d && !d.open) changed(p.id, "hurt", d.damage - p.damage, "", at);
+    if (d && !d.open ? d.incapacitated && !p.incapacitated : landed(p.id)) mark(p.id, "down", "摧毁", at);
+  }
   const doors = prev.map.edges
     .filter((e) => e.kind === "door" && !e.open && now.get(e.id)?.open !== false)
     .map((e) => ({ key: `${e.id}:${next.seq}`, at, edgeId: e.id }));
   const round = next.round > prev.round;
-  if (!moved.length && !placed.length && !hurt.length && !doors.length && !thrown.length && !defeat && !round) return null;
-  return { at, moved, placed, hurt, doors, roll: thrown.length > 0, defeat, round, after };
+  if (!moved.length && !placed.length && !marks.length && !doors.length && !thrown.length && !defeat && !round) return null;
+  return { at, moved, placed, marks, doors, roll: thrown.length > 0, defeat, round, after };
 }
 
-/** 紧跟着又来一步时，上一步还没播完的数字和门接着播，不被新的一步冲掉。 */
+/** 紧跟着又来一步时，上一步还没播完的门接着播，不被新的一步冲掉。 */
 export function carryOver(prev: Moments | null, next: Moments): Moments {
   if (!prev) return next;
-  const live = <T extends { at: number; after?: number }>(list: T[]) => list.filter((m) => next.at - m.at < (m.after ?? 0) + BURST_MS);
-  return { ...next, hurt: [...live(prev.hurt), ...next.hurt], doors: [...live(prev.doors), ...next.doors] };
+  return { ...next, doors: [...prev.doors.filter((d) => next.at - d.at < BURST_MS), ...next.doors] };
 }
 
 // 光说开始、结束激活和轮次的记录：看不出动了谁、打了谁，不当“最后一步”。

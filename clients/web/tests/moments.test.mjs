@@ -14,6 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { along, diffMoments, jumped, lastFoeStep, legs, resumed, slideOf, walkedTo } = await vite.ssrLoadModule("/src/table/moments.ts");
+const { layBursts } = await vite.ssrLoadModule("/src/table/bursts.ts");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
 const { campaignWaits } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -28,7 +29,7 @@ test("挪位、掉血、开门、换轮各算一处变化", () => {
   const m = diffMoments(view(), view({ seq: 2, round: 2, figures: [figure({ x: 3, damage: 2 })], map: { id: "m", edges: [door(true)] } }), 0);
   assert.deepEqual(m.moved.map((s) => [s.id, s.trail]), [["f1", [[-2, 0], [0, 0]]]]);
   // 数字冒在挨打时站的格子上。
-  assert.deepEqual(m.hurt.map((h) => [h.text, h.x]), [["-2", 1]]);
+  assert.deepEqual(m.marks.map((k) => [k.kind, k.text, k.x]), [["hurt", "-2", 1]]);
   assert.deepEqual(m.doors.map((d) => d.edgeId), ["v:3,1"]);
   assert.equal(m.round, true);
 });
@@ -37,7 +38,45 @@ test("同一步掷了骰子，掉血等骰子落定再冒", () => {
   const roll = { id: "r1", seq: 2, kind: "attack", dice: [{ dieId: "red", face: 0 }, { dieId: "red", face: 1 }] };
   const m = diffMoments(view(), view({ seq: 2, rolls: [roll], figures: [figure({ damage: 1 })] }), 0);
   assert.equal(m.roll, true);
-  assert.ok(m.hurt[0].after >= 650);
+  assert.equal(m.marks.length, 1);
+  assert.ok(m.after >= 650);
+});
+
+test("头上冒的字：恢复、疲劳、状态来去、负伤、击败", () => {
+  const kinds = (was, now) => diffMoments(view({ figures: [figure(was)] }), view({ seq: 2, figures: [figure(now)] }), 0)?.marks.map((k) => k.text ?? `${k.kind}:${k.conditionId}`);
+  assert.deepEqual(kinds({ damage: 3, strain: 1 }, { damage: 1, strain: 0 }), ["+2", "疲劳 -1"]);
+  assert.deepEqual(kinds({ strain: 0, conditions: ["stun"] }, { damage: 1, strain: 2, conditions: ["bleed"] }), ["-1", "疲劳 +2", "gain:bleed", "lose:stun"]);
+  // 负伤翻面把伤害清零，不能写成恢复。
+  assert.deepEqual(kinds({ damage: 5 }, { damage: 0, flags: { wounded: true } }), ["负伤"]);
+  // 倒下的状态跟着没了，不一件件说。
+  assert.deepEqual(kinds({ damage: 2, conditions: ["stun"] }, { damage: 4, defeated: true, x: null, y: null, conditions: [] }), ["-2", "击败"]);
+});
+
+test("打门、打坏物件：门上掉生命，摧毁写在原地；捡走的不算摧毁", () => {
+  const edge = (damage, open = false) => ({ m: { id: "m", edges: [{ id: "v:3,1", kind: "door", open, health: open ? undefined : 4, damage: open ? undefined : damage }] } });
+  const roll = (target) => ({ id: "r1", seq: 2, kind: "attack", dice: [], applied: true, target });
+  const hit = diffMoments(view({ map: edge(1).m }), view({ seq: 2, map: edge(3).m }), 0);
+  assert.deepEqual(hit.marks.map((k) => [k.text, k.x, k.y]), [["-2", 2.5, 1]]);
+  const broken = diffMoments(view({ map: edge(1).m }), view({ seq: 2, map: edge(0, true).m, rolls: [roll({ kind: "door", id: "v:3,1" })] }), 0);
+  assert.deepEqual(broken.marks.map((k) => k.text), ["摧毁"]);
+  const box = { id: "k1", x: 2, y: 2, health: 3, damage: 0 };
+  assert.deepEqual(diffMoments(view({ tokens: [box] }), view({ seq: 2, rolls: [roll({ kind: "token", id: "k1" })] }), 0).marks.map((k) => k.text), ["摧毁"]);
+  assert.equal(diffMoments(view({ tokens: [box] }), view({ seq: 2 }), 0), null);
+  // 打满伤害留在原地的，掉了多少和摧毁都说。
+  assert.deepEqual(diffMoments(view({ tokens: [box] }), view({ seq: 2, tokens: [{ ...box, damage: 3, incapacitated: true }] }), 0).marks.map((k) => k.text), ["-3", "摧毁"]);
+  // 受过伤的门是自己人开的：不算恢复，也不算摧毁。
+  assert.deepEqual(diffMoments(view({ map: edge(1).m }), view({ seq: 2, map: edge(0, true).m }), 0).marks, []);
+});
+
+test("同一枚的几件事一件接一件冒，记账用的状态不冒", () => {
+  const marks = [{ id: "f1", kind: "hurt", text: "-2", x: 1, y: 1, w: 1, h: 1 }, { id: "f1", kind: "gain", conditionId: "stun", x: 1, y: 1, w: 1, h: 1 }, { id: "f2", kind: "gain", conditionId: "used", x: 2, y: 1, w: 1, h: 1 }];
+  const defs = new Map([["stun", { id: "stun", name: "眩晕", color: "#8e6bd1", category: "harmful" }], ["used", { id: "used", name: "本回合用过", color: "#777" }]]);
+  const list = layBursts(marks, defs, 7, 1000, 650);
+  assert.deepEqual(list.map((b) => b.text), ["-2", "眩晕"]);
+  assert.equal(list[0].delay, 650);
+  assert.ok(list[1].delay > list[0].delay);
+  // 没分好坏的内容包，状态都冒。
+  assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 7, 1000, 0).length, 3);
 });
 
 test("聊天、重连后隔了几步、撤销，都不播", () => {

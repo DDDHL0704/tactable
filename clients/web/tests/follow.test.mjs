@@ -65,7 +65,9 @@ test("正在看打完的结果时停着，看完接着放", (t) => {
   wait(5000);
   assert.equal(f.view.seq, steps[3].seq);
   f.hold("stage", false);
-  wait(10);
+  wait(800);
+  assert.equal(f.view.seq, steps[3].seq);
+  wait(400);
   assert.equal(f.view.seq, steps[4].seq);
 });
 

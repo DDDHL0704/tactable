@@ -9,6 +9,7 @@ import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { lifeOf } from "./bursts";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -39,6 +40,8 @@ const HINT = 0xb994f0;
 const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
+/** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
+const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
 /** 可落格的绿。 */
 const REACH = 0x5fc98b;
 /** 困难地形的描边和斜纹，和 2D 的 mark-hatch 同色。 */
@@ -647,7 +650,6 @@ class Board3D {
   private choiceLayer = new THREE.Group();
   /** 逐枚放置已选的落点（带序号）和刚倒下的棋子（红叉加名字），各自一层，和待选框互不清掉。 */
   private pickLayer = new THREE.Group();
-  private fallenLayer = new THREE.Group();
   /** 对方刚才走的路和打的人，和 2D 画同一份数据。 */
   private foeLayer = new THREE.Group();
   /** 掉血数字、落下去的门板：放完就清。burst 记已经放过的，接着来的一步带着它也不重放。 */
@@ -731,7 +733,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -779,7 +781,7 @@ class Board3D {
     this.box.removeEventListener("pointerleave", this.onLeave);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1526,19 +1528,64 @@ class Board3D {
   }
 
   /** 刚被击败的棋子：原地画红叉、下面写名字，和 2D 一样；Table 两秒多后撤掉。叉画在模型上面，倒下的位置不会被挡住。 */
-  setFallen(fallen: MapViewProps["fallen"]) {
-    clearGroup(this.fallenLayer);
-    const lift = 0.09;
-    const e = 10 / 48;
-    for (const m of fallen ?? []) {
-      const [x1, y1, x2, y2] = [m.x + e, m.y + e, m.x + m.w - e, m.y + m.h - e];
-      dashes(this.fallenLayer, x1, y1, x2, y2, 0.08, 9, 0, lift, true, CHOICE);
-      dashes(this.fallenLayer, x2, y1, x1, y2, 0.08, 9, 0, lift, true, CHOICE);
-      const label = textSprite(m.label);
-      label.center.set(0.5, 1);
-      label.position.set(m.x + m.w / 2, lift, m.y + m.h);
-      this.fallenLayer.add(label);
+  /**
+   * 棋子头上冒的字，和倒下的红叉（bursts.ts）。每件只放一次，放完自己清掉；减少动态效果时字不走，停一会儿就收。
+   */
+  setBursts(bursts: MapViewProps["bursts"]) {
+    // 撤销以后列表里没有了的，还没放完也收掉。
+    const keep = new Set(bursts?.map((b) => b.key));
+    for (const o of [...this.burstLayer.children]) if (o.userData.from && !keep.has(o.userData.from)) clearGroup(wrapOne(this.burstLayer, o));
+    const still = reducedMotion();
+    for (const b of bursts ?? []) {
+      if (this.burst.has(b.key)) continue;
+      this.burst.add(b.key);
+      const [cx, cz, start, life] = [b.x + b.w / 2, b.y + b.h / 2, b.start + b.delay, lifeOf(b)];
+      const add = (o: THREE.Object3D, lasts: number, step: (k: number) => void) => {
+        o.userData.from = b.key;
+        this.addBurst(o, start, lasts, step);
+      };
+      const text = textSprite(b.text, b.color ?? BURST_PILL[b.kind]);
+      if (b.kind === "hurt" || b.kind === "heal" || b.kind === "down") {
+        text.userData.px = (text.userData.px as [number, number]).map((n) => n * 1.5);
+        sizeBadge(text);
+      }
+      text.renderOrder = 30;
+      text.position.set(cx, 1, cz);
+      add(text, 1500, (k) => {
+        if (!still) text.position.y = 1 + Math.max(0, k - 0.12) * 0.7;
+        text.material.opacity = still ? 1 : Math.min(1, k * 8, (1 - k) * 3.5);
+      });
+      if (!still && (b.kind === "hurt" || b.kind === "heal")) {
+        const flash = flatSquare(b.x + 0.04, b.y + 0.04, b.w - 0.08, b.h - 0.08, b.kind === "hurt" ? CHOICE : 0x46c07a, 0.75, 0.09);
+        add(flash, 500, (k) => ((flash.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - k)));
+      }
+      // 挨打的棋子原地晃两下。
+      const piece = b.kind === "hurt" && !still ? this.pieces.get(b.id) : undefined;
+      if (piece)
+        add(new THREE.Group(), 360, (k) => {
+          if (!this.slides.has(b.id) && this.down?.pick?.id !== b.id) piece.position.x = (piece.userData.at as THREE.Vector3).x + Math.sin(k * Math.PI * 5) * (1 - k) * 0.09;
+        });
+      if (b.kind === "down") {
+        const cross = new THREE.Group();
+        const e = 10 / 48;
+        const [x1, y1, x2, y2] = [b.x + e, b.y + e, b.x + b.w - e, b.y + b.h - e];
+        dashes(cross, x1, y1, x2, y2, 0.08, 9, 0, 0.09, true, CHOICE);
+        dashes(cross, x2, y1, x1, y2, 0.08, 9, 0, 0.09, true, CHOICE);
+        if (b.name) {
+          const label = textSprite(b.name);
+          label.center.set(0.5, 1);
+          label.position.set(cx, 0.09, b.y + b.h);
+          cross.add(label);
+        }
+        add(cross, life, () => {});
+      }
     }
+  }
+
+  private addBurst(o: THREE.Object3D, start: number, life: number, step: (k: number) => void) {
+    o.visible = false;
+    o.userData.burst = { start, life, step };
+    this.burstLayer.add(o);
   }
 
   /** 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。 */
@@ -1825,28 +1872,14 @@ class Board3D {
     for (const v of m.moved) if (v.id !== this.dropped) slide(v, 0);
     for (const id of m.placed) slide({ id, trail: [[0, 0], [0, 0]], ms: SLIDE_MS }, 0.9);
     this.dropped = null;
-    const once = (key: string, o: THREE.Object3D, start: number, step: (k: number) => void) => {
-      this.burst.add(key);
-      o.visible = false;
-      o.userData.burst = { start, step };
-      this.burstLayer.add(o);
-    };
-    for (const h of m.hurt) {
-      if (this.burst.has(h.key)) continue;
-      const s = textSprite(h.text, "rgba(196,44,36,0.95)");
-      s.position.set(h.x + h.w / 2, 0.8, h.y + h.w / 2);
-      once(h.key, s, h.at + h.after, (k) => {
-        s.position.y = 0.8 + k * 0.5;
-        s.material.opacity = Math.min(1, k * 6, (1 - k) * 4);
-      });
-    }
     for (const d of m.doors) {
       const e = edgeSegment(d.edgeId);
       if (!e || this.burst.has(d.key)) continue;
       const flat = e[1] === e[3];
       const panel = new THREE.Mesh(new THREE.BoxGeometry(flat ? 0.94 : 0.12, 0.5, flat ? 0.12 : 0.94), new THREE.MeshStandardMaterial({ color: 0xb8722a, roughness: 0.45, metalness: 0.35 }));
       panel.position.set((e[0] + e[2]) / 2, FLOOR + 0.25, (e[1] + e[3]) / 2);
-      once(d.key, panel, d.at, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
+      this.burst.add(d.key);
+      this.addBurst(panel, d.at, BURST_MS, (k) => (panel.position.y = FLOOR + 0.25 - k * k * 0.5));
     }
   }
 
@@ -1863,8 +1896,8 @@ class Board3D {
       }
     }
     for (const o of [...this.burstLayer.children]) {
-      const { start, step } = o.userData.burst as { start: number; step: (k: number) => void };
-      const k = (now - start) / BURST_MS;
+      const { start, life, step } = o.userData.burst as { start: number; life: number; step: (k: number) => void };
+      const k = (now - start) / life;
       if (k >= 1) clearGroup(wrapOne(this.burstLayer, o));
       else if (k >= 0) {
         o.visible = true;
@@ -2193,20 +2226,19 @@ export function MapView3D(props: MapViewProps) {
     if (ready) boardRef.current?.setChoiceMarks(latest.current.marks);
   }, [ready, marksKey]);
 
-  // 已选落点和倒下的红叉也按内容比较，和 2D 画同一份数据。
+  // 已选落点也按内容比较，和 2D 画同一份数据。
   const pickedKey = JSON.stringify(props.picked ?? null);
   useEffect(() => {
     if (ready) boardRef.current?.setPicked(latest.current.picked);
   }, [ready, pickedKey]);
-  const fallenKey = JSON.stringify(props.fallen ?? null);
-  useEffect(() => {
-    if (ready) boardRef.current?.setFallen(latest.current.fallen);
-  }, [ready, fallenKey]);
 
   // 排在 setPieces 后面：棋子先摆到新位置，再从旧位置滑过来。
   useEffect(() => {
     if (ready) boardRef.current?.play(props.moments);
   }, [ready, props.moments]);
+  useEffect(() => {
+    if (ready) boardRef.current?.setBursts(props.bursts);
+  }, [ready, props.bursts]);
   const trailKey = JSON.stringify(props.foeTrail ?? null);
   useEffect(() => {
     if (ready) boardRef.current?.setFoeTrail(latest.current.foeTrail);

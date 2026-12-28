@@ -36,7 +36,7 @@ function cellsOf(prev: TableView, next: TableView, m: ReturnType<typeof diffMome
   const thing = (v: TableView, id: string) => v.figures.find((f) => f.id === id) ?? v.tokens.find((t) => t.id === id);
   for (const s of m?.moved ?? []) [prev, next].forEach((v) => add(thing(v, s.id)));
   for (const id of m?.placed ?? []) add(thing(next, id));
-  for (const h of m?.hurt ?? []) add(h);
+  for (const k of m?.marks ?? []) add({ ...k, x: Math.max(0, Math.floor(k.x)), y: Math.max(0, Math.floor(k.y)) });
   for (const d of m?.doors ?? []) {
     const at = /^[vh]:(\d+),(\d+)$/.exec(d.edgeId);
     if (at) add({ x: Math.min(next.map.width - 1, Number(at[1])), y: Math.min(next.map.height - 1, Number(at[2])) });
@@ -47,6 +47,8 @@ function cellsOf(prev: TableView, next: TableView, m: ReturnType<typeof diffMome
 
 /** 两步之间至少隔这么久：每一步都要真的画出来过，走路的动画才接得上。 */
 const GAP = 30;
+/** 收起过程面板后先留这么久，看清谁头上掉了多少，再放下一步。 */
+const AFTER_STAGE = 1100;
 /** 排得太长时只留最后这些，前面的直接到位。 */
 const MOST = 10;
 
@@ -120,7 +122,7 @@ export class Follower {
   /** 先停在这一步：正在看结果（stage）、人不在这一页（away）。 */
   hold(why: string, on: boolean) {
     if (on) this.held.add(why);
-    else this.held.delete(why);
+    else if (this.held.delete(why) && why === "stage") this.until = Math.max(this.until, this.now() + AFTER_STAGE);
     this.plan();
   }
 

@@ -3234,33 +3234,9 @@ button.initiative:hover {
   stroke-width: 3;
 }
 .fallen-mark {
-  animation: fallen-fade 2.6s ease-in forwards;
+  animation: fallen-fade 2.6s ease-in both;
 }
-/* 掉血的数字往上冒一下；两边合起来的门板往立柱里缩。都在半秒内，不接点击。 */
-.hurt-mark {
-  font: 800 20px var(--font-num);
-  fill: #ff6a5f;
-  text-anchor: middle;
-  paint-order: stroke;
-  stroke: rgba(0, 0, 0, 0.9);
-  stroke-width: 4;
-  pointer-events: none;
-  animation: hurt-rise 0.5s ease-out both;
-}
-@keyframes hurt-rise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  20%,
-  70% {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-16px);
-  }
-}
+/* 两边合起来的门板往立柱里缩，半秒内，不接点击。 */
 .door-parting line {
   stroke: #b8722a;
   stroke-width: 8;
@@ -3273,7 +3249,6 @@ button.initiative:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hurt-mark,
   .door-parting {
     display: none;
   }

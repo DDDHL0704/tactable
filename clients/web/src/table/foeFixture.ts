@@ -1,7 +1,7 @@
 // 对方连着走几步的样例（#/fixture/foe，加 /p2 坐英雄方）：走路、开门、用能力、攻击、换一枚再走，一口气全推过来，看桌面一步步放。
 // 内容全部是原创占位。
 
-import type { LogEntry, Movement, Seat, TableView } from "../api/types";
+import type { Figure, LogEntry, Movement, Seat, TableView } from "../api/types";
 import { attackView } from "./attackFixture";
 import { beginBattle } from "./battleFixture";
 
@@ -42,13 +42,25 @@ const TURNS: Record<Seat, Step[][]> = {
   ],
 };
 
+/** 改几枚棋子。 */
+const each = (changes: Record<string, (f: Figure) => Partial<Figure>>) => (v: TableView): Partial<TableView> => ({ figures: v.figures.map((f) => (changes[f.id] ? { ...f, ...changes[f.id](f) } : f)) });
+/** 头上冒字的几种：挨打带状态、恢复和去掉状态、负伤、击败、门掉生命（#/fixture/foe/hits）。 */
+const HITS: Step[][] = [
+  [say("突击兵 1 的「闪光弹」生效，巡逻兵 1 受到 2 点伤害，获得眩晕；重装兵 1 获得流血", each({ f9: (f) => ({ damage: f.damage + 2, strain: 1, conditions: ["stun"] }), f4: () => ({ conditions: ["stun", "bleed"] }) }))],
+  [say("巡逻兵 1 恢复 3 点伤害和 1 点疲劳", each({ f9: (f) => ({ damage: f.damage - 3, strain: 0, conditions: [] }) }))],
+  [say("爆炸波及：重装兵 1 被击败，巡逻兵 1 负伤，门受到 2 点伤害", (v) => ({
+    ...each({ f4: (f) => ({ damage: f.damage + 6, defeated: true, x: null, y: null, conditions: [] }), f9: (f) => ({ damage: 0, flags: { ...f.flags, wounded: true } }) })(v),
+    map: { ...v.map, edges: v.map.edges.map((e) => (e.id === "v:10,4" ? { ...e, damage: (e.damage ?? 0) + 2 } : e)) },
+  }))],
+];
+
 /** 坐在 you 的位置，对方正要行动。 */
 export const foeView = (you: Seat): TableView => ({ ...attackView("attack", you === "p1" ? "p2" : "p1"), you });
 
 /** 对方接着做的几步，每步一份桌面，序号挨着。 */
-export function foeTurn(first: TableView): TableView[] {
+export function foeTurn(first: TableView, hits = false): TableView[] {
   const out: TableView[] = [];
-  for (const parts of TURNS[first.action!.activeSeat!]) {
+  for (const parts of hits ? HITS : TURNS[first.action!.activeSeat!]) {
     const prev = out.at(-1) ?? first;
     const next = parts.reduce((v, f) => f(v), prev);
     out.push({ ...next, seq: prev.seq + 1 });

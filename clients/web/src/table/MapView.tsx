@@ -4,6 +4,7 @@ import type { ConditionDef, Figure, MapDef, MapImage, Owner, ReachCell, Seat, Ta
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
+import type { Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
 import type { Base } from "./landing";
 import { extraTags } from "./moveCost";
@@ -68,8 +69,8 @@ export type MapViewProps = {
   /** 正在挑占好几格的棋子放哪：给一格，返回放下去占的整个底座。鼠标指着就画出来；landed 是已经看好、等确认的。 */
   landing?: (x: number, y: number) => Base | undefined;
   landed?: Base;
-  /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
-  fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
+  /** 棋子头上冒的字，倒下的另在原来的格子上画一会儿红叉和名字（见 bursts.ts，只画，不接点击）。 */
+  bursts?: (Burst & { name?: string })[];
   /** 这一步的变化：棋子滑过来、门打开、掉血的数字，各播一次短动画（见 moments.ts）。 */
   moments?: Moments | null;
   /** 对方刚才走的路和打的人：自己动手之前一直画着。 */
@@ -799,17 +800,15 @@ export function MapView(props: MapViewProps) {
           {props.doors && <DoorBadges doors={props.doors} hints={props.hints} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
-          {props.moments?.hurt.map((h) => (
-            <text key={h.key} className="hurt-mark" x={(h.x + h.w / 2) * CELL} y={h.y * CELL + 20} style={{ animationDelay: `${h.after}ms` }}>
-              {h.text}
-            </text>
+          {props.bursts?.map((b) => (
+            <BurstMark key={b.key} b={b} />
           ))}
-          {props.fallen?.map((m) => (
-            <g key={m.key} className="fallen-mark" pointerEvents="none">
+          {props.bursts?.filter((b) => b.kind === "down").map((m) => (
+            <g key={m.key} className="fallen-mark" pointerEvents="none" style={{ animationDelay: `${m.delay}ms` }}>
               <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
               <line x1={(m.x + m.w) * CELL - 10} y1={m.y * CELL + 10} x2={m.x * CELL + 10} y2={(m.y + m.h) * CELL - 10} />
               <text x={(m.x + m.w / 2) * CELL} y={(m.y + m.h) * CELL + 12}>
-                {m.label}
+                {m.name}
               </text>
             </g>
           ))}
@@ -975,6 +974,25 @@ export function TerrainMarks({ map }: { map: MapDef }) {
     }
   });
   return <g pointerEvents="none">{cells}</g>;
+}
+
+/** 头上冒一件事：底座闪一下，字往上走。数字最大；状态是带自己颜色的小牌。 */
+function BurstMark({ b }: { b: Burst }) {
+  const [cx, top] = [(b.x + b.w / 2) * CELL, b.y * CELL];
+  const pill = b.kind === "gain" || b.kind === "lose" || b.kind === "tired";
+  const width = b.text.length * 14 + 14;
+  const late = { animationDelay: `${b.delay}ms` };
+  return (
+    <g className={`burst ${b.kind}`} pointerEvents="none">
+      {!pill && <rect className="burst-flash" x={b.x * CELL + 2} y={top + 2} width={b.w * CELL - 4} height={b.h * CELL - 4} rx={6} style={late} />}
+      <g className="burst-text" style={late}>
+        {pill && <rect x={cx - width / 2} y={top - 6} width={width} height={22} rx={4} style={b.color ? { fill: b.color } : undefined} />}
+        <text x={cx} y={top + 10}>
+          {b.text}
+        </text>
+      </g>
+    </g>
+  );
 }
 
 /** 边 id 换成格点线段：h:x,y 是格子 (x,y) 的上边，v:x,y 是左边。 */

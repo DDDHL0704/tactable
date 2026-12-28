@@ -954,3 +954,84 @@ button.duel-die.empty {
     animation: none;
   }
 }
+
+/* 棋子头上冒的字（平面图；立体图照同样的时长和颜色画在 MapView3D 里）。时长见 bursts.ts 的 lifeOf。 */
+.burst-flash {
+  fill: var(--danger);
+  opacity: 0;
+  animation: burst-flash 0.5s ease-out;
+}
+.burst.heal .burst-flash {
+  fill: #46c07a;
+}
+@keyframes burst-flash {
+  from {
+    opacity: 0.75;
+  }
+}
+.burst-text {
+  animation: burst-rise 1.5s ease-out both;
+}
+.burst-text text {
+  font: 800 30px var(--font-num);
+  fill: #ff6a5f;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.9);
+  stroke-width: 5;
+}
+.burst.heal .burst-text text {
+  fill: #6fe0a0;
+}
+.burst.down .burst-text text {
+  font: 800 22px var(--font-ui);
+}
+.burst-text rect {
+  fill: #4a4f55;
+}
+.burst.tired .burst-text rect {
+  fill: #9a6a1c;
+}
+.burst:is(.gain, .lose, .tired) .burst-text text {
+  font: 700 14px var(--font-ui);
+  fill: #fff;
+  stroke-width: 2;
+  stroke: rgba(0, 0, 0, 0.5);
+  transform: translateY(-5px);
+}
+@keyframes burst-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-26px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .burst-flash {
+    animation: none;
+  }
+  .burst-text {
+    animation-name: burst-stay;
+  }
+}
+@keyframes burst-stay {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  1%,
+  99% {
+    opacity: 1;
+  }
+}
