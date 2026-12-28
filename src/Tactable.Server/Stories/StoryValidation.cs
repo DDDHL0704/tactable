@@ -77,6 +77,13 @@ internal static class StoryValidation
         var objectives = package.Tokens.Where(token => token.Kind == "objective").Select(token => token.Id).ToHashSet();
         var conditions = package.Conditions.Select(condition => condition.Id).ToHashSet();
         var cards = package.Cards.Select(card => card.Id).ToHashSet();
+        foreach (var mission in package.Storybooks.SelectMany(book => book.Missions))
+            Require(mission.CardDefId is null || cards.Contains(mission.CardDefId), $"任务 {mission.Id} 的任务牌不存在");
+        foreach (var card in package.Cards)
+        {
+            Require(card.RewardCardDefId is null || cards.Contains(card.RewardCardDefId), $"牌 {card.Id} 的奖励牌不存在");
+            Require(card.RewardUnitDefId is null || units.ContainsKey(card.RewardUnitDefId), $"牌 {card.Id} 的奖励单位不存在");
+        }
         var validators = scenarios.ToDictionary(pair => pair.Key, pair =>
             new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, objectives, conditions, cards, books, dice));
         foreach (var validator in validators.Values)
