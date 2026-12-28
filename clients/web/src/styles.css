@@ -4678,36 +4678,67 @@ a.button.primary {
   gap: 8px;
 }
 .prep-option {
-  width: 100%;
-  height: 100%;
+  position: relative;
   display: grid;
   align-content: start;
   gap: 6px;
   padding: 10px 12px;
-  text-align: left;
-  white-space: normal;
   border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
 }
-.prep-option[aria-pressed="true"] {
+.prep-option[data-on] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+/* 选这一套：按钮铺满整格，点哪都算；牌名浮在上面，点了是看牌。 */
+.prep-pick,
+.prep-pick:hover:not(:disabled) {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 650;
+  text-align: left;
+  white-space: normal;
+}
+.prep-pick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.prep-option:hover:has(.prep-pick:not(:disabled)) {
+  border-color: var(--text-2);
+}
+.prep-option[data-on]:hover {
+  border-color: var(--accent);
 }
 .prep-deckcards {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px 12px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.prep-deckcards i {
-  font-style: normal;
-}
-/* 没有名字的牌堆（议程套组）：组里的牌就是主要内容。 */
-.prep-option > .prep-deckcards:first-child {
+  gap: 2px 12px;
   font-size: 13px;
-  color: var(--text);
+}
+.prep-deckcards .prep-look {
+  position: relative;
+  z-index: 1;
+}
+/* 能点开看牌的牌名：点线底，和普通文字分得开。 */
+.prep-look,
+.prep-look:hover:not(:disabled) {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 3px;
+}
+.prep-look[data-pin] {
+  cursor: zoom-in;
+}
+.prep-look[data-pin]:hover {
+  text-decoration-color: currentColor;
 }
 .prep-deckcards small {
   margin-left: 4px;
@@ -4762,8 +4793,19 @@ a.button.primary {
   content: " ✓";
   color: var(--ok);
 }
+/* 这次整备的几步，点了滚到那一行。 */
+.prep-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.prep-steps button {
+  padding: 5px 14px;
+  font-size: 13px;
+}
 /* 一行一个钱包：左边谁的钱、现在多少（指着牌时划掉旧数、写买后剩多少），右边一排牌。 */
 .prep-row {
+  scroll-margin-top: 12px;
   display: grid;
   grid-template-columns: 116px minmax(0, 1fr);
   gap: 14px;
@@ -4881,6 +4923,27 @@ a.button.primary {
   font-size: 13px;
   color: var(--text-2);
 }
+/* 牌图整张能点开看。 */
+.prep-zoom,
+.prep-zoom:hover:not(:disabled) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  white-space: normal;
+  outline-offset: -3px;
+}
+.prep-zoom[data-pin] {
+  cursor: zoom-in;
+}
+/* 单位没有部署卡，只有头像可看，不压暗。 */
+.prep-zoom:disabled {
+  opacity: 1;
+}
 .prep-art img {
   position: absolute;
   inset: 0;
@@ -4923,18 +4986,23 @@ a.button.primary {
   color: var(--text-2);
   background: var(--panel-3);
 }
-.prep-cards button {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 4px;
+.prep-cards li > button {
+  display: grid;
+  gap: 2px;
   align-self: start;
-  padding: 3px 8px;
+  padding: 4px 7px;
   font-size: 13px;
+  text-align: left;
+  white-space: normal;
 }
-.prep-cards button small {
-  font: 500 12px var(--font-num);
-  color: var(--muted);
+.prep-cards li > button small {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--text-2);
+}
+/* 格子窄时单位整个换到下一行，不从中间断开。 */
+.prep-cards li > button small span {
+  display: inline-block;
 }
 /* 买不了的按钮就是一行原因：不加底色，文字够看清。 */
 .prep-cards li.blocked button:disabled {
@@ -5128,14 +5196,17 @@ a.button.primary {
   background: var(--panel-2);
   border: 1px solid var(--line-2);
 }
-.prep-owned li:not(:has(button)) {
+.prep-owned li:not(:has(.row-remove, .prep-sell)) {
   padding-right: 8px;
+}
+.prep-owned .prep-look {
+  text-decoration-color: var(--line-2);
 }
 /* 秘密议程：只有持有方看得到，虚线框区分。 */
 .prep-owned li.secret {
   border-style: dashed;
 }
-.prep-owned li.gone span {
+.prep-owned li.gone .prep-look {
   opacity: 0.45;
   text-decoration: line-through;
 }
@@ -6798,15 +6869,15 @@ button:disabled .deploy-cost {
   min-height: 26px;
   font-size: 13px;
 }
-.ld-hero li.left > label {
+.ld-hero li.left > .prep-look {
   opacity: 0.45;
 }
+/* 勾选框四周留出一圈能点的地方，手机上不用对准那个小方块。 */
 .ld-hero li label {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  margin: -4px -2px -4px -6px;
+  padding: 6px;
   cursor: pointer;
-  white-space: nowrap;
 }
 .ld-hero li small {
   color: var(--text-2);
@@ -6822,6 +6893,10 @@ button:disabled .deploy-cost {
 .ld-hero li select {
   padding: 1px 8px;
   font-size: 12px;
+}
+.ld-hero li .prep-look {
+  padding: 3px 0;
+  font-size: 13px;
 }
 
 /* 手机宽度的对局顶栏：收紧间距，房间名先缩成省略号，简报、目标和右边的按钮不再叠在一起。 */

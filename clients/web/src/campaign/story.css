@@ -2684,7 +2684,7 @@
   transform: rotateY(180deg);
 }
 
-/* 威胁任务压着的奖励牌：叠在任务牌右下角，指着时放大看清。 */
+/* 威胁任务压着的奖励牌：叠在任务牌右下角。 */
 .sd-reward {
   position: absolute;
   right: -10px;
@@ -2693,13 +2693,11 @@
   aspect-ratio: 2 / 3;
   border-radius: 4px;
   box-shadow: 0 0 0 2px var(--sd-tone), 0 4px 12px rgba(0, 0, 0, 0.6);
-  transform-origin: 100% 100%;
-  transition: transform 0.15s;
 }
 
-.sd-reward:hover {
-  z-index: 2;
-  transform: scale(2.6);
+.sd-flip[data-pin],
+.sd-reward[data-pin] {
+  cursor: zoom-in;
 }
 
 .sd-name {

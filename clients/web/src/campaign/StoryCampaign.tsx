@@ -4,12 +4,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Seat, UnitDef } from "../api/types";
 import { woundedFace } from "../table/activation";
-import { CardPeek } from "../table/CardArea";
 import { origName, zhName } from "../table/labels";
 import { MapCover } from "../table/MapThumb";
-import { usePinned, ZoomArt } from "../table/Peek";
+import { ZoomArt } from "../table/Peek";
 import { AttributeDice, cardImage, UnitStats } from "../table/UnitStats";
 import { roomEntry } from "./activeChoices";
+import { useCardLook } from "./cardLook";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, reserving, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
@@ -72,30 +72,21 @@ export function BookPicker({ books, pkg, busy, onPick, onFree }: { books: Storyb
 const HEROES_MIN = 2;
 const HEROES_MAX = 4;
 
-/** 选人时看的牌：小卡图一排，鼠标悬停放大，点一下钉住大图（触屏也能看）；包里没有卡图的只写名字。 */
+/** 选人时看的牌：小卡图一排，指着放大，点一下钉住；包里没有卡图的只写名字。 */
 function StartCards({ ids, cards }: { ids: string[]; cards?: CardDef[] }) {
-  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
-  const [pinned, setPinned] = usePinned<{ key: string; def: CardDef; rect: DOMRect }>();
+  const { look, layer } = useCardLook("p2");
   return (
     <span className="bs-card-row">
       {ids.map((id, i) => {
         const def = cards?.find((c) => c.id === id);
         const key = `${id}-${i}`;
         return (
-          <figure
-            key={key}
-            className="bs-card"
-            data-pin
-            title={def && !def.image ? def.textZh?.trim() || def.text?.trim() || undefined : undefined}
-            onPointerEnter={(e) => e.pointerType === "mouse" && def?.image && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
-            onPointerLeave={() => setPeek(null)}
-            onClick={(e) => def?.image && setPinned(pinned?.key === key ? null : { key, def, rect: e.currentTarget.getBoundingClientRect() })}
-          >
+          <figure key={key} className="bs-card" {...look(key, def)}>
             {def?.image ? <img src={assetUrl(def.image)} alt={zhName(def)} loading="lazy" draggable={false} /> : <figcaption>{def ? zhName(def) : id}</figcaption>}
           </figure>
         );
       })}
-      {pinned ? <CardPeek def={pinned.def} rect={pinned.rect} seat="p2" tools={null} /> : peek && <CardPeek def={peek.def} rect={peek.rect} seat="p2" />}
+      {layer}
     </span>
   );
 }
