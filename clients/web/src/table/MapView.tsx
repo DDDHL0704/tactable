@@ -44,6 +44,8 @@ export type MapViewProps = {
   focusWide?: { x: number; y: number }[];
   /** focus 是对方刚动过的地方：平滑地跟过去，四周多留一点；平面图上格子太小时放大到看得清。 */
   glide?: boolean;
+  /** 该自己动了、又没在跟着对方看：变成真时地图放回默认取景。 */
+  settled?: boolean;
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
   topInset?: number;
   /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
@@ -512,7 +514,7 @@ export function MapView(props: MapViewProps) {
       const mh = b.h * CELL + 12;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;
-      const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > CELL * now.k;
+      const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > (CELL * now.k) / 3;
       if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
       framed.current = { y: b.y, tiny, close };
       putView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
@@ -537,15 +539,18 @@ export function MapView(props: MapViewProps) {
   }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
   useEffect(() => void fitRef.current?.(), [props.refitKey]);
-  // 给很高的待选区让位时缩小的地图、避开详情时挪出画面一格以上的地图，换了人行动就放回来，每轮到一枚棋子最多放一次。
+  // 给很高的待选区让位时缩小的地图、避开详情时挪出画面小半格以上的地图，换了人行动就放回来，每轮到一枚棋子最多放一次。
   // 平常的一两行待选缩得少，不到一成就不动，免得每次激活都跳。待选区收起比换人晚一拍，所以也跟着 topInset 再看一次。
-  // 大图只取一块时，跟着对方看完了才回到该看的棋子跟前，免得和播报抢镜头。
-  const turn = useRef({ key: props.turnKey, refitted: true });
+  // 跟着对方看时不动，免得和播报抢镜头；看完、该自己动了再放回来。
+  const settled = Boolean(props.settled);
+  const turn = useRef({ key: props.turnKey, settled, refitted: true });
   useEffect(() => {
-    if (turn.current.key !== props.turnKey) turn.current = { key: props.turnKey, refitted: false };
-    if (framed.current.tiny && props.glide) return;
-    if (!turn.current.refitted && fitRef.current?.("grow")) turn.current.refitted = true;
-  }, [props.turnKey, topInset, props.glide]);
+    const was = turn.current;
+    if (was.key !== props.turnKey || (settled && !was.settled)) was.refitted = false;
+    [was.key, was.settled] = [props.turnKey, settled];
+    if (props.glide) return;
+    if (!was.refitted && fitRef.current?.("grow")) was.refitted = true;
+  }, [props.turnKey, topInset, props.glide, settled]);
 
   // 复位视角（顶栏按钮）：忘掉存的视角，看整张图；已经是整张图了，大地图就回到棋子跟前。
   useEffect(() => {

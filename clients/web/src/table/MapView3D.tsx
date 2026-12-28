@@ -713,6 +713,7 @@ class Board3D {
   /** 换人行动后还没把让位时缩小的整图放回来。 */
   private turnKey = "";
   private regrow = false;
+  private settled = false;
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
   private revealing: { cells: { x: number; y: number }[]; topInset: number; covers: () => Cover[] } | null = null;
   private down: {
@@ -1043,16 +1044,20 @@ class Board3D {
    * 状态条变高、待选区展开或收起、换人行动。没手动动过镜头时和 2D 一样重新摆：
    * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上再放。
    */
-  setHud(space: number, inset: number, turnKey: string) {
+  setHud(space: number, inset: number, turnKey: string, settled: boolean) {
     const base = space !== this.hudSpace;
+    // 跟着对方看完、该自己动了：挪开的镜头放回来。
+    const back = settled && !this.settled;
+    this.settled = settled;
     if (turnKey !== this.turnKey) this.regrow = true;
     [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
     if (this.viewTouched || !this.map) return;
-    if (this.steady()) return;
+    // 还在跟着看时不动，免得和播报抢镜头。
+    if (this.latest.current.glide || this.steady()) return;
     const { top, close } = this.shot();
     const grow = this.regrow && (close || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
     if (grow) this.regrow = false;
-    if (base || grow || close !== this.framed.close || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
+    if (base || back || grow || close !== this.framed.close || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
   }
 
   /** 框住的那一块最北边在屏幕上离地图区顶多少像素。 */
@@ -2402,10 +2407,10 @@ export function MapView3D(props: MapViewProps) {
   const hudSpace = props.hudSpace ?? 0;
   const topInset = props.topInset ?? 0;
   const turnKey = props.turnKey ?? "";
+  const settled = Boolean(props.settled);
   useEffect(() => {
-    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey);
-    // 跟着对方看完了再看一次：大图回到该看的棋子跟前。
-  }, [ready, hudSpace, topInset, turnKey, props.glide]);
+    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey, settled);
+  }, [ready, hudSpace, topInset, turnKey, props.glide, settled]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";

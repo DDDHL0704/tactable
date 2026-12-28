@@ -47,7 +47,7 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
         const goals = objectives.filter((o) => o.seat === s);
         const counts = progress.filter((p) => p.seat === s);
         // 进度没有另起名字时就是目标原文：数字直接跟在目标后面，不写两遍。
-        const same = (text: string, list: { text: string; textZh?: string }[]) => list.some((x) => plain(storyZh(x)) === plain(text));
+        const same = (text: string, list: { text: string; textZh?: string | null }[]) => list.some((x) => plain(storyZh(x)) === plain(text));
         return (
           <div key={s} className={`goal-side ${s}`}>
             <h4>{name(s)}</h4>

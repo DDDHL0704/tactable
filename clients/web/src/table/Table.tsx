@@ -1160,7 +1160,9 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const askedFor = view.figures.find((f) => f.id === view.action?.choice?.figureId && f.x !== null);
   // 对方刚动过的地方，镜头跟过去；轮到自己走棋子了就不管它。
   // 剧情里上场的、打开的先带过去看，自己的棋子正在行动也一样；接着做下一步就回来。
-  const beatCells = hits.cells.length ? hits.cells : !mover && follow?.beat?.cells.length ? follow.beat.cells : undefined;
+  // 对方那几步放完、轮到自己挑谁行动时也不再跟着：最后一步还记着，不撤掉的话镜头一直停在对方那边。
+  const myPick = awaitingMe(live) && !view.action?.figureId;
+  const beatCells = hits.cells.length ? hits.cells : !mover && !myPick && follow?.beat?.cells.length ? follow.beat.cells : undefined;
   // 攻击结算完、还有移动点：接下来要点的是可落格，不再只顾着露出交战双方。
   const walkOn = Boolean(mover && walkCells && fightRoll?.applied);
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
@@ -1453,6 +1455,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
             focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !hits.cells.length ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
             glide,
+            // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
+            settled: !glide && awaitingMe(live),
             focusWide: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
