@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { doorActor, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
 const { placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
@@ -32,6 +32,15 @@ test("激活中：箱子在服务器列的目标里才能点，隔着墙的跟�
   assert.equal(tokenUse(table(), ["part", "box"], false).target, "box");
   assert.deepEqual(tokenUse(table(), ["far"], false), { actor: "hero", target: null, reason: "够不着，或现在不能互动" });
   assert.equal(tokenUse(table({ interact: { enabled: false, reason: "没有合法目标" } }), ["box"], false).reason, "没有合法目标");
+});
+
+test("开门：互动整个不能用时照服务器原话，只是够不着的由门自己说", () => {
+  assert.deepEqual(doorActor(table({ interact: { targetIds: ["gate"] } }), "hero", "gate"), { id: "hero", canOpen: true, reason: null });
+  assert.deepEqual(doorActor(table(), "hero", "gate"), { id: "hero", canOpen: false, reason: null });
+  const why = (o) => doorActor(table({ interact: { enabled: false, targetIds: [], ...o } }), "hero", "gate").reason;
+  assert.equal(why({ reason: "本次激活的行动已用完" }), "本次激活的行动已用完");
+  // 只看标志，不看那句话写了什么。
+  assert.equal(why({ reason: "旁边没有能互动的东西，最近的终端差 2 格", noTarget: true }), null);
 });
 
 test("轮到对方、有待选、还没选棋子时都不能点", () => {
