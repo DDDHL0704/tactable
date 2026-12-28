@@ -555,13 +555,62 @@ public sealed class StoryPlacementTests
         await using var restarted = new TactableApp(storage.DataPath);
         await using var rejoined = new TableSession(restarted, guardId);
         var restored = await rejoined.Connect(room, "守卫", token);
-        Assert.Equal(new[] { "9,1", "10,1" }, restored.Action.Choice!.Options!.Select(option => option.Id));
-        var placed = await rejoined.Apply(Resolve(restored, "9,1"), token);
+        Assert.Equal(new[] { "9,1", "10,1", "10,1:turn" }, restored.Action.Choice!.Options!.Select(option => option.Id));
+        var placed = await rejoined.Apply(Resolve(restored, "10,1:turn"), token);
+        Assert.Contains(placed.Figures, f => f is { Owner: "p1", X: 10, Y: 1, W: 1, H: 2 });
         Assert.Null(placed.Action.Choice);
-        Assert.Equal(new (int?, int?)[] { (10, 0), (9, 1) },
+        Assert.Equal(new (int?, int?)[] { (10, 0), (10, 1) },
             placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
         var undone = await rejoined.Apply(new { type = "undo" }, token);
         Assert.DoesNotContain(undone.Figures, figure => figure.Owner == "p1" && figure.X is not null);
+    }
+
+    [Theory]
+    [InlineData(true, "nearest")]
+    [InlineData(false, "nearest")]
+    [InlineData(false, "region")]
+    [InlineData(false, "cells")]
+    public async Task NearestDeploymentComparesBothOrientationsBeforeAsking(bool wall, string source)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]![0]!;
+        unit["figures"] = 1;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        if (wall)
+            package["maps"]![0]!["edges"] = JsonNode.Parse("""[{"id":"v:1,0","kind":"wall"}]""");
+        package["scenarios"]![0]!["script"]!["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","nearest":true,
+              "origin":{"kind":"cell","cell":[0,0]}}}]
+            """);
+        if (source == "region")
+        {
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[0,0]]");
+            script["events"]![0]!["actions"] = JsonNode.Parse("""[{"type":"deploy","groupRef":"guard","regionId":"depot"}]""");
+        }
+        if (source == "cells")
+            package["scenarios"]![0]!["script"]!["events"]![0]!["actions"] = JsonNode.Parse(
+                """[{"type":"deploy","groupRef":"guard","cells":[[0,0]]}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "守卫", "p1", token);
+        var view = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        if (!wall)
+        {
+            Assert.Collection(view.Action.Choice!.Options!,
+                o => Assert.True(o is { Id: "0,0", W: 2, H: 1 }),
+                o => Assert.True(o is { Id: "0,0:turn", W: 1, H: 2 }));
+            view = await commander.Apply(Resolve(view, "0,0:turn"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Contains(view.Figures, f => f is { Owner: "p1", X: 0, Y: 0, W: 1, H: 2 });
     }
 
     [Fact]

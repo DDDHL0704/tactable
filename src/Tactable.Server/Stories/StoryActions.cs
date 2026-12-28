@@ -225,7 +225,8 @@ internal sealed partial class StoryEngine
         return next.WindowCosts is null ? $"{text}，接着处理下一次部署" : text;
     }
 
-    private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)
+    private StoryLog? Deploy(string reference, string? regionId = null, int[][]? cells = null,
+        Func<FigureView, MovementFootprint[], MovementFootprint?>? choose = null)
     {
         var definition = script.Setup!.Groups.Single(group => group.Ref == reference);
         var requestedRegion = regionId ?? definition.RegionId;
@@ -238,7 +239,7 @@ internal sealed partial class StoryEngine
 
         var group = GetOrCreateStoryGroup(definition);
         var destination = region is null ? "指定位置" : ContentName.Display(region.Name, region.NameZh);
-        return PlaceGroup(group, explicitCells ?? region?.Cells ?? [], destination);
+        return PlaceGroup(group, explicitCells ?? region?.Cells ?? [], destination, choose);
     }
 
     private GroupView GetOrCreateStoryGroup(StoryGroup definition)
@@ -298,7 +299,8 @@ internal sealed partial class StoryEngine
         return new("deploy.addOpen", $"将 {group.Label} 加入开放部署组");
     }
 
-    private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
+    private StoryLog? PlaceGroup(GroupView group, int[][] cells, string destination,
+        Func<FigureView, MovementFootprint[], MovementFootprint?>? choose = null)
     {
         var wasDeployed = board.Figures.Any(figure => figure.GroupId == group.Id && IsDeployed(figure));
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated
@@ -313,6 +315,18 @@ internal sealed partial class StoryEngine
         foreach (var figure in figures)
         {
             var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, board, figure);
+            if (choose is not null && figure.W != figure.H)
+            {
+                var area = cells.Select(c => new Cell(c[0], c[1])).ToHashSet();
+                var fits = StoryPlacement.Fits(room, board, new(figure.Owner), area, [], figure, deploy: true)
+                    .Where(fit => placements.All(other => !fit.Overlaps(MovementFootprint.Of(other)))).ToArray();
+                if (fits.Length == 0)
+                    return CannotPlace();
+                if (choose(figure, fits) is not { } fit)
+                    return null;
+                placements.Add(fit.Orient(figure) with { X = fit.Cell.X, Y = fit.Cell.Y });
+                continue;
+            }
             // 固定部署仍只能使用剧本给出的坐标。巨型棋子与动态部署共用底座和推离校验。
             var legal = massive
                 ? StoryPlacement.Candidates(room, board, new(figure.Owner), cells.Select(c => new Cell(c[0], c[1])).ToHashSet(),
@@ -322,11 +336,7 @@ internal sealed partial class StoryEngine
                 PackageValidation.IsPlayableCell(board.Map, point.X, point.Y)
                 && !occupied.Contains(point) && deploymentArea?.Contains(new(point.X, point.Y)) != false));
             if (cell is null)
-            {
-                var note = $"部署组 {group.Label} 无法完整放入{destination}，请手动摆放";
-                state.SetupNotes.Add(note);
-                return new("deploy", note, "p1");
-            }
+                return CannotPlace();
             occupied.UnionWith(Footprint(figure, cell[0], cell[1]));
             placements.Add(figure with { X = cell[0], Y = cell[1] });
         }
@@ -340,6 +350,13 @@ internal sealed partial class StoryEngine
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
+
+        StoryLog CannotPlace()
+        {
+            var note = $"部署组 {group.Label} 无法完整放入{destination}，请手动摆放";
+            state.SetupNotes.Add(note);
+            return new("deploy", note, "p1");
+        }
     }
 
     private StoryLog? DeployReservedGroups(string id, string regionId)
@@ -353,7 +370,7 @@ internal sealed partial class StoryEngine
         var publicLogs = new List<string>();
         foreach (var group in groups)
         {
-            var entry = PlaceGroup(group, region.Cells, destination);
+            var entry = PlaceGroup(group, region.Cells, destination)!;
             if (entry.Audience is null)
                 publicLogs.Add(entry.Text);
         }

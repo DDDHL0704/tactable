@@ -61,7 +61,7 @@ internal sealed partial class StoryEngine
             StoryVisibility.CanSeeGroup(board, group.Id, "p2") ? null : "p1");
     }
 
-    private StoryLog? ReplaceFigure(StoryAction action, string? timing, Cell? selected = null)
+    private StoryLog? ReplaceFigure(StoryAction action, string? timing, Cell? selected = null, bool turn = false)
     {
         if (action.DefId is { } tokenDefinition)
             return ReplaceFigureWithToken(action, tokenDefinition);
@@ -94,6 +94,8 @@ internal sealed partial class StoryEngine
 
         var targetIndex = board.Figures.FindIndex(figure => figure.Id == destination.FigureIds.Single());
         var target = board.Figures[targetIndex];
+        if (turn)
+            target = target with { W = target.H, H = target.W };
         if (target.Defeated || target.IsWithdrawn || state.EvacuatedFigures.Contains(target.Id))
             throw new OperationError("替换的棋子已离场");
 
@@ -105,7 +107,7 @@ internal sealed partial class StoryEngine
         var landing = sourceToken is null ? board : board with { Tokens = [.. board.Tokens.Where(token => token.Id != sourceToken.Id)] };
         if (TableGeometry.NeutralCells(landing, room.Package) is { } neutral)
             occupied.UnionWith(neutral.Select(cell => (cell.X, cell.Y)));
-        if (Footprint(target, cell.X, cell.Y).Any(point =>
+        if (selected is not null || target.X is null && target.W != target.H || Footprint(target, cell.X, cell.Y).Any(point =>
                 !PackageValidation.IsPlayableCell(board.Map, point.X, point.Y) || occupied.Contains(point)))
         {
             // 落点站着别的棋子时改放最近的空格。规则参考手册第 19 页，一样近的由控制这枚棋子的玩家选。
@@ -118,11 +120,12 @@ internal sealed partial class StoryEngine
                 if (nearest.Length > 1)
                 {
                     var label = GroupDisplay.Figure(board, target);
-                    AskPlacement(targetOwner == "p2" ? "p2" : "p1", $"原位已有棋子，选择 {label} 最近的落点", [], [], nearest, timing,
-                        figurePlacement: new(target.Id, label, 1, 1, []));
+                    AskPlacement(targetOwner == "p2" ? "p2" : "p1", $"选择 {label} 最近的落点", [], [], nearest.Select(fit => fit.Cell).ToArray(), timing,
+                        figurePlacement: new(target.Id, label, 1, 1, []), poses: nearest.Select(fit => fit.Option(target.W)).ToArray());
                     return null;
                 }
-                selected = nearest[0];
+                target = nearest[0].Orient(target);
+                selected = nearest[0].Cell;
             }
             cell = selected.Value;
         }

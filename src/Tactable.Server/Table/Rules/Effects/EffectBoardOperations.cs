@@ -393,7 +393,7 @@ internal sealed partial class EffectExecution
 
         var footprints = placements[destination.Id];
         var options = footprints.Select((footprint, index) => new ChoiceOptionView(index.ToString(),
-            string.Join("、", footprint.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))) { Cell = footprint.Cell }).ToArray();
+            string.Join("、", footprint.Cells().Select(cell => CellLabel.For(cell.X, cell.Y)))) { Cell = footprint.Cell, W = footprint.W, H = footprint.H }).ToArray();
         var selected = Pick("placementFootprint", options, "选择棋子落地时占据的格子");
         if (selected is null)
             return;
@@ -421,7 +421,8 @@ internal sealed partial class EffectExecution
         MovementFootprint[] FootprintsAt(Cell destination)
         {
             if (!fitAroundDestination)
-                return movement.CanPlaceAt(destination, neutral) ? [current with { Cell = destination }] : [];
+                return [.. current.Covering(destination).Where(fit => fit.Cell == destination
+                    && movement.CanPlaceFootprint(fit, neutral))];
             if (currentCells.Contains(destination))
                 return [];
             return [.. current.Covering(destination).Where(baseCells => movement.CanPlaceFootprint(baseCells, neutral))];
@@ -880,7 +881,10 @@ internal sealed partial class EffectExecution
         if (rules.Story is null)
             throw new OperationError("当前房间没有剧本部署组");
         var reference = Reference(ArgText("groupRef")) ?? ArgText("groupRef")!;
-        var result = rules.Story.DeployFromEffect(reference, ArgText("regionId"));
+        var result = rules.Story.DeployFromEffect(reference, ArgText("regionId"),
+            (figure, fits) => PickFit($"deploy:{figure.Id}", figure.W, fits, "选择部署格", choosingSeat: figure.Owner));
+        if (result is null)
+            return;
         if (result.Audience is not null)
             rules.Log(result.Type, result.Text, result.Audience);
         state.Changed = true;
@@ -1121,7 +1125,10 @@ internal sealed partial class EffectExecution
                 return;
         }
 
-        var log = BoardActions.DeployUsingSurges(rules, groupId, reinforce, PaidSurges, deploymentPoint);
+        var log = BoardActions.DeployUsingSurges(rules, groupId, reinforce, PaidSurges, deploymentPoint,
+            (figure, fits) => PickFit($"surgeFit:{figure.Id}", figure.W, fits, "选择部署格", choosingSeat: "p1"));
+        if (log.Length == 0)
+            return;
         state.Details.Add(log);
         state.Changed = true;
     }
@@ -1153,6 +1160,7 @@ internal sealed partial class EffectExecution
 
         var label = ContentName.Display(unit.Name, unit.NameZh);
         var cell = new Cell(owner.X.Value, owner.Y.Value);
+        MovementFootprint? footprint = null;
         if (ArgText("placement") == "adjacent")
         {
             // 原同伴在待选时仍留在地图上，计算新落点时不占格。
@@ -1160,13 +1168,14 @@ internal sealed partial class EffectExecution
                 unit.Size.W, unit.Size.H, 0, 0, [], [], false);
             var geometry = Geometry(owner);
             var ownerTarget = MeasureTarget.ForFigure(owner.Id);
-            var candidates = StoryPlacement.Candidates(rules.Room, Board, new(owner.Owner), null, [], prototype)
-                .Where(anchor => MovementFootprint.Of(prototype with { X = anchor.X, Y = anchor.Y }).Cells()
+            var candidates = StoryPlacement.Fits(rules.Room, Board, new(owner.Owner), null, [], prototype)
+                .Where(fit => fit.Cells()
                     .Any(point => geometry.IsAdjacent(ownerTarget, MeasureTarget.At(point)))).ToArray();
-            if (PickCell("companionCell", candidates, $"选择 {label} 的部署格", choosingSeat: owner.Owner)
+            if (PickFit("companionCell", prototype.W, candidates, $"选择 {label} 的部署格", choosingSeat: owner.Owner)
                 is not { } selected)
                 return;
-            cell = selected;
+            footprint = selected;
+            cell = selected.Cell;
         }
         else if (ArgText("placement") == "heroSpace")
         {
@@ -1190,6 +1199,8 @@ internal sealed partial class EffectExecution
         var figureId = group.FigureIds[0];
         var figureIndex = Board.Figures.FindIndex(figure => figure.Id == figureId);
         var figure = Board.Figures[figureIndex] with { X = cell.X, Y = cell.Y };
+        if (footprint is not null)
+            figure = footprint.Orient(figure);
         Board.Figures[figureIndex] = figure;
         GroupAttachments.Deployed(rules, group);
         state.Changed = true;
