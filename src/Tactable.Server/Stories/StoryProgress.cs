@@ -8,6 +8,7 @@ internal sealed partial class StoryEngine
         string? seat, Objective[] objectives, StoryEventView[] events)
     {
         var progress = new List<ObjectiveProgress>();
+        var shownTrackers = new HashSet<(string Objective, string Tracker, int Total)>();
         var limits = new List<int>();
         bool Announced(string id) => seat == "p1" || events.Any(e => e.Id == id && e.Text is not null);
 
@@ -49,8 +50,13 @@ internal sealed partial class StoryEngine
             if (kind is null || result.Winner is null || objectives.Where(o => o.Seat == result.Winner
                 && o.ProgressKinds?.Contains(kind) == true).ToArray() is not [var objective])
                 return;
-            if (ProgressFor(condition, objective, result, seat) is { } item)
-                progress.Add(item);
+            if (ProgressFor(condition, objective, result, seat) is not { } item)
+                return;
+            // 不同结局可能共用同一道门槛，同名计数器仍按各自的编号区分。
+            if (condition is { Type: "tracker", Id: { } tracker }
+                && !shownTrackers.Add((objective.Id, tracker, item.Total)))
+                return;
+            progress.Add(item);
         }
 
         bool BranchOpen(StoryCondition c)
