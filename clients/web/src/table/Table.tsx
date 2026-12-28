@@ -550,7 +550,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     let sent: Promise<boolean>;
     if (view.action && attackerId === view.action.figureId) {
       sent = runAimed(
-        { type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(order.weaponCardId ? { weaponCardId: order.weaponCardId } : {}) },
+        { type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(order.weaponCardId ? { weaponCardId: order.weaponCardId } : {}), ...(order.cell ? { cell: order.cell } : {}) },
         order.cell,
       );
     } else {

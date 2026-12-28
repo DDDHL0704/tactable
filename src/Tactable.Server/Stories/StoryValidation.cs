@@ -303,7 +303,7 @@ internal static class StoryValidation
                         && stages.Values.Any(stage => stage.Regions?.Any(region => region.Id == link.FromRegionId) == true
                             && stage.Regions.Any(region => region.Id == link.ToRegionId)))
                     && links.DistinctBy(link => (link.FromRegionId, link.ToRegionId)).Count() == links.Length,
-                    $"场景 {scenario.Id} 的跨区远程攻击方向重复、缺少精度或区域和标记引用无效");
+                    $"场景 {scenario.Id} 的跨区远程攻击方向重复、缺少距离或区域和标记引用无效");
             Require(script.MobileDistanceEndpointRefs is null || ValidTokenRefs(script.MobileDistanceEndpointRefs),
                 $"场景 {scenario.Id} 的计距端点引用了无效标记物");
             Require(script.ObjectSightEndpointRefs is null || ValidTokenRefs(script.ObjectSightEndpointRefs),

@@ -127,7 +127,10 @@ internal sealed partial class BoardActions
                 payments[key] = payments.GetValueOrDefault(key) + 1;
             board.Attack = CurrentAttack with { PowerMarkerPayments = payments };
             rules.EffectOutputs.Add(new(CurrentAttack.Id, "modifyRoll",
-                EffectRuntime.Fields(("roll", "current"), ("field", result.Field), ("delta", 1)), CurrentAttack.Id, defending ? figure.Owner : seat));
+                EffectRuntime.Fields(("roll", "current"), ("field", result.Field), ("delta", 1)), CurrentAttack.Id, defending ? figure.Owner : seat)
+            {
+                Source = new(new("marker", marker.Id, marker.Label), FigureDamage.Audience(board, source.Id))
+            });
             var payer = GroupDisplay.Figure(board, figure);
             var detail = source.Id == figure.Id ? $"{payer} 花费 1 枚{marker.Label}"
                 : $"{payer} 花费{GroupDisplay.Figure(board, source)}的 1 枚{marker.Label}";

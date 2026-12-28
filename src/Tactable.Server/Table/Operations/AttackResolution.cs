@@ -13,8 +13,12 @@ internal sealed partial class BoardActions
 {
     private RollView CurrentAttackRoll => board.Rolls.Single(roll => roll.Id == CurrentAttack.Id);
 
-    private void UpdateAttackRoll(RollView roll) =>
+    private void UpdateAttackRoll(RollView roll, AttackResolution? resolution = null, SpentSurge[]? purchases = null)
+    {
+        if (roll.Steps is not null)
+            roll = roll with { Steps = DescribeAttack(roll, resolution, purchases) };
         board.Rolls[board.Rolls.FindIndex(existing => existing.Id == roll.Id)] = roll;
+    }
 
     private void ContinueAfterRoll(RuleBatchContext rules)
     {
@@ -134,6 +138,7 @@ internal sealed partial class BoardActions
 
         var dice = roll.Dice.ToArray();
         RerollAttackDie(rules, roll, dice, die, index, replacement, face);
+        NoteReroll(index, seat, CurrentAttack.Weapon?.Label ?? "攻击重掷", die.Face, dice[index].Face);
         UpdateAttackRoll(roll with { Dice = dice });
         board.Attack = CurrentAttack with { Rerolls = CurrentAttack.Rerolls - 1 };
         if (!OfferRerollResponse(rules, roll, seat, [index], RerollChoice,
@@ -194,6 +199,11 @@ internal sealed partial class BoardActions
         var offense = AttackResultModifier(rules, roll.AttackerFigureId, ConditionRollRole.Attack);
         var defense = AttackResultModifier(rules, roll.TargetFigureId, ConditionRollRole.Defense);
         var effects = CurrentAttack.EffectModifiers;
+        board.Attack = CurrentAttack with
+        {
+            ResultSources = ResultSources(CurrentAttack.AttackerId, roll.TargetFigureId, CurrentAttack.Position!,
+                roll.Modifiers.Block - (effects?.Block ?? 0), includeOffenseAccuracy: true)
+        };
         return roll with
         {
             Modifiers = roll.Modifiers with
@@ -245,7 +255,7 @@ internal sealed partial class BoardActions
         {
             var available = SurgeAbilities(roll.Target!.Kind == "figure");
             var tally = ResolveAttack(roll, available, CurrentAttack.Purchases);
-            UpdateAttackRoll(WithAttackTally(roll, tally, available));
+            UpdateAttackTally(roll, tally, available);
             CloseSurges(rules, tally.Surges);
             return;
         }
@@ -256,7 +266,7 @@ internal sealed partial class BoardActions
         RegisterContentSurges(contentSurges.Values, remainingSurges);
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
-        UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
+        UpdateAttackTally(roll, resolution, abilities);
         // 保留已登记的编号和费用，只从下一次待选中隐藏已没有合法候选的能力。
         var options = resolution.Options.Where(option => option.CanSelect
             && !(CurrentAttack.ContentSurges!.TryGetValue(option.Ability.Id, out var effectId)
@@ -323,7 +333,7 @@ internal sealed partial class BoardActions
         var benefits = new List<string>();
         if (definition.Damage != 0) benefits.Add($"{definition.Damage:+0;-0}【伤害】");
         if (definition.Pierce != 0) benefits.Add($"穿透 {definition.Pierce}");
-        if (definition.Accuracy != 0) benefits.Add($"{definition.Accuracy:+0;-0}【精度】");
+        if (definition.Accuracy != 0) benefits.Add($"{definition.Accuracy:+0;-0}【距离】");
         if (definition.Blast != 0) benefits.Add($"爆炸 {definition.Blast}");
         if (definition.Cleave != 0) benefits.Add($"顺劈 {definition.Cleave}");
         if (definition.RecoverDamage != 0) benefits.Add($"恢复 {definition.RecoverDamage} 点伤害");
@@ -362,6 +372,12 @@ internal sealed partial class BoardActions
             SurgePurchaseIcons = attack.SurgePurchaseIcons ?? (effectId is null ? null : SnapshotAttackDieIcons()),
             ClosedSurges = surges with { Spent = 0 }
         };
+        // 购买效果可能先问目标。此时只有费用已确定，不提前改写结算结果。
+        if (effectId is not null && CurrentAttackRoll is { Steps: { } steps } roll)
+        {
+            var label = SurgeLabel(attack, ChoiceIndex(option), publicOnly: true);
+            UpdateAttackRoll(roll, purchases: [.. steps.SurgesSpent, new(label, definition.Cost, 0, 0, 0)]);
+        }
         var window = AttackWindow() with { PurchasedEffectId = effectId };
         window.Values!.Add("attack.surgeCost", JsonSerializer.SerializeToElement(definition.Cost));
         window.Values.Add("attack.cleaveCandidates", JsonSerializer.SerializeToElement(CleaveCandidates()
@@ -467,7 +483,7 @@ internal sealed partial class BoardActions
         var roll = CurrentAttackRoll;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
-        UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
+        UpdateAttackTally(roll, resolution, abilities);
         // 涌动和攻防修正已定，后续效果共享可扣减的爆炸值。
         board.Attack = CurrentAttack with { RemainingBlast = resolution.Outcome!.Blast?.DamagePerTarget ?? 0 };
         EnqueueAttackWindow(rules, RuleTiming.AttackDamage);
@@ -484,7 +500,7 @@ internal sealed partial class BoardActions
             return;
         var resolution = FinalAttackResolution();
         var roll = CurrentAttackRoll;
-        UpdateAttackRoll(WithAttackTally(roll, resolution, SurgeAbilities(roll.Target!.Kind == "figure")));
+        UpdateAttackTally(roll, resolution, SurgeAbilities(roll.Target!.Kind == "figure"));
         // 相邻英雄可能把物件伤害完全抵消。先检定，再决定是否询问顺劈和结算爆破。
         var state = CurrentAttack;
         var target = state.Position!.Target;
@@ -588,7 +604,7 @@ internal sealed partial class BoardActions
         return result with { Outcome = missed, SummaryZh = AttackResolver.Describe(missed, result.Surges) };
     }
 
-    private RollView WithAttackTally(RollView roll, AttackResolution resolution, SurgeAbility[] abilities)
+    private void UpdateAttackTally(RollView roll, AttackResolution resolution, SurgeAbility[] abilities)
     {
         var state = CurrentAttack;
         var purchased = state.Purchases.Select(id => abilities.Single(ability => ability.Id == id)).ToArray();
@@ -617,7 +633,7 @@ internal sealed partial class BoardActions
         }
         if (outcome.RequiredAccuracy is { } requiredAccuracy)
         {
-            details.Add($"精度 {attack.Sum(face => face.Accuracy)}（骰面）{Signed(modifiers.Accuracy)}（修正）"
+            details.Add($"距离 {attack.Sum(face => face.Accuracy)}（骰面）{Signed(modifiers.Accuracy)}（修正）"
                 + $"{Signed(effects.Sum(effect => effect.Accuracy))}（涌动能力）= {outcome.Accuracy}，需要 {requiredAccuracy}。");
         }
         if (outcome.Hit)
@@ -630,7 +646,7 @@ internal sealed partial class BoardActions
         }
         else
             details.Add(resolution.SummaryZh.Split('。', 2)[0] + "。");
-        return roll with
+        UpdateAttackRoll(roll with
         {
             AttackDetails = [.. details],
             MissReason = outcome.MissReason == AttackMissReason.ForcedMiss ? "effect" : null,
@@ -644,7 +660,9 @@ internal sealed partial class BoardActions
                 checked(defense.Sum(face => face.Evade) + modifiers.Evade),
                 Math.Max(0, checked(defense.Sum(face => face.Dodge) + modifiers.Dodge)),
                 resolution.Surges.Remaining, outcome.Damage, outcome.Hit)
-        };
+        }, resolution, purchased.Select(a =>
+                new SpentSurge(SurgeLabel(state, ChoiceIndex(a.Id), publicOnly: true), a.Cost,
+                    a.Effects.Damage, a.Effects.Pierce, a.Effects.Accuracy)).ToArray());
     }
 
     private static string Signed(int value) => value < 0 ? $" - {-(long)value}" : $" + {value}";

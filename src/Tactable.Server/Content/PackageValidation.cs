@@ -78,7 +78,7 @@ internal static partial class PackageValidation
         if (package.Settings?.SkirmishInitiativeDie is { } initiativeDie)
             Require(diceDefinitions.GetValueOrDefault(initiativeDie) is { Pool: "attack", Faces: { } faces }
                 && faces.All(face => face is not null) && faces.Select(face => face.Accuracy).Distinct().Count() > 1,
-                "先手骰须为精度有变化的攻击骰");
+                "先手骰须为距离有变化的攻击骰");
         var units = Ids(package.Units, unit => unit.Id);
         var cards = Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
