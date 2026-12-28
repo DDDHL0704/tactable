@@ -1704,6 +1704,49 @@ public sealed class CampaignLoadoutTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManualRollUsesScenarioAttackWhileItApplies(bool unarmed)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            var unit = package["units"]!.AsArray().Single(row => (string?)row!["id"] == "p2-unit-3")!;
+            unit["attack"]!["type"] = "ranged";
+            package["scenarios"]![0]!["attackOverrides"] = JsonNode.Parse("""
+                [{"unitDefId":"p2-unit-3","attack":{"type":"melee","dice":["strike","strike"]}}]
+                """);
+            package["scenarios"]![0]!["attackOverrides"]![0]!["unarmed"] = unarmed;
+        });
+        await JoinHeroes(game);
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        var scout = table.Figures.Single(figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.UnitDefId == "p1-unit-1");
+        var weapon = table.Zones.Single(z => z.Id == "p2-hero-scout").Cards.Single(c => c.DefId == "hero-start");
+        foreach (var faceUp in new[] { false, true })
+        {
+            await hero.Apply(new
+            {
+                type = "card.move", cardId = weapon.Id, toZoneId = "p2-hero-scout", faceUp,
+                reason = faceUp ? "归还装备" : "收走装备"
+            }, game.Token);
+            var rolled = await hero.Apply(new
+            {
+                type = "attack.roll", attackerFigureId = scout.Id, targetFigureId = guard.Id,
+                attackDice = new[] { "aim" }, defenseDice = new[] { "guard" }
+            }, game.Token);
+            var roll = rolled.Rolls[^1];
+            Assert.Equal(unarmed && faceUp, roll.Measure!.Ranged);
+            Assert.Equal(unarmed && faceUp ? weapon.Id : null, roll.WeaponCardId);
+            Assert.Equal("aim", roll.Dice[0].DieId);
+        }
+    }
+
     [Fact]
     public async Task UnarmedAttackAppliesOnlyWhileTheHeroHasNoUsableWeapon()
     {
