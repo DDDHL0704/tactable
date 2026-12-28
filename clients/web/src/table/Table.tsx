@@ -63,11 +63,13 @@ import { LayerMenu } from "./LayerMenu";
 import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
 import { AttributeDice, cardImage, UnitAbilities, UnitStats } from "./UnitStats";
-import { mapHints, tokenRules } from "./hints";
+import { mapHints, roughHints, tokenRules } from "./hints";
+import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGET, type Pose } from "./landing";
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
-import { carryOver, centerOf, diffMoments, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
-import { MapView, regionLabelAt, routeOpen, type MapViewProps, type Ping } from "./MapView";
+import { carryOver, centerOf, diffMoments, jumped, lastFoeStep, reducedMotion, walkedTo, type FoeTrail, type Moments } from "./moments";
+import { MapView, regionLabelAt, routeOpen, type MapCell, type MapViewProps, type Ping } from "./MapView";
+import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
@@ -75,6 +77,7 @@ import { useReveal } from "../ui/reveal";
 import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
 import { HeroVitals, HeroWeapons } from "./HeroVitals";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
+import { PosePicker, type LandingControl } from "./PosePicker";
 import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
@@ -291,6 +294,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const mapTokens = useMemo(() => view.tokens.map((t) => withObjectHealth(view.tokens, t)), [view.tokens]);
   const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
   const drawnMap = useMemo(() => terrainNow(view.map, view.trackers), [view.map, view.trackers]);
+  const rough = useMemo(() => roughHints(drawnMap), [drawnMap]);
   const bothRoutes = pkg.settings?.geometry?.diagonal === "bothRoutes";
   const hints = useMemo(
     () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
@@ -736,6 +740,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     // 拖进来的那一格正好能放，就放在那里，不用再点一次；只认紧接着的这一步、正在放的就是拖进来的那一组。
     const placingGroup = view.figures.find((f) => f.id === myChoice.placement?.figureId)?.groupId;
     const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
+    // 横竖都放得下时先停在这里，让人看过朝向再放。
+    if (dropAt && poses.length > 1 && cell) return setAimedSpot({ choice: myChoice.id, x: cell.x, y: cell.y });
     if (dropAt) return void resolveChoice(dropAt);
     const options = myChoice.options ?? [];
     // 确认检定时选好了用哪项属性，服务器再问就照着答。
@@ -856,14 +862,29 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     [myChoice, view.figures, view.tokens, view.groups],
   );
   // 待选项里的落点（插入行动、剧情放置）：画成可落格，点格子就选它，不在待选区逐个列按钮。
+  const landed = useMemo(() => landings(myChoice), [myChoice]);
+  // 长方形底座横放还是竖放：默认按服务器先列的那种，自己换过的在这一串落位里一直沿用。
+  const poses = posesOf(landed);
+  const [turned, setTurned] = useState<Pose | null>(null);
+  const pose = turned && poses.includes(turned) ? turned : poses[0];
+  const spots = useMemo(() => inPose(landed, pose), [landed, pose]);
+  const big = spots.some((l) => l.w * l.h > 1);
+  /** 看好了、还没放下的那一格：触屏没有悬停，先点一下看整个底座占哪几格。 */
+  const [aimedSpot, setAimedSpot] = useState<{ choice?: string; x: number; y: number } | null>(null);
+  const ready = big && aimedSpot && aimedSpot.choice === myChoice?.id ? landingAt(spots, aimedSpot.x, aimedSpot.y) : undefined;
+  useEffect(() => {
+    if (!myChoice) setTurned(null);
+  }, [!myChoice]);
+  // 占好几格的把盖得到的格子都标亮，点哪一格就放在盖得到它的地方。
   const choiceCells = useMemo(
-    () =>
-      (myChoice?.options ?? []).flatMap((o) => {
-        const c = optionCell(myChoice?.kind, o);
-        return c ? [{ ...c, key: o.id }] : [];
-      }),
-    [myChoice],
+    () => (big ? coveredBy(spots).map((c) => ({ ...c, key: landingAt(spots, c.x, c.y)!.key, moveCost: null })) : spots),
+    [spots, big],
   );
+  /** 点地图选中了一项。触屏放占好几格的棋子，第一下只看位置，点同一处第二下才放。 */
+  const pickSpotOption = (id: string, at?: { x: number; y: number } | null) => {
+    if (big && at && finger.touching() && spots.some((l) => l.key === id) && ready?.key !== id) return setAimedSpot({ choice: myChoice?.id, x: at.x, y: at.y });
+    resolveChoice(id);
+  };
   // 一格对着几个选项时不猜，等玩家点标记本身或待选区的按钮：同格几枚标记（#666），
   // 大型棋子推离时同一左上格的横竖两种放法（#885）。
   const onlyChoice = (hits: { key: string }[]) => (new Set(hits.map((m) => m.key)).size === 1 ? hits[0].key : undefined);
@@ -1045,7 +1066,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
       : [];
   // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
-  const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
+  const moveCells: MapCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y], i) => ({ x, y, cost: -1, canEnd: true, pick: true, ...moveOption.moveCosts?.[i] })) : null;
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
   // 正在看别的棋子的移动范围（详情里点了“看移动范围”）：地图只画它的范围，点格子也不走正在行动的棋子，
   // 收起预览或换选中就恢复（审计 TAU-081）。
@@ -1098,7 +1119,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
         const cx = pick.reduce((s, c) => s + c.x + 0.5, 0) / pick.length;
         const cy = pick.reduce((s, c) => s + c.y + 0.5, 0) / pick.length;
         const cost = moveOption!.rotationCosts?.[i];
-        const title = `转向到这里${cost === undefined ? "" : cost ? `（花 ${cost} 点移动）` : "（不花移动点）"}`;
+        const spent = moveOption!.rotationDetails?.[i] ?? (cost === undefined ? null : { cost, difficultExtra: 0, enemyExtra: 0 });
+        const title = `转向到这里${spent ? `（${costText(spent)}）` : ""}`;
         return { key: `${x},${y}`, x, y, w: rotating.h, h: rotating.w, cx, cy, title };
       })
     : undefined;
@@ -1265,7 +1287,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             selectedId: askedFor?.id ?? selectedId,
             // 选攻击、互动目标时不标可落格：这时点空格是取消，不是走过去。
             reach: choiceCells.length
-              ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true }))
+              ? choiceCells.map((c) => ({ x: c.x, y: c.y, canEnd: true, pick: true, ...(c.moveCost?.cost ? c.moveCost : { cost: -1 }) }))
               : targeting || interacting || doorMode || tokenOn
                 ? null
                 : (walkCells ?? reach),
@@ -1283,6 +1305,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             turnView,
             // 逐枚放置时已经选好的格子带序号，服务器记着。
             picked: myChoice?.placement?.selectedCells.map((c, i) => ({ ...c, n: i + 1 })),
+            landing: big ? (x, y) => landingAt(spots, x, y) : undefined,
+            landed: ready,
             rotations,
             onRotate: (key) => {
               if (!rotating) return;
@@ -1296,7 +1320,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             pings,
             deployZones,
             regions: mapRegions,
-            hints: hints.length ? hints : undefined,
+            hints: rough.length + hints.length ? [...rough, ...hints] : undefined,
             routeFigureId: movingId,
             // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。旁观、打完了和组军期也一样。
             dragLocked: Boolean(view.action?.choice) || view.you === null || roster !== null,
@@ -1322,7 +1346,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
                   : undefined;
               // 标记被棋子踩住时（站在补给箱、暗面标记上再互动）点不到标记本身：棋子不是目标、脚下的标记是，就当点那个标记。
               const under = cell && !(id && pickTargets.includes(id)) ? view.tokens.find((t) => t.x === cell.x && t.y === cell.y && pickTargets.includes(t.id)) : undefined;
-              if (picked) resolveChoice(picked);
+              if (picked) pickSpotOption(picked, at ?? cell);
               else if (f && pickFigures.some((x) => x.id === f.id)) pickFigure(f);
               else if (under && interacting) interactWith(interacting, { kind: "token", id: under.id });
               else if (under && targeting) attack(targeting, { kind: "token", id: under.id });
@@ -1350,7 +1374,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
               else if (tokenOn) placeToken(x, y);
-              else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
+              else if (choiceAt([{ x, y }])) pickSpotOption(choiceAt([{ x, y }])!, { x, y });
               else if (interacting && regionAt(x, y)) interactWith(interacting, { kind: "region", id: regionAt(x, y)! });
               else if (targeting || interacting || doorMode || pickFigures.length) {
                 setTargeting(null);
@@ -1389,7 +1413,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
               if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
               if (tokenOn && t) return placeToken(t.x, t.y);
               const picked = t && !e.altKey && !e.shiftKey ? choiceOnToken(t) : undefined;
-              if (picked) return resolveChoice(picked);
+              if (picked) return pickSpotOption(picked, t);
               if (targeting) {
                 // 攻击时点标记物：能攻击的就打它，不能的（含打满后留在原地的，#404）当取消。同格的棋子另点，是另一个目标。
                 // 点多格物件的附加格（#1078）是打它的主标记。
@@ -1442,7 +1466,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
                   // 有待选时服务器只收选择和撤销，点到不相干的门不发操作（RE-014）：压在要点的亮格上就选那一格，不然只看详情。
                   if (view.action?.choice) {
                     const picked = at && choiceAt([at]);
-                    return picked ? resolveChoice(picked) : showDoor();
+                    return picked ? pickSpotOption(picked, at) : showDoor();
                   }
                   // 开门模式下点能开的门就开它；点别的门先退出模式，再按平常处理。
                   if (doorMode === "open" && placement!.doorIds.includes(door.id)) return submitDoor({ doorId: door.id });
@@ -1505,6 +1529,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
           choiceAt={(id) => choiceMarks.find((m) => m.key === id) ?? null}
+          landing={big ? { pose, poses, onPose: setTurned, onPlace: ready && (() => resolveChoice(ready.key)) } : undefined}
           onHudBottom={setHudBottom}
           onHudBase={setHudBase}
           onDiceSlot={dock.narrow ? setDiceSlot : undefined}
@@ -1998,7 +2023,9 @@ function useMoments(view: TableView, online: boolean): Moments | null {
   // 在渲染里算：棋子在新位置第一次画出来之前，就要知道它从哪滑过来。
   if (ref.current.view !== view || ref.current.online !== online) {
     const next = online && ref.current.online ? diffMoments(ref.current.view, view, performance.now()) : null;
-    ref.current = { view, online, moments: next ? carryOver(ref.current.moments, next) : ref.current.moments };
+    // 撤销、换图、重连补上来的：连正在播的也不要了，棋子直接回到该在的位置。
+    const kept = jumped(ref.current.view, view) ? null : ref.current.moments;
+    ref.current = { view, online, moments: next ? carryOver(kept, next) : kept };
   }
   const { moments } = ref.current;
   return moments && performance.now() - moments.at < 2000 ? moments : null;
@@ -2009,10 +2036,11 @@ function useMoments(view: TableView, online: boolean): Moments | null {
  * 走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。
  */
 function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | null, doors: DoorObject[]): FoeTrail | null {
-  const ref = useRef<{ at: number; group: string | null; from: Map<string, [number, number]> }>({ at: 0, group: null, from: new Map() });
+  // paths：每枚棋子这次激活走过的每一格的中心，从出发的那格开始。
+  const ref = useRef<{ at: number; group: string | null; paths: Map<string, [number, number][]> }>({ at: 0, group: null, paths: new Map() });
   const foe = view.you && otherSeat(view.you);
   if (!foe || !step) {
-    if (ref.current.group) ref.current = { at: 0, group: null, from: new Map() };
+    if (ref.current.group) ref.current = { at: 0, group: null, paths: new Map() };
     return null;
   }
   if (moments && moments.at !== ref.current.at) {
@@ -2021,14 +2049,16 @@ function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | 
       const f = view.figures.find((x) => x.id === m.id && x.owner === foe);
       const to = centerOf(f);
       if (!f || !to) continue;
-      if (f.groupId !== ref.current.group) ref.current = { at: moments.at, group: f.groupId, from: new Map() };
-      if (!ref.current.from.has(f.id)) ref.current.from.set(f.id, [to[0] + m.dx, to[1] + m.dy]);
+      if (f.groupId !== ref.current.group) ref.current = { at: moments.at, group: f.groupId, paths: new Map() };
+      const stops = m.trail.map(([dx, dy]): [number, number] => [to[0] + dx, to[1] + dy]);
+      const before = ref.current.paths.get(f.id);
+      ref.current.paths.set(f.id, before ? [...walkedTo(before, stops[0]), ...stops.slice(1)] : stops);
     }
   }
-  const moves = [...ref.current.from].flatMap(([id, from]) => {
+  const moves = [...ref.current.paths].flatMap(([id, path]) => {
     const f = view.figures.find((x) => x.id === id && !x.defeated);
     const to = centerOf(f);
-    return f && to ? [{ from, to, r: Math.min(f.w, f.h) * 0.38 }] : [];
+    return f && to ? [{ from: path[0], via: walkedTo(path, to).slice(1, -1), to, r: Math.min(f.w, f.h) * 0.38 }] : [];
   });
   const roll = view.rolls.at(-1);
   const attacker = roll?.kind === "attack" && roll.seat === foe ? view.figures.find((f) => f.id === roll.attackerFigureId) : undefined;
@@ -2174,6 +2204,7 @@ function StatusHud({
   onResolveChoice,
   onHoverChoice,
   choiceAt,
+  landing,
   onHudBottom,
   onHudBase,
   onDiceSlot,
@@ -2215,6 +2246,7 @@ function StatusHud({
   onHoverChoice: (optionId: string | null) => void;
   /** 待选的这一项在地图上的位置，没有就是 null。 */
   choiceAt: (optionId: string) => { x: number; y: number } | null;
+  landing?: LandingControl;
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
   onHudBase: (px: number) => void;
@@ -2564,7 +2596,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      {!choiceOnStage && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} />}
+      {!choiceOnStage && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} />}
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -2742,13 +2774,6 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
  * 撤销照常在顶栏，服务器允许待选时撤销整批。
  */
 /**
- * 待选项里的落点：插入行动的 `cell:x:y`（#188）、剧情和状态阶段放置带的 `cell`（`story.placeCell`，#193）。
- * 这些画在地图上点，待选区不逐个列按钮（全图选空格时会有几百个）。
- * 剧情检定选目标格（#613）也写成 `cell:x:y`，但它选的是放着标记物的格子、只有几处，标签还带枚数：
- * 不当落点，按准星画（见 targetCell），待选区照样列按钮。
- */
-const TEST_TARGET = "story.figureTestTarget";
-/**
  * 大型棋子推离的落点待选（#885）：选项编号是“x,y”（保持朝向），找不到推移落点、换朝向放置时是“x,y,宽,高”。
  * 坐标是左上格，选项文字列全部占格；只有带宽高的能算出整个底座。
  */
@@ -2763,14 +2788,6 @@ const targetCell = (kind: string | undefined, id: string) => {
   const m = kind === TEST_TARGET ? /^cell:(\d+):(\d+)$/.exec(id) : null;
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 };
-function optionCell(kind: string | undefined, o: { id: string; cell?: { x: number; y: number } | null }) {
-  if (kind === TEST_TARGET) return null;
-  // 剧情放置的落点 #1106 起都带 cell（英雄、盟友、剧情部署和标记移动）。不带 cell 的（“停在这里”#1203、结束移动）
-  // 编号可能也写成“x,y”，但它是按钮，不当落点。
-  if (kind === "story.placeCell") return o.cell ? { x: o.cell.x, y: o.cell.y } : null;
-  const m = /^cell:(\d+):(\d+)$/.exec(o.id);
-  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
-}
 
 /**
  * 待选项对应的地图板块格子，不是板块就是空的。
@@ -2793,6 +2810,7 @@ function ChoicePanel({
   onResolve,
   onHover,
   at,
+  landing,
 }: {
   view: TableView;
   dice: DieDef[];
@@ -2802,6 +2820,7 @@ function ChoicePanel({
   onResolve: (optionId: string) => void;
   onHover: (optionId: string | null) => void;
   at: (optionId: string) => { x: number; y: number } | null;
+  landing?: LandingControl;
 }) {
   // 鼠标指着（或键盘停在）哪个选项。上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
   const [hot, setHot] = useState<string | null>(null);
@@ -2964,6 +2983,7 @@ function ChoicePanel({
         {bigCard}
         <div className="choice-options" onMouseLeave={() => setHot(null)}>
           {cells > 0 && <span className="choice-map">{moves ? "点亮格移动" : "在地图上点落点"}</span>}
+          {landing && <PosePicker {...landing} sending={sending} />}
           {rest.map(optionButton)}
         </div>
         {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。

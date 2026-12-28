@@ -54,6 +54,24 @@ function passage(p: EdgePassage, edgeId: string, tokens: Token[], tokenDefs: Map
   return `${who(p, n)}可以穿过${notes.length ? `（${notes.join("，")}）` : ""}${when(p, n)}`;
 }
 
+/** 困难地形：连成一片的算一处，描出轮廓，角上写走进来多花几点。map 是画图用的那份（terrainNow）。 */
+export function roughHints(map: MapDef): MapHint[] {
+  const left = new Set(map.terrain.flatMap((row, y) => [...row].flatMap((ch, x) => (ch === "~" ? [`${x},${y}`] : []))));
+  const out: MapHint[] = [];
+  for (const start of left) {
+    const cells: [number, number][] = [];
+    const queue = [start];
+    left.delete(start);
+    for (let key = queue.pop(); key; key = queue.pop()) {
+      const [x, y] = key.split(",").map(Number);
+      cells.push([x, y]);
+      for (const next of [`${x + 1},${y}`, `${x - 1},${y}`, `${x},${y + 1}`, `${x},${y - 1}`]) if (left.delete(next)) queue.push(next);
+    }
+    out.push({ key: `rough${start}`, cells, tag: "困难 +1", text: "困难地形：每走进一格多花 1 点移动" });
+  }
+  return out;
+}
+
 export function mapHints(map: MapDef, tokens: Token[], tokenDefs: Map<string, TokenDef>, n: Names): MapHint[] {
   const out: MapHint[] = [];
   // 公开正面、放在地上的标记物（路障之类）让所在格多一层地形限制，有的还收入格费、挡数格。
