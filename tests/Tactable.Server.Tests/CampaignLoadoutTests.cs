@@ -464,6 +464,14 @@ public sealed class CampaignLoadoutTests
         Assert.Equal(2, attack.Weapons!.Length);
         Assert.All(attack.Weapons, option => Assert.Contains(guard.Id, option.TargetIds));
         var target = new { kind = "figure", id = guard.Id };
+        foreach (var weaponCardId in new[] { rifleCard.Id, staffCard.Id })
+        {
+            var preview = await hero.Invoke<AttackPreview>("QueryAttackPreview",
+                [new { attackerFigureId = scout.Id, target, weaponCardId }], game.Token);
+            Assert.True(preview.CanSubmit, preview.Reason);
+            Assert.Equal(weaponCardId, preview.Weapon.CardId);
+            Assert.NotNull(preview.Odds);
+        }
         var rejected = await hero.Do(new
         {
             type = "attack.declare", attackerFigureId = scout.Id, target, weaponCardId = "wrong-card"
@@ -1781,6 +1789,11 @@ public sealed class CampaignLoadoutTests
             type = "card.move", cardId = weapon.Id, toZoneId = "p2-hero-scout", faceUp = false, reason = "收走武器"
         }, game.Token);
         Assert.Equal("徒手攻击", Assert.Single(table.Action.Available, option => option.Type == "attack").Label);
+        var unarmed = await hero.Invoke<AttackPreview>("QueryAttackPreview",
+            [new { attackerFigureId = scout.Id, target = new { kind = "figure", id = guard.Id } }], game.Token);
+        Assert.True(unarmed.CanSubmit, unarmed.Reason);
+        Assert.Equal("melee", unarmed.Weapon.Type);
+        Assert.Null(unarmed.Weapon.CardId);
         table = await hero.Apply(new
         {
             type = "attack.declare", attackerFigureId = scout.Id, target = new { kind = "figure", id = guard.Id }
