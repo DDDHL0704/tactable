@@ -28,7 +28,8 @@ internal static class FigureDamage
 
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
         string? audience = null, bool fromInteractionCheck = false, string? sourceFigureId = null,
-        bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null)
+        bool halfVictoryPoints = false, bool directDefeat = false, string? primaryAttackSeat = null,
+        string attackReason = "effect", string? attackId = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
@@ -36,6 +37,11 @@ internal static class FigureDamage
             return figure;
 
         var suffered = CappedDamage(figure, context.Room.Package, amount);
+        if (suffered > 0 && audience is null)
+            BoardActions.NoteAttackChange(context.Board, figureId, steps => steps with
+            {
+                Others = [.. steps.Others, new(figureId, GroupDisplay.Figure(context.Board, figure), suffered, attackReason)]
+            }, attackId, secondaryOnly: true);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) },
             audience, suffered > 0 ? sourceFigureId : null, halfVictoryPoints, suffered > 0 && !directDefeat);
     }
@@ -133,7 +139,7 @@ internal static class FigureDamage
         Store(board, figure with { Damage = 0 });
     }
 
-    internal static void AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
+    internal static FigureView AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
         string[] added, string[] removed, string? audience)
     {
         var board = context.Board;
@@ -164,6 +170,8 @@ internal static class FigureDamage
             || FigureConditionHooks.Retained(board, room.Package, figure, condition.Id)).ToArray());
         if (figure.Damage > before.Damage || damage > 0 && CanSufferDamage(board, figure, room.Package))
             ResolveDamage(context, before, figure, audience);
+        // 按本次调整后的数值记账，避免击败翻面清零被写成恢复。
+        return figure;
     }
 
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount) =>

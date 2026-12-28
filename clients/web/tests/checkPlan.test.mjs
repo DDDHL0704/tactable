@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+
+let vite, c, b;
+before(async () => {
+  vite = await createServer({ configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  c = await vite.ssrLoadModule("/src/table/checkPlan.ts");
+  b = await vite.ssrLoadModule("/src/table/battle.ts");
+});
+after(() => vite.close());
+
+const t = (more = {}) => ({ ruleId: "x", required: 3, rolled: 2, total: 2, retained: 2, passed: false, priorRetained: 0, ...more });
+const roll = (testing, more = {}) => ({ id: "r1", seq: 5, seat: "p2", kind: "test", label: "strength", attackerFigureId: "a", targetFigureId: null, dice: [], tally: null, applied: true, test: testing, ...more });
+const said = (x) => c.checkTerms(x).map((s) => `${s.sign ?? ""}${s.n} ${s.text}`);
+const sum = (x) => c.checkTerms(x).reduce((n, s) => n + (s.sign === "−" ? -s.n : s.n), 0);
+
+test("成功数的算式每项写明来历，加起来等于总数", () => {
+  const cases = [
+    [t(), ["2 掷出"]],
+    [t({ penalty: 1, priorRetained: 1, successModifier: 1, total: 3 }), ["2 掷出", "−1 被扣掉", "+1 上次留下", "+1 加成"]],
+    [t({ rolled: 0, automaticSuccesses: 1, total: 1 }), ["1 固定成功"]],
+    [t({ rolled: 0, automaticSuccesses: 0, total: 0 }), ["0 固定成功"]],
+    // 扣分扣到零为止，不倒扣上次留下的。
+    [t({ rolled: 1, penalty: 2, priorRetained: 1, total: 1 }), ["1 掷出", "−1 要扣 2，扣完为止", "+1 上次留下"]],
+    [t({ rolled: 1, successModifier: -3, total: 0 }), ["1 掷出", "−1 效果扣掉"]],
+    // 旧记录没分开给，多出来的算上次留下的。
+    [{ ruleId: "x", required: 3, rolled: 1, total: 3, retained: 0, passed: true }, ["1 掷出", "+2 上次留下"]],
+  ];
+  for (const [testing, lines] of cases) {
+    assert.deepEqual(said(testing), lines);
+    assert.equal(sum(testing), testing.total);
+  }
+});
+
+test("结论和留到下次的成功", () => {
+  assert.equal(c.checkConclusion(roll(t())), "没过，还差 1 个成功");
+  assert.equal(c.checkConclusion(roll(t({ total: 3, passed: true }))), "检定通过");
+  assert.equal(c.checkConclusion(roll(t(), { applied: false })), null);
+  assert.equal(c.keptText(t()), "2 个成功留着，下次接着算");
+  assert.equal(c.keptText(t({ retained: 0 })), "这些成功不留到下次");
+  assert.equal(c.keptText(t({ total: 0, retained: 0 })), null);
+  assert.equal(c.keptText(t({ passed: true })), null);
+});
+
+test("后果取战报里紧跟着这次检定的几条，不串到别的步子和下一次检定", () => {
+  const line = (seq, text, more = {}) => ({ seq, batchId: `b${seq}`, at: "2026-12-28T00:00:00Z", seat: "p2", text, undone: false, ...more });
+  const passed = roll(t({ rolled: 3, total: 3, retained: 0, passed: true }));
+  const log = [line(4, "巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功"), line(4, "别的门开了"), line(5, "巡逻兵 1 检定「力量」掷出 3 点，累计 3/3，成功"), line(5, "打开闸门"), line(6, "结束激活")];
+  assert.deepEqual(c.checkResults(passed, { log }), { lines: ["打开闸门"], more: 0 });
+  // 重掷过的检定，结算比掷骰晚几步。
+  assert.deepEqual(c.checkResults(passed, { log: log.map((l) => (l.seq >= 5 ? { ...l, seq: l.seq + 2 } : l)) }).lines, ["打开闸门"]);
+  // 效果检定的措辞；同一步里后面那次检定不算进来。
+  const forced = [line(5, "「力量」检定取得 0 点，所需 1 点。"), line(5, "重装兵 1 受到 2 点伤害"), line(5, "「力量」检定取得 1 点，所需 1 点。"), line(5, "突击兵 1 获得专注")];
+  const one = (total, id) => roll(t({ required: 1, rolled: total, total, retained: 0, passed: total >= 1 }), { id });
+  assert.deepEqual(c.checkResults(one(0, "x"), { log: forced }).lines, ["重装兵 1 受到 2 点伤害"]);
+  assert.deepEqual(c.checkResults(one(1, "y"), { log: forced }).lines, ["突击兵 1 获得专注"]);
+  // 太多的只列四条；没结算完、战报里找不到的不写。
+  const many = [log[2], ...["甲", "乙", "丙", "丁", "戊", "己"].map((x) => line(5, `${x}门打开`))];
+  assert.deepEqual(c.checkResults(passed, { log: many }), { lines: ["甲门打开", "乙门打开", "丙门打开", "丁门打开"], more: 2 });
+  assert.deepEqual(c.checkResults({ ...passed, applied: false }, { log }).lines, []);
+  assert.deepEqual(c.checkResults(passed, { log: [] }).lines, []);
+});
+
+test("互动选项去掉属性后缀，柱子补齐空档", () => {
+  assert.equal(c.deedOf({ label: "撬开闸门（力量检定）" }), "撬开闸门");
+  assert.equal(c.deedOf({ label: "互动：终端（近）" }), "终端（近）");
+  const bars = c.successBars([{ value: 1, p: 0.5 }, { value: 9, p: 0.5 }], 2);
+  assert.equal(bars.length, 8);
+  assert.deepEqual(bars.map((x) => x.p), [0, 0.5, 0, 0, 0, 0, 0, 0.5]);
+  assert.deepEqual(bars.filter((x) => x.pass).map((x) => x.from), [2, 3, 4, 5, 6, 7]);
+  assert.equal(bars[7].more, true);
+});
+
+test("同一步来了几次检定，按先后一次次看；停下来等人选的按待选点名的那次", () => {
+  const first = roll(t(), { id: "a" });
+  const second = roll(t(), { id: "b" });
+  const view = { rolls: [first, second], action: null, seq: 5 };
+  const seen = b.trackSeen(new Set(), { rolls: [], seq: 4 }, view);
+  assert.equal(b.currentBattle(view, seen).id, "a");
+  assert.equal(b.currentBattle(view, new Set(["a"])).id, "b");
+  assert.equal(b.currentBattle(view, new Set(["a", "b"])), null);
+  const open = [roll(t(), { id: "a", applied: false }), roll(t(), { id: "b", applied: false })];
+  assert.equal(b.currentBattle({ rolls: open, action: { choice: { rollId: "a" } } }, new Set()).id, "a");
+  assert.equal(b.currentBattle({ rolls: open, action: { choice: {} } }, new Set()).id, "b");
+  // 检定前问花不花威胁：编号有了、骰子还没掷，不能摆成外面没打完的那次。
+  assert.equal(b.currentBattle({ rolls: open, action: { choice: { rollId: "c" } } }, new Set()), null);
+});

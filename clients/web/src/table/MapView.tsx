@@ -40,6 +40,8 @@ export type MapViewProps = {
   focus?: { x: number; y: number }[];
   /** 顺带想露出来的一大片（全部可走的格子）：不用缩放、挪一下就都看得见时按它挪，不行就只管 focus。 */
   focusWide?: { x: number; y: number }[];
+  /** focus 是对方刚动过的地方：平滑地跟过去，四周多留一点；平面图上格子太小时放大到看得清。 */
+  glide?: boolean;
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
   topInset?: number;
   /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
@@ -332,8 +334,8 @@ export function clearShift(
   y1: number,
   size: { width: number; height: number; top: number },
   dock: { left: number; top: number } | null | undefined,
+  pad = 8,
 ): [number, number, number] {
-  const pad = 8;
   let dx = nudge(x0, x1, pad, size.width - pad);
   let dy = nudge(y0, y1, size.top + pad, size.height - pad);
   if (dock && x1 + dx > dock.left && y1 + dy > dock.top) {
@@ -352,6 +354,13 @@ export function clearShift(
   }
   return [dx, dy, 1];
 }
+
+/** 跟着对方看时镜头滑过去的时长，和平面图上一格至少多少像素。 */
+const GLIDE_MS = 420;
+export const FOLLOW_CELL = 34;
+/** 这一批格子（按原大小算的框）最多能放多大还装得下，四周留一格半。 */
+const fitCells = ([x0, x1, y0, y1]: readonly [number, number, number, number], width: number, height: number) =>
+  Math.min(width / (x1 - x0 + 3 * CELL), height / (y1 - y0 + 3 * CELL));
 
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
@@ -393,10 +402,25 @@ export function MapView(props: MapViewProps) {
   // 自动适配了几次：适配会把视角摆回整图，要露出来的格子得再让一次（见下面的 focus）。
   const [fits, setFits] = useState(0);
   // 先同步改 ref：WASD 每帧、适配后紧跟着的露格子都在上一次的基础上接着挪，等不到重新渲染。
+  const gliding = useRef(0);
   const putView = (v: { k: number; tx: number; ty: number }) => {
+    cancelAnimationFrame(gliding.current);
     viewRef.current = v;
     setView(v);
   };
+  /** 不跳过去，用不到半秒滑到。中途玩家动了地图或又要挪，就从当时的位置算起。 */
+  const glideTo = (to: { k: number; tx: number; ty: number }) => {
+    const [from, start] = [viewRef.current, performance.now()];
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / GLIDE_MS);
+      const e = p * p * (3 - 2 * p);
+      putView({ k: from.k + (to.k - from.k) * e, tx: from.tx + (to.tx - from.tx) * e, ty: from.ty + (to.ty - from.ty) * e });
+      if (p < 1) gliding.current = requestAnimationFrame(step);
+    };
+    cancelAnimationFrame(gliding.current);
+    gliding.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => cancelAnimationFrame(gliding.current), []);
   // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
   const moveView = (v: { k: number; tx: number; ty: number }) => {
     userMoved.current = true;
@@ -503,6 +527,19 @@ export function MapView(props: MapViewProps) {
       return [Math.min(...xs), Math.max(...xs) + s, Math.min(...ys), Math.max(...ys) + s] as const;
     };
     let v = { k, tx, ty };
+    if (props.glide) {
+      // 对方刚动过的地方：离边太近就让到里面来；一格不到 FOLLOW_CELL 像素（手机上的整图）就以它为中心放大。
+      const near = userMoved.current ? k : Math.max(k, Math.min(FOLLOW_CELL / CELL, fitCells(frame({ k: 1, tx: 0, ty: 0 }), width, height - topInset)));
+      const [x0, x1, y0, y1] = frame(v);
+      const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+      const z = near / k;
+      v = { k: near, tx: cx - (cx - tx) * z, ty: cy - (cy - ty) * z };
+      const margin = Math.min(CELL * near, width * 0.12, (height - topInset) * 0.12);
+      const [dx, dy, zoom] = clearShift(...frame(v), box2, dock, margin);
+      if (zoom < 1 || (!dx && !dy && z === 1)) return;
+      const to = { k: near, tx: v.tx + dx, ty: v.ty + dy };
+      return reducedMotion() ? putView(to) : glideTo(to);
+    }
     if (wideKey) {
       const [x0, x1, y0, y1] = frame(v, parse(wideKey));
       const [dx, dy, zoom] = clearShift(x0, x1, y0, y1, box2, dock);

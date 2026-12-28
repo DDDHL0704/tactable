@@ -12,7 +12,10 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
     string[]? AttackDice = null, string[]? DefenseDice = null, SurgeDef[]? Surges = null,
     bool RemoveAttackDie = false, bool SuppressAbilities = false, int Surge = 0, int Blast = 0,
     bool ClearDefenseDice = false, bool IgnoreFigureBlockers = false, bool SuppressAttackerAbilities = false,
-    int? FixedAccuracy = null, string? FigureSightRegionId = null);
+    int? FixedAccuracy = null, string? FigureSightRegionId = null)
+{
+    public string? SourceLabel { get; init; }
+}
 
 internal sealed record InsertedActionFrame(SuspendedActivation PreviousActivation, InsertedActionFrame? Parent,
     InsertedAction[] FollowingActions, QueuedRuleHook[]? FollowingEffects);
@@ -147,7 +150,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var board = rules.Board;
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}{report?.CostText()}", audience, report);
+        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)}{LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}", audience, report);
         if (MovementPointsOnly)
             return;
         if (UsesActionWindow)

@@ -4,7 +4,7 @@ import { IconSound } from "./icons";
 /**
  * 提示音：全部用 WebAudio 现场合成，不带音频文件。静音记在本机，大厅、战役页、桌面共用一个开关。
  */
-export type Cue = "turn" | "roll" | "hit" | "defeat" | "door" | "round";
+export type Cue = "turn" | "roll" | "hit" | "pass" | "defeat" | "door" | "round";
 
 /** 一个音：从 at 秒开始响 len 秒，音高从 from 滑到 to。 */
 type Tone = { at: number; len: number; wave: OscillatorType; from: number; to: number; gain: number };
@@ -23,6 +23,14 @@ const CUES: Record<Cue, { len: number; tones?: Tone[]; hiss?: Hiss[] }> = {
   // 几下越来越密、越来越轻的磕碰。
   roll: { len: 0.4, hiss: [0, 0.11, 0.2, 0.27, 0.32].map((at, i) => ({ at, len: 0.045, from: 2600 - i * 250, to: 1500, gain: 0.32 - i * 0.05 })) },
   hit: { len: 0.2, tones: [{ at: 0, len: 0.16, wave: "triangle", from: 190, to: 70, gain: 0.34 }], hiss: [{ at: 0, len: 0.09, from: 1400, to: 500, gain: 0.3 }] },
+  // 检定通过：比叫人回来那两声低、短。
+  pass: {
+    len: 0.3,
+    tones: [
+      { at: 0, len: 0.12, wave: "triangle", from: 392, to: 392, gain: 0.2 },
+      { at: 0.09, len: 0.2, wave: "triangle", from: 587, to: 587, gain: 0.2 },
+    ],
+  },
   defeat: { len: 0.45, tones: [{ at: 0, len: 0.45, wave: "triangle", from: 230, to: 48, gain: 0.36 }], hiss: [{ at: 0, len: 0.2, from: 900, to: 200, gain: 0.25 }] },
   door: { len: 0.4, tones: [{ at: 0.32, len: 0.08, wave: "triangle", from: 110, to: 80, gain: 0.3 }], hiss: [{ at: 0, len: 0.34, from: 350, to: 1500, gain: 0.2 }] },
   round: {

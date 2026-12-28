@@ -114,14 +114,14 @@ internal sealed partial class EffectExecution
             .Where(door => Board.DoorObjects.GetValueOrDefault(door.Id)?.Locked != true
                 && DoorObjects.OpeningBlockReason(rules.Room, Board, door, Seat, figure) is null)
             .ToArray();
-        var choice = Pick("door.open", doors.Select(door => new ChoiceOptionView(door.Id, DoorLabel.For(Board.Map, door)))
+        var choice = Pick("door.open", doors.Select(door => new ChoiceOptionView(door.Id, DoorLabel.ForLog(rules.Room, Board, door)))
             .ToArray(), "选择要打开的相邻门");
         if (choice is null)
             return;
 
         var selected = doors.Single(door => door.Id == choice);
         DoorObjects.Open(Board, selected);
-        rules.Log("door.open", $"打开{DoorLabel.For(Board.Map, selected)}", Audience);
+        rules.Log("door.open", $"打开{DoorLabel.ForLog(rules.Room, Board, selected)}", Audience);
         state.Changed = true;
     }
 

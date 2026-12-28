@@ -78,10 +78,14 @@ internal static class FigureConditionHooks
     }
 
     internal static void NotifyConditionChange(RuleBatchContext? context, FigureView figure, string conditionId, bool applied,
-        string? applierId = null)
+        string? applierId = null, string? attackId = null)
     {
         if (context is null)
             return;
+        BoardActions.NoteAttackChange(context.Board, figure.Id, steps => steps with
+        {
+            Conditions = [.. steps.Conditions, new(figure.Id, conditionId, applied ? "gained" : "removed")]
+        }, attackId);
         var timing = applied ? RuleTiming.ConditionApplied : RuleTiming.ConditionDiscarded;
         var key = $"condition:{context.Sequence}:{figure.Id}:{conditionId}:{(applied ? "applied" : "discarded")}";
         var values = EffectRuntime.Fields(("condition.figure", figure.Id), ("condition.id", conditionId));
@@ -228,11 +232,12 @@ internal static class FigureConditionHooks
         // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
         var end = path.Steps[^1];
         if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)
-            rules.Log("effect.result", $"{GroupDisplay.Figure(rules.Board, moved)} {ArrivalText(path.Push, end, path.Report)}",
+            rules.Log("effect.result", $"{GroupDisplay.Figure(rules.Board, moved)} {ArrivalText(rules, path.Push, end, path.Report)}",
                 StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, moved.Id)), path.Report);
     }
 
-    internal static string ArrivalText(bool push, Cell end, MovementView? report = null) => $"{(push ? "被推到" : "移动到")}{CellLabel.For(end.X, end.Y)}{report?.CostText()}。";
+    internal static string ArrivalText(RuleBatchContext rules, bool push, Cell end, MovementView? report = null) =>
+        $"{(push ? "被推动" : "移动")}{LogLocation.To(rules.Room, rules.Board, end.X, end.Y)}{report?.CostText()}。";
 
     private static bool CrossedImpassable(BoardState board, MovementFootprint previous, MovementFootprint next,
         Cell[] from, Cell[] to)
@@ -380,7 +385,7 @@ internal static class FigureConditionHooks
     private static Dictionary<string, FigureConditionDefinition> Definitions(PackageDef package, FigureView figure, string? focusDieId = null) =>
         figure.Conditions.Distinct().ToDictionary(id => id, id => Definition(package, id, focusDieId));
 
-    private static FigureConditionDefinition Definition(PackageDef package, string id, string? focusDieId)
+    internal static FigureConditionDefinition Definition(PackageDef package, string id, string? focusDieId)
     {
         return ConditionEngine.CanonicalId(package, id) switch
         {

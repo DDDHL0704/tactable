@@ -126,7 +126,8 @@ export type UnitDef = {
   strain?: number | null;
   speed: number;
   defense: string[];
-  attack: { type: "melee" | "ranged"; dice: string[] };
+  /** diceChoice：宣告攻击时自己挑骰子的单位。count 是挑几颗，limits 是每种骰最多几颗，maxPerColor 是同一颜色最多几颗。 */
+  attack: { type: "melee" | "ranged"; dice: string[]; diceChoice?: { count: number; limits: Record<string, number>; maxPerColor?: number | null } | null };
   surges?: SurgeOption[];
   cost: number;
   /** 状态阶段补回一枚棋子的威胁费用（#106）；没有就不能增援。 */
@@ -552,6 +553,22 @@ export type Roll = {
   /** 效果提高了这次命中要掷出的距离（#765）时，结算用的门槛；没提高就不发，门槛就是 measure.distance。 */
   requiredAccuracy?: number;
   applied: boolean;
+  /** 自动攻击一步步怎么算的。待选期间按当前情况给，结算后是最终结果；旧记录没有。 */
+  steps?: AttackSteps | null;
+};
+/** 攻击步骤。dieIndex 是 Roll.dice 的下标。 */
+export type AttackSteps = {
+  /** 额外骰子的来源。 */
+  attackSources: { dieIndex: number; source: string }[];
+  modifiers: { field: string; amount: number; source?: string | null }[];
+  accuracy: { dice: number; modifiers: number; surge: number; total: number; need: number | null };
+  surge: { dice: number; modifiers: number; evaded: number; spent: number; left: number };
+  surgesSpent: { label: string; cost: number; damage?: number; pierce?: number; accuracy?: number }[];
+  damage: { dice: number; modifiers: number; surge: number; block: number; pierce: number; net: number };
+  rerolls: { dieIndex: number; seat: Seat; source?: string | null; fromFace: number; toFace: number }[];
+  target: { before: number; after: number; max: number; defeated: boolean } | null;
+  others: { figureId?: string | null; label: string; damage: number; reason: "blast" | "cleave" | "effect" }[];
+  conditions: { figureId: string; conditionId: string; change: "gained" | "removed" }[];
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
 export type LogEntry = { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement };
@@ -717,6 +734,67 @@ export type Measure = {
   losLines: [number, number, number, number][] | null;
 };
 
+/** 攻击预览的提问（QueryAttackPreview）：cell 是大型目标瞄准的那一格，attackDice 是要自己挑骰时已经挑好的。 */
+export type AttackPreviewRequest = { attackerFigureId: string; target: AttackTarget; weaponCardId?: string; cell?: { x: number; y: number }; attackDice?: string[] };
+/** 骰子和修正来自哪里：source 是专注、改装、技能这些的名字，单位和武器本身的不带。 */
+export type SourcedDie = { dieId: string; source?: string | null };
+export type SourcedModifier = { field: "damage" | "surge" | "accuracy" | "block" | "evade" | "pierce" | "dodge"; amount: number; source?: string | null };
+/**
+ * 攻击预览：没出手之前服务器按现在的桌面算的骰池、命中率和伤害分布。只读，不花行动。
+ * requiredAccuracy 是要掷出的距离，近战没有门槛时是 null。odds 在还没挑骰子、或者算不出来时是 null。
+ */
+export type AttackPreview = {
+  viewOrder: number;
+  canSubmit: boolean;
+  reason?: string | null;
+  weapon: { cardId?: string | null; name?: string | null; type: "melee" | "ranged"; reach?: number | null };
+  distance: number | null;
+  requiredAccuracy: number | null;
+  attackDice: SourcedDie[];
+  defenseDice: SourcedDie[];
+  modifiers: SourcedModifier[];
+  surges: { cost: number; label: string }[];
+  targetHealth: { left: number; max: number } | null;
+  odds: {
+    hit: number;
+    fullDodge: number;
+    accuracyMean: number;
+    surgeMean: number;
+    damageRolledMean: number;
+    blockMean: number;
+    damageMean: number;
+    damage: { value: number; p: number }[];
+    defeat: number | null;
+  } | null;
+  needsDiceChoice?: { count: number; options: string[] } | null;
+  notes: string[];
+};
+/** 互动预览的提问（QueryInteractionPreview）：谁对什么互动。 */
+export type InteractionPreviewRequest = { figureId: string; target: AttackTarget };
+/**
+ * 一种做法。label 和提交后“请选择要进行的互动”里的选项文字一样，result 是通过（没有检定时是做完）以后会怎样。
+ * check.required 是总共要几个成功，priorRetained 是同一目标上次留下的，modifiers 是别的加减，扣分是负数。
+ * odds 里的成功数都是加上留下的和修正以后、拿去和 required 比的那个数。keeps 是没过时留不留到下次。
+ */
+export type InteractionOptionPreview = {
+  label: string;
+  result?: string | null;
+  check?: {
+    attribute: string;
+    dice: SourcedDie[];
+    automaticSuccesses?: 0 | 1 | null;
+    required: number;
+    priorRetained: number;
+    modifiers: { amount: number; source?: string | null }[];
+    keeps: boolean;
+    odds: { pass: number; successMean: number; successes: { value: number; p: number }[] } | null;
+  } | null;
+};
+/** 互动预览：没互动之前服务器按现在的桌面算的。只读，不花行动。notes 是没算进概率的（付疲劳重掷、对方能花威胁）。 */
+export type InteractionPreview = { viewOrder: number; canSubmit: boolean; reason?: string | null; options: InteractionOptionPreview[]; notes: string[] };
+/** 正在进行、还没掷骰的攻击：谁打谁，已经定下来的才有。 */
+export type PendingAttack = { attackerFigureId: string; target?: AttackTarget | null; weaponCardId?: string | null; cell?: { x: number; y: number } | null };
+
 /** 遭遇战打出指令牌（#901）：一条是一张牌，有使用条件的带上用它的棋子。 */
 export type CommandPlay = { cardId: string; figureId?: string };
 /** 主动出牌预览（QueryCommandPlays）：在已选的那一批上，再加哪张牌还行。只给本席。 */
@@ -806,6 +884,8 @@ export type ChoiceView = {
   movingTokenId?: string | null;
   /** 这次选择是替哪枚棋子做的（#1215），只发给选择方；同名的有几枚时靠它在图上标出来。 */
   figureId?: string | null;
+  /** 掷骰前的待选（攻击确认、选武器、选目标这些）说的是哪一次攻击。 */
+  attack?: PendingAttack | null;
 };
 export type ActionContext = {
   phase: ActionPhase;

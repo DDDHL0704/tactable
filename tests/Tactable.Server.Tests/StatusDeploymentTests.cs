@@ -335,6 +335,31 @@ public sealed class StatusDeploymentTests
     }
 
     [Theory]
+    [InlineData(3, false, 5)]
+    [InlineData(3, true, 2)]
+    [InlineData(16, false, 4)]
+    public async Task PreviewIncludesLevelModifierAndSeparateAllyPayment(int before, bool skipRegular, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await http.GetFromJsonAsync<Tactable.Server.Content.PackageDef>("/api/packages/demo");
+        var board = new BoardState(package!.Maps[0], 1, "p2")
+        {
+            Trackers = [new("threat", "威胁值", "p1", before), new("threat-level", "威胁等级", "p1", 2)],
+            Story = new("book", "supplies", 1) { AllyThreatPayments = 1, SkipStatusThreatIncrease = skipRegular }
+        };
+        board.Effects.TrackerModifiers.Add(new("threat-level", 1, "round", "1"));
+        var room = new RoomState("room", "code", "测试房间", "campaign", package,
+            "supplies", DateTimeOffset.UtcNow, [], board);
+
+        Assert.Equal(expected, ModePreset.ThreatPerRound(room));
+        Assert.Equal(1, board.Story.AllyThreatPayments);
+        ModePreset.StartStatus(room, board);
+        Assert.Equal(expected, board.Trackers[0].Value - before);
+        Assert.Equal(0, board.Story.AllyThreatPayments);
+    }
+
+    [Theory]
     [InlineData(17, 3, false, 20, "增加 3 点威胁，17 → 20，已到上限")]
     [InlineData(18, 3, false, 20, "增加 2 点威胁，18 → 20，已到上限")]
     [InlineData(20, 3, false, 20, "威胁已到上限，保持 20 点")]
@@ -355,6 +380,7 @@ public sealed class StatusDeploymentTests
         var room = new RoomState("room", "code", "测试房间", "campaign", package,
             "supplies", DateTimeOffset.UtcNow, [], board);
 
+        Assert.Equal(after - before, ModePreset.ThreatPerRound(room));
         var text = ModePreset.StartStatus(room, board);
 
         Assert.Equal(after, board.Trackers[0].Value);
@@ -387,12 +413,13 @@ public sealed class StatusDeploymentTests
             await using var commander = new TableSession(app);
             var room = await StoryEngineTests.Start(client, hero.PlayerId, token);
             await commander.Join(room, "指挥员", "p1", token);
-            await hero.Connect(room, "运输队", token);
+            Assert.Null((await hero.Connect(room, "运输队", token)).ThreatPerRound);
             await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = level }, token);
             await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = before }, token);
             if (blocked)
             {
                 var hidden = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
+                Assert.Null((await hero.View(view => view.Seq == hidden.Seq, token)).ThreatPerRound);
                 Assert.Contains(hidden.Log, entry => entry.Text.Contains("暂停增长"));
             }
             var status = await hero.Apply(new { type = "round.end" }, token);
