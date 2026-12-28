@@ -150,7 +150,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var board = rules.Board;
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}{report?.CostText()}", audience, report);
+        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)}{LogLocation.To(rules.Room, board, end.X, end.Y)}{report?.CostText()}", audience, report);
         if (MovementPointsOnly)
             return;
         if (UsesActionWindow)

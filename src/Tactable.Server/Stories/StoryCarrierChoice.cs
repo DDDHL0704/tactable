@@ -54,13 +54,28 @@ internal sealed partial class StoryEngine
     private StoryLog AdjustFigure(StoryAction action, FigureView figure, string? audience = null)
     {
         var damage = action.DamageDice is { } dice ? RollFigureDamage(dice, figure, audience) : action.Damage ?? 0;
-        FigureDamage.AdjustFromStory(batch!, figure, damage, action.Strain ?? 0,
+        var adjusted = FigureDamage.AdjustFromStory(batch!, figure, damage, action.Strain ?? 0,
             action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], audience);
+        var points = 0;
         if (action.MovementPoints.ValueKind != JsonValueKind.Undefined
             && board.Figures.Find(item => item.Id == figure.Id) is { } updated)
-            AddMovementPoints(updated, action.MovementPoints);
+            points = AddMovementPoints(updated, action.MovementPoints);
         var visibility = StoryVisibility.CanSeeFigure(board, figure.Id, "p2") ? audience : "p1";
-        return new(action.Type, $"调整 {figure.Label} 的伤害、体力、状态或移动点", visibility);
+        var changes = new List<string>();
+        if (adjusted.Damage != figure.Damage)
+            changes.Add(adjusted.Damage > figure.Damage ? $"受到 {adjusted.Damage - figure.Damage} 点伤害"
+                : $"恢复 {figure.Damage - adjusted.Damage} 点伤害");
+        if (adjusted.Strain != figure.Strain)
+            changes.Add(adjusted.Strain > figure.Strain ? $"受到 {adjusted.Strain - figure.Strain} 点疲劳"
+                : $"恢复 {figure.Strain - adjusted.Strain} 点疲劳");
+        foreach (var id in adjusted.Conditions.Except(figure.Conditions))
+            changes.Add($"进入{FigureConditionHooks.ConditionName(room.Package, id)}");
+        foreach (var id in figure.Conditions.Except(adjusted.Conditions))
+            changes.Add($"解除{FigureConditionHooks.ConditionName(room.Package, id)}");
+        if (points != 0)
+            changes.Add(points > 0 ? $"获得 {points} 个移动点" : $"失去 {-points} 个移动点");
+        var text = changes.Count == 0 ? "没有变化" : string.Join("，", changes);
+        return new(action.Type, $"{figure.Label}{text}", visibility);
     }
 
     private StoryLog? StartCarrierChoice(StoryAction action, string? timing)

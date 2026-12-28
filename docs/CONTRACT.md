@@ -1397,6 +1397,8 @@ type Roll = {
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
 
+新战报文字用公开区域名描述位置，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
+
 移动战报的 `movement.path` 从起点开始，按实际顺序列出每步底座左上角和宽高，原地转向也占一步。逐格移动在结束时给完整路线，未走的部分不计。普通、插入和效果移动用 `move`，推动用 `push`，直接放置和手动摆放用 `place`，只列起终点，备战区坐标为空。路径跟随战报可见性，看不到棋子时不发。旧记录可无此字段，撤销后按 `undone` 忽略。
 
 `cost` 是移动点总花费，已含困难地形的 `difficultExtra` 和穿过敌方占格的 `enemyExtra`。不花移动点时三项都是 0。`QueryReach` 返回同一口径。`figure.move` 的 `moveCosts` 和 `rotationDetails` 分别与 `cellOptions` 和 `rotationOptions` 同序。插入移动等按点选落点的待选可带 `moveCost`。

@@ -127,8 +127,7 @@ internal static class OpeningHeroPlacement
             BoardActions.DeploymentPush(rules, figure);
         }
         var group = rules.Board.Groups.Single(item => item.Id == placement.GroupId);
-        var cells = string.Join("、", selected.Select(cell => CellLabel.For(cell.X, cell.Y)));
-        rules.Log("deploy", $"部署英雄 {group.Label} 到{cells}。");
+        rules.Log("deploy", $"部署英雄 {group.Label}{LogLocation.To(rules.Room, rules.Board, selected)}。");
         OfferNext(rules, placement.RemainingGroupIds);
     }
 

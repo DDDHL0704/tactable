@@ -21,7 +21,7 @@ internal sealed partial class EffectExecution
         var token = Board.Tokens[index];
         // 效果翻回背面时没有人能单独偷看，双面标记本来就公开。
         Board.Tokens[index] = TokenFaces.Turn(token, !token.FaceUp, null);
-        rules.Log("token.flip", $"{EffectLabel}，{token.Label}（{CellLabel.For(token.X, token.Y)}）翻到{(token.FaceUp ? "背面" : "正面")}");
+        rules.Log("token.flip", $"{EffectLabel}，{token.Label}翻到{(token.FaceUp ? "背面" : "正面")}");
         state.Changed = true;
     }
 
