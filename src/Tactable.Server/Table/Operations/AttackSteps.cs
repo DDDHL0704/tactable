@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 
@@ -5,7 +6,13 @@ namespace Tactable.Server.Table;
 
 public sealed record AttackSteps(DieSource[] AttackSources, AttackBonus[] Modifiers,
     StepAccuracy Accuracy, StepSurge Surge, SpentSurge[] SurgesSpent, StepDamage Damage,
-    StepReroll[] Rerolls, StepHealth? Target, StepOther[] Others, StepCondition[] Conditions);
+    StepReroll[] Rerolls, StepHealth? Target, StepOther[] Others, StepCondition[] Conditions)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewDie[]? RemovedAttackDice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewDie[]? RemovedDefenseDice { get; init; }
+}
 public sealed record DieSource(int DieIndex, string Source);
 public sealed record StepAccuracy(int Dice, int Modifiers, int Surge, int Total, int? Need);
 public sealed record StepSurge(int Dice, int Modifiers, int Evaded, int Spent, int Left);
@@ -118,6 +125,10 @@ internal sealed partial class BoardActions
             spent, new(attack.Sum(f => f.Damage), m.Damage, spent.Sum(s => s.Damage),
                 defense.Sum(f => f.Block) + m.Block, EffectivePierce(m) + spent.Sum(s => s.Pierce),
                 resolution?.Outcome?.Damage ?? roll.Tally?.NetDamage ?? 0),
-            CurrentAttack.StepRerolls, target, prior?.Others ?? [], prior?.Conditions ?? []);
+            CurrentAttack.StepRerolls, target, prior?.Others ?? [], prior?.Conditions ?? [])
+        {
+            RemovedAttackDice = prior?.RemovedAttackDice,
+            RemovedDefenseDice = prior?.RemovedDefenseDice
+        };
     }
 }

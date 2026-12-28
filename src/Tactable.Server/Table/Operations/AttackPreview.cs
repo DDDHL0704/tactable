@@ -9,7 +9,8 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record PreviewWeapon(string? CardId, string? Name, string Type, int? Reach);
-internal sealed record PreviewDie(string DieId, string? Source = null);
+public sealed record PreviewDie(string DieId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
 internal sealed record PreviewSurge(int Cost, string Label);
 internal sealed record DiceSelection(int Count, string[] Options);
 public sealed record AttackBonus(string Field, int Amount, string? Source = null);
@@ -21,6 +22,10 @@ internal sealed record AttackPreview(long ViewOrder, bool CanSubmit, string? Rea
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DiceSelection? NeedsDiceChoice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewDie[]? RemovedAttackDice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewDie[]? RemovedDefenseDice { get; init; }
 
     internal static AttackPreview Denied(long order, string reason) =>
         new(order, false, reason, new(null, null, "melee", null), null, null, [], [], [], [], null, null, []);
@@ -212,6 +217,8 @@ internal sealed partial class BoardActions
         return preview with
         {
             AttackDice = attack.Select(DescribeDie).ToArray(),
+            RemovedAttackDice = roll.Steps?.RemovedAttackDice,
+            RemovedDefenseDice = roll.Steps?.RemovedDefenseDice,
             DefenseDice = defense.Select((d, i) => DescribeDie(d, attack.Length + i)).ToArray(),
             Modifiers = DescribeAttack(roll).Modifiers,
             Surges = abilities.Select(a => new PreviewSurge(a.Cost, SurgeLabel(CurrentAttack, ChoiceIndex(a.Id), false))).ToArray(),
