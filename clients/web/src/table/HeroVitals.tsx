@@ -49,6 +49,24 @@ export function HeroVitals({ figure: f, face, pkg, xp }: { figure: Figure; face:
   );
 }
 
+/** 部署卡（指挥官方的组、英雄方的盟友）上常驻的一行：走多远、拿什么骰打。 */
+export function UnitBasics({ face, pkg }: { face: Face; pkg: ContentPackage }) {
+  const attacks = face.weapons?.length ? face.weapons : [{ id: face.id, name: "", attack: face.attack }];
+  return (
+    <div className="unit-basics">
+      <span>
+        <small>速度</small>
+        {face.speed}
+      </span>
+      {attacks.map((w) => (
+        <span key={w.id} title={`${w.name}${w.attack.type === "melee" ? "近战" : "远程"}攻击骰`}>
+          <DiceRow pkg={pkg} ids={w.attack.dice} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** 手上能用的武器，一件一行；没有武器牌时写单位自己的攻击。 */
 export function HeroWeapons({ face, pkg }: { face: Face; pkg: ContentPackage }) {
   const held = face.weapons?.length ? face.weapons : [{ id: face.id, name: face.attack.type === "melee" ? "近战" : "远程", attack: face.attack }];

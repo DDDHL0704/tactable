@@ -101,13 +101,15 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
   const { zone, move, exhaust, remove, use } = cardOps(view, seat, run);
-  const deck = zone("deck");
+  // 0 张的牌堆不摆：战役里英雄方没有牌库，摆着只是一排看不懂的 0。遭遇战的牌库抽空了要看得出来，留着。
+  const some = (z: Zone | undefined) => (z && z.count > 0 ? z : undefined);
+  const deck = view.mode === "campaign" ? some(zone("deck")) : zone("deck");
   const hand = zone("hand");
-  const discard = zone("discard");
+  const discard = some(zone("discard"));
   const play = zone("play");
   const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0 && !slotted?.some((id) => z.id === heroZoneId(seat, id)));
   // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
-  const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
+  const supply = seat === "p2" ? some(view.zones.find((z) => z.id === SUPPLY_DECK)) : undefined;
   const mine = view.you === seat;
   // 有待选时服务器只收选择和撤销（choicePending），牌区只留看，抽牌、洗牌和牌上的按钮先收起。
   // 组军期也只看：指令牌、升级牌按整份方案换，抽到手上确认不了。
@@ -146,6 +148,10 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
 
   const zoneRef = useRef<HTMLDivElement>(null);
   useRevealNew(zoneRef, view.zones.filter((z) => z.owner === seat), act);
+  // 手机上牌区很长，点开的弃牌排在屏幕外面，看着像没反应：滚到看得见，本来就看得见的不动。
+  useEffect(() => {
+    if (showDiscard) zoneRef.current?.querySelector(".card-row.discard")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [showDiscard]);
   const uses = useMemo(() => (act ? usesByCard(view) : undefined), [view, act]);
 
   const row = (kind: Shown, z: Zone | undefined, hero?: boolean) => {
@@ -180,7 +186,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
       {supply && (
         <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取物资箱时从这里抽`}>
           <i className="card-back supply" />
-          <b>{supply.count}</b>
+          补给 <b>{supply.count}</b>
         </span>
       )}
       {deck && (
@@ -200,9 +206,9 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
         </button>
       )}
       {discard && !roster && (
-        <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
+        <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} onClick={() => setShowDiscard((v) => !v)}>
           <i className="card-face" />
-          <b>{discard.count}</b>
+          弃牌 <b>{discard.count}</b>
         </button>
       )}
     </div>
@@ -643,6 +649,8 @@ export function CardRow(p: {
           const off = p.disabled || c.disabled;
           // 横置（这一轮用过，激活开始时自动复位）和本任务用掉（到任务结束都不能再用）分开画。
           const spent = Boolean(c.exhaustedForTask);
+          // 单张停用的是剧情扣下的（整区停用是英雄退出）：盖上章，和用掉的一样压暗，免得以为坏了。
+          const held = Boolean(c.disabled) && !p.disabled && !spent;
           // 借来打出、还在本方场上的牌（#1034）照原属方的颜色画。
           const color = c.commandReturnSeat ?? p.seat;
           // 复制别的指令牌打出的（#1048）：牌面画被复制的那张，按它结算；角上标“复制”，放大时写明实体牌。
@@ -655,7 +663,7 @@ export function CardRow(p: {
             <li
               key={c.id}
               data-card={c.id}
-              className={["mini-card", color, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", howOf(c)?.lit && "playable", pinned?.id === c.id && "open"]
+              className={["mini-card", color, c.exhausted && !spent && "exhausted", (spent || held) && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && !held && "disabled", howOf(c)?.lit && "playable", pinned?.id === c.id && "open"]
                 .filter(Boolean)
                 .join(" ")}
               tabIndex={def ? 0 : undefined}
@@ -681,6 +689,8 @@ export function CardRow(p: {
               ) : null}
               {spent ? (
                 <i className="card-stamp">本任务已用</i>
+              ) : held ? (
+                <i className="card-stamp">暂扣</i>
               ) : isManual(c) ? (
                 <i className="card-flag" title="效果按牌面自己处理">
                   手动

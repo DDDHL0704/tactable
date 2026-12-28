@@ -13,6 +13,52 @@ namespace Tactable.Server.Tests;
 
 public sealed class EffectRuntimeTests
 {
+    [Fact]
+    public async Task ActivationButtonsUseNamesAndDisambiguateOnlyAvailableActions()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var signal = Effect("signal", "unit", Unit, RuleTiming.EffectActivate, """{"type":"score","points":1}""") with
+        {
+            Mode = "activated", NameZh = "校准信号盘", Hint = new("Tune", "花 1 个行动校准信号盘。"),
+            TextZh = "校准后得 1 分。", Cost = new("action", 1)
+        };
+        var card = signal with
+        {
+            Id = "dial", Source = new("card", "dial-card"), NameZh = null, Cost = null,
+            Hint = new("Turn", "转动刻度盘得 1 分。"), TextZh = "操作：转动刻度盘。"
+        };
+        var left = card with { Id = "left", NameZh = "调节刻度", Hint = null, TextZh = "向左调一格。" };
+        var right = left with { Id = "right", Hint = new("Turn right", "向右调一格。"), TextZh = "顺时针转动。" };
+        var task = signal with
+        {
+            Id = "station", Source = new("scenario", "supplies") { ActivationActor = true },
+            Hint = new("Check", "花 1 个行动检查台站。")
+        };
+        var room = TestRoom(package with
+        {
+            Cards = [.. package.Cards, new("dial-card", "Dial", "tool", null, null, null, null) { NameZh = "演习刻度盘" }],
+            Effects = [signal, signal with { Id = "other", Source = new("unit", Enemy) }, card, left, right, task]
+        });
+        var board = room.Board;
+        board.Figures.Add(NoticeFigure("actor", "group", "p1", Unit, 1, 1));
+        board.Groups.Add(new("group", "p1", Unit, "演习组", false, ["actor"]));
+        board.Activation = new("group", "p1", "actor", 2, []);
+        board.Zones.Add(new("tools", "p1", "play", "场上", "all", [new("dial", "dial-card", true, false)]));
+        var options = EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).ToDictionary(o => o.Label);
+
+        Assert.Equal("花 1 个行动校准信号盘。", options["校准信号盘"].Description);
+        Assert.Equal("1 个行动", options["校准信号盘"].Cost);
+        Assert.Equal("转动刻度盘得 1 分。", options["演习刻度盘"].Description);
+        Assert.Equal("dial", options["演习刻度盘"].CardId);
+        Assert.Contains("向左调一格。", options.Keys);
+        Assert.Contains("向右调一格。", options.Keys);
+        Assert.Null(options["花 1 个行动检查台站。"].Cost);
+        Assert.Equal(task.TextZh, options["花 1 个行动检查台站。"].Description);
+    }
+
     [Theory]
     [InlineData(2, 2, 0, 2)]
     [InlineData(8, 4, 3, 5)]

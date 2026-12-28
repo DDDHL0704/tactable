@@ -141,7 +141,9 @@ export function attackPreview(v: TableView, r: AttackPreviewRequest): AttackPrev
   const dice = r.attackDice ?? [];
   const found: Case | undefined =
     r.attackerFigureId === "f11"
-      ? { surges: [{ cost: 1, label: "+1 伤害" }], distance: 3, defenseDice: [agile], attackDice: dice.map((dieId) => ({ dieId })), odds: PICKS[[...dice].sort().join()] ?? null, ...(dice.length ? {} : { needsDiceChoice: { count: 2, options: ["atk-heavy", "atk-precise"] } }) }
+      ? dice.length
+        ? { surges: [{ cost: 1, label: "+1 伤害" }], distance: 3, defenseDice: [agile], attackDice: dice.map((dieId) => ({ dieId })), odds: PICKS[[...dice].sort().join()] ?? null }
+        : { distance: 3, odds: null, needsDiceChoice: { count: 2, options: ["atk-heavy", "atk-precise"] } } // 没挑够时服务器只给距离，防御骰是空的
       : seat === "p1"
         ? BY_P1[r.target.id]
         : BY_P2[r.target.id === "f12" ? `f12 ${r.cell?.x === 5 ? "near" : r.cell?.y === 5 ? "hidden" : "far"}` : `${r.target.id} ${r.weaponCardId ?? "w1"}`];

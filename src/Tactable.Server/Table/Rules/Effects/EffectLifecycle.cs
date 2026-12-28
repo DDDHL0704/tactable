@@ -139,20 +139,47 @@ internal static partial class EffectRuntime
         if ((action.ActiveSeat != seat || !CanActivateNormally(rules) && !InOptionalDeployment(rules))
             && (!InFigureActivation(rules) || !room.Package.Effects.Any(effect => effect.Source.DuringAnyActivation)))
             return [];
-        return AvailableActivations(rules)
+        var buttons = AvailableActivations(rules)
             .Where(effect => action.ActiveSeat == seat || effect.Definition.Source.DuringAnyActivation)
-            .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true)
-                { Description = Description(effect), Cost = CostLabel(effect),
-                    CardId = effect.Definition.Source.Kind == "card" ? effect.CardId : null });
+            .Select(effect => (Effect: effect, Label: ButtonLabel(effect))).ToArray();
+        // 只比较本席此刻能用的按钮，不能让隐藏或不可用的能力影响显示。
+        var counts = buttons.CountBy(button => button.Label).ToDictionary();
+        return buttons.Select(button =>
+        {
+            var (effect, label) = button;
+            var def = effect.Definition;
+            var text = def.TextZh ?? def.Text;
+            string? description = def.Source.Kind is "scenario" or "mission" ? text : null;
+            if (def.Source.Kind is "unit" or "card")
+            {
+                var hint = def.Hint?.TextZh ?? def.Hint?.Text;
+                description = !string.IsNullOrWhiteSpace(hint) && hint != label ? hint : text;
+                if (counts[label] > 1 && description is { Length: > 0 })
+                    label = description;
+            }
+            return new ActionOptionView(effect.Id, "effect.activate", label, true)
+            {
+                Description = description is { Length: > 0 } && description != label ? description : null,
+                Cost = CostLabel(effect, label),
+                CardId = def.Source.Kind == "card" ? effect.CardId : null
+            };
+        });
     }
 
-    // 牌和单位的文字前端查得到，任务效果不在公开内容包里，要带上。
-    private static string? Description(ActiveEffect effect) =>
-        effect.Definition.Source.Kind is "scenario" or "mission"
-            && (effect.Definition.TextZh ?? effect.Definition.Text) is { Length: > 0 } text && text != effect.PromptLabel ? text : null;
+    private static string ButtonLabel(ActiveEffect effect)
+    {
+        var def = effect.Definition;
+        if (def.Source.Kind is not ("unit" or "card"))
+            return effect.PromptLabel;
+        if (!string.IsNullOrWhiteSpace(def.NameZh))
+            return def.NameZh.Trim();
+        if (!string.IsNullOrWhiteSpace(def.Name))
+            return def.Name.Trim();
+        return def.Source.Kind == "card" ? effect.Label : effect.PromptLabel;
+    }
 
     // 按钮名里已经写了的不重复给。
-    private static string? CostLabel(ActiveEffect effect)
+    private static string? CostLabel(ActiveEffect effect, string label)
     {
         if (effect.Definition.Cost is not { } cost)
             return null;
@@ -164,7 +191,7 @@ internal static partial class EffectRuntime
             parts.Add($"{cost.MovementPoints} 移动点");
         if (cost.Strain is > 0)
             parts.Add($"{cost.Strain} 疲劳");
-        return parts.Count == 0 || parts.All(part => effect.PromptLabel.Contains(part, StringComparison.Ordinal))
+        return parts.Count == 0 || parts.All(part => label.Contains(part, StringComparison.Ordinal))
             ? null : string.Join("、", parts);
     }
 

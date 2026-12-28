@@ -1127,6 +1127,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 界面上 accuracy 写作距离。自动攻击的骰卡增加 `steps?: AttackSteps`，待选期间显示当前进度，结算后显示最终结果。手动掷骰和旧存档可能没有此字段。骰子下标从 0 开始，对应当前 `dice`，含防御骰。看不到来源时只显示通用说明。额外受伤和状态只列公开棋子。
 
+攻击预览和骰卡步骤的来源文字只用公开信息。攻方或目标棋子自身的能力只写能力名，其他棋子支援时写“棋子名「能力名」”。无能力名时沿用棋子名。待选的结构化来源见 `ChoiceSource`，能力名与战报取法一致，不用效果编号代替。
+
 攻击预览和骰卡步骤中的 `removedAttackDice`、`removedDefenseDice` 按实际移除顺序逐颗列出，包含选定移除的攻击骰和被清空的防御骰。没有移除时省略，旧记录也可能没有。来源只写公开名称，无法公开时省略 `source`。剩余骰池已扣除这些骰子。换骰只在新骰上标来源，不计入移除。
 
 ```ts
@@ -1366,7 +1368,8 @@ type ChoiceView = {
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
                 selectedCells: { x: number; y: number }[] };
 };
-type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string };
+// 仅棋子来源有能力名时给 ability。label 仍是棋子名（含编号）。来源对本席不可见时整个 source 省略。
+type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string; ability?: string };
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack" | "test"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
@@ -1418,7 +1421,9 @@ type Roll = {
 
 大型棋子优先保持朝向，沿正交路线推到最近空位。没有可达的推移落点时，改为按原底座到新底座的最小格距找合法放置位置，允许换朝向。此时待选的 `cell` 是左上格，选项文字列出全部占格。同一左上格可能有不同朝向，按选项编号提交。
 
-`effect.activate` 可带 `cost` 和 `description`。`cost` 是费用文字，例如 `"1 个行动、1 疲劳"`，只写行动、移动点和疲劳，按钮名里已经写了的不给。`description` 是任务效果的说明，例如 `"和相邻的信标联络，得 2 分。"`。牌和单位的说明仍从内容包里查，这里不给。
+`available` 里的 `effect.activate` 用 `label` 作为按钮文字。单位和牌优先用能力名（`nameZh`、`name`），没有能力名时牌用牌名，单位沿用原提示。本席同时可用的按钮重名时，重名的单位和牌改用各自的整句说明。任务和场景仍用原提示。询问、排序和插入行动的待选不随按钮缩短。
+
+可选的 `description` 给出按钮没写全的说明。单位和牌先用 `hint`，没有或与按钮相同时用正文（`textZh`、`text`）。任务和场景仍用正文。说明为空或与最终按钮文字相同时省略。`cost` 仍单独给出行动、移动点和疲劳费用，例如 `"1 个行动、1 疲劳"`。最终按钮文字已写全费用时省略。
 
 开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 

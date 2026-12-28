@@ -198,7 +198,11 @@ public sealed record ChoiceView(int OptionCount,
     public ChoiceSourceView? Source { get; init; }
 }
 // Kind 是 card、unit、condition 或 mission，Id 是对应的内容编号。
-public sealed record ChoiceSourceView(string Kind, string Id, string Label);
+public sealed record ChoiceSourceView(string Kind, string Id, string Label)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ability { get; init; }
+}
 public sealed record AgendaReturnCardView(string CardDefId, string Label);
 public sealed record PlacementChoiceView(string FigureId, string FigureLabel, int Index, int Total, Cell[] SelectedCells);
 public sealed record ActionNoticeView(string Id, string Text);

@@ -6,7 +6,9 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
+import { around, closeUp, READ_CELL, shortTop, spreads, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
+import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { onLitCell, pressedOn, type Aim } from "./tap";
@@ -31,16 +33,21 @@ export type MapViewProps = {
    * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
    * 带 tokenId 的（剧情检定选目标标记，#666）同格叠着几枚时，准星只框那一枚。
    * 带 cell 的是站着棋子的待选落点（#833、#851），框成可落格的颜色，不是攻击准星。
+   * 带 seek 的只是告诉人“目标说的是这几个”，不能点选，用强调色画。
    */
-  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean }[];
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean }[];
   /** 轮末逐枚移动危险标记时正在挪的那枚（#1060）：单独描一圈，和它能去的可落格对上。 */
   movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
   focus?: { x: number; y: number }[];
   /** 顺带想露出来的一大片（全部可走的格子）：不用缩放、挪一下就都看得见时按它挪，不行就只管 focus。 */
   focusWide?: { x: number; y: number }[];
+  /** focus 只是一批候选里正指着的那个时，整批在这里：一屏放不放得下按整批算，指来指去地图不会一缩一放。 */
+  focusSpan?: { x: number; y: number }[];
   /** focus 是对方刚动过的地方：平滑地跟过去，四周多留一点；平面图上格子太小时放大到看得清。 */
   glide?: boolean;
+  /** 该自己动了、又没在跟着对方看：变成真时地图放回默认取景。 */
+  settled?: boolean;
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
   topInset?: number;
   /** 状态条本身（不含提示行、待选区）的下沿，像素。整图适配时地图放在它下面；没给就按一行估。 */
@@ -54,7 +61,11 @@ export type MapViewProps = {
   refitKey?: string;
   /** 正在行动的棋子：换了就把给待选区、详情让位时缩小或挪偏的地图放回来。 */
   turnKey?: string;
-  /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
+  /** 地图大到放整张看不清棋子时，默认取景对准这些格子（见 frameMap 的 closeUp）。 */
+  home?: { x: number; y: number }[];
+  /** 这些格子周围还想露出几格。 */
+  homeRing?: number;
+  /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来，忘掉玩家拖过的视角，先看整张图；大地图再点一次回到棋子跟前。 */
   resetView?: MutableRefObject<(() => void) | null>;
   /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
   turnView?: MutableRefObject<((cw: boolean) => void) | null>;
@@ -105,6 +116,8 @@ export type MapViewProps = {
   onTokenDrop?: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
+  /** 鼠标指着的棋子、标记或门换了（没指着是 null）：旁边写出它的名字，见 MapTip。 */
+  onPoint?: (at: Pointed | null) => void;
   /** 点门（传点中的门边和落点那一格）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
   onDoorClick?: (edgeId: string, at?: { x: number; y: number }) => void;
   /** 现在点哪里有结果：指尖落在这些格子里时，不让给旁边的门和标记，见 tap.ts。 */
@@ -385,6 +398,12 @@ const fitCells = ([x0, x1, y0, y1]: readonly [number, number, number, number], w
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
+/**
+ * 整张图从地图区顶上多少像素往下摆。base 是状态条本身占的，below 是连同展开的待选区；scaleAt 算出从那里往下摆时图有多大。
+ * 待选区开着时让开它（开局选部署英雄时部署区常在图顶上）；让开会把图缩到六成以下时不让，宁可盖住一点。2D、3D 共用。
+ */
+export const fitTop = (base: number, below: number, scaleAt: (top: number) => number) => (below > base && scaleAt(below) >= scaleAt(base) * 0.6 ? below : base);
+
 export function MapView(props: MapViewProps) {
   const { map } = props;
   const boxRef = useRef<HTMLDivElement>(null);
@@ -412,7 +431,15 @@ export function MapView(props: MapViewProps) {
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
-  const fitRef = useRef<((grow?: boolean) => boolean) | null>(null);
+  const fitRef = useRef<((how?: "grow" | "force") => boolean) | null>(null);
+  const homeRef = useRef({ cells: props.home, ring: props.homeRing });
+  homeRef.current = { cells: props.home, ring: props.homeRing };
+  /** 玩家点过按钮要看整张图：大地图也不裁，直到再点一次。 */
+  const whole = useRef(false);
+  /** 要露出来的格子散得一块装不下（找目标、挑部署区）：先放整张图，选完再回来。 */
+  const spread = useRef(false);
+  /** 上次取景框住的是哪一块；tiny 是整张放进来看不清，close 是这次只取了一块。 */
+  const framed = useRef({ y: 0, tiny: false, close: false, top: 0 });
   // 自动适配了几次：适配会把视角摆回整图，要露出来的格子得再让一次（见下面的 focus）。
   const [fits, setFits] = useState(0);
   // 先同步改 ref：WASD 每帧、适配后紧跟着的露格子都在上一次的基础上接着挪，等不到重新渲染。
@@ -464,32 +491,54 @@ export function MapView(props: MapViewProps) {
     const saved = saveKey ? sessionStorage.getItem(saveKey) : null;
     userMoved.current = saved !== null;
     if (saved) putView(JSON.parse(saved));
-    // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。返回有没有动。
-    const fit = (grow = false) => {
+    // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。force：玩家点了按钮，一定重摆。返回有没有动。
+    const fit = (how?: "grow" | "force") => {
       if (userMoved.current) return false;
       const { width, height } = box.getBoundingClientRect();
       if (width === 0 || height === 0) return false;
-      const b = boundsRef.current;
+      const all = boundsRef.current;
+      // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
+      // 只露出几格的小图不放得太大，免得一格占半个屏幕。
+      const scaleAt = (top: number) => Math.min(1.5, Math.min(width / (all.w * CELL), (height - top) / (all.h * CELL + 12)) * 0.92);
+      const [base, below] = [hudSpaceRef.current, topInsetRef.current + 6];
+      const now = goal.current ?? viewRef.current;
+      // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
+      const tiny = scaleAt(base) * CELL < TINY_CELL;
+      const close = tiny && !whole.current && !spread.current;
+      const top = shortTop(base, below, spread.current, close) ?? fitTop(base, below, scaleAt);
+      const k = close ? READ_CELL / CELL : scaleAt(top);
+      const [cols, rows] = [(width * 0.92) / READ_CELL, ((height - top) * 0.92) / READ_CELL - 12 / CELL];
+      const home = around(homeRef.current.cells ?? [], homeRef.current.ring ?? 0, all, cols, rows);
+      const b = close ? closeUp(all, cols, rows, home) : all;
+      // 只取一块时，要看的棋子都还露着、也没被缩小，就不动。
+      const shown = (c: { x: number; y: number }) => {
+        const [x, y, s] = [now.tx + c.x * CELL * now.k, now.ty + c.y * CELL * now.k, CELL * now.k];
+        return x >= 0 && x + s <= width && y >= top && y + s <= height;
+      };
+      // 跟着对方看时没有要看的棋子，交给跟随；场上没有自己的棋子时照样重摆，不能当成都露着。
+      const mine = home.filter((c) => within(b, c));
+      const steady = !homeRef.current.cells || (mine.length > 0 && mine.every(shown));
+      // 状态条收短了，地图上面空出一格多、下面却被切掉：挪上去就能多露几格。
+      const [north, south] = [now.ty + all.y * CELL * now.k, now.ty + (all.y + all.h) * CELL * now.k];
+      const slack = how === "grow" && north - top > CELL * now.k && south > height + (CELL * now.k) / 3;
+      if (close && framed.current.close && how !== "force" && now.k >= k * 0.9 && steady && !slack) return false;
       const mw = b.w * CELL;
       const mh = b.h * CELL + 12;
-      // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
-      // 待选区开着时也让开它（开局选部署英雄时部署区常在图顶上）；待选区太高、让开后地图不到一半高时不让，免得图缩得太小。
-      const below = topInsetRef.current + 6;
-      const top = below > hudSpaceRef.current && height - below >= height * 0.5 ? below : hudSpaceRef.current;
-      // 只露出几格的小图不放得太大，免得一格占半个屏幕。
-      const k = Math.min(1.5, Math.min(width / mw, (height - top) / mh) * 0.92);
-      const now = viewRef.current;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;
-      const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > CELL * now.k;
-      if (grow && !cut && k < now.k * 1.1) return false;
-      putView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
+      const cut = Math.max(-now.tx - b.x * CELL * now.k, top - now.ty - b.y * CELL * now.k, right - width, bottom - height) > (CELL * now.k) / 3;
+      if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
+      // 只取一块时换个地方看是滑过去的，不然棋子走出画面那一下找不着北。
+      const pan = close && framed.current.close && how === "grow" && !reducedMotion();
+      framed.current = { y: b.y, tiny, close, top };
+      (pan ? glideTo : putView)({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
       return true;
     };
     fitRef.current = fit;
     fit();
-    const ro = new ResizeObserver(() => fit());
+    // 窗口变了、取景没动：候选可能被裁掉一截，或一屏放不下了，下面露格子的照新尺寸再算一次。
+    const ro = new ResizeObserver(() => void (fit() || userMoved.current || setFits((n) => n + 1)));
     ro.observe(box);
     return () => ro.disconnect();
   }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
@@ -499,28 +548,43 @@ export function MapView(props: MapViewProps) {
   // 待选区展开后盖住了地图上沿：没手动动过地图就重新适配到它下面。收起时不放大回去，免得每个待选都让地图一缩一放；
   // 下次换阶段适配时再按当时的状态条摆。
   const topInset = props.topInset ?? 0;
+  // 只取了一块的不缩放，高了矮了都看一眼：棋子被盖住、或上面空出来了就滑过去。
   useEffect(() => {
     const { k, ty } = viewRef.current;
-    if (!userMoved.current && topInset + 6 > ty + boundsRef.current.y * CELL * k + 1) fitRef.current?.();
+    if (framed.current.close) {
+      if (!props.glide) fitRef.current?.("grow");
+    } else if (!userMoved.current && topInset + 6 > ty + framed.current.y * CELL * k + 1) fitRef.current?.();
   }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
   useEffect(() => void fitRef.current?.(), [props.refitKey]);
-  // 给很高的待选区让位时缩小的地图、避开详情时挪出画面一格以上的地图，换了人行动就放回来，每轮到一枚棋子最多放一次。
+  // 给很高的待选区让位时缩小的地图、避开详情时挪出画面小半格以上的地图，换了人行动就放回来，每轮到一枚棋子最多放一次。
   // 平常的一两行待选缩得少，不到一成就不动，免得每次激活都跳。待选区收起比换人晚一拍，所以也跟着 topInset 再看一次。
-  const turn = useRef({ key: props.turnKey, refitted: true });
+  // 跟着对方看时不动，免得和播报抢镜头；看完、该自己动了再放回来。
+  const settled = Boolean(props.settled);
+  const turn = useRef({ key: props.turnKey, settled, refitted: true });
   useEffect(() => {
-    if (turn.current.key !== props.turnKey) turn.current = { key: props.turnKey, refitted: false };
-    if (!turn.current.refitted && fitRef.current?.(true)) turn.current.refitted = true;
-  }, [props.turnKey, topInset]);
+    const was = turn.current;
+    if (was.key !== props.turnKey || (settled && !was.settled)) was.refitted = false;
+    [was.key, was.settled] = [props.turnKey, settled];
+    if (props.glide) return;
+    if (!was.refitted && fitRef.current?.("grow")) was.refitted = true;
+  }, [props.turnKey, topInset, props.glide, settled]);
 
-  // 复位视角（顶栏按钮）：忘掉存的视角，回到整张图适配。
+  // 只取了一块时，正在行动的棋子走出画面（或离边不到三格）就跟过去。
+  const homeKey = props.home?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  useEffect(() => {
+    if (framed.current.close && !props.glide) fitRef.current?.("grow");
+  }, [homeKey]);
+
+  // 复位视角（顶栏按钮）：忘掉存的视角，看整张图；已经是整张图了，大地图就回到棋子跟前。
   useEffect(() => {
     const ref = props.resetView;
     if (!ref) return;
     ref.current = () => {
+      whole.current = userMoved.current || !whole.current;
       userMoved.current = false;
       if (saveRef.current) sessionStorage.removeItem(saveRef.current);
-      fitRef.current?.();
+      fitRef.current?.("force");
     };
     return () => {
       ref.current = null;
@@ -530,14 +594,26 @@ export function MapView(props: MapViewProps) {
   // 待选要点的格子、交战双方被状态条或下沿的骰卡、详情、播报盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
   // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批格子再来、或盖住的那块变了时才会再挪。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const spanKey = props.focusSpan?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const wideKey = props.focusWide?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const dockKey = props.dock?.key ?? "";
   const measureDock = props.dock?.measure;
   useEffect(() => {
     const box = boxRef.current;
-    if (!box || !focusKey) return;
+    if (!box) return;
     const { width, height } = box.getBoundingClientRect();
-    const { k, tx, ty } = viewRef.current;
+    const below = topInset + 6;
+    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - Math.min(hudSpace, below)) * 0.92) / READ_CELL);
+    // 已经是整张、状态条又收短了的，也重摆一次。
+    if (wide !== spread.current || (wide && below < hudSpace && below < framed.current.top - 1)) {
+      spread.current = wide;
+      // 重新取景后 fits 加一，这里会再跑一遍。
+      if (framed.current.tiny && fitRef.current?.()) return;
+    }
+    if (!focusKey) return;
+    // 正滑着就从要滑到的地方算起，还得再挪也接着滑。
+    const { k, tx, ty } = goal.current ?? viewRef.current;
+    const place = goal.current && !reducedMotion() ? glideTo : putView;
     const parse = (key: string) => key.split(" ").map((c) => c.split(",").map(Number));
     const box2 = { width, height, top: topInset };
     const covers = measureDock?.() ?? [];
@@ -574,7 +650,7 @@ export function MapView(props: MapViewProps) {
       const [x0, x1, y0, y1] = frame(v, parse(wideKey));
       const [dx, dy, zoom] = clearShift([x0, x1, y0, y1], box2, covers);
       if (zoom === 1 && !under([x0 + dx, x1 + dx, y0 + dy, y1 + dy], covers) && x1 - x0 <= width && y1 - y0 <= height - topInset) {
-        if (dx || dy) putView({ k, tx: tx + dx, ty: ty + dy });
+        if (dx || dy) place({ k, tx: tx + dx, ty: ty + dy });
         return;
       }
     }
@@ -584,8 +660,8 @@ export function MapView(props: MapViewProps) {
       v = scaled(zoom);
       [dx, dy] = clearShift(frame(v), box2, covers);
     }
-    if (dx || dy || v.k !== k) putView({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
-  }, [focusKey, wideKey, topInset, dockKey, measureDock, fits]);
+    if (dx || dy || v.k !== k) place({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
+  }, [focusKey, spanKey, wideKey, topInset, dockKey, measureDock, fits]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
@@ -656,6 +732,7 @@ export function MapView(props: MapViewProps) {
     if (e.button !== 0) return;
     // 第二根手指落下就不是在拖棋子了（ZS-033）：以前会改成拖它按到的标记，第一根手指一松就把标记挪走。
     // 手指全部离开之前 isPrimary 一直是 false，中途换手指也不会又拖起来。
+    pointAt(null);
     if (drag.current || !e.isPrimary) return cancelDrag();
     let target = (e.target as Element).closest(TAPPABLE);
     // 指尖落在要点的亮格里：手机浏览器可能已经把 target 让给了旁边的门，按坐标重新认一次（RE-014）。用鼠标时两次认到的一样。
@@ -680,8 +757,22 @@ export function MapView(props: MapViewProps) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
+  // 鼠标正指着哪个棋子、标记或门，换了才说一声。按着拖的时候不说。
+  const pointed = useRef("");
+  const pointAt = (e: React.PointerEvent | null) => {
+    const el = e?.pointerType === "mouse" ? (e.target as Element).closest("[data-figure],[data-token],[data-door]") : null;
+    const kind = (["figure", "token", "door"] as const).find((k) => el?.hasAttribute(`data-${k}`));
+    const id = kind ? el!.getAttribute(`data-${kind}`)! : "";
+    if (pointed.current === `${kind}:${id}`) return;
+    pointed.current = `${kind}:${id}`;
+    if (!kind) return props.onPoint?.(null);
+    const [at, box] = [el!.getBoundingClientRect(), boxRef.current!.getBoundingClientRect()];
+    props.onPoint?.({ kind, id, x: at.left + at.width / 2 - box.left, y: at.top - box.top });
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (!d) pointAt(e);
     if (props.landing && e.pointerType === "mouse") {
       const c = cellAt(e.clientX, e.clientY);
       setOver((o) => (o?.[0] === c?.[0] && o?.[1] === c?.[1] ? o : c));
@@ -767,7 +858,12 @@ export function MapView(props: MapViewProps) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerLeave={() => setOver(null)}
+      onPointerLeave={() => {
+        setOver(null);
+        pointAt(null);
+      }}
+      // 滚轮一缩放，指着的东西就挪了位置：名字先收起，鼠标再动按新位置写。
+      onWheel={() => pointAt(null)}
       // 系统手势、来电打断时没有 pointerup。
       onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
@@ -806,7 +902,7 @@ export function MapView(props: MapViewProps) {
           {props.moments?.doors.map((d) => <DoorParting key={d.key} edgeId={d.edgeId} />)}
           {props.hints && <EdgeHints hints={props.hints} />}
           {props.foeTrail && <FoeTrailMarks trail={props.foeTrail} />}
-          {props.onDoorClick && <DoorHits map={map} hints={props.hints} />}
+          {props.onDoorClick && <DoorHits map={map} />}
           {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
@@ -824,6 +920,7 @@ export function MapView(props: MapViewProps) {
           )}
           {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
           <g className="hp-bars">
+            {props.tokens.map((t) => t.health != null && <TokenLife key={t.id} token={t} faded={dragging === t.id} zoom={view.k} place={tokenPlace.get(t.id)} />)}
             {byArea.map((f) => {
               // 上限读补偿后的 figures[].health，没发时按单位定义。
               const health = maxHealth(f, props.units.get(f.unitDefId));
@@ -833,7 +930,7 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} hints={props.hints} />}
+          {props.doors && <DoorBadges doors={props.doors} zoom={view.k} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.bursts?.map((b) => (
@@ -857,7 +954,7 @@ export function MapView(props: MapViewProps) {
                 const half = place ? (place.top ? CELL / 2 - 4 : 14) * place.s : CELL / 2 - 2;
                 const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
                 const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
-                return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
+                return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.seek ? " seek" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
               })}
             </g>
           )}
@@ -1119,7 +1216,7 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
  * 有板块贴图、门的标注藏起来时也能点，和 3D 一样。
  * 它和门中间的小牌盖住了通行提示那一层，谁能穿过要由它们自己说。
  */
-export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
+export function DoorHits({ map }: { map: MapDef }) {
   return (
     <g>
       {map.edges
@@ -1128,12 +1225,7 @@ export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
           const s = edgeSegment(e.id);
           if (!s) return null;
           const [x1, y1, x2, y2] = s.map((v) => v * CELL);
-          const hint = edgeHint(hints, e.id);
-          return (
-            <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2}>
-              {hint && <title>{hint}</title>}
-            </line>
-          );
+          return <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2} />;
         })}
     </g>
   );
@@ -1144,24 +1236,27 @@ export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
  * 门边常站着棋子，小牌压在棋子上面画，免得被挡住。
  * 开着的门不能攻击、锁也不起作用，不标。
  */
-function DoorBadges({ doors, hints }: { doors: DoorObject[]; hints?: MapHint[] }) {
+function DoorBadges({ doors, zoom }: { doors: DoorObject[]; zoom: number }) {
   return (
     <g>
       {doors
         .filter((d) => !d.open && (d.shut || d.health !== null))
         .map((d) => {
           const hp = d.health === null ? null : Math.max(0, d.health - d.damage);
-          const w = (d.shut ? 14 : 0) + (hp === null ? 0 : 16) + (d.shut && hp !== null ? 2 : 0);
-          const hint = edgeHint(hints, d.edgeIds[0]);
+          const h = barFont(zoom) + 2;
           return (
             <g key={d.id} className="door-badge" data-door={d.edgeIds[0]} transform={`translate(${d.cx * CELL} ${d.cy * CELL})`}>
-              {hint && <title>{hint}</title>}
-              <rect x={-w / 2 - 3} y={-8} width={w + 6} height={16} rx={8} />
-              {d.shut && <LockGlyph x={-w / 2 + 7} />}
+              {d.shut && (
+                <>
+                  <rect className="door-lock" x={-10} y={-8} width={20} height={16} rx={8} />
+                  <LockGlyph x={0} />
+                </>
+              )}
+              {/* 有锁时生命写在锁下面，两样都看得清。 */}
               {hp !== null && (
-                <text x={w / 2 - 8} y={4} fill={hpColor(d.health! > 0 ? hp / d.health! : 1)}>
-                  {hp}
-                </text>
+                <g className="hp-bar">
+                  <LifeBar cx={0} y={d.shut ? 7 : -h / 2} w={34} hp={hp} max={d.health!} zoom={zoom} />
+                </g>
               )}
             </g>
           );
@@ -1320,9 +1415,7 @@ export function CellHints({ hints, tags }: { hints: MapHint[]; tags: boolean }) 
   );
 }
 
-const edgeHint = (hints: MapHint[] | undefined, edgeId: string) => hints?.find((h) => h.edgeId === edgeId)?.text;
-
-/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门；门上的说明由点击区自己带。 */
+/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门；门上的说明跟着门的名字一起写（见 MapTip）。 */
 function EdgeHints({ hints }: { hints: MapHint[] }) {
   return (
     <g className="map-hints">
@@ -1446,12 +1539,6 @@ export function hpBarColor(ratio: number) {
   const i = Math.min(1, Math.floor(t));
   const [a, b] = [HP_STOPS[i], HP_STOPS[i + 1]];
   return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * (t - i))).join(",")})`;
-}
-
-function hpColor(ratio: number) {
-  if (ratio > 0.6) return "var(--hp-high)";
-  if (ratio > 0.3) return "var(--hp-mid)";
-  return "var(--hp-low)";
 }
 
 /**
@@ -1578,7 +1665,6 @@ function FigureMark(p: {
   const transform = pl ? `translate(${cx + pl.dx * CELL} ${cy + pl.dy * CELL}) scale(${pl.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g className={cls} data-figure={f.id} transform={transform}>
-      {f.flags.incapacitated && <title>失去行动能力</title>}
       <ellipse className="figure-shadow" cx={cx + 2} cy={cy + 5} rx={round ? r + 2 : w / 2 - 4} ry={round ? r : h / 2 - 6} />
       {p.selected && round && <circle className="select-ring" cx={cx} cy={cy} r={r + 8} />}
       <Base className="figure-base" fill={`url(#g-base-${f.owner})`} />
@@ -1647,28 +1733,58 @@ function FigureMark(p: {
  * 单独一层画在所有棋子和标记物上面，不会被相邻格的棋子压住；不接点击（.hp-bars），点它等于点下面的棋子。
  * 同格叠放时跟棋子用同一个偏移和缩放。
  */
+/** 一条生命：按剩余比例填色，中间写“3/7”。棋子、标记物、门用同一种，一眼认得出是生命。cx 是中线，y 是上沿。 */
+function LifeBar({ cx, y, w, hp, max, zoom }: { cx: number; y: number; w: number; hp: number; max: number; zoom: number }) {
+  const font = barFont(zoom);
+  const h = font + 2;
+  const ratio = max > 0 ? hp / max : 1;
+  return (
+    <>
+      <rect className="hp-bar-track" x={cx - w / 2} y={y} width={w} height={h} rx={3} />
+      {hp > 0 && <rect x={cx - w / 2 + 1.5} y={y + 1.5} width={(w - 3) * ratio} height={h - 3} rx={2} fill={hpBarColor(ratio)} />}
+      <text x={cx} y={y + h / 2 + font * 0.36} fontSize={font}>
+        {hp}/{max}
+      </text>
+    </>
+  );
+}
+
+// 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
+const barFont = (zoom: number) => Math.min(12, Math.max(8, 8 / zoom));
+
+/** 标记物的生命条，贴在标记下沿，画在最上面一层。和棋子同格时标记缩在格角，条不跟着缩，摆在小图标靠格子中间的一侧。 */
+function TokenLife({ token, faded, zoom, place }: { token: Token; faded: boolean; zoom: number; place?: { dx: number; dy: number; s: number; top: boolean } }) {
+  const font = barFont(zoom);
+  const x = (token.x + 0.5 + (place?.dx ?? 0)) * CELL;
+  const y = (token.y + 0.5 + (place?.dy ?? 0)) * CELL;
+  const r = 15 * (place?.s ?? 1);
+  const w = place ? 30 : 34;
+  const beside = place?.top ? (r + 1 + w / 2) * (place.dx < 0 ? 1 : -1) : 0;
+  return (
+    <g className={faded ? "hp-bar faded" : "hp-bar"} data-life={token.id}>
+      <LifeBar
+        cx={x + beside}
+        y={beside ? y - font / 2 - 1 : Math.min(y + r + 6, (token.y + 1) * CELL - font - 3)}
+        w={w}
+        hp={Math.max(0, token.health! - (token.damage ?? 0))}
+        max={token.health!}
+        zoom={zoom}
+      />
+    </g>
+  );
+}
+
 function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
   const { figure: f, health, place, faded } = p;
   const w = f.w * CELL;
   const cx = f.x! * CELL + w / 2;
   const cy = (f.y! + f.h / 2) * CELL;
-  const hp = Math.max(0, health - f.damage);
-  const ratio = hp / health;
-  const bw = Math.min(w - 8, 60);
-  // 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
-  const font = Math.min(12, Math.max(8, 8 / p.zoom));
-  const bh = font + 2;
   // 底边压在本格顶部的空白里，往上伸进上一格底部的空白，不挡编号和状态点。
-  const x = cx - bw / 2;
-  const y = f.y! * CELL + 2 - bh;
+  const y = f.y! * CELL - barFont(p.zoom);
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g className={faded ? "hp-bar faded" : "hp-bar"} data-hp={f.id} transform={transform}>
-      <rect className="hp-bar-track" x={x} y={y} width={bw} height={bh} rx={3} />
-      {hp > 0 && <rect x={x + 1.5} y={y + 1.5} width={(bw - 3) * ratio} height={bh - 3} rx={2} fill={hpBarColor(ratio)} />}
-      <text x={cx} y={y + bh / 2 + font * 0.36} fontSize={font}>
-        {hp}/{health}
-      </text>
+      <LifeBar cx={cx} y={y} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} zoom={p.zoom} />
     </g>
   );
 }
@@ -1689,7 +1805,6 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
   const icon = look.known && !look.image && token.faceUp ? tokenIconKind(def) : null;
   // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
   const label = tokenName({ ...token, faceUp: true }, def);
-  const hp = token.health != null ? Math.max(0, token.health - (token.damage ?? 0)) : null;
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g
@@ -1710,14 +1825,6 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
         <text x={cx} y={cy + 4.5}>
           {look.known ? label.slice(0, 1) : "?"}
         </text>
-      )}
-      {hp !== null && (
-        <g className="figure-hp">
-          <rect x={cx - 9} y={cy + r - 5} width={18} height={12} rx={6} />
-          <text x={cx} y={cy + r + 4.5} style={{ ["--hp" as string]: hpColor(token.health! > 0 ? hp / token.health! : 1) }}>
-            {hp}
-          </text>
-        </g>
       )}
       {/* 身上的标记（#421）：右上角菱形写总枚数（底下中间是生命），悬停看每种的名字和数量。 */}
       {token.markers?.length ? (

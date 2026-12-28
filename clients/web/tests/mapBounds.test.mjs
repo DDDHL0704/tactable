@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { mapBounds } = await vite.ssrLoadModule("/src/table/MapView.tsx");
+const { fitTop, mapBounds } = await vite.ssrLoadModule("/src/table/MapView.tsx");
 
 test("四周的空格不算进取景范围", () => {
   const map = { width: 6, height: 5, terrain: ["______", "___.._", "__.#__", "______", "______"] };
@@ -22,4 +22,16 @@ test("四周的空格不算进取景范围", () => {
 
 test("一格板块都没有时按整张图", () => {
   assert.deepEqual(mapBounds({ width: 4, height: 3, terrain: ["____", "____", "____"] }), { x: 0, y: 0, w: 4, h: 3 });
+});
+
+test("待选条盖住图顶时整张图让到它下面，图会缩太多就不让", () => {
+  // 1280×720 的地图区高 352：两行待选（121）让得开，占掉大半的（240）让开后图只剩不到四成。
+  const byHeight = (top) => (352 - top) / 9;
+  assert.equal(fitTop(66, 121, byHeight), 121);
+  assert.equal(fitTop(66, 240, byHeight), 66);
+  // 手机上图的大小由宽度定，待选条占了一半也让得开。
+  assert.equal(fitTop(66, 226, (top) => Math.min(390 / 14, (424 - top) / 7)), 226);
+  // 待选条没比状态条低就不动；比地图区还高时也不动。
+  assert.equal(fitTop(66, 60, byHeight), 66);
+  assert.equal(fitTop(66, 400, byHeight), 66);
 });

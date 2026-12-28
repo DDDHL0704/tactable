@@ -1,7 +1,7 @@
 // 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
 // 内容全部是原创占位，不对应任何现成游戏。
 
-import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, Roll, TableView, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, MovementCost, Op, Roll, TableView, Token, UnitDef, Zone } from "../api/types";
 import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
 import type { MissionScript } from "../campaign/story";
 import type { Purse } from "./purse";
@@ -25,12 +25,12 @@ const cards: CardDef[] = [
   item("k-aid", "战地包扎", "用 1 个行动：相邻友方恢复 2 点生命。"),
 ];
 
-const hero = (id: string, name: string, health: number, strain: number, speed: number): UnitDef => ({
-  id, name, side: "p2", figures: 1, size: { w: 1, h: 1 }, health, strain, speed,
+const hero = (id: string, name: string, health: number, strain: number, speed: number, textZh?: string): UnitDef => ({
+  id, name, textZh, side: "p2", figures: 1, size: { w: 1, h: 1 }, health, strain, speed,
   defense: ["def-agile"], attack: { type: "melee", dice: ["atk-heavy"] }, surges: [], cost: 0,
 });
 const crew: [UnitDef, string[], Partial<Figure>][] = [
-  [hero("m-scout", "前哨斥候·阿诺", 12, 4, 4), ["w-carbine", "i-grenade", "k-steady", "k-rush"], { x: 3, y: 4, damage: 4, strain: 2, conditions: ["bleed"] }],
+  [hero("m-scout", "前哨斥候·阿诺", 12, 4, 4, "疾行：【特殊行动】受到 1【疲劳】。移动最多 3 格。\n补枪：攻击时可受到 1【疲劳】，重掷 1 颗攻击骰。\n先看路：激活开始时，可以看 1 张盖着的标记。"), ["w-carbine", "i-grenade", "k-steady", "k-rush"], { x: 3, y: 4, damage: 4, strain: 2, conditions: ["bleed"] }],
   [hero("m-guard", "护卫·老石", 14, 5, 4), ["w-staff", "i-vest"], { x: 2, y: 5, damage: 10, strain: 5 }],
   [hero("m-watch", "观测员·林", 10, 4, 5), ["w-rifle", "w-pistol", "i-scope", "k-aid", "c-medkit"], { x: 1, y: 4, conditions: ["focus", "hidden"] }],
   [hero("m-medic", "随队医生·小满", 11, 5, 4), ["w-knife", "k-aid", "c-flare"], { x: 2, y: 3, damage: 1, flags: { wounded: true } }],
@@ -111,7 +111,12 @@ const script: MissionScript = {
 
 export const missionPurse: Purse = { credits: 400, xp: { "m-scout": 2, "m-guard": 1, "m-watch": 0, "m-medic": 3 } };
 
-/** 斥候正在激活；轮到英雄方，所以能用的牌只有英雄方看得到。 */
+/** 三台还没摧毁的终端，其中一台挨过打。 */
+const terminals: Token[] = [[8, 0, 0], [12, 1, 4], [6, 7, 0]].map(([x, y, damage], i) => ({
+  id: `term${i}`, defId: "t-terminal", label: "终端", color: "#4fc1c9", x, y, faceUp: true, owner: null, health: 7, damage,
+}));
+
+/** 斥候正在激活；轮到英雄方，所以能用的牌只有英雄方看得到。进度和回合上限只给英雄方这份，指挥官方那份看服务器没发时的样子。 */
 export function missionView(you: "p1" | "p2"): TableView {
   return {
     ...base,
@@ -123,8 +128,14 @@ export function missionView(you: "p1" | "p2"): TableView {
       available: you === "p2" ? [use("mc0-1:mf0", "投出震荡手雷", "1 个行动"), use("mc0-2", "恢复疲劳")] : [],
     },
     rolls: [shot],
+    tokens: [...base.tokens.filter((t) => t.id !== "k1"), ...terminals],
     story: {
-      ...storyView.story!, storybookId: "grey-harbor", missionId: "night-dock", missionNo: 1, briefing: { text: "" }, objectives: [], doors: [],
+      ...storyView.story!, storybookId: "grey-harbor", missionId: "night-dock", missionNo: 1, briefing: { text: "" }, doors: [],
+      objectives: [
+        { id: "wreck", seat: "p2", text: "摧毁四台终端。" },
+        { id: "hold", seat: "p1", text: "守到第 6 回合结束，或者让所有英雄负伤。" },
+      ],
+      ...(you === "p2" ? { roundLimit: 6, progress: [{ seat: "p2" as const, label: { text: "摧毁终端" }, done: 1, total: 4 }, { seat: "p1" as const, label: { text: "英雄负伤" }, done: 1, total: 4 }] } : {}),
       events: [{ id: "fortify", seq: 4, title: { text: "加固" }, actions: [] }, { id: "east", seq: 4, title: { text: "东侧机枪" }, actions: [] }],
       supplyCrates: { total: 3, byHero: { "m-scout": 2, "m-watch": 1 } },
       // 和服务器一样，剧本只发给指挥官方。
@@ -185,7 +196,7 @@ export function landView(): TableView {
     rolls: [],
     action: {
       ...v.action!, figureId: null, groupId: null, activationId: null, waitingFor: "p1", available: [],
-      choice: { id: "land", kind: "story.placeCell", prompt: "选择重装兵的落点", optionCount: options.length, options, placement: { figureId: "f4", figureLabel: "重装兵 1", index: 1, total: 1, selectedCells: [] } },
+      choice: { id: "land", kind: "story.placeCell", prompt: "选择重装兵的落点", waitText: "选重装兵的落点", optionCount: options.length, options, placement: { figureId: "f4", figureLabel: "重装兵 1", index: 1, total: 1, selectedCells: [] } },
     },
   };
 }
