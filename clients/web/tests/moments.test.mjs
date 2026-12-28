@@ -79,6 +79,8 @@ test("同一枚的几件事一件接一件冒，记账用的状态不冒", () =>
   const up = stack([], list);
   assert.deepEqual(up.map((b) => b.row), [0, 1]);
   assert.deepEqual(stack(up, list).map((b) => b.row), [0, 1, 2, 3]);
+  // 前面的散了就从最低一行再来。
+  assert.deepEqual(stack(up, list.map((b) => ({ ...b, start: b.start + 5000 }))).map((b) => b.row), [0, 1, 0, 1]);
   // 没分好坏的内容包，状态都冒。
   assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 7, 1000, 0).length, 3);
 });

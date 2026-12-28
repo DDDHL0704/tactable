@@ -978,7 +978,7 @@ export function TerrainMarks({ map }: { map: MapDef }) {
 
 /** 头上冒一件事：底座闪一下，字往上走，几件事一行行往上摞。数字最大；状态是带自己颜色的小牌。 */
 function BurstMark({ b }: { b: Burst }) {
-  const [cx, y] = [(b.x + b.w / 2) * CELL, b.y * CELL + 4 - b.row * 32];
+  const [cx, y] = [(b.x + b.w / 2) * CELL, b.y * CELL - 6 - b.row * 32];
   const pill = !["hurt", "heal", "down"].includes(b.kind);
   const width = [...b.text].reduce((n, c) => n + (c < "\u0100" ? 11 : 20), 18);
   const late = { animationDelay: `${b.delay}ms` };

@@ -26,10 +26,15 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
   });
 }
 
-/** 接着摞上去：同一枚头上还有没散的，新的排在它们上面，不叠在一起。 */
+/** 摞上去：放在同一枚头上最低的空行，冒出来时还没散的字占着自己那一行。 */
 export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
   const out = [...shown];
-  for (const b of fresh) out.push({ ...b, row: 1 + Math.max(-1, ...out.filter((x) => x.id === b.id).map((x) => x.row)) });
+  for (const b of fresh) {
+    const taken = new Set(out.filter((x) => x.id === b.id && x.start + x.delay + lifeOf(x) > b.start + b.delay).map((x) => x.row));
+    let row = 0;
+    while (taken.has(row)) row++;
+    out.push({ ...b, row });
+  }
   return out;
 }
 
