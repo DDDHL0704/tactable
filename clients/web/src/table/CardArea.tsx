@@ -101,13 +101,15 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
   const { zone, move, exhaust, remove, use } = cardOps(view, seat, run);
-  const deck = zone("deck");
+  // 0 张的牌堆不摆：战役里英雄方没有牌库，摆着只是一排看不懂的 0。遭遇战的牌库抽空了要看得出来，留着。
+  const some = (z: Zone | undefined) => (z && z.count > 0 ? z : undefined);
+  const deck = view.mode === "campaign" ? some(zone("deck")) : zone("deck");
   const hand = zone("hand");
-  const discard = zone("discard");
+  const discard = some(zone("discard"));
   const play = zone("play");
   const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0 && !slotted?.some((id) => z.id === heroZoneId(seat, id)));
   // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
-  const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
+  const supply = seat === "p2" ? some(view.zones.find((z) => z.id === SUPPLY_DECK)) : undefined;
   const mine = view.you === seat;
   // 有待选时服务器只收选择和撤销（choicePending），牌区只留看，抽牌、洗牌和牌上的按钮先收起。
   // 组军期也只看：指令牌、升级牌按整份方案换，抽到手上确认不了。
@@ -180,7 +182,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
       {supply && (
         <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取物资箱时从这里抽`}>
           <i className="card-back supply" />
-          <b>{supply.count}</b>
+          补给 <b>{supply.count}</b>
         </span>
       )}
       {deck && (
@@ -200,7 +202,7 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }
         </button>
       )}
       {discard && !roster && (
-        <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
+        <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} onClick={() => setShowDiscard((v) => !v)}>
           <i className="card-face" />
           <b>{discard.count}</b>
         </button>

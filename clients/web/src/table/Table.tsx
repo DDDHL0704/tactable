@@ -3538,8 +3538,9 @@ function SeatPanel(p: {
             {/* 不在线时换掉昵称：座位条窄，再加一段会把名字挤成两行。 */}
             {info.playerId && !info.connected ? <span className="seat-away">不在线</span> : <span className="muted">{info.nickname ?? "空座"}</span>}
           </div>
-          {armyCost > 0 && (
-            <span className="army-cost" title={view.mode === "skirmish" ? "这一方部署组和升级牌的费用合计" : "这一方部署组的费用合计"}>
+          {/* 战役里没有组军点数，合计说明不了什么。 */}
+          {view.mode === "skirmish" && armyCost > 0 && (
+            <span className="army-cost" title="这一方部署组和升级牌的费用合计">
               共 {armyCost} 点
             </span>
           )}
