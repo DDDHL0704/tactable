@@ -59,7 +59,11 @@ public sealed record StoryStep(
 }
 public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
 
-public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
+public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ProgressKinds { get; init; }
+}
 public sealed record StoryOpeningAlly(string[]? RequiredUnitDefIds = null, bool UnusedOnly = false,
     bool LoanIfUnowned = false, bool Disabled = false, bool SplitCost = false, string? StorybookId = null)
 {
@@ -79,6 +83,13 @@ public sealed record MissionScript(
     StoryText Briefing, Objective[] Objectives, StoryRegion[]? Regions, StoryDoor[]? Doors, StorySetup? Setup,
     StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RoundLimitRevealEventId { get; init; }
+
+    // 仅在主持席的投影视图里补全场景标记。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryScriptToken[]? Tokens { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryOpeningAlly? OpeningAlly { get; init; }
 

@@ -89,6 +89,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(adjacent, preview.Surges.Any(s => s.Label.Contains("近身追击")));
         var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal("surge", offered.Action.Choice?.Kind);
+        Assert.Null(offered.Action.Choice!.WaitText);
+        var waiting = await opponent.View(view => view.Seq == offered.Seq, token);
+        Assert.Equal("用涌动", waiting.Action.Choice?.WaitText);
+        Assert.Null(waiting.Action.Choice?.Options);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
     }
 

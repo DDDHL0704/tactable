@@ -2356,6 +2356,14 @@ type StoryResultDef = {
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
+桌面只读提示随当前视图刷新。撤销、读档和重连后按该时刻的公开范围重算。旧内容没标进度时可不显示。
+
+- `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。默认已在简报公开，延后公开时在剧本填 `roundLimitRevealEventId`，事件触发且允许本席看后才向非主持席发送。随事件改期时，未公开的事件正文不给出新期限。
+- `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
+- 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。
+- `action.choice.waitText?: string` 只给另一席，在公开的攻击选目标、占格、确认、重掷、用涌动或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。
+- `action.available` 中 `effect.activate` 的 `cardId?: string` 是来源牌实例编号。非牌来源省略，不解析选项编号。
+
 双方和旁观者都能看 `TableView.story.supplyCrates?: { total: number; byHero: Record<string, number> }`。按英雄 ID 统计还持有的物资箱，领取、花费和撤销都会更新。零箱时省略。旧房间可能缺领取人，数量以 `total` 为准。
 
 `TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。剧本里写了 `owner` 的计数器，`trackers` 也只发给归属方（剧本由指挥官方主持，英雄方的它也收得到），双方都该看到的计数器不写 `owner`。标了 `hidden` 的两边都不发。威胁值、威胁等级和胜利分照旧发给双方。支付公开计数器的费用时，归属席不限制战报可见范围。私有计数器的支付明细只发给归属席，内部计数器不发。私有效果仍按原受众限制。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。英雄方在一条事件里既没有正文、没有轮到自己的待选，也没有一条看得见的动作时，整条不发给英雄方，日志里也没有标题；之后出现看得见的动作再一起公开。指挥官方照常看到全部触发记录。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
