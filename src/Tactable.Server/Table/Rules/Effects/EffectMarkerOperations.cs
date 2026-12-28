@@ -109,7 +109,7 @@ internal sealed partial class EffectExecution
         if (index < 0)
             return null;
         var token = Board.Tokens[index];
-        return new(token.Id, token.FaceUp ? token.Label : "暗面标记", token.Owner,
+        return new(token.Id, TokenFaces.PublicLabel(rules.Room, Board, token), token.Owner,
             Board.Story?.Tokens.GetValueOrDefault(token.Id)?.Audience, token.Markers, index, IsToken: true);
     }
 

@@ -1185,7 +1185,8 @@ internal sealed partial class BoardActions
                 board.Story!.Tokens[id] = storyToken;
             }
             var audience = storyToken?.Audience;
-            context.Log("token.drop", $"{TokenLabel(token)} 落地{LogLocation.To(context.Room, board, cell.X, cell.Y, "，位于")}", audience);
+            var label = TokenFaces.PublicLabel(context.Room, board, token);
+            context.Log("token.drop", $"{label} 落地{LogLocation.To(context.Room, board, cell.X, cell.Y, "，位于")}", audience);
         }
     }
 

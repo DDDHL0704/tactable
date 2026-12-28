@@ -114,6 +114,41 @@ public sealed class SkirmishControlTests
     }
 
     [Fact]
+    public async Task ScoringBackKeepsItsPublicNameInBothViewsLogAndInteractionHint()
+    {
+        await using var game = new Game();
+        await game.Join(await Package(game, new("beacon", 6, 3)));
+        var red = await game.Group("p1", 3);
+        var blue = await game.Group("p2", 3);
+        var actor = red.FigureIds.Single();
+        await game.Red.Apply(new { type = "figure.move", figureId = actor, x = 1, y = 1 }, game.Token);
+        await game.Blue.Apply(new { type = "figure.move", figureId = blue.FigureIds.Single(), x = 0, y = 4 }, game.Token);
+        var start = await game.Red.Apply(new { type = "activation.start", groupId = red.Id }, game.Token);
+        var id = start.Tokens.Single(t => t.X == 1).Id;
+
+        async Task CheckBoth(TableView view, bool faceUp)
+        {
+            var other = await game.Blue.View(v => v.Seq == view.Seq, game.Token);
+            foreach (var table in new[] { view, other })
+            {
+                var token = table.Tokens.Single(t => t.Id == id);
+                Assert.Equal((faceUp, "信号灯"), (token.FaceUp, token.Label));
+            }
+        }
+
+        await CheckBoth(start, true);
+        var back = await game.Red.Apply(new { type = "interact", figureId = actor, target = new { kind = "token", id } }, game.Token);
+        await CheckBoth(back, false);
+        await game.Red.Apply(new { type = "activation.end" }, game.Token);
+        var moved = await game.Red.Apply(new { type = "token.move", tokenId = id, x = 0, y = 2 }, game.Token);
+        var active = await game.Blue.Apply(new { type = "activation.start", groupId = blue.Id }, game.Token);
+        var action = Assert.Single(active.Action.Available, a => a.Type == "interact");
+        Assert.Equal("附近没有能互动的东西，最近的信号灯相距 2 格", action.Reason);
+        Assert.Contains("移动 信号灯", moved.Log[^1].Text);
+        Assert.Contains(active.Log, entry => entry.Text == moved.Log[^1].Text);
+    }
+
+    [Fact]
     public async Task FlipsShareOneAllowancePerSeatAndScoreBeforeChangingInitiative()
     {
         await using var game = new Game();

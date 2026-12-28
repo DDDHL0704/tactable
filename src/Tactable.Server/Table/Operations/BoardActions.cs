@@ -404,7 +404,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     // 剧本桌面的暗面日志只发给指挥官方，照旧写正面。其他桌面的日志双方都看得到。
     private string LogLabel(TokenView token) =>
         board.Story is { } story && StoryVisibility.CanSeeTokenFace(story, token, "p1")
-            ? token.Label : TokenFaces.PublicLabel(token);
+            ? token.Label : TokenLabel(token);
 
     private string Token(string verb)
     {
