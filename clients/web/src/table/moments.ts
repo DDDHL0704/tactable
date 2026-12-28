@@ -25,7 +25,7 @@ export type Moments = {
 };
 
 /** 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子。 */
-export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "gain" | "lose" | "down"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number };
+export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "rest" | "gain" | "lose" | "down"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number };
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];
@@ -132,7 +132,7 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
   const mark = (id: string, kind: Mark["kind"], text: string, p: { x: number; y: number; w?: number; h?: number }) => marks.push({ id, kind, text, x: p.x, y: p.y, w: p.w ?? 1, h: p.h ?? 1 });
   /** 伤害、疲劳的差：多了少了各是一种。 */
   const changed = (id: string, more: Mark["kind"], by: number, name: string, p: Parameters<typeof mark>[3]) => {
-    if (by) mark(id, by > 0 ? more : "heal", name ? `${name} ${by > 0 ? "+" : "-"}${Math.abs(by)}` : `${by > 0 ? "-" : "+"}${Math.abs(by)}`, p);
+    if (by) mark(id, by > 0 ? more : name ? "rest" : "heal", name ? `${name} ${by > 0 ? "+" : "-"}${Math.abs(by)}` : `${by > 0 ? "-" : "+"}${Math.abs(by)}`, p);
   };
   let defeat = false;
   for (const f of next.figures) {

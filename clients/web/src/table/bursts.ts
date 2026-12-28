@@ -5,8 +5,8 @@ import type { ConditionDef, TableView } from "../api/types";
 import { zhName } from "./labels";
 import { jumped, type Mark, type Moments } from "./moments";
 
-/** start 是从哪一刻算起（performance.now），delay 是再等多少毫秒；一枚棋子有几件事时一件接一件冒。 */
-export type Burst = Omit<Mark, "conditionId"> & { key: string; text: string; color: string | null; start: number; delay: number };
+/** start 是从哪一刻算起（performance.now），delay 是再等多少毫秒；row 是摞在第几行，一枚棋子有几件事时一件接一件往上摞。 */
+export type Burst = Omit<Mark, "conditionId"> & { key: string; text: string; color: string | null; start: number; delay: number; row: number };
 
 /** 一件冒多久（毫秒），倒下的红叉留得久一点；同一枚的下一件隔多久跟上。 */
 export const lifeOf = (b: Pick<Burst, "kind">) => (b.kind === "down" ? 2700 : 1500);
@@ -22,8 +22,15 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
     const n = nth.get(m.id) ?? 0;
     nth.set(m.id, n + 1);
     const text = def ? (m.kind === "gain" ? zhName(def) : `${zhName(def)}解除`) : m.text!;
-    return [{ ...m, text, key: `${m.id}:${seq}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: after + n * NEXT }];
+    return [{ ...m, text, key: `${m.id}:${seq}:${n}`, color: m.kind === "gain" ? (def?.color ?? null) : null, start, delay: after + n * NEXT, row: 0 }];
   });
+}
+
+/** 接着摞上去：同一枚头上还有没散的，新的排在它们上面，不叠在一起。 */
+export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
+  const out = [...shown];
+  for (const b of fresh) out.push({ ...b, row: 1 + Math.max(-1, ...out.filter((x) => x.id === b.id).map((x) => x.row)) });
+  return out;
 }
 
 /**
@@ -34,6 +41,7 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
   const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[] });
   const r = ref.current;
   const now = performance.now();
+  const alive = (list: Burst[]) => list.filter((b) => now <= b.start + b.delay + lifeOf(b));
   if (r.view !== view) {
     if (jumped(r.view, view)) Object.assign(r, { list: [], held: [] });
     r.view = view;
@@ -42,13 +50,13 @@ export function useBursts(view: TableView, moments: Moments | null, covered: boo
     r.from = moments;
     const fresh = layBursts(moments.marks, conditions, view.seq, moments.at, moments.after);
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
-    else if (fresh.length) r.list = [...r.list, ...fresh];
+    else if (fresh.length) r.list = stack(alive(r.list), fresh);
   }
   if (!covered && r.held.length) {
     const first = Math.min(...r.held.map((b) => b.delay));
-    r.list = [...r.list, ...r.held.map((b) => ({ ...b, start: now, delay: b.delay - first }))];
+    r.list = stack(alive(r.list), r.held.map((b) => ({ ...b, start: now, delay: b.delay - first })));
     r.held = [];
   }
-  if (r.list.some((b) => now > b.start + b.delay + lifeOf(b))) r.list = r.list.filter((b) => now <= b.start + b.delay + lifeOf(b));
+  if (alive(r.list).length < r.list.length) r.list = alive(r.list);
   return r.list;
 }

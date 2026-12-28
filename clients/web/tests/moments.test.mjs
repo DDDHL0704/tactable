@@ -14,7 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { along, diffMoments, jumped, lastFoeStep, legs, resumed, slideOf, walkedTo } = await vite.ssrLoadModule("/src/table/moments.ts");
-const { layBursts } = await vite.ssrLoadModule("/src/table/bursts.ts");
+const { layBursts, stack } = await vite.ssrLoadModule("/src/table/bursts.ts");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
 const { campaignWaits } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -75,6 +75,10 @@ test("同一枚的几件事一件接一件冒，记账用的状态不冒", () =>
   assert.deepEqual(list.map((b) => b.text), ["-2", "眩晕"]);
   assert.equal(list[0].delay, 650);
   assert.ok(list[1].delay > list[0].delay);
+  // 一行行往上摞；头上还有没散的，接着往上排。
+  const up = stack([], list);
+  assert.deepEqual(up.map((b) => b.row), [0, 1]);
+  assert.deepEqual(stack(up, list).map((b) => b.row), [0, 1, 2, 3]);
   // 没分好坏的内容包，状态都冒。
   assert.equal(layBursts(marks, new Map([...defs].map(([id, d]) => [id, { ...d, category: undefined }])), 7, 1000, 0).length, 3);
 });

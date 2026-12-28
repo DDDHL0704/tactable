@@ -41,7 +41,7 @@ const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
 /** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
-const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
+const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", rest: "rgba(38,128,76,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
 /** 可落格的绿。 */
 const REACH = 0x5fc98b;
 /** 困难地形的描边和斜纹，和 2D 的 mark-hatch 同色。 */
@@ -1549,10 +1549,12 @@ class Board3D {
         text.userData.px = (text.userData.px as [number, number]).map((n) => n * 1.5);
         sizeBadge(text);
       }
-      text.renderOrder = 30;
+      text.renderOrder = 30 + b.row;
+      // 往上摞：按屏幕上的高度挪，镜头远近都不叠。
+      text.center.set(0.5, 0.5 - (b.row * 32) / (text.userData.px as [number, number])[1]);
       text.position.set(cx, 1, cz);
       add(text, 1500, (k) => {
-        if (!still) text.position.y = 1 + Math.max(0, k - 0.12) * 0.7;
+        if (!still) text.position.y = 1 + Math.max(0, k - 0.12) * 0.25;
         text.material.opacity = still ? 1 : Math.min(1, k * 8, (1 - k) * 3.5);
       });
       if (!still && (b.kind === "hurt" || b.kind === "heal")) {
