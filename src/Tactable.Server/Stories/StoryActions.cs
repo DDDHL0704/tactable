@@ -439,7 +439,7 @@ internal sealed partial class StoryEngine
         state.Tokens.Add(id, new(reference, audience));
         if (reference is not null)
             state.RemovedTokens.Remove(reference);
-        return new("token.place", $"放置{(faceUp ? label : "暗面标记")}到{CellLabel.For(x, y)}", audience);
+        return new("token.place", $"放置{(faceUp ? label : "暗面标记")}{LogLocation.To(room, board, x, y)}", audience);
     }
 
     private TokenView? ObjectToken(string reference) =>
@@ -483,7 +483,7 @@ internal sealed partial class StoryEngine
         var updated = AttackableOptions.Update(action.Attackable, previous.Health, previous.AttackRules);
         var doorHealth = AdjustObjectHealth(updated.Health, action.HealthDelta);
         board.DoorObjects[door.Id] = previous with { Health = doorHealth, AttackRules = updated.Rules, Locked = action.Locked ?? previous.Locked };
-        return new("object.set", ObjectChange(DoorLabel.For(board.Map, door), action, previous.Health, doorHealth, updated.Rules));
+        return new("object.set", ObjectChange(DoorLabel.ForLog(room, board, door), action, previous.Health, doorHealth, updated.Rules));
     }
 
     // 写清物件变成什么样：锁没锁，谁能攻击，还有多少生命。
@@ -640,7 +640,7 @@ internal sealed partial class StoryEngine
     {
         foreach (var (figure, move) in moves)
             FigureConditionHooks.MoveAlongPath(batch!, figure, [.. move.Path], true, false,
-                (end, report) => batch!.Log("door.push", $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}",
+                (end, report) => batch!.Log("door.push", $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(batch!, true, end)}",
                     FigureDamage.Audience(board, figure.Id), report));
     }
 
@@ -679,7 +679,7 @@ internal sealed partial class StoryEngine
         }
 
         var verb = target switch { "open" => "打开", "closed" => "关闭", _ => "拆除" };
-        return new("door.set", $"{verb}{DoorLabel.For(board.Map, door)}");
+        return new("door.set", $"{verb}{DoorLabel.ForLog(room, board, door)}");
     }
 
     private StoryLog? RestoreDoors(StoryAction action, string? timing, List<string>? selected = null)
@@ -738,7 +738,7 @@ internal sealed partial class StoryEngine
             Opened(id);
         DoorObjects.Initialize(board, [.. groups, .. state.PlacedDoors.Values], kept);
         PushFromDoors(moves);
-        var label = action.DoorId is null ? "地图上的门" : DoorLabel.For(board.Map, targets[0]);
+        var label = action.DoorId is null ? "地图上的门" : DoorLabel.ForLog(room, board, targets[0]);
         return new("door.restore", $"恢复{label}");
     }
 
@@ -908,9 +908,8 @@ internal sealed partial class StoryEngine
             var figures = board.Figures.Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure)).ToArray();
             var visibility = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, "p2"))
                 ? "p1" : audience;
-            foreach (var figure in figures)
-                AdjustFigure(action, figure, audience);
-            return new(action.Type, $"调整 {figures.Length} 枚在场棋子", visibility);
+            var changes = figures.Select(figure => AdjustFigure(action, figure, audience).Text);
+            return new(action.Type, figures.Length == 0 ? "没有符合条件的棋子" : string.Join("；", changes), visibility);
         }
 
         var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
@@ -918,19 +917,11 @@ internal sealed partial class StoryEngine
             return new(action.Type, "部署组当前不在桌上", "p1");
 
         var ids = action.Index is { } index ? [group.FigureIds[index - 1]] : group.FigureIds;
+        var changesByFigure = new List<string>();
         foreach (var id in ids)
-        {
             if (board.Figures.Find(figure => figure.Id == id) is { Defeated: false, IsWithdrawn: false } figure)
-            {
-                FigureDamage.AdjustFromStory(batch!, figure, action.Damage ?? 0, action.Strain ?? 0,
-                    action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], audience);
-                if (action.MovementPoints.ValueKind != JsonValueKind.Undefined
-                    && board.Figures.Find(item => item.Id == id) is { } updated)
-                    AddMovementPoints(updated, action.MovementPoints);
-            }
-        }
-        var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;
-        return new(action.Type, $"调整 {target} 的伤害、体力、状态或移动点",
+                changesByFigure.Add(AdjustFigure(action with { DamageDice = null }, figure, audience).Text);
+        return new(action.Type, changesByFigure.Count == 0 ? "没有符合条件的棋子" : string.Join("；", changesByFigure),
             state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
     }
 
@@ -982,7 +973,7 @@ internal sealed partial class StoryEngine
         if (grants.All(item => item.Points == grants[0].Points))
             return new(action.Type, $"符合条件的 {grants.Length} 枚棋子{(grants.Length > 1 ? "各" : "")}{Describe(grants[0].Points)}");
         return new(action.Type, string.Join("；", grants.Select(item =>
-            $"{item.Figure.Label}（{CellLabel.For(item.Figure.X!.Value, item.Figure.Y!.Value)}）{Describe(item.Points)}")));
+            $"{item.Figure.Label}{Describe(item.Points)}")));
     }
 
     private void AddActiveMovementPoints(int points) =>
@@ -991,17 +982,20 @@ internal sealed partial class StoryEngine
             MovementPoints = checked(board.ActionState.MovementPoints + points)
         };
 
-    private void AddMovementPoints(FigureView figure, JsonElement value)
+    private int AddMovementPoints(FigureView figure, JsonElement value)
     {
         var points = checked((int)Amount(value));
         if (points == 0 || points > 0 && !ActionEngine.CanGainMovementPoints(board, figure))
-            return;
+            return 0;
         if (board.Activation?.FigureId == figure.Id)
             AddActiveMovementPoints(points);
         else if (figure.X is not null && figure.Y is not null)
         {
             board.StoredMovementPoints[figure.Id] = checked(board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
         }
+        else
+            return 0;
+        return points;
     }
 
     private StoryLog SetActivated(string reference, bool active)

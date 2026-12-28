@@ -482,7 +482,7 @@ public sealed class StoryMapStageTests
         Assert.DoesNotContain(switched.Tokens, token => token.Id == before.Tokens[0].Id);
         Assert.Contains(before.Tokens[1] with { X = 3, Y = 2 }, switched.Tokens);
         var placed = Assert.Single(switched.Tokens, token => token.X == 8 && token.Y == 0);
-        Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text == $"放置{placed.Label}到第 1 行第 9 列");
+        Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text.StartsWith($"放置{placed.Label}", StringComparison.Ordinal) && !entry.Text.Contains("列"));
         Assert.Equal(1, switched.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         await Reject("找不到门", new { type = "story.trigger", eventId = "inspect" });

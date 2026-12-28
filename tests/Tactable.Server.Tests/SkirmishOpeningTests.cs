@@ -1520,8 +1520,9 @@ public sealed class SkirmishOpeningTests
         Assert.Equal(zone == "p1" ? 11 : 0, done.Figures.Single(f => f.GroupId == red.Id).X);
         var deployments = done.Log.Where(entry => entry.Text.Contains("部署到")).ToArray();
         Assert.Equal(2, deployments.Length);
-        var northFirst = (zone == "p1") == both;
-        Assert.Contains(northFirst ? "第 1 行第 1 列" : "第 10 行第 12 列", deployments[0].Text);
+        var first = done.Figures.Single(f => f.GroupId == (both ? blue.Id : red.Id));
+        Assert.Contains(first.Label, deployments[0].Text);
+        Assert.All(deployments, entry => Assert.EndsWith("部署到本方部署区", entry.Text));
         Assert.Equal(both ? "p2" : "p1", done.ActivationTurn);
         Assert.Single(done.Log, entry => entry.Text.Contains("抽到任务"));
         var undo = await game.Red.Apply(new { type = "undo" }, game.Token);

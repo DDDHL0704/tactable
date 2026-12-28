@@ -221,8 +221,11 @@ public sealed class StoryChoiceTests
             var roll = Assert.Single(resolved.Rolls);
             Assert.Equal(selected.Id, roll.TargetFigureId);
             Assert.Equal(2, roll.Dice.Length);
-            Assert.Empty((await hero.View(view => view.Seq == resolved.Seq, token)).Rolls);
+            var otherView = await hero.View(view => view.Seq == resolved.Seq, token);
+            Assert.Empty(otherView.Rolls);
+            Assert.DoesNotContain(otherView.Log, entry => entry.Text.Contains($"{selected.Label}受到 2 点伤害"));
         }
+        Assert.Contains(resolved.Log, entry => entry.Text.Contains($"{selected.Label}受到 2 点伤害"));
         Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == selected.Id).Damage);
         Assert.All(resolved.Figures.Where(f => f.Id != selected.Id), f => Assert.Equal(0, f.Damage));
         Assert.Null(resolved.Action.Choice);
