@@ -23,7 +23,9 @@ export function beatLines(step: LogBatch, { view, units }: Pick<Lookup, "view" |
       return f && cells > 0 ? [[text, `${figureName(f, units)} 移动 ${cells} 格`]] : [];
     }) as [string, string][],
   );
-  return step.summary.map((s) => walks.get(s) ?? s);
+  // 触发了剧情的，剧情窗口会把带来的变化逐条说，这里只留引出它的那几句。
+  const story = step.summary.findIndex((s) => s.includes("触发剧情「"));
+  return step.summary.slice(0, Math.max(1, story < 0 ? step.summary.length : story)).map((s) => walks.get(s) ?? s);
 }
 
 const MOST = 3;
