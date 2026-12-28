@@ -746,7 +746,10 @@ class Board3D {
     this.controls.zoomToCursor = true;
     this.controls.minDistance = 3;
     this.controls.maxDistance = 90;
-    this.controls.addEventListener("start", () => (this.viewTouched = true));
+    this.controls.addEventListener("start", () => {
+      this.viewTouched = true;
+      this.gliding = null;
+    });
     this.controls.addEventListener("change", () => {
       this.barsStale = true;
       this.cameraMovedAt = performance.now();
@@ -784,7 +787,32 @@ class Board3D {
 
   private onContext = (e: Event) => e.preventDefault();
 
+  /** 镜头正在滑过去：两头的位置和对准点。 */
+  private gliding: { start: number; from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3] } | null = null;
+
+  /** 先让 move 把镜头摆到位，再退回原处慢慢滑过去；玩家一动镜头就停在半路。 */
+  private glide(move: () => void) {
+    const spot = (): [THREE.Vector3, THREE.Vector3] => [this.camera.position.clone(), this.controls.target.clone()];
+    const from = spot();
+    move();
+    const to = spot();
+    if (reducedMotion() || from[1].distanceTo(to[1]) < 0.01) return;
+    this.gliding = { start: performance.now(), from, to };
+    this.stepGlide(performance.now());
+  }
+
+  private stepGlide(now: number) {
+    const g = this.gliding;
+    if (!g) return;
+    const p = Math.min(1, Math.max(0, (now - g.start) / 420));
+    const e = p * p * (3 - 2 * p);
+    this.camera.position.lerpVectors(g.from[0], g.to[0], e);
+    this.controls.target.lerpVectors(g.from[1], g.to[1], e);
+    if (p === 1) this.gliding = null;
+  }
+
   private frame = (now: number) => {
+    this.stepGlide(now);
     this.animatePings(now);
     this.animateMoments(now);
     this.controls.update();
@@ -968,6 +996,7 @@ class Board3D {
    * 速度和镜头离看的点的距离成正比：拉近时慢、拉远时快，屏幕上看着差不多快。
    */
   pan(x: number, y: number, dt: number) {
+    this.gliding = null;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).setY(0).normalize();
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion).setY(0).normalize();
     const speed = this.camera.position.distanceTo(this.controls.target) * 0.6 * dt;
@@ -987,6 +1016,7 @@ class Board3D {
   }
 
   resetView() {
+    this.gliding = null;
     const map = this.map;
     if (!map) return;
     const tilt = 0.87;
@@ -1511,12 +1541,19 @@ class Board3D {
     }
   }
 
+  /** 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。 */
+  follow(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null) {
+    const { width, height } = this.box.getBoundingClientRect();
+    this.glide(() => this.reveal(cells, topInset, dock, Math.min(width * 0.12, (height - topInset) * 0.12)));
+  }
+
   /**
    * 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了画面：平移镜头，挪最少的距离露出来。
    * 和 2D 一样只挪不缩放，不算玩家动过镜头；这批格子在屏幕上大到放不下时不挪。
    * topInset 是状态条下沿离地图顶的像素，dock 当场量出骰卡和详情那块的左上角（见 MapViewProps.dock）。传空的 cells 就是不用再管了。
    */
-  reveal(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null) {
+  reveal(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null, pad = 8) {
+    this.gliding = null;
     this.revealing = cells.length ? { cells, topInset, dock } : null;
     const { width, height } = this.box.getBoundingClientRect();
     if (!width || !height || !cells.length) return;
@@ -1535,7 +1572,7 @@ class Board3D {
       });
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
-      const [dx, dy, zoom] = clearShift(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), { width, height, top: topInset }, blocked);
+      const [dx, dy, zoom] = clearShift(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), { width, height, top: topInset }, blocked, pad);
       if (zoom < 1) {
         // 放不下就沿视线把镜头拉远（屏幕上的大小大致和距离成反比），下一轮再挪。
         const back = this.camera.position.clone().sub(this.controls.target).multiplyScalar(1 / zoom - 1);
@@ -2185,7 +2222,9 @@ export function MapView3D(props: MapViewProps) {
   const topInset = props.topInset ?? 0;
   const dockKey = props.dock?.key ?? "";
   useEffect(() => {
-    if (ready) boardRef.current?.reveal(focusKey ? (latest.current.focus ?? []) : [], topInset, () => latest.current.dock?.measure() ?? null);
+    const [cells, dock] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? null];
+    if (ready && latest.current.glide && cells.length) boardRef.current?.follow(cells, topInset, dock);
+    else if (ready) boardRef.current?.reveal(cells, topInset, dock);
   }, [ready, focusKey, topInset, dockKey]);
 
   // 复位视角（顶栏按钮）。

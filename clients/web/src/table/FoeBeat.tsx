@@ -1,0 +1,56 @@
+import type { Figure, TableView } from "../api/types";
+import { combatant, type Lookup } from "./attackPlan";
+import type { Follower } from "./follow";
+import { figureName } from "./labels";
+import type { LogBatch } from "./logBatches";
+import { Portrait } from "./stageParts";
+
+/** 这一步是哪枚棋子做的：走路的、掷骰的，再不然是正在行动的；部署、出指挥牌这类没有棋子的就没有。 */
+export function actorOf(step: LogBatch, view: TableView): Figure | undefined {
+  const [first, last] = [step.lines[0].seq, step.lines.at(-1)!.seq];
+  const walked = step.lines.find((l) => l.movement?.mode === "move")?.movement!.figureId;
+  const rolled = view.rolls.find((r) => r.seq >= first && r.seq <= last && r.seat === step.seat)?.attackerFigureId;
+  const acting = view.action?.activeSeat === step.seat ? view.action.figureId : null;
+  return view.figures.find((f) => f.id === (walked ?? rolled ?? acting));
+}
+
+/** 走路写走了几格，路线地图上画着，不写坐标；别的照战报。 */
+export function beatLines(step: LogBatch, { view, units }: Pick<Lookup, "view" | "units">): string[] {
+  const walks = new Map(
+    step.lines.flatMap(({ text, movement: m }) => {
+      const f = m?.mode === "move" && view.figures.find((x) => x.id === m.figureId);
+      const cells = new Set(m?.path.map((p) => `${p.x},${p.y}`)).size - 1;
+      return f && cells > 0 ? [[text, `${figureName(f, units)} 移动 ${cells} 格`]] : [];
+    }) as [string, string][],
+  );
+  return step.summary.map((s) => walks.get(s) ?? s);
+}
+
+const MOST = 3;
+
+/** 对方刚做的一步：谁，做了什么，带来什么。后面还排着的写在右边，不想看就跳过。自己一动手就收起。 */
+export function FoeBeat({ step, look, follow }: { step: LogBatch; look: Lookup; follow: Follower | null }) {
+  const actor = actorOf(step, look.view);
+  const who = actor && combatant({ kind: "figure", id: actor.id }, look, true);
+  const lines = beatLines(step, look);
+  const left = follow?.left ?? 0;
+  return (
+    <aside className={`foe-beat ${step.seat}`} role="status">
+      <div key={step.key} className="foe-beat-now">
+        {who && <Portrait who={{ ...who, max: 0 }} />}
+        <p>
+          <b>{lines[0]}</b>
+          {lines.slice(1, lines.length > MOST + 1 ? MOST : undefined).map((s, i) => (
+            <span key={i}>{s}</span>
+          ))}
+          {lines.length > MOST + 1 && <span className="more">战报里还有 {lines.length - MOST} 条</span>}
+        </p>
+      </div>
+      {left > 0 && (
+        <button type="button" onClick={() => follow!.skip()}>
+          跳过，还有 {left} 步
+        </button>
+      )}
+    </aside>
+  );
+}
