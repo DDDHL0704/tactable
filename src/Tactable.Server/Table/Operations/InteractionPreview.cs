@@ -8,7 +8,8 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record InteractionPreview(long ViewOrder, bool CanSubmit, string? Reason,
-    InteractionOptionPreview[] Options, string[] Notes);
+    InteractionOptionPreview[] Options, string[] Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Undecided = null);
 internal sealed record InteractionOptionPreview(string Label, string? Result,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CheckPreview? Check);
 internal sealed record CheckPreview(string Attribute, PreviewDie[] Dice, int? AutomaticSuccesses, int Required,
@@ -89,9 +90,17 @@ internal sealed partial class BoardActions
         var pay = PaysInteractionOnSelection(operation);
         ActionEngine.BeginAction(InteractionBatch, operation, input, pay);
         var options = SelectableInteractions(figure, InteractionOptions(figure, [target], strict: true).ToArray(), 1, pay);
-        // 牌背的规则名、可选数量和检定要求都可能透露正面。
-        if (target.Kind == "token" && !SeesFace(target.Id))
-            return new(order, true, null, [new("互动", null, null)], []);
+        var hidden = target.Kind == "token" && !SeesFace(target.Id);
+        bool? undecided = null;
+        if (hidden)
+        {
+            // 同一处混有未公开的操作时，连有几项都不能透露。
+            if (options.Any(o => MissionInteractions.PublicInteraction(room, board, o.Rule.MissionInteractionId) is null))
+                return new(order, true, null, [new("互动", null, null)], []);
+            var expanded = options.SelectMany(PublicChecks).ToArray();
+            if (expanded.Length > options.Length) undecided = true;
+            options = expanded;
+        }
         HashSet<string> notes = [];
         List<InteractionOptionPreview> previews = [];
         foreach (var candidate in options)
@@ -105,7 +114,7 @@ internal sealed partial class BoardActions
                 var actions = new BoardActions(room, context.Board, seat, input, context);
                 check = actions.PreviewCheck(context, batch, figure.Id, candidate, definition, notes);
             }
-            var result = candidate.Rule.ResultActionId switch
+            var result = hidden ? null : candidate.Rule.ResultActionId switch
             {
                 OpenDoor => "打开门",
                 ClaimSupply => "领取物资箱",
@@ -114,7 +123,29 @@ internal sealed partial class BoardActions
             };
             previews.Add(new(InteractionChoiceLabel(candidate), result, check));
         }
-        return new(order, true, null, previews.ToArray(), notes.ToArray());
+        return new(order, true, null, previews.ToArray(), notes.ToArray(), undecided);
+    }
+
+    private IEnumerable<InteractionCandidate> PublicChecks(InteractionCandidate candidate)
+    {
+        var rule = MissionInteractions.PublicInteraction(room, board, candidate.Rule.MissionInteractionId)!;
+        if (rule.Check?.ByTokenDef is not { } cases)
+        {
+            yield return candidate;
+            yield break;
+        }
+
+        // 检定由正面决定。只按公开属性和难度排序，不标出实际分支。
+        foreach (var test in cases.Values.Distinct().OrderBy(t => t.Attribute, StringComparer.Ordinal)
+                     .ThenBy(t => t.RequiredSuccesses))
+        {
+            var check = candidate.Rule.Check! with { Attribute = test.Attribute, RequiredSuccesses = test.RequiredSuccesses };
+            yield return candidate with
+            {
+                Rule = candidate.Rule with { Check = check },
+                Label = $"{candidate.Label}（可能检定：{AttributeNames.Display(test.Attribute)}）"
+            };
+        }
     }
 
     private CheckPreview PreviewCheck(RuleBatchContext context, RuleBatch batch, string figureId,
