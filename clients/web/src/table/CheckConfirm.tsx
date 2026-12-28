@@ -18,8 +18,8 @@ export type CheckConfirmProps = {
   queryPreview: (r: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   /** 上一次提交没成功的原因。 */
   error: string | null;
-  /** label 是选中的那一项，服务器还会按它再问一遍，由桌面替玩家答。 */
-  onCheck: (label: string) => Promise<boolean>;
+  /** label 是选中的那一项，服务器还会按它再问一遍，由桌面替玩家答。只有一种做法时服务器不问，给 null。 */
+  onCheck: (label: string | null) => Promise<boolean>;
   onBack: () => void;
 };
 
@@ -42,7 +42,7 @@ export function CheckConfirm(p: CheckConfirmProps) {
   const submit = async () => {
     if (sending || refused || performance.now() - opened.current < SETTLE) return;
     setSending(true);
-    if (!(await p.onCheck(option.label))) setSending(false);
+    if (!(await p.onCheck(preview.options.length > 1 ? option.label : null))) setSending(false);
   };
   const back = () => {
     if (!sending && performance.now() - opened.current >= SETTLE) p.onBack();

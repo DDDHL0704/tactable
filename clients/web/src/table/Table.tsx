@@ -744,10 +744,11 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     if (dropAt && poses.length > 1 && cell) return setAimedSpot({ choice: myChoice.id, x: cell.x, y: cell.y });
     if (dropAt) return void resolveChoice(dropAt);
     const options = myChoice.options ?? [];
-    // 确认检定时选好了用哪项属性，服务器再问就照着答。
-    if (myChoice.kind === "interact.choose" && pickedDeed.current) {
-      const same = options.filter((o) => o.label === pickedDeed.current);
-      pickedDeed.current = null;
+    // 确认检定时选好了用哪项属性，服务器紧接着问就照着答；问的是别的就作废，不留给以后效果引出的互动。
+    const deed = pickedDeed.current;
+    pickedDeed.current = null;
+    if (myChoice.kind === "interact.choose" && deed) {
+      const same = options.filter((o) => o.label === deed);
       if (same.length === 1) void resolveChoice(same[0].id);
       return;
     }
@@ -1739,6 +1740,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             pickedDeed.current = label;
             const ok = await interact(checking.figureId, checking.target);
             if (ok) setChecking(null);
+            else pickedDeed.current = null;
             return ok;
           }}
           onBack={() => setChecking(null)}
