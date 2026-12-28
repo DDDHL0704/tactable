@@ -49,25 +49,24 @@ public sealed record StoryPlacementOrigin(string Kind)
 
 internal static class StoryPlacement
 {
-    internal static Cell[] NearestDeploymentCells(RoomState room, BoardState board, FigureView figure, Cell[] origins,
-        Cell[] selected, int remaining, Cell? otherOrigin = null, TokenView? replacingToken = null)
+    internal static MovementFootprint[] NearestDeploymentCells(RoomState room, BoardState board, FigureView figure, Cell[] origins,
+        MovementFootprint[] selected, int remaining, Cell? otherOrigin = null, TokenView? replacingToken = null, bool rotate = true)
     {
         var geometry = TableGeometry.For(board, room.Package, figure);
         var distances = geometry.CellsByDistance(origins).ToDictionary(item => item.Cell, item => item.Distance);
         // 分点部署时，即使两侧不连通，组内后续棋子也能从另一个部署点入场。
         var other = remaining > 0 && otherOrigin is { } point
             ? geometry.CellsByDistance([point]).Select(item => item.Cell).ToHashSet() : null;
-        var candidates = Candidates(room, board, new(figure.Owner), null, [], figure, replacingToken, deploy: true)
-            .Where(cell => selected.All(other => Math.Abs(cell.X - other.X) >= figure.W
-                || Math.Abs(cell.Y - other.Y) >= figure.H))
-            .Select(cell => (Cell: cell, Distance: Footprint(figure, cell)
+        var candidates = Fits(room, board, new(figure.Owner), null, [], figure, replacingToken, deploy: true, rotate: rotate)
+            .Where(fit => !selected.Any(fit.Overlaps))
+            .Select(cell => (Cell: cell, Distance: cell.Cells()
                 .Min(point => distances.GetValueOrDefault(point, int.MaxValue))))
-            .Where(item => item.Distance < int.MaxValue || other?.Overlaps(Footprint(figure, item.Cell)) == true)
+            .Where(item => item.Distance < int.MaxValue || other?.Overlaps(item.Cell.Cells()) == true)
             .OrderBy(item => item.Distance).ToArray();
         var spaces = candidates.Select(item => item.Cell).ToArray();
         foreach (var range in candidates.TakeWhile(item => item.Distance < int.MaxValue).GroupBy(item => item.Distance))
         {
-            var viable = range.Where(item => BoardActions.CanFitRemaining(spaces, item.Cell, figure, remaining))
+            var viable = range.Where(item => BoardActions.CanFitRemaining(spaces, item.Cell, remaining))
                 .Select(item => item.Cell).ToArray();
             if (viable.Length > 0)
                 return viable;
@@ -78,7 +77,14 @@ internal static class StoryPlacement
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
         bool deploy = false, bool measureFootprint = false, HashSet<Cell>? excluded = null,
-        string? movementSeat = null, int furtherPushSteps = 0)
+        string? movementSeat = null, int furtherPushSteps = 0) =>
+        Fits(room, board, placement, area, origins, figure, movingToken, deploy, measureFootprint, excluded,
+            movementSeat, furtherPushSteps, rotate: false).Select(fit => fit.Cell).ToArray();
+
+    internal static MovementFootprint[] Fits(RoomState room, BoardState board, StoryPlacementDef placement,
+        HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
+        bool deploy = false, bool measureFootprint = true, HashSet<Cell>? excluded = null,
+        string? movementSeat = null, int furtherPushSteps = 0, bool rotate = true)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
@@ -122,15 +128,19 @@ internal static class StoryPlacement
         var deploymentArea = deploy && figure is not null
             ? StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), board, figure)
             : null;
-        var candidates = new List<Cell>();
+        var candidates = new List<MovementFootprint>();
         var nearestDistance = int.MaxValue;
+        // 两个朝向共用同一个最近距离，固定布置和推动只看原朝向。
+        FigureView?[] poses = rotate && figure is not null && figure.W != figure.H
+            ? [figure, figure with { W = figure.H, H = figure.W }] : [figure];
+        foreach (var pose in poses)
         for (var y = 0; y < map.Height; y++)
         for (var x = 0; x < map.Width; x++)
         {
             var cell = new Cell(x, y);
             if (area?.Contains(cell) == false || pushDestinations?.Contains(cell) == false)
                 continue;
-            var footprint = Footprint(figure, cell).ToHashSet();
+            var footprint = Footprint(pose, cell).ToHashSet();
             if (excluded?.Overlaps(footprint) == true || neutral?.Overlaps(footprint) == true)
                 continue;
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
@@ -139,7 +149,7 @@ internal static class StoryPlacement
                     || deploymentArea?.Contains(point) == false
                     || placement.StrictRegion && area?.Contains(point) == false))
                 continue;
-            if (occupied.Overlaps(footprint) && (!deploy || figure is null || !BoardActions.CanDeployOver(room, board, figure, cell)))
+            if (occupied.Overlaps(footprint) && (!deploy || pose is null || !BoardActions.CanDeployOver(room, board, pose, cell)))
             {
                 // 逐格推中立人物时，可以经过有人格，但不能在这里停，也不能走进余步内没有空格的死路。
                 if (furtherPushSteps == 0 || !movingUnit || movingToken is null || cell == new Cell(movingToken.X, movingToken.Y)
@@ -167,7 +177,7 @@ internal static class StoryPlacement
                     nearestDistance = distance;
                 }
             }
-            candidates.Add(cell);
+            candidates.Add(new(cell, pose?.W ?? 1, pose?.H ?? 1));
         }
         return [.. candidates];
     }

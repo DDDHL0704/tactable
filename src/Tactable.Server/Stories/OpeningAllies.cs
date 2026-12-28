@@ -16,7 +16,7 @@ internal static class OpeningAllies
     private const string Skip = "skip";
     private const string Seat = "p2";
 
-    private sealed record Placement(string GroupId, Cell[] Cells, string? RewardId = null);
+    private sealed record Placement(string GroupId, Cell[] Cells, string? RewardId = null, int[]? Turned = null);
 
     internal static void Register(RuleHooks hooks)
     {
@@ -31,10 +31,13 @@ internal static class OpeningAllies
         hooks.RegisterChoice(PlaceAlly, (rules, option, data) =>
         {
             var placement = data!.Value.Deserialize<Placement>(Database.Json)!;
-            var parts = option.Split(',');
+            var parts = option.Split(':')[0].Split(',');
             var cell = new Cell(int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
                 int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
-            ChooseCells(rules, placement with { Cells = [.. placement.Cells, cell] });
+            var turned = placement.Turned ?? [];
+            if (option.EndsWith(":turn", StringComparison.Ordinal))
+                turned = [.. turned, placement.Cells.Length];
+            ChooseCells(rules, placement with { Cells = [.. placement.Cells, cell], Turned = turned });
         });
         hooks.RegisterContinuation(FinishAlly, (rules, trigger) =>
             FinishPlacement(rules, trigger.Data!.Value.Deserialize<Placement>(Database.Json)!));
@@ -123,13 +126,14 @@ internal static class OpeningAllies
         var figures = Figures(board, placement.GroupId);
         var deployment = OpeningDeployment.For(rules, true, Origins);
         var selected = placement.Cells;
-        var cells = deployment.Next(rules, figures, ref selected);
+        var turned = placement.Turned ?? [];
+        var cells = deployment.Next(rules, figures, ref selected, ref turned);
         if (cells.Length > 0)
         {
             var figure = figures[selected.Length];
-            var options = cells.Select(cell => new ChoiceOptionView(CellId(cell), CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
+            var options = cells.Select(fit => fit.Option(figure.W)).ToArray();
             rules.Ask(Seat, StoryEngine.PlacementChoiceKind, "选择盟友部署格", options, PlaceAlly,
-                JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json),
+                JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json),
                 new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
             return;
         }
@@ -140,7 +144,7 @@ internal static class OpeningAllies
         if (placement.RewardId is null)
             DeploymentCost.Enqueue(rules, group, figures[0].Id, "deploy", unit.Cost);
         rules.EnqueueContinuation(FinishAlly,
-            JsonSerializer.SerializeToElement(placement with { Cells = selected }, Database.Json));
+            JsonSerializer.SerializeToElement(placement with { Cells = selected, Turned = turned }, Database.Json));
     }
 
     private static void FinishPlacement(RuleBatchContext rules, Placement placement)
@@ -153,7 +157,8 @@ internal static class OpeningAllies
             ? DeploymentCost.Resolve(board, rules, group, figures[0].Id, "deploy", unit.Cost) : null;
         var deployment = OpeningDeployment.For(rules, true, Origins);
         var selected = placement.Cells;
-        deployment.Next(rules, figures, ref selected);
+        var turned = placement.Turned ?? [];
+        deployment.Next(rules, figures, ref selected, ref turned);
         for (var i = 0; i < figures.Length; i++)
         {
             var cell = placement.Cells[i];
@@ -208,5 +213,4 @@ internal static class OpeningAllies
     private static ScenarioDef Scenario(RuleBatchContext rules) =>
         rules.Room.Package.Scenarios.Single(item => item.Id == rules.Room.ScenarioId);
 
-    private static string CellId(Cell cell) => FormattableString.Invariant($"{cell.X},{cell.Y}");
 }

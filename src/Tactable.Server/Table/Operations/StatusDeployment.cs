@@ -41,10 +41,10 @@ internal sealed partial class BoardActions
     }
 
     internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid,
-        Cell? deploymentPoint = null) =>
+        Cell? deploymentPoint, Func<FigureView, MovementFootprint[], MovementFootprint?> chooseFit) =>
         new BoardActions(rules.Room, rules.Board, "p1", default, rules)
             .DeployInStatus(StatusDeploymentOrder.Automatic(groupId, reinforce), finish: false, surgeAlreadyPaid: alreadyPaid,
-                deploymentPoint: deploymentPoint);
+                deploymentPoint: deploymentPoint, chooseFit: chooseFit);
 
     internal static bool CanDeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid,
         bool choosePoint = false, int? remainingSurges = null)
@@ -73,8 +73,7 @@ internal sealed partial class BoardActions
         try
         {
             DeployInStatus(order, finish: false, surgeAlreadyPaid: alreadyPaid, previewPlacement: true,
-                remainingSurges: remainingSurges,
-                deploymentPoint: deploymentPoint);
+                remainingSurges: remainingSurges, deploymentPoint: deploymentPoint);
             return true;
         }
         catch (OperationError)
@@ -84,7 +83,8 @@ internal sealed partial class BoardActions
     }
 
     private string DeployInStatus(StatusDeploymentOrder order, bool finish, int? surgeAlreadyPaid = null,
-        bool previewPlacement = false, int? remainingSurges = null, Cell? deploymentPoint = null)
+        bool previewPlacement = false, int? remainingSurges = null, Cell? deploymentPoint = null,
+        Func<FigureView, MovementFootprint[], MovementFootprint?>? chooseFit = null)
     {
         var surgeFunded = surgeAlreadyPaid.HasValue;
         var reinforce = order.Reinforce;
@@ -149,8 +149,8 @@ internal sealed partial class BoardActions
             if (anywhere)
             {
                 var excluded = optionalDeployment ? StoryDeploymentCells.NearHeroes(room, board, placing[0]) : null;
-                var available = StoryPlacement.Candidates(room, board, new("p1"), null, [], placing[0], deploy: true, excluded: excluded);
-                if (!available.Any(cell => CanFitRemaining(available, cell, placing[0], placing.Length - 1)))
+                var available = StoryPlacement.Fits(room, board, new("p1"), null, [], placing[0], deploy: true, excluded: excluded);
+                if (!available.Any(cell => CanFitRemaining(available, cell, placing.Length - 1)))
                     throw new OperationError("没有足够的合法部署格");
             }
             else if (RankedStatusCells(pending, requiredRegion, automatic: true)([]).Length == 0)
@@ -179,7 +179,8 @@ internal sealed partial class BoardActions
                 optionalDeployment, Ranked: true), requested);
         }
 
-        var cells = RankedStatusCells(pending, requiredRegion ?? regionId, deploymentPoint, automatic: true);
+        var chooseOrientation = chooseFit is not null && placing[0].W != placing[0].H;
+        var cells = RankedStatusCells(pending, requiredRegion ?? regionId, deploymentPoint, automatic: !chooseOrientation);
         var selected = new List<Cell>();
         while (selected.Count < placing.Length)
         {
@@ -187,7 +188,12 @@ internal sealed partial class BoardActions
             if (choices.Length == 0)
                 throw new OperationError(window?.StrictRegion == true
                     ? "指定部署区放不下全部棋子" : "部署区附近放不下全部棋子，请指定落点");
-            selected.Add(choices[0]);
+            var figure = placing[selected.Count];
+            var fit = chooseOrientation ? chooseFit!(figure, choices) : choices[0];
+            if (fit is null)
+                return "";
+            placing[selected.Count] = fit.Orient(figure);
+            selected.Add(fit.Cell);
         }
         if (previewPlacement)
             return "";

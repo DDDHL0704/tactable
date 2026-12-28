@@ -1,5 +1,6 @@
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
@@ -139,10 +140,11 @@ internal sealed partial class StoryEngine
         return new("deploy.addOpenGroup", $"将 {group.Label} 加入开放部署组", "p1");
     }
 
-    internal StoryLog DeployFromEffect(string reference, string? regionId)
+    internal StoryLog? DeployFromEffect(string reference, string? regionId,
+        Func<FigureView, MovementFootprint[], MovementFootprint?> choose)
     {
         if (script.Setup?.Groups.Any(group => group.Ref == reference) == true)
-            return Deploy(reference, regionId);
+            return Deploy(reference, regionId, choose: choose);
 
         var group = board.Groups.Find(item => item.Id == reference);
         if (group is null || group.Owner != "p1")
@@ -158,6 +160,6 @@ internal sealed partial class StoryEngine
 
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到效果指定的部署区");
-        return PlaceGroup(group, region.Cells, ContentName.Display(region.Name, region.NameZh));
+        return PlaceGroup(group, region.Cells, ContentName.Display(region.Name, region.NameZh), choose);
     }
 }

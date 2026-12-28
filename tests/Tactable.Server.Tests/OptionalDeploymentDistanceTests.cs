@@ -123,12 +123,16 @@ public sealed class OptionalDeploymentDistanceTests
         if (anywhere)
         {
             var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
-            Assert.DoesNotContain(choice.Options!, o => o.Cell is { X: 0, Y: 0 } or { X: 8, Y: 8 });
-            var landing = Assert.Single(choice.Options!, o => o.Cell is { X: 6, Y: 0 });
+            Assert.DoesNotContain(choice.Options!, o => o.Cell is { X: 0, Y: 0 } && o.W == 2 || o.Cell is { X: 8, Y: 8 });
+            Assert.Contains(choice.Options!, o => o is { Cell: { X: 0, Y: 0 }, W: 1, H: 2 });
+            Assert.Contains(choice.Options!, o => o is { Id: "6,0", W: 2, H: 1 });
+            var landing = Assert.Single(choice.Options!, o => o is { Cell: { X: 6, Y: 0 }, W: 1, H: 2 });
             view = await commander.Apply(new { type = "choice.resolve", choiceId = choice.Id,
                 optionId = landing.Id, seq = view.Seq, requestId = "select-cell" }, token);
         }
-        Assert.Equal(6, view.Figures.Single(f => f.GroupId == groupId).X);
+        var placed = view.Figures.Single(f => f.GroupId == groupId);
+        Assert.Equal(anywhere ? 6 : 0, placed.X);
+        Assert.Equal((1, 2), (placed.W, placed.H));
     }
 
     [Fact]

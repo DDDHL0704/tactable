@@ -10,7 +10,7 @@ internal sealed partial class EffectExecution
         state.Steps.FirstOrDefault()?.Operation.Type != "deploySeatCompanion"
         || SeatCompanionDeployment().Points.Length > 0;
 
-    private (UnitDef? Unit, GroupView? Previous, (Cell Point, Cell[] Cells)[] Points) SeatCompanionDeployment()
+    private (UnitDef? Unit, GroupView? Previous, (Cell Point, MovementFootprint[] Cells)[] Points) SeatCompanionDeployment()
     {
         if (rules.Room.Mode != "campaign" || Board.Story is not { ResultId: null }
             || state.Trigger.Timing != RuleTiming.MissionStart && !EffectRuntime.InOptionalDeployment(rules))
@@ -41,7 +41,7 @@ internal sealed partial class EffectExecution
             ? StoryDeploymentCells.NearHeroes(rules.Room, Board, prototype) : null;
         var points = origins
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-            .Select(point => (Point: point, Cells: StoryPlacement.Candidates(rules.Room, Board, placement,
+            .Select(point => (Point: point, Cells: StoryPlacement.Fits(rules.Room, Board, placement,
                 area, [point], prototype, deploy: true, excluded: excluded)))
             .Where(item => item.Cells.Length > 0).ToArray();
         return (unit, previous, points);
@@ -91,14 +91,15 @@ internal sealed partial class EffectExecution
             "选择同伴的部署点") is not { } point)
             return;
         var label = ContentName.Display(unit.Name, unit.NameZh);
-        if (PickCell("companionDeploymentCell", points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点")
-            is not { } cell)
+        if (PickFit("companionDeploymentCell", unit.Size.W, points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点")
+            is not { } fit)
             return;
 
+        var cell = fit.Cell;
         RemoveCompanion(previous);
         var group = BoardActions.AddGroup(Board, unit, Seat, label) with { SeatCompanion = true };
         Board.Groups[^1] = group;
-        var figure = Board.Figures[^1];
+        var figure = fit.Orient(Board.Figures[^1]);
         BoardActions.WriteStatusPlacement(Board, figure, cell);
         BoardActions.DeploymentPush(rules, figure);
         GroupAttachments.Deployed(rules, group);
@@ -123,7 +124,7 @@ internal sealed partial class EffectExecution
         var minimumCells = figures.All(figure => figure is { W: 1, H: 1 }) ? figures.Length : 1;
         var points = StoryDeploymentCells.ActivePoints(rules.Room, Board, Seat)
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-            .Where(point => StoryPlacement.Candidates(rules.Room, planned, placement, null, [point], figures[0],
+            .Where(point => StoryPlacement.Fits(rules.Room, planned, placement, null, [point], figures[0],
                 measureFootprint: true).Length >= minimumCells)
             .ToArray();
         if (PickCell("deploymentPoint", points, "选择整组共用的部署点") is not { } origin)
@@ -133,14 +134,14 @@ internal sealed partial class EffectExecution
         var placed = new List<FigureView>();
         foreach (var (figure, index) in figures.Select((figure, index) => (figure, index)))
         {
-            var candidates = StoryPlacement.Candidates(rules.Room, planned, nearest, null, [origin], figure,
+            var candidates = StoryPlacement.Fits(rules.Room, planned, nearest, null, [origin], figure,
                 measureFootprint: true);
             var selectedCells = placed.Select(item => new Cell(item.X!.Value, item.Y!.Value)).ToArray();
-            if (PickCell($"place:{figure.Id}", candidates, $"选择 {GroupDisplay.Figure(Board, figure)} 的落点",
+            if (PickFit($"place:{figure.Id}", figure.W, candidates, $"选择 {GroupDisplay.Figure(Board, figure)} 的落点",
                 new(figure.Id, GroupDisplay.Figure(Board, figure), index + 1, figures.Length, selectedCells))
-                is not { } cell)
+                is not { } fit)
                 return;
-            var moved = figure with { X = cell.X, Y = cell.Y };
+            var moved = fit.Orient(figure) with { X = fit.Cell.X, Y = fit.Cell.Y };
             planned.Figures.Add(moved);
             placed.Add(moved);
         }
@@ -155,7 +156,7 @@ internal sealed partial class EffectExecution
         || (!Read<bool>("shuffleSource") || Board.Zones.Any(z => z.Id == $"{Seat}-deck" && !z.Disabled))
             && AdjacentReinforcements().Any();
 
-    private IEnumerable<(FigureView Figure, Cell[] Cells)> AdjacentReinforcements()
+    private IEnumerable<(FigureView Figure, MovementFootprint[] Cells)> AdjacentReinforcements()
     {
         if (rules.Room.Mode != "skirmish")
             yield break;
@@ -173,8 +174,8 @@ internal sealed partial class EffectExecution
             if (members.Length == 0)
                 continue;
             var geometry = Geometry(figure);
-            var cells = StoryPlacement.Candidates(rules.Room, Board, new(Seat), null, [], figure)
-                .Where(anchor => MovementFootprint.Of(figure with { X = anchor.X, Y = anchor.Y }).Cells()
+            var cells = StoryPlacement.Fits(rules.Room, Board, new(Seat), null, [], figure)
+                .Where(fit => fit.Cells()
                     .Any(point => members.Any(member => geometry.IsAdjacent(member, MeasureTarget.At(point)))))
                 .ToArray();
             if (cells.Length > 0)
@@ -191,9 +192,10 @@ internal sealed partial class EffectExecution
             return;
         var (figure, cells) = candidates.Single(item => item.Figure.Id == id);
         var label = GroupDisplay.Figure(Board, figure);
-        if (PickCell("reinforceCell", cells, $"选择 {label} 的同组相邻格", new(id, label, 1, 1, [])) is not { } cell)
+        if (PickFit("reinforceCell", figure.W, cells, $"选择 {label} 的同组相邻格", new(id, label, 1, 1, [])) is not { } fit)
             return;
-        BoardActions.RestoreDefeatedFigure(rules, figure, cell);
+        var cell = fit.Cell;
+        BoardActions.RestoreDefeatedFigure(rules, fit.Orient(figure), cell);
         if (Read<bool>("shuffleSource"))
         {
             // 只移动本次打出的实例。结算收尾时场上已无此牌，不再进入弃牌堆。
@@ -219,12 +221,12 @@ internal sealed partial class EffectExecution
                 && StatusDeployment.AllowsReturn(Board, figure.GroupId, !GroupAttachments.OffMap(Board, figure.GroupId)))
             : null;
 
-    private IEnumerable<(Cell Point, Cell[] Cells)> DefeatedDeploymentPoints(FigureView figure)
+    private IEnumerable<(Cell Point, MovementFootprint[] Cells)> DefeatedDeploymentPoints(FigureView figure)
     {
         var placement = new StoryPlacementDef(Seat) { Origin = new("activeDeployment"), Nearest = true };
         return StoryDeploymentCells.ActivePoints(rules.Room, Board, Seat)
             .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-            .Select(point => (Point: point, Cells: StoryPlacement.Candidates(rules.Room, Board, placement,
+            .Select(point => (Point: point, Cells: StoryPlacement.Fits(rules.Room, Board, placement,
                 null, [point], figure, deploy: true)))
             .Where(item => item.Cells.Length > 0);
     }
@@ -237,12 +239,13 @@ internal sealed partial class EffectExecution
         if (PickCell("redeployPoint", points.Select(item => item.Point).ToArray(), "选择部署点") is not { } point)
             return;
         var label = GroupDisplay.Figure(Board, figure);
-        if (PickCell("redeployCell", points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点",
-                new(figure.Id, label, 1, 1, [])) is not { } cell)
+        if (PickFit("redeployCell", figure.W, points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点",
+                new(figure.Id, label, 1, 1, [])) is not { } fit)
             return;
 
         var newlyDeployed = GroupAttachments.OffMap(Board, figure.GroupId);
-        BoardActions.RestoreDefeatedFigure(rules, figure, cell);
+        var cell = fit.Cell;
+        BoardActions.RestoreDefeatedFigure(rules, fit.Orient(figure), cell);
         if (newlyDeployed)
             rules.Story!.CompleteGroupDeployment(figure.GroupId);
         rules.Log("figure.redeploy", $"将 {label} 重新部署到{CellLabel.For(cell.X, cell.Y)}。", Audience);
@@ -289,7 +292,7 @@ internal sealed partial class EffectExecution
                 return;
         }
         var cells = BoardActions.FreeDeploymentCells(rules.Room, Board, plan.Figure, 0, origin);
-        if (PickCell("temporaryCell", cells, $"选择部署格（{plan.Figure.Label}）") is not { } cell)
+        if (PickFit("temporaryCell", plan.Figure.W, cells, $"选择部署格（{plan.Figure.Label}）") is not { } fit)
             return;
         string? linkedId = null;
         if (plan.Links.Length > 0)
@@ -303,7 +306,7 @@ internal sealed partial class EffectExecution
         var figure = Board.Figures.Single(item => item.GroupId == group.Id);
         Board.Story!.AdditionalOpenDeploymentGroups.Add(group.Id);
         Board.Story.TemporaryDeployments[figure.Id] = new(linkedId, ArgText("attackRestriction"), Source.CardId);
-        var log = BoardActions.PlaceFreeDeploymentGroup(rules, group.Id, [figure], [cell]);
+        var log = BoardActions.PlaceFreeDeploymentGroup(rules, group.Id, [fit.Orient(figure)], [fit.Cell]);
         if (linkedId is not null)
             log += $"，关联{plan.Links.Single(option => option.Id == linkedId).Label}";
         rules.Log("status.deploy", log);
@@ -345,18 +348,32 @@ internal sealed partial class EffectExecution
         foreach (var (figure, index) in figures.Select((figure, index) => (figure, index)))
         {
             var cells = BoardActions.FreeDeploymentCells(rules.Room, planned, figure, figures.Length - index - 1, origin);
-            if (PickCell($"freeDeploy:{figure.Id}", cells, "选择部署格",
+            if (PickFit($"freeDeploy:{figure.Id}", figure.W, cells, "选择部署格",
                 new(figure.Id, GroupDisplay.Figure(Board, figure), index + 1, figures.Length, [.. selected]),
-                choosingSeat: "p1") is not { } cell)
+                choosingSeat: "p1") is not { } fit)
                 return;
+            var cell = fit.Cell;
+            figures[index] = fit.Orient(figure);
             planned.Figures[planned.Figures.FindIndex(item => item.Id == figure.Id)] =
-                figure with { X = cell.X, Y = cell.Y, Defeated = false };
+                figures[index] with { X = cell.X, Y = cell.Y, Defeated = false };
             selected.Add(cell);
         }
 
         var log = BoardActions.PlaceFreeDeploymentGroup(rules, groupId, figures, selected);
         rules.Log("status.deploy", log);
         state.Changed = true;
+    }
+
+    private MovementFootprint? PickFit(string key, int width, MovementFootprint[] fits, string prompt,
+        PlacementChoiceView? placement = null, string? choosingSeat = null)
+    {
+        // 续跑时已按存档里的待选验证过编号。旧存档允许的原朝向落点不一定仍是两种朝向中最近的。
+        if (state.Selections.TryGetValue(key, out var saved) && TryCell(saved, out var cell)
+            && fits.FirstOrDefault() is { } shape && shape.W != shape.H)
+            return new(cell, width, shape.W == width ? shape.H : shape.W);
+        var options = fits.Select(fit => fit.Option(width, $"cell:{fit.Cell.X}:{fit.Cell.Y}")).ToArray();
+        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat) is { } id
+            ? fits[Array.FindIndex(options, option => option.Id == id)] : null;
     }
 
     private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null,
