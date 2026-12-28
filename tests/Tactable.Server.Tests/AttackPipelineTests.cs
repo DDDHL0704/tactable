@@ -51,6 +51,10 @@ public sealed class AttackPipelineTests
         var declared = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal(before.Seq + 1, declared.Seq);
         Assert.Equal("attack.cell", declared.Action.Choice?.Kind);
+        await player.Apply(new { type = "undo" }, token);
+        var direct = await player.Apply(new { type = "attack.declare", request.attackerFigureId, request.target, request.cell }, token);
+        Assert.NotEqual("attack.cell", direct.Action.Choice?.Kind);
+        Assert.NotEqual("attack.confirm", direct.Action.Choice?.Kind);
     }
 
     [Theory]
@@ -2924,10 +2928,12 @@ public sealed class AttackPipelineTests
         var options = choosing.Action.Choice!.Options!;
         Assert.Equal(2, options.Length);
         var settled = await defender.Apply(Choose(choosing, options[0].Id), token);
+        attacker.ConfirmAttacks = false;
+        var confirm = await attacker.View(view => view.Action.Choice?.Kind == "attack.confirm", token);
+        settled = await attacker.Apply(Choose(confirm, "attack"), token);
         if (removeAttackDie)
         {
-            var removing = await attacker.View(view => view.Action.Choice?.Kind == "effect"
-                && view.Rolls.Count == 1 && view.Rolls[0].Applied, token);
+            var removing = settled;
             var removed = Assert.Single(removing.Action.Choice!.Options!);
             settled = await attacker.Apply(Choose(removing, removed.Id), token);
         }
@@ -3774,7 +3780,7 @@ public sealed class AttackPipelineTests
             Assert.Empty(selecting.Rolls);
             Assert.Empty(stages);
             var waiting = await opponent.View(view => view.Seq == selecting.Seq, token);
-            Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null) }, waiting.Action.Choice);
             Assert.Equal("p1", waiting.Action.WaitingFor);
             Assert.Equal("这个待选由另一方选择",
                 (await opponent.Do(Choose(selecting, "1"), token)).Error);

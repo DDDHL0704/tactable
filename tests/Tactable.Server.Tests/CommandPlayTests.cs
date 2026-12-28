@@ -175,6 +175,17 @@ public sealed class CommandPlayTests
         var result = await game.Red.Do(new { type = "card.playCommands",
             plays = new[] { new { cardId, figureId = red.FigureIds[0] } }, seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
         Assert.Equal(adjacent, result.Ok);
+        if (adjacent && kind == "attack")
+        {
+            game.Red.ConfirmAttacks = false;
+            var pending = await game.Red.View(v => v.Seq == result.Seq, game.Token);
+            Assert.Equal("attack.confirm", pending.Action.Choice?.Kind);
+            Assert.Equal(view.Action.ActionsLeft, pending.Action.ActionsLeft);
+            Assert.Empty(pending.Rolls);
+            var waiting = await game.Blue.View(v => v.Seq == result.Seq, game.Token);
+            Assert.Equal(blue.FigureIds[0], waiting.Action.Choice?.Attack?.Target?.Id);
+            Assert.Null(waiting.Action.Choice?.Options);
+        }
         if (adjacent)
             return;
         Assert.Equal("现在没有合法目标，或不满足这张牌的使用条件", result.Error);
