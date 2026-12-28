@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { along, diffMoments, jumped, lastFoeStep, resumed, slideOf } = await vite.ssrLoadModule("/src/table/moments.ts");
+const { along, diffMoments, jumped, lastFoeStep, legs, resumed, slideOf, walkedTo } = await vite.ssrLoadModule("/src/table/moments.ts");
 const { awaitingMe } = await vite.ssrLoadModule("/src/table/awaiting.ts");
 const { campaignWaits } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -44,7 +44,7 @@ test("聊天、重连后隔了几步、撤销，都不播", () => {
   assert.equal(diffMoments(view(), view(), 0), null);
   const hit = { figures: [figure({ damage: 2 })] };
   assert.equal(diffMoments(view(), view({ seq: 3, ...hit }), 0), null);
-  assert.equal(diffMoments(view(), view({ seq: 2, ...hit, log: [log(2, "p1", "撤销第 1 步")] }), 0), null);
+  assert.equal(diffMoments(view(), view({ seq: 2, ...hit, log: [log(2, "p1", "红方 撤销第 1 步")] }), 0), null);
 });
 
 test("对方最后一步跳过只说激活的记录，自己动过手就没有", () => {
@@ -132,7 +132,21 @@ test("走得越远用时越长，但有上限；没走完又挪，从看到的�
 });
 
 test("撤销、隔了几步都要直接归位", () => {
-  assert.equal(jumped(view(), view({ seq: 2, log: [log(2, "p1", "撤销第 1 步")] })), true);
+  assert.equal(jumped(view(), view({ seq: 2, log: [log(2, "p1", "红方 撤销第 1 步")] })), true);
   assert.equal(jumped(view(), view({ seq: 4 })), true);
   assert.equal(jumped(view(), view({ seq: 2 })), false);
+});
+
+test("对方走过的路照拐的弯画，最后一段停在底座外沿", () => {
+  const path = legs({ from: [0.5, 0.5], via: [[1.5, 0.5]], to: [1.5, 2.5], r: 0.5 });
+  assert.deepEqual(path.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2]), [[0.5, 0.5, 1.5, 0.5], [1.5, 0.5, 1.5, 2]]);
+  assert.equal(legs({ from: [0.5, 0.5], to: [2.5, 0.5], r: 0 }).length, 1);
+});
+
+test("撤销后走过的路只留到棋子现在站的那格", () => {
+  const path = [[0.5, 0.5], [1.5, 0.5], [1.5, 1.5]];
+  assert.deepEqual(walkedTo(path, [1.5, 1.5]), path);
+  assert.deepEqual(walkedTo(path, [1.5, 0.5]), [[0.5, 0.5], [1.5, 0.5]]);
+  assert.deepEqual(walkedTo(path, [0.5, 0.5]), [[0.5, 0.5]]);
+  assert.deepEqual(walkedTo(path, [4.5, 4.5]), [[0.5, 0.5], [4.5, 4.5]]);
 });

@@ -783,11 +783,12 @@ export type ChoiceView = {
   kind?: string;
   prompt?: string;
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
+  /** w、h：棋子放在 cell（左上格）时占几列几行（#1414）；同一格可能横竖两项，按 id 提交。旧待选没有。 */
   /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
   /** cardId：要打的指令牌（#1125）的手牌实例编号，借来的牌是对手公开弃牌区里的编号；“都不打”“重新选牌”不带。 */
   /** region：选项对应一块区域（#1147 区域互动的多项待选），地图上整块标出来，点任一格都回这个选项编号。 */
   /** source：这一项自己的来源（#1169），先结算哪个效果、打哪张牌这类逐项不同的待选才有。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; w?: number; h?: number; moveCost?: MovementCost | null; tokenId?: string | null; cardId?: string | null; region?: TargetRegion | null; source?: ChoiceSource | null }[];
   /** 整个待选的来源（#1169）。等待方只在来源公开时收到；规则本身的询问（选武器、选攻击格）和旧存档没有。 */
   source?: ChoiceSource | null;
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;

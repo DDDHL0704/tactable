@@ -169,3 +169,23 @@ export function withRoute(before: TableView, after: TableView, op: Op): TableVie
     action: { ...after.action!, movementPoints: after.action!.movementPoints - walk.spent.cost, available: after.action!.available.filter((o) => o.type !== "figure.move") },
   };
 }
+
+/** 指挥官方正要放一架占两格的机枪：同一格可能横竖都放得下，看整个底座的预览和换朝向。 */
+export function landView(): TableView {
+  const v = missionView("p1");
+  const full = new Set([...v.figures.map((f) => `${f.x},${f.y}`), "12,6", "13,6"]);
+  const fits = ([w, h]: [number, number]) =>
+    Array.from({ length: 24 }, (_, i) => ({ x: 8 + (i % 6), y: 4 + Math.floor(i / 6), w, h })).filter((b) =>
+      Array.from({ length: w * h }, (_, i) => [b.x + (i % w), b.y + Math.floor(i / w)]).every(([x, y]) => x < 14 && y < 7 && !full.has(`${x},${y}`)),
+    );
+  const options = [...fits([2, 1]), ...fits([1, 2])].map((b) => ({ id: `${b.x},${b.y}${b.h > b.w ? ":turn" : ""}`, label: `第 ${b.y + 1} 行第 ${b.x + 1} 列`, cell: { x: b.x, y: b.y }, w: b.w, h: b.h }));
+  return {
+    ...v,
+    activation: null,
+    rolls: [],
+    action: {
+      ...v.action!, figureId: null, groupId: null, activationId: null, waitingFor: "p1", available: [],
+      choice: { id: "land", kind: "story.placeCell", prompt: "选择重装兵的落点", optionCount: options.length, options, placement: { figureId: "f4", figureLabel: "重装兵 1", index: 1, total: 1, selectedCells: [] } },
+    },
+  };
+}

@@ -4,7 +4,8 @@ import type { ConditionDef, Figure, MapDef, MapImage, Owner, ReachCell, Seat, Ta
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
-import { BURST_MS, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
+import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
+import type { Base } from "./landing";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { onLitCell, pressedOn, type Aim } from "./tap";
@@ -62,6 +63,9 @@ export type MapViewProps = {
    */
   rotations?: { key: string; x: number; y: number; w: number; h: number; cx: number; cy: number; title: string }[];
   onRotate?: (key: string) => void;
+  /** 正在挑占好几格的棋子放哪：给一格，返回放下去占的整个底座。鼠标指着就画出来；landed 是已经看好、等确认的。 */
+  landing?: (x: number, y: number) => Base | undefined;
+  landed?: Base;
   /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
   fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
   /** 这一步的变化：棋子滑过来、门打开、掉血的数字，各播一次短动画（见 moments.ts）。 */
@@ -356,6 +360,9 @@ export function MapView(props: MapViewProps) {
   viewRef.current = view;
   const drag = useRef<Drag | null>(null);
   const [ghost, setGhost] = useState<[number, number] | null>(null);
+  /** 鼠标停在哪一格，只在挑落点时记。 */
+  const [over, setOver] = useState<[number, number] | null>(null);
+  const base = (over && props.landing?.(...over)) ?? props.landed;
   // 拖着正在行动的棋子时走过的路线（含起点），松手就清掉。
   const [trail, setTrail] = useState<[number, number][] | null>(null);
   const artMode = Boolean(map.images?.length || map.background);
@@ -603,6 +610,10 @@ export function MapView(props: MapViewProps) {
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (props.landing && e.pointerType === "mouse") {
+      const c = cellAt(e.clientX, e.clientY);
+      setOver((o) => (o?.[0] === c?.[0] && o?.[1] === c?.[1] ? o : c));
+    }
     if (!d) return;
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
@@ -682,6 +693,7 @@ export function MapView(props: MapViewProps) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerLeave={() => setOver(null)}
       // 系统手势、来电打断时没有 pointerup。
       onLostPointerCapture={cancelDrag}
       // 地图上右键不弹浏览器菜单。平移只靠左键拖空白处，不用右键：按住右键拖常被浏览器或扩展的鼠标手势当成后退、关标签。
@@ -812,6 +824,7 @@ export function MapView(props: MapViewProps) {
             <polyline className="move-trail" points={trail.map(([x, y]) => `${(x + 0.5) * CELL},${(y + 0.5) * CELL}`).join(" ")} pointerEvents="none" />
           )}
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
+          {base && <rect className="drop-ghost base" x={base.x * CELL + 2} y={base.y * CELL + 2} width={base.w * CELL - 4} height={base.h * CELL - 4} rx={8} />}
           {props.pings.map((p) => (
             <circle key={p.id} className={`ping ${p.seat ?? ""}`} cx={(p.x + 0.5) * CELL} cy={(p.y + 0.5) * CELL} r={CELL / 2} />
           ))}
@@ -1083,11 +1096,14 @@ function DoorParting({ edgeId }: { edgeId: string }) {
 /** 对方刚才走的路（虚线，起点留一个空圈）和打的人（实线）：垫在棋子下面，箭头停在底座外沿。 */
 function FoeTrailMarks({ trail }: { trail: FoeTrail }) {
   const arrow = (line: FoeTrail["moves"][number], cls: string, key: string) => {
-    const t = trimmed(line);
+    const path = legs(line);
+    const t = path.at(-1);
     return (
       t && (
         <g key={key} className={cls}>
-          <line x1={t.x1 * CELL} y1={t.y1 * CELL} x2={t.x2 * CELL} y2={t.y2 * CELL} />
+          {path.map((p, i) => (
+            <line key={i} x1={p.x1 * CELL} y1={p.y1 * CELL} x2={p.x2 * CELL} y2={p.y2 * CELL} />
+          ))}
           <polygon points="0,0 -9,-5 -9,5" transform={`translate(${t.x2 * CELL} ${t.y2 * CELL}) rotate(${(t.angle * 180) / Math.PI})`} />
         </g>
       )

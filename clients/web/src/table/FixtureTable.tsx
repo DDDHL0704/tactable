@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
-import { missionPackage, missionPurse, missionView, walkView, withRoute } from "./missionFixture";
+import { landView, missionPackage, missionPurse, missionView, walkView, withRoute } from "./missionFixture";
 
 /**
  * 不连服务器的本地样例，只用来调界面。移动范围和测量没有几何库，返回空结果。
@@ -11,12 +11,14 @@ import { missionPackage, missionPurse, missionView, walkView, withRoute } from "
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
+ * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向。
  */
 export function FixtureTable() {
   const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
     if (hash.endsWith("/walk")) return walkView();
+    if (hash.endsWith("/land")) return landView();
     if (mission) return missionView(hash.endsWith("/p2") ? "p2" : "p1");
     const base = hash.startsWith("#/fixture/campaign") ? fixtureCampaignView : hash.startsWith("#/fixture/inserted") ? fixtureInsertedView : fixtureView;
     return location.hash.endsWith("/p2") ? { ...base, you: "p2" as const } : base;

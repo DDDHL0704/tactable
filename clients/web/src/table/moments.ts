@@ -52,7 +52,8 @@ const dice = (r: Roll) => r.dice.map((d) => `${d.dieId}:${d.face}`).join();
 /** 隔了不止一步（重连后补上来的）、换了地图或是在撤销：直接显示新的样子，还在播的动画也停下。 */
 export function jumped(prev: TableView, next: TableView): boolean {
   const steps = next.seq - prev.seq;
-  return steps < 0 || steps > 1 || prev.map.id !== next.map.id || /^撤销第 \d+ 步/.test(next.log.at(-1)?.text ?? "");
+  // 记录前面带着座位名，如“红方 撤销第 3 步”。
+  return steps < 0 || steps > 1 || prev.map.id !== next.map.id || /(^| )撤销第 \d+ 步$/.test(next.log.at(-1)?.text ?? "");
 }
 
 function lastIndexWhere<T>(list: T[], ok: (v: T) => boolean): number {
@@ -189,7 +190,8 @@ export const centerOf = (f: Figure | undefined): [number, number] | null => (f &
 
 /** 对方这次激活留在地图上的痕迹：谁从哪走到哪，最后一次攻击从谁打到谁。坐标是格，r 是终点那一方底座的半径。 */
 type Line = { from: [number, number]; to: [number, number]; r: number };
-export type FoeTrail = { seat: Seat; moves: Line[]; shot: Line | null };
+/** moves 的 via 是中间拐过的格子中心，没有就是直线。 */
+export type FoeTrail = { seat: Seat; moves: (Line & { via?: Offset[] })[]; shot: Line | null };
 
 /** 从 from 指向 to、停在终点底座外沿的线段；两头挨得太近画不出来时返回 null。 */
 export function trimmed({ from, to, r }: Line): { x1: number; y1: number; x2: number; y2: number; angle: number } | null {
@@ -198,4 +200,16 @@ export function trimmed({ from, to, r }: Line): { x1: number; y1: number; x2: nu
   if (len <= r) return null;
   const k = (len - r) / len;
   return { x1: from[0], y1: from[1], x2: from[0] + dx * k, y2: from[1] + dy * k, angle: Math.atan2(dy, dx) };
+}
+
+/** 走过的路只留到棋子现在站的地方：撤销后退回去的那几格不算。路上没有这个位置（被手动挪走）时，从起点直接连过去。 */
+export function walkedTo(path: Offset[], at: Offset): Offset[] {
+  const i = lastIndexWhere(path, ([x, y]) => Math.hypot(x - at[0], y - at[1]) < 0.01);
+  return i < 0 ? [path[0], at] : path.slice(0, i + 1);
+}
+
+/** 一段一段接起来的路线，最后一段停在终点底座外沿（trimmed）。 */
+export function legs({ from, via = [], to, r }: Line & { via?: Offset[] }): { x1: number; y1: number; x2: number; y2: number; angle: number }[] {
+  const stops = [from, ...via, to];
+  return stops.slice(1).flatMap((p, i) => trimmed({ from: stops[i], to: p, r: i === stops.length - 2 ? r : 0 }) ?? []);
 }

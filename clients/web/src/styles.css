@@ -3420,6 +3420,10 @@ button.initiative:hover {
   stroke-width: 2;
   pointer-events: none;
 }
+.drop-ghost.base {
+  fill: rgba(232, 177, 74, 0.38);
+  stroke-width: 3;
+}
 /* 拖着正在行动的棋子走过的路线：松手就按这条路走。 */
 .move-trail {
   fill: none;
@@ -6424,6 +6428,10 @@ button:disabled .deploy-cost {
   background: var(--panel-2);
   border-color: var(--line-2);
 }
+.choice-options button.primary {
+  background: var(--primary-bg);
+  border-color: var(--primary-line);
+}
 /* 花费和“再点确认”换着写，宽度固定，按钮不跟着变宽挪位。 */
 .choice-lead {
   display: inline-block;
@@ -6451,6 +6459,33 @@ button:disabled .deploy-cost {
   align-self: center;
   font-size: 14px;
   color: var(--text-2);
+}
+/* 横放、竖放：连成一组的开关，图标就是底座的样子。 */
+.choice-pose {
+  display: inline-flex;
+}
+.choice-pose button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.choice-pose button + button {
+  margin-left: -1px;
+}
+.choice-pose button[aria-pressed="true"] {
+  position: relative;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.choice-pose i {
+  width: 16px;
+  height: 9px;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+}
+.choice-pose i.tall {
+  width: 9px;
+  height: 16px;
 }
 .choice-options button:hover:not(:disabled),
 .choice-options button.armed {

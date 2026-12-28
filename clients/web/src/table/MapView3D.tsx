@@ -9,7 +9,7 @@ import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
-import { along, BURST_MS, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
+import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { DOOR_GRIP, onLitCell } from "./tap";
@@ -658,6 +658,8 @@ class Board3D {
   private slides = new Map<string, Slide & { start: number; drop: number }>();
   /** 自己刚拖过去的那枚，不再滑一遍。 */
   private dropped: string | null = null;
+  /** 鼠标停在哪一格，只在挑落点时记。 */
+  private over: [number, number] | null = null;
   /** 地形和通行例外提示（#184）：淡紫虚线，透明的底接住悬停好显示说明。 */
   private hintLayer = new THREE.Group();
   /** 拖着正在行动的棋子时走过的路线。 */
@@ -754,6 +756,7 @@ class Board3D {
     box.addEventListener("pointerdown", this.onDown, { capture: true });
     box.addEventListener("pointermove", this.onMove);
     box.addEventListener("pointerup", this.onUp);
+    box.addEventListener("pointerleave", this.onLeave);
     box.addEventListener("lostpointercapture", this.onLost);
     box.addEventListener("contextmenu", this.onContext);
 
@@ -770,6 +773,7 @@ class Board3D {
     this.box.removeEventListener("pointerdown", this.onDown, { capture: true });
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
+    this.box.removeEventListener("pointerleave", this.onLeave);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
     for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
@@ -1754,8 +1758,7 @@ class Board3D {
     };
     for (const m of trail.moves) {
       ring(m.from, m.r * 0.6);
-      const t = trimmed(m);
-      if (t) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 0.16, 0.1, 0.06, false, color);
+      for (const t of legs(m)) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 0.16, 0.1, 0.06, false, color);
     }
     const t = trail.shot && trimmed(trail.shot);
     if (t) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 99, 0, 0.065, false, color);
@@ -2010,13 +2013,25 @@ class Board3D {
   };
 
   /** 鼠标停在棋子上显示抓手、停在门上显示手指，提示这里能操作。每帧最多算一次。 */
+  /** 挑占好几格的棋子放哪：画出鼠标指着的那种落法占的整个底座，没指着就画已经看好的那一处。 */
+  showLanding(over = this.over) {
+    this.over = over;
+    const { landing, landed } = this.latest.current;
+    const b = (over && landing?.(...over)) ?? landed;
+    this.showGhost(b ? [b.x, b.y] : null, b?.w, b?.h);
+  }
+
+  private onLeave = () => this.showLanding(null);
+
   private queueHover(e: PointerEvent) {
     if (this.hoverQueued) return;
     this.hoverQueued = true;
     const at = { clientX: e.clientX, clientY: e.clientY };
+    const mouse = e.pointerType === "mouse";
     requestAnimationFrame(() => {
       this.hoverQueued = false;
       if (this.down) return;
+      if (mouse && this.latest.current.landing) this.showLanding(this.cellAt(at));
       const pick = this.pick(at);
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" || this.fixedToken(pick) ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
@@ -2029,7 +2044,7 @@ class Board3D {
     const d = this.down;
     this.down = null;
     this.controls.enabled = true;
-    this.showGhost(null);
+    this.showLanding();
     this.showTrail(null);
     this.updateZones();
     if (!d) return;
@@ -2217,6 +2232,11 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setRegions(latest.current.regions);
   }, [ready, regionKey]);
+
+  // 换了朝向、看好了位置或这次落位结束：预览跟着变。
+  useEffect(() => {
+    if (ready) boardRef.current?.showLanding();
+  }, [ready, props.landing, props.landed]);
 
   // 提示按内容比较，推送来同样的提示时不重建。
   const hintKey = JSON.stringify(props.hints ?? null);
