@@ -251,7 +251,7 @@ public sealed class ActivationTests
         var group = await Place(hero, "p2", 3, 1, token);
         var figureId = group.FigureIds[0];
         var started = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
-        Assert.Equal("没有合法目标", Option(started, "attack").Reason);
+        Assert.Equal("没有可攻击的敌人", Option(started, "attack").Reason);
         Assert.False((await hero.Do(new { type = "figure.move", figureId, x = 4, y = 1 }, token)).Ok);
         await hero.Apply(new { type = "action.strainMove" }, token);
         var bought = await hero.Apply(new { type = "action.strainMove" }, token);

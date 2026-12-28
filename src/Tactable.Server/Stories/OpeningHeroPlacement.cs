@@ -94,7 +94,7 @@ internal static class OpeningHeroPlacement
             SelectGroup(rules, groupIds, only.Id);
             return;
         }
-        rules.Ask(Seat, ChooseHero, "选择本次部署的英雄", options, ChooseHero,
+        rules.Ask(Seat, ChooseHero, "先摆哪名英雄（放进部署区）", options, ChooseHero,
             JsonSerializer.SerializeToElement(new Order(groupIds), Database.Json));
     }
 

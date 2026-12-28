@@ -60,7 +60,7 @@ public sealed class StoryChoiceTests
         await using var retry = new TableSession(app, officerId);
         var waiting = await retry.Connect(room, "守卫", token);
         Assert.Equal("p2", waiting.Action.WaitingFor);
-        Assert.Equal(new ChoiceView(2), waiting.Action.Choice! with { Source = null });
+        Assert.Equal(new ChoiceView(2) { WaitText = "决定剧情" }, waiting.Action.Choice! with { Source = null });
         Assert.Equal(receipt, await retry.Do(request, token));
         Assert.Equal(receipt, await hero.Do(Resolve(second, "receive"), token));
         var finished = await hero.View(v => v.Action.Choice is null, token);
@@ -270,6 +270,8 @@ public sealed class StoryChoiceTests
             Assert.True(waiting.StatusEnding);
             await using var observer = new TableSession(app);
             Assert.True((await observer.Connect(room, "旁观", token)).StatusEnding);
+            // 这个事件只有指挥官方知道，不能因为任务本身公开就提示剧情选择。
+            Assert.Null(waiting.Action.Choice?.WaitText);
             Assert.Equal(new ChoiceView(2) { Source = choice.Source }, waiting.Action.Choice);
             Assert.Empty(waiting.Action.Available);
             Assert.Equal("choicePending", (await hero.Do(new { type = "round.end" }, token)).Code);
