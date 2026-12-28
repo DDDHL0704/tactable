@@ -191,6 +191,12 @@ export function StoryGallery() {
     // 桌面自带的仪式层只留指挥官侧栏里的剧本控制，其余按样例页的选择单独摆。
     story: ["round", "event", "play"].includes(screen) ? { ...sampleStory, events: [], result: null } : null,
   };
+  // 结束页的局面：打完一轮，终端只剩一点生命。
+  const why = q.get("why") ?? "objective";
+  const over: TableView = {
+    ...view, phase: "status", tokens: view.tokens.map((t) => (t.defId === "t-terminal" ? { ...t, health: 4, damage: 3 } : t)),
+    story: { ...sampleStory, result: { ...sampleStory.result!, reason: why === "roundLimit" || why === "heroesWounded" || why === "objective" ? why : null } },
+  };
   localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
   // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图就随便取）。
@@ -219,13 +225,6 @@ export function StoryGallery() {
           : null;
   // 样例页每次打开都重播翻牌。
   if (deckMode === "open") localStorage.removeItem("side-seen:fixture");
-
-  // 结束页的局面：打完一轮，终端只剩一点生命。
-  const why = q.get("why") ?? "objective";
-  const over: TableView = {
-    ...view, phase: "status", tokens: view.tokens.map((t) => (t.defId === "t-terminal" ? { ...t, health: 4, damage: 3 } : t)),
-    story: { ...sampleStory, result: { ...sampleStory.result!, reason: why === "roundLimit" || why === "heroesWounded" || why === "objective" ? why : null } },
-  };
 
   const page = screen === "shelf" || screen === "setup" || screen === "journey";
   const inBoard = (
