@@ -30,6 +30,7 @@ import { MissionPicks } from "./MissionFace";
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
 //   choice=main  主线两选一，牌面是书里标的
 //   choice=reserve  打完一关当场定下一关：英雄方选，指挥官方在等
+//   choice=started  英雄方已经开了其中一个支线，候选撤下
 //   items=over / fit  星图下面摆关前整理物品：有人带多了、没带多
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
@@ -137,6 +138,7 @@ export function StoryGallery() {
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
   const deckMode = q.get("deck");
   const reserve = q.get("choice") === "reserve";
+  const started = q.get("choice") === "started";
   const choiceBase =
     deckMode === "pre" || deckMode === "choose"
       ? { ...sampleCampaignStory, played: [], next: [sampleCampaignStory.played[0].missionId] }
@@ -148,9 +150,11 @@ export function StoryGallery() {
             ? { ...sampleChoiceStory, next: ["broken-bridge", "lighthouse"] }
             : reserve
               ? sampleReserveStory(seat)
-              : q.get("choice")
-                ? sampleChoiceStory
-                : sampleCampaignStory;
+              : started
+                ? { ...sampleChoiceStory, active: "fog-yard", next: [], choicesBy: null }
+                : q.get("choice")
+                  ? sampleChoiceStory
+                  : sampleCampaignStory;
   // 选关时服务器给轮到的一席一句提示，另一席只知道在等谁。
   const asked = choiceBase.choicesBy
     ? seat === choiceBase.choicesBy
@@ -280,6 +284,7 @@ export function StoryGallery() {
                 book={{ ...book, preparation: { decks: [], sideDeck: sdConfig } }}
                 progress={{ ...progress, you: seat }}
                 pkg={pkg}
+                activeRoomId={started ? "fixture" : null}
                 onStart={() => go({ s: "brief" })}
                 onChoices={(ids) => setRegistered(ids.length ? ids : null)}
                 current={reserve && seat === "p2" && <MissionPicks book={book} effect={reserveEffect} cards={cardIndex(pkg.cards)} units={pkg.units} you={seat} busy={false} onPick={() => go({ choice: "main" })} />}
