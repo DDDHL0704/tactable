@@ -612,12 +612,12 @@ internal sealed partial class StoryEngine
         string? selectedCardId = null)
     {
         if (seat != "p2")
-            throw new OperationError("仅英雄方可领取补给箱");
+            throw new OperationError("仅英雄方可领取物资箱");
         if (!board.Zones.Any(zone => zone.Id == CampaignSupply.ZoneId))
             throw new OperationError("此任务未配置补给牌堆");
         var token = StoryVisibility.RequireToken(board, tokenId, seat);
         if (!CampaignSupply.IsCrate(room.Package, token))
-            throw new OperationError("请选择补给箱");
+            throw new OperationError("请选择物资箱");
         var figure = board.Figures.Find(item => item.Id == figureId && item.Owner == seat && IsDeployed(item));
         var group = board.Groups.Find(item => item.Id == figure?.GroupId);
         if (group?.HeroId is not { } heroId)

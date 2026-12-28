@@ -230,10 +230,10 @@ internal static class CampaignRewards
             && board.Zones.Any(zone => zone.Id == CampaignSupply.ZoneId))
         {
             var amount = checked(board.ClaimedSupplyCrates * supply.CreditsPerCrate);
-            calculations.Add(new($"英雄方 · 补给箱 {board.ClaimedSupplyCrates} 个 × 每箱 {supply.CreditsPerCrate} 信用点 = {amount}。"));
+            calculations.Add(new($"英雄方 · 物资箱 {board.ClaimedSupplyCrates} 个 × 每箱 {supply.CreditsPerCrate} 信用点 = {amount}。"));
             resourceGrants.Add(new("supply-crates", "credits", amount, "p2", null, null)
             {
-                Label = "补给箱", Editable = true, CrateCount = board.ClaimedSupplyCrates
+                Label = "物资箱", Editable = true, CrateCount = board.ClaimedSupplyCrates
             });
         }
 

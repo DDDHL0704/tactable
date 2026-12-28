@@ -119,17 +119,17 @@ internal sealed partial class BoardActions
         if (HasMissionTokenInteraction(tokenId) || IsCarriedToken(tokenId))
         {
             if (!CampaignSupply.IsCrate(room.Package, RequireInteractionToken(tokenId)))
-                throw new OperationError("请选择补给箱");
+                throw new OperationError("请选择物资箱");
             return StartInteraction(figure, [new("token", tokenId)], requested: true);
         }
         var token = RequireInteractionToken(tokenId);
         if (!CampaignSupply.IsCrate(room.Package, token))
-            throw new OperationError("请选择补给箱");
+            throw new OperationError("请选择物资箱");
         if (SupplyUnavailable(figure) is { } reason)
             throw new OperationError(reason);
         StartSupplyClaim(InteractionBatch, figure, tokenId,
             new(seat, figure.Id, Values: EffectRuntime.Fields(("interact.target", tokenId))));
-        return "领取补给箱";
+        return "领取物资箱";
     }
 
     private string Interact()
@@ -458,7 +458,7 @@ internal sealed partial class BoardActions
             && (KnowsFace(token) || missionInteraction || token.Kind == "objective") || carry is not null;
         if (IsCarriedToken(token.Id) && (!objective || crate))
         {
-            // 只有明确允许搬运补给箱的同伴能让英雄领取携带中的箱子。
+            // 只有明确允许搬运物资箱的同伴能让英雄领取携带中的箱子。
             if (!crate || !FigureDamage.IsHero(room, board, actor)
                 || board.Figures.Find(item => item.Id == board.Interaction.Carriers[token.Id]) is not { } carrier
                 || !CanCarrySupplyCrates(carrier))
@@ -1215,7 +1215,7 @@ internal sealed partial class BoardActions
         context.MarkTokenRemovalRecorded(crate.Id);
         var figure = board.Figures.Single(item => item.Id == claim.FigureId);
         var hero = board.Groups.Single(group => group.Id == figure.GroupId);
-        var action = discardCrate ? "弃置补给箱并抽取补给牌" : "领取补给箱";
+        var action = discardCrate ? "弃置物资箱并抽取补给牌" : "领取物资箱";
         context.Log(ClaimSupply, $"{hero.Label} {action}，获得「{CampaignSupply.Name(room, card)}」");
         var hookStart = context.AppendedHookIndex;
         EffectRuntime.Enqueue(context, RuleTiming.SupplyDraw, claim.Key,

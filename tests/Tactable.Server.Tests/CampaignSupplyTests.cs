@@ -94,7 +94,7 @@ public sealed class CampaignSupplyTests
             for (var i = 0; i < 4; i++)
                 package["cards"]!.AsArray().Add(new JsonObject
                 {
-                    ["id"] = $"kit-{i}", ["name"] = $"物资{i}", ["deck"] = "补给", ["side"] = "p2"
+                    ["id"] = $"kit-{i}", ["name"] = $"行军包{i}", ["deck"] = "补给", ["side"] = "p2"
                 });
             package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] =
                 keep < 0 ? new JsonArray("field-kit") : new JsonArray("kit-0", "kit-1", "kit-2", "kit-3");
@@ -135,7 +135,7 @@ public sealed class CampaignSupplyTests
         Assert.Null(other.Action.Choice!.Options);
         Assert.Equal(0, other.Action.Choice.OptionCount);
         Assert.DoesNotContain(HeroZone(other).Cards, c => c.Supply == true);
-        Assert.DoesNotContain(other.Log, line => line.Text.Contains("物资"));
+        Assert.DoesNotContain(other.Log, line => line.Text.Contains("行军包"));
         var restored = await game.ReconnectHero();
         Assert.DoesNotContain(HeroZone(game.OfficerStart!).Cards, c => c.Supply == true);
         var result = await game.Hero.Apply(new
@@ -402,7 +402,7 @@ public sealed class CampaignSupplyTests
         Assert.True(drawn.FaceUp);
         Assert.Contains(HeroZone(publicView).Cards, card => card.Supply == true);
         Assert.Contains(publicView.Log, entry => entry.Text.Contains("急修包"));
-        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取补给箱"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取物资箱"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         Assert.False((await game.Hero.Do(claim, token)).Ok);
@@ -539,7 +539,7 @@ public sealed class CampaignSupplyTests
         Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
         Assert.Equal("field-kit", Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true).DefId);
         Assert.Contains(HeroZone(other).Cards, card => card.Supply == true);
-        Assert.Contains(claimed.Log, entry => entry.Text.Contains("领取补给箱"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("领取物资箱"));
         Assert.Contains(claimed.Log, entry => entry.Text.Contains("急修包"));
         Assert.Contains(other.Log, entry => entry.Text.Contains("急修包"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
@@ -1264,10 +1264,10 @@ public sealed class CampaignSupplyTests
         var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
         var preview = ended.Story!.Result!.RewardPreview!;
         var grant = Assert.Single(preview.ResourceGrants!, row => row.Editable);
-        Assert.Equal(("supply-crates", "credits", "p2", 50, "补给箱"), (grant.Id, grant.Resource, grant.Seat, grant.Amount, grant.Label));
+        Assert.Equal(("supply-crates", "credits", "p2", 50, "物资箱"), (grant.Id, grant.Resource, grant.Seat, grant.Amount, grant.Label));
         Assert.Equal(1, grant.CrateCount);
         Assert.Equal(325, Credits(preview.Sides));
-        Assert.Contains(preview.Calculations!, line => line.Text.Contains("补给箱 1 个 × 每箱 50 信用点 = 50"));
+        Assert.Contains(preview.Calculations!, line => line.Text.Contains("物资箱 1 个 × 每箱 50 信用点 = 50"));
         var version = ended.CampaignVersion!.Value;
         var invalid = await game.Hero.Do(new
         {
@@ -1294,7 +1294,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(finalAmount, (int)savedGrant!["amount"]!);
         Assert.Single(settled.Log, entry => entry.Text.Contains($"信用点 75 → {275 + finalAmount}"));
         var calculations = task["rewardPreview"]!["calculations"]!.AsArray();
-        Assert.Equal(overrideAmount.HasValue, calculations.Any(line => ((string?)line!["text"])?.Contains("调整「补给箱」奖励") == true));
+        Assert.Equal(overrideAmount.HasValue, calculations.Any(line => ((string?)line!["text"])?.Contains("调整「物资箱」奖励") == true));
         Assert.Equal(1, (int)savedGrant!["crateCount"]!);
     }
 

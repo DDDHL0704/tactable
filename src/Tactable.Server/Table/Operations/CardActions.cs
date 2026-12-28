@@ -178,7 +178,7 @@ internal sealed partial class BoardActions
             if (CommandPlay.Blocked(board, from.Owner!))
                 throw new OperationError("本轮不能打出指令牌");
             if (command.CommandWindow is not null)
-                throw new OperationError("这张指令牌只能在指定阶段响应");
+                throw new OperationError(CommandPlay.WindowReason(command.CommandWindow));
         }
         if (room.Mode == "skirmish" && from.Kind == "hand" && to.Kind == "play"
             && room.Package.Cards.Any(def => def.Id == card.DefId && def.CommandCancel is not null))
