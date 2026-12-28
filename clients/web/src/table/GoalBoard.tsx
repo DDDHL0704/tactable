@@ -8,13 +8,14 @@ import { assetUrl } from "../api/rest";
 
 /** 地图上有生命的标记按名字归在一起；生命一样的合写一次，受伤的排前面。 */
 export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): { name: string; ids: string[]; left: number; hp: { now: number; max: number; count: number }[] }[] {
-  const groups = new Map<string, { ids: string[]; hp: Map<string, { now: number; max: number; count: number }> }>();
+  type Group = { ids: string[]; hp: Map<string, { now: number; max: number; count: number }> };
+  const groups = new Map<string, Group>();
   for (const t of view.tokens) {
     // 盖着的不说是什么；打满伤害还留在原地的不算剩下的。
     if (t.health == null || !t.faceUp || t.incapacitated) continue;
     const now = Math.max(0, t.health - (t.damage ?? 0));
     const name = tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined);
-    const group = groups.get(name) ?? { ids: [], hp: new Map() };
+    const group: Group = groups.get(name) ?? { ids: [], hp: new Map() };
     const key = `${now}/${t.health}`;
     group.hp.set(key, { now, max: t.health, count: (group.hp.get(key)?.count ?? 0) + 1 });
     group.ids.push(t.id);
