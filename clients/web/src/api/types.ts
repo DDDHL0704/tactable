@@ -763,6 +763,29 @@ export type AttackPreview = {
   needsDiceChoice?: { count: number; options: string[] } | null;
   notes: string[];
 };
+/** 互动预览的提问（QueryInteractionPreview）：谁对什么互动。 */
+export type InteractionPreviewRequest = { figureId: string; target: AttackTarget };
+/**
+ * 一种做法。label 和提交后“请选择要进行的互动”里的选项文字一样，result 是通过（没有检定时是做完）以后会怎样。
+ * check.required 是总共要几个成功，priorRetained 是同一目标上次留下的，modifiers 是别的加减，扣分是负数。
+ * odds 里的成功数都是加上留下的和修正以后、拿去和 required 比的那个数。keeps 是没过时留不留到下次。
+ */
+export type InteractionOptionPreview = {
+  label: string;
+  result?: string | null;
+  check?: {
+    attribute: string;
+    dice: SourcedDie[];
+    automaticSuccesses?: 0 | 1 | null;
+    required: number;
+    priorRetained: number;
+    modifiers: { amount: number; source?: string | null }[];
+    keeps: boolean;
+    odds: { pass: number; successMean: number; successes: { value: number; p: number }[] } | null;
+  } | null;
+};
+/** 互动预览：没互动之前服务器按现在的桌面算的。只读，不花行动。notes 是没算进概率的（付疲劳重掷、对方能花威胁）。 */
+export type InteractionPreview = { viewOrder: number; canSubmit: boolean; reason?: string | null; options: InteractionOptionPreview[]; notes: string[] };
 /** 正在进行、还没掷骰的攻击：谁打谁，已经定下来的才有。 */
 export type PendingAttack = { attackerFigureId: string; target?: AttackTarget | null; weaponCardId?: string | null; cell?: { x: number; y: number } | null };
 

@@ -1,6 +1,6 @@
 // 攻击确认面板要摆的数据：谁打谁、骰子从哪来、伤害分布怎么画。命中率和期望都用服务器给的，这里不推算规则。
 
-import type { AttackPreview, AttackTarget, ConditionDef, ContentPackage, Figure, Owner, SourcedDie, SourcedModifier, TableView, TokenDef, UnitDef } from "../api/types";
+import type { AttackPreview, AttackTarget, ConditionDef, ContentPackage, Figure, Owner, Roll, SourcedDie, SourcedModifier, TableView, TokenDef, UnitDef } from "../api/types";
 import { faceOf, figureFace, maxHealth } from "./activation";
 import { figureName, tokenLook, tokenName, zhName } from "./labels";
 import { objectHost, objectParts, type DoorObject } from "./objects";
@@ -61,6 +61,27 @@ export function combatant(target: AttackTarget, look: Lookup, gone = false): Com
   const d = look.doors.find((x) => x.id === target.id);
   if (d?.health == null) return null;
   return { name: d.name ?? "门", seat: null, image: null, color: null, ...remaining(d.health, d.damage), conditions: [], end: "摧毁" };
+}
+
+/** 桌上找不到、或者自己看不见的那一方，只有名字。 */
+export const nobody = (name: string, seat: Combatant["seat"]): Combatant => ({ name, seat, image: null, color: null, left: 0, max: 0, conditions: [], end: "击败" });
+
+/** 掷骰的一方；看不见的（暗面）只写座位颜色。 */
+export const roller = (r: Pick<Roll, "attackerFigureId" | "seat">, look: Lookup) =>
+  (r.attackerFigureId ? combatant({ kind: "figure", id: r.attackerFigureId }, look, true) : null) ?? nobody("对方", r.seat);
+
+/** 检定对着谁：门、标记物有没有生命都算，不画生命。 */
+export function checkTarget(target: AttackTarget, look: Lookup): Combatant | null {
+  if (target.kind === "figure") return combatant(target, look, true);
+  const plain = { left: 0, max: 0, conditions: [], end: "摧毁" as const };
+  const t = target.kind === "token" ? look.view.tokens.find((x) => x.id === target.id) : undefined;
+  if (t) {
+    const def = t.defId ? look.tokenDefs.get(t.defId) : undefined;
+    const face = tokenLook(t, def);
+    return { name: tokenName(t, def), seat: t.owner, image: face.image ?? null, color: face.color, ...plain };
+  }
+  const d = look.doors.find((x) => x.id === target.id);
+  return d ? { name: d.name ?? "门", seat: null, image: null, color: null, ...plain } : null;
 }
 
 /** 大型棋子和多格物件要定瞄准哪一格：给出它占的格。只占一格的、门都不用选，是空的。 */

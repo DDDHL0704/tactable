@@ -4,6 +4,7 @@ import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { attackMeasure, attackPackage, attackPreview, attackView, type AttackScene } from "./attackFixture";
 import { answerBattle, beginBattle } from "./battleFixture";
+import { answerCheck, beginCheck, checkPreview, checkView, forcedChecks } from "./checkFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
 import { missionPackage, missionPurse, missionView } from "./missionFixture";
 
@@ -23,13 +24,16 @@ const plain = (v: TableView): TableView => ({
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
  * #/fixture/attack 是攻击确认和战斗过程，加 /p2 是英雄方打人；/dice 自己挑骰子，/confirm 效果引出的攻击，/old 服务器没有攻击预览和逐步明细，
  * /watch 是坐着看对方打过来。轮到对方选的，过两秒自己选第一项。
+ * #/fixture/check/p2 是检定确认和检定过程，/old 没有互动预览，/watch 是效果逼自己的两枚棋子检定。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  */
 export function FixtureTable() {
   const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch))?/.exec(location.hash);
+  const check = /^#\/fixture\/check(?:\/(old|watch))?/.exec(location.hash);
   const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
+    if (check) return checkView(check[1], hash.endsWith("/p2") ? "p2" : "p1");
     if (scene) return attackView((scene[1] ?? "attack") as AttackScene, hash.endsWith("/p2") ? "p2" : "p1");
     if (mission) return missionView(hash.endsWith("/p2") ? "p2" : "p1");
     const base = hash.startsWith("#/fixture/campaign") ? fixtureCampaignView : hash.startsWith("#/fixture/inserted") ? fixtureInsertedView : fixtureView;
@@ -58,8 +62,15 @@ export function FixtureTable() {
     const t = setTimeout(() => show(beginBattle(latest.current, { attackerFigureId: "f9", target: { kind: "figure", id: "f4" }, weaponCardId: "w1" })), 2500);
     return () => clearTimeout(t);
   }, []);
+  useEffect(() => {
+    if (check?.[1] !== "watch") return;
+    const t = setTimeout(() => show(forcedChecks(latest.current)), 2500);
+    return () => clearTimeout(t);
+  }, []);
   const actions: TableActions = {
     do: async (raw) => {
+      if (check && raw.type === "interact") return show(beginCheck(latest.current, raw as unknown as Parameters<typeof beginCheck>[1]));
+      if (check && raw.type === "choice.resolve") return show(answerCheck(latest.current, raw.optionId as string));
       if (scene && raw.type === "attack.declare") return show(beginBattle(latest.current, raw as unknown as Parameters<typeof beginBattle>[1]));
       if (scene && raw.type === "choice.resolve") {
         const choice = latest.current.action?.choice;
@@ -69,7 +80,7 @@ export function FixtureTable() {
           ? show(beginBattle({ ...latest.current, action: { ...latest.current.action!, choice: undefined } }, { attackerFigureId: a.attackerFigureId, target: a.target!, weaponCardId: a.weaponCardId ?? undefined }))
           : show({ ...latest.current, seq: latest.current.seq + 1, action: { ...latest.current.action!, waitingFor: null, choice: undefined } });
       }
-      if (scene && raw.type === "undo" && past.current.length) {
+      if ((scene || check) && raw.type === "undo" && past.current.length) {
         const back = past.current.pop()!;
         latest.current = { ...back, seq: latest.current.seq + 1 };
         setView(latest.current);
@@ -85,6 +96,7 @@ export function FixtureTable() {
     queryMeasure: async (from, to) => (scene ? attackMeasure(latest.current, from, to) : { distance: null, adjacent: false, los: false, losLines: null }),
     queryCommandPlays: async () => ({ viewOrder: 0, canSubmit: false, cards: [] }),
     queryAttackPreview: async (request) => (scene && scene[1] !== "old" ? attackPreview(latest.current, request) : null),
+    queryInteractionPreview: async (request) => (check && check[1] !== "old" ? checkPreview(latest.current, request) : null),
     ping: (x, y) => {
       const id = Date.now();
       setPings((list) => [...list, { id, x, y, seat: view.you }]);
@@ -95,5 +107,5 @@ export function FixtureTable() {
   // 和服务器一样，待选的选项只发给选择方；另一方只知道有几项。
   const choice = view.action?.choice;
   const shown = view.action && choice && view.action.waitingFor !== view.you ? { ...view, action: { ...view.action, choice: { optionCount: choice.optionCount } } } : view;
-  return <Table view={shown} pkg={scene ? attackPackage : mission ? missionPackage : fixturePackage} actions={actions} connection="online" pings={pings} purse={mission ? missionPurse : null} />;
+  return <Table view={shown} pkg={scene || check ? attackPackage : mission ? missionPackage : fixturePackage} actions={actions} connection="online" pings={pings} purse={mission ? missionPurse : null} />;
 }

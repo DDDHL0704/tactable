@@ -118,6 +118,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     queryMeasure: (from, to) => client.queryMeasure(from, to),
     queryCommandPlays: (plays) => client.queryCommandPlays(plays),
     queryAttackPreview: (request) => client.queryAttackPreview(request),
+    queryInteractionPreview: (request) => client.queryInteractionPreview(request),
     ping: (x, y) => void client.ping(x, y),
     chat: (text) => void client.chat(text),
   };

@@ -1,28 +1,29 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useReducer, useRef, useState, type ReactNode } from "react";
 import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
-import { combatant, unquoted, type Combatant, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, dieOptions, fallOf, hitLine, isBattle, isCounted, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
+import { combatant, nobody, roller, unquoted, type Lookup } from "./attackPlan";
+import { conclusion, currentBattle, damageTerms, fallOf, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
+import { CheckStage } from "./CheckStage";
 import { optionLabel, optionParts } from "./choiceText";
-import { Die, faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
-import { figureName, zhName } from "./labels";
-import { reducedMotion, STAGE_STEP } from "./moments";
-import { Extras, LifeBar, StageRow, useDuelKeys } from "./stageParts";
+import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
+import { attributeName, figureName, zhName } from "./labels";
+import { asking, RerollRow, StageDice, StageShell, useStage } from "./StageShell";
+import { Extras, LifeBar, StageRow, Sum } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
 import { weaponLabel } from "./weapons";
 
-const FAST_KEY = "battle-fast";
-
 export type Battle = {
-  /** 摆着的那一次攻击；没有就是 null。 */
+  /** 摆着的那一次攻击或检定；没有就是 null。 */
   roll: Roll | null;
   /** 收成一条、让出地图的那一次。 */
   folded: Roll | null;
   /** 从历史里翻开的旧记录。 */
   review: boolean;
   anim: RollAnim | null;
+  /** 正在演的、和排在后面还没看的：历史里先不列，免得提前露出结果。 */
+  unseen: ReadonlySet<string>;
   /** 掷骰前的桌面：目标原来的生命、打掉以前的样子都从这里拿。旧记录没有。 */
   before: TableView | null;
   close: () => void;
@@ -32,7 +33,7 @@ export type Battle = {
 };
 
 /**
- * 现在该摆哪一次攻击。没结算完的一直摆着，结算完的摆到玩家点“继续”；进房、刷新时已经打完的不再翻出来。
+ * 现在该摆哪一次攻击或检定。没结算完的一直摆着，结算完的摆到玩家点“继续”；进房、刷新时已经打完的不再翻出来。
  * 撤销以后这次攻击没了就跟着收起，退回没结算完的那一步就照那一步摆。
  */
 export function useBattle(view: TableView): Battle {
@@ -41,14 +42,14 @@ export function useBattle(view: TableView): Battle {
   const ref = useRef<{ view: TableView; seen: ReadonlySet<string>; before: Map<string, TableView> } | null>(null);
   ref.current ??= {
     view,
-    seen: new Set(view.rolls.filter((r) => isBattle(r) && r.applied).map((r) => r.id)),
-    before: new Map(view.rolls.filter((r) => isBattle(r) && !r.applied).map((r) => [r.id, view])),
+    seen: new Set(view.rolls.filter((r) => isStaged(r) && r.applied).map((r) => r.id)),
+    before: new Map(view.rolls.filter((r) => isStaged(r) && !r.applied).map((r) => [r.id, view])),
   };
   if (ref.current.view !== view) {
     const { view: prev, seen, before } = ref.current;
     const now = trackSeen(seen, prev, view);
     const known = new Set(prev.rolls.map((r) => r.id));
-    const live = view.rolls.filter((r) => isBattle(r) && !now.has(r.id));
+    const live = view.rolls.filter((r) => isStaged(r) && !now.has(r.id));
     ref.current = { view, seen: now, before: new Map(live.map((r) => [r.id, before.get(r.id) ?? (known.has(r.id) ? view : prev)])) };
   }
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -65,6 +66,7 @@ export function useBattle(view: TableView): Battle {
     folded,
     review: Boolean(old),
     anim: roll && anim?.rollId === roll.id ? anim : null,
+    unseen: new Set([...view.rolls.filter((r) => isStaged(r) && r.applied && !ref.current!.seen.has(r.id)).map((r) => r.id), ...(now ? [now.id] : [])]),
     before: (roll && !old && ref.current.before.get(roll.id)) || null,
     close: () => {
       if (old) return setOpened(null);
@@ -78,24 +80,17 @@ export function useBattle(view: TableView): Battle {
   };
 }
 
-/** 收起来看地图时留的一条，点了回到战斗。 */
+/** 收起来看地图时留的一条，点了回去。 */
 export function BattleStrip({ battle, look }: { battle: Battle; look: Lookup }) {
   const r = battle.folded;
   if (!r) return null;
   return (
     <button type="button" className="duel-strip" onClick={battle.unfold}>
-      <span>
-        {who(r, look).name} 攻击 {foeOf(r, look).name}
-      </span>
-      <b>回到战斗</b>
+      <span>{r.test ? `${roller(r, look).name} 做${attributeName(r.label)}检定` : `${roller(r, look).name} 攻击 ${foeOf(r, look).name}`}</span>
+      <b>{r.test ? "回到检定" : "回到战斗"}</b>
     </button>
   );
 }
-
-const nobody = (name: string, seat: Combatant["seat"]): Combatant => ({ name, seat, image: null, color: null, left: 0, max: 0, conditions: [], end: "击败" });
-
-/** 进攻方；看不见的（暗面）只写座位颜色。 */
-const who = (r: Roll, look: Lookup) => (r.attackerFigureId ? combatant({ kind: "figure", id: r.attackerFigureId }, look, true) : null) ?? nobody("对方", r.seat);
 
 /** 挨打的一方。被打掉的物件已经不在桌上，从开打前的桌面里找；再没有就用骰卡里记的名字。 */
 const foeOf = (r: Roll, look: Lookup, before?: TableView | null) => {
@@ -107,7 +102,7 @@ const foeOf = (r: Roll, look: Lookup, before?: TableView | null) => {
 export type BattleStageProps = {
   look: Lookup;
   battle: Battle;
-  /** 这次攻击里停下来等人选的；轮到自己时带选项。 */
+  /** 这一次里停下来等人选的；轮到自己时带选项。 */
   choice: ChoiceView | null;
   /** 不在骰子和涌动那一行上选的待选，用平常的待选区画。 */
   panel: ReactNode;
@@ -118,23 +113,16 @@ export type BattleStageProps = {
   still: boolean;
 };
 
-/** 战斗过程：骰子落定后，命中、涌动、伤害、目标一行行出来，停在结论上，点“继续”才收起。双方看到的是同一份。 */
+/** 攻击和检定的过程：骰子落定后，命中、涌动、伤害、目标一行行出来，停在结论上，点“继续”才收起。双方看到的是同一份。 */
 export function BattleStage(p: BattleStageProps) {
   const r = p.battle.roll;
-  return r && <Stage {...p} key={r.id} roll={r} />;
+  if (!r) return null;
+  return r.test ? <CheckStage {...p} key={r.id} roll={r} /> : <Stage {...p} key={r.id} roll={r} />;
 }
 
 function Stage({ look, battle, choice, panel, sending, onResolve, name, still, roll: r }: BattleStageProps & { roll: Roll }) {
   const { view, pkg } = look;
-  const { anim, review } = battle;
-  const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) === "1");
-  // 第一次画出来时是不是紧接着确认面板，之后不再变，免得又弹一次。
-  const [joined] = useState(still);
-  const { step, skip } = useSteps(anim, fast || review);
-  // 跳过以后骰子也直接停住。
-  const rolling = step === 0 ? anim : null;
-
-  const me = who(r, look);
+  const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
   const fell = fallOf(r, view);
   const hit = hitLine(r);
@@ -144,43 +132,19 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   const life = lifeChange(r, was);
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
   const end = conclusion(r, foe.name, fate);
-  const done = step >= LAST_STEP;
-  // 等人重掷时合计还没算出来，涌动和伤害两行先空着。
-  const counted = isCounted(r);
-  const settled = r.applied && done;
-
-  // 轮到我：重掷直接点骰子，涌动在涌动那一行，别的用平常的待选区。没结算完才归这个面板管。
-  const mine = choice?.id ? choice : null;
-  const reroll = dieOptions(mine, r);
-  const surging = mine?.kind === "surge";
-  const others = mine && reroll.size ? (mine.options ?? []).filter((o) => !reroll.has(Number(o.id)) || !/第 \d+ 颗/.test(o.label)) : [];
-  // 是哪张牌、哪条能力让选的；就是打架的这两位自己时不用再写一遍名字。
-  const source = choice?.source && ![me.name, foe.name].includes(choice.source.label) ? choice.source.label : null;
-  const waiting = choice && !mine ? (view.action?.waitingFor ?? null) : null;
-
-  const opened = useRef(performance.now());
-  const next = () => {
-    // 确认面板的“攻击”就在同一个位置，双击的第二下不算。
-    if (performance.now() - opened.current < 250) return;
-    if (!done) skip();
-    else if (r.applied) battle.close();
-  };
-  const box = useRef<HTMLElement>(null);
-  const go = useRef<HTMLButtonElement>(null);
-  useEffect(() => box.current?.focus({ preventScroll: true }), []);
-  useEffect(() => {
-    if (!settled) return;
-    go.current?.focus({ preventScroll: true });
-    if (review) return;
-    // 刚打开的那一刻动画还没挂上，会先当成演完了；等一下再响，挂上了就不响。
-    const t = window.setTimeout(() => {
-      if (document.hidden) return;
+  const { step, done, settled, rolling, shell } = useStage({
+    battle, roll: r, last: LAST_STEP, still,
+    onSettled: () => {
       if (fate) playCue("defeat");
       else if (life ? life.after < life.before : damage.net > 0) playCue("hit");
-    }, 30);
-    return () => window.clearTimeout(t);
-  }, [settled]);
-  useDuelKeys(box, go, { enter: next, escape: () => (settled || review ? battle.close() : battle.fold()) });
+    },
+  });
+  // 等人重掷时合计还没算出来，涌动和伤害两行先空着。
+  const counted = isCounted(r);
+
+  // 轮到我：重掷直接点骰子，涌动在涌动那一行，别的用平常的待选区。没结算完才归这个面板管。
+  const ask = asking(choice, r, [me.name, foe.name], view, name);
+  const surging = ask.mine?.kind === "surge";
 
   const weapon = weaponName(r, view, pkg);
   const armed = weapon && weaponLabel(weapon, view.zones, pkg.cards, r.weaponCardId!);
@@ -188,146 +152,78 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   const distance = r.measure?.distance ?? null;
   const pool = (side: "attack" | "defense") => (
     <div className={side === "defense" ? "duel-pool foe" : "duel-pool"}>
-      <span className="duel-dice">
-        {r.dice.map((d, i) => {
-          if (d.pool !== side) return null;
-          const def = pkg.dice.find((x) => x.id === d.dieId);
-          const die = <Die key={i} die={d} def={def} landAt={rolling?.land.get(i)} token={rolling?.token} />;
-          const option = step > 0 ? reroll.get(i) : undefined;
-          return option ? (
-            <button key={i} type="button" className="duel-reroll" disabled={sending} onClick={() => onResolve(option.id)} aria-label={`重掷${def ? zhName(def) : "骰子"}，现在是${faceText(def?.faces[d.face])}`}>
-              {die}
-            </button>
-          ) : (
-            die
-          );
-        })}
-        {!r.dice.some((d) => d.pool === side) && <em>{side === "defense" ? "没有防御骰" : "没有骰子"}</em>}
-      </span>
+      <StageDice roll={r} pool={side} dice={pkg.dice} rolling={rolling} reroll={step > 0 ? ask.reroll : undefined} sending={sending} onResolve={onResolve} empty={side === "defense" ? "没有防御骰" : "没有骰子"} />
       {step > 0 && <Extras items={diceNotes(r, side, look)} dice={pkg.dice} />}
     </div>
   );
 
   return (
-    <div className="modal-backdrop duel-backdrop">
-      <section className={joined ? "duel still" : "duel"} role="dialog" aria-modal="true" aria-label={`${me.name}攻击${foe.name}`} tabIndex={-1} ref={box} onClick={() => !done && next()}>
-        <div className="duel-body">
-          <div className="duel-sides">
-            <Side who={me}>
-              <span className="duel-with">{armed ?? (melee ? "近战攻击" : "远程攻击")}</span>
-            </Side>
-            <span className="duel-mid">
-              {melee ? <IconMelee size={22} /> : <IconRanged size={22} />}
-              <b>{melee ? "近战" : distance === null ? "远程" : `${distance} 格`}</b>
-            </span>
-            <Side who={life ? { ...foe, left: done ? life.after : life.before, max: life.max } : foe} foe />
-            {pool("attack")}
-            {pool("defense")}
-          </div>
+    <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} miss={hit.hit === false} waiting={ask.waiting}>
+      <div className="duel-sides">
+        <Side who={me}>
+          <span className="duel-with">{armed ?? (melee ? "近战攻击" : "远程攻击")}</span>
+        </Side>
+        <span className="duel-mid">
+          {melee ? <IconMelee size={22} /> : <IconRanged size={22} />}
+          <b>{melee ? "近战" : distance === null ? "远程" : `${distance} 格`}</b>
+        </span>
+        <Side who={life ? { ...foe, left: done ? life.after : life.before, max: life.max } : foe} foe />
+        {pool("attack")}
+        {pool("defense")}
+      </div>
 
-          <div className="duel-rows battle">
-            {step > 0 && reroll.size > 0 && (
-              <StageRow name="重掷">
-                <p>
-                  {source && !mine!.prompt?.includes(source) && `${source}：`}
-                  {mine!.prompt}
-                </p>
-                <span className="duel-options">
-                  {others.map((o) => (
-                    <button key={o.id} type="button" disabled={sending} onClick={() => onResolve(o.id)}>
-                      {o.label === "结束重掷" ? "不重掷了" : o.label}
-                    </button>
-                  ))}
-                </span>
-              </StageRow>
-            )}
-            <StageRow name="命中" shown={step >= 1} value={step >= 1 && hit.hit !== null && (hit.hit ? "命中" : "未命中")} tone={hit.hit === false ? "bad" : "good"}>
-              {step >= 1 && hit.text}
-              {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
-            </StageRow>
-            <StageRow name="涌动" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
-              {step >= 2 && counted && surge.text}
-              {step >= 2 && surge.spent.length > 0 && (
-                <ul className="duel-surges">
-                  {surge.spent.map((s, i) => (
-                    <li key={i}>
-                      <Cost n={s.cost} />
-                      {unquoted(s.label)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {step >= 2 && surging && <SurgeButtons choice={mine!} sending={sending} onResolve={onResolve} />}
-            </StageRow>
-            <StageRow name="伤害" shown={step >= 3 && counted} value={step >= 3 && counted && <>{damage.net}<small className="unit">点</small></>}>
-              {step >= 3 && counted &&
-                (damage.terms.length ? (
-                  <span className="duel-sum">
-                    {damage.terms.map((t, i) => (
-                      <span key={i}>
-                        {t.sign && <i>{t.sign}</i>}
-                        <b>{t.n}</b>
-                        {t.text}
-                      </span>
-                    ))}
-                  </span>
-                ) : (
-                  "没打中，不算伤害"
-                ))}
-            </StageRow>
-            <StageRow name="目标" shown={settled} value={settled && fate} tone="bad">
-              {life && (
-                <>
-                  生命 {life.before}
-                  {settled && life.after !== life.before && ` → ${life.after}`} / {life.max}
-                  <LifeBar left={life.before} max={life.max} after={settled ? life.after : undefined} />
-                </>
-              )}
-              {!life && settled && (r.damageSuffered != null ? `实际扣掉 ${r.damageSuffered} 点生命` : foe.name)}
-              {settled && <Aftermath roll={r} look={look} />}
-            </StageRow>
-          </div>
-          {done && mine && !reroll.size && !surging && <div className="duel-ask">{panel}</div>}
-          {done && r.attackDetails && r.attackDetails.length > 0 && (
-            <details className="roll-details">
-              <summary>逐步明细</summary>
-              <ol>
-                {r.attackDetails.map((d, i) => (
-                  <li key={i}>{d}</li>
-                ))}
-              </ol>
-            </details>
+      <div className="duel-rows battle">
+        {step > 0 && ask.reroll.size > 0 && <RerollRow ask={ask} options={ask.others} sending={sending} onResolve={onResolve} />}
+        <StageRow name="命中" shown={step >= 1} value={step >= 1 && hit.hit !== null && (hit.hit ? "命中" : "未命中")} tone={hit.hit === false ? "bad" : "good"}>
+          {step >= 1 && hit.text}
+          {step >= 1 && hit.why && <p className="duel-why">{hit.why}</p>}
+        </StageRow>
+        <StageRow name="涌动" shown={step >= 2 && counted} value={step >= 2 && counted && <Left n={surge.left} />}>
+          {step >= 2 && counted && surge.text}
+          {step >= 2 && surge.spent.length > 0 && (
+            <ul className="duel-surges">
+              {surge.spent.map((s, i) => (
+                <li key={i}>
+                  <Cost n={s.cost} />
+                  {unquoted(s.label)}
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
-
-        <footer className="duel-foot">
-          <p role="status" className={settled ? (hit.hit === false ? "duel-end miss" : "duel-end") : "duel-wait"}>
-            {settled ? end : done && waiting ? `等${name(waiting)}选择${source ? `：${source}` : ""}` : null}
-          </p>
-          <label className="duel-fast" title="骰子和结果一次出完">
-            <input
-              type="checkbox"
-              checked={fast}
-              onChange={(e) => {
-                localStorage.setItem(FAST_KEY, e.target.checked ? "1" : "0");
-                setFast(e.target.checked);
-              }}
-            />
-            快速结算
-          </label>
-          {!r.applied && done && (
-            <button type="button" onClick={battle.fold}>
-              看地图
-            </button>
+          {step >= 2 && surging && <SurgeButtons choice={ask.mine!} sending={sending} onResolve={onResolve} />}
+        </StageRow>
+        <StageRow name="伤害" shown={step >= 3 && counted} value={step >= 3 && counted && <>{damage.net}<small className="unit">点</small></>}>
+          {step >= 3 && counted &&
+            (damage.terms.length ? (
+              <Sum terms={damage.terms} />
+            ) : (
+              "没打中，不算伤害"
+            ))}
+        </StageRow>
+        <StageRow name="目标" shown={settled} value={settled && fate} tone="bad">
+          {life && (
+            <>
+              生命 {life.before}
+              {settled && life.after !== life.before && ` → ${life.after}`} / {life.max}
+              <LifeBar left={life.before} max={life.max} after={settled ? life.after : undefined} />
+            </>
           )}
-          {(!done || r.applied) && (
-            <button type="button" className="primary duel-go" ref={go} onClick={(e) => (e.stopPropagation(), next())}>
-              {done ? (review ? "关闭" : "继续") : "跳过"}
-            </button>
-          )}
-        </footer>
-      </section>
-    </div>
+          {!life && settled && (r.damageSuffered != null ? `实际扣掉 ${r.damageSuffered} 点生命` : foe.name)}
+          {settled && <Aftermath roll={r} look={look} />}
+        </StageRow>
+      </div>
+      {done && ask.mine && !ask.reroll.size && !surging && <div className="duel-ask">{panel}</div>}
+      {done && r.attackDetails && r.attackDetails.length > 0 && (
+        <details className="roll-details">
+          <summary>逐步明细</summary>
+          <ol>
+            {r.attackDetails.map((d, i) => (
+              <li key={i}>{d}</li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </StageShell>
   );
 }
 
@@ -406,26 +302,4 @@ function Aftermath({ roll: r, look }: { roll: Roll; look: Lookup }) {
       })}
     </ul>
   );
-}
-
-/**
- * 演到第几步。骰子滚完才开始出结果，之后每隔一会儿出一行；重掷时从骰子重新来。
- * 没有动画（刷新、重连、翻旧记录、减少动态效果、快速结算）就直接在最后一步。
- */
-function useSteps(anim: RollAnim | null, instant: boolean) {
-  const [skipped, setSkipped] = useState<number | null>(null);
-  const token = anim && anim.token !== skipped && !instant && !reducedMotion() ? anim.token : null;
-  // 骰子播完 anim 就清掉了，后面几行还要接着出，所以记住是哪一次。
-  const [run, setRun] = useState<number | null>(token);
-  if (token !== null && token !== run) setRun(token);
-  const [played, setPlayed] = useState<{ run: number; step: number } | null>(null);
-  const land = useRef(0);
-  if (anim) land.current = Math.max(...anim.land.values());
-  useEffect(() => {
-    if (run === null) return;
-    const timers = Array.from({ length: LAST_STEP }, (_, i) => window.setTimeout(() => setPlayed({ run, step: i + 1 }), land.current + i * STAGE_STEP));
-    return () => timers.forEach(window.clearTimeout);
-  }, [run]);
-  const step = instant || run === null || run === skipped ? LAST_STEP : played?.run === run ? played.step : 0;
-  return { step, skip: () => setSkipped(run) };
 }

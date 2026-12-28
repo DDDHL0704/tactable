@@ -47,12 +47,12 @@ const renderPanel = (rolls, more = {}) =>
       units: new Map(),
       run: async () => {},
       onBattle() {},
-      playing: null,
+      unseen: new Set(),
       ...more,
     }),
   );
 const panel = (...rolls) => renderPanel(rolls);
-const history = (html) => /roll-history.*?<b>([^<]*)</.exec(html)?.[1];
+const history = (html) => /roll-history.*?<b(?: class="\w+")?>([^<]*)</.exec(html)?.[1];
 
 test("历史摘要：不一样时写实际扣的，相同和旧记录照旧", () => {
   assert.equal(history(panel(attack(1, 3, 2))), "实际扣 2");
@@ -66,7 +66,7 @@ test("自动攻击不摆骰卡，平时只露最近一行；正在过程面板�
   assert.doesNotMatch(html, /roll-card/);
   assert.equal(html.match(/<li>/g).length, 1);
   assert.equal(history(html), "1 伤害");
-  assert.equal(history(renderPanel([attack(1, 3, 3), attack(2, 1, 1)], { playing: "r2" })), "3 伤害");
+  assert.equal(history(renderPanel([attack(1, 3, 3), attack(2, 1, 1)], { unseen: new Set(["r2"]) })), "3 伤害");
 });
 
 test("格挡被减到 0 以下，写 0", () => {
@@ -76,14 +76,21 @@ test("格挡被减到 0 以下，写 0", () => {
   assert.match(panel(r), /格挡<b>0<\/b>/);
 });
 
-test("手动掷骰的加骰：平时收着，攻防两排各有一个＋，检定没有；展开后每种颜色一个按钮", () => {
+test("手动掷骰的加骰：平时收着，攻防两排各有一个＋；展开后每种颜色一个按钮", () => {
   const html = panel({ ...attack(1, 3, 3), automatic: false, applied: false });
   assert.equal(html.match(/class="die-plus" aria-expanded="false"/g).length, 2);
   assert.doesNotMatch(html, /add-menu/);
-  const check = { ...attack(1, 0, 0), kind: "test", automatic: false, applied: false, tally: null, measure: null };
-  assert.doesNotMatch(panel({ ...check, dice: [{ dieId: "d1", pool: "test", face: 0 }], test: { required: 1, rolled: 0, total: 0, retained: 0, passed: false } }), /die-plus/);
   const menu = renderToStaticMarkup(createElement(AddMenu, { dice, onPick() {} }));
   assert.deepEqual([...menu.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]), ["红骰", "蓝骰", "黑骰"]);
+});
+
+test("检定不摆骰卡，在历史里占一行；没结算完的不写过没过", () => {
+  const check = { ...attack(1, 0, 0), kind: "test", automatic: false, tally: null, measure: null, dice: [{ dieId: "d1", pool: "test", face: 0 }], test: { required: 1, rolled: 0, total: 0, retained: 0, passed: false } };
+  const html = panel(check);
+  assert.doesNotMatch(html, /roll-card/);
+  assert.equal(history(html), "没过");
+  assert.equal(history(panel({ ...check, test: { ...check.test, total: 1, passed: true } })), "通过");
+  assert.doesNotMatch(panel({ ...check, applied: false }), /没过|通过/);
 });
 
 test("骰卡留在原处只认自己点＋加的那一排，别的排、别的卡、没加过的不算", () => {
