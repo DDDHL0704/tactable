@@ -141,7 +141,9 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
     figures: next.figures.map((f) => {
       const gains = r.steps!.conditions.filter((c) => c.figureId === f.id).map((c) => c.conditionId);
       const extra = r.steps!.others.find((o) => o.figureId === f.id)?.damage ?? 0;
-      return { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains], ...(gone && f.id === r.targetFigureId ? (hero ? { damage: 0, flags: { ...f.flags, wounded: true } } : { defeated: true, x: null, y: null }) : {}) };
+      const after = { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains] };
+      if (!gone || f.id !== r.targetFigureId) return after;
+      return hero ? { ...after, damage: 0, flags: { ...f.flags, wounded: true } } : { ...after, defeated: true, x: null, y: null };
     }),
     // 打坏的物件和服务器一样直接拿走。
     tokens: next.tokens.flatMap((t) => (r.target?.id !== t.id ? [t] : gone ? [] : [{ ...t, damage: (t.damage ?? 0) + hurt }])),
