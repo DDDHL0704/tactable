@@ -110,7 +110,7 @@ export function CheckConfirm(p: CheckConfirmProps) {
             ))}
             {odds && check!.dice.length > 0 && (
               <StageRow name="成功" value={<><small>约</small>{mean(odds.successMean)}<small className="unit">个</small></>}>
-                掷出的每个 <i className="s-surge"><SurgeIcon /></i> 算 1 个成功
+                掷出的每个 <i className="s-surge"><SurgeIcon /></i> 算 1 个成功{check!.priorRetained > 0 && `，加上次留下的 ${check!.priorRetained} 个`}
                 <ol className="duel-bars" aria-label="每个成功数的概率">
                   {bars.map((b) => (
                     <li key={b.from} className={b.pass ? "pass" : "none"}>
