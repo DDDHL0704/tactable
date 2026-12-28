@@ -6285,8 +6285,10 @@ button:disabled .deploy-cost {
   min-height: 0;
   overflow-y: auto;
 }
+/* 收成一个按钮时不跟着详情一起压矮，不然只露半截。 */
 .board-dock > .dice-slot:not(:has(.dice-panel)) {
   width: auto;
+  flex-shrink: 0;
 }
 .hud-pick,
 .hud-act {
