@@ -32,7 +32,7 @@ internal sealed partial class EffectExecution
             || ClosedEffectDoor(target) is not { } door)
             return;
         DoorObjects.Open(Board, door);
-        rules.Log("door.open", $"{EffectLabel}，打开{DoorLabel.For(Board.Map, door)}");
+        rules.Log("door.open", $"{EffectLabel}，打开{DoorLabel.ForLog(rules.Room, Board, door)}");
         state.Changed = true;
     }
 
@@ -54,7 +54,7 @@ internal sealed partial class EffectExecution
         Board.Map = closedMap;
         foreach (var (figure, move) in placements)
             MoveAlongPath(figure, [.. move.Path], push: true);
-        rules.Log("door.close", $"关闭{DoorLabel.For(Board.Map, door)}", Audience);
+        rules.Log("door.close", $"关闭{DoorLabel.ForLog(rules.Room, Board, door)}", Audience);
         state.Changed = true;
     }
 }

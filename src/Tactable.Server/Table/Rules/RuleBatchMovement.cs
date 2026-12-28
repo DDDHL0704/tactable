@@ -81,7 +81,7 @@ internal sealed partial class RuleBatchContext
             ?? throw new OperationError("移动中断，沿途没有可停留的位置");
         Board.Figures[index] = mover with { X = stop.Cell.X, Y = stop.Cell.Y, W = stop.W, H = stop.H };
         BoardActions.FollowObjectiveTokens(Board);
-        Log("figure.move", $"移动中断，退回 {CellLabel.For(stop.Cell.X, stop.Cell.Y)}", movement.Audience,
+        Log("figure.move", $"移动中断，退回合法位置{LogLocation.To(Room, Board, stop.Cell.X, stop.Cell.Y, "，位于")}", movement.Audience,
             MovementView.Place(mover, Board.Figures[index]));
     }
 
@@ -146,7 +146,7 @@ internal sealed partial class RuleBatchContext
         else if (step > 0 || movement.ExitChecked)
         {
             var report = advanced.Report();
-            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)} 到 {CellLabel.For(cell.X, cell.Y)}，花费 {report.Cost} 点{report.ExtraText()}",
+            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)}{LogLocation.To(Room, Board, cell.X, cell.Y)}，花费 {report.Cost} 点{report.ExtraText()}",
                 movement.Audience, report);
         }
         else

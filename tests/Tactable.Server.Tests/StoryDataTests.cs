@@ -11,6 +11,72 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDataTests
 {
     [Fact]
+    public async Task CampaignOnlyLinksVisibleMissionsToCardsAndShowsPrintedRewards()
+    {
+        await using var app = new TactableApp();
+        using var hero = app.CreateClient();
+        using var guard = app.CreateClient();
+        hero.DefaultRequestHeaders.Add("X-Player-Id", Guid.NewGuid().ToString());
+        guard.DefaultRequestHeaders.Add("X-Player-Id", Guid.NewGuid().ToString());
+        var package = await StoryPackage(hero);
+        var book = package["storybooks"]![0]!;
+        var card = package["cards"]![0]!;
+        var cardId = (string)card["id"]!;
+        var rewardId = (string)package["cards"]![1]!["id"]!;
+        card["rewardCardDefId"] = rewardId;
+        card["rewardUnitDefId"] = "p1-unit-1";
+        var mission = book["missions"]![0]!;
+        mission["kind"] = "story";
+        mission["cardDefId"] = cardId;
+        var other = mission.DeepClone();
+        other["id"] = "return";
+        book["missions"]!.AsArray().Add(other);
+        book["flow"]!["steps"]![0]!["missionIds"]!.AsArray().Add("return");
+        using var imported = await Import(hero, package);
+        imported.EnsureSuccessStatusCode();
+        using var created = await hero.PostAsJsonAsync("/api/campaigns", Save());
+        created.EnsureSuccessStatusCode();
+        var campaignId = (string)(await created.Content.ReadFromJsonAsync<JsonObject>())!["id"]!;
+        var path = $"/api/campaigns/{campaignId}";
+        using var joined = await guard.PostAsync($"{path}/join", null);
+        joined.EnsureSuccessStatusCode();
+
+        static JsonArray Missions(JsonObject? view) => view!["storybooks"]![0]!["missions"]!.AsArray();
+        Assert.All(Missions(await hero.GetFromJsonAsync<JsonObject>("/api/packages/story-test")),
+            m => Assert.False(m!.AsObject().ContainsKey("cardDefId")));
+        var choices = await hero.GetFromJsonAsync<JsonObject>($"{path}/package");
+        Assert.All(Missions(choices), m => Assert.Equal(cardId, (string?)m!["cardDefId"]));
+        Assert.Equal(rewardId, (string?)choices!["cards"]![0]!["rewardCardDefId"]);
+        Assert.Equal("p1-unit-1", (string?)choices["cards"]![0]!["rewardUnitDefId"]);
+        Assert.All(Missions(await guard.GetFromJsonAsync<JsonObject>($"{path}/package")),
+            m => Assert.False(m!.AsObject().ContainsKey("cardDefId")));
+
+        using var opened = await hero.PostAsJsonAsync("/api/rooms", Start(campaignId));
+        opened.EnsureSuccessStatusCode();
+        foreach (var client in new[] { hero, guard })
+        {
+            var missions = Missions(await client.GetFromJsonAsync<JsonObject>($"{path}/package"));
+            Assert.Equal(cardId, (string?)missions[0]!["cardDefId"]);
+            Assert.Null(missions[1]!["cardDefId"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("cardDefId")]
+    [InlineData("rewardCardDefId")]
+    [InlineData("rewardUnitDefId")]
+    public async Task RejectUnknownMissionCardReferences(string field)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryPackage(http);
+        var source = field == "cardDefId" ? package["storybooks"]![0]!["missions"]![0]! : package["cards"]![0]!;
+        source[field] = "missing";
+        using var imported = await Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, imported.StatusCode);
+    }
+
+    [Fact]
     public async Task ImportAcceptsPackageJsonAroundFourMiBAndRejectsOverEightMiB()
     {
         await using var app = new TactableApp();

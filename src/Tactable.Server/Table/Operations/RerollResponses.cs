@@ -74,7 +74,12 @@ internal sealed partial class BoardActions
         var dice = roll.Dice.ToArray();
         dice[index] = dice[index] with { ResultRemoved = true };
         var updated = roll with { Dice = dice };
-        board.Rolls[position] = roll.Tally is null ? updated : WithTally(updated);
+        if (roll.Tally is not null)
+            updated = WithTally(updated);
+        if (board.Attack?.Id == rollId)
+            UpdateAttackRoll(updated);
+        else
+            board.Rolls[position] = updated;
         context.Log("effect.removeRerolledResult", $"移除第 {index + 1} 颗重掷骰的结果", roll.TargetAudience);
     }
 }
