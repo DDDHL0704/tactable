@@ -4,7 +4,8 @@ import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
-import { cardIndex } from "./Preparation";
+import { cardIndex, PrepRound, PrepSetup } from "./Preparation";
+import { prepRound, prepSetup, type PrepStep } from "./prepFixture";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
 import { RoundRecap } from "../table/RoundRecap";
@@ -25,11 +26,13 @@ import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewOb
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
+//   step=setup / upgrade / trade  整备页看哪一步（默认 upgrade）
 
 const SCREENS = [
   ["shelf", "选书"],
   ["setup", "选英雄"],
   ["journey", "星图"],
+  ["prep", "整备"],
   ["brief", "简报"],
   ["round", "回合"],
   ["event", "剧情"],
@@ -120,6 +123,7 @@ export function StoryGallery() {
   const s = q.get("s");
   const screen = (SCREENS.some(([k]) => k === s) ? s : "brief") as Screen;
   const seat: Seat = q.get("seat") === "p2" ? "p2" : "p1";
+  const step = (q.get("step") ?? "upgrade") as PrepStep;
   const pkgId = q.get("pkg");
   // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
@@ -217,7 +221,7 @@ export function StoryGallery() {
   // 样例页每次打开都重播翻牌。
   if (deckMode === "open") localStorage.removeItem("side-seen:fixture");
 
-  const page = screen === "shelf" || screen === "setup" || screen === "journey";
+  const page = screen === "shelf" || screen === "setup" || screen === "journey" || screen === "prep";
   const inBoard = (
     <>
       {screen === "round" && <RoundRecap recap={{ at: "start", round: 3, first: "p2", threat: { from: 5, to: 7 }, scores: [], ready: [], arrivals: [{ owner: "p1", unitDefId: "u-assault", n: 3 }] }} pkg={storyPackage} units={new Map(storyPackage.units.map((u) => [u.id, u]))} seat={seat} seatName={(x) => sideName(book, x)} book={book} hold />}
@@ -236,6 +240,10 @@ export function StoryGallery() {
           ) : screen === "setup" ? (
             <div className="story-veil book-veil">
               <BookSetup book={book} pkg={pkg} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
+            </div>
+          ) : screen === "prep" ? (
+            <div className="campaign-page">
+              {step === "setup" ? <PrepSetup {...prepSetup()} you={seat} /> : <PrepRound key={`${step}${seat}`} {...prepRound(step, seat)} />}
             </div>
           ) : (
             <>

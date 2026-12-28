@@ -568,7 +568,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       )}
       {/* 整备轮里的待选摆在整备台里；没有整备轮时（开局发的牌带的待选，#826）单独摆在这里。 */}
       {prep?.setupComplete && !prep.status && effectChoice && (
-        <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} busy={busy} onPick={choose} />
+        <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} you={you ?? "p2"} busy={busy} onPick={choose} />
       )}
       {paused && (
         <section className="prep-panel prep-paused">
