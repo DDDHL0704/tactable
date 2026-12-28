@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { Owner, Seat, TableView } from "../api/types";
-import { jumped } from "./moments";
+import { jumped, undid } from "./moments";
 
 export type Recap = {
   /** end：这一轮打完，进状态阶段；start：新的一轮开始。 */
@@ -49,10 +49,15 @@ export function recapOf(from: TableView, to: TableView, at: Recap["at"]): Recap 
 /** 还在激活，没在走轮末的流程：从这里往后的变化都算这次换轮带来的。 */
 const calm = (v: TableView) => v.phase !== "status" && !v.statusStarting && !v.statusEnding;
 
-/** 拿新的一份桌面和说过的比：要说就给出 recap。撤销不说；断线补上来的只报第几回合。 */
+/** 拿新的一份桌面和说过的比：要说就给出 recap。撤销了连没说完的也不说，从恢复后的桌面重新记；断线补上来的只报第几回合。 */
 export function nextRecap(was: { view: TableView; base: TableView; recap: Recap | null }, view: TableView): { view: TableView; base: TableView; recap: Recap | null } {
   const { view: prev, base, recap } = was;
-  if (jumped(prev, view)) return { view, base: view, recap: view.round > prev.round ? plain(view) : view.round < prev.round ? null : recap };
+  if (jumped(prev, view)) {
+    if (view.round > prev.round) return { view, base: view, recap: plain(view) };
+    // 断线时退回去的看不到撤销那一条：说着“这一轮打完”，桌面却还在激活。
+    const back = undid(view) || view.seq < prev.seq || view.round < prev.round || (recap?.at === "end" && view.phase !== "status");
+    return { view, base: view, recap: back ? null : recap };
+  }
   if (view.round > prev.round) return { view, base: view, recap: recapOf(base, view, "start") };
   if (view.phase === "status" && prev.phase !== "status") return { view, base: view, recap: recapOf(base, view, "end") };
   return { view, base: calm(view) ? view : base, recap };
