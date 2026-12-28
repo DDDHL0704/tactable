@@ -23,7 +23,7 @@ internal sealed record RangedPosition(Cell? Attacker, Cell? Defender, int Accura
     internal string Label =>
         (Attacker is { } from ? $"攻击方借位 {CellLabel.For(from.X, from.Y)}，" : "")
         + (Defender is { } to ? $"目标借位 {CellLabel.For(to.X, to.Y)}，" : "")
-        + $"精度 {Accuracy:+0;-0;0}";
+        + $"距离 {Accuracy:+0;-0;0}";
 }
 
 internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null)

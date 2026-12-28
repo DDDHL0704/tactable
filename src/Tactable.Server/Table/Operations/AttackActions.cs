@@ -18,6 +18,11 @@ internal sealed record AttackWeaponChoice(AttackWeapon Weapon, AttackCandidate[]
 
 internal sealed record AttackState(string Id, long Seq, string Seat, string AttackerId)
 {
+    public DieSource[] DieSources { get; init; } = [];
+    public AttackBonus[] StepModifiers { get; init; } = [];
+    public AttackBonus[] ResultSources { get; init; } = [];
+    public string? ExtraSource { get; init; }
+    public StepReroll[] StepRerolls { get; init; } = [];
     public bool NeedsConfirmation { get; init; }
     public Cell? RequestedCell { get; init; }
     public AttackWeaponChoice[]? PreviousWeapons { get; init; }
@@ -259,6 +264,10 @@ internal sealed partial class BoardActions
             AttackOverride = profile,
             EffectAttack = effectAttack,
             SourceEffectId = attackSourceEffectId,
+            ExtraSource = initialModifiers?.SourceLabel,
+            StepModifiers = initialModifiers is { } initial
+                ? Bonuses(new(initial.Damage, initial.Surge, initial.Accuracy, Pierce: initial.Pierce),
+                    initial.SourceLabel ?? "追加攻击") : [],
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
             ActionCharge = actionCharge,
@@ -385,7 +394,7 @@ internal sealed partial class BoardActions
         rules.Ask(seat, AttackCellChoice, resume is not null ? "请重新选择原目标的占格" : borrowed ? "请选择攻击位置" : "请选择目标的一个占格",
             candidate.Positions.Select((position, index) =>
                 Option(index, (position.Cell is { } cell ? CellLabel.For(cell.X, cell.Y) : "门")
-                    + $"，距离 {position.Distance}{position.PositionLabel}") with { Cell = position.Cell })
+                    + $"，相距 {position.Distance} 格{position.PositionLabel}") with { Cell = position.Cell })
             .ToArray(), resume is null ? AttackCellChoice : ReselectCellChoice,
             resume is null ? null : JsonSerializer.SerializeToElement(resume));
     }
@@ -675,8 +684,9 @@ internal sealed partial class BoardActions
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
         // 待选可能跨请求。保留骰池效果，恢复时按相同顺序重建候选。
         var dicePoolOutputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
+        var sources = new List<string?>();
         var (attackDice, defenseDice, fixedBlock, offense) =
-            AttackDicePools(rules, attacker, attack, defender, target, dicePoolOutputs);
+            AttackDicePools(rules, attacker, attack, defender, target, dicePoolOutputs, sources);
         if (state.RemoveAttackDie && attackDice.Count > 0)
         {
             if (state.RemovedAttackDieIndex is not { } index)
@@ -684,6 +694,7 @@ internal sealed partial class BoardActions
                 OfferAttackDieRemoval(rules, attackDice);
                 return;
             }
+            sources.RemoveAt(index);
             attackDice.RemoveAt(index);
         }
         rules.EffectOutputs.RemoveAll(dicePoolOutputs.Contains);
@@ -720,12 +731,15 @@ internal sealed partial class BoardActions
         };
         board.Attack = state with
         {
+            DieSources = sources.Select((label, i) => label is null ? null : new DieSource(i, label)).OfType<DieSource>().ToArray(),
+            ResultSources = ResultSources(attacker.Id, defender?.Id, currentPosition, fixedBlock),
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
             // 攻击者停用自身能力时，仅保留这次攻击明确授予的涌动。
             Surges = state.SuppressAttackerAbilities ? state.AddedSurges ?? []
                 : FigureDamage.IsHero(room, board, attacker) ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
         };
+        roll = roll with { Steps = DescribeAttack(roll) };
         RecordAttackRoll(roll, rules);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
             + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience);

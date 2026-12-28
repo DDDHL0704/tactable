@@ -1102,6 +1102,25 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 ### 自动攻击
 
+界面上 accuracy 写作距离。自动攻击的骰卡增加 `steps?: AttackSteps`，待选期间显示当前进度，结算后显示最终结果。手动掷骰和旧存档可能没有此字段。骰子下标从 0 开始，对应当前 `dice`，含防御骰。看不到来源时只显示通用说明。额外受伤和状态只列公开棋子。
+
+```ts
+type AttackSteps = {
+  attackSources: { dieIndex: number; source: string }[]; // 额外骰子的来源
+  modifiers: { field: string; amount: number; source?: string }[];
+  accuracy: { dice: number; modifiers: number; surge: number; total: number; need: number | null };
+  surge: { dice: number; modifiers: number; evaded: number; spent: number; left: number };
+  surgesSpent: { label: string; cost: number; damage?: number; pierce?: number; accuracy?: number }[];
+  damage: { dice: number; modifiers: number; surge: number; block: number; pierce: number; net: number };
+  rerolls: { dieIndex: number; seat: "p1" | "p2"; source?: string; fromFace: number; toFace: number }[];
+  target: { before: number; after: number; max: number; defeated: boolean } | null;
+  others: { figureId?: string; label: string; damage: number; reason: "blast" | "cleave" | "effect" }[];
+  conditions: { figureId: string; conditionId: string; change: "gained" | "removed" }[];
+};
+```
+
+`damage.net` 是结算伤害，可能被后续效果替换。主目标实际承伤读 `damageSuffered`，生命读 `target`。确认涌动花费后，后续重掷不改变已结算的涌动。
+
 场景可填 `attackOverrides: [{unitDefId, seat?, tracker?: {id, value}, attack, surges?}]`。按单位编号、可选阵营和公开计数器的当前值匹配，同一棋子命中多条时用最后一条。合法目标和宣告使用临时攻击定义，并在本次攻击内保存该定义。 `surges` 省略时沿用单位当前面的能力，空数组可清空单位面自带能力。
 
 攻击覆盖可填 `unarmed: true`，只在战役英雄手上没有可用武器时生效。装备牌翻至暗面或停用后按徒手攻击，拿回后自动换回武器。需要再按剧情限定时可加 `tracker`。`attack` 使用近战、相邻范围和两颗固定攻击骰，内容包填写对应的骰子编号。可攻击目标限相邻敌对棋子，`action.available` 中的攻击标签为“徒手攻击”，客户端仍提交 `attack.declare`。省略 `surges` 时从空的能力列表开始。剧本可在 `attack.beforeDeclare` 检查 `attack.unarmed`，用 `test` 和 `addSurge` 在检定通过时给本次攻击增加涌动能力。
