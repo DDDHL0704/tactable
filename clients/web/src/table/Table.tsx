@@ -42,7 +42,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -1185,16 +1185,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
               <DoorInspector
                 key={selectedDoor.id}
                 door={selectedDoor}
-                actor={
-                  myActor
-                    ? {
-                        id: myActor,
-                        canOpen: interactIds.includes(selectedDoor.id),
-                        // 互动整体不能用时照服务器原话说（行动用完了之类）；“没有合法目标”对这扇门来说就是够不着，交给详情里那句。
-                        reason: interactOption?.enabled || interactOption?.reason === "没有合法目标" ? null : (interactOption?.reason ?? null),
-                      }
-                    : null
-                }
+                actor={myActor ? doorActor(view, myActor, selectedDoor.id) : null}
                 seatName={seatName}
                 reclaim={placement?.doorIds.includes(selectedDoor.id) ? placement.strainCost : null}
                 onClose={closeDoor}
