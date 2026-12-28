@@ -83,9 +83,6 @@ public sealed record MissionScript(
     StoryText Briefing, Objective[] Objectives, StoryRegion[]? Regions, StoryDoor[]? Doors, StorySetup? Setup,
     StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards)
 {
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? RoundLimitRevealEventId { get; init; }
-
     // 仅在主持席的投影视图里补全场景标记。
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryScriptToken[]? Tokens { get; init; }

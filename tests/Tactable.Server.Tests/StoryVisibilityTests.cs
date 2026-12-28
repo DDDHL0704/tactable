@@ -21,7 +21,6 @@ public sealed class StoryVisibilityTests
             using var http = app.CreateClient();
             var package = await StoryDataTests.StoryPackage(http);
             var script = package["scenarios"]![0]!["script"]!;
-            script["roundLimitRevealEventId"] = "check";
             script["setup"]!["trackers"] = JsonNode.Parse("""
                 [{"id":"score","name":"进度","value":1},{"id":"reserve","name":"预备","value":1,"owner":"p1"}]
                 """);
@@ -46,7 +45,7 @@ public sealed class StoryVisibilityTests
             await using var officer = new TableSession(app);
             room = await StoryEngineTests.Start(http, hero.PlayerId, token);
             var before = await hero.Connect(room, "运输队", token);
-            Assert.Null(before.Story!.RoundLimit);
+            Assert.Equal(6, before.Story!.RoundLimit);
             Assert.Null(before.Story.Progress);
             Assert.Null(before.Story.Script);
             var host = await officer.Join(room, "守卫", "p1", token);

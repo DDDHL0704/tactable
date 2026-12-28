@@ -2358,7 +2358,7 @@ type StoryResultDef = {
 
 桌面只读提示随当前视图刷新。撤销、读档和重连后按该时刻的公开范围重算。旧内容没标进度时可不显示。
 
-- `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。默认已在简报公开，延后公开时在剧本填 `roundLimitRevealEventId`，事件触发且允许本席看后才向非主持席发送。随事件改期时，未公开的事件正文不给出新期限。
+- `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
 - 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。
 - `action.choice.waitText?: string` 只给另一席，在公开的攻击选目标、占格、确认、重掷、用涌动或推开棋子时提示等待原因。缺省只显示等待对方，不推断候选。

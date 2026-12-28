@@ -159,8 +159,6 @@ internal static class StoryValidation
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
             Require(script.Tokens is null, $"场景 {scenario.Id} 的标记必须写在场景里");
-            Require(script.RoundLimitRevealEventId is null || events.Contains(script.RoundLimitRevealEventId),
-                $"场景 {scenario.Id} 的回合上限公开事件不存在");
             results = Ids(script.Results, item => item.Id);
             Require(script.RosterExclusions?.All(entry => IsSeat(entry.Key)
                 && entry.Value is { Length: > 0 }

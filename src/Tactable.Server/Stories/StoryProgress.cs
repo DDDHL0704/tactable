@@ -15,10 +15,6 @@ internal sealed partial class StoryEngine
             Visit(result, result.When);
 
         int? limit = limits.Count == 0 ? null : limits.Min();
-        if (seat != "p1" && script.RoundLimitRevealEventId is { } reveal
-            && (!state.LastTriggered.ContainsKey(reveal)
-                || !StoryVisibility.Allows(script.Events.Single(e => e.Id == reveal).Audience, seat)))
-            limit = null;
         return (limit, progress.Count == 0 ? null : [.. progress]);
 
         void Visit(StoryResultDef result, StoryCondition condition, bool standalone = true)
