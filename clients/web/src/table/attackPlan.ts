@@ -133,6 +133,9 @@ export function printedDice(attacker: Figure, target: AttackTarget, weaponId: st
   };
 }
 
+/** 打不了的时候服务器只说原因，别的都是空的，武器还固定写“近战”：不能照着摆，当作没有预览，只用那句原因。 */
+export const spelled = (p: AttackPreview | null): AttackPreview | null => (p && (p.canSubmit || p.needsDiceChoice || p.attackDice.length > 0) ? p : null);
+
 /** 挑骰子时这一种还能不能再加一颗：总数、每种骰的上限、同一颜色的上限都算上。 */
 export function canPickDie(id: string, picked: string[], rule: NonNullable<UnitDef["attack"]["diceChoice"]>, pkg: Pick<ContentPackage, "dice">): boolean {
   if (picked.length >= rule.count) return false;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
-import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, surgeHurts, uncounted, unquoted } from "./attackPlan";
+import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, spelled, surgeHurts, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -17,6 +17,8 @@ export type AttackConfirmProps = {
   target: AttackTarget;
   /** 在地图上点中的那一格，大型目标用它做默认。 */
   clicked?: Cell;
+  /** 服务器已经定下瞄准哪一格（效果引出的攻击先问过了）：按它说的问，不摆格子给人换。null 是定下了、没说是哪一格。 */
+  settled?: Cell | null;
   /** 能换的武器；reach 为假是打不到这个目标。只有一件或者没有武器牌时是空的。 */
   weapons: { id: string; label: string; reach: boolean }[];
   weaponId: string | null;
@@ -46,14 +48,15 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const foe = combatant(target, look);
 
   // 大型目标：每个占格量一次距离和视线，默认瞄准看得见的最近一格，玩家可以换。
-  const cells = useMemo(() => aimCells(target, view), [target, view]);
+  const fixed = p.settled !== undefined;
+  const cells = useMemo(() => (fixed ? [] : aimCells(target, view)), [fixed, target, view]);
   const order = view.viewOrder ?? view.seq;
   // 预览拿不到时自己量一次距离。
   const [lost, setLost] = useState(false);
   const spots = useMemo(() => (cells.length ? cells : lost ? standingOn(target, view) : []), [cells, lost, target, view]);
   const measured = useCells(spots, p.attackerId, p.queryMeasure, order);
   const [chosen, setChosen] = useState<Cell | null>(null);
-  const cell = cells.length ? (chosen ?? nearestCell(cells, measured, p.clicked)) : undefined;
+  const cell = cells.length ? (chosen ?? nearestCell(cells, measured, p.clicked)) : (p.settled ?? undefined);
 
   // 自己挑骰子的单位：挑满了才问期望。规则在内容包里；效果另给的（包里没有）按预览说的来。
   const printed = attacker ? printedDice(attacker, target, p.weaponId, look) : null;
@@ -68,7 +71,8 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const [asked, setAsked] = useState<AttackPreview["needsDiceChoice"]>(null);
   const rule = printed?.diceChoice ?? (asked ? { count: asked.count, limits: Object.fromEntries(asked.options.map((id) => [id, asked.count])) } : null);
   const ready = !rule || picked.length === rule.count;
-  const { preview, stale } = usePreview(p.queryPreview, rule && ready ? { ...base, attackDice: picked } : base, order);
+  const { preview: reply, stale } = usePreview(p.queryPreview, rule && ready ? { ...base, attackDice: picked } : base, order);
+  const preview = spelled(reply);
   // 第一份预览还在路上：四行先占好位置，数字来了面板不跳。
   const waiting = stale && !preview;
   useEffect(() => {
@@ -82,7 +86,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
   const attackDice = rule ? [] : (preview?.attackDice.map((d) => d.dieId) ?? printed?.attack ?? []);
   const defenseDice = preview?.defenseDice.map((d) => d.dieId) ?? printed?.defense ?? [];
   const odds = ready ? preview?.odds : null;
-  const refused = preview && !stale && !preview.canSubmit && ready ? (preview.reason ?? "现在不能这样攻击") : null;
+  const refused = reply && !stale && !reply.canSubmit && ready ? (reply.reason ?? "现在不能这样攻击") : null;
   const blocked = Boolean(refused) || !ready;
 
   const opened = useRef(performance.now());
