@@ -6,7 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
-import { around, closeUp, READ_CELL, shortTop, spreads, TINY_CELL, within } from "./frameMap";
+import { around, closeUp, READ_CELL, shortTop, spreads, spreadTop, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
@@ -33,15 +33,18 @@ export type MapViewProps = {
    * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
    * 带 tokenId 的（剧情检定选目标标记，#666）同格叠着几枚时，准星只框那一枚。
    * 带 cell 的是站着棋子的待选落点（#833、#851），框成可落格的颜色，不是攻击准星。
+   * 带 pick 的是等我挑的候选，用“轮到你选”的黄色实线画；不带的是攻击准星。带 edges 的框住这几条门边，不框格子。
    * 带 seek 的只是告诉人“目标说的是这几个”，不能点选，用强调色画。
    */
-  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean }[];
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string; cell?: boolean; seek?: boolean; pick?: boolean; edges?: string[] }[];
   /** 轮末逐枚移动危险标记时正在挪的那枚（#1060）：单独描一圈，和它能去的可落格对上。 */
   movingTokenId?: string | null;
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
   focus?: { x: number; y: number }[];
   /** 顺带想露出来的一大片（全部可走的格子）：不用缩放、挪一下就都看得见时按它挪，不行就只管 focus。 */
   focusWide?: { x: number; y: number }[];
+  /** focus 是手机上刚点中、等再点一下的那一项：滑过去、太小就放大，取景还按整批候选留着，换一项不会一缩一放。 */
+  bring?: boolean;
   /** focus 只是一批候选里正指着的那个时，整批在这里：一屏放不放得下按整批算，指来指去地图不会一缩一放。 */
   focusSpan?: { x: number; y: number }[];
   /** focus 是对方刚动过的地方：平滑地跟过去，四周多留一点；平面图上格子太小时放大到看得清。 */
@@ -395,6 +398,17 @@ export const FOLLOW_CELL = 34;
 const fitCells = ([x0, x1, y0, y1]: readonly [number, number, number, number], width: number, height: number) =>
   Math.min(width / (x1 - x0 + 3 * CELL), height / (y1 - y0 + 3 * CELL));
 
+/** 框住一扇门：门线四周各多出这么多格。 */
+const DOOR_PAD = 0.2;
+/** 这几条门边连同四周一圈的外框，以格为单位；一条都认不出时是 null。2D、3D 共用。 */
+export function doorFrame(edgeIds: string[]): { x: number; y: number; w: number; h: number } | null {
+  const segs = edgeIds.map(edgeSegment).filter((s) => s !== null);
+  if (!segs.length) return null;
+  const [xs, ys] = [segs.flatMap((s) => [s[0], s[2]]), segs.flatMap((s) => [s[1], s[3]])];
+  const [x, y] = [Math.min(...xs) - DOOR_PAD, Math.min(...ys) - DOOR_PAD];
+  return { x, y, w: Math.max(...xs) + DOOR_PAD - x, h: Math.max(...ys) + DOOR_PAD - y };
+}
+
 /** 没量到状态条时按一行估的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
@@ -505,7 +519,7 @@ export function MapView(props: MapViewProps) {
       // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
       const tiny = scaleAt(base) * CELL < TINY_CELL;
       const close = tiny && !whole.current && !spread.current;
-      const top = shortTop(base, below, spread.current, close) ?? fitTop(base, below, scaleAt);
+      const top = spreadTop(below, height, spread.current) ?? shortTop(base, below, spread.current, close) ?? fitTop(base, below, scaleAt);
       const k = close ? READ_CELL / CELL : scaleAt(top);
       const [cols, rows] = [(width * 0.92) / READ_CELL, ((height - top) * 0.92) / READ_CELL - 12 / CELL];
       const home = around(homeRef.current.cells ?? [], homeRef.current.ring ?? 0, all, cols, rows);
@@ -551,6 +565,8 @@ export function MapView(props: MapViewProps) {
   // 只取了一块的不缩放，高了矮了都看一眼：棋子被盖住、或上面空出来了就滑过去。
   useEffect(() => {
     const { k, ty } = viewRef.current;
+    // 手机上刚把镜头带到点中的那一项：“再点确认”让按钮高了一点，不为它重摆。
+    if (props.bring) return;
     if (framed.current.close) {
       if (!props.glide) fitRef.current?.("grow");
     } else if (!userMoved.current && topInset + 6 > ty + framed.current.y * CELL * k + 1) fitRef.current?.();
@@ -603,12 +619,14 @@ export function MapView(props: MapViewProps) {
     if (!box) return;
     const { width, height } = box.getBoundingClientRect();
     const below = topInset + 6;
-    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - Math.min(hudSpace, below)) * 0.92) / READ_CELL);
-    // 已经是整张、状态条又收短了的，也重摆一次。
-    if (wide !== spread.current || (wide && below < hudSpace && below < framed.current.top - 1)) {
+    // 放不放得下按待选区下面真正剩的地方算，不然会以为放得下、其实压在它底下。
+    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - below) * 0.92) / READ_CELL);
+    // 已经是整张、待选区或状态条的高矮又变了的，也重摆一次。
+    const top = spreadTop(below, height, wide);
+    if (!props.bring && (wide !== spread.current || (top !== undefined && Math.abs(top - framed.current.top) > 1))) {
       spread.current = wide;
       // 重新取景后 fits 加一，这里会再跑一遍。
-      if (framed.current.tiny && fitRef.current?.()) return;
+      if (fitRef.current?.()) return;
     }
     if (!focusKey) return;
     // 正滑着就从要滑到的地方算起，还得再挪也接着滑。
@@ -630,7 +648,7 @@ export function MapView(props: MapViewProps) {
       const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
       return { k: v.k * z, tx: cx - (cx - v.tx) * z, ty: cy - (cy - v.ty) * z };
     };
-    if (props.glide) {
+    if (props.glide || props.bring) {
       // 对方刚动过的地方：离边太近就让到里面来；一格不到 FOLLOW_CELL 像素（手机上的整图）就以它为中心放大。
       const near = userMoved.current ? k : Math.max(k, Math.min(FOLLOW_CELL / CELL, fitCells(frame({ k: 1, tx: 0, ty: 0 }), width, height - topInset)));
       v = scaled(near / k);
@@ -661,7 +679,7 @@ export function MapView(props: MapViewProps) {
       [dx, dy] = clearShift(frame(v), box2, covers);
     }
     if (dx || dy || v.k !== k) place({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
-  }, [focusKey, spanKey, wideKey, topInset, dockKey, measureDock, fits]);
+  }, [focusKey, spanKey, wideKey, topInset, dockKey, measureDock, fits, props.bring]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
@@ -948,13 +966,26 @@ export function MapView(props: MapViewProps) {
           {props.marks && (
             <g className="choice-marks" pointerEvents="none">
               {props.marks.map((m) => {
+                // 候选的框粗细按屏幕像素保底：手机上一格只有十来像素，照格子比例画就细得看不见。外面压一道深色边，草地、亮地板上都分得清。
+                const line = m.pick ? Math.max(m.hot ? 6 : 4, (m.hot ? 3 : 2.2) / view.k) : 0;
+                const drawn = (x: number, y: number, w: number, h: number, rx: number) =>
+                  m.pick ? (
+                    <g key={`${m.key}@${m.x},${m.y}`}>
+                      <rect className="choice-rim" x={x} y={y} width={w} height={h} rx={rx} style={{ strokeWidth: line + Math.max(3, 1.8 / view.k) }} />
+                      <rect className={`choice-mark pick${m.hot ? " hot" : ""}`} x={x} y={y} width={w} height={h} rx={rx} style={{ strokeWidth: line }} />
+                    </g>
+                  ) : (
+                    <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.seek ? " seek" : ""}${m.hot ? " hot" : ""}`} x={x} y={y} width={w} height={h} rx={rx} />
+                  );
+                const door = m.edges && doorFrame(m.edges);
+                if (door) return drawn(door.x * CELL, door.y * CELL, door.w * CELL, door.h * CELL, 6);
                 // 同格叠放的标记按 tokenLayout 缩小、挪到格里的一角，准星跟着框那一小格；格里只有它一枚时照常框整格。
                 const place = m.tokenId ? tokenPlace.get(m.tokenId) : undefined;
                 // 叠放时每枚各框一小格，留一点空隙，同格两枚的框不连在一起；没有棋子压着的叠得密，框贴着标记画。
-                const half = place ? (place.top ? CELL / 2 - 4 : 14) * place.s : CELL / 2 - 2;
+                const half = place ? (place.top ? CELL / 2 - 4 : 14) * place.s : CELL / 2 - Math.max(2, line / 2);
                 const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
                 const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
-                return <rect key={`${m.key}@${m.x},${m.y}`} className={`choice-mark${m.cell ? " cell" : ""}${m.seek ? " seek" : ""}${m.hot ? " hot" : ""}`} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
+                return drawn(cx - half, cy - half, half * 2, half * 2, place ? 3 : 4);
               })}
             </g>
           )}

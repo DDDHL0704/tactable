@@ -58,6 +58,26 @@ export function doorOpening(door: DoorObject, how: { actor: DoorActor | null; re
   return { by: reason === null ? ("toggle" as const) : null, reason, locked, who, force };
 }
 
+/** 贴着这扇门的格子，门两边都算。 */
+export function doorCells(door: { edgeIds: string[] }): { x: number; y: number }[] {
+  const cells = door.edgeIds.flatMap((id) => {
+    const s = edgeSegment(id);
+    if (!s) return [];
+    const [x, y, , y2] = s;
+    return y === y2 ? [{ x, y: y - 1 }, { x, y }] : [{ x: x - 1, y }, { x, y }];
+  });
+  return cells.filter((c, i) => cells.findIndex((d) => d.x === c.x && d.y === c.y) === i);
+}
+
+/**
+ * 待选项说的是哪扇门。服务器只给门边的一格，没给门号：挨着那一格的门里，选项写了名字的就是它；
+ * 没写名字、但提到“门”，又只挨着一扇时也算。认错了只是框画偏，选哪项照旧按选项编号交。
+ */
+export function doorAt<T extends { edgeIds: string[]; name: string | null }>(doors: T[], cell: { x: number; y: number }, label: string): T | undefined {
+  const near = doors.filter((d) => doorCells(d).some((c) => c.x === cell.x && c.y === cell.y));
+  return near.find((d) => d.name && label.includes(d.name)) ?? (near.length === 1 && label.includes("门") ? near[0] : undefined);
+}
+
 function center(edges: MapEdge[]) {
   const segs = edges.map((e) => edgeSegment(e.id)).filter((s) => s !== null);
   const avg = (f: (s: [number, number, number, number]) => number) => segs.reduce((n, s) => n + f(s), 0) / Math.max(1, segs.length);

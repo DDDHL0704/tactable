@@ -6723,6 +6723,16 @@ button:disabled .deploy-cost {
   border-color: var(--accent);
   background: var(--panel-2);
 }
+/* 手机上点中了、等再点一下的那一项。 */
+.choice-again {
+  display: block;
+  font: 600 12px/1.3 var(--font-ui);
+}
+/* 选项排不下、里面能滚：下面还有的，末一行淡出去。 */
+.choice-options[data-more] {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 32px), rgba(0, 0, 0, 0.15));
+  mask-image: linear-gradient(#000 calc(100% - 32px), rgba(0, 0, 0, 0.15));
+}
 /* 要打的指令牌（#1125）：标题独占一行，下面小牌和“都不打”并排。牌多了横着滚，不往下撑，地图不被盖住。 */
 .choice-panel.cards .choice-prompt {
   flex-basis: 100%;
@@ -6811,9 +6821,20 @@ button:disabled .deploy-cost {
   .status-hud .hud-effects > button {
     max-width: 220px;
   }
-  /* 选目标、选格子时收起回合、能力、威胁，地图多露一两行格子；行动按钮留着，能直接改主意。 */
-  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active) {
+  /* 选目标、选格子时收起回合、能力、威胁，地图多露一两行格子；行动按钮留着，能直接改主意。
+     待选项要在地图上认地方、或多得会盖满地图时也一样，待选区再限个高，地图至少留 200 像素。 */
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active),
+  .status-hud:has(> .choice-panel.clear-map) > :not(.choice-panel, .hud-active) {
     display: none;
+  }
+  .choice-panel.mine.clear-map {
+    flex-basis: 100%;
+    margin-right: -16px;
+  }
+  .choice-panel.clear-map > .choice-options {
+    max-height: calc(100cqh - 250px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 @keyframes choice-in {
@@ -6853,7 +6874,7 @@ button:disabled .deploy-cost {
   color: var(--text);
 }
 
-/* 待选和选攻击目标时的准星格：警示红描边，鼠标指着待选区里的那一项时填色加粗。 */
+/* 攻击目标的准星格：警示红描边，鼠标指着待选区里的那一项时填色加粗。 */
 .choice-mark {
   fill: rgba(255, 79, 69, 0.1);
   stroke: rgba(255, 79, 69, 0.85);
@@ -6864,6 +6885,20 @@ button:disabled .deploy-cost {
   fill: rgba(255, 79, 69, 0.28);
   stroke-width: 3.5;
   stroke-dasharray: none;
+}
+/* 等我挑的候选：和“轮到你选”同一个黄，实线，粗细按屏幕算好写在元素上；外面压一道深色边。指着的那个再亮一档。 */
+.choice-mark.pick {
+  fill: color-mix(in srgb, var(--accent) 20%, transparent);
+  stroke: var(--accent);
+  stroke-dasharray: none;
+}
+.choice-mark.pick.hot {
+  fill: rgba(255, 229, 138, 0.5);
+  stroke: #ffe58a;
+}
+.choice-rim {
+  fill: none;
+  stroke: rgba(11, 12, 15, 0.9);
 }
 /* 站着棋子的待选落点（#833、#851）：用可落格的颜色框在棋子上面，和攻击准星区分开。 */
 .choice-mark.cell {
@@ -7325,6 +7360,46 @@ button:disabled .deploy-cost {
   .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active),
   .status-hud:has(> .hud-prompt) .hud-btns {
     display: none;
+  }
+  /* 待选项要在地图上认地方、或多得会盖满地图时也一样，只留待选区和谁在行动。
+     待选区限高，地图至少留 200 像素；选项排两列，标题不动、选项在里面滚。 */
+  .status-hud:has(> .choice-panel.clear-map) > :not(.choice-panel, .hud-active),
+  .status-hud:has(> .choice-panel.clear-map) .hud-btns {
+    display: none;
+  }
+  .choice-panel.mine.clear-map {
+    flex-flow: column nowrap;
+    align-items: stretch;
+    gap: 8px;
+    margin: -6px -10px -6px -16px;
+    padding: 8px 10px 10px 18px;
+    max-height: calc(100cqh - 216px);
+  }
+  .status-hud:has(> .hud-active) > .choice-panel.mine.clear-map {
+    margin-bottom: 0;
+    max-height: calc(100cqh - 256px);
+  }
+  .clear-map > .choice-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    /* 限了高时行也按字的多少撑开，不然只有按钮的 44 像素，三行字会掉到按钮外面。 */
+    grid-auto-rows: max-content;
+    margin-left: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .clear-map > .choice-options button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 10px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .clear-map > .choice-options button.armed {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
   }
   .hud-btns button {
     padding: 5px 12px;
