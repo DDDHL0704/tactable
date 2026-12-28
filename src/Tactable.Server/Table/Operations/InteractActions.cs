@@ -274,7 +274,16 @@ internal sealed partial class BoardActions
         out Dictionary<string, string>? labels)
     {
         var candidates = InteractionOptions(figure, InteractionTargets(), strict: false)
-            .Where(candidate => CanSelectInteraction(figure, candidate)).ToArray();
+            .Where(candidate =>
+            {
+                if (CanSelectInteraction(figure, candidate))
+                    return true;
+                if (ExplainActions && (candidate.Target.Kind != "token" || SeesFace(candidate.Target.Id)))
+                    interactionBlock ??= candidate.Rule.MovementPointCost is { } cost
+                        ? $"互动还差 {cost - board.ActionState.MovementPoints} 个移动点"
+                        : InteractionCostReason(figure, candidate.Rule);
+                return false;
+            }).ToArray();
         var areas = candidates.Select(candidate => candidate.Region).OfType<InteractionRegionView>()
             .DistinctBy(region => region.Id).ToArray();
         regions = areas.Length > 0 ? areas : null;
@@ -429,6 +438,8 @@ internal sealed partial class BoardActions
             {
                 if (strict)
                     throw new OperationError(reason);
+                if (ExplainActions)
+                    ExplainInteraction(geometry, actor, target, doorTarget, reason);
                 return [];
             }
             return LegalOptions(geometry, actor, target, doorTarget,
@@ -715,6 +726,8 @@ internal sealed partial class BoardActions
         var figure = new Figure(actor.Id, actor.Owner, []);
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
         var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
+        if (ExplainActions && legal.Count == 0)
+            ExplainInteraction(geometry, actor, target, candidate, choices.Length == 0 ? "当前棋子不符合互动条件" : null);
         return choices.Where(choice => legal.Any(option => option.Rule.Id == choice.Rule.Id))
             .Select(choice => new InteractionCandidate(target, choice.Rule, choice.Label)).ToArray();
     }

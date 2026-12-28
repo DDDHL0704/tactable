@@ -1340,6 +1340,7 @@ type Movement = MovementCost & {
   path: { x: number | null; y: number | null; w: number; h: number }[];
 };
 type ActionOption = {
+  reasonKind?: "range" | "blocked"; // 互动灰显时，range 表示附近没有合适目标，blocked 表示费用、条件或行动受限。不要按 reason 原文判断。
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
