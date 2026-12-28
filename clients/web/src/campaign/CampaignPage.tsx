@@ -555,12 +555,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const storyChoice = campaign.story?.choice ?? null;
   const agendaChoice = storyChoice?.kind === "campaign.agenda" && storyChoice.id ? { id: storyChoice.id, options: storyChoice.options ?? [] } : null;
   // 整备牌效果（#333）的待选：双方都可能有，轮到谁谁收到；必须先处理的会带 preparation.choiceRequired。
-  const effectChoice =
+  const asked =
     storyChoice?.kind === "campaign.preparation" && storyChoice.id
       ? { id: storyChoice.id, prompt: storyChoice.prompt ?? "", options: storyChoice.options ?? [], order: storyChoice.agendaReturnOrder ?? [] }
       : null;
-  // 打完一关当场定下一关：有任务牌的摆牌面，一张都没有时还是一排名字。
-  const picksMission = reserving(campaign.story) && Boolean(book?.missions.some((m) => m.cardDefId && effectChoice?.options.some((o) => o.id === `mission:${m.id}`)));
+  // 打完一关当场定下一关：有任务牌的摆牌面，一张都没有时和别的待选一样列名字。
+  const nextMission = reserving(campaign.story) && book?.missions.some((m) => m.cardDefId && asked?.options.some((o) => o.id === `mission:${m.id}`)) ? asked : null;
+  const effectChoice = nextMission ? null : asked;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
@@ -572,11 +573,11 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2" && (
         <SideDeckChoice deck={deck} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
+      {book && you && nextMission && <MissionPicks book={book} effect={nextMission} cards={cards} units={pkg?.units ?? []} you={you} busy={busy} onPick={choose} />}
       {/* 整备轮里的待选摆在整备台里；没有整备轮时（开局发的牌带的待选，#826）单独摆在这里。 */}
-      {prep?.setupComplete && !prep.status && effectChoice && !picksMission && (
+      {prep?.setupComplete && !prep.status && effectChoice && (
         <EffectChoice effect={effectChoice} owned={owned} cards={cards} units={pkg?.units ?? []} busy={busy} onPick={choose} />
       )}
-      {book && you && effectChoice && picksMission && <MissionPicks book={book} effect={effectChoice} cards={cards} units={pkg?.units ?? []} you={you} busy={busy} onPick={choose} />}
       {paused && (
         <section className="prep-panel prep-paused">
           <p className="prep-wait">整备暂停，打完强制任务接着整备</p>
