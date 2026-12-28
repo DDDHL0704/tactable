@@ -102,6 +102,7 @@
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
 | `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
+| `QueryInteractionPreview(request)` | `InteractionPreview` | 本席互动前只读查询，无推送 |
 | `QueryAttackPreview(request)` | `AttackPreview` | 仅向攻击方返回攻击预览，无推送 |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
@@ -116,6 +117,25 @@
 断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
+
+`QueryInteractionPreview({figureId, target: {kind, id}})` 在副本上按 `interact` 校验，不消耗行动、状态或掷骰随机数，不写战报和撤销记录。只有能操作该棋子的一席可查。返回的 `viewOrder` 过期就丢弃。不能执行时返回 `canSubmit=false`、`reason` 和空的选项列表。
+
+```ts
+type InteractionPreview = {
+  viewOrder: number; canSubmit: boolean; reason?: string | null; notes: string[]
+  options: {
+    label: string; result?: string | null
+    check?: {
+      attribute: string; dice: {dieId: string; source?: string | null}[]
+      automaticSuccesses?: 0 | 1 | null; required: number; priorRetained: number
+      modifiers: {amount: number; source?: string | null}[]; keeps: boolean
+      odds: {pass: number; successMean: number; successes: {value: number; p: number}[]} | null
+    }
+  }[]
+}
+```
+
+顺序和名称同 `interact.choose`，单项也返回。暗面标记只提示互动，不公开正面和隐藏结果。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 
@@ -1413,7 +1433,9 @@ type Roll = {
 - `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
 - `visibility: "all"`：都看得到。
 
-任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。只有内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰面和结果日志只发给操作方。
+任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。只有内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰卡和结果日志沿用检定方的可见范围。英雄方检定时双方可见，指挥官方的私有检定不发给英雄方。暗面棋子继续按原可见性过滤。
+
+`interact.checkThreat` 在掷骰前预留 `rollId`，之后的骰卡沿用这个编号。`interact.checkStrainReroll` 带当前检定的 `rollId`。仅双方都可见时，等待方收到 `waitText`。旧待选可能没有编号。
 
 `figures[].markers`、`groups[].markers` 和 `zones[].cards[].markers` 每个编号最多一项，数量为正整数。实例上没有标记时省略字段。标记随房间快照、重连和撤销保存。牌换区或组部署时沿用原实例的标记。棋子被击败并移出地图时清除标记。暗牌和未公开组的标记明细只发给能看到对应实例的座位。
 
