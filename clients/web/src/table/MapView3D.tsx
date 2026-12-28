@@ -714,6 +714,7 @@ class Board3D {
   private turnKey = "";
   private regrow = false;
   private settled = false;
+  private homeKey = "";
   /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
   private revealing: { cells: { x: number; y: number }[]; topInset: number; covers: () => Cover[] } | null = null;
   private down: {
@@ -1044,11 +1045,14 @@ class Board3D {
    * 状态条变高、待选区展开或收起、换人行动。没手动动过镜头时和 2D 一样重新摆：
    * 状态条本身变了就摆；待选区盖住地图北边才摆，收起时不马上放大回去，等换了人行动、能放大一成以上再放。
    */
-  setHud(space: number, inset: number, turnKey: string, settled: boolean) {
+  setHud(space: number, inset: number, turnKey: string, settled: boolean, homeKey: string) {
     const base = space !== this.hudSpace;
     // 跟着对方看完、该自己动了：挪开的镜头放回来。
     const back = settled && !this.settled;
     this.settled = settled;
+    // 只取了一块时，正在行动的棋子走出画面就跟过去。
+    const walked = homeKey !== this.homeKey;
+    this.homeKey = homeKey;
     if (turnKey !== this.turnKey) this.regrow = true;
     [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
     if (this.viewTouched || !this.map) return;
@@ -1057,6 +1061,8 @@ class Board3D {
     const { top, close } = this.shot();
     const grow = this.regrow && (close || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
     if (grow) this.regrow = false;
+    // 只取一块时换个地方看是滑过去的，和 2D 一样。
+    if (close && this.framed.close && (back || grow || walked)) return this.glide(() => this.recenter());
     if (base || back || grow || close !== this.framed.close || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
   }
 
@@ -1735,6 +1741,11 @@ class Board3D {
    * beat 是跟着对方看时才有的（见 follow）。
    */
   reveal(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat?: { margin: number; lines: number[] }) {
+    // 正滑着就先摆到要滑到的地方，再看还要不要挪，免得停在半路。
+    if (this.gliding && !beat) {
+      this.camera.position.copy(this.gliding.to[0]);
+      this.controls.target.copy(this.gliding.to[1]);
+    }
     this.gliding = null;
     if (!beat) this.setSpread(cells);
     this.revealing = cells.length ? { cells, topInset, covers } : null;
@@ -2408,9 +2419,10 @@ export function MapView3D(props: MapViewProps) {
   const topInset = props.topInset ?? 0;
   const turnKey = props.turnKey ?? "";
   const settled = Boolean(props.settled);
+  const homeKey = props.home?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   useEffect(() => {
-    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey, settled);
-  }, [ready, hudSpace, topInset, turnKey, props.glide, settled]);
+    if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey, settled, homeKey);
+  }, [ready, hudSpace, topInset, turnKey, props.glide, settled, homeKey]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";

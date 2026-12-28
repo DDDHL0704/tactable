@@ -497,7 +497,7 @@ export function MapView(props: MapViewProps) {
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
       const scaleAt = (top: number) => Math.min(1.5, Math.min(width / (all.w * CELL), (height - top) / (all.h * CELL + 12)) * 0.92);
       const top = fitTop(hudSpaceRef.current, topInsetRef.current + 6, scaleAt);
-      const now = viewRef.current;
+      const now = goal.current ?? viewRef.current;
       // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
       const tiny = scaleAt(hudSpaceRef.current) * CELL < TINY_CELL;
       const close = tiny && !whole.current && !spread.current;
@@ -516,8 +516,10 @@ export function MapView(props: MapViewProps) {
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;
       const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > (CELL * now.k) / 3;
       if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
+      // 只取一块时换个地方看是滑过去的，不然棋子走出画面那一下找不着北。
+      const pan = close && framed.current.close && how === "grow" && !reducedMotion();
       framed.current = { y: b.y, tiny, close };
-      putView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
+      (pan ? glideTo : putView)({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
       return true;
     };
@@ -552,6 +554,12 @@ export function MapView(props: MapViewProps) {
     if (!was.refitted && fitRef.current?.("grow")) was.refitted = true;
   }, [props.turnKey, topInset, props.glide, settled]);
 
+  // 只取了一块时，正在行动的棋子走出画面（或离边不到三格）就跟过去。
+  const homeKey = props.home?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  useEffect(() => {
+    if (framed.current.close && !props.glide) fitRef.current?.("grow");
+  }, [homeKey]);
+
   // 复位视角（顶栏按钮）：忘掉存的视角，看整张图；已经是整张图了，大地图就回到棋子跟前。
   useEffect(() => {
     const ref = props.resetView;
@@ -584,7 +592,9 @@ export function MapView(props: MapViewProps) {
       if (framed.current.tiny && fitRef.current?.()) return;
     }
     if (!focusKey) return;
-    const { k, tx, ty } = viewRef.current;
+    // 正滑着就从要滑到的地方算起，还得再挪也接着滑。
+    const { k, tx, ty } = goal.current ?? viewRef.current;
+    const place = goal.current && !reducedMotion() ? glideTo : putView;
     const parse = (key: string) => key.split(" ").map((c) => c.split(",").map(Number));
     const box2 = { width, height, top: topInset };
     const covers = measureDock?.() ?? [];
@@ -621,7 +631,7 @@ export function MapView(props: MapViewProps) {
       const [x0, x1, y0, y1] = frame(v, parse(wideKey));
       const [dx, dy, zoom] = clearShift([x0, x1, y0, y1], box2, covers);
       if (zoom === 1 && !under([x0 + dx, x1 + dx, y0 + dy, y1 + dy], covers) && x1 - x0 <= width && y1 - y0 <= height - topInset) {
-        if (dx || dy) putView({ k, tx: tx + dx, ty: ty + dy });
+        if (dx || dy) place({ k, tx: tx + dx, ty: ty + dy });
         return;
       }
     }
@@ -631,7 +641,7 @@ export function MapView(props: MapViewProps) {
       v = scaled(zoom);
       [dx, dy] = clearShift(frame(v), box2, covers);
     }
-    if (dx || dy || v.k !== k) putView({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
+    if (dx || dy || v.k !== k) place({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
   }, [focusKey, wideKey, topInset, dockKey, measureDock, fits]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
