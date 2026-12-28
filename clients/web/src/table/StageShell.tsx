@@ -45,11 +45,13 @@ export function useStage({ battle, roll, last, still, onSettled }: { battle: Bat
 }
 
 /** 过程面板的外壳：底下一条是结论、快速结算和主按钮。 */
-export function StageShell({ label, shell: s, end, miss, waiting, children }: {
+export function StageShell({ label, shell: s, end, note, miss, waiting, children }: {
   label: string;
   shell: ReturnType<typeof useStage>["shell"];
   /** 看完以后的一句结论。 */
   end: string | null;
+  /** 结论下面补的一句。 */
+  note?: string | null;
   miss: boolean;
   /** 停下来等对方选时写的那句。 */
   waiting: string | null;
@@ -62,6 +64,7 @@ export function StageShell({ label, shell: s, end, miss, waiting, children }: {
         <footer className="duel-foot">
           <p role="status" className={s.settled ? (miss ? "duel-end miss" : "duel-end") : "duel-wait"}>
             {s.settled ? end : s.done ? waiting : null}
+            {s.settled && note && <small>{note}</small>}
           </p>
           <label className="duel-fast" title="骰子和结果一次出完">
             <input

@@ -119,6 +119,8 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
   const rolls = v.rolls.some((x) => x.id === r.id) ? v.rolls.map((x) => (x.id === r.id ? r : x)) : [...v.rolls, r];
   const hurt = r.damageSuffered ?? 0;
   const gone = r.steps!.target?.defeated;
+  // 英雄第一次打满是负伤：换一面，伤害清零，人还在原地。
+  const hero = v.groups.some((g) => g.heroId && g.figureIds.includes(r.targetFigureId ?? "")) && !v.figures.find((f) => f.id === r.targetFigureId)?.flags.wounded;
   const next: TableView = {
     ...v, seq, rolls,
     log: [...v.log, { seq, at: new Date().toISOString(), seat: r.seat, text: log, undone: false }],
@@ -139,7 +141,7 @@ function settle(v: TableView, roll: Roll, st: State, log: string): TableView {
     figures: next.figures.map((f) => {
       const gains = r.steps!.conditions.filter((c) => c.figureId === f.id).map((c) => c.conditionId);
       const extra = r.steps!.others.find((o) => o.figureId === f.id)?.damage ?? 0;
-      return { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains], ...(gone && f.id === r.targetFigureId ? { defeated: true, x: null, y: null } : {}) };
+      return { ...f, damage: f.damage + extra + (f.id === r.targetFigureId ? hurt : 0), conditions: [...f.conditions, ...gains], ...(gone && f.id === r.targetFigureId ? (hero ? { damage: 0, flags: { ...f.flags, wounded: true } } : { defeated: true, x: null, y: null }) : {}) };
     }),
     // 打坏的物件和服务器一样直接拿走。
     tokens: next.tokens.flatMap((t) => (r.target?.id !== t.id ? [t] : gone ? [] : [{ ...t, damage: (t.damage ?? 0) + hurt }])),

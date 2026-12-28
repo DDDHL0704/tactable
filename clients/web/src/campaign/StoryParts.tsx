@@ -110,7 +110,7 @@ export function useEsc(onClose: () => void) {
 export const toBody = (node: ReactNode) => createPortal(node, document.body);
 
 /**
- * 任务简报：进入任务房间时盖在桌面上。左边是全息地图，右边是简报和双方目标。
+ * 任务简报：进入任务房间时盖在桌面上。先是双方目标，下面左边全息地图、右边简报。
  * 没有剧本时只有任务名、地图和场景备注。关掉只影响自己这一侧，顶栏可以再打开。
  */
 export function Briefing(props: {
@@ -149,32 +149,35 @@ export function Briefing(props: {
             </h1>
           </div>
         </header>
-        <div className="brief-body">
-          {map && (
-            <figure className="brief-holo">
-              <MapThumb map={map} />
-            </figure>
+        <div className="brief-main">
+          {/* 双方怎么赢排在最前面，不跟着正文滚走。 */}
+          {objectives.length > 0 && (
+            <section className="brief-objs">
+              {objectives.map((o) => (
+                <div key={o} className={`brief-obj side-${o}`}>
+                  <h2>
+                    <Emblem book={book} seat={o} className="mini-emblem" />
+                    {sideName(book, o)}
+                  </h2>
+                  {objectivesOf(o).map((t) => (
+                    <p key={t.id}>
+                      <St t={t} />
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </section>
           )}
-          <div className="brief-copy">
-            {story?.opening && <Paras className="brief-text brief-opening" text={storyZh(story.opening)} />}
-            {text && <Paras className="brief-text" text={text} />}
-            {objectives.length > 0 && (
-              <section className="brief-objs">
-                {objectives.map((o) => (
-                  <div key={o} className={`brief-obj side-${o}`}>
-                    <h2>
-                      <Emblem book={book} seat={o} className="mini-emblem" />
-                      {sideName(book, o)}
-                    </h2>
-                    {objectivesOf(o).map((t) => (
-                      <p key={t.id}>
-                        <St t={t} />
-                      </p>
-                    ))}
-                  </div>
-                ))}
-              </section>
+          <div className="brief-body">
+            {map && (
+              <figure className="brief-holo">
+                <MapThumb map={map} />
+              </figure>
             )}
+            <div className="brief-copy">
+              {story?.opening && <Paras className="brief-text brief-opening" text={storyZh(story.opening)} />}
+              {text && <Paras className="brief-text" text={text} />}
+            </div>
           </div>
         </div>
         <footer className="brief-foot">
@@ -448,6 +451,8 @@ export type RewardLines = Record<Seat, { label: string; delta: string }[]>;
  */
 export function MissionEnd(props: {
   result: MissionResult;
+  /** 结束时的局面（见 goals.ts 的 standing）。 */
+  state: string;
   book?: Storybook | null;
   scenario?: ScenarioDef;
   seat: Seat | null;
@@ -473,7 +478,7 @@ export function MissionEnd(props: {
   /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
+  const { result, state, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
   // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
   const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
   // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
@@ -510,6 +515,8 @@ export function MissionEnd(props: {
         <h1 id="me-verdict" className="me-verdict">
           {w ? `${sideName(book, w)}胜利` : "任务结束"}
         </h1>
+        {result.reason && <p className="me-why">{storyZh(result.reason)}</p>}
+        <p className="me-state">{state}</p>
         <Paras className="me-text" text={storyZh(result.story)} />
         {/* 全书最后一关，任务结局和全书尾声常是同一段，只放一遍。 */}
         {result.epilogue && storyZh(result.epilogue) !== storyZh(result.story) && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}

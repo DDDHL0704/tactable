@@ -388,6 +388,8 @@ export type SkippedStep = { stepId: string; by: Seat; afterTasks: number; story?
 export type MissionResult = {
   id: string;
   winner: Seat | null;
+  /** 因为哪一条结束的，一句话（后端待办，没有就不写）。 */
+  reason?: StoryText | null;
   story: StoryText;
   epilogue?: StoryText | null;
   after?: StoryText | null;
@@ -405,6 +407,10 @@ export type StoryState = {
   opening?: StoryText | null;
   /** 当前能看到的目标，含后来事件公布的。 */
   objectives: Objective[];
+  /** 这一关最晚打到第几轮结束；本席按目标可见范围不该知道时没有。 */
+  roundLimit?: number | null;
+  /** 各方离赢还差多少，服务器按结局条件算；算不成数量的、本席看不到的不发。 */
+  progress?: { objectiveId?: string | null; seat: Seat; label: StoryText; done: number; total: number }[] | null;
   events: StoryEvent[];
   /** 指挥官方用效果提前公开的事件（#705）：text 是写给双方的触发条件和规则，事件本身照常等自己的触发条件。 */
   revealedEvents?: { id: string; seq: number; title: StoryText; text: StoryText }[] | null;

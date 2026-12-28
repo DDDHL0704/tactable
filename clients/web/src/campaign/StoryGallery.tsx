@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
+import { standing } from "../table/goals";
 import { zhName } from "../table/labels";
+import { tokenDefMap } from "../table/tokenIcons";
 import { cardIndex } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
@@ -266,6 +268,7 @@ export function StoryGallery() {
       {screen === "end" && (
         <MissionEnd
           result={sampleStory.result!}
+          state={standing({ ...view, phase: "status", tokens: view.tokens.map((t) => (t.defId === "t-terminal" ? { ...t, health: 4, damage: 3 } : t)) }, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
           book={book}
           scenario={scenario}
           seat={seat}

@@ -131,6 +131,9 @@ export function conclusion(r: Roll, foe: string, end: string | null): string | n
   return `${name}受到 ${n} 点伤害${fate ? `，${fate}` : n === net ? "" : `（算出来 ${net}）`}`;
 }
 
+/** 负伤的后果跟在结论下面写一句：只看“负伤”两个字不知道还能撑几次。 */
+export const fateNote = (fate: string | null) => (fate === "负伤" ? "换成负伤面，再被击败就退出任务" : null);
+
 /** 历史里那一行的结果。目标剩的生命不够扣、效果减了伤害时和算出来的不同，写实际扣的，对得上战报。 */
 export function shortResult(r: Roll): string | null {
   if (!r.applied) return null;

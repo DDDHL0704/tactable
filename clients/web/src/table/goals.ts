@@ -1,0 +1,48 @@
+// 离赢还差什么：从桌面上数得出来的几样，右栏的任务目标和任务结束时那句局面共用一套数法。
+
+import type { TableView, TokenDef } from "../api/types";
+import { storyZh } from "../campaign/story";
+import { tokenName } from "./labels";
+
+/** 地图上有生命的标记按名字归在一起；生命一样的合写一次，受伤的排前面。 */
+export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): { name: string; left: number; hp: { now: number; max: number; count: number }[] }[] {
+  const groups = new Map<string, Map<string, { now: number; max: number; count: number }>>();
+  for (const t of view.tokens) {
+    // 盖着的不说是什么；打满伤害还留在原地的不算剩下的。
+    if (t.health == null || !t.faceUp || t.incapacitated) continue;
+    const now = Math.max(0, t.health - (t.damage ?? 0));
+    const name = tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined);
+    const hp = groups.get(name) ?? new Map();
+    const key = `${now}/${t.health}`;
+    hp.set(key, { now, max: t.health, count: (hp.get(key)?.count ?? 0) + 1 });
+    groups.set(name, hp);
+  }
+  return [...groups].map(([name, hp]) => {
+    const list = [...hp.values()].sort((a, b) => a.now / a.max - b.now / b.max);
+    return { name, left: list.reduce((n, h) => n + h.count, 0), hp: list };
+  });
+}
+
+/** 英雄里已经负伤（或退出）的有几位；不是战役就没有。 */
+export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => boolean): { down: number; all: number } | null {
+  const heroes = view.mode === "campaign" ? view.figures.filter((f) => f.owner === "p2" && isHero(f.unitDefId)) : [];
+  if (!heroes.length) return null;
+  return { down: heroes.filter((f) => f.flags.wounded || f.flags.withdrawn || f.defeated).length, all: heroes.length };
+}
+
+/**
+ * 任务结束时的局面，一句话：第几回合、打得坏的物件还剩几个、负伤了几位英雄。
+ * 哪一方的进度服务器给了就照它写，没给的写桌面上数得出来的。
+ */
+export function standing(view: TableView, tokenDefs: Map<string, TokenDef>, isHero: (unitDefId: string) => boolean): string {
+  const progress = view.story?.progress ?? [];
+  const has = (seat: "p1" | "p2") => progress.some((p) => p.seat === seat);
+  const wounded = has("p1") ? null : woundedHeroes(view, isHero);
+  return [
+    // 轮末结算的那一轮已经打完，激活到一半分出胜负的还没有。
+    `第 ${view.round} 回合${view.phase === "status" || view.statusStarting || view.statusEnding ? "结束" : ""}`,
+    ...progress.map((p) => `${storyZh(p.label).replace(/[。.]$/, "")} ${p.done}/${p.total}`),
+    ...(has("p2") ? [] : breakables(view, tokenDefs).map((g) => `${g.name}还剩 ${g.left} 个`)),
+    ...(wounded ? [`英雄负伤 ${wounded.down}/${wounded.all}`] : []),
+  ].join("，");
+}

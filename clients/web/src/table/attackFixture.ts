@@ -73,9 +73,9 @@ function board(seat: Seat, gunner: boolean): TableView {
   };
 }
 
-export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch";
+export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch" | "wound";
 
-/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。 */
+/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。wound 是英雄再挨一下就负伤。 */
 export function attackView(scene: AttackScene, you: Seat): TableView {
   const seat = scene === "watch" ? "p2" : you;
   const gunner = scene === "dice";
@@ -91,6 +91,7 @@ export function attackView(scene: AttackScene, you: Seat): TableView {
   const view: TableView = { ...board(seat, gunner), you, activation: { groupId: who.group, seat, actionsLeft: 2, figureId: who.figure, doneFigureIds: [] }, action };
   // 看着挨打的这一场打得死人。
   if (scene === "watch") return { ...view, figures: view.figures.map((f) => (f.id === "f4" ? { ...f, damage: 6 } : f)) };
+  if (scene === "wound") return { ...view, figures: view.figures.map((f) => (f.id === "f9" ? { ...f, damage: 9 } : f)) };
   if (scene !== "confirm") return view;
   return {
     ...view,

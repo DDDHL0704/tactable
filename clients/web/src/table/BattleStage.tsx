@@ -4,7 +4,7 @@ import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
 import { combatant, nobody, roller, unquoted, type Lookup } from "./attackPlan";
-import { conclusion, currentBattle, damageTerms, fallOf, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
+import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
 import { CheckStage } from "./CheckStage";
 import { optionLabel, optionParts } from "./choiceText";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
@@ -158,7 +158,7 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   );
 
   return (
-    <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} miss={hit.hit === false} waiting={ask.waiting}>
+    <StageShell label={`${me.name}攻击${foe.name}`} shell={shell} end={end} note={fateNote(fate)} miss={hit.hit === false} waiting={ask.waiting}>
       <div className="duel-sides">
         <Side who={me}>
           <span className="duel-with">{armed ?? (melee ? "近战攻击" : "远程攻击")}</span>

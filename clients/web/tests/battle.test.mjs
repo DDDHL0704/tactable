@@ -77,6 +77,11 @@ test("结论一句话", () => {
   assert.equal(b.conclusion(roll({ tally: { ...TALLY, accuracy: 3, hit: false } }), "哨兵 1", null), "未命中，距离差 1，够不到");
 });
 
+test("负伤要写后果，击败、退出不用", () => {
+  assert.equal(b.fateNote("负伤"), "换成负伤面，再被击败就退出任务");
+  assert.deepEqual(["击败", "退出", "摧毁", null].map(b.fateNote), [null, null, null, null]);
+});
+
 test("打倒了没有，认结算那一步的日志，不认同一步里别人的", () => {
   const v = view([roll()], { log: [{ seq: 5, text: "别人 负伤" }, { seq: 7, text: "掷骰，命中 主目标实际受到 2 点伤害。" }, { seq: 7, text: "哨兵 1 负伤" }] });
   assert.equal(b.fallOf(roll(), v), "负伤");
