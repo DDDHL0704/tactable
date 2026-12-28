@@ -38,9 +38,9 @@ test("开门：互动整个不能用时照服务器原话，只是够不着的�
   assert.deepEqual(doorActor(table({ interact: { targetIds: ["gate"] } }), "hero", "gate"), { id: "hero", canOpen: true, reason: null });
   assert.deepEqual(doorActor(table(), "hero", "gate"), { id: "hero", canOpen: false, reason: null });
   const why = (o) => doorActor(table({ interact: { enabled: false, targetIds: [], ...o } }), "hero", "gate").reason;
-  assert.equal(why({ reason: "本次激活的行动已用完" }), "本次激活的行动已用完");
-  // 只看标志，不看那句话写了什么。
-  assert.equal(why({ reason: "旁边没有能互动的东西，最近的终端差 2 格", noTarget: true }), null);
+  assert.equal(why({ reason: "本次激活的行动已用完", reasonKind: "blocked" }), "本次激活的行动已用完");
+  // 只看 reasonKind，不看那句话写了什么。
+  assert.equal(why({ reason: "旁边没有能互动的东西，最近的终端差 2 格", reasonKind: "range" }), null);
 });
 
 test("轮到对方、有待选、还没选棋子时都不能点", () => {
