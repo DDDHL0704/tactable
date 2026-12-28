@@ -2896,7 +2896,8 @@ public sealed class EffectRuntimeTests
         var redGroup = await Place(red, "p1", 1, 1, token);
         var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
         var paused = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
-        var choosing = await blue.View(view => view.Seq == paused.Seq && view.Action.Choice?.Kind == "effect", token);
+        var choosing = await blue.View(view => view.Seq == paused.Seq, token);
+        Assert.Equal("effect", choosing.Action.Choice?.Kind);
         Assert.True(Assert.Single(choosing.Rolls).Applied);
         Assert.Equal(0, choosing.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
         Assert.DoesNotContain(choosing.Action.Choice!.Options!, option => option.Id is "cell:1:1" or "cell:4:1");
@@ -6013,7 +6014,7 @@ public sealed class EffectRuntimeTests
             var ask = await blue.View(v => v.Seq == view.Seq, token);
             Assert.Equal(new[] { user, "@skip" }, ask.Action.Choice!.Options!.Select(o => o.Id));
             var chosen = await blue.Apply(Choose(ask, mode == "skip" ? "@skip" : user), token);
-            view = await red.View(v => v.Seq == chosen.Seq, token);
+            view = await red.View(v => v.Seq == chosen.Seq && (mode != "play" || v.Action.Choice is null), token);
             if (mode == "cancel")
                 view = await red.Apply(Choose(view, view.Action.Choice!.Options!.Single(o => o.Id != "@skip").Id), token);
         }
@@ -8983,6 +8984,9 @@ public sealed class EffectRuntimeTests
         Assert.Equal(moverX, room.Board.Figures.Single(figure => figure.Id == mover.Id).X);
         rules.Resolve("pay");
         rules.Drain();
+        Assert.Equal("attack.confirm", batch.Choice?.Kind);
+        rules.Resolve("attack");
+        rules.Drain();
         Assert.Equal("surge", batch.Choice?.Kind);
         Assert.Equal("p2", batch.Choice?.Seat);
         rules.Resolve("finish");
@@ -9068,6 +9072,9 @@ public sealed class EffectRuntimeTests
             rules.Resolve(target.Id);
             rules.Drain();
         }
+        Assert.Equal("attack.confirm", batch.Choice?.Kind);
+        rules.Resolve("attack");
+        rules.Drain();
         Assert.Equal("surge", batch.Choice?.Kind);
         Assert.DoesNotContain("stun", FigureDamage.RequireFigure(room.Board, attacker.Id).Conditions ?? []);
         rules.Resolve("finish");
@@ -9146,6 +9153,10 @@ public sealed class EffectRuntimeTests
         }
         Assert.Equal("p2", batch.Choice?.Seat);
         rules.Resolve("activate");
+        rules.Drain();
+        Assert.Equal("attack.confirm", batch.Choice?.Kind);
+        Assert.Empty(room.Board.Rolls);
+        rules.Resolve("attack");
         rules.Drain();
         Assert.Null(batch.Choice);
         Assert.Equal(2, room.Board.Figures.Single(figure => figure.Id == holder.Id).Strain);
@@ -9228,12 +9239,10 @@ public sealed class EffectRuntimeTests
         }
 
         var first = await blue.View(view => view.Seq == result.Seq && view.Action.Choice?.Kind == "effect", token);
-        var accepted = await blue.Do(Choose(first, "activate"), token);
-        Assert.True(accepted.Ok, accepted.Error);
+        var accepted = await blue.Apply(Choose(first, "activate"), token);
         var second = await red.View(view => view.Seq == accepted.Seq && view.Action.Choice?.Kind == "effect", token);
-        var next = await red.Do(Choose(second, "activate"), token);
-        Assert.True(next.Ok, next.Error);
-        var finished = await red.View(view => view.Seq == next.Seq && view.Rolls.Count(roll => roll.Applied) == 3, token);
+        var finished = await red.Apply(Choose(second, "activate"), token);
+        Assert.All(finished.Rolls, roll => Assert.True(roll.Applied));
         Assert.Null(finished.Action.Choice);
         Assert.Equal(new[] { redId, blueId, redId }, finished.Rolls.Select(roll => roll.AttackerFigureId));
         Assert.Equal(1, finished.Action.ActionsLeft);
@@ -9302,7 +9311,8 @@ public sealed class EffectRuntimeTests
                 type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
             }, token);
             Assert.Equal(1, pending.Action.ActionsLeft);
-            Assert.Equal(new ChoiceView(2), pending.Action.Choice);
+            Assert.Equal(blueId, pending.Action.Choice?.Attack?.AttackerFigureId);
+            Assert.Equal(new ChoiceView(2), pending.Action.Choice! with { Attack = null });
             if (timing == RuleTiming.AttackRoll)
                 Assert.False(Assert.Single(pending.Rolls).Applied);
             else
@@ -9541,14 +9551,17 @@ public sealed class EffectRuntimeTests
         ], package => NestedAttackPackage(package, redHealth: 3));
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
         var redGroup = await Place(red, "p1", 1, 1, token);
         var redId = redGroup.FigureIds[0];
         var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
-        var finished = await red.Apply(new
+        var pending = await red.Apply(new
         {
             type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
         }, token);
+        var finished = await blue.View(v => v.Seq == pending.Seq, token);
         Assert.Null(finished.Action.Choice);
         Assert.True(finished.Figures.Single(figure => figure.Id == redId).Defeated);
         Assert.Equal(0, finished.Figures.Single(figure => figure.Id == blueId).Damage);
@@ -9598,15 +9611,18 @@ public sealed class EffectRuntimeTests
         });
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
         var redGroup = await Place(red, "p1", 1, 1, token);
         var redId = redGroup.FigureIds[0];
         var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
-        var finished = await red.Apply(new
+        var pending = await red.Apply(new
         {
             type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
         }, token);
 
+        var finished = await blue.View(v => v.Seq == pending.Seq, token);
         Assert.Null(finished.Action.Choice);
         var original = Assert.Single(finished.Rolls, roll => roll.AttackerFigureId == redId);
         Assert.True(original.Applied);
@@ -9677,9 +9693,13 @@ public sealed class EffectRuntimeTests
         ], package => NestedAttackPackage(package, blueHealth: 3));
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
         var group = await Place(red, "p1", 1, 1, token);
         var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
-        var pending = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var start = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var confirmed = await blue.View(v => v.Seq == start.Seq, token);
+        var pending = await red.View(v => v.Seq == confirmed.Seq, token);
         Assert.Equal(0, pending.Trackers.Single(t => t.Id == "vp-p1").Value);
         var finished = await red.Apply(Choose(pending, "ok"), token);
         Assert.Null(finished.Action.Choice);
@@ -9706,14 +9726,18 @@ public sealed class EffectRuntimeTests
         ], package => NestedAttackPackage(package, blueHealth: 3));
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
         var redGroup = await Place(red, "p1", 1, 1, token);
         var redId = redGroup.FigureIds[0];
         var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
-        var finished = await red.Apply(new
+        var pending = await red.Apply(new
         {
             type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
         }, token);
+        var retaliation = await blue.View(v => v.Seq == pending.Seq, token);
+        var finished = await red.View(v => v.Seq == retaliation.Seq, token);
         Assert.Null(finished.Action.Choice);
         Assert.Equal(new[] { redId, redId, blueId }, finished.Rolls.Select(roll => roll.AttackerFigureId));
         Assert.All(finished.Rolls, roll => Assert.True(roll.Applied));
@@ -9963,6 +9987,11 @@ public sealed class EffectRuntimeTests
             var rules = new RuleBatchContext(room, board, "p1", null, hooks, batch);
             EffectRuntime.Activate(rules, id);
             rules.Drain();
+            if (batch.Choice?.Kind == "attack.confirm")
+            {
+                rules.Resolve("attack");
+                rules.Drain();
+            }
             if (batch.Choice is { Kind: "surge" })
             {
                 rules.Resolve("finish");
@@ -10080,6 +10109,9 @@ public sealed class EffectRuntimeTests
         {
             rules.Resolve("attack");
             rules.Drain();
+            Assert.Equal("attack.confirm", batch.Choice?.Kind);
+            rules.Resolve("attack");
+            rules.Drain();
             var roll = Assert.Single(board.Rolls);
             Assert.Equal(patrol.Id, roll.AttackerFigureId);
             Assert.Equal(defender.Id, roll.Target?.Id);
@@ -10149,6 +10181,7 @@ public sealed class EffectRuntimeTests
             option => Assert.Contains("巡卫", option.Label));
         // 普通目标待选按枚举次序编号，选择第二枚棋子。
         Resolve("p2", "attack.target", batch.Choice.Options[1].Id);
+        Resolve("p2", "attack.confirm", "attack");
         Resolve("p2", "attack.powerMarker", "power.damage");
         Resolve("p1", "attack.powerMarker", "power.block");
 
@@ -10448,26 +10481,32 @@ public sealed class EffectRuntimeTests
         Assert.Equal((0, 5), (positioned.Figures.Single(figure => figure.Id == farId).X,
             positioned.Figures.Single(figure => figure.Id == farId).Y));
         await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        red.ConfirmAttacks = false;
         var table = await red.Apply(new
         {
             type = "attack.declare", attackerFigureId = redId,
             target = new { kind = "figure", id = originalTarget }
         }, token);
 
-        for (var step = 0; table.Action.Choice is { } choice && !choice.Options!.Any(option => option.Id == nearId) && step < 12; step++)
+        for (var step = 0; table.Action.Choice is { } choice && choice.Kind != "attack.confirm" && !choice.Options!.Any(option => option.Id == nearId) && step < 12; step++)
         {
             var options = choice.Options!;
             var option = options.FirstOrDefault(item => item.Id == "finish") ?? options[0];
             table = await red.Apply(Choose(table, option.Id), token);
         }
 
-        if (table.Action.Choice is { } targetChoice)
+        if (table.Action.Choice is { Kind: not "attack.confirm" } targetChoice)
         {
             var options = targetChoice.Options!;
             Assert.Contains(options, option => option.Id == nearId);
             Assert.DoesNotContain(options, option => option.Id == farId);
             table = await red.Apply(Choose(table, nearId), token);
         }
+        Assert.Equal("attack.confirm", table.Action.Choice?.Kind);
+        Assert.Single(table.Rolls);
+        var preview = await red.Invoke<AttackPreview>("QueryAttackPreview", [table.Action.Choice!.Attack!], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Contains(preview.DefenseDice, d => d.DieId == "guard");
         for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
         {
             var options = choice.Options!;
@@ -10518,7 +10557,24 @@ public sealed class EffectRuntimeTests
         table = await red.Apply(Choose(table, "attack"), token);
         Assert.Equal("attack.target", table.Action.Choice?.Kind);
         var targetOption = Assert.Single(table.Action.Choice!.Options!, option => option.Label.EndsWith("（第 2 行第 3 列）"));
+        Assert.Equal(blueId, targetOption.Target?.Id);
+        red.ConfirmAttacks = false;
+        var other = Assert.Single(table.Action.Choice.Options!, o => o.Target?.Id == adjacentId);
+        table = await red.Apply(Choose(table, other.Id), token);
+        Assert.Equal("attack.confirm", table.Action.Choice?.Kind);
+        Assert.Empty(table.Rolls);
+        Assert.Equal(2, table.Action.ActionsLeft);
+        table = await red.Apply(Choose(table, "back"), token);
+        Assert.Equal("attack.target", table.Action.Choice?.Kind);
         table = await red.Apply(Choose(table, targetOption.Id), token);
+        var request = table.Action.Choice!.Attack!;
+        Assert.Equal(blueId, request.Target!.Id);
+        var preview = await red.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Equal(3, preview.AttackDice.Length);
+        Assert.Contains(preview.Modifiers, m => m.Field == "accuracy" && m.Amount == 2);
+        Assert.Contains(preview.Surges, s => s.Label.Contains("临时涌动"));
+        table = await red.Apply(Choose(table, "attack"), token);
         Assert.Equal("surge", table.Action.Choice?.Kind);
         var options = table.Action.Choice!.Options!;
         Assert.Contains(options, option => option.Id == "0");
@@ -11161,7 +11217,19 @@ public sealed class EffectRuntimeTests
 
         var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
         Assert.Equal("action.inserted", started.Action.Choice!.Kind);
-        var after = await player.Apply(Choose(started, "attack"), token);
+        player.ConfirmAttacks = false;
+        var confirm = await player.Apply(Choose(started, "attack"), token);
+        Assert.Equal("attack.confirm", confirm.Action.Choice?.Kind);
+        Assert.Equal(group.FigureIds[0], confirm.Action.Choice!.Attack?.AttackerFigureId);
+        Assert.Equal("attack", Assert.Single(confirm.Action.Choice.Options!).Id);
+        Assert.Equal(2, confirm.Action.ActionsLeft);
+        Assert.Empty(confirm.Rolls);
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, player.PlayerId);
+        var resumed = await restored.Connect(room, "红方", token);
+        Assert.Equal(confirm.Action.Choice.Id, resumed.Action.Choice?.Id);
+        Assert.Equal(confirm.Action.Choice.Attack, resumed.Action.Choice!.Attack);
+        var after = await restored.Apply(Choose(resumed, "attack"), token);
         Assert.Equal(1, after.Action.ActionsLeft);
         Assert.Contains(after.Rolls, roll => roll.AttackerFigureId == group.FigureIds[0]);
     }
@@ -11751,11 +11819,9 @@ public sealed class EffectRuntimeTests
         var offer = await blue.View(view => view.Seq == attack.Seq && view.Action.Choice?.Kind == "effect", token);
         var move = await blue.Apply(Choose(offer, "advance"), token);
         Assert.Contains(move.Action.Choice!.Options!, option => option.Id == "cell:2:1");
-        var moved = await blue.Do(Choose(move, "cell:2:1"), token);
-        Assert.True(moved.Ok, moved.Error);
-
-        var final = await blue.View(view => view.Seq == moved.Seq && view.Action.Choice is null
-            && view.Rolls.Count(roll => roll.Applied) == (stopOnEntry ? 1 : 2), token);
+        var final = await blue.Apply(Choose(move, "cell:2:1"), token);
+        Assert.Null(final.Action.Choice);
+        Assert.Equal(stopOnEntry ? 1 : 2, final.Rolls.Count(roll => roll.Applied));
         Assert.Equal(2, final.Figures.Single(figure => figure.Id == responder).X);
         Assert.Equal(!stopOnEntry, final.Rolls.Any(roll => roll.AttackerFigureId == responder));
         Assert.True(final.Figures.Single(figure => figure.Id == casualty).Defeated);
@@ -11830,7 +11896,18 @@ public sealed class EffectRuntimeTests
         if (option is not null)
         {
             Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            player.ConfirmAttacks = false;
             view = await player.Apply(Choose(view, option), token);
+            if (option == "cell:2:1")
+            {
+                Assert.Equal("attack.confirm", view.Action.Choice?.Kind);
+                Assert.Empty(view.Rolls);
+                Assert.Equal(2, view.Activation!.ActionsLeft);
+                var waiting = await opponent.View(v => v.Action.Choice?.Attack is not null, token);
+                Assert.Equal(view.Action.Choice!.Attack, waiting.Action.Choice!.Attack);
+                Assert.Null(waiting.Action.Choice.Options);
+                view = await player.Apply(Choose(view, "attack"), token);
+            }
             while (view.Action.Choice is { } choice)
             {
                 Assert.NotEqual("action.inserted", choice.Kind);
@@ -16533,6 +16610,11 @@ public sealed class EffectRuntimeTests
         {
             Assert.Equal("是否回应？", view.Action.Choice!.Prompt);
             view = await opponent.Apply(Choose(view, mode == "skip" ? "@skip" : "yes"), token);
+        }
+        if (mode != "ability")
+        {
+            Assert.NotNull(view.Action.Choice?.Attack);
+            view = await player.View(v => v.Seq == view.Seq && v.Action.Choice?.Kind == "attack.confirm", token);
         }
         Assert.Null(view.Action.Choice);
         Assert.Equal(cards.Length, view.Zones.Single(z => z.Id == seat + "-discard").Cards.Length);

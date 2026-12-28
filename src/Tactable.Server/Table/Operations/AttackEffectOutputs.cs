@@ -40,7 +40,7 @@ internal sealed partial class BoardActions
 
     private (List<string> Attack, List<string> Defense, int FixedBlock, ConditionRollSnapshot Offense)
         AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target,
-            EffectOutput[] outputs)
+            EffectOutput[] outputs, List<string?>? sources = null)
     {
         var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
         var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
@@ -57,11 +57,22 @@ internal sealed partial class BoardActions
         }
         List<string> attackDice = [.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice];
         List<string> defenseDice = CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice];
-        ApplyAttackDicePool(attackDice, defenseDice, outputs);
+        sources?.AddRange(Enumerable.Repeat(attribute?.Source?.For(null)?.Label, baseDice.Length));
+        sources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraSource ?? "追加攻击", CurrentAttack.AttackDice.Length));
+        sources?.AddRange(Enumerable.Repeat("专注", offense.Modifier.AddedDice.Length));
+        List<string?>? defenseSources = sources is null ? null : [];
+        if (!CurrentAttack.ClearDefenseDice)
+        {
+            defenseSources?.AddRange(Enumerable.Repeat<string?>(null, baseDefenseDice.Length));
+            defenseSources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraSource ?? "追加攻击", CurrentAttack.DefenseDice.Length));
+        }
+        ApplyAttackDicePool(attackDice, defenseDice, outputs, sources, defenseSources);
+        sources?.AddRange(defenseSources!);
         return (attackDice, defenseDice, fixedBlock, offense);
     }
 
-    private void ApplyAttackDicePool(List<string> attack, List<string> defense, EffectOutput[] outputs)
+    private void ApplyAttackDicePool(List<string> attack, List<string> defense, EffectOutput[] outputs,
+        List<string?>? sources, List<string?>? defenseSources)
     {
         foreach (var output in outputs)
         {
@@ -75,11 +86,14 @@ internal sealed partial class BoardActions
             if (dice is null)
                 continue;
 
+            var labels = dice == attack ? sources : defenseSources;
+            var source = output.Source?.For(null)?.Label ?? "攻击效果";
             switch (output.Type)
             {
                 case "addDie":
                     var count = args["count"].GetInt32();
                     CheckDiceCount(checked(attack.Count + defense.Count + count));
+                    labels?.AddRange(Enumerable.Repeat(source, count));
                     dice.AddRange(Enumerable.Repeat(args["die"].GetString()!, count));
                     break;
                 case "removeDie":
@@ -92,6 +106,7 @@ internal sealed partial class BoardActions
                             i++;
                             continue;
                         }
+                        labels?.RemoveAt(i);
                         dice.RemoveAt(i);
                         remaining--;
                     }
@@ -104,6 +119,8 @@ internal sealed partial class BoardActions
                     var replacement = to.ValueKind == JsonValueKind.Array ? to.EnumerateArray().Select(item => item.GetString()!).ToArray()
                         : [to.GetString()!];
                     CheckDiceCount(attack.Count + defense.Count - 1 + replacement.Length);
+                    labels?.RemoveAt(index);
+                    labels?.InsertRange(index, Enumerable.Repeat(source, replacement.Length));
                     dice.RemoveAt(index);
                     dice.InsertRange(index, replacement);
                     break;
@@ -143,7 +160,7 @@ internal sealed partial class BoardActions
             .Select(item => Option(item.index, $"第 {item.index + 1} 颗，{DiceText([item.die], showResult: true)}")).ToArray();
     }
 
-    internal void RemoveDefenseResult(RuleBatchContext rules, int index)
+    internal void RemoveDefenseResult(RuleBatchContext rules, int index, string? source = null)
     {
         var roll = CurrentAttackRoll;
         var die = roll.Dice[index];
@@ -170,6 +187,7 @@ internal sealed partial class BoardActions
         board.Attack = CurrentAttack with
         {
             EffectModifiers = effects, RollConversions = conversions,
+            StepModifiers = [.. CurrentAttack.StepModifiers, .. Changes(roll.Modifiers, modifiers, source ?? "移除防御结果")],
             RemovedDefenseResults = [.. CurrentAttack.RemovedDefenseResults, index]
         };
         var dice = roll.Dice.ToArray();
@@ -201,7 +219,7 @@ internal sealed partial class BoardActions
     }
 
     internal void SetAttackDieFace(RuleBatchContext rules, int index, int face, bool consumesReroll,
-        bool requireRerollable)
+        bool requireRerollable, string? source = null)
     {
         var roll = CurrentAttackRoll;
         var dice = roll.Dice.ToArray();
@@ -210,6 +228,8 @@ internal sealed partial class BoardActions
             throw new OperationError("这颗骰不能再重掷");
 
         dice[index] = previous with { Face = face, Rerolled = previous.Rerolled || consumesReroll };
+        if (consumesReroll)
+            NoteReroll(index, seat, source ?? "指定骰面", previous.Face, face);
         UpdateAttackRoll(roll with { Dice = dice });
         if (consumesReroll)
             OfferRerollResponse(rules, roll, seat, [index]);
@@ -388,9 +408,12 @@ internal sealed partial class BoardActions
         foreach (var index in choice.Selected)
             RerollAttackDie(rules, roll, dice, dice[index], index, choice.Replacements.GetValueOrDefault(index),
                 choice.Faces.TryGetValue(index, out var face) ? face : null);
-        SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         var chooserSeat = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
             ? chooser.GetString()! : choice.Output.Seat ?? seat;
+        foreach (var index in choice.Selected)
+            NoteReroll(index, choice.Roller ?? chooserSeat, choice.Output.Source?.For(null)?.Label ?? "效果重掷",
+                roll.Dice[index].Face, dice[index].Face);
+        SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         return OfferRerollResponse(rules, roll, choice.Roller ?? chooserSeat, choice.Selected, choice.Timing, choice.WithinWindow,
             choice.Replacements.Count == 0 ? null : [.. choice.Replacements.Keys]);
     }
@@ -457,7 +480,22 @@ internal sealed partial class BoardActions
         var conversions = new Dictionary<string, int>(CurrentAttack.RollConversions);
         int? purchasedPierce = null;
         var locked = false;
+        var changes = CurrentAttack.StepModifiers.ToList();
         foreach (var output in outputs)
+        {
+            var before = modifiers;
+            Apply(output);
+            changes.AddRange(Changes(before, modifiers, output.Source?.For(null)?.Label ?? "攻击效果"));
+            if (locked)
+                break;
+        }
+        board.Attack = CurrentAttack with
+        {
+            EffectModifiers = effects, RollConversions = conversions, ResultsLocked = locked, StepModifiers = [.. changes]
+        };
+        UpdateAttackRoll(roll with { Modifiers = modifiers });
+
+        void Apply(EffectOutput output)
         {
             var args = output.Arguments;
             if (output.Type == "lockAttackResults")
@@ -476,7 +514,7 @@ internal sealed partial class BoardActions
                     }
                 locked = true;
                 rules.Log("attack.resultsLocked", "本次攻击的骰面结果已锁定。", roll.TargetAudience);
-                break;
+                return;
             }
             if (output.Type == "reducePierce")
             {
@@ -485,14 +523,14 @@ internal sealed partial class BoardActions
                 var remaining = Math.Max(0, checked(modifiers.Pierce + purchasedPierce.Value));
                 var amount = args.TryGetValue("amount", out var limit) ? Math.Min(remaining, limit.GetInt32()) : remaining;
                 if (amount == 0)
-                    continue;
+                    return;
 
                 var damage = args.ContainsKey("convertTo") ? amount : 0;
                 modifiers = modifiers with { Pierce = checked(modifiers.Pierce - amount), Damage = checked(modifiers.Damage + damage) };
                 effects = effects with { Pierce = checked(effects.Pierce - amount), Damage = checked(effects.Damage + damage) };
                 rules.Log("attack.pierce", damage > 0 ? $"本次攻击的 {amount} 点穿透改为伤害。"
                     : $"本次攻击减少 {amount} 点穿透。", roll.TargetAudience);
-                continue;
+                return;
             }
             if (output.Type == "convertRoll")
             {
@@ -502,7 +540,7 @@ internal sealed partial class BoardActions
                 var available = ConvertibleIcons(roll, modifiers, conversions, pool, from);
                 var converted = Math.Min(available, args["count"].GetInt32());
                 if (converted == 0)
-                    continue;
+                    return;
 
                 conversions[source] = checked(conversions.GetValueOrDefault(source) - converted);
                 modifiers = ModifyRollField(modifiers, from, -converted);
@@ -517,18 +555,16 @@ internal sealed partial class BoardActions
                     modifiers = ModifyRollField(modifiers, target, converted);
                     effects = ModifyRollField(effects, target, converted);
                 }
-                continue;
+                return;
             }
             if (!IsCurrentAttackRoll(args["roll"].GetString(), roll.Id))
-                continue;
+                return;
 
             var field = output.Type == "pierce" ? "pierce" : args["field"].GetString()!;
             var delta = args[output.Type == "pierce" ? "amount" : "delta"].GetInt32();
             modifiers = ModifyRollField(modifiers, field, delta);
             effects = ModifyRollField(effects, field, delta);
         }
-        board.Attack = CurrentAttack with { EffectModifiers = effects, RollConversions = conversions, ResultsLocked = locked };
-        UpdateAttackRoll(roll with { Modifiers = modifiers });
     }
 
     private int PurchasedPierce(RollView roll)
