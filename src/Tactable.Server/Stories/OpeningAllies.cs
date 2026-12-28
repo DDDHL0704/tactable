@@ -79,7 +79,7 @@ internal static class OpeningAllies
             throw new OperationError("本任务必须部署盟友，但没有符合条件且能落位的小组");
         if (options.Length == 0)
             return false;
-        rules.Ask(Seat, ChooseAlly, "选择开场部署的盟友",
+        rules.Ask(Seat, ChooseAlly, "选择开场盟友，费用会加到对方威胁上",
             rule?.RequiredUnitDefIds is null ? [.. options, new(Skip, "不部署盟友")] : options, ChooseAlly);
         return true;
     }

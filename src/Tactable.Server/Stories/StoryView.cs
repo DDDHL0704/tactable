@@ -6,10 +6,17 @@ namespace Tactable.Server.Stories;
 
 public sealed record SupplyCratesView(int Total, IReadOnlyDictionary<string, int> ByHero);
 
+public sealed record StoryScriptToken(string Ref, string DefId, string Name, string? NameZh);
+public sealed record ObjectiveProgress(string ObjectiveId, string Seat, StoryText Label, int Done, int Total);
+
 public sealed record StoryView(
     string StorybookId, string MissionId, int MissionNo, StoryText Briefing, Objective[] Objectives,
     StoryEventView[] Events, StoryDoor[] Doors)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RoundLimit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ObjectiveProgress[]? Progress { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SupplyCratesView? SupplyCrates { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -54,4 +61,8 @@ public sealed record StoryPending(string Id, StoryText Title, StoryText Hint)
 public sealed record StoryResultView(string Id, string? Winner, StoryText Story,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? Epilogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? After,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RewardPreview? RewardPreview);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RewardPreview? RewardPreview)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; init; }
+}

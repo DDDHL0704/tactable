@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ChoiceView, DieDef, Roll, Seat, TableView } from "../api/types";
+import type { Battle } from "./BattleStage";
+import { dieOptions, type ChoiceOption } from "./battle";
+import { Die, faceText, type RollAnim } from "./DicePanel";
+import { zhName } from "./labels";
+import { reducedMotion, STAGE_STEP } from "./moments";
+import { StageRow, useDuelKeys } from "./stageParts";
+
+const FAST_KEY = "battle-fast";
+
+/**
+ * 过程面板怎么走：骰子落定后一行行出，停在结论上，点“继续”才收起。攻击和检定共用，各自只画自己的几行。
+ * onSettled 在当场看完时响一声，翻旧记录、刷新后看到的不响。
+ */
+export function useStage({ battle, roll, last, still, onSettled }: { battle: Battle; roll: Roll; /** 一共几步。 */ last: number; still: boolean; onSettled: () => void }) {
+  const { anim, review } = battle;
+  const [fast, setFast] = useState(() => localStorage.getItem(FAST_KEY) === "1");
+  // 第一次画出来时是不是紧接着确认面板，之后不再变，免得又弹一次。
+  const [joined] = useState(still);
+  const { step, skip } = useSteps(anim, fast || review, last);
+  const done = step >= last;
+  const settled = roll.applied && done;
+  const opened = useRef(performance.now());
+  const next = () => {
+    // 确认面板的主按钮就在同一个位置，双击的第二下不算。
+    if (performance.now() - opened.current < 250) return;
+    if (!done) skip();
+    else if (roll.applied) battle.close();
+  };
+  const box = useRef<HTMLElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
+  useEffect(() => box.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    if (!settled) return;
+    go.current?.focus({ preventScroll: true });
+    if (review) return;
+    // 刚打开的那一刻动画还没挂上，会先当成演完了；等一下再响，挂上了就不响。
+    const t = window.setTimeout(() => !document.hidden && onSettled(), 30);
+    return () => window.clearTimeout(t);
+  }, [settled]);
+  useDuelKeys(box, go, { enter: next, escape: () => (settled || review ? battle.close() : battle.fold()) });
+  // 跳过以后骰子也直接停住。
+  return { step, done, settled, rolling: step === 0 ? anim : null, shell: { battle, applied: roll.applied, joined, fast, setFast, done, settled, next, box, go } };
+}
+
+/** 过程面板的外壳：底下一条是结论、快速结算和主按钮。 */
+export function StageShell({ label, shell: s, end, miss, waiting, children }: {
+  label: string;
+  shell: ReturnType<typeof useStage>["shell"];
+  /** 看完以后的一句结论。 */
+  end: string | null;
+  miss: boolean;
+  /** 停下来等对方选时写的那句。 */
+  waiting: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="modal-backdrop duel-backdrop">
+      <section className={s.joined ? "duel still" : "duel"} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={s.box} onClick={() => !s.done && s.next()}>
+        <div className="duel-body">{children}</div>
+        <footer className="duel-foot">
+          <p role="status" className={s.settled ? (miss ? "duel-end miss" : "duel-end") : "duel-wait"}>
+            {s.settled ? end : s.done ? waiting : null}
+          </p>
+          <label className="duel-fast" title="骰子和结果一次出完">
+            <input
+              type="checkbox"
+              checked={s.fast}
+              onChange={(e) => {
+                localStorage.setItem(FAST_KEY, e.target.checked ? "1" : "0");
+                s.setFast(e.target.checked);
+              }}
+            />
+            快速结算
+          </label>
+          {!s.applied && s.done && (
+            <button type="button" onClick={s.battle.fold}>
+              看地图
+            </button>
+          )}
+          {(!s.done || s.applied) && (
+            <button type="button" className="primary duel-go" ref={s.go} onClick={(e) => (e.stopPropagation(), s.next())}>
+              {s.done ? (s.battle.review ? "关闭" : "继续") : "跳过"}
+            </button>
+          )}
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+export type Asking = {
+  /** 轮到自己选的待选。 */
+  mine: ChoiceView | null;
+  /** 直接点骰子重掷的那几项。 */
+  reroll: Map<number, ChoiceOption>;
+  /** 重掷待选里不是点骰子的那几项（“不重掷”）。 */
+  others: ChoiceOption[];
+  source: string | null;
+  /** 等对方选时写的那句，服务器说了在等什么就照着写。 */
+  waiting: string | null;
+};
+
+/** 停下来等人选的是什么。names 是面板上的两位，待选来源就是他们自己时不用再写一遍。 */
+export function asking(choice: ChoiceView | null, r: Roll, names: string[], view: TableView, name: (seat: Seat) => string): Asking {
+  const mine = choice?.id ? choice : null;
+  const reroll = dieOptions(mine, r);
+  const source = choice?.source && !names.includes(choice.source.label) ? choice.source.label : null;
+  const seat = choice && !mine ? view.action?.waitingFor : null;
+  return {
+    mine, reroll, source,
+    others: mine && reroll.size ? (mine.options ?? []).filter((o) => !reroll.has(Number(o.id)) || !/第 \d+ 颗/.test(o.label)) : [],
+    waiting: seat ? `等${name(seat)}${choice!.waitText ?? "选择"}${source ? `：${source}` : ""}` : null,
+  };
+}
+
+/** 重掷那一行：提示和“不重掷”，要重掷就点上面的骰子。 */
+export function RerollRow({ ask, options, sending, onResolve }: { ask: Asking; options: ChoiceOption[]; sending: boolean; onResolve: (id: string) => void }) {
+  return (
+    <StageRow name="重掷">
+      <p>
+        {ask.source && !ask.mine!.prompt?.includes(ask.source) && `${ask.source}：`}
+        {ask.mine!.prompt}
+      </p>
+      <span className="duel-options">
+        {options.map((o) => (
+          <button key={o.id} type="button" disabled={sending} onClick={() => onResolve(o.id)}>
+            {o.label === "结束重掷" ? "不重掷了" : o.label}
+          </button>
+        ))}
+      </span>
+    </StageRow>
+  );
+}
+
+/** 一方掷出的骰子。能重掷的直接点。 */
+export function StageDice({ roll: r, pool, dice, rolling, reroll, sending, onResolve, empty }: {
+  roll: Roll;
+  pool: Roll["dice"][number]["pool"];
+  dice: DieDef[];
+  rolling: RollAnim | null;
+  reroll?: Map<number, ChoiceOption>;
+  sending: boolean;
+  onResolve: (id: string) => void;
+  /** 一颗骰子都没有时写什么。 */
+  empty: string;
+}) {
+  return (
+    <span className="duel-dice">
+      {r.dice.map((d, i) => {
+        if (d.pool !== pool) return null;
+        const def = dice.find((x) => x.id === d.dieId);
+        const die = <Die key={i} die={d} def={def} landAt={rolling?.land.get(i)} token={rolling?.token} />;
+        const option = reroll?.get(i);
+        return option ? (
+          <button key={i} type="button" className="duel-reroll" disabled={sending} onClick={() => onResolve(option.id)} aria-label={`重掷${def ? zhName(def) : "骰子"}，现在是${faceText(def?.faces[d.face])}`}>
+            {die}
+          </button>
+        ) : (
+          die
+        );
+      })}
+      {!r.dice.some((d) => d.pool === pool) && <em>{empty}</em>}
+    </span>
+  );
+}
+
+/**
+ * 演到第几步。骰子滚完才开始出结果，之后每隔一会儿出一行；重掷时从骰子重新来。
+ * 没有动画（刷新、重连、翻旧记录、减少动态效果、快速结算）就直接在最后一步。
+ */
+function useSteps(anim: RollAnim | null, instant: boolean, last: number) {
+  const [skipped, setSkipped] = useState<number | null>(null);
+  const token = anim && anim.token !== skipped && !instant && !reducedMotion() ? anim.token : null;
+  // 骰子播完 anim 就清掉了，后面几行还要接着出，所以记住是哪一次。
+  const [run, setRun] = useState<number | null>(token);
+  if (token !== null && token !== run) setRun(token);
+  const [played, setPlayed] = useState<{ run: number; step: number } | null>(null);
+  const land = useRef(0);
+  if (anim) land.current = Math.max(...anim.land.values());
+  useEffect(() => {
+    if (run === null) return;
+    const timers = Array.from({ length: last }, (_, i) => window.setTimeout(() => setPlayed({ run, step: i + 1 }), land.current + i * STAGE_STEP));
+    return () => timers.forEach(window.clearTimeout);
+  }, [run]);
+  const step = instant || run === null || run === skipped ? last : played?.run === run ? played.step : 0;
+  return { step, skip: () => setSkipped(run) };
+}

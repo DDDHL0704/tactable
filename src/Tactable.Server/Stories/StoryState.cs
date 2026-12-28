@@ -84,6 +84,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public bool AdvanceAfterRoundEnd { get; set; }
     public bool UsesRewardChoices { get; set; }
     public string? ResultId { get; set; }
+    public string? ResultReason { get; set; }
     public StoryText? Opening { get; set; }
     public CampaignResolution? Resolution { get; set; }
 }
