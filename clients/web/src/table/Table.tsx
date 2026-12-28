@@ -2397,7 +2397,9 @@ function StatusHud({
   const fixing = manual && view.you !== null && !roster && !view.action?.choice;
   // 威胁等级不单独摆一个数：看不出是干什么的，玩家要知道的是每轮涨多少。
   const threatLevel = trackers.find((t) => t.id === "threat-level");
-  const shownTrackers = trackers.filter((t) => t !== threatLevel && !(fixing && fixes.includes(t)));
+  // 任务目标那一栏已经写了做到几分之几的，这里不再写一遍。
+  const counted = new Set((view.story?.progress ?? []).map((p) => storyZh(p.label)));
+  const shownTrackers = trackers.filter((t) => t !== threatLevel && !counted.has(t.name) && !(fixing && fixes.includes(t)));
   // 自己这一枚正在行动时，“手动修正”里能改剩余行动；自由桌面直接点小圆点。
   const act = view.activation;
   const actions = act?.figureId && act.seat === view.you && !view.freeSetup ? (view.action?.actionsLeft ?? act.actionsLeft) : null;

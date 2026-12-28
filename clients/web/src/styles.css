@@ -1150,6 +1150,13 @@ select {
   min-width: 196px;
   container-type: inline-size;
 }
+/* 带了盟友：英雄收窄一点，1280 宽时盟友的部署卡也整张露出来；它底下没有牌，高度按自己的内容。 */
+.unit-cards:has(> .unit-card) > .hero-slot {
+  min-width: 160px;
+}
+.hero-slot ~ .unit-card {
+  align-self: flex-start;
+}
 .hero-slot > div {
   display: grid;
   /* 几位英雄的牌对齐在同一条线上：状态那格撑满，牌贴底。 */
