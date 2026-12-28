@@ -391,7 +391,10 @@ internal sealed partial class BoardActions
         rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{source}伤害", audience);
         damagedFigures.Add(figure.Id);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId,
-            primaryAttackSeat: primarySeat);
+            primaryAttackSeat: primarySeat, attackReason: source switch
+            {
+                "顺劈" => "cleave", "爆破" => "blast", _ => "effect"
+            });
         return suffered;
     }
 
