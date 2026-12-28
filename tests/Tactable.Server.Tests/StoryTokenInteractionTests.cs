@@ -1,4 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
@@ -134,6 +137,21 @@ public sealed class StoryTokenInteractionTests
             target = new { kind = "token", id = initial.Tokens.Single(t => t.Y == y).Id } }, token);
         var first = await Repair(1);
         Assert.Equal(1, Assert.Single(first.Rolls).Test!.Retained);
+        string StoredState()
+        {
+            var saved = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), item => item.RoomId == room);
+            return JsonSerializer.Serialize(new { saved.Board, saved.UndoSnapshots }, Database.Json);
+        }
+        var before = StoredState();
+        var preview = await hero.Invoke<InteractionPreview>("QueryInteractionPreview",
+            [new { figureId = actor.Id, target = new { kind = "token", id = initial.Tokens.Single(t => t.Y == 2).Id } }], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Equal(first.ViewOrder, preview.ViewOrder);
+        Assert.Equal(before, StoredState());
+        var check = Assert.IsType<CheckPreview>(Assert.Single(preview.Options).Check);
+        Assert.Equal(1, check.AutomaticSuccesses);
+        Assert.Equal(shared ? 1 : 0, check.PriorRetained);
+        Assert.Equal(shared ? 1d : 0d, check.Odds!.Pass);
         var second = await Repair(2);
         Assert.Equal(shared ? 2 : 1, second.Rolls.Single(r => r.Seq == second.Seq).Test!.Total);
         Assert.Equal(shared, second.Story!.Events.Any(e => e.Id == "lit"));
@@ -297,8 +315,13 @@ public sealed class StoryTokenInteractionTests
             await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
             var ready = await hero.Apply(new { type = "action.move" }, token);
             budget = ready.Action.MovementPoints;
+            var preview = await hero.Invoke<InteractionPreview>("QueryInteractionPreview",
+                [new { figureId = actor.Id, target = new { kind = "token", id = cart.Id } }], token);
+            Assert.True(preview.CanSubmit, preview.Reason);
+            Assert.All(preview.Options, item => Assert.Null(item.Check));
             var options = await hero.Apply(new { type = "interact", figureId = actor.Id,
                 target = new { kind = "token", id = cart.Id } }, token);
+            Assert.Equal(options.Action.Choice!.Options!.Select(item => item.Label), preview.Options.Select(item => item.Label));
             Assert.Equal(budget, options.Action.MovementPoints);
             var choice = options.Action.Choice!.Options!.Single(item => item.Label == (push ? "推车（1 移动点）" : "转运（2 移动点）"));
             var selected = await hero.Apply(Choose(options, choice.Id), token);
@@ -483,6 +506,11 @@ public sealed class StoryTokenInteractionTests
         var actor = initial.Figures.Single(item => item.X == 2);
         var cart = initial.Tokens.Single(item => item.X == 3);
         await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = cart.Id } };
+        Assert.False((await guard.Invoke<InteractionPreview>("QueryInteractionPreview", [request], token)).CanSubmit);
+        var preview = await hero.Invoke<InteractionPreview>("QueryInteractionPreview", [request], token);
+        Assert.Empty(preview.Notes);
+        Assert.Null(Assert.Single(preview.Options).Result);
         var asked = await hero.Apply(new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = cart.Id } }, token);
         Assert.Equal("p1", asked.Action.WaitingFor);
         var pending = await guard.View(view => view.Action.Choice?.Options is not null, token);

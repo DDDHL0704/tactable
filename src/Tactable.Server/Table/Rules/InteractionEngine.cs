@@ -87,10 +87,13 @@ internal static class InteractionEngine
 
         // 每个涌动符号计一次成功，同一骰面可以有多个。未达标的成功留给同一目标的下次检定。
         var rolled = dice.Where(die => !die.ResultRemoved).Sum(die => definitions[die.DieId].Faces[die.Face].Surge);
-        var total = Math.Max(0, checked(Math.Max(0, rolled + automaticSuccesses - penalty)
-            + retainedSuccesses + successModifier));
+        var total = TotalSuccesses(rolled, automaticSuccesses, penalty, retainedSuccesses, successModifier);
         return total >= requiredSuccesses
             ? new(rolled, total, 0, resultActionId)
             : new(rolled, total, total, null);
     }
+
+    // 先扣检定难度，再合入保留的成功和本次额外修正。
+    internal static int TotalSuccesses(int rolled, int automatic, int penalty, int retained, int modifier) =>
+        Math.Max(0, checked(Math.Max(0, rolled + automatic - penalty) + retained + modifier));
 }
