@@ -1036,7 +1036,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
 | `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |
 | `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
-| `attack.declare` | `attackerFigureId, target?: {kind, id}, weaponCardId?` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标。实际攻击没有骰子且没有可用的供骰效果时，不列任何目标，指定目标宣告也会被拒绝 |
+| `attack.declare` | `attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标。实际攻击没有骰子且没有可用的供骰效果时，不列任何目标，指定目标宣告也会被拒绝 |
 | `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice, weaponCardId?` | 攻防同时掷，附带当时的测量结果。剧情指定的攻击方式生效时，按该方式测量，此时不能指定武器牌。其余情况按以下规则测量。`weaponCardId` 与 `attack.declare` 一样，须为攻击者当前可用的武器牌实例 ID。指定时按该武器的近战或远程类型测量。省略时，若可用武器类型唯一，按该类型测量，否则沿用单位当前面的攻击类型。骰子仍按请求掷出 |
 | `roll.reroll` | `rollId, dieIndex` | 重掷一颗 |
 | `roll.addDice` | `rollId, dice, pool` | 加骰（立即掷出） |
@@ -1117,6 +1117,10 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
 精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆破、顺劈和涌动附带状态都要求主目标实际受到至少 1 点伤害，按伤害替代以后的结果算。伤害被改成 0，或改成疲劳后没有溢出成伤害，都不触发，也不再问顺劈目标。牌面单独写明的效果照常。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。 门为主目标且实际受伤时，爆破只影响与门共边格内的棋子和可受伤物件，包括攻击者自己。门被摧毁时沿用命中前的门边。跨格目标只结算一次。
+
+`attack.declare.cell` 指定目标的合法占格。同格有多种攻击位置时仍须选择。直接宣告已经在页面确认，服务端不再问。插入行动、追加攻击和指令牌引出的攻击，在武器、目标和位置选定后先停在 `attack.confirm`。选 `attack` 才继续扣行动和攻击额度、处理响应及强化标记。有其他武器、目标或位置可选时可用 `back` 重选。原有的放弃入口不变。中断后重新选格不再确认。
+
+`attack.weapon`、`attack.target`、`attack.cell`、`attack.confirm`、`attack.dice`、`attack.powerMarker` 和 `attack.redirect` 待选的 `action.choice.attack?: {attackerFigureId, target?: {kind, id}, weaponCardId?, cell?: {x, y}}` 只给已经确定的信息。等待方也能看到，攻击者或目标不可见时省略。回答方的 `attack.target` 选项另带 `target: {kind, id}`。在这些待选中调用 `QueryAttackPreview` 时沿用当前攻击的武器、骰子和效果修正。逐颗选骰仍用待选回答。
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格或攻击位置（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
