@@ -8,7 +8,7 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, FOLLOW_CELL, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -1541,10 +1541,16 @@ class Board3D {
     }
   }
 
-  /** 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。 */
+  /** 跟着对方看：把刚动过的那几格滑到画面里靠中间的地方，本来就看得清就不动。手机上整张图缩得太小时先拉近，和平面图一样。 */
   follow(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null) {
     const { width, height } = this.box.getBoundingClientRect();
-    this.glide(() => this.reveal(cells, topInset, dock, Math.min(width * 0.12, (height - topInset) * 0.12)));
+    this.glide(() => {
+      this.camera.updateMatrixWorld();
+      const at = (x: number) => (new THREE.Vector3(x, 0, cells[0].y + 0.5).project(this.camera).x * width) / 2;
+      const size = Math.abs(at(cells[0].x + 1) - at(cells[0].x));
+      if (size > 0 && size < FOLLOW_CELL) this.camera.position.sub(this.controls.target).multiplyScalar(size / FOLLOW_CELL).add(this.controls.target);
+      this.reveal(cells, topInset, dock, Math.min(width * 0.12, (height - topInset) * 0.12));
+    });
   }
 
   /**
