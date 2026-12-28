@@ -54,3 +54,12 @@ test("对方看英雄区里的补给牌：有牌面、点得开，没有按钮",
   assert.match(html, /tabindex="0"/);
   assert.doesNotMatch(html, /<button|card-tools/);
 });
+
+test("剧情扣下的牌盖“暂扣”，英雄退出时整区停用的不盖", () => {
+  const held = row("play", [card("j", "order", { disabled: true })], { hero: true });
+  assert.match(held, /card-stamp">暂扣</);
+  assert.doesNotMatch(held, /mini-card[^"]* disabled/);
+  const out = row("play", [card("k", "order", { faceUp: true, disabled: true })], { hero: true, disabled: true });
+  assert.doesNotMatch(out, /暂扣/);
+  assert.match(out, /mini-card[^"]* disabled/);
+});

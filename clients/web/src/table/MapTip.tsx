@@ -41,7 +41,8 @@ export function describe(p: Pick<Pointed, "kind" | "id">, s: Scene): string[] {
   const t = s.tokens.find((x) => x.id === p.id);
   if (!t) return [];
   const def = t.defId ? s.tokenDefs.get(t.defId) : undefined;
-  if (!t.faceUp) return isTokenBack(t) ? [`${tokenName({ ...t, faceUp: true }, def)}（背面）`] : [];
+  // 不知道正面是什么的，写服务器给的那个不泄底的名字（“暗面标记”），不能指着什么都不出。
+  if (!t.faceUp) return [isTokenBack(t) ? `${tokenName({ ...t, faceUp: true }, def)}（背面）` : t.label];
   // 部署点只在确定启用时说一声：有的部署区不按标记所在的格子写，对不上不等于没启用。
   const ready = tokenIconKind(def) === "deploy" && s.zones.some((z) => z.cells.some(([x, y]) => x === t.x && y === t.y));
   return [tokenName(t, def), ...(ready ? ["已启用"] : []), ...tokenRules(t, def, s.map, s.names), ...(t.markers?.length ? [markersText(t.markers)] : [])];

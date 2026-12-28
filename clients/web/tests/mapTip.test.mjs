@@ -51,9 +51,9 @@ test("终端、部署点、门和棋子都说得出名字", () => {
   assert.deepEqual(at("figure", hero.id, { figures: [{ ...hero, flags: { incapacitated: true } }] }).slice(1), ["失去行动能力"]);
 });
 
-test("盖着又不知道是什么的标记，指着也不说", () => {
+test("盖着的标记：不知道正面的写服务器给的名字，知道的写明是背面", () => {
   const hide = (over) => ({ tokens: [{ ...point, faceUp: false, ...over }] });
-  assert.deepEqual(at("token", "spot", hide({ defId: null })), []);
+  assert.deepEqual(at("token", "spot", hide({ defId: null, label: "暗面标记" })), ["暗面标记"]);
   assert.deepEqual(at("token", "spot", hide({})), ["绿部署点（背面）"]);
   assert.deepEqual(at("token", "gone"), []);
 });

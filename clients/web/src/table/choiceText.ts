@@ -1,4 +1,15 @@
-// 待选和选目标的按钮上写什么。
+// 待选和选目标的按钮上写什么、画哪张牌。
+
+import type { CardDef, UnitDef } from "../api/types";
+
+/**
+ * 选项没带牌的实例时按编号找牌面：选附属牌（比如变形者换形态牌）的编号直接是牌定义，
+ * 选带哪组盟友的编号是单位（unit:编号），画它的部署卡，多强、多少费用都在牌上。
+ */
+export function optionFace(id: string, cards: CardDef[], units: Map<string, UnitDef>): CardDef | undefined {
+  const cardId = units.get(id.replace(/^unit:/, ""))?.cardId ?? id;
+  return cards.find((c) => c.id === cardId);
+}
 
 /**
  * 带估算的选项拆成两截：前面是花费，后面是得到什么。触屏第一下只摆出估算（armed），前面那截换成“再点确认”。

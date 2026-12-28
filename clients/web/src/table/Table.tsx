@@ -48,7 +48,7 @@ import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
-import { optionLabel, optionParts, placed } from "./choiceText";
+import { optionFace, optionLabel, optionParts, placed } from "./choiceText";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { LayerMenu } from "./LayerMenu";
@@ -67,7 +67,7 @@ import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { useEdgeFade } from "../ui/EdgeFade";
 import { useDismiss } from "../ui/dismiss";
 import { useReveal } from "../ui/reveal";
-import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
+import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, turnedUp, withObjectHealth, type DoorActor, type DoorObject } from "./objects";
 import { DetailSheet } from "./DetailSheet";
 import { HeroVitals, HeroWeapons, UnitBasics } from "./HeroVitals";
 import { Kit } from "./Kit";
@@ -972,14 +972,23 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   // 大棋子挪一格，新位置和自己的底座重叠，那格的高亮压在棋子底下；能停进去的别的棋子的格子也一样。都在棋子上面框一下。
   const occupiedWalk = myChoice || targeting || interacting || doorMode ? [] : (walkCells ?? []).filter(occupied);
   // 右栏目标里指着（或点了）“终端还剩 4 个”：地图上把这几个框出来。点的没有“离开”，过几秒自己收。
-  const [seek, setSeek] = useState<{ ids: string[]; hold: boolean } | null>(null);
+  // still：标记刚翻开时自己框的。不挪地图，免得抢走正在选的落点；人多半先看剧情窗，多留一会儿。
+  const [seek, setSeek] = useState<{ ids: string[]; hold: boolean; still?: boolean } | null>(null);
   useEffect(() => {
     if (!seek?.hold) return;
-    const t = setTimeout(() => setSeek(null), 4000);
+    const t = setTimeout(() => setSeek(null), seek.still ? 12000 : 4000);
     return () => clearTimeout(t);
   }, [seek]);
+  // 问号换成正面没有动静：把刚翻开的这几枚框出来，找得到是哪个变了。
+  const lastTokens = useRef(view.tokens);
+  useEffect(() => {
+    const ids = turnedUp(lastTokens.current, view.tokens);
+    lastTokens.current = view.tokens;
+    if (ids.length) setSeek({ ids, hold: true, still: true });
+  }, [view.tokens]);
   // 占好几格的物件，附加的几格也一起框。
   const seekMarks = seek ? view.tokens.filter((t) => seek.ids.includes(t.attackTargetId ?? t.id)).map((t) => ({ x: t.x, y: t.y, key: `seek:${t.id}`, tokenId: t.id, seek: true })) : [];
+  const seekFocus = Boolean(seek?.hold && !seek.still && seekMarks.length);
   const pickable = choiceMarks.length || occupiedChoice.length || hotTile.length
     ? [
         ...[...choiceMarks, ...occupiedChoice.map((c) => ({ ...c, cell: true }))].map((m) => ({ ...m, hot: m.key === hoverOption })),
@@ -1292,8 +1301,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: seek?.hold && seekMarks.length ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (fightCells ?? moverFocus),
-            focusWide: seek?.hold || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
+            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (fightCells ?? moverFocus),
+            focusWide: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
             dock: { key: dock.key, measure: dock.measure },
@@ -2501,7 +2510,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} units={units} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -2714,6 +2723,7 @@ function ChoicePanel({
   view,
   dice,
   cards,
+  units,
   name,
   sending,
   onResolve,
@@ -2725,6 +2735,7 @@ function ChoicePanel({
   view: TableView;
   dice: DieDef[];
   cards: CardDef[];
+  units: Map<string, UnitDef>;
   name: (s: Seat) => string;
   sending: boolean;
   onResolve: (optionId: string) => void;
@@ -2802,8 +2813,7 @@ function ChoicePanel({
     };
     const shown = choice.options.filter((o) => !optionCell(choice.kind, o));
     const faces = shown.flatMap((o) => {
-      // 选附属牌（比如变形者换形态牌）的选项编号直接是牌定义编号，没有牌的实例，也画牌面，不然只看得到名字。
-      const def = cardOf(o.cardId) ?? (o.cardId ? undefined : cards.find((d) => d.id === o.id));
+      const def = o.cardId ? cardOf(o.cardId) : optionFace(o.id, cards, units);
       return def ? [{ o, def, key: o.cardId ?? def.id }] : [];
     });
     // “是否打出某牌”按谁来打分成几项时，这几项指着同一张牌：牌面只画一张，只供看，选项照旧是按钮。
@@ -3764,6 +3774,8 @@ function UnitCard(p: {
                 {t.text}
               </span>
             ))}
+          {/* 盟友没有负伤面，倒下就退场：写出来，免得以为和英雄一样还能再起来。 */}
+          {wiped && view.mode === "campaign" && g.owner === "p2" && !g.heroId && <span className="face-tag">已击败</span>}
           {/* 遭遇战留组（#1065）：开场没上场，门槛写在旁边附着的升级牌上，达到后服务器发待选整组部署。
               战役暂离（#1146）：剧本组在击败前被放在一旁，等剧情事件把它重新部署。 */}
           {g.setAside &&
@@ -3870,7 +3882,7 @@ function UnitCard(p: {
         </div>}
       </div>
       {hero && face && <HeroWeapons face={face} pkg={p.pkg} />}
-      {!hero && face && view.mode === "campaign" && g.owner === "p1" && <UnitBasics face={face} pkg={p.pkg} />}
+      {!hero && face && view.mode === "campaign" && <UnitBasics face={face} pkg={p.pkg} />}
       {p.mine && !paused && (over || roster) && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
@@ -4071,14 +4083,15 @@ function TokenInspector(p: {
                 );
               })}
             </select>
-            <button
+            <WhyButton
               className={noUse ? undefined : "primary"}
-              disabled={noUse !== null}
+              on={noUse === null}
+              reason={noUse}
               title={noUse ?? (use.actor ? "用一个行动和它互动" : crate ? "拿走箱子，从补给牌堆顶抽一张给这位英雄" : objective ? "拾取后标记跟着这个棋子走" : undefined)}
               onClick={interact}
             >
               {crate ? "领取" : objective ? "拾取" : "互动"}
-            </button>
+            </WhyButton>
           </div>
         )}
         {hands && (

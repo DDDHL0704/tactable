@@ -122,6 +122,10 @@ export function withObjectHealth(tokens: Token[], t: Token): Token {
   return host === t ? t : { ...t, health: host.health, damage: host.damage, incapacitated: host.incapacitated };
 }
 
+/** 刚从背面翻到正面的标记。原来不在桌上、这次直接摆出来的不算。 */
+export const turnedUp = (before: Token[], now: Token[]) =>
+  now.filter((t) => t.faceUp && before.some((b) => b.id === t.id && !b.faceUp)).map((t) => t.id);
+
 /** 开着的门、失能的门不能攻击；拆掉的已经不在列表里。 */
 export const canAttackDoor = (d: DoorObject) => d.health !== null && !d.open && !d.incapacitated;
 

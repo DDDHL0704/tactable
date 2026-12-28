@@ -14,7 +14,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { doorActor, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
-const { placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -100,4 +100,14 @@ test("没进过的任务房间写“进房”", () => {
   assert.equal(roomEntry("room-2", "mission-1", true), "进房");
   assert.equal(roomEntry("room-1", "mission-1", true), "回房选择");
   assert.equal(roomEntry("room-1", "mission-1", false), "回到任务");
+});
+
+test("选带哪组盟友时画它的部署卡，编号本来就是牌的照旧", () => {
+  const cards = [{ id: "c-scout" }, { id: "c-form" }];
+  const units = new Map([["scout", { id: "scout", cardId: "c-scout" }], ["plain", { id: "plain" }]]);
+  assert.equal(optionFace("unit:scout", cards, units)?.id, "c-scout");
+  assert.equal(optionFace("scout", cards, units)?.id, "c-scout");
+  assert.equal(optionFace("c-form", cards, units)?.id, "c-form");
+  assert.equal(optionFace("unit:plain", cards, units), undefined);
+  assert.equal(optionFace("skip", cards, units), undefined);
 });

@@ -49,7 +49,7 @@ export function HeroVitals({ figure: f, face, pkg, xp }: { figure: Figure; face:
   );
 }
 
-/** 指挥官方部署卡上常驻的一行：走多远、拿什么骰打。 */
+/** 部署卡（指挥官方的组、英雄方的盟友）上常驻的一行：走多远、拿什么骰打。 */
 export function UnitBasics({ face, pkg }: { face: Face; pkg: ContentPackage }) {
   const attacks = face.weapons?.length ? face.weapons : [{ id: face.id, name: "", attack: face.attack }];
   return (

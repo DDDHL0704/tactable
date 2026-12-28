@@ -645,6 +645,8 @@ export function CardRow(p: {
           const off = p.disabled || c.disabled;
           // 横置（这一轮用过，激活开始时自动复位）和本任务用掉（到任务结束都不能再用）分开画。
           const spent = Boolean(c.exhaustedForTask);
+          // 单张停用的是剧情扣下的（整区停用是英雄退出）：盖上章，和用掉的一样压暗，免得以为坏了。
+          const held = Boolean(c.disabled) && !p.disabled && !spent;
           // 借来打出、还在本方场上的牌（#1034）照原属方的颜色画。
           const color = c.commandReturnSeat ?? p.seat;
           // 复制别的指令牌打出的（#1048）：牌面画被复制的那张，按它结算；角上标“复制”，放大时写明实体牌。
@@ -657,7 +659,7 @@ export function CardRow(p: {
             <li
               key={c.id}
               data-card={c.id}
-              className={["mini-card", color, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", howOf(c)?.lit && "playable", pinned?.id === c.id && "open"]
+              className={["mini-card", color, c.exhausted && !spent && "exhausted", (spent || held) && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && !held && "disabled", howOf(c)?.lit && "playable", pinned?.id === c.id && "open"]
                 .filter(Boolean)
                 .join(" ")}
               tabIndex={def ? 0 : undefined}
@@ -683,6 +685,8 @@ export function CardRow(p: {
               ) : null}
               {spent ? (
                 <i className="card-stamp">本任务已用</i>
+              ) : held ? (
+                <i className="card-stamp">暂扣</i>
               ) : isManual(c) ? (
                 <i className="card-flag" title="效果按牌面自己处理">
                   手动
