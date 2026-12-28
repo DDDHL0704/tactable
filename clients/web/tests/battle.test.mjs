@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+
+let vite, b;
+before(async () => {
+  vite = await createServer({ configFile: false, appType: "custom", server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  b = await vite.ssrLoadModule("/src/table/battle.ts");
+});
+after(() => vite.close());
+
+const MODS = { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] };
+const TALLY = { damage: 4, surge: 2, accuracy: 6, block: 2, evade: 1, dodge: 0, netSurge: 1, netDamage: 2, hit: true };
+const roll = (more = {}) => ({
+  id: "r1", seq: 5, seat: "p1", kind: "attack", automatic: true, label: null, attackerFigureId: "a", targetFigureId: "t", targetLabel: "哨兵 1", measure: { distance: 4, los: true, ranged: true },
+  dice: [{ dieId: "x", pool: "attack", face: 0, rerolled: false }, { dieId: "x", pool: "attack", face: 1, rerolled: false }], modifiers: MODS, tally: TALLY, applied: true, ...more,
+});
+const steps = (more = {}) => ({
+  attackSources: [], modifiers: [], accuracy: { dice: 6, modifiers: 0, surge: 0, total: 6, need: 4 }, surge: { dice: 2, modifiers: 0, evaded: 1, spent: 0, left: 1 }, surgesSpent: [],
+  damage: { dice: 4, modifiers: 0, surge: 0, block: 2, pierce: 0, net: 2 }, rerolls: [], target: { before: 6, after: 4, max: 8, defeated: false }, others: [], conditions: [], ...more,
+});
+const view = (rolls, more = {}) => ({ seq: rolls.at(-1)?.seq ?? 0, rolls, log: [], figures: [], action: null, ...more });
+
+test("命中：写清掷出多少、要多少，没中写为什么", () => {
+  assert.deepEqual(b.hitLine(roll({ steps: steps() })), { text: "掷出距离 6，要 4", hit: true, why: undefined });
+  const more = steps({ accuracy: { dice: 3, modifiers: -2, surge: 2, total: 3, need: 5 }, modifiers: [{ field: "accuracy", amount: -2, source: "隐匿" }] });
+  assert.deepEqual(b.hitLine(roll({ steps: more, tally: { ...TALLY, accuracy: 3, hit: false } })), { text: "掷出距离 3，隐匿 −2，涌动 +2，共 3，要 5", hit: false, why: "距离差 2，够不到" });
+  assert.equal(b.hitLine(roll({ tally: { ...TALLY, dodge: 1, hit: false } })).why, "对方掷出闪避，完全避开");
+  assert.equal(b.hitLine(roll({ missReason: "effect", tally: { ...TALLY, hit: false } })).why, "效果让这一下打空了");
+  assert.equal(b.hitLine(roll({ measure: { distance: 1, los: true, ranged: false } })).text, "近战，不用比距离");
+});
+
+test("等人重掷时合计还没算出来：只写要掷出多少，不写掷出 0", () => {
+  const r = roll({ applied: false, tally: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, dodge: 0, netSurge: 0, netDamage: 0, hit: null } });
+  assert.equal(b.isCounted(r), false);
+  assert.deepEqual(b.hitLine(r), { text: "要掷出距离 4", hit: null });
+  assert.deepEqual(b.hitLine({ ...r, steps: steps() }), { text: "掷出距离 6，要 4", hit: null, why: undefined });
+  assert.deepEqual(b.hitLine({ ...r, measure: { distance: 1, los: true, ranged: false } }), { text: "近战，不用比距离", hit: null });
+});
+
+test("涌动：掷出、抵掉、花掉、剩下", () => {
+  assert.deepEqual(b.surgeLine(roll()), { text: "掷出 2，被闪避抵掉 1", left: 1, spent: [] });
+  const s = steps({ surge: { dice: 2, modifiers: 1, evaded: 1, spent: 2, left: 0 }, surgesSpent: [{ label: "+1 伤害", cost: 1 }, { label: "穿透 1", cost: 1 }] });
+  const line = b.surgeLine(roll({ steps: s }));
+  assert.equal(line.text, "掷出 2，加成 +1，被闪避抵掉 1，花掉 2");
+  assert.equal(line.spent.length, 2);
+});
+
+test("伤害算式：每一项带来源，加起来等于净伤害", () => {
+  const s = steps({ modifiers: [{ field: "damage", amount: 1, source: "加固枪托" }], damage: { dice: 4, modifiers: 2, surge: 1, block: 3, pierce: 1, net: 5 } });
+  const { terms, net } = b.damageTerms(roll({ steps: s }));
+  assert.deepEqual(terms.map((t) => `${t.sign ?? ""}${t.n} ${t.text}`), ["4 掷出", "+1 加固枪托", "+1 加成", "+1 涌动", "−2 格挡 3，被穿透 1"]);
+  assert.equal(terms.reduce((n, t) => n + (t.sign === "−" ? -t.n : t.n), 0), net);
+  assert.deepEqual(b.damageTerms(roll({ tally: { ...TALLY, hit: false } })), { terms: [], net: 0 });
+  assert.deepEqual(b.damageTerms(roll()).terms.map((t) => t.text), ["掷出和加成", "格挡"]);
+  // 没有明细时，花涌动买的穿透要补出来，算式才对得上。
+  const bought = b.damageTerms(roll({ tally: { ...TALLY, damage: 4, block: 2, netDamage: 3 } }));
+  assert.deepEqual(bought.terms.map((t) => `${t.sign ?? ""}${t.n} ${t.text}`), ["4 掷出和加成", "−1 格挡 2，被穿透 1"]);
+  // 格挡被减到 0 以下，不倒加伤害。
+  assert.deepEqual(b.damageTerms(roll({ tally: { ...TALLY, block: -1, netDamage: 4 } })).terms.map((t) => t.text), ["掷出和加成"]);
+});
+
+test("生命：有明细按明细，没有就从开打前往下减", () => {
+  assert.deepEqual(b.lifeChange(roll({ steps: steps() }), null), { before: 6, after: 4, max: 8 });
+  assert.deepEqual(b.lifeChange(roll({ damageSuffered: 3 }), { left: 5, max: 8 }), { before: 5, after: 2, max: 8 });
+  assert.deepEqual(b.lifeChange(roll({ applied: false }), { left: 5, max: 8 }), { before: 5, after: 5, max: 8 });
+  assert.equal(b.lifeChange(roll(), null), null);
+});
+
+test("结论一句话", () => {
+  assert.equal(b.conclusion(roll({ applied: false }), "哨兵 1", null), null);
+  assert.equal(b.conclusion(roll({ damageSuffered: 2 }), "哨兵 1", "击败"), "哨兵 1 受到 2 点伤害，被击败");
+  assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", null), "哨兵 1 受到 1 点伤害（算出来 2）");
+  assert.equal(b.conclusion(roll({ damageSuffered: 1 }), "哨兵 1", "击败"), "哨兵 1 受到 1 点伤害，被击败");
+  assert.equal(b.conclusion(roll({ damageSuffered: 0 }), "哨兵 1", null), "命中，但伤害被抵消了");
+  assert.equal(b.conclusion(roll({ tally: { ...TALLY, netDamage: 0 } }), "哨兵 1", null), "命中，但没打出伤害");
+  assert.equal(b.conclusion(roll({ tally: { ...TALLY, accuracy: 3, hit: false } }), "哨兵 1", null), "未命中，距离差 1，够不到");
+});
+
+test("打倒了没有，认结算那一步的日志，不认同一步里别人的", () => {
+  const v = view([roll()], { log: [{ seq: 5, text: "别人 负伤" }, { seq: 7, text: "掷骰，命中 主目标实际受到 2 点伤害。" }, { seq: 7, text: "哨兵 1 负伤" }] });
+  assert.equal(b.fallOf(roll(), v), "负伤");
+  assert.equal(b.fallOf(roll({ targetLabel: "哨兵 2" }), v), null);
+});
+
+test("能直接点骰子的待选：只认骰子那几项", () => {
+  const options = [{ id: "0", label: "第 1 颗，瞄准骰" }, { id: "1", label: "重掷第 2 颗骰" }, { id: "pass", label: "结束重掷" }];
+  assert.deepEqual([...b.dieOptions({ kind: "attack.reroll", options }, roll()).keys()], [0, 1]);
+  assert.equal(b.dieOptions({ kind: "surge", prompt: "剩余 1 点涌动", options }, roll()).size, 0);
+  assert.equal(b.dieOptions({ kind: "effect", prompt: "请选择这颗骰的重掷方式", options: [{ id: "0", label: "自己重掷" }] }, roll()).size, 0);
+});
+
+test("该摆哪一次：打完没看过的、停着等人选的；中断的旧记录不摆", () => {
+  const none = new Set();
+  const open = roll({ applied: false });
+  assert.equal(b.currentBattle(view([roll()]), none)?.id, "r1");
+  assert.equal(b.currentBattle(view([roll()]), new Set(["r1"])), null);
+  assert.equal(b.currentBattle(view([open]), none), null);
+  assert.equal(b.currentBattle(view([open], { action: { choice: { optionCount: 2 } } }), none)?.id, "r1");
+  assert.equal(b.currentBattle(view([roll({ automatic: undefined })]), none), null);
+});
+
+test("看过没有：新的一次来了，之前打完的不再排队；被插进来打断的那次还要看", () => {
+  const first = roll();
+  const second = roll({ id: "r2", seq: 6 });
+  assert.deepEqual([...b.trackSeen(new Set(), view([first]), view([first, second]))], ["r1"]);
+  // 外面那次没打完时插进来一次，两次在同一步里都打完：先看里面的，再看外面的。
+  const seen = b.trackSeen(new Set(), view([roll({ applied: false })]), view([first, second]));
+  assert.deepEqual([...seen], []);
+  assert.equal(b.currentBattle(view([first, second]), seen).id, "r2");
+  assert.equal(b.currentBattle(view([first, second]), new Set(["r2"])).id, "r1");
+  // 撤销后又没打完：重新算没看过。
+  assert.deepEqual([...b.trackSeen(new Set(["r1"]), view([first]), view([roll({ applied: false })]))], []);
+});
+
+test("断线期间打完的不补弹，断线前正看着的那次留着", () => {
+  const before = view([roll({ applied: false })], { seq: 5 });
+  const after = view([roll(), roll({ id: "r2", seq: 9 })], { seq: 9 });
+  assert.deepEqual([...b.trackSeen(new Set(), before, after)], ["r2"]);
+});

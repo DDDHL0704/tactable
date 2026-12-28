@@ -8,7 +8,11 @@ public sealed record StoryText(string Text, string? TextZh);
 public sealed record StorySides(StorySide P1, StorySide P2);
 public sealed record StorySide(string Name, string? NameZh, string? Color, string? Emblem, string? Background);
 public sealed record StoryOpening(StoryText Text, Reward[]? Rewards);
-public sealed record StoryMission(string Id, string ScenarioId, string Kind);
+public sealed record StoryMission(string Id, string ScenarioId, string Kind)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CardDefId { get; init; }
+}
 public sealed record Storybook(
     string Id, string Name, string? NameZh, StoryText Intro, StorySides Sides,
     string? Background, StoryMission[] Missions, StoryFlow? Flow, StoryOpening? Opening)
@@ -59,7 +63,11 @@ public sealed record StoryStep(
 }
 public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
 
-public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
+public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ProgressKinds { get; init; }
+}
 public sealed record StoryOpeningAlly(string[]? RequiredUnitDefIds = null, bool UnusedOnly = false,
     bool LoanIfUnowned = false, bool Disabled = false, bool SplitCost = false, string? StorybookId = null)
 {
@@ -79,6 +87,10 @@ public sealed record MissionScript(
     StoryText Briefing, Objective[] Objectives, StoryRegion[]? Regions, StoryDoor[]? Doors, StorySetup? Setup,
     StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards)
 {
+    // 仅在主持席的投影视图里补全场景标记。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryScriptToken[]? Tokens { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryOpeningAlly? OpeningAlly { get; init; }
 
@@ -213,6 +225,9 @@ public sealed record StoryDoorPlacement(string AfterEventId, string ReserveTrack
 public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
     StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PublicWhileHidden { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCondition? When { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

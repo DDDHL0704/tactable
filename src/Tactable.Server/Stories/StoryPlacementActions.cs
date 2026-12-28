@@ -373,8 +373,8 @@ internal sealed partial class StoryEngine
         tokenSteps.Add(new(reference, new(token.X, token.Y), cell));
         board.Tokens[board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
         var label = token.FaceUp ? token.Label : "暗面标记";
-        var place = CellLabel.For(cell.X, cell.Y);
-        return new("token.move", cell == new Cell(token.X, token.Y) ? $"{label}停在{place}" : $"移动{label}到{place}",
+        var place = LogLocation.To(room, board, cell.X, cell.Y);
+        return new("token.move", cell == new Cell(token.X, token.Y) ? $"{label}留在原地" : $"移动{label}{place}",
             state.Tokens[token.Id].Audience);
     }
 
@@ -411,7 +411,9 @@ internal sealed partial class StoryEngine
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
-        return new(action.Type, $"放置 {figures.Length} 个棋子");
+        var verb = IsDeployment(action) ? "部署" : "放置";
+        var names = string.Join("、", figures.Select(figure => figure.Label));
+        return new(action.Type, $"{verb} {names}{LogLocation.To(room, board, selected)}");
     }
 
     internal void CompleteGroupDeployment(string groupId)

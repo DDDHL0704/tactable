@@ -23,6 +23,9 @@ internal sealed class TableHub(RoomService rooms) : Hub
     public Task<MeasureResult> QueryMeasure(JsonElement from, JsonElement to) =>
         rooms.QueryMeasure(Context.ConnectionId, from, to);
 
+    public Task<InteractionPreview> QueryInteractionPreview(JsonElement request) =>
+        rooms.QueryInteractionPreview(Context.ConnectionId, request);
+
     public Task<AttackPreview> QueryAttackPreview(JsonElement request) =>
         rooms.QueryAttackPreview(Context.ConnectionId, request);
 

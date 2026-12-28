@@ -24,7 +24,37 @@ internal sealed partial class StoryEngine
             interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart,
             TokenInteractionId, tokenSteps.Count == 0 ? null : [.. tokenSteps]);
 
+    internal static bool PublicChoice(RoomState room, PendingChoice choice)
+    {
+        // 任务来源公开不代表引出选择的事件也已公开。旧待选缺少父事件时不提示。
+        if (choice.Data is not { ValueKind: JsonValueKind.Object } data
+            || !data.TryGetProperty("parentId", out var parent) || parent.GetString() is not { } id
+            || room.Board.Story?.Events.LastOrDefault(item => item.Id == id) is not { } entry)
+            return false;
+        var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
+        return script?.Events.SingleOrDefault(item => item.Id == id) is { } definition
+            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p1")
+            && StoryVisibility.CanSeeEvent(definition, entry.Actions, "p2");
+    }
+
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
+
+    private ChoiceOptionView StoryOption(StoryEventDef item, StoryChoiceDef choice, int surcharge)
+    {
+        var option = new ChoiceOptionView(item.Id, ChoiceLabel(item, choice, surcharge));
+        // 按操作本身找目标，不从标题、触发条件或多个分配动作中猜一个。
+        if (item.Actions is not [var action])
+            return option;
+        if (action.Type == "token.carry" && CarryRecipient(action) is { } figure
+            && StoryVisibility.CanSeeFigure(board, figure.Id, choice.Seat))
+            return option with { Cell = new(figure.X!.Value, figure.Y!.Value) };
+        if (action.Type is "token.flip" or "token.remove" or "token.reveal"
+            && action.Ref is { } reference && ObjectToken(reference) is { } token
+            && StoryVisibility.CanSeeToken(state, token.Id, choice.Seat)
+            && !board.Interaction.Carriers.ContainsKey(token.Id))
+            return option with { Cell = new(token.X, token.Y), TokenId = token.Id };
+        return option;
+    }
 
     private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing, bool extra = false)
     {
@@ -33,7 +63,7 @@ internal sealed partial class StoryEngine
             .Where(item => CanUseChoiceOption(item, timing, repeatResource: extra && choice.RepeatResourceId is not null)
                 && Matches(item.When, timing, manual: true)
                 && CanPayChoiceCost(item, choice, surcharge))
-            .Select(item => new ChoiceOptionView(item.Id, ChoiceLabel(item, choice, surcharge))).ToList();
+            .Select(item => StoryOption(item, choice, surcharge)).ToList();
         if (options.Count == 0)
             return;
         if (choice.Optional || extra)
