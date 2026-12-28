@@ -84,6 +84,7 @@ public sealed class StoryTokenInteractionTests
         var preview = await hero.Invoke<InteractionPreview>("QueryInteractionPreview",
             [new { figureId = actor.Id, target = new { kind = "token", id = cart.Id } }], token);
         Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Equal(published ? true : (bool?)null, preview.Undecided);
         if (!published)
         {
             Assert.Null(labels?.GetValueOrDefault(cart.Id));
@@ -218,6 +219,7 @@ public sealed class StoryTokenInteractionTests
         Assert.True(preview.CanSubmit, preview.Reason);
         Assert.Equal(first.ViewOrder, preview.ViewOrder);
         Assert.Equal(before, StoredState());
+        Assert.Null(preview.Undecided);
         var check = Assert.IsType<CheckPreview>(Assert.Single(preview.Options).Check);
         Assert.Equal(1, check.AutomaticSuccesses);
         Assert.Equal(shared ? 1 : 0, check.PriorRetained);

@@ -8,7 +8,8 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record InteractionPreview(long ViewOrder, bool CanSubmit, string? Reason,
-    InteractionOptionPreview[] Options, string[] Notes);
+    InteractionOptionPreview[] Options, string[] Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Undecided = null);
 internal sealed record InteractionOptionPreview(string Label, string? Result,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CheckPreview? Check);
 internal sealed record CheckPreview(string Attribute, PreviewDie[] Dice, int? AutomaticSuccesses, int Required,
@@ -90,12 +91,15 @@ internal sealed partial class BoardActions
         ActionEngine.BeginAction(InteractionBatch, operation, input, pay);
         var options = SelectableInteractions(figure, InteractionOptions(figure, [target], strict: true).ToArray(), 1, pay);
         var hidden = target.Kind == "token" && !SeesFace(target.Id);
+        bool? undecided = null;
         if (hidden)
         {
             // 同一处混有未公开的操作时，连有几项都不能透露。
             if (options.Any(o => MissionInteractions.PublicInteraction(room, board, o.Rule.MissionInteractionId) is null))
                 return new(order, true, null, [new("互动", null, null)], []);
-            options = options.SelectMany(PublicChecks).ToArray();
+            var expanded = options.SelectMany(PublicChecks).ToArray();
+            if (expanded.Length > options.Length) undecided = true;
+            options = expanded;
         }
         HashSet<string> notes = [];
         List<InteractionOptionPreview> previews = [];
@@ -119,7 +123,7 @@ internal sealed partial class BoardActions
             };
             previews.Add(new(InteractionChoiceLabel(candidate), result, check));
         }
-        return new(order, true, null, previews.ToArray(), notes.ToArray());
+        return new(order, true, null, previews.ToArray(), notes.ToArray(), undecided);
     }
 
     private IEnumerable<InteractionCandidate> PublicChecks(InteractionCandidate candidate)
