@@ -8,7 +8,7 @@ export const attackPackage: ContentPackage = {
   ...fixturePackage,
   units: [
     ...fixturePackage.units,
-    { id: "u-walker", name: "步行机", side: "p1", figures: 1, size: { w: 2, h: 2 }, health: 12, speed: 3, defense: ["def-armor", "def-armor"], attack: { type: "ranged", dice: ["atk-heavy", "atk-heavy"] }, surges: [], cost: 10 },
+    { id: "u-walker", name: "步行机", side: "p1", figures: 1, size: { w: 2, h: 2 }, health: 12, speed: 3, defense: ["def-armor", "def-armor", "def-armor"], attack: { type: "ranged", dice: ["atk-heavy", "atk-heavy"] }, surges: [], cost: 10 },
     // 宣告攻击时自己挑两颗骰子。
     { id: "u-gunner", name: "多管炮手", side: "p1", figures: 1, size: { w: 1, h: 1 }, health: 6, speed: 4, defense: ["def-armor"],
       attack: { type: "ranged", dice: ["atk-heavy", "atk-precise"], diceChoice: { count: 2, limits: { "atk-heavy": 2, "atk-precise": 2 } } }, surges: [{ cost: 1, damage: 1 }], cost: 7 },
@@ -31,6 +31,7 @@ const ODDS = {
   walker4: {hit: 1.0, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 0.5802, damageRolledMean: 3.8333, blockMean: 1.6667, damageMean: 2.6043, damage: [{value: 0, p: 0.0475}, {value: 1, p: 0.1466}, {value: 2, p: 0.2731}, {value: 3, p: 0.2913}, {value: 4, p: 0.1773}, {value: 5, p: 0.0568}, {value: 6, p: 0.0073}], defeat: 0.0},
   walker5: {hit: 0.9516, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 0.5802, damageRolledMean: 3.8333, blockMean: 1.6667, damageMean: 2.4263, damage: [{value: 0, p: 0.0986}, {value: 1, p: 0.1476}, {value: 2, p: 0.2639}, {value: 3, p: 0.2719}, {value: 4, p: 0.161}, {value: 5, p: 0.0505}, {value: 6, p: 0.0064}], defeat: 0.0},
   door: {hit: 1.0, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 1.0, damageRolledMean: 3.8333, blockMean: 0.0, damageMean: 4.537, damage: [{value: 2, p: 0.0046}, {value: 3, p: 0.1157}, {value: 4, p: 0.3565}, {value: 5, p: 0.3843}, {value: 6, p: 0.1389}], defeat: 0.8796},
+  crate: {hit: 0.7407, fullDodge: 0.0, accuracyMean: 6.3333, surgeMean: 1.0, damageRolledMean: 13.8333, blockMean: 0.0, damageMean: 10.6111, damage: [{value: 0, p: 0.2593}, {value: 12, p: 0.0139}, {value: 13, p: 0.125}, {value: 14, p: 0.2824}, {value: 15, p: 0.2454}, {value: 16, p: 0.0741}], defeat: 0.6019},
   pickHH: {hit: 0.0, fullDodge: 0.1667, accuracyMean: 0.0, surgeMean: 0.4815, damageRolledMean: 3.6667, blockMean: 0.3333, damageMean: 0.0, damage: [{value: 0, p: 1.0}], defeat: 0.0},
   pickHP: {hit: 0.5556, fullDodge: 0.1667, accuracyMean: 3.1667, surgeMean: 0.4815, damageRolledMean: 2.3333, blockMean: 0.3333, damageMean: 1.2593, damage: [{value: 0, p: 0.4537}, {value: 1, p: 0.0972}, {value: 2, p: 0.2269}, {value: 3, p: 0.1806}, {value: 4, p: 0.0417}], defeat: 0.0},
   pickPP: {hit: 0.8333, fullDodge: 0.1667, accuracyMean: 6.3333, surgeMean: 0.4815, damageRolledMean: 1.0, blockMean: 0.3333, damageMean: 0.8241, damage: [{value: 0, p: 0.3565}, {value: 1, p: 0.463}, {value: 2, p: 0.1806}], defeat: 0.0},
@@ -61,7 +62,7 @@ function board(seat: Seat, gunner: boolean): TableView {
       ...(seat === "p2" ? [walker] : []),
       ...(gunner ? [shooter] : []),
     ],
-    tokens: v.tokens.map((t) => (t.id === "k2" ? { ...t, x: 7, y: 5 } : t.id === "k1" ? { ...t, x: 2, y: 5 } : t)),
+    tokens: v.tokens.map((t) => (t.id === "k2" ? { ...t, x: 7, y: 5 } : t.id === "k1" ? { ...t, x: 2, y: 5, ...(seat === "p2" && { health: 14 }) } : t)),
     zones: v.zones.map((z) =>
       z.id === "p2-hero-h2"
         ? { ...z, count: 3, cards: [
@@ -80,7 +81,7 @@ export function attackView(scene: AttackScene, you: Seat): TableView {
   const seat = scene === "watch" ? "p2" : you;
   const gunner = scene === "dice";
   const who = seat === "p2" ? { group: "g5", figure: "f9" } : gunner ? { group: "g7", figure: "f11" } : { group: "g1", figure: "f1" };
-  const targetIds = seat === "p2" ? ["f4", "f12", "v:10,4"] : ["f7", "f9", "k2"];
+  const targetIds = seat === "p2" ? ["f4", "f12", "v:10,4", "k1"] : ["f7", "f9", "k2"];
   const action: ActionContext = {
     phase: "activation", activeSeat: seat, activationId: "a1", groupId: who.group, figureId: who.figure, actionIndex: 0, baseActions: 2, actionsLeft: 2, movementPoints: 0, strainMoveUses: 0, waitingFor: null,
     available: [{
@@ -122,14 +123,16 @@ const BY_P1: Record<string, Case> = {
   k2: { ...ASSAULT, distance: 2, modifiers: [{ field: "block", amount: 1, source: "任务规则" }], odds: ODDS.terminal },
   f8: { ...ASSAULT, distance: 9, defenseDice: [agile], canSubmit: false, reason: "视线被墙挡住，打不到侦察兵 2", odds: null },
 };
-/** 蓝方：步枪打、铲子打、打步行机的近格和远格、打门。 */
+const EXPOSED = [{ ...armor, source: "任务规则" }];
+/** 蓝方：步枪打、铲子打、打步行机的近格和远格（任务规则拿掉它一颗防御骰）、打门、炸箱子（伤害高、柱子多，看不到是谁拿掉了防御骰）。 */
 const BY_P2: Record<string, Case> = {
   "f4 w1": { ...RIFLE, distance: 1, defenseDice: [armor], odds: ODDS.rifleHeavy },
   "f4 w2": { weapon: { cardId: "w2", type: "melee", reach: 1 }, attackDice: [heavy, heavy], surges: [{ cost: 1, label: "穿透 2" }, { cost: 2, label: "+2 伤害" }], distance: 1, requiredAccuracy: null, defenseDice: [armor], odds: ODDS.bladeHeavy },
-  "f12 near": { ...RIFLE, distance: 4, defenseDice: [armor, armor], odds: ODDS.walker4 },
-  "f12 far": { ...RIFLE, distance: 5, defenseDice: [armor, armor], odds: ODDS.walker5 },
-  "f12 hidden": { ...RIFLE, distance: 5, defenseDice: [armor, armor], canSubmit: false, reason: "墙挡住了这一格，换一格瞄准", odds: null },
+  "f12 near": { ...RIFLE, distance: 4, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, odds: ODDS.walker4 },
+  "f12 far": { ...RIFLE, distance: 5, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, odds: ODDS.walker5 },
+  "f12 hidden": { ...RIFLE, distance: 5, defenseDice: [armor, armor], removedDefenseDice: EXPOSED, canSubmit: false, reason: "墙挡住了这一格，换一格瞄准", odds: null },
   "v:10,4 w1": { ...RIFLE, distance: 2, defenseDice: [], odds: ODDS.door },
+  "k1 w1": { ...RIFLE, distance: 7, defenseDice: [], removedDefenseDice: [armor], modifiers: [...RIFLE.modifiers, { field: "damage", amount: 10, source: "爆破标记" }], odds: ODDS.crate },
 };
 const PICKS: Record<string, AttackPreview["odds"]> = { "atk-heavy,atk-heavy": ODDS.pickHH, "atk-heavy,atk-precise": ODDS.pickHP, "atk-precise,atk-precise": ODDS.pickPP };
 

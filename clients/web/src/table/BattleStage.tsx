@@ -3,7 +3,7 @@ import type { ChoiceView, Roll, Seat, TableView } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
 import { playCue } from "../ui/sound";
 import { Side } from "./AttackConfirm";
-import { combatant, nobody, roller, unquoted, type Lookup } from "./attackPlan";
+import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
 import { conclusion, currentBattle, damageTerms, fallOf, fateNote, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
 import { CheckStage } from "./CheckStage";
 import { optionLabel, optionParts } from "./choiceText";
@@ -263,7 +263,7 @@ function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; send
   );
 }
 
-/** 骰子下面的小字：多出来的骰子是谁给的，哪颗重掷过、原来是什么。 */
+/** 骰子下面的小字：多出来的骰子是谁给的，少掷的是谁拿掉的，哪颗重掷过、原来是什么。 */
 function diceNotes(r: Roll, side: "attack" | "defense", look: Lookup) {
   const s = r.steps;
   if (!s) return [];
@@ -271,6 +271,7 @@ function diceNotes(r: Roll, side: "attack" | "defense", look: Lookup) {
   const def = (i: number) => look.pkg.dice.find((d) => d.id === r.dice[i].dieId);
   return [
     ...s.attackSources.filter((x) => here(x.dieIndex)).map((x) => ({ key: `s${x.dieIndex}`, dieId: r.dice[x.dieIndex].dieId, count: 1, text: x.source })),
+    ...removedDice(side, s),
     ...s.rerolls.filter((x) => here(x.dieIndex)).map((x, i) => ({
       key: `r${i}`, dieId: r.dice[x.dieIndex].dieId, count: 1,
       text: `${x.source ? `${x.source}：` : ""}重掷，${faceText(def(x.dieIndex)?.faces[x.fromFace])} 换成 ${faceText(def(x.dieIndex)?.faces[x.toFace])}`,

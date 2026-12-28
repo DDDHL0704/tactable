@@ -45,6 +45,8 @@ const SCRIPTS: Record<string, Script> = {
   "f9 f12": { faces: [0, 1, 0, 2, 0], surges: [PLUS] },
   // 打门。
   "f9 v:10,4": { faces: [3, 0, 3] },
+  // 炸箱子。
+  "f9 k1": { faces: [3, 3, 3] },
 };
 
 type State = { script: Script; health: { left: number; max: number }; ask: number; mods: Mod[]; spent: AttackSteps["surgesSpent"]; rerolls: AttackSteps["rerolls"]; left: number };
@@ -73,7 +75,7 @@ function counted(r: Roll, st: State): Roll {
     modifiers: { ...r.modifiers, pierce: got("pierce"), surgeSpent: spent },
     tally: { damage, surge, accuracy, block, evade: dice("defense", "evade"), dodge, netSurge: st.left, netDamage: net, hit },
     steps: {
-      attackSources: r.steps?.attackSources ?? [], modifiers: st.mods,
+      attackSources: r.steps?.attackSources ?? [], removedAttackDice: r.steps?.removedAttackDice, removedDefenseDice: r.steps?.removedDefenseDice, modifiers: st.mods,
       accuracy: { dice: dice("attack", "accuracy"), modifiers: mod("accuracy"), surge: got("accuracy"), total: accuracy, need },
       surge: { dice: dice("attack", "surge"), modifiers: mod("surge"), evaded, spent, left: st.left },
       surgesSpent: st.spent,
@@ -175,7 +177,7 @@ export function beginBattle(v: TableView, a: { attackerFigureId: string; target:
     measure: { distance: p.distance, los: true, ranged: p.weapon.type === "ranged" }, applied: false,
     dice: pool.map((d, i) => ({ ...d, face: script.faces[i] ?? 0, rerolled: false })),
     modifiers: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] }, tally: null,
-    steps: { attackSources: p.attackDice.flatMap((d, dieIndex) => (d.source ? [{ dieIndex, source: d.source }] : [])) } as AttackSteps,
+    steps: { attackSources: p.attackDice.flatMap((d, dieIndex) => (d.source ? [{ dieIndex, source: d.source }] : [])), removedAttackDice: p.removedAttackDice, removedDefenseDice: p.removedDefenseDice } as AttackSteps,
   };
   // 行动在宣告时就花掉，和服务器一样。
   const left = (v.action?.actionsLeft ?? 1) - 1;
