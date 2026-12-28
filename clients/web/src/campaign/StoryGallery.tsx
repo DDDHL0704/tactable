@@ -7,7 +7,8 @@ import { zhName } from "../table/labels";
 import { cardIndex } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
-import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
+import { RoundRecap } from "../table/RoundRecap";
+import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
 import { rewardLines, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
 import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
@@ -219,7 +220,7 @@ export function StoryGallery() {
   const page = screen === "shelf" || screen === "setup" || screen === "journey";
   const inBoard = (
     <>
-      {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
+      {screen === "round" && <RoundRecap recap={{ at: "start", round: 3, first: "p2", threat: { from: 5, to: 7 }, scores: [], ready: [], arrivals: [{ owner: "p1", unitDefId: "u-assault", n: 3 }] }} pkg={storyPackage} units={new Map(storyPackage.units.map((u) => [u.id, u]))} seat={seat} seatName={(x) => sideName(book, x)} book={book} hold />}
       {screen === "event" && <StoryComm events={Array.from({ length: Number(q.get("n") ?? 1) }, (_, k) => ({ ...sampleStory.events[0], seq: k }))} objectives={sampleNewObjectives} book={book} seat={seat} round={3} told onDone={() => go({ s: "play" })} />}
     </>
   );

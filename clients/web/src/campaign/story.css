@@ -610,13 +610,14 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 38%;
+  top: 50%;
+  translate: 0 -50%;
   z-index: 6;
-  pointer-events: none;
+  cursor: pointer;
   text-align: center;
-  padding: 16px 0 14px;
+  padding: 18px 16px 16px;
   color: var(--sk-text);
-  animation: rb-life 2.8s ease forwards;
+  animation: rb-life 2.8s linear forwards;
 }
 
 .round-banner.hold {
@@ -625,8 +626,8 @@
 
 @keyframes rb-life {
   0% { opacity: 0; transform: scaleX(0.7); }
-  12% { opacity: 1; transform: scaleX(1); }
-  78% { opacity: 1; transform: scaleX(1); }
+  7% { opacity: 1; transform: scaleX(1); }
+  90% { opacity: 1; transform: scaleX(1); }
   100% { opacity: 0; transform: scaleX(1); }
 }
 
@@ -674,17 +675,55 @@
   vertical-align: -5px;
 }
 
-.rb-threat {
-  margin-top: 10px;
-  font-size: 13px;
-  letter-spacing: 0.14em;
+/* 谁先手跟在回合数后面，用那一方的颜色。 */
+.rb-first {
+  margin-left: 0.6em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.round-banner .p1 { color: var(--p1); }
+.round-banner .p2 { color: var(--p2); }
+
+/* 变了什么：一行一样，名目靠右、内容靠左对齐。 */
+.rb-rows {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+  gap: 10px 18px;
+  margin: 16px 0 0;
+  text-align: left;
+  font-size: 16px;
+}
+
+.rb-rows > div { display: contents; }
+
+.rb-rows dt {
+  text-align: right;
+  font-size: 14px;
   color: var(--sk-text-2);
 }
 
-.rb-threat b {
-  font: 600 18px/1 var(--st-cond);
-  letter-spacing: 0;
-  color: var(--side-p1);
+.rb-rows dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+}
+
+.rb-rows b { font: 700 22px/1 var(--st-cond); }
+
+.rb-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rb-unit .duel-art {
+  width: 34px;
+  height: 34px;
 }
 
 /* ---------- 剧本：指挥官方随时能翻的整份事件 ---------- */

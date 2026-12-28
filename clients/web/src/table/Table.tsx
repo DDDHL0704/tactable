@@ -55,6 +55,8 @@ import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { useBursts } from "./bursts";
+import { RoundRecap } from "./RoundRecap";
+import { useRecap } from "./recap";
 import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -987,8 +989,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
   const news = useStoryNews(live);
   const storyOn = news.told && !stageOn;
+  // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
+  const { recap, open: openRound, done: closeRecap } = useRecap(live);
+  const recapOn = recap !== null && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
-  const hits = useBursts(live, moments, stageOn || storyOn, conditions);
+  const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
   const bursts = useMemo(
     () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: figureName(live.figures.find((f) => f.id === b.id), units).replace(/^\?$/, "") } : b)),
     [hits.list, units],
@@ -997,6 +1002,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
   useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
+  useLayoutEffect(() => follow?.hold("round", recapOn), [follow, recapOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
@@ -1556,6 +1562,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}
@@ -1563,6 +1570,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           hold={armiesShown}
           news={news}
           busy={stageOn}
+          onStart={openRound}
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}

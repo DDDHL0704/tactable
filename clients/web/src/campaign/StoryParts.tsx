@@ -204,24 +204,6 @@ export function SkipTale({ book, seat, story, onDone }: { book?: Storybook | nul
   );
 }
 
-/** 回合开始的横幅，几秒后自己淡出（hold 时常驻，给样例页截图用）。放在地图区域里。 */
-export function RoundBanner(props: { book?: Storybook | null; seat: Seat | null; round: number; threat?: { from: number; to: number } | null; hold?: boolean; onDone?: () => void }) {
-  const { book, seat, round, threat, hold, onDone } = props;
-  const s = skin(book, seat, hold ? "round-banner hold" : "round-banner");
-  return (
-    <div className={s.className} style={s.style} role="status" onAnimationEnd={(e) => e.target === e.currentTarget && onDone?.()}>
-      <p className="rb-no">
-        第 <b>{round}</b> 回合
-      </p>
-      {threat && threat.to !== threat.from && (
-        <p className="rb-threat">
-          威胁值 <b>{threat.from}</b> → <b>{threat.to}</b>
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** 一次触发常连着几条：流程步骤并进后面有正文的那一页，只列它做了什么，不单独占一页让人点。 */
 function commPages(events: StoryEvent[]) {
   const pages: { event: StoryEvent; actions: string[] }[] = [];

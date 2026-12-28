@@ -119,7 +119,7 @@ export class Follower {
     if (this.queue.length) this.show(this.live, this.queue.at(-1)!.beat, true);
   }
 
-  /** 先停在这一步：正在看结果（stage）、念剧情（story）、人不在这一页（away）。 */
+  /** 先停在这一步：正在看结果（stage）、念剧情（story）、说换轮变了什么（round）、人不在这一页（away）。 */
   hold(why: string, on: boolean) {
     if (on) this.held.add(why);
     else if (this.held.delete(why) && why !== "away") this.until = Math.max(this.until, this.now() + AFTER_PANEL);

@@ -9,7 +9,7 @@ import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "
 import type { StoryNews } from "./storyNews";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { ScriptBook } from "./ScriptBook";
-import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
+import { Briefing, MissionEnd, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
 /** 顶栏要它重新打开简报、结局，或指挥官方要看剧本时传进来；n 每次不同，同一个请求点两次也能再开。 */
 export type StoryAsk = { what: "brief" | "end" | "script"; n: number };
@@ -27,6 +27,7 @@ export function StoryLayer({
   hold,
   news,
   busy,
+  onStart,
   onSettle,
   onConfirm,
   onResolveChoice,
@@ -40,6 +41,8 @@ export function StoryLayer({
   news: StoryNews;
   /** 攻击、检定的过程面板还开着：看完结果、点了“继续”再说剧情和结局。 */
   busy?: boolean;
+  /** 第一次关了简报，开局。 */
+  onStart: () => void;
   onSettle: () => void;
   /** 服务器自动结束的任务：按最新预填直接结算（见 MissionEnd）。 */
   onConfirm?: () => Promise<string | null>;
@@ -66,19 +69,9 @@ export function StoryLayer({
     setBrief(!settled && !localStorage.getItem(`story-brief:${key}`));
   }, [key, settled]);
 
-  // 回合横幅：回合数变大才出（撤销结束回合不出），开局那一回合在关简报时出。威胁值取结束回合前后两次推送的差。
-  const threat = view.trackers.find((t) => t.id === "threat")?.value ?? null;
-  const last = useRef({ round: view.round, threat });
-  const [banner, setBanner] = useState<{ round: number; threat: { from: number; to: number } | null } | null>(null);
-  useEffect(() => {
-    const prev = last.current;
-    if (view.round > prev.round) setBanner({ round: view.round, threat: prev.threat !== null && threat !== null ? { from: prev.threat, to: threat } : null });
-    last.current = { round: view.round, threat };
-  }, [view.round, threat]);
-
   const closeBrief = () => {
-    // 第一次关简报就是开局，补出当前回合的横幅；之后从顶栏重开简报再关，不再出。
-    if (!localStorage.getItem(`story-brief:${key}`)) setBanner({ round: view.round, threat: null });
+    // 第一次关简报就是开局，报一声第几回合、谁先手；之后从顶栏重开简报再关，不再出。
+    if (view.mode === "campaign" && !localStorage.getItem(`story-brief:${key}`)) onStart();
     localStorage.setItem(`story-brief:${key}`, "1");
     setBrief(false);
   };
@@ -212,7 +205,6 @@ export function StoryLayer({
       )}
       {scriptOpen && story && script && !veil && <ScriptBook script={script} story={story} pkg={pkg} book={book} onClose={() => setScriptOpen(false)} />}
       {!brief && !busy && fresh.length > 0 && <StoryComm events={fresh} objectives={news.objectives} book={book} seat={seat} round={view.round} reasons={news.reasons} told={told} onDone={markRead} />}
-      {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
     </>
   );
 }
