@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 
 const look = (view) => ({ view, pkg: attackPackage, units: new Map(attackPackage.units.map((u) => [u.id, u])), tokenDefs: new Map(attackPackage.tokens.map((t) => [t.id, t])), doors: [] });
@@ -114,4 +114,9 @@ test("样例里每个能打的目标都有预览", () => {
     const option = view.action.available[0];
     for (const id of option.targetIds) assert.ok(attackPreview(view, { attackerFigureId: view.action.figureId, target: { kind: "figure", id } }).odds, `${seat} ${id}`);
   }
+});
+
+test("服务器的规则文字：去掉【】，没算进去的不写两遍", () => {
+  assert.equal(unquoted("+1【伤害】"), "+1伤害");
+  assert.equal(uncounted(["未计入可选重掷和双方可选的响应。", "巡逻兵可以重掷 1 颗骰"]), "可选重掷和双方可选的响应；巡逻兵可以重掷 1 颗骰");
 });

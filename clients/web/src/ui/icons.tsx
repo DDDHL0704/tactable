@@ -91,6 +91,13 @@ export const IconRecenter = ({ size }: P) => (
   </svg>
 );
 
+/** 朝下的尖角，展开时由样式翻过来。 */
+export const IconChevron = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M3.5 6l4.5 4.5L12.5 6" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 export const IconSound = ({ size, off }: P & { off?: boolean }) => (
   <svg {...box(size)}>
     <path d="M2.5 6v4H5l3.5 3V3L5 6H2.5Z" fill="currentColor" />

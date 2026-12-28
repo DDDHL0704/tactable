@@ -1,20 +1,32 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { TableView } from "../api/types";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
-import { attackMeasure, attackPackage, attackPreview, attackView, rollInstead, spendAction, type AttackScene } from "./attackFixture";
+import { attackMeasure, attackPackage, attackPreview, attackView, type AttackScene } from "./attackFixture";
+import { answerBattle, beginBattle } from "./battleFixture";
 import { applyFixtureOp, fixtureCampaignView, fixtureInsertedView, fixturePackage, fixtureView } from "./fixture";
 import { missionPackage, missionPurse, missionView } from "./missionFixture";
+
+/** 还没有逐步明细的服务器：不给 steps，等人重掷时合计也还没算出来。 */
+const plain = (v: TableView): TableView => ({
+  ...v,
+  rolls: v.rolls.map((r) => {
+    const open = !r.applied && v.action?.choice?.rollId === r.id && v.action.choice.kind !== "surge";
+    return { ...r, steps: undefined, tally: open ? { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, dodge: 0, netSurge: 0, netDamage: 0, hit: null } : r.tally };
+  }),
+});
 
 /**
  * 不连服务器的本地样例，只用来调界面。移动范围和测量没有几何库，返回空结果。
  * 默认坐红方；#/fixture/p2 坐蓝方，看英雄方才有的操作（比如领补给箱）。
  * #/fixture/campaign 是战役版（分激活和状态阶段、英雄疲劳），同样可以加 /p2。
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
- * #/fixture/attack 是攻击确认，加 /p2 是英雄方打人；/dice 自己挑骰子，/confirm 效果引出的攻击，/old 服务器没有攻击预览。
+ * #/fixture/attack 是攻击确认和战斗过程，加 /p2 是英雄方打人；/dice 自己挑骰子，/confirm 效果引出的攻击，/old 服务器没有攻击预览和逐步明细，
+ * /watch 是坐着看对方打过来。轮到对方选的，过两秒自己选第一项。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  */
 export function FixtureTable() {
-  const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old))?/.exec(location.hash);
+  const scene = /^#\/fixture\/attack(?:\/(dice|confirm|old|watch))?/.exec(location.hash);
   const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
@@ -27,12 +39,44 @@ export function FixtureTable() {
   // 连着发的操作（比如攻击后自动扣行动）要接在上一步的结果上，不能用渲染时的旧桌面。
   const latest = useRef(view);
   latest.current = view;
+  const past = useRef<TableView[]>([]);
+  const show = (next: TableView) => {
+    past.current.push(latest.current);
+    latest.current = scene?.[1] === "old" ? plain(next) : next;
+    setView(latest.current);
+    return { ok: true, seq: latest.current.seq };
+  };
+  // 对方那一边没有人，替他点：看戏的那一场先等两秒半再打过来。
+  const waiting = view.action?.choice && view.action.waitingFor !== view.you ? view.action.choice.id : null;
+  useEffect(() => {
+    if (!scene || !waiting) return;
+    const t = setTimeout(() => show(answerBattle(latest.current, latest.current.action!.choice!.options![0].id)), 4500);
+    return () => clearTimeout(t);
+  }, [waiting]);
+  useEffect(() => {
+    if (scene?.[1] !== "watch") return;
+    const t = setTimeout(() => show(beginBattle(latest.current, { attackerFigureId: "f9", target: { kind: "figure", id: "f4" }, weaponCardId: "w1" })), 2500);
+    return () => clearTimeout(t);
+  }, []);
   const actions: TableActions = {
     do: async (raw) => {
-      const declared = raw.type === "attack.declare";
-      const op = declared ? rollInstead(latest.current, raw as unknown as Parameters<typeof rollInstead>[1]) : raw;
-      const r = applyFixtureOp(latest.current, op);
-      latest.current = declared ? spendAction(r.view) : r.view;
+      if (scene && raw.type === "attack.declare") return show(beginBattle(latest.current, raw as unknown as Parameters<typeof beginBattle>[1]));
+      if (scene && raw.type === "choice.resolve") {
+        const choice = latest.current.action?.choice;
+        if (choice?.kind !== "attack.confirm") return show(answerBattle(latest.current, raw.optionId as string));
+        const a = choice.attack!;
+        return raw.optionId === "attack"
+          ? show(beginBattle({ ...latest.current, action: { ...latest.current.action!, choice: undefined } }, { attackerFigureId: a.attackerFigureId, target: a.target!, weaponCardId: a.weaponCardId ?? undefined }))
+          : show({ ...latest.current, seq: latest.current.seq + 1, action: { ...latest.current.action!, waitingFor: null, choice: undefined } });
+      }
+      if (scene && raw.type === "undo" && past.current.length) {
+        const back = past.current.pop()!;
+        latest.current = { ...back, seq: latest.current.seq + 1 };
+        setView(latest.current);
+        return { ok: true, seq: latest.current.seq };
+      }
+      const r = applyFixtureOp(latest.current, raw);
+      latest.current = r.view;
       setView(latest.current);
       return r.result;
     },

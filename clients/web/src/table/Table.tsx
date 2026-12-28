@@ -49,6 +49,7 @@ import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
+import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -135,13 +136,20 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
   // 这一步的变化：短动画和音效。不在这一页时只响“轮到你”，掷骰、命中这些不出声。
   const moments = useMoments(live, connection === "online");
+  // 正在打的这次攻击。双方看到的是同一份，分出胜负也要先看完，所以不按座位。
+  const battle = useBattle(live);
+  // 刚打完的攻击由过程面板演到目标那一行再响，这里不抢着响。
+  const cuedBattle = useRef<string | null>(null);
   useEffect(() => {
     if (!moments || document.hidden) return;
     const after = reducedMotion() ? 0 : moments.after;
+    const ended = battle.roll?.applied && !battle.review ? battle.roll.id : null;
+    const staged = ended !== null && ended !== cuedBattle.current;
+    cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
     if (moments.doors.some((d) => d.at === moments.at)) playCue("door");
-    if (moments.defeat) playCue("defeat", after);
-    else if (moments.hurt.some((h) => h.at === moments.at)) playCue("hit", after);
+    if (moments.defeat && !staged) playCue("defeat", after);
+    else if (!staged && moments.hurt.some((h) => h.at === moments.at)) playCue("hit", after);
     if (moments.round) playCue("round");
   }, [moments]);
   // 轮到自己（激活、待选、部署、换轮）时提醒：标签页标题、图标加点、响一声。排在上面的音效后面，不和它们叠在一起。
@@ -531,10 +539,13 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
     setAim({ attackerId, target, cell });
   };
   /** 确认面板里点了“攻击”，到这里才提交。没成功时面板留着，还在选目标。 */
+  // 上一次点“攻击”的时刻：过程面板接在确认面板原位，不再弹一次。
+  const struckAt = useRef(-Infinity);
   const strike = async (attackerId: string, target: AttackTarget, order: AttackOrder) => {
     const a = view.figures.find((f) => f.id === attackerId);
     if (!a) return false;
     pickedDice.current = [...(order.attackDice ?? [])];
+    struckAt.current = performance.now();
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
     let sent: Promise<boolean>;
     if (view.action && attackerId === view.action.figureId) {
@@ -917,6 +928,12 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
       },
     };
   })();
+  // 过程面板：打到一半要在地图上选的（推到哪格、波及谁），或者正在给插进来的攻击选目标，就先让出地图。
+  const pendingChoice = live.action?.choice;
+  const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
+  const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // 这个待选就是正在打的这次攻击里的，在过程面板里选。
+  const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
   // 能互动的区域（#1147）：整块标在地图上，点其中任一格都是对这块区域互动；没有区域时是空的，照旧只有门、标记物、棋子。
   const interactRegions = interactTargets?.targetRegions ?? [];
@@ -1443,6 +1460,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
           askReason={askReason}
           askFix={askFix}
           pin={pin}
+          choiceOnStage={choiceOnStage}
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
@@ -1495,7 +1513,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
             onClose={() => setSettling(false)}
           />
         )}
-        {winner && winner !== winSeen && <SkirmishEnd view={live} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
+        {winner && winner !== winSeen && !battle.roll && <SkirmishEnd view={live} goal={VICTORY} onClose={() => setWinSeen(winner)} />}
         {ask && (
           <ReasonAsk
             key={fixKey(ask.op)}
@@ -1509,7 +1527,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
           />
         )}
         <Notices view={view} />
-        {foeStep && (
+        <BattleStrip battle={battle} look={{ view: live, pkg, units, tokenDefs, doors }} />
+        {foeStep && !stageOn && !battle.folded && (
           <p key={foeStep.key} className={`foe-step ${foeStep.seat}`}>
             {foeStep.summary.slice(0, 3).map((s, i) => (
               <span key={i}>{s}</span>
@@ -1529,6 +1548,8 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
                 onExpand={narrow ? shutDetails : undefined}
                 fold={narrow && Boolean(benchOn || tokenOn)}
                 slot={diceSlot}
+                onBattle={battle.open}
+                playing={(battle.review ? null : battle.roll?.id) ?? battle.folded?.id ?? null}
               />
             )}
           </div>
@@ -1627,7 +1648,19 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
-      {confirming && (
+      {stageOn && (
+        <BattleStage
+          battle={battle}
+          look={{ view: live, pkg, units, tokenDefs, doors }}
+          choice={choiceOnStage ? pendingChoice! : null}
+          panel={choiceOnStage && <ChoicePanel key={pendingChoice!.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={seatName} sending={choiceSending !== null} onResolve={resolveChoice} onHover={setHoverOption} at={() => null} />}
+          sending={choiceSending !== null}
+          onResolve={resolveChoice}
+          name={seatName}
+          still={performance.now() - struckAt.current < 3000}
+        />
+      )}
+      {confirming && !stageOn && (
         <AttackConfirm
           key={confirming.key}
           look={{ view, pkg, units, tokenDefs, doors }}
@@ -2077,6 +2110,7 @@ function StatusHud({
   askReason,
   askFix,
   pin,
+  choiceOnStage,
   choiceSending,
   onResolveChoice,
   onHoverChoice,
@@ -2115,6 +2149,8 @@ function StatusHud({
   askFix: (next: (open?: Op) => Fix | null) => void;
   /** 给操作记上点这一下时看到的桌面序号；要二次确认的在第一下就记。 */
   pin: (op: Op) => Op;
+  /** 待选已经摆在战斗过程面板里，状态条上不再重复。 */
+  choiceOnStage: boolean;
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
   onHoverChoice: (optionId: string | null) => void;
@@ -2469,7 +2505,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} />
+      {!choiceOnStage && <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} />}
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>

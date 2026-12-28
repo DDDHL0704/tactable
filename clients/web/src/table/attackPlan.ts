@@ -45,11 +45,11 @@ function figureSide(f: Figure, { view, pkg, units }: Lookup): Combatant {
   };
 }
 
-/** 攻击目标是谁；目标已经不在桌上时是 null，面板跟着收起。 */
-export function combatant(target: AttackTarget, look: Lookup): Combatant | null {
+/** 攻击目标是谁；目标已经不在桌上时是 null，面板跟着收起。gone 为真时刚被打倒的棋子也算（战斗过程要接着画它）。 */
+export function combatant(target: AttackTarget, look: Lookup, gone = false): Combatant | null {
   if (target.kind === "figure") {
     const f = look.view.figures.find((x) => x.id === target.id);
-    return f && !f.defeated && f.x !== null ? figureSide(f, look) : null;
+    return f && (gone || (!f.defeated && f.x !== null)) ? figureSide(f, look) : null;
   }
   if (target.kind === "token") {
     const t = look.view.tokens.find((x) => x.id === target.id);
@@ -189,3 +189,9 @@ export const hitOdds = (hit: number) => (hit >= 1 - 1e-9 ? "必中" : hit <= 1e-
 
 /** 骰子的短名：内容包里叫“蓝骰”，方块里只写“蓝”。 */
 export const dieShort = (def: { name: string; nameZh?: string | null } | undefined) => (def ? zhName(def).replace(/骰$/, "") || zhName(def) : "?");
+
+/** 服务器的规则文字给关键字套了【】，面板里旁边就有图标，不用再套。 */
+export const unquoted = (text: string) => text.replace(/[【】]/g, "");
+
+/** 没算进预览的那几句。前面已经写了“没算进去”，服务器句子开头的“未计入”就不重复。 */
+export const uncounted = (notes: string[]) => notes.map((n) => n.replace(/^未计入/, "").replace(/。$/, "")).join("；");

@@ -1,7 +1,7 @@
 // 攻击确认面板的样例（#/fixture/attack），没有后端时用来看画面。内容全部是原创占位。
 // 预览数字是用演示骰子逐面枚举好的固定数据，不在页面里现算。
 
-import type { ActionContext, AttackPreview, AttackPreviewRequest, AttackTarget, ContentPackage, Figure, Measure, MeasureTarget, Seat, TableView } from "../api/types";
+import type { ActionContext, AttackPreview, AttackPreviewRequest, ContentPackage, Figure, Measure, MeasureTarget, Seat, TableView } from "../api/types";
 import { fixtureCampaignView, fixturePackage } from "./fixture";
 
 export const attackPackage: ContentPackage = {
@@ -73,10 +73,11 @@ function board(seat: Seat, gunner: boolean): TableView {
   };
 }
 
-export type AttackScene = "attack" | "dice" | "confirm" | "old";
+export type AttackScene = "attack" | "dice" | "confirm" | "old" | "watch";
 
-/** old 是服务器还没有攻击预览的样子。confirm 是效果引出的攻击停在掷骰前。 */
-export function attackView(scene: AttackScene, seat: Seat): TableView {
+/** old 是服务器还没有攻击预览和逐步明细的样子。confirm 是效果引出的攻击停在掷骰前。watch 是坐在红方看蓝方打过来。 */
+export function attackView(scene: AttackScene, you: Seat): TableView {
+  const seat = scene === "watch" ? "p2" : you;
   const gunner = scene === "dice";
   const who = seat === "p2" ? { group: "g5", figure: "f9" } : gunner ? { group: "g7", figure: "f11" } : { group: "g1", figure: "f1" };
   const targetIds = seat === "p2" ? ["f4", "f12", "v:10,4"] : ["f7", "f9", "k2"];
@@ -87,7 +88,9 @@ export function attackView(scene: AttackScene, seat: Seat): TableView {
       weapons: seat === "p2" ? [{ cardId: "w1", label: "长管步枪", targetIds }, { cardId: "w2", label: "工兵铲", targetIds: ["f4"] }] : null,
     }],
   };
-  const view: TableView = { ...board(seat, gunner), you: seat, activation: { groupId: who.group, seat, actionsLeft: 2, figureId: who.figure, doneFigureIds: [] }, action };
+  const view: TableView = { ...board(seat, gunner), you, activation: { groupId: who.group, seat, actionsLeft: 2, figureId: who.figure, doneFigureIds: [] }, action };
+  // 看着挨打的这一场打得死人。
+  if (scene === "watch") return { ...view, figures: view.figures.map((f) => (f.id === "f4" ? { ...f, damage: 6 } : f)) };
   if (scene !== "confirm") return view;
   return {
     ...view,
@@ -150,23 +153,4 @@ export function attackMeasure(v: TableView, from: MeasureTarget, to: MeasureTarg
   if (!a || !b || a.x === null || a.y === null || b.x === null || b.y === null) return { distance: null, adjacent: false, los: false, losLines: null };
   const distance = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
   return { distance, adjacent: distance === 1, los: !(b.x === 4 && b.y === 5), losLines: null };
-}
-
-/** 样例里自动攻击没有结算，改成手动掷骰让画面走下去。 */
-export function rollInstead(v: TableView, r: { attackerFigureId: string; target: AttackTarget; weaponCardId?: string }) {
-  const p = attackPreview(v, r);
-  return {
-    type: "attack.roll", attackerFigureId: r.attackerFigureId, target: r.target, ...(r.target.kind === "figure" ? { targetFigureId: r.target.id } : {}),
-    attackDice: p.attackDice.map((d) => d.dieId), defenseDice: p.defenseDice.map((d) => d.dieId),
-  };
-}
-
-/** 打完扣一个行动，和服务器一样；行动用完就没有“攻击”可点了。 */
-export function spendAction(v: TableView): TableView {
-  const left = (v.action?.actionsLeft ?? 1) - 1;
-  return {
-    ...v,
-    activation: v.activation && { ...v.activation, actionsLeft: left },
-    action: v.action && { ...v.action, actionsLeft: left, waitingFor: null, choice: undefined, available: v.action.available?.map((o) => ({ ...o, enabled: left > 0 })) },
-  };
 }
