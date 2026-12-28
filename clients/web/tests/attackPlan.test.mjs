@@ -75,7 +75,7 @@ test("骰子和加成写来源，攻防两边分开；自带的骰子不列", ()
   assert.deepEqual(extras("defense", preview).map((x) => x.text), ["掩护", "+1 格挡，任务规则"]);
 });
 
-test("被拿掉的骰子：攻防分开，同一来源的并在一起，画成划掉的样子；不知道来源就只有骰子", () => {
+test("被拿掉的骰子：攻防分开，同一来源的并在一起，写少几颗；不知道来源就只有骰子", () => {
   const removed = { removedAttackDice: [{ dieId: "a" }], removedDefenseDice: [{ dieId: "d", source: "任务规则" }, { dieId: "d", source: "任务规则" }, { dieId: "d" }] };
   assert.deepEqual(removedDice("defense", removed).map((x) => [x.dieId, x.count, x.text, x.gone]), [["d", 2, "任务规则", true], ["d", 1, "", true]]);
   assert.deepEqual(removedDice("attack", removed).map((x) => [x.dieId, x.count, x.text]), [["a", 1, ""]]);
@@ -90,8 +90,7 @@ test("被拿掉的骰子：攻防分开，同一来源的并在一起，画成�
   const dice = [{ id: "d", name: "Black", nameZh: "黑骰", color: "#222222", pool: "defense", faces: [] }];
   const html = renderToStaticMarkup(createElement(Extras, { items: removedDice("defense", removed), dice }));
   const rows = html.split("<li>").slice(1);
-  assert.deepEqual(rows.map((r) => r.split("少掷一颗黑骰").length - 1), [4, 2]); // 每颗写两处：读屏和指着时的提示
-  assert.deepEqual(rows.map((r) => r.replace(/<[^>]*>/g, "")), ["黑黑任务规则", "黑"]);
+  assert.deepEqual(rows.map((r) => r.replace(/<[^>]*>/g, "")), ["−2黑骰任务规则", "−1黑骰"]);
 });
 
 test("大型目标默认瞄准看得见的最近一格，一样近时用点中的", () => {

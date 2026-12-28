@@ -70,15 +70,21 @@ export function Extras({ items, dice }: { items: Extra[]; dice: DieDef[] }) {
         const def = dice.find((d) => d.id === x.dieId);
         return (
           <li key={x.key}>
-            {x.gone
-              ? Array.from({ length: x.count }, (_, i) => (
-                  <span key={i} className={`${dieClass(def)} gone`} style={dieStyle(def)} role="img" aria-label={`少掷一颗${def ? zhName(def) : "骰子"}`} title={`少掷一颗${def ? zhName(def) : "骰子"}`}>
-                    {dieShort(def)}
-                  </span>
-                ))
-              : def && <i className="duel-swatch" style={{ background: def.color }} title={zhName(def)} />}
-            {!x.gone && x.count > 1 && `${x.count} 颗，`}
-            {x.text}
+            {x.gone ? (
+              <>
+                −{x.count}
+                <span className={`${dieClass(def)} gone`} style={dieStyle(def)}>
+                  {def ? zhName(def) : "骰子"}
+                </span>
+                {x.text}
+              </>
+            ) : (
+              <>
+                {def && <i className="duel-swatch" style={{ background: def.color }} title={zhName(def)} />}
+                {x.count > 1 && `${x.count} 颗，`}
+                {x.text}
+              </>
+            )}
           </li>
         );
       })}
