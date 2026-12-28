@@ -1159,10 +1159,17 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     : undefined;
   const askedFor = view.figures.find((f) => f.id === view.action?.choice?.figureId && f.x !== null);
   // 对方刚动过的地方，镜头跟过去；轮到自己走棋子了就不管它。
-  // 剧情里上场的、打开的先带过去看，自己的棋子正在行动也一样；接着做下一步就回来。
+  // 剧情里上场的、打开的先带过去看，自己的棋子正在行动也一样；看上三秒，或接着做下一步，就回来。
+  const [looked, setLooked] = useState(0);
+  const coming = hits.cells.length > 0 && looked !== hits.at;
+  useEffect(() => {
+    if (!coming) return;
+    const t = window.setTimeout(() => setLooked(hits.at), 3000);
+    return () => window.clearTimeout(t);
+  }, [coming, hits.at]);
   // 对方那几步放完、轮到自己挑谁行动时也不再跟着：最后一步还记着，不撤掉的话镜头一直停在对方那边。
   const myPick = awaitingMe(live) && !view.action?.figureId;
-  const beatCells = hits.cells.length ? hits.cells : !mover && !myPick && follow?.beat?.cells.length ? follow.beat.cells : undefined;
+  const beatCells = coming ? hits.cells : !mover && !myPick && follow?.beat?.cells.length ? follow.beat.cells : undefined;
   // 攻击结算完、还有移动点：接下来要点的是可落格，不再只顾着露出交战双方。
   const walkOn = Boolean(mover && walkCells && fightRoll?.applied);
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
@@ -1453,7 +1460,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !hits.cells.length ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
+            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             settled: !glide && awaitingMe(live) !== null,
