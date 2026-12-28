@@ -36,8 +36,9 @@ internal sealed partial class BoardActions
                 throw new OperationError(blocked);
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
             var geometry = TableGeometry.For(board, room.Package, attacker);
-            var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
-            AttackWeapon[] weapons = ScenarioAttack(attacker) is null ? CarriedWeapons(attacker).ToArray() : [];
+            var scenario = ScenarioAttack(attacker);
+            var attackDef = scenario?.Attack ?? (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
+            AttackWeapon[] weapons = scenario is null ? CarriedWeapons(attacker).ToArray() : [];
             var weapon = input.OptionalText("weaponCardId") is { } cardId
                 ? RequireWeapon(weapons, cardId)
                 : weapons.Length == 1 ? weapons[0] : null;
