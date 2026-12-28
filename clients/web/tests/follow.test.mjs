@@ -127,7 +127,10 @@ test("走路说走了几格，不写坐标；说得出是谁", () => {
   const steps = foeTurn(first);
   const { step } = beatOf(first, steps[0], "p1");
   assert.deepEqual(beatLines(step, { view: steps[0], units }), ["巡逻兵 1 移动 3 格"]);
-  assert.equal(actorOf(step, steps[0]).id, "f9");
+  assert.equal(actorOf(step, { view: steps[0], units }).id, "f9");
   const scout = beatOf(steps[3], steps[4], "p1").step;
-  assert.equal(actorOf(scout, steps[4]).id, "f7");
+  assert.equal(actorOf(scout, { view: steps[4], units }).id, "f7");
+  // 开门的战报只有字：认开头的名字；没写棋子的就没有头像。
+  assert.equal(actorOf(beatOf(steps[0], steps[1], "p1").step, { view: steps[1], units }).id, "f9");
+  assert.equal(actorOf({ ...step, lines: [{ ...step.lines[0], movement: undefined }], summary: ["部署 重装兵 ×1 到北门"] }, { view: steps[0], units }), undefined);
 });
