@@ -19,6 +19,9 @@ public sealed class CommandPlayTests
     [InlineData("attack.declare", "defender", "防守时才能用")]
     [InlineData("attack.declare", "both", "攻击或防守时才能用")]
     [InlineData("activation.end", "support", "激活结束时才能用")]
+    [InlineData("figure.beforeDisplacement", "mover", "移动结束、压到别的棋子时才能用")]
+    [InlineData("effect.after", "effectUser", "牌面写的能力结算后才能用")]
+    [InlineData("effect.after", "exchange", "牌面写的能力结算后才能用")]
     public async Task ResponseReasonMatchesPreviewAndSubmission(string timing, string? role, string reason)
     {
         await using var game = new SkirmishOpeningTests.Game();
@@ -26,12 +29,14 @@ public sealed class CommandPlayTests
         var card = new CardDef("signal", "信号", "command", 0, null, null, null)
         {
             CommandWindow = role is null ? timing : null,
-            CommandUser = role is null ? null : new(null, null, null) { AnyFigure = true }
+            CommandUser = role is null ? null : new(null, null, null) { AnyFigure = role != "mover", Massive = role == "mover" }
         };
         string[] roles = role switch { null => [], "both" => ["attacker", "defender"], _ => [role] };
+        var operation = role == "exchange" ? """{"type":"returnExchangePayment"}"""
+            : """{"type":"draw","deck":"source.deck","count":1,"visibility":"owner"}""";
         var effects = roles.Select(response => JsonSerializer.Deserialize<EffectDef>($$"""
             {"id":"signal-{{response}}","schemaVersion":1,"source":{"kind":"card","ref":"signal","commandResponse":"{{response}}"},
-             "mode":"triggered","timing":["{{timing}}"],"operations":[{"type":"draw","deck":"source.deck","count":1,"visibility":"owner"}]}
+             "mode":"triggered","timing":["{{timing}}"],"operations":[{{operation}}]}
             """, Database.Json)!).ToArray();
         await game.Join(demo with { Cards = [.. demo.Cards, card], Effects = effects });
         await game.Group("p1", 3);

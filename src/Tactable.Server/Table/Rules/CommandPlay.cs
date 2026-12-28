@@ -121,9 +121,8 @@ internal static partial class CommandPlay
             "ending" => "激活结束时",
             "groupEnd" => "整组激活结束时",
             "afterSpecial" => "特殊行动结束后",
-            "effectUser" => "单位主动能力结算后",
-            "exchange" => "双方弃牌后",
-            "mover" => "移动推离前",
+            "effectUser" or "exchange" => "牌面写的能力结算后",
+            "mover" => "移动结束、压到别的棋子时",
             "nonUniqueGroupDefeated" => "本方非唯一部署组全灭时",
             "support" => e.Timing[0] switch
             {
