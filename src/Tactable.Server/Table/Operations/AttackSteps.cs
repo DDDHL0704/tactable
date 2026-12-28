@@ -48,7 +48,7 @@ internal sealed partial class BoardActions
         if (position.Borrowed is { Accuracy: not 0 } borrowed)
             result.Add(new("accuracy", borrowed.Accuracy, "借位攻击"));
         foreach (var stat in board.Effects.Stats.Where(s => s.FigureId == attackerId && s.Stat == "accuracy"))
-            result.Add(new("accuracy", stat.Delta, stat.SourceLabel ?? "攻击效果"));
+            result.Add(new("accuracy", stat.Delta, stat.Origin?.AttackLabel(CurrentAttack) ?? stat.SourceLabel ?? "攻击效果"));
         return [.. result];
 
         void AddConditions(string? id, ConditionRollRole role)
@@ -89,7 +89,10 @@ internal sealed partial class BoardActions
             prior = prior with { Others = latest.Others, Conditions = latest.Conditions };
         var spent = purchases ?? prior?.SurgesSpent ?? [];
         var m = roll.Modifiers;
-        var mods = CurrentAttack.StepModifiers.Concat(CurrentAttack.ResultSources).ToArray();
+        // 追加攻击给的初始修正先于目标选择，等目标确定后再写来源。旧存档已写好的来源保持原样。
+        var mods = CurrentAttack.StepModifiers
+            .Select(b => b.Source is null ? b with { Source = CurrentAttack.ExtraLabel ?? "追加攻击" } : b)
+            .Concat(CurrentAttack.ResultSources).ToArray();
         var totals = Bonuses(new(m.Damage, m.Surge, m.Accuracy, m.Block, m.Evade, EffectivePierce(m), m.Dodge));
         var remaining = totals.Concat(mods.Select(b => b with { Amount = -b.Amount }))
             .GroupBy(b => b.Field).Select(g => new AttackBonus(g.Key, g.Sum(b => b.Amount),

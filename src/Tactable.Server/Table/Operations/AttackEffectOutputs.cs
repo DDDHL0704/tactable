@@ -66,20 +66,20 @@ internal sealed partial class BoardActions
         List<string> attackDice = [.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice];
         List<string> defenseDice = [.. baseDefenseDice, .. CurrentAttack.DefenseDice];
         var sources = trace?.Sources;
-        sources?.AddRange(Enumerable.Repeat(attribute?.Source?.For(null)?.Label, baseDice.Length));
-        sources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraSource ?? "追加攻击", CurrentAttack.AttackDice.Length));
+        sources?.AddRange(Enumerable.Repeat(attribute?.Source?.AttackLabel(CurrentAttack), baseDice.Length));
+        sources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraLabel ?? "追加攻击", CurrentAttack.AttackDice.Length));
         sources?.AddRange(Enumerable.Repeat("专注", offense.Modifier.AddedDice.Length));
         List<string?>? defenseSources = sources is null ? null : [];
         if (CurrentAttack.ClearDefenseDice)
         {
             foreach (var die in defenseDice)
-                trace?.RemovedDefense.Add(new(die, CurrentAttack.ExtraSource));
+                trace?.RemovedDefense.Add(new(die, CurrentAttack.ExtraLabel));
             defenseDice.Clear();
         }
         else
         {
             defenseSources?.AddRange(Enumerable.Repeat<string?>(null, baseDefenseDice.Length));
-            defenseSources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraSource ?? "追加攻击", CurrentAttack.DefenseDice.Length));
+            defenseSources?.AddRange(Enumerable.Repeat(CurrentAttack.ExtraLabel ?? "追加攻击", CurrentAttack.DefenseDice.Length));
         }
         ApplyAttackDicePool(attackDice, defenseDice, outputs, trace, defenseSources);
         sources?.AddRange(defenseSources!);
@@ -102,7 +102,7 @@ internal sealed partial class BoardActions
                 continue;
 
             var labels = dice == attack ? trace?.Sources : defenseSources;
-            var publicLabel = output.Source?.For(null)?.Label;
+            var publicLabel = output.Source?.AttackLabel(CurrentAttack);
             var source = publicLabel ?? "攻击效果";
             switch (output.Type)
             {
@@ -429,7 +429,7 @@ internal sealed partial class BoardActions
         var chooserSeat = choice.Output.Arguments.TryGetValue("chooseSeat", out var chooser)
             ? chooser.GetString()! : choice.Output.Seat ?? seat;
         foreach (var index in choice.Selected)
-            NoteReroll(index, choice.Roller ?? chooserSeat, choice.Output.Source?.For(null)?.Label ?? "效果重掷",
+            NoteReroll(index, choice.Roller ?? chooserSeat, choice.Output.Source?.AttackLabel(CurrentAttack) ?? "效果重掷",
                 roll.Dice[index].Face, dice[index].Face);
         SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         return OfferRerollResponse(rules, roll, choice.Roller ?? chooserSeat, choice.Selected, choice.Timing, choice.WithinWindow,
@@ -503,7 +503,7 @@ internal sealed partial class BoardActions
         {
             var before = modifiers;
             Apply(output);
-            changes.AddRange(Changes(before, modifiers, output.Source?.For(null)?.Label ?? "攻击效果"));
+            changes.AddRange(Changes(before, modifiers, output.Source?.AttackLabel(CurrentAttack) ?? "攻击效果"));
             if (locked)
                 break;
         }

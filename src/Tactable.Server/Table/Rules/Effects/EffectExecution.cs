@@ -572,7 +572,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             or "chooseDieFace" or "chooseReplacementFace" or "removeDefenseDieResult" or "lockAttackResults"
             or "spendMarkerForRoll";
 
-    internal ChoiceSource ChoiceSource => new(Rules.ChoiceSource.Of(rules, Source), Audience);
+    internal ChoiceSource ChoiceSource => new(Rules.ChoiceSource.Of(rules, Source), Audience, Source.FigureId);
 
     internal bool OnlyChangesLockedAttackResults() =>
         state.Steps.Count > 0 && state.Steps.All(step => AttackResultChangeBlocked(step.Operation.Type));

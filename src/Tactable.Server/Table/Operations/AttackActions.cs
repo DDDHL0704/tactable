@@ -22,6 +22,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackBonus[] StepModifiers { get; init; } = [];
     public AttackBonus[] ResultSources { get; init; } = [];
     public string? ExtraSource { get; init; }
+    public ChoiceSource? ExtraOrigin { get; init; }
+    internal string? ExtraLabel => ExtraOrigin?.AttackLabel(this) ?? ExtraSource;
     public StepReroll[] StepRerolls { get; init; } = [];
     public bool NeedsConfirmation { get; init; }
     public Cell? RequestedCell { get; init; }
@@ -265,9 +267,9 @@ internal sealed partial class BoardActions
             EffectAttack = effectAttack,
             SourceEffectId = attackSourceEffectId,
             ExtraSource = initialModifiers?.SourceLabel,
+            ExtraOrigin = initialModifiers?.Origin,
             StepModifiers = initialModifiers is { } initial
-                ? Bonuses(new(initial.Damage, initial.Surge, initial.Accuracy, Pierce: initial.Pierce),
-                    initial.SourceLabel ?? "追加攻击") : [],
+                ? Bonuses(new(initial.Damage, initial.Surge, initial.Accuracy, Pierce: initial.Pierce)) : [],
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
             ActionCharge = actionCharge,
@@ -694,7 +696,7 @@ internal sealed partial class BoardActions
                 OfferAttackDieRemoval(rules, attackDice);
                 return;
             }
-            trace.RemovedAttack.Add(new(attackDice[index], state.ExtraSource));
+            trace.RemovedAttack.Add(new(attackDice[index], state.ExtraLabel));
             trace.Sources.RemoveAt(index);
             attackDice.RemoveAt(index);
         }
