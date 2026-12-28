@@ -283,7 +283,10 @@ public sealed class StoryPlacementTests
         using var http = app.CreateClient();
         await Import(http, """
             {"id":"alert","name":"仓库警报","when":{"type":"door","doorId":"north","state":"opened"},
-             "choice":{"seat":"p1","options":["dispatch"],"optional":true}},
+             "choice":{"seat":"p1","options":["dispatch","single-point"],"optional":true}},
+            {"id":"single-point","name":"西侧派遣","mode":"manual","when":{"type":"manual"},"hint":{"text":"西侧派遣"},
+             "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","nearest":true,
+               "origin":{"kind":"deploymentRegions","regionIds":["west"]}}}]},
             {"id":"dispatch","name":"派遣守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"派遣守卫"},
              "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","nearest":true,
                "origin":{"kind":"deploymentRegions","regionIds":["west","east","far"],"nearestToOpenedDoor":true}}}]}
@@ -306,6 +309,8 @@ public sealed class StoryPlacementTests
         var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
         var response = await guard.View(view => view.Seq == opened.Seq, token);
         Assert.Equal("story.event", response.Action.Choice!.Kind);
+        Assert.Null(response.Action.Choice.Options!.Single(o => o.Id == "dispatch").Cell);
+        Assert.Equal(new Cell(4, 4), response.Action.Choice.Options!.Single(o => o.Id == "single-point").Cell);
         var point = await guard.Apply(Resolve(response, "dispatch"), token);
         Assert.Equal("story.placeCell", point.Action.Choice!.Kind);
         Assert.Contains(point.Log, entry => entry.Text.Contains("守卫选择了「派遣守卫」。"));

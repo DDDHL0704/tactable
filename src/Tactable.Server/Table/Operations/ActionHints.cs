@@ -43,8 +43,7 @@ internal sealed partial class BoardActions
     private void ExplainInteraction(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget position, string? reason)
     {
-        if (target.Kind == "token" && !SeesFace(target.Id) || target.Kind == "figure"
-            && !StoryVisibility.CanSeeFigure(board, target.Id, seat))
+        if (target.Kind == "figure" && !StoryVisibility.CanSeeFigure(board, target.Id, seat))
             return;
         var from = MeasureTarget.ForFigure(actor.Id);
         var distance = position.TokenEndpoint is { } end ? geometry.Distance(from, end)
@@ -64,6 +63,7 @@ internal sealed partial class BoardActions
         var label = target.Kind switch
         {
             "door" => "门",
+            "token" when !SeesFace(target.Id) => RequireInteractionToken(target.Id).PublicKind ?? "盖着的标记",
             "token" => TokenLabel(RequireInteractionToken(target.Id)),
             "figure" => "棋子",
             _ => "区域"

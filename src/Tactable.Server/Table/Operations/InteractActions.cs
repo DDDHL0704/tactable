@@ -284,7 +284,11 @@ internal sealed partial class BoardActions
             {
                 if (CanSelectInteraction(figure, candidate))
                     return true;
-                if (ExplainActions && (candidate.Target.Kind != "token" || SeesFace(candidate.Target.Id)))
+                if (!ExplainActions)
+                    return false;
+                if (candidate.Target.Kind == "token" && !SeesFace(candidate.Target.Id))
+                    interactionBlock ??= "当前棋子不符合互动条件";
+                else
                     interactionBlock ??= candidate.Rule.MovementPointCost is { } cost
                         ? $"互动还差 {cost - board.ActionState.MovementPoints} 个移动点"
                         : InteractionCostReason(figure, candidate.Rule);
@@ -528,6 +532,8 @@ internal sealed partial class BoardActions
             return null;
 
         var choices = new List<(InteractionRule Rule, string Label)>();
+        var needsAdjacent = false;
+        var publicRange = false;
         foreach (var definition in definitions)
         {
             if (definition.CarriedByActor != carried)
@@ -549,6 +555,16 @@ internal sealed partial class BoardActions
                     continue;
                 free = definition.FirstFreePerActivation && !used;
             }
+            if (definition.Check is { } usage && (usage.OncePassed || usage.OncePerTarget)
+                && board.Interaction.UsedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
+                continue;
+            // 先排除已经做过的互动，再判断公开的距离，不根据标记正面挑选提示。
+            publicRange |= definition.PublicWhileHidden;
+            if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
+            {
+                needsAdjacent = true;
+                continue;
+            }
             // 只列当前应付的费用。首次免费也在开始互动时记次，检定失败后再试就要付费。
             var movementCost = free ? 0 : definition.MovementPointCost;
             var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
@@ -556,8 +572,6 @@ internal sealed partial class BoardActions
             // 费用不是一个行动时写进名字。有些内容自己已经写了，不重复写。
             if (movementCost is { } cost && !actionLabel.Contains("移动点", StringComparison.Ordinal))
                 actionLabel += cost == 0 ? "（不花行动）" : $"（{cost} 移动点）";
-            if (definition.RequireAdjacent && !geometry.IsAdjacent(MeasureTarget.ForFigure(actor.Id), position.TokenEndpoint!.Value))
-                continue;
             var rule = new InteractionRule(ruleId, position.Kind, action, target.Id,
                 MissionInteractionId: definition.Id, MovementPointCost: movementCost,
                 ActorInTargetRegion: definition.ActorRegionId is { } regionId
@@ -569,8 +583,6 @@ internal sealed partial class BoardActions
                     choices.Add((rule, actionLabel));
                 continue;
             }
-            if ((check.OncePassed || check.OncePerTarget) && board.Interaction.UsedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
-                continue;
             var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
             var face = FigureRules.CurrentFace(unit, actor.IsWounded);
             // 有些门和标记可选多种属性。逐项检查放行资格，并沿用原规则的检定进度。
@@ -634,9 +646,17 @@ internal sealed partial class BoardActions
                     $"{actionLabel}（{AttributeNames.Display(attribute)}检定）"));
             }
         }
+        var options = LegalOptions(geometry, actor, target, position, choices.ToArray(), needsAdjacent);
+        if (strict && options.Length == 0 && target.Kind == "token"
+            && (needsAdjacent || choices.Count > 0 && !SeesFace(target.Id))
+            && (publicRange || SeesFace(target.Id) || RequireInteractionToken(target.Id).PublicKind is not null))
+        {
+            var extended = !needsAdjacent && CampaignSupply.Bonuses(room, board, actor).Any(item => item.ObjectRange > 1);
+            throw new OperationError(extended ? "标记不在互动范围内" : "要走到标记旁边才能互动");
+        }
         if (strict && choices.Count == 0)
             throw new OperationError("当前棋子不符合互动条件");
-        return LegalOptions(geometry, actor, target, position, choices.ToArray());
+        return options;
     }
 
     private bool KnowsFace(TokenView token) => token.FaceUp
@@ -727,13 +747,15 @@ internal sealed partial class BoardActions
 
     private InteractionCandidate[] LegalOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget candidate,
-        (InteractionRule Rule, string Label)[] choices)
+        (InteractionRule Rule, string Label)[] choices, bool needsAdjacent = false)
     {
         var figure = new Figure(actor.Id, actor.Owner, []);
         var range = CampaignSupply.Bonuses(room, board, actor).Select(item => item.ObjectRange).DefaultIfEmpty(1).Max();
         var legal = InteractionEngine.LegalInteractions(geometry, figure, [candidate], choices.Select(choice => choice.Rule).ToArray(), range);
+        // 明确要求相邻的互动已在组装选项时跳过，仍要和其他目标一起比较距离。
         if (ExplainActions && legal.Count == 0)
-            ExplainInteraction(geometry, actor, target, candidate, choices.Length == 0 ? "当前棋子不符合互动条件" : null);
+            ExplainInteraction(geometry, actor, target, candidate,
+                choices.Length == 0 && !needsAdjacent ? "当前棋子不符合互动条件" : null);
         return choices.Where(choice => legal.Any(option => option.Rule.Id == choice.Rule.Id))
             .Select(choice => new InteractionCandidate(target, choice.Rule, choice.Label)).ToArray();
     }

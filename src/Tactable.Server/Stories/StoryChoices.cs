@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
@@ -42,18 +43,88 @@ internal sealed partial class StoryEngine
     private ChoiceOptionView StoryOption(StoryEventDef item, StoryChoiceDef choice, int surcharge)
     {
         var option = new ChoiceOptionView(item.Id, ChoiceLabel(item, choice, surcharge));
-        // 按操作本身找目标，不从标题、触发条件或多个分配动作中猜一个。
-        if (item.Actions is not [var action])
+        if (!StoryVisibility.Allows(item.Audience, choice.Seat) || item.Actions is not { Length: > 0 } actions
+            || actions.Any(action => !StoryVisibility.Allows(action.Audience, choice.Seat)))
             return option;
-        if (action.Type == "token.carry" && CarryRecipient(action) is { } figure
-            && StoryVisibility.CanSeeFigure(board, figure.Id, choice.Seat))
-            return option with { Cell = new(figure.X!.Value, figure.Y!.Value) };
-        if (action.Type is "token.flip" or "token.remove" or "token.reveal"
-            && action.Ref is { } reference && ObjectToken(reference) is { } token
+
+        // 收支不另指地图位置。关门、上锁可能分两步，只有指向同一扇门才标。
+        var targets = actions.Where(a => a.Type is not ("tracker.adjust" or "tracker.set" or "event.skip")).ToArray();
+        if (targets.Length == 0)
+            return option;
+        if (ChoiceDoor(targets[0]) is { } doorId
+            && targets.All(a => ChoiceDoor(a) == doorId)
+            && DoorObjects.Find(board, DoorObjects.Groups(room, board), doorId) is { } door
+            && DoorObjects.Cells(board, door) is [var edgeCell, ..])
+            return option with { Cell = edgeCell };
+        // 几组共用一个部署起点时也能定位，实际落点仍由玩家选。
+        if (ChoiceOrigin(targets[0], choice.Seat) is { } origin
+            && targets.Skip(1).All(a => ChoiceOrigin(a, choice.Seat) == origin)
+            && PackageValidation.IsPlayableCell(board.Map, origin.X, origin.Y))
+            return option with { Cell = origin };
+        if (targets is not [var action])
+            return option;
+
+        var reference = action.Type switch
+        {
+            "token.flip" or "token.remove" or "token.reveal" or "token.move" => action.Ref,
+            "object.set" when action.Target?.Kind == "token" => action.Target.Ref,
+            "token.place" when action.Placement?.Seat == choice.Seat && action.Placement.Origin?.Kind == "token"
+                => action.Placement.Origin.Ref,
+            _ => null
+        };
+        if (reference is not null && ObjectToken(reference) is { } token
             && StoryVisibility.CanSeeToken(state, token.Id, choice.Seat)
             && !board.Interaction.Carriers.ContainsKey(token.Id))
             return option with { Cell = new(token.X, token.Y), TokenId = token.Id };
+
+        if (ChoiceFigure(action) is { } figure && StoryVisibility.CanSeeFigure(board, figure.Id, choice.Seat))
+            return option with { Cell = new(figure.X!.Value, figure.Y!.Value) };
+
         return option;
+    }
+
+    private Cell? ChoiceOrigin(StoryAction action, string seat)
+    {
+        if (action is { Type: "token.place", X: { } x, Y: { } y, FaceUp: not false })
+            return new(x, y);
+        if ((action.Type is "region.setActive" or "deploy.openWindow") && seat == "p1"
+            && Regions.FirstOrDefault(r => r.Id == action.RegionId)?.Cells is [[var col, var row]])
+            return new(col, row);
+        if (action.Type is not ("deploy" or "deploy.reserved") || action.Placement?.Seat != seat)
+            return null;
+        var origin = action.Placement.Origin;
+        if (origin is { Kind: "cell", Cell: [var cx, var cy] })
+            return new(cx, cy);
+        if (origin is { Kind: "deploymentRegions", RegionIds: [var id] }
+            && Regions.FirstOrDefault(r => r.Id == id && r.Deployment?.Seat == seat)?.Cells is [[var dx, var dy], ..])
+            return new(dx, dy);
+        return null;
+    }
+
+    private static string? ChoiceDoor(StoryAction action) => action.Type switch
+    {
+        "door.set" => action.DoorId,
+        "object.set" when action.Target?.Kind == "door" => action.Target.DoorId,
+        _ => null
+    };
+
+    private FigureView? ChoiceFigure(StoryAction action)
+    {
+        if (action.Type == "token.carry")
+            return CarryRecipient(action);
+        if (action.Type == "moveAction.reducePoints" && moveGrant is { } grant
+            && board.Activation?.Id == grant.ActivationId)
+            return board.Figures.Find(f => f.Id == grant.FigureId && IsDeployed(f));
+        if (action.Type is not ("figure.adjust" or "group.setOwner"))
+            return null;
+        if (action.ByActor)
+            return board.Figures.Find(f => f.Id == (tokenCheck?.FigureId ?? interactingFigureId) && IsDeployed(f));
+        if (action.GroupRef is not { } reference || !state.Groups.TryGetValue(reference, out var groupId))
+            return null;
+        if (action.Index is not null)
+            return CarryRecipient(action);
+        return board.Figures.Where(f => f.GroupId == groupId && IsDeployed(f)).Take(2).ToArray()
+            is [var only] ? only : null;
     }
 
     private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing, bool extra = false)
