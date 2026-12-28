@@ -201,7 +201,10 @@ export function AttackConfirm(p: AttackConfirmProps) {
             )}
             {odds && (
               <StageRow name="伤害" value={<About n={mean(odds.damageMean)} unit="点" />}>
-                掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上涌动"}，<span className="duel-clause">对方挡掉约 {mean(odds.blockMean)}</span>
+                <p>
+                  掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上涌动"}
+                  {odds.blockMean > 0 && <>，<span className="duel-clause">对方挡掉约 {mean(odds.blockMean)}</span></>}
+                </p>
                 <ol className={bars.length > 10 ? "duel-bars many" : "duel-bars"} aria-label="每个伤害值的概率">
                   {bars.map((b) => (
                     <li key={b.from} className={b.kills ? "kills" : b.from === 0 ? "none" : undefined}>
