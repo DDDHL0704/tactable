@@ -23,7 +23,7 @@ internal sealed partial class BoardActions
     }
     private sealed record PushMovement(string MoverId, MovementFootprint Destination, Cell[] Path, MovementFootprint[]? Footprints,
         string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false, InsertedAction? Inserted = null, bool Deployment = false,
-        string[]? CheckedExits = null);
+        string[]? CheckedExits = null, MovementView? Report = null);
 
     internal static void RegisterMassivePush(RuleHooks hooks)
     {
@@ -70,7 +70,8 @@ internal sealed partial class BoardActions
     }
 
     internal static bool StartMassivePush(RuleBatchContext rules, FigureView mover, MovementFootprint destination,
-        IReadOnlyList<Cell> path, MovementFootprint[]? footprints, InsertedAction? inserted = null, bool deployment = false)
+        IReadOnlyList<Cell> path, MovementFootprint[]? footprints, InsertedAction? inserted = null, bool deployment = false,
+        MovementView? report = null)
     {
         var room = rules.Room;
         var board = rules.Board;
@@ -83,7 +84,9 @@ internal sealed partial class BoardActions
             return false;
 
         // 待选期间保留原棋盘及移动点。所有落点确认后一起写入。
-        var move = new PushMovement(mover.Id, destination, [.. path], footprints, displaced, [], Inserted: inserted, Deployment: deployment);
+        var move = new PushMovement(mover.Id, destination, [.. path], footprints, displaced, [], Inserted: inserted, Deployment: deployment,
+            Report: deployment ? null : report ?? MovementView.Travel(mover, path, footprints, false,
+                inserted?.CountSpaces == true ? null : ActionEngine.Movement(room, board, mover)));
         var data = JsonSerializer.SerializeToElement(new
         {
             seat = mover.Owner,
@@ -195,7 +198,9 @@ internal sealed partial class BoardActions
             var pushed = placement.Placement is null;
             FigureConditionHooks.NotifyMovementPath(context, figure, [end.Cell], pushed ? "push" : "place", [end]);
             context.Log(MassivePushChoice, $"{(pushed ? "推离" : "放置")} {figure.Label} 到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
-                StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1");
+                StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1",
+                pushed ? MovementView.Travel(figure, [end.Cell], [end], true, null)
+                    : MovementView.Place(figure, board.Figures[index]));
         }
 
         StopMovement(board, mover);
@@ -211,7 +216,11 @@ internal sealed partial class BoardActions
                 StartFootprint = move.Footprints is null ? null : MovementFootprint.Of(mover),
                 Footprints = move.Footprints
             };
-        move.Inserted?.CompleteMove(context, mover);
+        if (move.Inserted is not null)
+            move.Inserted.CompleteMove(context, mover, move.Report);
+        else if (move.Report is { } report)
+            context.Log("figure.move", $"移动 {GroupDisplay.Figure(board, mover)} 到 {CellLabel.For(move.Destination.Cell.X, move.Destination.Cell.Y)}{report.CostText()}",
+                StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : mover.Owner, report);
     }
 
     private static void StopBlockedPush(RuleBatchContext context, PushMovement move, FigureView mover)

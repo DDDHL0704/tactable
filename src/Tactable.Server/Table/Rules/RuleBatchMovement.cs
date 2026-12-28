@@ -27,7 +27,8 @@ internal sealed partial class RuleBatchContext
             || ResumeMovementCost(movement, figure, previousStep) is not { } cost)
         {
             RestoreLegalStop(movement, previousStep);
-            Log("figure.move", "移动中止，保留未走步骤的移动点", movement.Audience);
+            var partial = movement.NextStep > 0 ? movement.Report() : null;
+            Log("figure.move", $"移动中止，保留未走步骤的移动点{partial?.CostText()}", movement.Audience, partial);
             return false;
         }
 
@@ -80,7 +81,8 @@ internal sealed partial class RuleBatchContext
             ?? throw new OperationError("移动中断，沿途没有可停留的位置");
         Board.Figures[index] = mover with { X = stop.Cell.X, Y = stop.Cell.Y, W = stop.W, H = stop.H };
         BoardActions.FollowObjectiveTokens(Board);
-        Log("figure.move", $"移动中断，退回 {CellLabel.For(stop.Cell.X, stop.Cell.Y)}", movement.Audience);
+        Log("figure.move", $"移动中断，退回 {CellLabel.For(stop.Cell.X, stop.Cell.Y)}", movement.Audience,
+            MovementView.Place(mover, Board.Figures[index]));
     }
 
     private int? ResumeMovementCost(PendingMovement movement, FigureView figure, MovementFootprint previous)
@@ -110,10 +112,16 @@ internal sealed partial class RuleBatchContext
             batch.Movement = movement with { ExitChecked = true };
             return true;
         }
+        var entry = ActionEngine.Movement(Room, Board, figure).Entry(MovementFootprint.Of(figure), next);
+        var advanced = movement with
+        {
+            NextStep = step + 1, Spent = movement.Spent + cost, ExitChecked = false,
+            DifficultExtra = movement.DifficultExtra + entry.DifficultExtra,
+            EnemyExtra = movement.EnemyExtra + entry.EnemyExtra
+        };
         if (step + 1 == movement.Footprints.Length && FigureConditionHooks.StepwisePush(this, figure)
-            && BoardActions.StartMassivePush(this, figure, next, [next.Cell], [next]))
+            && BoardActions.StartMassivePush(this, figure, next, [next.Cell], [next], report: advanced.Report()))
             return true;
-        var spent = movement.Spent + cost;
         var cell = next.Cell;
 
         Board.ActionState = Board.ActionState with { MovementPoints = Board.ActionState.MovementPoints - cost };
@@ -134,10 +142,15 @@ internal sealed partial class RuleBatchContext
             pathId: $"movement:{batch.Id}:{figure.Id}:{step}", hasMoreSteps: step + 1 < movement.Footprints.Length);
 
         if (step + 1 < movement.Footprints.Length)
-            batch.Movement = movement with { NextStep = step + 1, Spent = spent, ExitChecked = false };
+            batch.Movement = advanced;
         else if (step > 0 || movement.ExitChecked)
-            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)} 到 {CellLabel.For(cell.X, cell.Y)}，花费 {spent} 点",
-                movement.Audience);
+        {
+            var report = advanced.Report();
+            Log("figure.move", $"移动 {GroupDisplay.Figure(Board, figure)} 到 {CellLabel.For(cell.X, cell.Y)}，花费 {report.Cost} 点{report.ExtraText()}",
+                movement.Audience, report);
+        }
+        else
+            OperationMovement = advanced.Report();
         return batch.Movement is not null;
     }
 }

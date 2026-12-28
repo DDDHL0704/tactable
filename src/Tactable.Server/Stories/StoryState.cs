@@ -123,4 +123,4 @@ internal sealed record StoryTokenRemoval(string Reason, string? Seat,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClaimantFigureId = null);
 internal sealed record StoryClaim(int Sequence, string StageId, int X, int Y);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
-internal sealed record StoryLog(string Type, string Text, string? Audience = null);
+internal sealed record StoryLog(string Type, string Text, string? Audience = null, Table.MovementView? Movement = null);

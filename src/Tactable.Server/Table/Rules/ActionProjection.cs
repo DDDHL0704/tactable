@@ -123,7 +123,7 @@ internal static class ActionProjection
         var cells = movement is not null
             ? movement.Reach(points)
                 .Where(cell => cell.CanEnd && (cell.Cell.X != figure!.X || cell.Cell.Y != figure.Y))
-                .Select(cell => new[] { cell.Cell.X, cell.Cell.Y }).ToArray()
+                .ToArray()
             : [];
         var actions = new BoardActions(room, board, active.Seat, default);
         var attackReason = ActionReason("attack") ?? attackBlocked;
@@ -145,9 +145,13 @@ internal static class ActionProjection
         [
             Option("move", "移动行动", ActionReason("move") ?? leaveReason),
             Option("figure.move", "花费移动点", leaveReason ?? (cells.Length != 0 || rotations.Length != 0
-                ? null : points == 0 ? "没有可用移动点" : "没有可达格"), cells: cells)
+                ? null : points == 0 ? "没有可用移动点" : "没有可达格"), cells: cells.Select(c => new[] { c.Cell.X, c.Cell.Y }).ToArray())
                 with
                 {
+                    MoveCosts = cells.Length == 0 ? null : cells.Select(c =>
+                        new MovementCost(c.Cost, c.DifficultExtra, c.EnemyExtra)).ToArray(),
+                    RotationDetails = rotations.Length == 0 ? null : rotations.Select(r =>
+                        movement!.Entry(MovementFootprint.Of(figure!), new(new(r.Cell[0], r.Cell[1]), figure!.H, figure.W))).ToArray(),
                     RotationOptions = rotations.Length == 0 ? null : rotations.Select(r => r.Cell).ToArray(),
                     RotationCosts = rotations.Length == 0 ? null : rotations.Select(r => r.Cost).ToArray()
                 },

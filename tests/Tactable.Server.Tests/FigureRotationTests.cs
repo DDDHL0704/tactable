@@ -33,6 +33,7 @@ public sealed class FigureRotationTests
         var movement = Assert.Single(ready.Action.Available, option => option.Type == "figure.move");
         var costs = Assert.IsType<long[]>(movement.RotationCosts);
         Assert.Equal(movement.RotationOptions!.Length, costs.Length);
+        Assert.Equal(1, movement.RotationDetails![Array.FindIndex(movement.RotationOptions!, cell => cell.SequenceEqual(new[] { 1, 0 }))].DifficultExtra);
         Assert.Equal(1, costs[Array.FindIndex(movement.RotationOptions!, cell => cell.SequenceEqual(new[] { 0, 0 }))]);
         Assert.Equal(2, costs[Array.FindIndex(movement.RotationOptions!, cell => cell.SequenceEqual(new[] { 1, 0 }))]);
 
@@ -48,11 +49,18 @@ public sealed class FigureRotationTests
             type = "figure.move", figureId, x = 0, y = 1,
             path = new[] { new { x = 0, y = 0, rotate = true }, new { x = 0, y = 1, rotate = false } }
         }, token);
+        var report = Assert.Single(moved.Log, log => log.Seq == moved.Seq && log.Movement is not null).Movement!;
+        Assert.Equal(figureId, report.FigureId);
+        Assert.Equal("move", report.Mode);
+        Assert.Equal(2, report.Cost);
+        Assert.Equal([(0, 0, 2, 1), (0, 0, 1, 2), (0, 1, 1, 2)],
+            report.Path.Select(s => (s.X!.Value, s.Y!.Value, s.W, s.H)));
         var turned = Assert.Single(moved.Figures);
         Assert.Equal((0, 1, 1, 2), (turned.X, turned.Y, turned.W, turned.H));
         Assert.Equal(ready.Action.MovementPoints - 2, moved.Action.MovementPoints);
 
         var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Log, log => log.Seq == moved.Seq && log.Movement is not null && log.Undone);
         var restored = Assert.Single(undone.Figures);
         Assert.Equal((0, 0, 2, 1), (restored.X, restored.Y, restored.W, restored.H));
         Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);

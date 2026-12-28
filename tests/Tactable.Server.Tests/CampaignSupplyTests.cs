@@ -76,6 +76,11 @@ public sealed class CampaignSupplyTests
         Assert.Equal(pay ? 0 : 1, Assert.Single(preview.ResourceGrants!, row => row.Editable).CrateCount);
         Assert.Equal(pay ? 355 : 325, Credits(preview.Sides));
         Assert.Equal(pay ? 0 : 1, game.SavedBoard().SupplyCratesByHero["scout"]);
+        Assert.Equal(1, restored.Story!.SupplyCrates!.Total);
+        if (pay)
+            Assert.Null(ended.Story.SupplyCrates);
+        else
+            Assert.Equal(1, ended.Story.SupplyCrates!.ByHero["scout"]);
     }
 
     [Theory]
@@ -221,7 +226,13 @@ public sealed class CampaignSupplyTests
         Assert.Equal(1, game.SavedBoard().ClaimedSupplyCrates);
         var officer = await game.Officer.View(view => view.Seq == result.Seq && view.Action.Choice is null, token);
         Assert.Contains(officer.Zones.SelectMany(zone => zone.Cards), c => c.Id == received.Id);
-        await game.Hero.Apply(new { type = "undo" }, token);
+        foreach (var view in new[] { officer, result })
+        {
+            Assert.Equal(1, view.Story!.SupplyCrates!.Total);
+            Assert.Equal(1, view.Story.SupplyCrates.ByHero["scout"]);
+        }
+        var reverted = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Null(reverted.Story!.SupplyCrates);
         Assert.Equal(original, Order());
     }
 
