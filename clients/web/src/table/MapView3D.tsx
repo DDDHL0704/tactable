@@ -8,8 +8,9 @@ import { maxHealth } from "./activation";
 import { barSpots, pickSpots, type BarSpot, type Box } from "./hudSpots";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
-import { BURST_MS, reducedMotion, SLIDE_MS, trimmed, type FoeTrail, type Moments } from "./moments";
+import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
+import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
+import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
 import { DOOR_GRIP, onLitCell } from "./tap";
 import { TOKEN_ICONS, iconInk, tokenIconKind } from "./tokenIcons";
@@ -40,6 +41,8 @@ const REGION = 0xf3ead8;
 const CHOICE = 0xff4f45;
 /** 可落格的绿。 */
 const REACH = 0x5fc98b;
+/** 困难地形的描边和斜纹，和 2D 的 mark-hatch 同色。 */
+const ROUGH = 0xe8b14a;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -435,6 +438,65 @@ function textSprite(text: string, pill?: string) {
   return s;
 }
 
+const CELL_PLANE = new THREE.PlaneGeometry(1, 1);
+/** 贴着地面的一格，几何体和材质都是共用的，清图层时不释放。 */
+function decal(x: number, y: number, mat: THREE.Material, lift: number) {
+  const m = new THREE.Mesh(CELL_PLANE, mat);
+  m.userData.shared = true;
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x + 0.5, lift, y + 0.5);
+  return m;
+}
+
+let hatch: THREE.MeshBasicMaterial | undefined;
+/** 困难地形的斜纹：一格接一格能对上。 */
+function hatched(x: number, y: number) {
+  if (!hatch) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    g.strokeStyle = "rgba(232,177,74,0.6)";
+    g.lineWidth = 7;
+    for (let i = -128; i <= 256; i += 32) {
+      g.beginPath();
+      g.moveTo(i - 8, 136);
+      g.lineTo(i + 136, -8);
+      g.stroke();
+    }
+    hatch = new THREE.MeshBasicMaterial({ map: canvasTexture(c), transparent: true, depthWrite: false });
+  }
+  return decal(x, y, hatch, 0.042);
+}
+
+const noteMats = new Map<string, THREE.MeshBasicMaterial>();
+/** 写在地上的一格字：右下角是花费，左上角一行一句多花的。同样的字只画一次；转镜头时由 fitHuds 转正。 */
+function cellNote(x: number, y: number, cost: string | null, tags: string[]) {
+  const key = [cost ?? "", ...tags].join("|");
+  let mat = noteMats.get(key);
+  if (!mat) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 192;
+    const g = c.getContext("2d")!;
+    g.lineJoin = "round";
+    g.strokeStyle = "rgba(0,0,0,0.85)";
+    const write = (text: string, px: number, py: number, size: number, color: string) => {
+      g.font = `bold ${size}px 'DIN Alternate', -apple-system, 'PingFang SC', sans-serif`;
+      g.lineWidth = size / 4;
+      g.strokeText(text, px, py);
+      g.fillStyle = color;
+      g.fillText(text, px, py);
+    };
+    tags.forEach((t, i) => write(t, 12, 56 + i * 52, 48, "#ffd27a"));
+    g.textAlign = "right";
+    if (cost) write(cost, 174, 172, 58, "#dff7ee");
+    mat = new THREE.MeshBasicMaterial({ map: canvasTexture(c), transparent: true, depthWrite: false });
+    noteMats.set(key, mat);
+  }
+  const m = decal(x, y, mat, 0.056);
+  m.userData.note = true;
+  return m;
+}
+
 function flatSquare(x: number, y: number, w: number, h: number, color: THREE.ColorRepresentation, opacity: number, lift: number) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
@@ -592,9 +654,12 @@ class Board3D {
   private burstLayer = new THREE.Group();
   private burst = new Set<string>();
   /** 正在滑动或落下的棋子：离现在的位置还差多少（开始时的差）。 */
-  private slides = new Map<string, { off: THREE.Vector3; start: number }>();
+  /** 正在走的路：drop 是从多高落下来（刚上场的）。 */
+  private slides = new Map<string, Slide & { start: number; drop: number }>();
   /** 自己刚拖过去的那枚，不再滑一遍。 */
   private dropped: string | null = null;
+  /** 鼠标停在哪一格，只在挑落点时记。 */
+  private over: [number, number] | null = null;
   /** 地形和通行例外提示（#184）：淡紫虚线，透明的底接住悬停好显示说明。 */
   private hintLayer = new THREE.Group();
   /** 拖着正在行动的棋子时走过的路线。 */
@@ -691,6 +756,7 @@ class Board3D {
     box.addEventListener("pointerdown", this.onDown, { capture: true });
     box.addEventListener("pointermove", this.onMove);
     box.addEventListener("pointerup", this.onUp);
+    box.addEventListener("pointerleave", this.onLeave);
     box.addEventListener("lostpointercapture", this.onLost);
     box.addEventListener("contextmenu", this.onContext);
 
@@ -707,6 +773,7 @@ class Board3D {
     this.box.removeEventListener("pointerdown", this.onDown, { capture: true });
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
+    this.box.removeEventListener("pointerleave", this.onLeave);
     this.box.removeEventListener("lostpointercapture", this.onLost);
     this.box.removeEventListener("contextmenu", this.onContext);
     for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.regionLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.foeLayer, this.burstLayer, this.rotateLayer, this.doorPickLayer, this.slotPreview, this.pingLayer, this.hintLayer, this.trailLayer])
@@ -758,6 +825,9 @@ class Board3D {
     const cellPx = (o: THREE.Object3D) => (this.viewHeight * p5) / (2 * Math.max(0.1, -o.getWorldPosition(at).applyMatrix4(this.camera.matrixWorldInverse).z));
     const turn = this.controls.getAzimuthalAngle();
     const step = 1 - Math.exp(-ms / 70);
+    // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
+    const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
+    for (const layer of [this.markLayer, this.hintLayer]) for (const o of layer.children) if (o.userData.note) o.rotation.z = side;
     for (const g of this.pieces.values()) {
       const mark = g.userData.mark as THREE.Group | undefined;
       if (mark) {
@@ -986,7 +1056,7 @@ class Board3D {
     for (const t of waiting) whenLoaded(t, () => --left || (floor.visible = false));
   }
 
-  /** 没有板块贴图的地图（演示包）按地形字符立体化：普通地板、困难地面略高、阻挡格立成箱块、不可通行下沉。 */
+  /** 没有板块贴图的地图（演示包）按地形字符立体化：普通地板、困难地面略高一线（再高就盖住画在地上的可走格和描边）、阻挡格立成箱块、不可通行下沉。 */
   private terrain(map: MapDef) {
     const g = new THREE.Group();
     const mats = {
@@ -995,7 +1065,7 @@ class Board3D {
       "#": new THREE.MeshStandardMaterial({ color: 0x6b5a3e, roughness: 0.75 }),
       x: new THREE.MeshStandardMaterial({ color: 0x0f1114, roughness: 1 }),
     };
-    const shape: Record<string, [number, number]> = { ".": [0.06, 0], "~": [0.1, 0.02], "#": [0.5, 0.22], x: [0.02, -0.03] };
+    const shape: Record<string, [number, number]> = { ".": [0.06, 0], "~": [0.1, -0.012], "#": [0.5, 0.22], x: [0.02, -0.03] };
     map.terrain.forEach((row, y) =>
       [...row].forEach((ch, x) => {
         if (ch === "_") return;
@@ -1100,11 +1170,12 @@ class Board3D {
     clearGroup(this.overlayLayer);
     const art = Boolean(map.background || map.images?.length);
     if (!art || !on) return;
-    const color: Record<string, [number, number]> = { "~": [0xe8b14a, 0.22], "#": [0xe0574f, 0.28], x: [0x000000, 0.45] };
+    const color: Record<string, [number, number]> = { "#": [0xe0574f, 0.28], x: [0x000000, 0.45] };
     map.terrain.forEach((row, y) =>
       [...row].forEach((ch, x) => {
         const c = color[ch];
-        if (c) this.overlayLayer.add(flatSquare(x, y, 1, 1, c[0], c[1], 0.042));
+        if (ch === "~") this.overlayLayer.add(hatched(x, y));
+        else if (c) this.overlayLayer.add(flatSquare(x, y, 1, 1, c[0], c[1], 0.042));
       }),
     );
     for (const e of map.edges) {
@@ -1359,6 +1430,7 @@ class Board3D {
       this.markLayer.add(ring);
     }
     for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? REACH : 0xe8b14a, 0.3, 0.05));
+    for (const c of reach ?? []) if (c.cost >= 0) this.markLayer.add(cellNote(c.x, c.y, String(c.cost), extraTags(c)));
     for (const [x1, y1, x2, y2] of los ?? []) {
       const a = new THREE.Vector3(x1, 0.42, y1);
       const b = new THREE.Vector3(x2, 0.42, y2);
@@ -1614,13 +1686,20 @@ class Board3D {
    * 地形和通行例外（#184），和 2D 一样：一组格子沿外圈画虚线，有例外的墙、门、阻挡边沿边画虚线。
    * 边上的虚线不做深度测试，被墙挡着也看得见。每块提示铺一层透明的底，鼠标停上去在地图上显示说明（hoverHint）。
    */
-  setHints(hints: MapHint[] | undefined) {
+  setHints({ hints, reach }: MapViewProps) {
     clearGroup(this.hintLayer);
     for (const h of hints ?? []) {
       if (h.cells?.length) {
         const { rects, segs } = zoneShape(h.cells, ZONE_INSET * 2);
         for (const [x, y, w, hh] of rects) this.hintLayer.add(hintHit(flatSquare(x, y, w, hh, HINT, 0, 0.048), h.text));
-        for (const [x1, y1, x2, y2] of segs) dashes(this.hintLayer, x1, y1, x2, y2, 0.035, 0.12, 0.1, 0.05, false);
+        // 困难地形实线描一圈，角上写多花几点。
+        for (const [x1, y1, x2, y2] of segs)
+          if (h.tag) dashes(this.hintLayer, x1, y1, x2, y2, 0.05, 99, 0, 0.05, false, ROUGH);
+          else dashes(this.hintLayer, x1, y1, x2, y2, 0.035, 0.12, 0.1, 0.05, false);
+        if (h.tag && !reach) {
+          const [x, y] = regionLabelAt(h.cells);
+          this.hintLayer.add(cellNote(x, y, null, [h.tag]));
+        }
       }
       const e = h.edgeId ? edgeSegment(h.edgeId) : null;
       if (e) {
@@ -1679,25 +1758,35 @@ class Board3D {
     };
     for (const m of trail.moves) {
       ring(m.from, m.r * 0.6);
-      const t = trimmed(m);
-      if (t) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 0.16, 0.1, 0.06, false, color);
+      for (const t of legs(m)) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 0.16, 0.1, 0.06, false, color);
     }
     const t = trail.shot && trimmed(trail.shot);
     if (t) dashes(this.foeLayer, t.x1, t.y1, t.x2, t.y2, 0.07, 99, 0, 0.065, false, color);
     if (trail.shot) ring(trail.shot.to, trail.shot.r);
   }
 
-  /** 这一步的短动画：棋子滑过来或落下、门板沉下去、掉血数字往上冒，和 2D 的时长一样。只动画面，点击照常按新位置。 */
+  /**
+   * 这一步的短动画：棋子沿路走过来或落下、门板沉下去、掉血数字往上冒，和 2D 的时长一样。只动画面，点击照常按新位置。
+   * 撤销时 moments 变成空的，还在走的立刻停在新位置。
+   */
   play(m: Moments | null | undefined) {
+    if (!m) {
+      for (const id of this.slides.keys()) this.settle(id);
+      this.slides.clear();
+    }
     if (!m || performance.now() - m.at > BURST_MS || reducedMotion()) return;
-    const slide = (id: string, off: THREE.Vector3) => {
-      const g = this.pieces.get(id);
-      if (!g || this.down?.pick?.id === id) return;
-      this.slides.set(id, { off, start: m.at });
-      g.position.add(off);
+    const slide = (s: Slide, drop: number) => {
+      const g = this.pieces.get(s.id);
+      if (!g || this.down?.pick?.id === s.id) return;
+      const before = this.slides.get(s.id);
+      const now = performance.now();
+      const next = resumed(s, before ? along(before.trail, Math.min(1, (now - before.start) / before.ms)) : null);
+      this.slides.set(s.id, { ...next, start: now, drop });
+      const [x, z] = next.trail[0];
+      g.position.copy(g.userData.at as THREE.Vector3).add(new THREE.Vector3(x, drop, z));
     };
-    for (const v of m.moved) if (v.id !== this.dropped) slide(v.id, new THREE.Vector3(v.dx, 0, v.dy));
-    for (const id of m.placed) slide(id, new THREE.Vector3(0, 0.9, 0));
+    for (const v of m.moved) if (v.id !== this.dropped) slide(v, 0);
+    for (const id of m.placed) slide({ id, trail: [[0, 0], [0, 0]], ms: SLIDE_MS }, 0.9);
     this.dropped = null;
     const once = (key: string, o: THREE.Object3D, start: number, step: (k: number) => void) => {
       this.burst.add(key);
@@ -1727,10 +1816,12 @@ class Board3D {
   private animateMoments(now: number) {
     for (const [id, s] of this.slides) {
       const g = this.pieces.get(id);
-      const k = Math.min(1, Math.max(0, (now - s.start) / SLIDE_MS));
+      const k = Math.min(1, Math.max(0, (now - s.start) / s.ms));
       if (!g || this.down?.pick?.id === id) this.slides.delete(id);
       else {
-        g.position.copy(g.userData.at as THREE.Vector3).addScaledVector(s.off, (1 - k) ** 2);
+        const [x, z] = along(s.trail, k);
+        const at = g.userData.at as THREE.Vector3;
+        g.position.set(at.x + x, at.y + s.drop * (1 - k) ** 2, at.z + z);
         if (k === 1) this.slides.delete(id);
       }
     }
@@ -1922,13 +2013,25 @@ class Board3D {
   };
 
   /** 鼠标停在棋子上显示抓手、停在门上显示手指，提示这里能操作。每帧最多算一次。 */
+  /** 挑占好几格的棋子放哪：画出鼠标指着的那种落法占的整个底座，没指着就画已经看好的那一处。 */
+  showLanding(over = this.over) {
+    this.over = over;
+    const { landing, landed } = this.latest.current;
+    const b = (over && landing?.(...over)) ?? landed;
+    this.showGhost(b ? [b.x, b.y] : null, b?.w, b?.h);
+  }
+
+  private onLeave = () => this.showLanding(null);
+
   private queueHover(e: PointerEvent) {
     if (this.hoverQueued) return;
     this.hoverQueued = true;
     const at = { clientX: e.clientX, clientY: e.clientY };
+    const mouse = e.pointerType === "mouse";
     requestAnimationFrame(() => {
       this.hoverQueued = false;
       if (this.down) return;
+      if (mouse && this.latest.current.landing) this.showLanding(this.cellAt(at));
       const pick = this.pick(at);
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" || pick.kind === "slot" || this.fixedToken(pick) ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
@@ -1941,7 +2044,7 @@ class Board3D {
     const d = this.down;
     this.down = null;
     this.controls.enabled = true;
-    this.showGhost(null);
+    this.showLanding();
     this.showTrail(null);
     this.updateZones();
     if (!d) return;
@@ -2130,11 +2233,16 @@ export function MapView3D(props: MapViewProps) {
     if (ready) boardRef.current?.setRegions(latest.current.regions);
   }, [ready, regionKey]);
 
+  // 换了朝向、看好了位置或这次落位结束：预览跟着变。
+  useEffect(() => {
+    if (ready) boardRef.current?.showLanding();
+  }, [ready, props.landing, props.landed]);
+
   // 提示按内容比较，推送来同样的提示时不重建。
   const hintKey = JSON.stringify(props.hints ?? null);
   useEffect(() => {
-    if (ready) boardRef.current?.setHints(latest.current.hints);
-  }, [ready, hintKey]);
+    if (ready) boardRef.current?.setHints(latest.current);
+  }, [ready, hintKey, !props.reach]);
 
   const setExternalDrag = (on: boolean) => {
     const b = boardRef.current;
