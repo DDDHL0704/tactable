@@ -439,7 +439,7 @@ export function MapView(props: MapViewProps) {
   /** 要露出来的格子散得一块装不下（找目标、挑部署区）：先放整张图，选完再回来。 */
   const spread = useRef(false);
   /** 上次取景框住的是哪一块；tiny 是整张放进来看不清，close 是这次只取了一块。 */
-  const framed = useRef({ y: 0, tiny: false, close: false });
+  const framed = useRef({ y: 0, tiny: false, close: false, top: 0 });
   // 自动适配了几次：适配会把视角摆回整图，要露出来的格子得再让一次（见下面的 focus）。
   const [fits, setFits] = useState(0);
   // 先同步改 ref：WASD 每帧、适配后紧跟着的露格子都在上一次的基础上接着挪，等不到重新渲染。
@@ -500,7 +500,9 @@ export function MapView(props: MapViewProps) {
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
       const scaleAt = (top: number) => Math.min(1.5, Math.min(width / (all.w * CELL), (height - top) / (all.h * CELL + 12)) * 0.92);
-      const top = fitTop(hudSpaceRef.current, topInsetRef.current + 6, scaleAt);
+      // 为了露候选才看整张的，按这时的状态条摆：手机上选目标时它收短了，地图能大一点。
+      const [base, below] = [hudSpaceRef.current, topInsetRef.current + 6];
+      const top = spread.current && below < base ? below : fitTop(base, below, scaleAt);
       const now = goal.current ?? viewRef.current;
       // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
       const tiny = scaleAt(hudSpaceRef.current) * CELL < TINY_CELL;
@@ -526,7 +528,7 @@ export function MapView(props: MapViewProps) {
       if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
       // 只取一块时换个地方看是滑过去的，不然棋子走出画面那一下找不着北。
       const pan = close && framed.current.close && how === "grow" && !reducedMotion();
-      framed.current = { y: b.y, tiny, close };
+      framed.current = { y: b.y, tiny, close, top };
       (pan ? glideTo : putView)({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
       return true;
@@ -595,8 +597,10 @@ export function MapView(props: MapViewProps) {
     const box = boxRef.current;
     if (!box) return;
     const { width, height } = box.getBoundingClientRect();
-    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - hudSpace) * 0.92) / READ_CELL);
-    if (wide !== spread.current) {
+    const below = topInset + 6;
+    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - Math.min(hudSpace, below)) * 0.92) / READ_CELL);
+    // 已经是整张、状态条又收短了的，也重摆一次。
+    if (wide !== spread.current || (wide && below < hudSpace && below < framed.current.top - 1)) {
       spread.current = wide;
       // 重新取景后 fits 加一，这里会再跑一遍。
       if (framed.current.tiny && fitRef.current?.()) return;

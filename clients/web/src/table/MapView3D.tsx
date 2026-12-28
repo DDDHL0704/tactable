@@ -1104,6 +1104,14 @@ class Board3D {
     return this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
   }
 
+  /** 露候选时顶上留多少：手机上选目标时状态条收短了，地图能大一点。 */
+  private get spreadTop() {
+    return Math.min(this.baseTop, this.topInset + 6);
+  }
+  private get shortened() {
+    return this.spreadTop < this.baseTop;
+  }
+
   /** 镜头离多远时一格在屏幕上宽 px 像素。 */
   private farFor(px: number) {
     return this.viewHeight / (2 * this.tan * px);
@@ -1112,7 +1120,7 @@ class Board3D {
   /** 默认镜头框住哪一块、顶上留多少像素：平常是整张图、只让出状态条，待选区开着时连它一起让；整张放进来看不清棋子的大图只取一块（frameMap 的 closeUp）。 */
   private shot() {
     const all = mapBounds(this.map!);
-    const top = fitTop(this.baseTop, this.topInset + 6, (t) => 1 / this.fitDistance(t));
+    const top = this.spread && this.shortened ? this.spreadTop : fitTop(this.baseTop, this.topInset + 6, (t) => 1 / this.fitDistance(t));
     // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
     const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
     const close = tiny && !this.whole && !this.spread;
@@ -1143,9 +1151,10 @@ class Board3D {
   /** 要露出来的格子散不散：变了就在整张和一块之间换。 */
   private setSpread(cells: { x: number; y: number }[]) {
     if (!this.map || this.viewHeight <= 1) return;
-    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, this.baseTop, this.viewHeight);
+    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, this.spreadTop, this.viewHeight);
     const wide = spreads(cells, room.w, room.h);
-    if (wide === this.spread) return;
+    // 已经是整张、状态条又收短了的，也重摆一次。
+    if (wide === this.spread && !(wide && this.shortened && this.spreadTop < this.fitted - 1)) return;
     this.spread = wide;
     if (this.framed.tiny && !this.viewTouched) this.resetView();
   }

@@ -7315,6 +7315,11 @@ button:disabled .deploy-cost {
     flex-wrap: wrap;
     gap: 6px;
   }
+  /* 正在选目标、选格子：只留这一行和谁在行动，把地图让出来；取消了再摆回来。 */
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active),
+  .status-hud:has(> .hud-prompt) .hud-btns {
+    display: none;
+  }
   .hud-btns button {
     padding: 5px 12px;
   }
