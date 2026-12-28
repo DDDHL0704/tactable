@@ -355,6 +355,7 @@ public sealed class StatusDeploymentTests
         var room = new RoomState("room", "code", "测试房间", "campaign", package,
             "supplies", DateTimeOffset.UtcNow, [], board);
 
+        Assert.Equal(after - before, ModePreset.ThreatPerRound(room));
         var text = ModePreset.StartStatus(room, board);
 
         Assert.Equal(after, board.Trackers[0].Value);
@@ -387,12 +388,13 @@ public sealed class StatusDeploymentTests
             await using var commander = new TableSession(app);
             var room = await StoryEngineTests.Start(client, hero.PlayerId, token);
             await commander.Join(room, "指挥员", "p1", token);
-            await hero.Connect(room, "运输队", token);
+            Assert.Null((await hero.Connect(room, "运输队", token)).ThreatPerRound);
             await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = level }, token);
             await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = before }, token);
             if (blocked)
             {
                 var hidden = await commander.Apply(new { type = "story.trigger", eventId = "check" }, token);
+                Assert.Null((await hero.View(view => view.Seq == hidden.Seq, token)).ThreatPerRound);
                 Assert.Contains(hidden.Log, entry => entry.Text.Contains("暂停增长"));
             }
             var status = await hero.Apply(new { type = "round.end" }, token);

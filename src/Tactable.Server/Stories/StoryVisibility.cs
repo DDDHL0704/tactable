@@ -159,7 +159,7 @@ internal static class StoryVisibility
             DoorPlacement = script.DoorPlacement is not null
                 ? engine.DoorPlacementView(seat) : null,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,
-                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)),
+                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)) { Reason = story.ResultReason },
             RoundLimit = limit,
             Progress = progress,
             Script = seat == "p1" ? script with

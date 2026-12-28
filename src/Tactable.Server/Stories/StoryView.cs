@@ -61,4 +61,8 @@ public sealed record StoryPending(string Id, StoryText Title, StoryText Hint)
 public sealed record StoryResultView(string Id, string? Winner, StoryText Story,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? Epilogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? After,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RewardPreview? RewardPreview);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RewardPreview? RewardPreview)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; init; }
+}

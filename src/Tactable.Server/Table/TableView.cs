@@ -33,6 +33,8 @@ public sealed record TableView(
     public string Phase { get; init; } = BoardState.ActivationPhase;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusStarting { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ThreatPerRound { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusEnding { get; init; }
     public string? ActivationTurn { get; init; }

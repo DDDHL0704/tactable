@@ -230,6 +230,7 @@ internal sealed record RoomState(
             Doors = SkirmishDoors.View(this, Board),
             Phase = Board.Phase,
             // 阶段开始的待选还没结清，保持原有操作权限和威胁结算时点。
+            ThreatPerRound = ModePreset.ThreatPerRound(this),
             StatusStarting = Board.Story?.StatusStartPending == true || Board.PreparingStatusDeployment,
             StatusEnding = Mode == "campaign" && Board.Story?.ResultId is null
                 && (Board.Story is null ? PendingBatch?.RoundEndPending == true
