@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
-import { standing } from "../table/goals";
+import { endReason, standing } from "../table/goals";
 import { tokenDefMap } from "../table/tokenIcons";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { scriptFor } from "./scriptText";
@@ -185,6 +185,7 @@ export function StoryLayer({
       {veil === "end" && result && (
         <MissionEnd
           result={result}
+          why={endReason(view)}
           state={standing(view, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
           book={book}
           scenario={scenario}

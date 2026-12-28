@@ -30,18 +30,35 @@ export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => bo
   return { down: heroes.filter((f) => f.flags.wounded || f.flags.withdrawn || f.defeated).length, all: heroes.length };
 }
 
+/** 因为哪一条结束的，一句话。服务器分不清、不能说时没有。 */
+export function endReason(view: TableView): string | null {
+  switch (view.story?.result?.reason) {
+    case "roundLimit":
+      return `打到了第 ${view.round} 回合`;
+    case "heroesWounded":
+      return "英雄全部负伤或退出";
+    case "objective":
+      return "达成了任务目标";
+    default:
+      return null;
+  }
+}
+
 /**
  * 任务结束时的局面，一句话：第几回合、打得坏的物件还剩几个、负伤了几位英雄。
- * 哪一方的进度服务器给了就照它写，没给的写桌面上数得出来的。
+ * 哪一方的进度服务器给了就照它写，没给的写桌面上数得出来的。上面 endReason 写过的不再写。
  */
 export function standing(view: TableView, tokenDefs: Map<string, TokenDef>, isHero: (unitDefId: string) => boolean): string {
   const progress = view.story?.progress ?? [];
+  const reason = view.story?.result?.reason;
   const has = (seat: "p1" | "p2") => progress.some((p) => p.seat === seat);
-  const wounded = has("p1") ? null : woundedHeroes(view, isHero);
+  const wounded = has("p1") || reason === "heroesWounded" ? null : woundedHeroes(view, isHero);
+  // 英雄全倒下就是指挥官方数满的那一条。
+  const left = reason === "heroesWounded" ? progress.filter((p) => p.seat !== "p1" || p.done < p.total) : progress;
   return [
     // 轮末结算的那一轮已经打完，激活到一半分出胜负的还没有。
-    `第 ${view.round} 回合${view.phase === "status" || view.statusStarting || view.statusEnding ? "结束" : ""}`,
-    ...progress.map((p) => `${storyZh(p.label).replace(/[。.]$/, "")} ${p.done}/${p.total}`),
+    ...(reason === "roundLimit" ? [] : [`第 ${view.round} 回合${view.phase === "status" || view.statusStarting || view.statusEnding ? "结束" : ""}`]),
+    ...left.map((p) => `${storyZh(p.label).replace(/[。.]$/, "")} ${p.done}/${p.total}`),
     ...(has("p2") ? [] : breakables(view, tokenDefs).map((g) => `${g.name}还剩 ${g.left} 个`)),
     ...(wounded ? [`英雄负伤 ${wounded.down}/${wounded.all}`] : []),
   ].join("，");

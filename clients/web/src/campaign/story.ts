@@ -388,8 +388,8 @@ export type SkippedStep = { stepId: string; by: Seat; afterTasks: number; story?
 export type MissionResult = {
   id: string;
   winner: Seat | null;
-  /** 因为哪一条结束的，一句话（后端待办，没有就不写）。 */
-  reason?: StoryText | null;
+  /** 因为哪一条结束的：到回合上限、英雄全部负伤或退出、达成目标。手动结束、分不清或不能公开时没有。 */
+  reason?: "roundLimit" | "heroesWounded" | "objective" | null;
   story: StoryText;
   epilogue?: StoryText | null;
   after?: StoryText | null;

@@ -7,7 +7,7 @@ import { zhName } from "../table/labels";
 import { cardIndex } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
-import { standing } from "../table/goals";
+import { endReason, standing } from "../table/goals";
 import { tokenDefMap } from "../table/tokenIcons";
 import { RoundRecap } from "../table/RoundRecap";
 import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
@@ -21,6 +21,7 @@ import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewOb
 //   scenario  任务（默认第一个有中文名的）      u1 / u2  双方摆上桌的单位，逗号分隔
 //   e1 / e2   双方徽记的资源编号                c1 / c2  双方阵营色
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
+//   why=roundLimit / heroesWounded / none  结束页因为哪一条结束（默认 objective）
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
@@ -219,6 +220,13 @@ export function StoryGallery() {
   // 样例页每次打开都重播翻牌。
   if (deckMode === "open") localStorage.removeItem("side-seen:fixture");
 
+  // 结束页的局面：打完一轮，终端只剩一点生命。
+  const why = q.get("why") ?? "objective";
+  const over: TableView = {
+    ...view, phase: "status", tokens: view.tokens.map((t) => (t.defId === "t-terminal" ? { ...t, health: 4, damage: 3 } : t)),
+    story: { ...sampleStory, result: { ...sampleStory.result!, reason: why === "roundLimit" || why === "heroesWounded" || why === "objective" ? why : null } },
+  };
+
   const page = screen === "shelf" || screen === "setup" || screen === "journey";
   const inBoard = (
     <>
@@ -268,7 +276,8 @@ export function StoryGallery() {
       {screen === "end" && (
         <MissionEnd
           result={sampleStory.result!}
-          state={standing({ ...view, phase: "status", tokens: view.tokens.map((t) => (t.defId === "t-terminal" ? { ...t, health: 4, damage: 3 } : t)) }, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
+          why={endReason(over)}
+          state={standing(over, tokenDefMap(pkg.tokens), (id) => pkg.units.find((u) => u.id === id)?.strain != null)}
           book={book}
           scenario={scenario}
           seat={seat}

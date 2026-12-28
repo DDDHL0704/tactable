@@ -451,7 +451,8 @@ export type RewardLines = Record<Seat, { label: string; delta: string }[]>;
  */
 export function MissionEnd(props: {
   result: MissionResult;
-  /** 结束时的局面（见 goals.ts 的 standing）。 */
+  /** 因为哪一条结束、结束时的局面（见 goals.ts 的 endReason 和 standing）。 */
+  why: string | null;
   state: string;
   book?: Storybook | null;
   scenario?: ScenarioDef;
@@ -478,7 +479,7 @@ export function MissionEnd(props: {
   /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, state, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
+  const { result, why, state, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, waitingFor, grants, onConfirm } = props;
   // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
   const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
   // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
@@ -515,8 +516,8 @@ export function MissionEnd(props: {
         <h1 id="me-verdict" className="me-verdict">
           {w ? `${sideName(book, w)}胜利` : "任务结束"}
         </h1>
-        {result.reason && <p className="me-why">{storyZh(result.reason)}</p>}
-        <p className="me-state">{state}</p>
+        {why && <p className="me-why">{why}</p>}
+        {state && <p className="me-state">{state}</p>}
         <Paras className="me-text" text={storyZh(result.story)} />
         {/* 全书最后一关，任务结局和全书尾声常是同一段，只放一遍。 */}
         {result.epilogue && storyZh(result.epilogue) !== storyZh(result.story) && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}
