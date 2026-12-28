@@ -58,11 +58,13 @@ export function landTimes(n: number): number[] {
 
 const dice = (r: Roll) => r.dice.map((d) => `${d.dieId}:${d.face}`).join();
 
+/** 最后一步是撤销。记录前面带着座位名，如“红方 撤销第 3 步”。 */
+export const undid = (v: TableView): boolean => /(^| )撤销第 \d+ 步$/.test(v.log.at(-1)?.text ?? "");
+
 /** 隔了不止一步（重连后补上来的）、换了地图或是在撤销：直接显示新的样子，还在播的动画也停下。 */
 export function jumped(prev: TableView, next: TableView): boolean {
   const steps = next.seq - prev.seq;
-  // 记录前面带着座位名，如“红方 撤销第 3 步”。
-  return steps < 0 || steps > 1 || prev.map.id !== next.map.id || /(^| )撤销第 \d+ 步$/.test(next.log.at(-1)?.text ?? "");
+  return steps < 0 || steps > 1 || prev.map.id !== next.map.id || undid(next);
 }
 
 function lastIndexWhere<T>(list: T[], ok: (v: T) => boolean): number {
