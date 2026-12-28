@@ -10,7 +10,7 @@ import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
-import { around, closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, TINY_CELL, within } from "./frameMap";
+import { around, closeUp, frameMap, READ_CELL, roomAt, shortTop, spreads, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -1066,12 +1066,14 @@ class Board3D {
     if (this.revealing && (wanted.length !== this.revealing.cells.length || wanted.some((c, i) => c.x !== this.revealing!.cells[i].x || c.y !== this.revealing!.cells[i].y))) this.revealing = null;
     if (this.viewTouched || !this.map) return;
     // 还在跟着看时不动，免得和播报抢镜头。
-    if (this.latest.current.glide || this.steady()) return;
+    if (this.latest.current.glide) return;
     const { top, close } = this.shot();
+    const slack = close && this.slack(top);
+    if (!slack && this.steady()) return;
     const grow = this.regrow && (close || this.cut(top) || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
     if (grow) this.regrow = false;
     // 只取一块时换个地方看是滑过去的，和 2D 一样。
-    if (close && this.framed.close && (back || grow || walked)) return this.glide(() => this.recenter());
+    if (close && this.framed.close && (back || grow || walked || slack)) return this.glide(() => this.recenter());
     if (base || back || grow || close !== this.framed.close || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
   }
 
@@ -1080,6 +1082,14 @@ class Board3D {
     const { b } = this.framed;
     this.camera.updateMatrixWorld();
     return ((1 - new THREE.Vector3(b.x + b.w / 2, 0, b.y).project(this.camera).y) / 2) * this.viewHeight;
+  }
+
+  /** 状态条收短了，地图上面空出一格多、下面却出了画面：挪上去就能多露几格。 */
+  private slack(top: number) {
+    const all = mapBounds(this.map!);
+    this.camera.updateMatrixWorld();
+    const [north, south] = [all.y, all.y + all.h].map((z) => ((1 - new THREE.Vector3(all.x + all.w / 2, 0, z).project(this.camera).y) / 2) * this.viewHeight);
+    return north - top > READ_CELL && south > this.viewHeight + 10;
   }
 
   /** 让位时挪过镜头，框住的那一块有一截出了画面或压在状态条下面。 */
@@ -1120,10 +1130,10 @@ class Board3D {
   /** 默认镜头框住哪一块、顶上留多少像素：平常是整张图、只让出状态条，待选区开着时连它一起让；整张放进来看不清棋子的大图只取一块（frameMap 的 closeUp）。 */
   private shot() {
     const all = mapBounds(this.map!);
-    const top = this.spread && this.shortened ? this.spreadTop : fitTop(this.baseTop, this.topInset + 6, (t) => 1 / this.fitDistance(t));
-    // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
+    // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
     const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
     const close = tiny && !this.whole && !this.spread;
+    const top = shortTop(this.baseTop, this.topInset + 6, this.spread, close) ?? fitTop(this.baseTop, this.topInset + 6, (t) => 1 / this.fitDistance(t));
     const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, top, this.viewHeight);
     const { home = [], homeRing = 0 } = this.latest.current;
     const pieces = around(home, homeRing, all, room.w, room.h);

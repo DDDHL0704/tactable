@@ -68,6 +68,13 @@ export function closeUp(map: Box, w: number, h: number, pieces: Cell[]): Box {
   return inside(best).length ? at(middle(inside(best))) : best;
 }
 
+/**
+ * 状态条这时比最高时（base）短，地图就从 below 往下摆：为了露候选看整张的，短一点也算；只取一块的，短出一格半以上才算，免得每次激活都上下挪。
+ * 不该这样摆时是 undefined。
+ */
+export const shortTop = (base: number, below: number, spread: boolean, close: boolean) =>
+  below < base - (spread ? 0 : close ? READ_CELL * 1.5 : Infinity) ? below : undefined;
+
 /** 一扇门两边的格子；cx、cy 是门的中点，落在格线上。 */
 export const doorSides = ({ cx, cy }: { cx: number; cy: number }): Cell[] =>
   [...new Set([Math.ceil(cx) - 1, Math.floor(cx)])].flatMap((x) => [...new Set([Math.ceil(cy) - 1, Math.floor(cy)])].map((y) => ({ x, y })));

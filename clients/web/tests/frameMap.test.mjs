@@ -14,7 +14,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { around, closeUp, doorSides, frameMap, READ_CELL, roomAt, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
+const { around, closeUp, doorSides, frameMap, READ_CELL, roomAt, shortTop, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
 const THREE = await import("three");
 
 /** 用真的镜头投一遍，返回整张图在屏幕上的框（像素）。 */
@@ -91,6 +91,14 @@ test("3D 只取一块时，一格正好 READ_CELL 像素宽，整块都在状态
   assert.ok(r.top >= top + 25.9 && r.bottom <= height - 9.9, `${r.top} ${r.bottom}`);
   const { distance } = frameMap(room.w, room.h, tan, width / height, top, height);
   assert.ok(Math.abs(height / (2 * tan * distance) - READ_CELL) < 0.1);
+});
+
+test("状态条收短后，只取一块的地图短出一格半才往上挪，整张图不动", () => {
+  assert.equal(shortTop(225, 168, false, true), 168);
+  assert.equal(shortTop(128, 98, false, true), undefined);
+  assert.equal(shortTop(225, 88, false, false), undefined);
+  assert.equal(shortTop(225, 215, true, false), 215);
+  assert.equal(shortTop(225, 260, true, false), undefined);
 });
 
 test("门取两边的格子，不管横竖和长短", () => {

@@ -6,7 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
-import { around, closeUp, READ_CELL, spreads, TINY_CELL, within } from "./frameMap";
+import { around, closeUp, READ_CELL, shortTop, spreads, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
@@ -500,13 +500,12 @@ export function MapView(props: MapViewProps) {
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
       const scaleAt = (top: number) => Math.min(1.5, Math.min(width / (all.w * CELL), (height - top) / (all.h * CELL + 12)) * 0.92);
-      // 为了露候选才看整张的，按这时的状态条摆：手机上选目标时它收短了，地图能大一点。
       const [base, below] = [hudSpaceRef.current, topInsetRef.current + 6];
-      const top = spread.current && below < base ? below : fitTop(base, below, scaleAt);
       const now = goal.current ?? viewRef.current;
-      // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
-      const tiny = scaleAt(hudSpaceRef.current) * CELL < TINY_CELL;
+      // 裁不裁只看状态条最高时占的，状态条一高一矮、待选区一开一合时不在整张和一块之间来回跳。
+      const tiny = scaleAt(base) * CELL < TINY_CELL;
       const close = tiny && !whole.current && !spread.current;
+      const top = shortTop(base, below, spread.current, close) ?? fitTop(base, below, scaleAt);
       const k = close ? READ_CELL / CELL : scaleAt(top);
       const [cols, rows] = [(width * 0.92) / READ_CELL, ((height - top) * 0.92) / READ_CELL - 12 / CELL];
       const home = around(homeRef.current.cells ?? [], homeRef.current.ring ?? 0, all, cols, rows);
@@ -519,7 +518,10 @@ export function MapView(props: MapViewProps) {
       // 跟着对方看时没有要看的棋子，交给跟随；场上没有自己的棋子时照样重摆，不能当成都露着。
       const mine = home.filter((c) => within(b, c));
       const steady = !homeRef.current.cells || (mine.length > 0 && mine.every(shown));
-      if (close && framed.current.close && how !== "force" && now.k >= k * 0.9 && steady) return false;
+      // 状态条收短了，地图上面空出一格多、下面却被切掉：挪上去就能多露几格。
+      const [north, south] = [now.ty + all.y * CELL * now.k, now.ty + (all.y + all.h) * CELL * now.k];
+      const slack = how === "grow" && north - top > CELL * now.k && south > height + (CELL * now.k) / 3;
+      if (close && framed.current.close && how !== "force" && now.k >= k * 0.9 && steady && !slack) return false;
       const mw = b.w * CELL;
       const mh = b.h * CELL + 12;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
@@ -546,9 +548,12 @@ export function MapView(props: MapViewProps) {
   // 待选区展开后盖住了地图上沿：没手动动过地图就重新适配到它下面。收起时不放大回去，免得每个待选都让地图一缩一放；
   // 下次换阶段适配时再按当时的状态条摆。
   const topInset = props.topInset ?? 0;
+  // 只取了一块的不缩放，高了矮了都看一眼：棋子被盖住、或上面空出来了就滑过去。
   useEffect(() => {
     const { k, ty } = viewRef.current;
-    if (!userMoved.current && topInset + 6 > ty + framed.current.y * CELL * k + 1) fitRef.current?.();
+    if (framed.current.close) {
+      if (!props.glide) fitRef.current?.("grow");
+    } else if (!userMoved.current && topInset + 6 > ty + framed.current.y * CELL * k + 1) fitRef.current?.();
   }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
   useEffect(() => void fitRef.current?.(), [props.refitKey]);
