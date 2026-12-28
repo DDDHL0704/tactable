@@ -7,6 +7,7 @@ import { getIdentity } from "../identity";
 import { reviewFailed } from "../campaign/CampaignPage";
 import type { Ping } from "./MapView";
 import { dimPressed, watchPresses } from "./pressed";
+import { usePurse } from "./purse";
 import { Table, type TableActions } from "./Table";
 
 /**
@@ -52,6 +53,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   }, [roomId]);
 
   useEffect(watchPresses, []);
+  const purse = usePurse(view);
 
   useEffect(() => {
     if (!reviewOf || view || !refused) return;
@@ -120,7 +122,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   };
   return (
     <>
-      <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />
+      <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} purse={purse} />
       {archived ? (
         <Refused reason={view.campaignId ? "任务已归档" : "对局已归档"} campaignId={view.campaignId} />
       ) : refused ? (
