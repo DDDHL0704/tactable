@@ -550,7 +550,7 @@ export type Roll = {
   damageSuffered?: number | null;
   /** 效果让这次攻击失手（#718），这时 tally.hit 是 false；其他未命中不带这项。 */
   missReason?: "effect";
-  /** 效果提高了这次命中要的精度（#765）时，结算用的门槛；没提高就不发，门槛就是 measure.distance。 */
+  /** 效果提高了这次命中要掷出的距离（#765）时，结算用的门槛；没提高就不发，门槛就是 measure.distance。 */
   requiredAccuracy?: number;
   applied: boolean;
 };

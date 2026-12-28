@@ -1,0 +1,134 @@
+// 有剧本的战役任务样例（#/fixture/mission，加 /p2 坐英雄方）：四名英雄各带武器和几张牌，看常驻状态、平铺的牌和指挥官方的剧本。
+// 内容全部是原创占位，不对应任何现成游戏。
+
+import type { ActionOption, CardDef, CardInstance, ContentPackage, Figure, Group, Roll, TableView, UnitDef, Zone } from "../api/types";
+import { storybooks, storyPackage, storyView } from "../campaign/storyFixture";
+import type { MissionScript } from "../campaign/story";
+import type { Purse } from "./purse";
+
+const weapon = (id: string, name: string, type: "melee" | "ranged", dice: string[]): CardDef => ({
+  id, name, deck: "item", cost: 0, text: "", weapon: { attack: { type, dice }, surges: [{ cost: 1, damage: 1 }] },
+});
+const item = (id: string, name: string, text: string): CardDef => ({ id, name, deck: "item", cost: 0, text });
+
+const cards: CardDef[] = [
+  weapon("w-carbine", "短管卡宾枪", "ranged", ["atk-precise", "atk-heavy"]),
+  weapon("w-staff", "长柄电棍", "melee", ["atk-heavy", "atk-heavy", "atk-precise"]),
+  weapon("w-rifle", "加长观测步枪", "ranged", ["atk-precise", "atk-precise", "atk-heavy"]),
+  weapon("w-pistol", "随身手枪", "ranged", ["atk-precise"]),
+  weapon("w-knife", "折刀", "melee", ["atk-heavy"]),
+  item("i-grenade", "震荡手雷", "用掉：3 格内一格和相邻各格的棋子受到红骰的伤害。"),
+  item("i-scope", "校准瞄具", "攻击时可以重掷 1 颗骰子。"),
+  item("i-vest", "防护背心", "横置：把 1 点伤害换成 1 点疲劳。"),
+  item("k-steady", "稳住阵脚", "横置：恢复 1 点疲劳。"),
+  item("k-rush", "抢先一步", "激活开始时获得 1 移动点。"),
+  item("k-aid", "战地包扎", "用 1 个行动：相邻友方恢复 2 点生命。"),
+];
+
+const hero = (id: string, name: string, health: number, strain: number, speed: number): UnitDef => ({
+  id, name, side: "p2", figures: 1, size: { w: 1, h: 1 }, health, strain, speed,
+  defense: ["def-agile"], attack: { type: "melee", dice: ["atk-heavy"] }, surges: [], cost: 0,
+});
+const crew: [UnitDef, string[], Partial<Figure>][] = [
+  [hero("m-scout", "前哨斥候·阿诺", 12, 4, 4), ["w-carbine", "i-grenade", "k-steady", "k-rush"], { x: 3, y: 4, damage: 4, strain: 2, conditions: ["bleed"] }],
+  [hero("m-guard", "护卫·老石", 14, 5, 4), ["w-staff", "i-vest"], { x: 2, y: 5, damage: 10, strain: 5 }],
+  [hero("m-watch", "观测员·林", 10, 4, 5), ["w-rifle", "w-pistol", "i-scope", "k-aid", "c-medkit"], { x: 1, y: 4, conditions: ["focus", "hidden"] }],
+  [hero("m-medic", "随队医生·小满", 11, 5, 4), ["w-knife", "k-aid", "c-flare"], { x: 2, y: 3, damage: 1, flags: { wounded: true } }],
+];
+
+export const missionPackage: ContentPackage = structuredClone(storyPackage);
+missionPackage.cards.push(...cards);
+// 骰子名写短一点，和真实内容包的长度差不多。
+for (const [id, name] of [["atk-heavy", "红骰"], ["atk-precise", "蓝骰"], ["def-armor", "黑骰"], ["def-agile", "白骰"]]) missionPackage.dice.find((d) => d.id === id)!.name = name;
+missionPackage.units.push(...crew.map(([u]) => u));
+missionPackage.storybooks = structuredClone(storybooks);
+missionPackage.storybooks[0].preparation = { supply: { cardIds: ["c-medkit", "c-flare"], creditsPerCrate: 50 } } as (typeof storybooks)[number]["preparation"];
+
+const groups: Group[] = crew.map(([u], i) => ({
+  id: `mg${i}`, owner: "p2", unitDefId: u.id, label: u.name, heroId: u.id, activated: false,
+  activationTokens: 2, activationsUsed: i === 1 ? 1 : 0, figureIds: [`mf${i}`],
+}));
+const figures: Figure[] = crew.map(([u, , at], i) => ({
+  id: `mf${i}`, groupId: `mg${i}`, owner: "p2", unitDefId: u.id, label: "1", x: 0, y: 0, w: 1, h: 1,
+  damage: 0, strain: 0, conditions: [], flags: {}, defeated: false, ...at,
+}));
+const zones: Zone[] = crew.map(([u, held], i) => {
+  const row: CardInstance[] = held.map((defId, n) => ({
+    id: `mc${i}-${n}`, defId, faceUp: true, exhausted: i === 2 && n === 3, heroId: u.id, ownedCardId: `own-${i}-${n}`,
+    ...(defId.startsWith("c-") ? { supply: true as const } : {}),
+  }));
+  return { id: `p2-hero-${u.id}`, owner: "p2", kind: "play", name: u.name, visibility: "all", count: row.length, cards: row };
+});
+/** 编号照服务器的样子：内容包、效果、来源牌（由棋子来用的后面接棋子编号）。 */
+const use = (card: string, label: string, cost?: string, enabled = true): ActionOption => ({
+  id: `content:${JSON.stringify(["demo", `use-${label}`, card])}`, type: "effect.activate", label, enabled, cost,
+  reason: enabled ? null : "没有剩余的行动",
+});
+
+const base: TableView = {
+  ...structuredClone(storyView),
+  groups: [...storyView.groups.filter((g) => g.owner === "p1"), ...groups],
+  figures: [...storyView.figures.filter((f) => f.owner === "p1"), ...figures],
+  zones: [...storyView.zones.filter((z) => z.owner === "p1" || z.id === "supply-deck" || z.id === "p2-play"), ...zones],
+  activationTurn: "p2",
+  phase: "activation",
+};
+
+/** 斥候用枪打了一名突击兵，已经结算。 */
+const shot: Roll = {
+  id: "mr1", seq: 5, seat: "p2", kind: "attack", label: null, attackerFigureId: "mf0", targetFigureId: "f1", targetLabel: "突击兵 1",
+  automatic: true, weaponCardId: "mc0-0", measure: { distance: 4, los: true, ranged: true },
+  dice: [
+    { dieId: "atk-precise", face: 1, pool: "attack", rerolled: false },
+    { dieId: "atk-heavy", face: 2, pool: "attack", rerolled: false },
+    { dieId: "def-armor", face: 1, pool: "defense", rerolled: false },
+  ],
+  modifiers: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] },
+  tally: { damage: 4, surge: 1, accuracy: 5, block: 1, evade: 0, dodge: 0, netSurge: 1, netDamage: 3, hit: true },
+  damageSuffered: 3, applied: true,
+};
+
+/** 六条事件、两种结局，够看触发条件、让人选一项、已触发和结局几种写法。 */
+const script: MissionScript = {
+  setup: { instructions: { text: "终端标记放在三号仓的四个红点上。" }, groups: [{ ref: "guns", unitDefId: "u-heavy" }, { ref: "troop", unitDefId: "u-assault" }] },
+  doors: [{ id: "gate", edgeIds: [], name: "中门" }],
+  regions: [{ id: "pier", name: "栈桥", cells: [] }],
+  tokens: [1, 2, 3, 4].map((n) => ({ ref: `terminal-${n}`, defId: "t-terminal" })),
+  events: [
+    { id: "fortify", name: "加固", when: { type: "door", doorId: "gate", state: "opened" }, story: { text: "铁门后面，机枪已经架好了。" }, choice: { seat: "p1", options: ["west", "east"] } },
+    { id: "west", name: "西侧机枪", mode: "manual", when: { type: "event", eventId: "fortify", timing: "now" }, hint: { text: "重装兵放到西侧黄点，突击兵放在它旁边。" }, actions: [{ type: "deploy", groupRef: "guns" }, { type: "deploy", groupRef: "troop" }] },
+    { id: "east", name: "东侧机枪", mode: "manual", when: { type: "event", eventId: "fortify", timing: "now" }, hint: { text: "重装兵放到东侧黄点，突击兵放在它旁边。" }, actions: [{ type: "deploy", groupRef: "guns" }, { type: "deploy", groupRef: "troop" }] },
+    { id: "lockdown", name: "封锁", when: { type: "all", conditions: [{ type: "round", timing: "end" }, { type: "event", eventId: "fortify", timing: "thisRound" }] }, story: { text: "警报响了三声。码头的灯一盏接一盏灭掉。" }, choice: { seat: "p1", options: ["armor", "shut"] } },
+    { id: "armor", name: "加固终端：每台终端的生命由 4 点提高到 7 点。", mode: "manual", when: { type: "event", eventId: "lockdown", timing: "now" } },
+    { id: "shut", name: "锁上中门：中门关上并锁住，英雄方可以攻击它。", mode: "manual", when: { type: "all", conditions: [{ type: "event", eventId: "lockdown", timing: "now" }, { type: "door", doorId: "gate", state: "open" }] } },
+    { id: "relief", name: "换岗", when: { type: "round", timing: "start", rounds: [5] }, story: { text: "换岗的人提前到了。" }, actions: [{ type: "deploy", groupRef: "troop" }] },
+  ],
+  results: [
+    { id: "wrecked", winner: "p2", when: { type: "token", refs: ["terminal-1", "terminal-2", "terminal-3", "terminal-4"], state: "removed", reason: "destroyed", minCount: 4 }, story: { text: "最后一台终端冒着烟倒下，栈桥上只剩雾。" } },
+    { id: "held", winner: "p1", when: { type: "any", conditions: [{ type: "round", timing: "end", rounds: [6] }, { type: "figure", state: "wounded", selector: { heroes: true, match: "all" } }] }, story: { text: "天亮了，码头还封着。" } },
+  ],
+};
+
+export const missionPurse: Purse = { credits: 400, xp: { "m-scout": 2, "m-guard": 1, "m-watch": 0, "m-medic": 3 } };
+
+/** 斥候正在激活；轮到英雄方，所以能用的牌只有英雄方看得到。 */
+export function missionView(you: "p1" | "p2"): TableView {
+  return {
+    ...base,
+    you,
+    activation: { groupId: "mg0", figureId: "mf0", seat: "p2", actionsLeft: 2 } as TableView["activation"],
+    action: {
+      phase: "activation", activeSeat: "p2", activationId: "a1", groupId: "mg0", figureId: "mf0", actionIndex: 0,
+      actionsLeft: 2, movementPoints: 0, strainMoveUses: 0, waitingFor: null,
+      available: you === "p2" ? [use("mc0-1:mf0", "投出震荡手雷", "1 个行动"), use("mc0-2", "恢复疲劳")] : [],
+    },
+    rolls: [shot],
+    story: {
+      ...storyView.story!, storybookId: "grey-harbor", missionId: "night-dock", missionNo: 1, briefing: { text: "" }, objectives: [], doors: [],
+      events: [{ id: "fortify", seq: 4, title: { text: "加固" }, actions: [] }, { id: "east", seq: 4, title: { text: "东侧机枪" }, actions: [] }],
+      supplyCrates: { total: 3, byHero: { "m-scout": 2, "m-watch": 1 } },
+      // 和服务器一样，剧本只发给指挥官方。
+      script: you === "p1" ? script : null, pending: [], result: null,
+    },
+  };
+}

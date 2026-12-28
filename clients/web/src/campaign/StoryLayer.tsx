@@ -4,13 +4,15 @@ import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
 import { tokenDefMap } from "../table/tokenIcons";
 import { cardIndex, GrantList, needsHero } from "./Preparation";
+import { scriptFor } from "./scriptText";
 import { parseReadMark, readMark, unreadEvents } from "./readMark";
 import { earnedLines, rewardLines, sideName, storyZh, type CampaignHero } from "./story";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
+import { ScriptBook } from "./ScriptBook";
 import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
-/** 顶栏要它重新打开简报或结局时传进来；n 每次不同，同一个请求点两次也能再开。 */
-export type StoryAsk = { what: "brief" | "end"; n: number };
+/** 顶栏要它重新打开简报、结局，或指挥官方要看剧本时传进来；n 每次不同，同一个请求点两次也能再开。 */
+export type StoryAsk = { what: "brief" | "end" | "script"; n: number };
 
 /**
  * 战役任务房间里的仪式层，放在地图区域里：进房间的简报、每回合的横幅、剧情通讯、任务结束。
@@ -47,6 +49,8 @@ export function StoryLayer({
   const settled = view.campaignTaskStatus === "settled";
   const key = `${view.roomId}:${story?.missionId ?? view.scenarioId}`;
 
+  const script = scriptFor(view);
+  const [scriptOpen, setScriptOpen] = useState(false);
   const [brief, setBrief] = useState(() => !settled && !localStorage.getItem(`story-brief:${key}`));
   // 遭遇战标准开场按先手方的任务牌堆抽到任务后，场景编号跟着桌面快照变（#903）：换成新任务的简报，没看过就再弹一次。
   // 撤销回到抽取前，原来那份已经看过，不再弹。
@@ -199,6 +203,7 @@ export function StoryLayer({
   useEffect(() => {
     if (ask?.what === "brief") setBrief(true);
     if (ask?.what === "end") setEndOpen(true);
+    if (ask?.what === "script") setScriptOpen(true);
   }, [ask]);
 
   if (view.mode !== "campaign") return brief && !hold && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
@@ -240,6 +245,7 @@ export function StoryLayer({
           onConfirm={preview && !needsPick && seat !== null ? onConfirm : undefined}
         />
       )}
+      {scriptOpen && story && script && !veil && <ScriptBook script={script} story={story} pkg={pkg} book={book} onClose={() => setScriptOpen(false)} />}
       {!brief && fresh.length > 0 && <StoryComm events={fresh} objectives={newObjectives} book={book} seat={seat} round={view.round} reasons={reasons} onDone={markRead} />}
       {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
     </>

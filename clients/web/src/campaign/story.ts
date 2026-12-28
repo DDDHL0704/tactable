@@ -201,7 +201,49 @@ export type StoryRegion = {
 export type StoryMapStage = { id: string; map: MapDef; regions?: StoryRegion[] | null; doors?: StoryDoor[] | null };
 
 /** 剧本里写好的一个结局。rewards 只是这个结局自带的，任务、路线另给的不在里面。 */
-export type ScriptResult = { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null; rewards?: ScriptReward[] | null };
+export type ScriptResult = { id: string; winner: Seat | null; story: StoryText; when?: ScriptCondition | null; mode?: "auto" | "manual" | null; rewards?: ScriptReward[] | null };
+
+/** 剧本条件（契约第 11 节的 StoryCondition），只列写成文字用到的字段。 */
+export type ScriptCondition = {
+  type: string;
+  conditions?: ScriptCondition[] | null;
+  condition?: ScriptCondition | null;
+  timing?: string | null;
+  rounds?: number[] | null;
+  roundOffset?: number | null;
+  eventId?: string | null;
+  doorId?: string | null;
+  state?: string | null;
+  count?: number | null;
+  refs?: string[] | null;
+  adjacentToRefs?: string[] | null;
+  defId?: string | null;
+  reason?: string | null;
+  seat?: string | null;
+  passed?: boolean | null;
+  minCount?: number | null;
+  nearby?: { distance: number; figure?: { seat?: string | null; unitDefId?: string | null } | null } | null;
+  regionId?: string | null;
+  within?: number | null;
+  id?: string | null;
+  op?: string | null;
+  value?: number | string | null;
+  stageId?: string | null;
+  target?: { kind: string; ref?: string | null; doorId?: string | null } | null;
+  selector?: {
+    groupRef?: string | null;
+    unitDefId?: string | null;
+    seat?: string | null;
+    heroes?: boolean | null;
+    match?: string | null;
+    heroRole?: string | null;
+    carryingRef?: string | null;
+    claimedRef?: string | null;
+    onMap?: boolean | null;
+    wounded?: boolean | null;
+    mobile?: boolean | null;
+  } | null;
+};
 
 /** 剧本里写的一条奖励（契约第 11 节的 Reward），只列结束任务的列表用到的字段。 */
 export type ScriptReward = {
@@ -226,34 +268,58 @@ type RewardWhen = { type: string; storybookId?: string | null; condition?: Rewar
  */
 export type MissionScript = {
   results: ScriptResult[];
-  setup?: { instructions?: StoryText | null } | null;
-  events?: {
-    id: string;
-    /**
-     * offsetRegionId（#459）：只平移完整占格都在这个区域里的棋子和格子在区域里的标记物，区域按换图前的阶段算。
-     * stowTokensInRegionId：这个区域里没人拿着的标记物换图时收起。departingRegionId + factionAdjustments（#619）：
-     * 占格碰到离场区域的棋子按阵营先受伤害和疲劳；ownerAdjustments（#701）改按棋子控制座位，两种只配一种。
-     * departingLandingRegionId（#701）：离场棋子的完整底座要落在目标阶段的这个区域里。nearestLanding（#619）：默认落点放不下时就近找格子。
-     * offsetRotation（#1144）：和 offsetRegionId、offset 一起用，区域里的对象先转 90 度（正是顺时针）再平移。
-     */
-    actions?: {
-      type: string;
-      stageId?: string | null;
-      reset?: boolean | null;
-      offset?: [number, number] | null;
-      offsetRegionId?: string | null;
-      offsetRotation?: 90 | -90 | null;
-      stowTokensInRegionId?: string | null;
-      departingRegionId?: string | null;
-      factionAdjustments?: Record<string, { damage: number; strain: number }> | null;
-      ownerAdjustments?: Record<string, { damage: number; strain: number }> | null;
-      departingLandingRegionId?: string | null;
-      nearestLanding?: boolean | null;
-    }[] | null;
-  }[] | null;
+  setup?: {
+    instructions?: StoryText | null;
+    groups?: { ref: string; unitDefId: string }[] | null;
+    trackers?: { id: string; name?: string | null; nameZh?: string | null }[] | null;
+  } | null;
+  /** 开局标记的编号和叫法（后端待办，没进来前触发条件里只写“任务标记”）。 */
+  tokens?: { ref: string; defId: string; name?: string | null; nameZh?: string | null }[] | null;
+  doors?: StoryDoor[] | null;
+  events?: ScriptEvent[] | null;
   /** 开局阶段（initial）的区域；换过图后看 mapStages 里当前阶段的。 */
   regions?: StoryRegion[] | null;
   mapStages?: StoryMapStage[] | null;
+};
+
+/** 剧本里写好的一条事件。audience 是 only:p2 的连指挥官方也要瞒住。 */
+export type ScriptEvent = {
+  id: string;
+  name?: string | null;
+  nameZh?: string | null;
+  when?: ScriptCondition | null;
+  repeat?: "once" | "perRound" | "eachMatch" | null;
+  mode?: "auto" | "manual" | null;
+  audience?: string | null;
+  story?: StoryText | null;
+  hint?: StoryText | null;
+  choice?: { seat: Seat; options: string[]; optional?: boolean | null } | null;
+  /**
+   * offsetRegionId（#459）：只平移完整占格都在这个区域里的棋子和格子在区域里的标记物，区域按换图前的阶段算。
+   * stowTokensInRegionId：这个区域里没人拿着的标记物换图时收起。departingRegionId + factionAdjustments（#619）：
+   * 占格碰到离场区域的棋子按阵营先受伤害和疲劳；ownerAdjustments（#701）改按棋子控制座位，两种只配一种。
+   * departingLandingRegionId（#701）：离场棋子的完整底座要落在目标阶段的这个区域里。nearestLanding（#619）：默认落点放不下时就近找格子。
+   * offsetRotation（#1144）：和 offsetRegionId、offset 一起用，区域里的对象先转 90 度（正是顺时针）再平移。
+   */
+  actions?: {
+    type: string;
+    stageId?: string | null;
+    reset?: boolean | null;
+    offset?: [number, number] | null;
+    offsetRegionId?: string | null;
+    offsetRotation?: 90 | -90 | null;
+    stowTokensInRegionId?: string | null;
+    departingRegionId?: string | null;
+    factionAdjustments?: Record<string, { damage: number; strain: number }> | null;
+    ownerAdjustments?: Record<string, { damage: number; strain: number }> | null;
+    departingLandingRegionId?: string | null;
+    nearestLanding?: boolean | null;
+    groupRef?: string | null;
+    ref?: string | null;
+    defId?: string | null;
+    name?: string | null;
+    nameZh?: string | null;
+  }[] | null;
 };
 
 /** 一条已经揭示的剧情事件：标题、剧情文字和这次自动做了什么。 */
@@ -346,6 +412,8 @@ export type StoryState = {
   result?: MissionResult | null;
   script?: MissionScript | null;
   pending?: PendingEvent[] | null;
+  /** 这一局领到的物资箱：总数和各英雄领的；任务结束才换成信用点。一箱没领过就没有，旧房间只有总数。 */
+  supplyCrates?: { total: number; byHero: Record<string, number> } | null;
   /** 开局摆不下、要指挥官方手动处理的说明。 */
   setupNotes?: string[] | null;
   /** 当前启用的区域 ID，只发给指挥官方。 */

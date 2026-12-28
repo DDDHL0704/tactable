@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assetUrl } from "../api/rest";
-import type { CardDef, CardInstance, CommandPlay, CommandPlays, ContentPackage, Group, Op, Seat, TableView, UnitDef, Zone } from "../api/types";
+import type { ActionOption, CardDef, CardInstance, CommandPlay, CommandPlays, ContentPackage, Group, Op, Seat, TableView, UnitDef, Zone } from "../api/types";
 import { useArm, useEsc } from "../campaign/StoryParts";
+import { newId } from "../ids";
+import { useEdgeFade } from "../ui/EdgeFade";
 import { IconShuffle } from "../ui/icons";
+import { usesByCard } from "./cardUses";
 import { canSubmit, cardPlay, useCommandPlays, type CardPlay } from "./commandPlays";
 import { figureName, markerText, origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
+import { freeObjects } from "./manual";
 import { rosterStage } from "./roster";
 import { weaponOf } from "./weapons";
 
@@ -69,8 +73,12 @@ function cardOps(view: TableView, seat: Seat, run: Run) {
   const exhaust = (c: CardInstance, forTask?: boolean) =>
     void run(c.exhausted ? { type: "card.setExhausted", cardId: c.id, exhausted: false } : { type: "card.exhaust", cardId: c.id, ...(forTask ? { forTask } : {}) });
   const remove = (c: CardInstance) => void run({ type: "card.removeInstance", cardId: c.id });
-  return { zone, move, exhaust, remove };
+  const use = (o: ActionOption) => void run({ type: "effect.activate", effectId: o.id, requestId: newId(), seq: view.seq });
+  return { zone, move, exhaust, remove, use };
 }
+
+/** 有剧本的战役由服务器结算牌的费用和横置：手动横置、弃掉这些只用来补救，收进“手动修正”。 */
+const settledByServer = (view: TableView) => view.mode === "campaign" && Boolean(view.action) && !freeObjects(view);
 
 /**
  * 附到部署组上的牌（#288）：服务器只给看得见那一组的座位发 attachedToGroupId。
@@ -87,16 +95,17 @@ const attachedTo = (view: TableView, c: CardInstance) => {
  * 座位面板里的卡区：场上、手牌、牌库和弃牌堆。对手的手牌只看到牌背。
  * 战役房间里每个英雄还有一个公开区（p2-hero-<英雄ID>，名字就是英雄名），按英雄分开放在团队场上区下面。
  * onAgenda 是战役议程操作（公开、移出），只有战役房间给。queryPlays 问服务器手牌能不能打，只有自己那一侧给。
+ * slotted 是牌已经画在英雄自己那一列里的英雄（见 HeroCards），这里不再重复。
  */
-export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; queryPlays?: (plays: CommandPlay[]) => Promise<CommandPlays>; onAgenda?: OnAgenda }) {
+export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda, slotted }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; queryPlays?: (plays: CommandPlay[]) => Promise<CommandPlays>; onAgenda?: OnAgenda; slotted?: string[] }) {
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
-  const { zone, move, exhaust, remove } = cardOps(view, seat, run);
+  const { zone, move, exhaust, remove, use } = cardOps(view, seat, run);
   const deck = zone("deck");
   const hand = zone("hand");
   const discard = zone("discard");
   const play = zone("play");
-  const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0);
+  const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0 && !slotted?.some((id) => z.id === heroZoneId(seat, id)));
   // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
   const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
   const mine = view.you === seat;
@@ -135,20 +144,9 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda }: { view:
   const shownHand = !mine && hand ? hand.cards.filter((c) => c.defId) : [];
   const hiddenHand = hand ? hand.count - shownHand.length : 0;
 
-  // 自己牌区新来的牌（抽到的、领到的补给、刚挪过来的）在看得见的范围外时横着滚过去，整张看得见就不动（审计 TAU-056）。
-  // 按“区/牌”记见过的位置：空区第一次来牌、牌从一个区挪到另一个区都算新来；第一次画不算，有待选时不抢位置，对方的牌区不动。
   const zoneRef = useRef<HTMLDivElement>(null);
-  const seen = useRef<Set<string> | null>(null);
-  const ids = view.zones.filter((z) => z.owner === seat).flatMap((z) => z.cards.map((c) => `${z.id}/${c.id}`));
-  const idKey = ids.join(",");
-  useLayoutEffect(() => {
-    const fresh = seen.current && act ? ids.filter((id) => !seen.current!.has(id)) : [];
-    seen.current = new Set(ids);
-    const last = fresh[fresh.length - 1]?.split("/").pop();
-    const el = last && zoneRef.current?.querySelector<HTMLElement>(`[data-card="${last}"]`);
-    if (el) revealX(el);
-    // ids 由 idKey 代表：牌的集合变了才重算。
-  }, [idKey, act]);
+  useRevealNew(zoneRef, view.zones.filter((z) => z.owner === seat), act);
+  const uses = useMemo(() => (act ? usesByCard(view) : undefined), [view, act]);
 
   const row = (kind: Shown, z: Zone | undefined, hero?: boolean) => {
     // 附在组上的牌画在组卡旁边，场上区不再重复。
@@ -164,6 +162,9 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda }: { view:
         onMove={move}
         onExhaust={exhaust}
         onRemove={remove}
+        uses={uses}
+        onUse={use}
+        fold={settledByServer(view)}
         onAgenda={onAgenda}
         commands={kind === "hand" ? commands : undefined}
         disabled={z.disabled}
@@ -246,6 +247,64 @@ export function CardArea({ view, pkg, seat, run, queryPlays, onAgenda }: { view:
   );
 }
 
+const heroZoneId = (seat: Seat, heroId: string) => `${seat}-hero-${heroId}`;
+
+/** 本席英雄那一列里他自己的牌：平铺，放不下在这一列里横滚。 */
+export function HeroCards({ view, pkg, seat, heroId, run }: { view: TableView; pkg: ContentPackage; seat: Seat; heroId: string; run: Run }) {
+  const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
+  const { move, exhaust, remove, use } = cardOps(view, seat, run);
+  const act = view.you === seat && !view.action?.choice;
+  const uses = useMemo(() => (act ? usesByCard(view) : undefined), [view, act]);
+  const zone = view.zones.find((z) => z.id === heroZoneId(seat, heroId));
+  const box = useRef<HTMLDivElement>(null);
+  useRevealNew(box, zone ? [zone] : [], act);
+  const [fadeRef, more] = useEdgeFade<HTMLDivElement>();
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      box.current = el;
+      fadeRef(el);
+    },
+    [fadeRef],
+  );
+  if (!zone) return null;
+  return (
+    <div ref={ref} className="slot-cards edge-fade" data-more={more || undefined} title={zone.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
+      <CardRow
+        kind="play"
+        hero
+        cards={zone.cards.filter((c) => !attachedTo(view, c))}
+        defs={defs}
+        seat={seat}
+        mine={act}
+        onMove={move}
+        onExhaust={exhaust}
+        onRemove={remove}
+        uses={uses}
+        onUse={use}
+        fold={settledByServer(view)}
+        disabled={zone.disabled}
+      />
+    </div>
+  );
+}
+
+/**
+ * 自己牌区新来的牌（抽到的、领到的补给、刚挪过来的）在看得见的范围外时横着滚过去，整张看得见就不动（审计 TAU-056）。
+ * 按“区/牌”记见过的位置：空区第一次来牌、牌从一个区挪到另一个区都算新来；第一次画不算，有待选时不抢位置，对方的牌区不动。
+ */
+function useRevealNew(box: RefObject<HTMLElement | null>, zones: Zone[], act: boolean) {
+  const seen = useRef<Set<string> | null>(null);
+  const ids = zones.flatMap((z) => z.cards.map((c) => `${z.id}/${c.id}`));
+  useLayoutEffect(() => {
+    const fresh = seen.current && act ? ids.filter((id) => !seen.current!.has(id)) : [];
+    seen.current = new Set(ids);
+    const last = fresh[fresh.length - 1]?.split("/").pop();
+    const el = last && box.current?.querySelector<HTMLElement>(`[data-card="${last}"]`);
+    if (el) revealX(el);
+    // 牌的集合变了才重算。
+  }, [ids.join(","), act]);
+}
+
 /**
  * 把牌横着滚进看得见的地方：只动横向滚动的祖先（手牌格、座位条），不动整页和地图，整张已经看得见就不动。
  * 立即滚，不用平滑：里外两层要按里层滚完后的位置再算外层。
@@ -297,7 +356,8 @@ export function AttachedCards({ view, pkg, group, run }: { view: TableView; pkg:
     <li className="unit-attach">
       {zones.map((z) => {
         const seat = z.owner!;
-        const { move, exhaust, remove } = cardOps(view, seat, run);
+        const { move, exhaust, remove, use } = cardOps(view, seat, run);
+        const mine = view.you === seat && !view.action?.choice && !rosterStage(view);
         return (
           <CardRow
             key={z.id}
@@ -305,10 +365,13 @@ export function AttachedCards({ view, pkg, group, run }: { view: TableView; pkg:
             cards={z.cards.filter((c) => attachedTo(view, c) === group.id)}
             defs={defs}
             seat={seat}
-            mine={view.you === seat && !view.action?.choice && !rosterStage(view)}
+            mine={mine}
             onMove={move}
             onExhaust={exhaust}
             onRemove={remove}
+            uses={mine ? usesByCard(view) : undefined}
+            onUse={use}
+            fold={settledByServer(view)}
             disabled={z.disabled}
           />
         );
@@ -345,6 +408,11 @@ export function CardRow(p: {
   onMove: (c: CardInstance, to: Kind, toTop?: boolean) => void;
   onExhaust: (c: CardInstance, forTask?: boolean) => void;
   onRemove: (c: CardInstance) => void;
+  /** 牌上现在能用的能力，按牌编号分；onUse 使用其中一项。 */
+  uses?: Map<string, ActionOption[]>;
+  onUse?: (o: ActionOption) => void;
+  /** 牌由服务器结算：场上牌的手动横置、弃掉收进大图里的“手动修正”。平台不替它结算的牌照旧直接给。 */
+  fold?: boolean;
   onAgenda?: OnAgenda;
   /** 遭遇战自己的手牌：指令牌改走打出操作（#901）。 */
   commands?: Commands;
@@ -365,6 +433,8 @@ export function CardRow(p: {
   const [pinned, setPinned] = useState<{ id: string; rect: DOMRect } | null>(null);
   const openCard = pinned ? p.cards.find((c) => c.id === pinned.id) : undefined;
   const { armed, press } = useArm();
+  // 大图里展开了“手动修正”的那张牌。
+  const [fixing, setFixing] = useState<string | null>(null);
   // 有使用条件、能用的棋子不止一枚的指令牌：在大图里点选由哪一枚打出（#901）。
   const [userOf, setUserOf] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -469,10 +539,52 @@ export function CardRow(p: {
     const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
     const spent = Boolean(c.exhaustedForTask);
     if (!p.mine || p.disabled || c.disabled) return null;
-    if (agenda) return agendaTools(c, agenda);
+    const uses = p.uses?.get(c.id) ?? [];
+    // 小卡上的“使用”常驻在牌面底部，指着时弹的这组按钮不重复。用了就收起大图，接着在地图上选目标。
+    const use =
+      big &&
+      uses.map((o) => (
+        <button
+          key={o.id}
+          className="primary"
+          disabled={!o.enabled}
+          title={o.reason ?? undefined}
+          onClick={() => {
+            setPinned(null);
+            p.onUse?.(o);
+          }}
+        >
+          {uses.length > 1 ? o.label : "使用"}
+          {o.cost && <small>{o.cost}</small>}
+        </button>
+      ));
+    if (agenda)
+      return (
+        <>
+          {use}
+          {agendaTools(c, agenda)}
+        </>
+      );
     if (p.commands && p.kind === "hand" && def?.deck === "command") return commandTools(c, def, p.commands, big);
+    const fold = p.fold && p.kind === "play" && !isManual(c);
+    if (fold && !big) return null;
+    if (fold && fixing !== c.id)
+      return (
+        <>
+          {use}
+          <button className="manual-toggle" aria-expanded={false} onClick={() => setFixing(c.id)}>
+            手动修正
+          </button>
+        </>
+      );
     return (
       <>
+        {use}
+        {fold && (
+          <button className="manual-toggle on" aria-expanded onClick={() => setFixing(null)}>
+            手动修正
+          </button>
+        )}
         {p.kind === "play" && !spent && (
           <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
             {c.exhausted ? "复位" : "横置"}
@@ -536,6 +648,7 @@ export function CardRow(p: {
           // 复制别的指令牌打出的（#1048）：牌面画被复制的那张，按它结算；角上标“复制”，放大时写明实体牌。
           const copyOf = c.commandOriginalDefId ? p.defs.get(c.commandOriginalDefId) : undefined;
           const tools = peek?.id === c.id && pinned?.id !== c.id && toolsFor(c);
+          const ready = p.mine && !off ? (p.uses?.get(c.id) ?? []).filter((o) => o.enabled) : [];
           // 点牌开大图（再点一下关）；鼠标点的是小卡上的快捷按钮就只做那件事。暗牌没有牌面，不开。
           const toggle = (el: HTMLElement) => def && setPinned(pinned?.id === c.id ? null : { id: c.id, rect: el.getBoundingClientRect() });
           return (
@@ -574,6 +687,16 @@ export function CardRow(p: {
                 </i>
               ) : (
                 copyOf && <i className="card-flag copy">复制</i>
+              )}
+              {ready.length > 0 && (
+                <button
+                  className="card-use"
+                  title={ready.map((o) => [o.label, o.cost].filter(Boolean).join("，")).join("\n")}
+                  // 一张牌有几项能用时打开大图挑一项。
+                  onClick={(e) => (ready.length === 1 ? p.onUse?.(ready[0]) : setPinned({ id: c.id, rect: e.currentTarget.closest("li")!.getBoundingClientRect() }))}
+                >
+                  使用
+                </button>
               )}
               {tools && <span className="card-tools">{tools}</span>}
             </li>

@@ -77,6 +77,7 @@ public sealed class AttackableObjectsTests
         var targets = active.Action.Available.Single(item => item.Type == "attack").TargetIds!;
         Assert.Equal(canAttack, targets.Contains("north"));
         var op = new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "door", id = "north" } };
+        Assert.Equal(canAttack, (await hero.Invoke<AttackPreview>("QueryAttackPreview", [op], token)).CanSubmit);
         if (canAttack)
             Assert.Equal(type == "melee" ? 2 : 1, Assert.Single((await hero.Apply(op, token)).Rolls).Measure!.Distance);
         else
@@ -183,6 +184,9 @@ public sealed class AttackableObjectsTests
         await hero.Apply(new { type = "undo" }, token);
         view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var targetIds = view.Action.Available.Single(item => item.Type == "attack").TargetIds!;
+        var preview = await hero.Invoke<AttackPreview>("QueryAttackPreview",
+            [new { attackerFigureId = attacker.Id, target = new { kind = targetKind, id = targetId } }], token);
+        Assert.Equal(visible, preview.CanSubmit);
         if (visible)
         {
             Assert.Contains(targetId, targetIds);
