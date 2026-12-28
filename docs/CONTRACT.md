@@ -157,6 +157,8 @@ type AttackPreview = {
   requiredAccuracy: number | null; // 近战没有门槛时为 null
   attackDice: { dieId: string; source?: string }[];
   defenseDice: { dieId: string; source?: string }[];
+  removedAttackDice?: { dieId: string; source?: string }[];
+  removedDefenseDice?: { dieId: string; source?: string }[];
   modifiers: { field: "damage" | "surge" | "accuracy" | "block" | "evade" | "pierce" | "dodge"; amount: number; source?: string }[];
   surges: { cost: number; label: string }[];
   targetHealth: { left: number; max: number } | null;
@@ -1125,8 +1127,12 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 界面上 accuracy 写作距离。自动攻击的骰卡增加 `steps?: AttackSteps`，待选期间显示当前进度，结算后显示最终结果。手动掷骰和旧存档可能没有此字段。骰子下标从 0 开始，对应当前 `dice`，含防御骰。看不到来源时只显示通用说明。额外受伤和状态只列公开棋子。
 
+攻击预览和骰卡步骤中的 `removedAttackDice`、`removedDefenseDice` 按实际移除顺序逐颗列出，包含选定移除的攻击骰和被清空的防御骰。没有移除时省略，旧记录也可能没有。来源只写公开名称，无法公开时省略 `source`。剩余骰池已扣除这些骰子。换骰只在新骰上标来源，不计入移除。
+
 ```ts
 type AttackSteps = {
+  removedAttackDice?: { dieId: string; source?: string }[];
+  removedDefenseDice?: { dieId: string; source?: string }[];
   attackSources: { dieIndex: number; source: string }[]; // 额外骰子的来源
   modifiers: { field: string; amount: number; source?: string }[];
   accuracy: { dice: number; modifiers: number; surge: number; total: number; need: number | null };

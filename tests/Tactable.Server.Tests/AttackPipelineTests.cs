@@ -2890,6 +2890,55 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("all")]
+    [InlineData("p2")]
+    public async Task RemovedDiceUseOnlyPublicSourcesInPreviewAndBothRollViews(string visibility)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var scenario = package["scenarios"]!.AsArray().First()!;
+            scenario["nameZh"] = "演练任务";
+            package["units"]!.AsArray().Single(u => (string?)u!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"adjust-pool","schemaVersion":1,"source":{"kind":"scenario","ref":"{{scenario["id"]}}"},
+                  "mode":"triggered","visibility":"{{visibility}}","timing":["attack.dicePool"],"operations":[
+                    {"type":"removeDie","pool":"defense","count":2},
+                    {"type":"replaceDie","pool":"attack","from":"strike","to":"green"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var request = Attack(attacker.Id, target.Id);
+        var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        var expected = new PreviewDie("guard", visibility == "all" ? "演练任务" : null);
+        Assert.Equal(expected, Assert.Single(preview.RemovedDefenseDice!));
+        Assert.Null(preview.RemovedAttackDice);
+        Assert.Empty(preview.DefenseDice);
+        var replacement = Assert.Single(preview.AttackDice);
+        Assert.Equal("green", replacement.DieId);
+        Assert.Equal(expected.Source ?? "攻击效果", replacement.Source);
+
+        var view = await player.Apply(request, token);
+        var other = await opponent.View(v => v.Seq == view.Seq, token);
+        foreach (var roll in new[] { Assert.Single(view.Rolls), Assert.Single(other.Rolls) })
+        {
+            Assert.Equal(expected, Assert.Single(roll.Steps!.RemovedDefenseDice!));
+            Assert.Null(roll.Steps.RemovedAttackDice);
+            Assert.Equal(replacement.Source, Assert.Single(roll.Steps.AttackSources).Source);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task InsertedAttackCanClearOnlyItsDefenseDice(bool removeAttackDie)
@@ -2959,6 +3008,19 @@ public sealed class AttackPipelineTests
         Assert.Equal(1, normal.Modifiers.Block);
         Assert.Equal(1, inserted.Modifiers.Block);
         Assert.Empty(inserted.Steps!.AttackSources);
+        Assert.Single(normal.Steps!.RemovedDefenseDice!);
+        // 清空包含目标基础骰和追加攻击自带的骰，不含被禁止加入的效果骰。
+        var cleared = inserted.Steps.RemovedDefenseDice!;
+        Assert.Equal(2, cleared.Length);
+        Assert.All(cleared, die =>
+        {
+            Assert.Equal("guard", die.DieId);
+            Assert.NotNull(die.Source);
+        });
+        if (removeAttackDie)
+            Assert.Equal(new PreviewDie("strike", cleared[0].Source), Assert.Single(inserted.Steps.RemovedAttackDice!));
+        else
+            Assert.Null(inserted.Steps.RemovedAttackDice);
         Assert.Contains(inserted.Steps.Modifiers, m => m.Field == "block" && m.Amount == 1 && m.Source != null);
         Assert.True(inserted.Applied);
     }
