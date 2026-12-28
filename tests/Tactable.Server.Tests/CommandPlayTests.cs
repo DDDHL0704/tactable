@@ -11,6 +11,43 @@ namespace Tactable.Server.Tests;
 
 public sealed class CommandPlayTests
 {
+    [Theory]
+    [InlineData("round.start", null, "轮初才能用")]
+    [InlineData("round.status", null, "状态阶段开始时才能用")]
+    [InlineData("round.end", null, "轮末才能用")]
+    [InlineData("attack.declare", "attacker", "攻击时才能用")]
+    [InlineData("attack.declare", "defender", "防守时才能用")]
+    [InlineData("attack.declare", "both", "攻击或防守时才能用")]
+    [InlineData("activation.end", "support", "激活结束时才能用")]
+    public async Task ResponseReasonMatchesPreviewAndSubmission(string timing, string? role, string reason)
+    {
+        await using var game = new SkirmishOpeningTests.Game();
+        var demo = await game.Demo();
+        var card = new CardDef("signal", "信号", "command", 0, null, null, null)
+        {
+            CommandWindow = role is null ? timing : null,
+            CommandUser = role is null ? null : new(null, null, null) { AnyFigure = true }
+        };
+        string[] roles = role switch { null => [], "both" => ["attacker", "defender"], _ => [role] };
+        var effects = roles.Select(response => JsonSerializer.Deserialize<EffectDef>($$"""
+            {"id":"signal-{{response}}","schemaVersion":1,"source":{"kind":"card","ref":"signal","commandResponse":"{{response}}"},
+             "mode":"triggered","timing":["{{timing}}"],"operations":[{"type":"draw","deck":"source.deck","count":1,"visibility":"owner"}]}
+            """, Database.Json)!).ToArray();
+        await game.Join(demo with { Cards = [.. demo.Cards, card], Effects = effects });
+        await game.Group("p1", 3);
+        await game.Group("p2", 3);
+        await game.Red.Apply(new { type = "skirmish.setupComplete" }, game.Token);
+        var view = await game.Red.Apply(new { type = "card.add", defId = card.Id, zoneId = "p1-hand" }, game.Token);
+        var cardId = view.Zones.Single(z => z.Id == "p1-hand").Cards.Single(c => c.DefId == card.Id).Id;
+        var option = Assert.Single((await game.Red.Commands(game.Token)).Cards, c => c.CardId == cardId);
+        var result = await game.Red.Do(new { type = "card.playCommands", plays = new[] { new { cardId } },
+            seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, game.Token);
+        Assert.False(result.Ok);
+        Assert.False(option.Playable);
+        Assert.Equal(reason, option.Reason);
+        Assert.Equal(reason, result.Error);
+    }
+
     [Fact]
     public async Task CommandPreviewIsPrivateAndDoesNotPublishAView()
     {

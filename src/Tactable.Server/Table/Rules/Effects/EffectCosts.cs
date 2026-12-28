@@ -75,7 +75,7 @@ internal sealed partial class EffectExecution
                 label = label == "支付并使用" ? $"{paymentLabel}并使用" : $"{paymentLabel}，{label}";
             }
             if (cost.ClaimedCrate)
-                label = $"弃掉自己的 1 个补给箱，{label}";
+                label = $"弃掉自己的 1 个物资箱，{label}";
             if (!ConfirmUse(label, "pay"))
                 return false;
         }
@@ -110,7 +110,7 @@ internal sealed partial class EffectExecution
         {
             Board.SupplyCratesByHero[crateHero]--;
             Board.ClaimedSupplyCrates--;
-            rules.Log("effect.cost", $"使用{EffectLabel}，弃掉 1 个补给箱。", Audience);
+            rules.Log("effect.cost", $"使用{EffectLabel}，弃掉 1 个物资箱。", Audience);
         }
         if (movementCost is { } points)
         {

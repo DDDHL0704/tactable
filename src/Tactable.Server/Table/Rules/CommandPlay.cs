@@ -85,15 +85,14 @@ internal static partial class CommandPlay
             is not { Deck: "command" } definition)
             throw new OperationError("只能打出本方手中的指令牌");
         if (definition.CommandWindow is not null)
-            throw new OperationError("这张指令牌只能在指定阶段响应");
+            throw new OperationError(WindowReason(definition.CommandWindow));
         if (definition.CommandCancel is not null)
             throw new OperationError("这张指令牌只能响应已公开的指令牌");
         if (rules.Room.Package.Effects is { } effects
             && effects.Any(e => e.Source.CommandResponse is not null && e.Source.Ref == definition.Id)
             && !effects.Any(e => e.Source.CommandAction && e.Source.Ref == definition.Id))
-            throw new OperationError(definition.CommandUser is null
-                ? "这张指令牌只能在本方非唯一部署组全灭时响应"
-                : "这张指令牌须在攻击流程、击败前或其他指定窗口中响应");
+            throw new OperationError(ResponseReason(effects.Where(e => e.Source.Ref == definition.Id
+                && e.Source.CommandResponse is not null)));
         // 规则参考手册第 8 页。同一时点只检查这一批的牌名。
         if (selected.Any(c => c.Definition.Name == definition.Name))
             throw new OperationError("同一时点不能打出多张同名指令牌");
@@ -101,6 +100,54 @@ internal static partial class CommandPlay
             play = play with { AttackCondition = AttackCondition(rules, definition) };
         // 同一张牌试不同使用者时，只找一次出牌效果。
         return new(play, definition, PlayEffects(rules, definition));
+    }
+
+    internal static string WindowReason(string window) => window switch
+    {
+        RuleTiming.RoundStart => "轮初才能用",
+        RuleTiming.RoundStatus => "状态阶段开始时才能用",
+        RuleTiming.RoundEnd => "轮末才能用",
+        _ => "这张指令牌只能在指定阶段响应"
+    };
+
+    private static string ResponseReason(IEnumerable<EffectDef> responses)
+    {
+        // 同一张牌可能既能攻击响应，也能防守响应，不能只看第一项。
+        var windows = responses.Select(e => e.Source.CommandResponse switch
+        {
+            "attacker" => "攻击时",
+            "defender" => "防守时",
+            "active" => "激活开始时",
+            "ending" => "激活结束时",
+            "groupEnd" => "整组激活结束时",
+            "afterSpecial" => "特殊行动结束后",
+            "effectUser" => "单位主动能力结算后",
+            "exchange" => "双方弃牌后",
+            "mover" => "移动推离前",
+            "nonUniqueGroupDefeated" => "本方非唯一部署组全灭时",
+            "support" => e.Timing[0] switch
+            {
+                RuleTiming.ActivationStart => "对方激活开始时",
+                RuleTiming.ActivationEnd => "激活结束时",
+                RuleTiming.ActivationGroupEnd => "整组激活结束时",
+                RuleTiming.FigureEnterSpace => "对方进入格子时",
+                RuleTiming.FigureBeforeLeaveSpace => "对方离开格子前",
+                RuleTiming.FigureDamageSuffered => "棋子受到伤害后",
+                RuleTiming.FigureBeforeDefeat => "棋子被击败前",
+                RuleTiming.FigureDefeated => "棋子被击败后",
+                RuleTiming.TestRoll => "检定掷骰时",
+                RuleTiming.DiceRoll => "效果掷骰时",
+                RuleTiming.DiceReroll => "重掷时",
+                var timing when RuleTiming.IsAttackWindow(timing) => "攻击时",
+                _ => null
+            },
+            _ => null
+        }).Distinct().ToArray();
+        if (windows.Contains(null))
+            return "这张指令牌须在攻击流程、击败前或其他指定窗口中响应";
+        if (windows.Length == 2 && windows.Contains("攻击时") && windows.Contains("防守时"))
+            return "攻击或防守时才能用";
+        return string.Join("或", windows) + "才能用";
     }
 
     private static string? UserError(RuleBatchContext rules, Candidate candidate, out int stage)

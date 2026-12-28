@@ -54,15 +54,15 @@ internal sealed partial class EffectExecution
         var crates = SearchableSupplyCrates(recipient.Companion)
             .Select(crate => new ChoiceOptionView(crate.Id,
                 StoryVisibility.CanSeeTokenFace(Board.Story!, crate, Seat)
-                    ? TokenFaces.ChoiceLabel(Board, Seat, crate.Id, crate.Label) : "补给箱"))
+                    ? TokenFaces.ChoiceLabel(Board, Seat, crate.Id, crate.Label) : "物资箱"))
             .ToArray();
-        if (Pick("supplyCrate", crates, "选择要搜寻的补给箱") is not { } selected)
+        if (Pick("supplyCrate", crates, "选择要搜寻的物资箱") is not { } selected)
             return;
 
         var drawn = CampaignSupply.Draw(Board, recipient.HeroId);
         EffectRuntime.EnqueueDraw(rules, $"search:{state.Trigger.Key}:{selected}", Seat, drawn.Id, CampaignSupply.ZoneId);
         Board.Interaction.SearchedSupplyCrateIds.Add(selected);
-        rules.Log("supply.search", $"{recipient.Companion.Label} 搜寻补给箱并为所属英雄抽取一张补给", Audience);
+        rules.Log("supply.search", $"{recipient.Companion.Label} 搜寻物资箱并为所属英雄抽取一张补给", Audience);
         state.Changed = true;
     }
 
