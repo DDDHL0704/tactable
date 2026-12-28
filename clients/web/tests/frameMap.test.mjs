@@ -14,7 +14,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { frameMap, TILT } = await vite.ssrLoadModule("/src/table/frameMap.ts");
+const { closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
 const THREE = await import("three");
 
 /** 用真的镜头投一遍，返回整张图在屏幕上的框（像素）。 */
@@ -43,4 +43,39 @@ for (const [name, width, height, top] of [["矮屏", 1020, 351, 68], ["宽屏", 
 
 test("状态条占满地图区时说放不下", () => {
   assert.equal(frameMap(11, 8, 0.36, 2, 340, 351).distance, Infinity);
+});
+
+// 14×20 的大图，1280 宽的矮屏上一块只装得下 30×9 格。
+const big = { x: 0, y: 0, w: 14, h: 20 };
+
+test("大地图只取一块：装得下就把棋子都框进来，不超出地图", () => {
+  const near = [{ x: 0, y: 17 }, { x: 1, y: 18 }, { x: 2, y: 19 }];
+  const b = closeUp(big, 30, 9, near);
+  assert.deepEqual(b, { x: 0, y: 11, w: 14, h: 9 });
+  assert.ok(near.every((c) => within(b, c)));
+});
+
+test("棋子散在两头：框住多的那一边，不停在中间谁也看不到", () => {
+  const b = closeUp(big, 30, 9, [{ x: 3, y: 0 }, { x: 4, y: 18 }, { x: 5, y: 19 }]);
+  assert.ok(within(b, { x: 4, y: 18 }) && within(b, { x: 5, y: 19 }));
+});
+
+test("还没有棋子时看地图中间", () => {
+  assert.deepEqual(closeUp(big, 30, 10, []), { x: 0, y: 5, w: 14, h: 10 });
+});
+
+test("要选的格子散得一块装不下", () => {
+  assert.equal(spreads([{ x: 0, y: 2 }, { x: 5, y: 10 }], 30, 9), false);
+  assert.equal(spreads([{ x: 0, y: 2 }, { x: 5, y: 11 }], 30, 9), true);
+  assert.equal(spreads([], 30, 9), false);
+});
+
+test("3D 只取一块时，一格正好 READ_CELL 像素宽，整块都在状态条下面", () => {
+  const [width, height, top] = [1020, 351, 68];
+  const tan = Math.tan(THREE.MathUtils.degToRad(20));
+  const room = roomAt(height / (2 * tan * READ_CELL), tan, width / height, top, height);
+  const r = onScreen(8, room.h, width, height, top);
+  assert.ok(r.top >= top + 25.9 && r.bottom <= height - 9.9, `${r.top} ${r.bottom}`);
+  const { distance } = frameMap(room.w, room.h, tan, width / height, top, height);
+  assert.ok(Math.abs(height / (2 * tan * distance) - READ_CELL) < 0.1);
 });

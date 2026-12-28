@@ -10,7 +10,7 @@ import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
-import { frameMap, TILT } from "./frameMap";
+import { closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -706,6 +706,10 @@ class Board3D {
   private topInset = 0;
   /** 默认镜头上次给顶上留了多少像素。 */
   private fitted = 0;
+  /** 上次取景框住的是哪一块；tiny 是整张放进来看不清棋子，close 是这次只取了一块。whole 是玩家点了按钮要看整张，spread 是要露出来的格子散得一块装不下（和 2D 一样）。 */
+  private framed = { b: { x: 0, y: 0, w: 0, h: 0 }, tiny: false, close: false };
+  private whole = false;
+  private spread = false;
   /** 换人行动后还没把让位时缩小的整图放回来。 */
   private turnKey = "";
   private regrow = false;
@@ -853,7 +857,7 @@ class Board3D {
       layer.traverse((o) => {
         if (o.userData.px) sizeBadge(o as THREE.Sprite);
       });
-    if (!this.viewTouched) this.recenter();
+    if (!this.viewTouched && !this.steady()) this.recenter();
   }
 
   /**
@@ -978,6 +982,7 @@ class Board3D {
   setMap(map: MapDef, key: string) {
     if (key === this.mapKey) return;
     const first = this.map?.id !== map.id;
+    if (first) this.whole = false;
     // 剧情露出新板块时地图编号不变、取景范围变大，没动过镜头就重新摆一次。
     const grown = !first && JSON.stringify(mapBounds(this.map!)) !== JSON.stringify(mapBounds(map));
     this.mapKey = key;
@@ -1043,41 +1048,93 @@ class Board3D {
     if (turnKey !== this.turnKey) this.regrow = true;
     [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
     if (this.viewTouched || !this.map) return;
-    const top = this.topSpace();
-    const grow = this.regrow && this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1;
+    if (this.steady()) return;
+    const { top, close } = this.shot();
+    const grow = this.regrow && (close || this.fitDistance(this.fitted) > this.fitDistance(top) * 1.1);
     if (grow) this.regrow = false;
-    if (base || grow || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
+    if (base || grow || close !== this.framed.close || (top > this.fitted && this.northEdge() < inset + 6)) this.recenter();
   }
 
-  /** 整图最北边在屏幕上离地图区顶多少像素。 */
+  /** 框住的那一块最北边在屏幕上离地图区顶多少像素。 */
   private northEdge() {
-    const b = mapBounds(this.map!);
+    const { b } = this.framed;
     this.camera.updateMatrixWorld();
     return ((1 - new THREE.Vector3(b.x + b.w / 2, 0, b.y).project(this.camera).y) / 2) * this.viewHeight;
   }
 
-  /** 顶上留多少像素：平常只让出状态条，待选区开着时连它一起让。 */
-  private topSpace() {
-    const base = this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
-    return fitTop(base, this.topInset + 6, (top) => 1 / this.fitDistance(top));
+  private get tan() {
+    return Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+  }
+
+  /** 状态条本身占掉的像素。 */
+  private get baseTop() {
+    return this.hudSpace ? Math.min(this.hudSpace + 6, this.viewHeight / 2) : 0;
+  }
+
+  /** 镜头离多远时一格在屏幕上宽 px 像素。 */
+  private farFor(px: number) {
+    return this.viewHeight / (2 * this.tan * px);
+  }
+
+  /** 默认镜头框住哪一块、顶上留多少像素：平常是整张图、只让出状态条，待选区开着时连它一起让；整张放进来看不清棋子的大图只取一块（frameMap 的 closeUp）。 */
+  private shot() {
+    const all = mapBounds(this.map!);
+    const top = fitTop(this.baseTop, this.topInset + 6, (t) => 1 / this.fitDistance(t));
+    // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
+    const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
+    const close = tiny && !this.whole && !this.spread;
+    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, top, this.viewHeight);
+    return { b: close ? closeUp(all, room.w, room.h, this.latest.current.home ?? []) : all, top, tiny, close };
+  }
+
+  /** 只取了一块、要看的棋子也都还露着：不用重新摆。 */
+  private steady() {
+    if (!this.map || !this.framed.close) return false;
+    const { b, top, close } = this.shot();
+    if (!close) return false;
+    this.camera.updateMatrixWorld();
+    return (this.latest.current.home ?? []).filter((c) => within(b, c)).every((c) =>
+      [0, 1].every((d) => {
+        const v = new THREE.Vector3(c.x + d, 0, c.y + d).project(this.camera);
+        const y = ((1 - v.y) / 2) * this.viewHeight;
+        return Math.abs(v.x) <= 1 && y >= top && y <= this.viewHeight;
+      }),
+    );
+  }
+
+  /** 要露出来的格子散不散：变了就在整张和一块之间换。 */
+  private setSpread(cells: { x: number; y: number }[]) {
+    if (!this.map || this.viewHeight <= 1) return;
+    const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, this.baseTop, this.viewHeight);
+    const wide = spreads(cells, room.w, room.h);
+    if (wide === this.spread) return;
+    this.spread = wide;
+    if (this.framed.tiny && !this.viewTouched) this.resetView();
+  }
+
+  /** 顶栏的复位按钮：先看整张图；已经是整张图了，大图就回到棋子跟前。 */
+  home() {
+    this.whole = this.viewTouched || !this.whole;
+    this.recenter();
   }
 
   /** 顶上留出 top 像素时，镜头离地图中心多远整张图刚好放下；留不下时是无穷远。 */
   private fitDistance(top: number) {
     // 和 2D 一样按有板块的格子取景。
     const b = mapBounds(this.map!);
-    return frameMap(b.w, b.h, Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), this.camera.aspect, top, this.viewHeight).distance;
+    return frameMap(b.w, b.h, this.tan, this.camera.aspect, top, this.viewHeight).distance;
   }
 
-  /** 镜头从南边斜 50° 看过去，整张图刚好放在状态条下面。 */
+  /** 镜头从南边斜 50° 看过去，整张图（大图是其中一块）刚好放在状态条下面。 */
   resetView() {
     this.gliding = null;
     const map = this.map;
     // 还没量到地图区多大时不摆，量到了 resize 会来摆。
     if (!map || this.viewHeight <= 1) return;
-    const b = mapBounds(map);
-    this.fitted = this.topSpace();
-    const { distance, raise } = frameMap(b.w, b.h, Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), this.camera.aspect, this.fitted, this.viewHeight);
+    const { b, top, tiny, close } = this.shot();
+    this.framed = { b, tiny, close };
+    this.fitted = top;
+    const { distance, raise } = frameMap(b.w, b.h, this.tan, this.camera.aspect, this.fitted, this.viewHeight);
     // 屏幕向上在世界里是 (0, sin, -cos)。
     const up = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)).multiplyScalar(raise);
     const cx = b.x + b.w / 2;
@@ -1656,6 +1713,7 @@ class Board3D {
    */
   follow(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], lines: number[]) {
     const { width, height } = this.box.getBoundingClientRect();
+    this.setSpread([]);
     this.glide(() => {
       this.camera.updateMatrixWorld();
       const at = (x: number) => (new THREE.Vector3(x, 0, cells[0].y + 0.5).project(this.camera).x * width) / 2;
@@ -1673,6 +1731,7 @@ class Board3D {
    */
   reveal(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat?: { margin: number; lines: number[] }) {
     this.gliding = null;
+    if (!beat) this.setSpread(cells);
     this.revealing = cells.length ? { cells, topInset, covers } : null;
     const { width, height } = this.box.getBoundingClientRect();
     if (!width || !height || !cells.length) return;
@@ -2345,7 +2404,8 @@ export function MapView3D(props: MapViewProps) {
   const turnKey = props.turnKey ?? "";
   useEffect(() => {
     if (ready) boardRef.current?.setHud(hudSpace, topInset, turnKey);
-  }, [ready, hudSpace, topInset, turnKey]);
+    // 跟着对方看完了再看一次：大图回到该看的棋子跟前。
+  }, [ready, hudSpace, topInset, turnKey, props.glide]);
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
@@ -2360,7 +2420,7 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     const ref = props.resetView;
     if (!ref) return;
-    ref.current = () => boardRef.current?.recenter();
+    ref.current = () => boardRef.current?.home();
     return () => {
       ref.current = null;
     };

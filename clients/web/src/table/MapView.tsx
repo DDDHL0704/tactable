@@ -6,6 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
+import { closeUp, READ_CELL, spreads, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
@@ -56,7 +57,9 @@ export type MapViewProps = {
   refitKey?: string;
   /** 正在行动的棋子：换了就把给待选区、详情让位时缩小或挪偏的地图放回来。 */
   turnKey?: string;
-  /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
+  /** 地图大到放整张看不清棋子时，默认取景对准这些格子（见 frameMap 的 closeUp）。 */
+  home?: { x: number; y: number }[];
+  /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来，忘掉玩家拖过的视角，先看整张图；大地图再点一次回到棋子跟前。 */
   resetView?: MutableRefObject<(() => void) | null>;
   /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
   turnView?: MutableRefObject<((cw: boolean) => void) | null>;
@@ -422,7 +425,15 @@ export function MapView(props: MapViewProps) {
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
-  const fitRef = useRef<((grow?: boolean) => boolean) | null>(null);
+  const fitRef = useRef<((how?: "grow" | "force") => boolean) | null>(null);
+  const homeRef = useRef(props.home);
+  homeRef.current = props.home;
+  /** 玩家点过按钮要看整张图：大地图也不裁，直到再点一次。 */
+  const whole = useRef(false);
+  /** 要露出来的格子散得一块装不下（找目标、挑部署区）：先放整张图，选完再回来。 */
+  const spread = useRef(false);
+  /** 上次取景框住的是哪一块；tiny 是整张放进来看不清，close 是这次只取了一块。 */
+  const framed = useRef({ y: 0, tiny: false, close: false });
   // 自动适配了几次：适配会把视角摆回整图，要露出来的格子得再让一次（见下面的 focus）。
   const [fits, setFits] = useState(0);
   // 先同步改 ref：WASD 每帧、适配后紧跟着的露格子都在上一次的基础上接着挪，等不到重新渲染。
@@ -474,24 +485,36 @@ export function MapView(props: MapViewProps) {
     const saved = saveKey ? sessionStorage.getItem(saveKey) : null;
     userMoved.current = saved !== null;
     if (saved) putView(JSON.parse(saved));
-    // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。返回有没有动。
-    const fit = (grow = false) => {
+    // grow：只在能放大一成以上、或地图有一截挪到画面外时才重新适配。force：玩家点了按钮，一定重摆。返回有没有动。
+    const fit = (how?: "grow" | "force") => {
       if (userMoved.current) return false;
       const { width, height } = box.getBoundingClientRect();
       if (width === 0 || height === 0) return false;
-      const b = boundsRef.current;
-      const mw = b.w * CELL;
-      const mh = b.h * CELL + 12;
+      const all = boundsRef.current;
       // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
       // 只露出几格的小图不放得太大，免得一格占半个屏幕。
-      const scaleAt = (top: number) => Math.min(1.5, Math.min(width / mw, (height - top) / mh) * 0.92);
+      const scaleAt = (top: number) => Math.min(1.5, Math.min(width / (all.w * CELL), (height - top) / (all.h * CELL + 12)) * 0.92);
       const top = fitTop(hudSpaceRef.current, topInsetRef.current + 6, scaleAt);
-      const k = scaleAt(top);
       const now = viewRef.current;
+      // 裁不裁只看状态条本身占的，待选区一开一合时不在整张和一块之间来回跳。
+      const tiny = scaleAt(hudSpaceRef.current) * CELL < TINY_CELL;
+      const close = tiny && !whole.current && !spread.current;
+      const k = close ? READ_CELL / CELL : scaleAt(top);
+      const home = homeRef.current ?? [];
+      const b = close ? closeUp(all, (width * 0.92) / READ_CELL, ((height - top) * 0.92) / READ_CELL - 12 / CELL, home) : all;
+      // 只取一块时，要看的棋子都还露着、也没被缩小，就不动。
+      const shown = (c: { x: number; y: number }) => {
+        const [x, y, s] = [now.tx + c.x * CELL * now.k, now.ty + c.y * CELL * now.k, CELL * now.k];
+        return x >= 0 && x + s <= width && y >= top && y + s <= height;
+      };
+      if (close && framed.current.close && how !== "force" && now.k >= k * 0.9 && home.filter((c) => within(b, c)).every(shown)) return false;
+      const mw = b.w * CELL;
+      const mh = b.h * CELL + 12;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
       const bottom = now.ty + (b.y + b.h) * CELL * now.k;
       const cut = Math.max(-now.tx - b.x * CELL * now.k, right - width, bottom - height) > CELL * now.k;
-      if (grow && !cut && k < now.k * 1.1) return false;
+      if (!close && how === "grow" && !cut && k < now.k * 1.1) return false;
+      framed.current = { y: b.y, tiny, close };
       putView({ k, tx: (width - mw * k) / 2 - b.x * CELL * k, ty: top + (height - top - mh * k) / 2 - b.y * CELL * k });
       setFits((n) => n + 1);
       return true;
@@ -510,26 +533,29 @@ export function MapView(props: MapViewProps) {
   const topInset = props.topInset ?? 0;
   useEffect(() => {
     const { k, ty } = viewRef.current;
-    if (!userMoved.current && topInset + 6 > ty + boundsRef.current.y * CELL * k + 1) fitRef.current?.();
+    if (!userMoved.current && topInset + 6 > ty + framed.current.y * CELL * k + 1) fitRef.current?.();
   }, [topInset]);
   // 换了阶段：骰卡这时已经收起，上一阶段为避开它挪开的地图回到中间。适配后 fits 加一，下面的露格子会按新视角再算一次。
   useEffect(() => void fitRef.current?.(), [props.refitKey]);
   // 给很高的待选区让位时缩小的地图、避开详情时挪出画面一格以上的地图，换了人行动就放回来，每轮到一枚棋子最多放一次。
   // 平常的一两行待选缩得少，不到一成就不动，免得每次激活都跳。待选区收起比换人晚一拍，所以也跟着 topInset 再看一次。
+  // 大图只取一块时，跟着对方看完了才回到该看的棋子跟前，免得和播报抢镜头。
   const turn = useRef({ key: props.turnKey, refitted: true });
   useEffect(() => {
     if (turn.current.key !== props.turnKey) turn.current = { key: props.turnKey, refitted: false };
-    if (!turn.current.refitted && fitRef.current?.(true)) turn.current.refitted = true;
-  }, [props.turnKey, topInset]);
+    if (framed.current.tiny && props.glide) return;
+    if (!turn.current.refitted && fitRef.current?.("grow")) turn.current.refitted = true;
+  }, [props.turnKey, topInset, props.glide]);
 
-  // 复位视角（顶栏按钮）：忘掉存的视角，回到整张图适配。
+  // 复位视角（顶栏按钮）：忘掉存的视角，看整张图；已经是整张图了，大地图就回到棋子跟前。
   useEffect(() => {
     const ref = props.resetView;
     if (!ref) return;
     ref.current = () => {
+      whole.current = userMoved.current || !whole.current;
       userMoved.current = false;
       if (saveRef.current) sessionStorage.removeItem(saveRef.current);
-      fitRef.current?.();
+      fitRef.current?.("force");
     };
     return () => {
       ref.current = null;
@@ -544,8 +570,15 @@ export function MapView(props: MapViewProps) {
   const measureDock = props.dock?.measure;
   useEffect(() => {
     const box = boxRef.current;
-    if (!box || !focusKey) return;
+    if (!box) return;
     const { width, height } = box.getBoundingClientRect();
+    const wide = !props.glide && spreads(props.focus ?? [], (width * 0.92) / READ_CELL, ((height - hudSpace) * 0.92) / READ_CELL);
+    if (wide !== spread.current) {
+      spread.current = wide;
+      // 重新取景后 fits 加一，这里会再跑一遍。
+      if (framed.current.tiny && fitRef.current?.()) return;
+    }
+    if (!focusKey) return;
     const { k, tx, ty } = viewRef.current;
     const parse = (key: string) => key.split(" ").map((c) => c.split(",").map(Number));
     const box2 = { width, height, top: topInset };

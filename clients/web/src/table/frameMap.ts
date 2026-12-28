@@ -1,4 +1,4 @@
-// 3D 默认镜头怎么摆：离地图中心多远、往上挪多少，整张图正好落在状态条下面那块里。
+// 默认取景：小地图放整张，大地图只取看得清的一块（2D、3D 共用）；3D 镜头离多远、往上挪多少，正好落在状态条下面那块里。
 
 /** 默认镜头从正上方往南倒多少（弧度，约 50°）。 */
 export const TILT = 0.87;
@@ -23,4 +23,40 @@ export function frameMap(w: number, h: number, tan: number, aspect: number, top:
   // 挪到上下居中。
   const raise = ((north + south) * (distance ** 2 - deep ** 2) - 2 * across * deep) / (2 * distance);
   return { distance, raise };
+}
+
+/** 整张图放进来一格不到 TINY_CELL 像素时，棋子和标记已经看不清，改成一格 READ_CELL 像素、只取一块。中间留一截，免得差一点点就裁掉一行。 */
+export const TINY_CELL = 22;
+export const READ_CELL = 28;
+
+type Box = { x: number; y: number; w: number; h: number };
+type Cell = { x: number; y: number };
+/** 这一格整格都在框里。 */
+export const within = (b: Box, c: Cell) => c.x >= b.x && c.x + 1 <= b.x + b.w && c.y >= b.y && c.y + 1 <= b.y + b.h;
+
+/**
+ * 大地图上取 w 格宽、h 格高的一块，不超出地图。先对准这些棋子的正中，装不全就挑装下最多枚的位置。
+ */
+export function closeUp(map: Box, w: number, h: number, pieces: Cell[]): Box {
+  const [bw, bh] = [Math.min(w, map.w), Math.min(h, map.h)];
+  const at = (c: Cell) => ({
+    x: Math.max(map.x, Math.min(map.x + map.w - bw, c.x + 0.5 - bw / 2)),
+    y: Math.max(map.y, Math.min(map.y + map.h - bh, c.y + 0.5 - bh / 2)),
+    w: bw,
+    h: bh,
+  });
+  if (!pieces.length) return at({ x: map.x + map.w / 2 - 0.5, y: map.y + map.h / 2 - 0.5 });
+  const middle = { x: pieces.reduce((n, c) => n + c.x, 0) / pieces.length, y: pieces.reduce((n, c) => n + c.y, 0) / pieces.length };
+  const inside = (b: Box) => pieces.filter((c) => within(b, c)).length;
+  return [middle, ...pieces].map(at).reduce((best, b) => (inside(b) > inside(best) ? b : best));
+}
+
+/** 这批格子横着或竖着占得比一块还大。 */
+export const spreads = (cells: Cell[], w: number, h: number) =>
+  cells.length > 0 && (Math.max(...cells.map((c) => c.x)) - Math.min(...cells.map((c) => c.x)) + 1 > w || Math.max(...cells.map((c) => c.y)) - Math.min(...cells.map((c) => c.y)) + 1 > h);
+
+/** 3D 镜头停在 far 这么远时，状态条下面装得下几格宽几格高；参数同 frameMap。高度和距离成正比，宽度按最近的南边算。 */
+export function roomAt(far: number, tan: number, aspect: number, top: number, height: number) {
+  const h = far / frameMap(0, 1, tan, aspect, top, height).distance;
+  return { w: Math.max(1, ((far - (h / 2) * Math.sin(TILT)) * tan * aspect * 2) / 1.04), h: Math.max(1, h) };
 }
