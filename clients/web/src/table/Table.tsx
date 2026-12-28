@@ -31,6 +31,7 @@ import type {
 import { otherSeat } from "../api/types";
 import { newId } from "../ids";
 import { hintsFor, type HintMoment } from "./conditionHints";
+import { useDetailsOpen } from "./detailsOpen";
 import { useAttention } from "../ui/attention";
 import { IconLayers, IconLock, IconRecenter, IconTurn } from "../ui/icons";
 import { MuteButton, playCue } from "../ui/sound";
@@ -204,19 +205,12 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
   const resetView = useRef<(() => void) | null>(null);
   const turnView = useRef<((cw: boolean) => void) | null>(null);
-  // 新的掷骰一出来，详情先收起，地图右侧留给骰卡（审计第 6 条）；之后再点棋子、标记物或门就照常打开。
-  // 记下最后一次打开详情时最新掷骰的序号，有更新的掷骰就收起；进房间时已有的不算，撤销掉掷骰也不收。
-  // 在渲染里算而不是事后改状态：骰卡出来的同一次画面里详情就收了，地图量到的就是收好以后的那块。
-  // 只有玩家自己点开才打开，进房间、刷新和轮到谁行动都不打开；-1 是关着，撤销掉掷骰也不会又弹出来。
-  const lastRollSeq = view.rolls[view.rolls.length - 1]?.seq ?? 0;
-  const [openedSeq, setOpenedSeq] = useState(-1);
-  const detailsShut = lastRollSeq > openedSeq;
-  const openDetails = () => setOpenedSeq(lastRollSeq);
+  // 新的掷骰一出来，详情先收起，把地图右侧留给骰卡。
+  const { shut: detailsShut, open: openDetails, close: shutDetails } = useDetailsOpen(view.rolls[view.rolls.length - 1]?.seq ?? 0);
   // 地图窄时骰卡和详情一次只展开一个（界面检查第 7 条）：详情开着时骰卡缩成一个按钮，
   // 点它收起详情；待选指着骰卡（重掷、涌动）时骰卡优先，详情先不摆。地图矮（1280×720 这类窗口）时同样处理，
   // 不然整块骰卡压在上面，详情只剩一百来像素要自己滚。
   const narrow = dock.narrow || dock.short;
-  const shutDetails = () => setOpenedSeq(-1);
   const rollChoice = Boolean(view.action?.choice?.rollId);
   const detailsHidden = detailsShut || (narrow && rollChoice);
   // 备战区的棋子点了“放到地图”（审计 TAU-029）：记下是哪一枚，下一次点格子就把它放上去，和从组卡拖进地图一样交 figure.move。
