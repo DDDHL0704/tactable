@@ -8,7 +8,11 @@ public sealed record StoryText(string Text, string? TextZh);
 public sealed record StorySides(StorySide P1, StorySide P2);
 public sealed record StorySide(string Name, string? NameZh, string? Color, string? Emblem, string? Background);
 public sealed record StoryOpening(StoryText Text, Reward[]? Rewards);
-public sealed record StoryMission(string Id, string ScenarioId, string Kind);
+public sealed record StoryMission(string Id, string ScenarioId, string Kind)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CardDefId { get; init; }
+}
 public sealed record Storybook(
     string Id, string Name, string? NameZh, StoryText Intro, StorySides Sides,
     string? Background, StoryMission[] Missions, StoryFlow? Flow, StoryOpening? Opening)

@@ -1980,6 +1980,10 @@ type CampaignTask = {
 
 ### 故事书与路径
 
+任务书的 `missions[].cardDefId` 可关联任务牌。公共包和房间包不发关联。两席读 `GET /api/campaigns/{id}/package` 时，已开局或已确定的下一关双方可见，待选分支只给本席此刻可选的任务（含预选）。选关状态变化后重新取战役包，不能按包版本复用上次的候选。
+
+任务牌定义可填 `rewardCardDefId?: string`、`rewardUnitDefId?: string`，分别引用牌和单位。只标正面印出的公开奖励，随牌定义公开。结局另给的不填，实际发奖仍按原规则。
+
 内容包可加 `storybooks: Storybook[]`，缺省为空。场景可加 `script: MissionScript`。新增文字沿用第 6 节的中文优先规则。标题使用 `name/nameZh`，简报、目标、剧情、提示、尾声和奖励说明使用 `text/textZh`，原文供悬停查看。
 
 
@@ -1996,7 +2000,7 @@ type Storybook = StoryName & {
   sides: Record<Seat, StorySide>;
   background?: string;
   opening?: { text: StoryText; rewards?: Reward[] };
-  missions: { id: string; scenarioId: string; kind: "intro" | "story" | "side" | "forced" | "finale" }[];
+  missions: { id: string; scenarioId: string; kind: "intro" | "story" | "side" | "forced" | "finale"; cardDefId?: string }[];
   flow: { start: string; steps: StoryStep[] };
 };
 type StoryStep = {
