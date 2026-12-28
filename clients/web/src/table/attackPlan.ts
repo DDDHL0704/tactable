@@ -133,6 +133,10 @@ export function printedDice(attacker: Figure, target: AttackTarget, weaponId: st
   };
 }
 
+/** 对方掷哪几颗防御骰。自己的骰子还没挑够时服务器先不算，防御骰也是空的：照牌面印的摆，别写成没有防御骰。 */
+export const defenseIds = (preview: AttackPreview | null, printed: Pick<UnitDef, "defense"> | null): string[] =>
+  preview && !preview.needsDiceChoice ? preview.defenseDice.map((d) => d.dieId) : (printed?.defense ?? []);
+
 /** 打不了的时候服务器只说原因，别的都是空的，武器还固定写“近战”：不能照着摆，当作没有预览，只用那句原因。 */
 export const spelled = (p: AttackPreview | null): AttackPreview | null => (p && (p.canSubmit || p.needsDiceChoice || p.attackDice.length > 0) ? p : null);
 
