@@ -401,8 +401,10 @@ public sealed class StoryMapStageTests
         var wide = group.Figures.Single(figure => figure.W == 2).Id;
         var figures = group.Figures.Where(figure => figure.W == 1).Select(figure => figure.Id).ToArray();
         var wideMoved = await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1, reason = "补记剧本布置" }, cancellation);
-        Assert.EndsWith($"手动修正 {group.Figures.Single(figure => figure.Id == wide).Label} 到 第 2 行第 7 列，理由：补记剧本布置",
+        Assert.EndsWith($"手动修正 {group.Figures.Single(figure => figure.Id == wide).Label}，理由：补记剧本布置",
             wideMoved.Log[^1].Text);
+        Assert.Equal(wide, wideMoved.Log[^1].Movement!.FigureId);
+        Assert.True(wideMoved.Log[^1].Movement!.Path[^1] is { X: 6, Y: 1 });
         await officer.Apply(new { type = "figure.adjust", figureId = wide, damage = 2 }, cancellation);
         await officer.Apply(new { type = "figure.move", figureId = figures[0], x = 1, y = 2, reason = "布置换图前棋子" }, cancellation);
         var before = await officer.Apply(new { type = "figure.move", figureId = figures[1], x = 11, y = 7, reason = "布置换图前棋子" }, cancellation);

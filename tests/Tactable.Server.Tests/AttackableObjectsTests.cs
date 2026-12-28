@@ -263,7 +263,7 @@ public sealed class AttackableObjectsTests
         await officer.Join(room, "守卫", "p1", token);
         for (var i = 1; i <= count; i++)
             Assert.Contains((await officer.Apply(new { type = "story.trigger", eventId = $"arm-{i}" }, token)).Log,
-                entry => entry.Text.EndsWith($"的门生命改为 {i + 1}", StringComparison.Ordinal));
+                entry => entry.Text.EndsWith($"门生命改为 {i + 1}", StringComparison.Ordinal));
 
         var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");

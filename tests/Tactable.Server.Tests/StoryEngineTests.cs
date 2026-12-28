@@ -471,7 +471,8 @@ public sealed class StoryEngineTests
             optionId, seq = pending.Seq, requestId = "patrol" }, token);
         Assert.Equal($"{waiting.DisplayLabel} 可以插入行动", next.Action.Choice!.Prompt);
         Assert.Equal(waiting.Id, next.Action.Choice.FigureId);
-        Assert.Contains(next.Log, entry => entry.Seq == pending.Seq && entry.Text.Contains($"移动 {moving.DisplayLabel} 到"));
+        Assert.Contains(next.Log, entry => entry.Seq == pending.Seq
+            && entry.Text.Contains($"移动 {moving.DisplayLabel}") && entry.Movement?.FigureId == moving.Id);
         var finished = await guard.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id,
             optionId = "pass", seq = next.Seq, requestId = "patrol-second" }, token);
 

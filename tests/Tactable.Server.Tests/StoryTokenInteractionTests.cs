@@ -340,7 +340,7 @@ public sealed class StoryTokenInteractionTests
             var stopped = await hero.Apply(Choose(selected, "3,1"), token);
             Assert.Null(stopped.Action.Choice);
             Assert.Contains(stopped.Tokens, item => item.X == 3);
-            Assert.Contains(stopped.Log, entry => entry.Text.Contains("停在"));
+            Assert.Contains(stopped.Log, entry => entry.Text.EndsWith("留在原地", StringComparison.Ordinal));
             await hero.Apply(new { type = "undo" }, token);
             selected = await hero.Apply(new { type = "interact", figureId = actor.Id,
                 target = new { kind = "token", id = cart.Id } }, token);
