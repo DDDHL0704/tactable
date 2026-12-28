@@ -17,7 +17,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { DicePanel } = await vite.ssrLoadModule("/src/table/DicePanel.tsx");
+const { AddMenu, DicePanel } = await vite.ssrLoadModule("/src/table/DicePanel.tsx");
 
 /** 一次结算完的自动攻击：结算 net，实际扣 real；real 不给就是没有这项的旧记录。 */
 const attack = (seq, net, real) => ({
@@ -37,11 +37,13 @@ const attack = (seq, net, real) => ({
   tally: { damage: net, surge: 0, accuracy: 6, block: 0, evade: 0, dodge: 0, netSurge: 0, netDamage: net, hit: true },
   damageSuffered: real,
 });
+const die = (id, name, pool) => ({ id, name, color: "#888", pool, faces: [] });
+const dice = [die("d1", "红骰", "attack"), die("d2", "蓝骰", "attack"), die("d3", "黑骰", "defense")];
 const panel = (...rolls) =>
   renderToStaticMarkup(
     createElement(DicePanel, {
       view: { seq: rolls.at(-1).seq, you: "p1", rolls, figures: [], tokens: [], zones: [], log: [], activation: null },
-      pkg: { dice: [], tokens: [], cards: [] },
+      pkg: { dice, tokens: [], cards: [] },
       units: new Map(),
       run: async () => {},
     }),
@@ -66,4 +68,14 @@ test("格挡被减到 0 以下，写 0", () => {
   r.modifiers = { ...r.modifiers, block: -1 };
   r.tally = { ...r.tally, block: -1 };
   assert.match(panel(r), /格挡<b>0<\/b>/);
+});
+
+test("手动掷骰的加骰：平时收着，攻防两排各有一个＋，检定没有；展开后每种颜色一个按钮", () => {
+  const html = panel({ ...attack(1, 3, 3), automatic: false, applied: false });
+  assert.equal(html.match(/class="die-plus" aria-expanded="false"/g).length, 2);
+  assert.doesNotMatch(html, /add-menu/);
+  const check = { ...attack(1, 0, 0), kind: "test", automatic: false, applied: false, tally: null, measure: null };
+  assert.doesNotMatch(panel({ ...check, dice: [{ dieId: "d1", pool: "test", face: 0 }], test: { required: 1, rolled: 0, total: 0, retained: 0, passed: false } }), /die-plus/);
+  const menu = renderToStaticMarkup(createElement(AddMenu, { dice, onPick() {} }));
+  assert.deepEqual([...menu.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]), ["红骰", "蓝骰", "黑骰"]);
 });
