@@ -80,17 +80,10 @@ test("手动掷骰的加骰：平时收着，攻防两排各有一个＋，检�
   assert.deepEqual([...menu.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]), ["红骰", "蓝骰", "黑骰"]);
 });
 
-test("骰卡留在原处只认自己点＋加的那一排；重掷、别的排、别的卡、已结算的照旧滚", () => {
-  const roll = attack(1, 3, 3);
-  const open = { ...roll, applied: false };
-  const picked = { id: "r1", pool: "attack" };
-  const anim = { rollId: "r1", token: 7, land: new Map(), addedTo: "attack" };
-  assert.equal(ownAdd(anim, open, picked), 7);
-  assert.equal(ownAdd(anim, open, null), 0);
-  assert.equal(ownAdd({ ...anim, addedTo: "defense" }, open, picked), 0);
-  assert.equal(ownAdd({ ...anim, addedTo: undefined }, open, picked), 0);
-  assert.equal(ownAdd({ ...anim, rollId: "r2" }, open, picked), 0);
-  assert.equal(ownAdd(anim, { ...open, id: "r2" }, picked), 0);
-  assert.equal(ownAdd(anim, roll, picked), 0);
-  assert.equal(ownAdd(null, open, picked), 0);
+test("骰卡留在原处只认自己点＋加的那一排，别的排、别的卡、没加过的不算", () => {
+  const roll = { id: "r1", dice: [{ dieId: "d3", pool: "defense", face: 0 }, { dieId: "d1", pool: "attack", face: 0 }] };
+  assert.equal(ownAdd(roll, { id: "r1", pool: "attack" }), true);
+  assert.equal(ownAdd(roll, { id: "r1", pool: "defense" }), false);
+  assert.equal(ownAdd(roll, { id: "r2", pool: "attack" }), false);
+  assert.equal(ownAdd(roll, null), false);
 });
