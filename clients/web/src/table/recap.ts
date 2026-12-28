@@ -20,6 +20,9 @@ export type Recap = {
 
 const plain = (v: TableView): Recap => ({ at: "start", round: v.round, first: v.initiative, threat: null, scores: [], arrivals: [], ready: [] });
 
+/** 只报第几回合、谁先手，没有别的变化。 */
+export const isPlain = (r: Recap) => !r.threat && !r.scores.length && !r.arrivals.length && !r.ready.length;
+
 /** from 是上一次说完时的桌面。威胁在进状态阶段时已经说过，部署花掉的不再说一遍。 */
 export function recapOf(from: TableView, to: TableView, at: Recap["at"]): Recap {
   const moved = (id: string) => {
@@ -63,8 +66,8 @@ export function nextRecap(was: { view: TableView; base: TableView; recap: Recap 
   return { view, base: calm(view) ? view : base, recap };
 }
 
-/** open 是开局关了简报，报一声第几回合。 */
-export function useRecap(view: TableView): { recap: Recap | null; open: () => void; done: () => void } {
+/** open 是开局关了简报，报一声第几回合；cut 是正说着被攻击、检定打断。 */
+export function useRecap(view: TableView): { recap: Recap | null; open: () => void; done: () => void; cut: () => void } {
   const ref = useRef({ view, base: view, recap: null as Recap | null });
   const [, redraw] = useState(0);
   // 在渲染里算：它盖着地图时，这一步的变化要从第一次画出来就攒着。
@@ -73,5 +76,5 @@ export function useRecap(view: TableView): { recap: Recap | null; open: () => vo
     ref.current = { ...ref.current, recap };
     redraw((n) => n + 1);
   };
-  return { recap: ref.current.recap, open: () => set(plain(ref.current.view)), done: () => set(null) };
+  return { recap: ref.current.recap, open: () => set(plain(ref.current.view)), done: () => set(null), cut: () => ref.current.recap && isPlain(ref.current.recap) && set(null) };
 }

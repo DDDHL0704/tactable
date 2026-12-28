@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
+const { isPlain, nextRecap } = await vite.ssrLoadModule("/src/table/recap.ts");
 const { foeTurn, foeView } = await vite.ssrLoadModule("/src/table/foeFixture.ts");
 
 /** 一步步放过去，每一步说了什么。 */
@@ -82,6 +82,8 @@ test("轮末正说着就撤销：不再说，桌面退回去重新记；再打�
   // 断线跳到了更高的回合，照旧补一句第几回合。
   const later = nextRecap(saying, { ...first, round: 3, seq: end.seq + 5 }).recap;
   assert.deepEqual([later.at, later.round], ["start", 3]);
+  // 只报第几回合的，被攻击打断就算说完；写着威胁加了多少的，等面板收起再说。
+  assert.deepEqual([isPlain(later), isPlain(saying.recap)], [true, false]);
   // 只是断线补上来，还在这一轮末尾，没说完的接着说。
   assert.equal(nextRecap(saying, { ...end, seq: end.seq + 3 }).recap, saying.recap);
 });

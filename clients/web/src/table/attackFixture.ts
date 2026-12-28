@@ -147,7 +147,10 @@ export function attackPreview(v: TableView, r: AttackPreviewRequest): AttackPrev
         : BY_P2[r.target.id === "f12" ? `f12 ${r.cell?.x === 5 ? "near" : r.cell?.y === 5 ? "hidden" : "far"}` : `${r.target.id} ${r.weaponCardId ?? "w1"}`];
   const base: AttackPreview = { viewOrder: v.viewOrder ?? 0, canSubmit: true, weapon: { cardId: r.weaponCardId, type: "ranged" }, distance: null, requiredAccuracy: null, attackDice: [], defenseDice: [], modifiers: [], surges: [], targetHealth: null, odds: null, notes: [] };
   if (!found) return { ...base, canSubmit: false, reason: "样例没有准备这一种攻击" };
-  return { ...base, requiredAccuracy: found.distance ?? null, ...found };
+  // 巡逻兵有满血和只剩 1 点两种样子，打不打得倒按还剩多少现算。
+  const left = r.target.id === "f9" ? 10 - v.figures.find((f) => f.id === "f9")!.damage : null;
+  const odds = found.odds && left !== null ? { ...found.odds, defeat: found.odds.damage.reduce((n, d) => n + (d.value >= left ? d.p : 0), 0) } : found.odds;
+  return { ...base, requiredAccuracy: found.distance ?? null, ...found, odds };
 }
 
 /** 样例的量距离：按格数算，不看墙；步行机左下那格当作看不见。 */

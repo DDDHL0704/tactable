@@ -993,14 +993,19 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
-  // 左下角说着对方刚做了什么。
-  const beatOn = Boolean(foeStep) && !stageOn && !battle.folded;
   // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
   const news = useStoryNews(live);
   const storyOn = news.told && !stageOn;
   // 换轮说一声变了什么，排在看结果、念剧情后面。任务打完了就不说了。
-  const { recap, open: openRound, done: closeRecap } = useRecap(live);
+  const { recap, open: openRound, done: closeRecap, cut: cutRecap } = useRecap(live);
   const recapOn = recap !== null && !stageOn && !storyOn && !armiesShown && !live.story?.result && !live.skirmishResult?.winner;
+  // 左下角说着对方刚做了什么。换轮小结说着同一件事，它在的时候让开。
+  const beatOn = Boolean(foeStep) && !stageOn && !battle.folded && !recapOn;
+  // 只报第几回合的那一道，正播着就开打了：算说完了，不等面板收起再从头播一遍、盖住地图。
+  // 只看开打的那一下；面板开着时才换的轮照旧等收起再说。
+  useEffect(() => {
+    if (stageOn) cutRecap();
+  }, [stageOn]);
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
   const hits = useBursts(live, moments, stageOn || storyOn || recapOn, conditions);
   const bursts = useMemo(
@@ -1573,7 +1578,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             </>
           )}
         />
-        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} onDone={closeRecap} />}
+        {recapOn && <RoundRecap key={`${recap.round} ${recap.at}`} recap={recap} pkg={pkg} units={units} seat={view.you} seatName={seatName} book={storyBook} topInset={hudBottom} onDone={closeRecap} />}
         <StoryLayer
           view={live}
           pkg={pkg}

@@ -57,6 +57,8 @@ test("后果取战报里紧跟着这次检定的几条，不串到别的步子�
   const one = (total, id) => roll(t({ required: 1, rolled: total, total, retained: 0, passed: total >= 1 }), { id });
   assert.deepEqual(c.checkResults(one(0, "x"), { log: forced }).lines, ["重装兵 1 受到 2 点伤害"]);
   assert.deepEqual(c.checkResults(one(1, "y"), { log: forced }).lines, ["突击兵 1 获得专注"]);
+  // 触发剧情的只写哪一段，后面的变化由剧情自己说。
+  assert.deepEqual(c.checkResults(passed, { log: [log[2], line(5, "打开北门"), line(5, "门的状态满足条件，触发剧情「北门开启」。"), line(5, "放置信标")] }).lines, ["打开北门", "触发剧情「北门开启」"]);
   // 太多的只列四条；没结算完、战报里找不到的不写。
   const many = [log[2], ...["甲", "乙", "丙", "丁", "戊", "己"].map((x) => line(5, `${x}门打开`))];
   assert.deepEqual(c.checkResults(passed, { log: many }), { lines: ["甲门打开", "乙门打开", "丙门打开", "丁门打开"], more: 2 });

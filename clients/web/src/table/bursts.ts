@@ -40,13 +40,30 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
   });
 }
 
-/** 摞上去：放在同一枚头上最低的空行，冒出来时还没散的字占着自己那一行。 */
+/** 字大约多宽：伤害、恢复、倒下的字大，状态和疲劳是小牌。 */
+const widthOf = (b: Pick<Burst, "kind" | "text">) => {
+  const [side, zh, other] = ["hurt", "heal", "down"].includes(b.kind) ? [14, 18, 9] : [8, 11, 6];
+  return [...b.text].reduce((n, c) => n + (c < "\u0100" ? other : zh), side);
+};
+
+/**
+ * b 放在第 row 行，会不会压着 a。同一枚只看行号；旁边那枚的按大概的像素比：一格宽 44、高 40，镜头远近差不了太多。
+ * 斜着挨在一起的两枚，下面那枚的第二行正好和上面那枚的第一行一样高。
+ */
+function clash(a: Burst, b: Burst, row: number): boolean {
+  if (a.id === b.id) return a.row === row;
+  const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2) * 44;
+  const dy = Math.abs((a.y - b.y) * 40 - (a.row - row) * LINE);
+  return dx < (widthOf(a) + widthOf(b)) / 2 + 2 && dy < 26;
+}
+
+/** 摞上去：放在自己头上最低的、不压着别的字的一行，冒出来时还没散的字占着自己那一行。 */
 export function stack(shown: Burst[], fresh: Burst[]): Burst[] {
   const out = [...shown];
   for (const b of fresh) {
-    const taken = new Set(out.filter((x) => x.id === b.id && x.start + x.delay + lifeOf(x) > b.start + b.delay).map((x) => x.row));
+    const there = out.filter((x) => x.start + x.delay + lifeOf(x) > b.start + b.delay);
     let row = 0;
-    while (taken.has(row)) row++;
+    while (there.some((x) => clash(x, b, row))) row++;
     out.push({ ...b, row });
   }
   return out;
