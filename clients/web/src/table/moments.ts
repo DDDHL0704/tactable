@@ -164,7 +164,7 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
       placed.push(f.id);
       mark(f.id, "come", "上场", { x: f.x, y: f.y, w: f.w, h: f.h });
     }
-    else if (f.x !== was.x || f.y !== was.y) moved.push(slideOf(f.id, was, { x: f.x, y: f.y, w: f.w, h: f.h }, movements));
+    else if (!same(was, f)) moved.push(slideOf(f.id, was, { x: f.x, y: f.y, w: f.w, h: f.h }, movements));
   }
   for (const t of next.tokens) {
     const p = tokens.get(t.id);

@@ -163,6 +163,10 @@ test("中途停下来选过东西：走完时给的是整条路，只播还没�
 test("大型棋子原地转向也算一步，按底座中心走", () => {
   const turn = walked([step(1, 1, 2, 1), step(1, 1, 1, 2), step(1, 2, 1, 2)]);
   assert.deepEqual(slideOf("f1", step(1, 1, 2, 1), step(1, 2, 1, 2), [turn]).trail, [[0.5, -1.5], [0, -1], [0, 0]]);
+  // 左上角没动、只换了横竖，桌面上也算挪了。
+  const flat = view({ figures: [figure({ w: 2 })] });
+  const up = view({ seq: 2, figures: [figure({ h: 2 })], log: [{ ...log(2, "p1", "移动"), movement: walked([step(1, 1, 2, 1), step(1, 1, 1, 2)]) }] });
+  assert.deepEqual(diffMoments(flat, up, 0).moved.map((s) => [s.id, s.trail]), [["f1", [[0.5, -0.5], [0, 0]]]]);
 });
 
 test("走得越远用时越长，但有上限；没走完又挪，从看到的位置接着走", () => {

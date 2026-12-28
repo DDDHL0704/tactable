@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { AttackTarget, InteractionPreview, InteractionPreviewRequest } from "../api/types";
+import type { AttackTarget, InteractionOptionPreview, InteractionPreview, InteractionPreviewRequest } from "../api/types";
 import { Side } from "./AttackConfirm";
 import { checkTarget, combatant, mean, nobody, percent, uncounted, type Lookup } from "./attackPlan";
-import { deedOf, successBars } from "./checkPlan";
+import { answerOf, deedOf, possibleChecks, successBars } from "./checkPlan";
 import { attributeName } from "./labels";
 import { covered, Extras, Pips, PoolDie, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -18,7 +18,7 @@ export type CheckConfirmProps = {
   queryPreview: (r: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   /** 上一次提交没成功的原因。 */
   error: string | null;
-  /** label 是选中的那一项，服务器还会按它再问一遍，由桌面替玩家答。只有一种做法时服务器不问，给 null。 */
+  /** label 是选中的那一项，服务器还会按它再问一遍，由桌面替玩家答。不用选的时候服务器不问，给 null。 */
   onCheck: (label: string | null) => Promise<boolean>;
   onBack: () => void;
 };
@@ -26,13 +26,18 @@ export type CheckConfirmProps = {
 /** 双击目标的第二下不算。 */
 const SETTLE = 250;
 
+type Check = NonNullable<InteractionOptionPreview["check"]>;
+const toneOf = (odds: Check["odds"]) => (!odds ? undefined : odds.pass >= 1 - 1e-9 ? "good" : odds.pass <= 1e-9 ? "bad" : undefined);
+
 /** 检定确认：掷骰之前看清用什么属性、几颗骰子、要几个成功、有多大把握，过和没过各会怎样。数字都来自服务器。 */
 export function CheckConfirm(p: CheckConfirmProps) {
   const { pkg } = p.look;
   const preview = usePreview(p);
   const [picked, setPicked] = useState<string | null>(null);
   const option = preview.options.find((o) => o.label === picked) ?? preview.options.find((o) => o.check) ?? preview.options[0];
-  const check = option?.check ?? null;
+  // 标记还盖着，考哪一项没定：几种可能都列出来，不给选。
+  const maybe = possibleChecks(preview);
+  const check = maybe.length ? null : (option?.check ?? null);
   const me = combatant({ kind: "figure", id: p.figureId }, p.look);
   const foe = checkTarget(p.target, p.look) ?? nobody(p.targetName ?? "目标", null);
   const refused = preview.canSubmit && option ? null : (preview.reason ?? "现在不能互动");
@@ -42,7 +47,7 @@ export function CheckConfirm(p: CheckConfirmProps) {
   const submit = async () => {
     if (sending || refused || performance.now() - opened.current < SETTLE) return;
     setSending(true);
-    if (!(await p.onCheck(preview.options.length > 1 ? option.label : null))) setSending(false);
+    if (!(await p.onCheck(answerOf(preview, option)))) setSending(false);
   };
   const back = () => {
     if (!sending && performance.now() - opened.current >= SETTLE) p.onBack();
@@ -58,7 +63,7 @@ export function CheckConfirm(p: CheckConfirmProps) {
   const odds = check?.odds;
   const bars = odds ? successBars(odds.successes, check!.required) : [];
   const tallest = Math.max(...bars.map((b) => b.p), 0.01);
-  const added = check?.dice.filter((d) => d.source) ?? [];
+  const needs = [...new Set((check ? [check] : maybe).map((c) => c.required))];
   // 选项之间只差属性时按钮只写属性，做的事不同就写全。
   const same = new Set(preview.options.map(deedOf)).size === 1;
   const nameOf = (o: InteractionPreview["options"][number]) => (same && o.check ? `${attributeName(o.check.attribute)}检定` : deedOf(o));
@@ -69,7 +74,9 @@ export function CheckConfirm(p: CheckConfirmProps) {
         <div className="duel-body">
           <div className="duel-sides">
             <Side who={me}>
-              {preview.options.length > 1 ? (
+              {maybe.length > 0 ? (
+                <span className="duel-with">{deedOf(option)}</span>
+              ) : preview.options.length > 1 ? (
                 <span className="duel-weapons" role="group" aria-label="怎么做">
                   {preview.options.map((o) => (
                     <button key={o.label} type="button" className={o === option ? "on" : undefined} aria-pressed={o === option} onClick={() => setPicked(o.label)}>
@@ -82,34 +89,25 @@ export function CheckConfirm(p: CheckConfirmProps) {
               )}
             </Side>
             <span className="duel-mid check">
-              {check && (
-                <>
-                  <SurgeIcon />
-                  <b>要 {check.required} 个</b>
-                </>
-              )}
+              {needs.length > 0 && <SurgeIcon />}
+              {needs.length === 1 && <b>要 {needs[0]} 个</b>}
             </span>
             <Side who={foe} foe />
             {check && (
               <div className="duel-pool wide">
-                <span className="duel-dice">
-                  {check.dice.map((d, i) => (
-                    <PoolDie key={i} def={pkg.dice.find((x) => x.id === d.dieId)} />
-                  ))}
-                  {!check.dice.length && <em>没有这项属性的骰子，固定 {check.automaticSuccesses ?? 0} 个成功</em>}
-                </span>
-                <Extras
-                  dice={pkg.dice}
-                  items={[
-                    ...added.map((d, i) => ({ key: `d${i}`, dieId: d.dieId, count: 1, text: d.source! })),
-                    ...check.modifiers.map((m, i) => ({ key: `m${i}`, count: 1, text: `${m.source ?? "加成"} ${m.amount > 0 ? "+" : "−"}${Math.abs(m.amount)} 个成功` })),
-                  ]}
-                />
+                <TestDice check={check} dice={pkg.dice} />
               </div>
             )}
           </div>
 
-          <div className="duel-rows">
+          <div className={maybe.length ? "duel-rows maybe" : "duel-rows"}>
+            {maybe.length > 0 && <p className="duel-maybe">标记还盖着，考其中哪一项由正面决定，开始了才知道。</p>}
+            {maybe.map((c, i) => (
+              <StageRow key={i} name={attributeName(c.attribute)} value={c.odds && <><small>通过</small>{percent(c.odds.pass)}</>} tone={toneOf(c.odds)}>
+                <TestDice check={c} dice={pkg.dice} />
+                {(needs.length > 1 || c.priorRetained > 0) && <p>要 {c.required} 个成功{c.priorRetained > 0 && `，上次留下 ${c.priorRetained} 个`}</p>}
+              </StageRow>
+            ))}
             {odds && check!.dice.length > 0 && (
               <StageRow name="成功" value={<><small>约</small>{mean(odds.successMean)}<small className="unit">个</small></>}>
                 掷出的每个 <i className="s-surge"><SurgeIcon /></i> 算 1 个成功
@@ -125,12 +123,17 @@ export function CheckConfirm(p: CheckConfirmProps) {
               </StageRow>
             )}
             {check && (
-              <StageRow name="要求" value={odds && <><small>通过</small>{percent(odds.pass)}</>} tone={odds ? (odds.pass >= 1 - 1e-9 ? "good" : odds.pass <= 1e-9 ? "bad" : undefined) : undefined}>
+              <StageRow name="要求" value={odds && <><small>通过</small>{percent(odds.pass)}</>} tone={toneOf(odds ?? null)}>
                 <Pips need={check.required} have={check.priorRetained} />
                 {check.priorRetained > 0 && <p>上次留下 {check.priorRetained} 个，这次再要 {Math.max(0, check.required - check.priorRetained)} 个</p>}
               </StageRow>
             )}
-            {option && (
+            {maybe.some((c) => toneOf(c.odds) !== "good") && (
+              <StageRow name="结果">
+                <p>没过：{maybe[0].keeps ? "掷出的成功留着，下次接着算" : "掷出的成功不留到下次"}</p>
+              </StageRow>
+            )}
+            {option && !maybe.length && (
               <StageRow name="结果">
                 <p>{check ? `通过：${option.result ?? deedOf(option)}` : (option.result ?? deedOf(option))}</p>
                 {check && !(odds && odds.pass >= 1 - 1e-9) && <p>没过：{check.keeps ? "掷出的成功留着，下次接着算" : "掷出的成功不留到下次"}</p>}
@@ -145,11 +148,32 @@ export function CheckConfirm(p: CheckConfirmProps) {
             先不做
           </button>
           <button type="button" className="primary duel-go" ref={go} onClick={() => void submit()} disabled={Boolean(refused) || sending}>
-            {check ? (check.dice.length ? "掷骰" : "检定") : "互动"}
+            {check || maybe.length ? ((check ? [check] : maybe).some((c) => c.dice.length) ? "掷骰" : "检定") : "互动"}
           </button>
         </footer>
       </section>
     </div>
+  );
+}
+
+/** 一次检定掷的骰子，下面写多出来的骰子和加成是谁给的。 */
+function TestDice({ check, dice }: { check: Check; dice: Lookup["pkg"]["dice"] }) {
+  return (
+    <>
+      <span className="duel-dice">
+        {check.dice.map((d, i) => (
+          <PoolDie key={i} def={dice.find((x) => x.id === d.dieId)} />
+        ))}
+        {!check.dice.length && <em>没有这项属性的骰子，固定 {check.automaticSuccesses ?? 0} 个成功</em>}
+      </span>
+      <Extras
+        dice={dice}
+        items={[
+          ...check.dice.flatMap((d, i) => (d.source ? [{ key: `d${i}`, dieId: d.dieId, count: 1, text: d.source }] : [])),
+          ...check.modifiers.map((m, i) => ({ key: `m${i}`, count: 1, text: `${m.source ?? "加成"} ${m.amount > 0 ? "+" : "−"}${Math.abs(m.amount)} 个成功` })),
+        ]}
+      />
+    </>
   );
 }
 
