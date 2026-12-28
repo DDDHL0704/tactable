@@ -115,7 +115,8 @@ internal static class StoryVisibility
     {
         if (room.Board.Story is not { } story)
             return null;
-        var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
+        var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        var script = scenario.Script!;
         string[]? RosterExclusions()
         {
             var excluded = seat is null ? null : script.RosterExclusions?.GetValueOrDefault(seat);
@@ -144,6 +145,9 @@ internal static class StoryVisibility
                 { OnlySeat = definition.Audience switch { "p1" or "only:p1" => "p1", "only:p2" => "p2", _ => null } };
         }).ToArray();
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
+        var engine = new StoryEngine(room, room.Board, room.Seq);
+        var (limit, progress) = engine.VisibleGoals(seat, objectives, events);
+        objectives = objectives.Select(o => o.ProgressKinds is null ? o : o with { ProgressKinds = null }).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
         return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door => DoorObjects.View(room.Board, door)).ToArray())
@@ -153,10 +157,20 @@ internal static class StoryVisibility
             SupplyCrates = room.Board.ClaimedSupplyCrates > 0
                 ? new(room.Board.ClaimedSupplyCrates, room.Board.SupplyCratesByHero) : null,
             DoorPlacement = script.DoorPlacement is not null
-                ? new StoryEngine(room, room.Board, room.Seq).DoorPlacementView(seat) : null,
+                ? engine.DoorPlacementView(seat) : null,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,
                 story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)),
-            Script = seat == "p1" ? script : null,
+            RoundLimit = limit,
+            Progress = progress,
+            Script = seat == "p1" ? script with
+            {
+                Tokens = scenario.Tokens.Where(t => t.Ref is not null).Select(t =>
+                {
+                    var def = room.Package.Tokens.First(item => item.Id == t.DefId);
+                    return new StoryScriptToken(t.Ref!, t.DefId, t.Name ?? def.Name,
+                        t.NameZh ?? (t.Name is null ? def.NameZh : null));
+                }).ToArray()
+            } : null,
             Pending = seat == "p1" ? StoryEngine.Pending(room)
                 .Select(item => PendingView(room.Board, story, item)).ToArray() : null,
             RevealedEvents = story.EarlyRevealedEvents.Count == 0 ? null : story.EarlyRevealedEvents.Select(item =>

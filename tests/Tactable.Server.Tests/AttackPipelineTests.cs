@@ -89,6 +89,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(adjacent, preview.Surges.Any(s => s.Label.Contains("近身追击")));
         var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal("surge", offered.Action.Choice?.Kind);
+        Assert.Null(offered.Action.Choice!.WaitText);
+        var waiting = await opponent.View(view => view.Seq == offered.Seq, token);
+        Assert.Equal("用涌动", waiting.Action.Choice?.WaitText);
+        Assert.Null(waiting.Action.Choice?.Options);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));
     }
 
@@ -3787,7 +3791,7 @@ public sealed class AttackPipelineTests
             Assert.Empty(selecting.Rolls);
             Assert.Empty(stages);
             var waiting = await opponent.View(view => view.Seq == selecting.Seq, token);
-            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null) }, waiting.Action.Choice);
+            Assert.Equal(new ChoiceView(2) { Attack = new(attacker, new("figure", defender), null, null), WaitText = "选目标占格" }, waiting.Action.Choice);
             Assert.Equal("p1", waiting.Action.WaitingFor);
             Assert.Equal("这个待选由另一方选择",
                 (await opponent.Do(Choose(selecting, "1"), token)).Error);
@@ -3986,7 +3990,7 @@ public sealed class AttackPipelineTests
 
         Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, defender), token)).Error);
         var active = await player.Apply(new { type = "activation.start", groupId = attacking.GroupId }, token);
-        Assert.Equal("没有合法目标", active.Action.Available.Single(item => item.Type == "attack").Reason);
+        Assert.Equal("近战范围内没有敌人，最近的相距 2 格", active.Action.Available.Single(item => item.Type == "attack").Reason);
         Assert.Equal("当前轮到对方", (await enemy.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
         Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
