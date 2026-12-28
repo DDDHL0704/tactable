@@ -5,6 +5,8 @@ import type {
   ActionOption,
   AttackPreview,
   AttackPreviewRequest,
+  InteractionPreview,
+  InteractionPreviewRequest,
   AttackTarget,
   Campaign,
   CardDef,
@@ -48,6 +50,7 @@ import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatus
 import { awaitingMe } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
+import { CheckConfirm } from "./CheckConfirm";
 import { AttackConfirm, type AttackConfirmProps, type AttackOrder } from "./AttackConfirm";
 import { BattleStage, BattleStrip, useBattle } from "./BattleStage";
 import { printedDice } from "./attackPlan";
@@ -95,6 +98,8 @@ export type TableActions = {
   queryCommandPlays: (plays: CommandPlay[]) => Promise<CommandPlays>;
   /** 攻击前的命中率和伤害分布；给不出时是 null。 */
   queryAttackPreview: (request: AttackPreviewRequest) => Promise<AttackPreview | null>;
+  /** 旧服务器没有这个接口时会失败，按不用确认处理。 */
+  queryInteractionPreview: (request: InteractionPreviewRequest) => Promise<InteractionPreview | null>;
   ping: (x: number, y: number) => void;
   chat: (text: string) => void;
 };
@@ -142,7 +147,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const staged = ended !== null && ended !== cuedBattle.current;
     cuedBattle.current = ended;
     if (moments.roll) playCue("roll");
-    if (moments.doors.some((d) => d.at === moments.at)) playCue("door");
+    if (moments.doors.some((d) => d.at === moments.at)) playCue("door", after);
     if (moments.defeat && !staged) playCue("defeat", after);
     else if (!staged && moments.hurt.some((h) => h.at === moments.at)) playCue("hit", after);
     if (moments.round) playCue("round");
@@ -675,10 +680,38 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setInteracting(f.id);
   };
   /** 互动行动（D 包）：交给服务器判断能不能互动（距离、门锁、标记有没有人带着），不能就把原因报出来。 */
-  const interactWith = (figureId: string, target: AttackTarget) => {
+  const interact = (figureId: string, target: AttackTarget) => {
     setInteracting(null);
-    void run({ type: "interact", figureId, target });
+    struckAt.current = performance.now();
+    return run({ type: "interact", figureId, target });
   };
+  // 要检定的互动先停在确认面板：问得到预览、而且真有检定才弹，拾取、开门这些照旧直接做。
+  const [checking, setChecking] = useState<{ figureId: string; target: AttackTarget; first: InteractionPreview } | null>(null);
+  const askingCheck = useRef(false);
+  const pickedDeed = useRef<string | null>(null);
+  const interactWith = async (figureId: string, target: AttackTarget) => {
+    if (askingCheck.current) return false;
+    // 预览只算正在行动的棋子；没有行动可言的自由桌面照旧直接互动。
+    if (view.action?.figureId !== figureId) return interact(figureId, target);
+    askingCheck.current = true;
+    pickedDeed.current = null;
+    setError(null);
+    const first = await actions.queryInteractionPreview({ figureId, target }).catch((e) => {
+      console.info(`[tactable] 互动预览没有拿到，直接互动：${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    askingCheck.current = false;
+    if (!first?.options.some((o) => o.check)) return interact(figureId, target);
+    setChecking({ figureId, target, first });
+    return false;
+  };
+  // 换了棋子、停下来等人选、或者掷出来了，这次确认就作废，不留着以后又弹出来。
+  const checkGone = checking !== null && (live.action?.figureId !== checking.figureId || Boolean(live.action.choice));
+  useEffect(() => {
+    if (checkGone) setChecking(null);
+  }, [checkGone]);
+  /** 详情里的“互动”“开门”也走同一个入口，别的操作原样提交。 */
+  const runOrCheck: Run = (op) => (op.type === "interact" ? interactWith(op.figureId as string, op.target as AttackTarget) : run(op));
   // 自己正在行动的棋子（服务器管行动时）：点关着的门就是用它互动开门。
   const myActor = view.action && view.you !== null && view.activation?.seat === view.you ? (view.action.figureId ?? null) : null;
   // 它这会儿能互动的门和标记物，以服务器给的互动目标为准（门的锁、开门阵营、距离都算过了）。
@@ -698,6 +731,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const dropAt = cell?.groupId && cell.groupId === placingGroup && myChoice.kind === "story.placeCell" && view.seq === cell.seq + 1 ? choiceAt([cell]) : undefined;
     if (dropAt) return void resolveChoice(dropAt);
     const options = myChoice.options ?? [];
+    // 确认检定时选好了用哪项属性，服务器再问就照着答。
+    if (myChoice.kind === "interact.choose" && pickedDeed.current) {
+      const same = options.filter((o) => o.label === pickedDeed.current);
+      pickedDeed.current = null;
+      if (same.length === 1) void resolveChoice(same[0].id);
+      return;
+    }
     if (myChoice.kind === "attack.dice") {
       const at = pickedDice.current.findIndex((die) => options.some((o) => o.id === die));
       if (at >= 0) void resolveChoice(pickedDice.current.splice(at, 1)[0]);
@@ -1539,7 +1579,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 fold={narrow && Boolean(benchOn || tokenOn)}
                 slot={diceSlot}
                 onBattle={battle.open}
-                playing={(battle.review ? null : battle.roll?.id) ?? battle.folded?.id ?? null}
+                unseen={battle.unseen}
               />
             )}
           </div>
@@ -1588,7 +1628,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               onClose={() => setDoorId(null)}
               free={freeObjects(view)}
               paused={Boolean(view.action?.choice)}
-              run={run}
+              run={runOrCheck}
               askReason={askReason}
             />
           )}
@@ -1604,7 +1644,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               lastFigure={lastFigure.current}
               seatName={seatName}
               onClose={() => (tokenOn ? shutDetails() : setTokenId(null))}
-              run={run}
+              run={runOrCheck}
               askReason={askReason}
               moving={tokenOn?.id === selectedToken.id}
               onMove={(name) => {
@@ -1648,6 +1688,25 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onResolve={resolveChoice}
           name={seatName}
           still={performance.now() - struckAt.current < 3000}
+        />
+      )}
+      {checking && !checkGone && !stageOn && (
+        <CheckConfirm
+          key={`${checking.figureId} ${checking.target.id}`}
+          look={{ view, pkg, units, tokenDefs, doors }}
+          figureId={checking.figureId}
+          target={checking.target}
+          targetName={interactOption?.targetLabels?.[checking.target.id] ?? interactOption?.targetRegions?.find((r) => r.id === checking.target.id)?.label ?? null}
+          first={checking.first}
+          queryPreview={actions.queryInteractionPreview}
+          error={failed?.text ?? null}
+          onCheck={async (label) => {
+            pickedDeed.current = label;
+            const ok = await interact(checking.figureId, checking.target);
+            if (ok) setChecking(null);
+            return ok;
+          }}
+          onBack={() => setChecking(null)}
         />
       )}
       {confirming && !stageOn && (

@@ -8,6 +8,10 @@ export type ChoiceOption = NonNullable<ChoiceView["options"]>[number];
 
 /** 过程面板管的攻击：服务器自动结算的那种。手动掷的骰子还在骰卡上改。 */
 export const isBattle = (r: Roll) => r.kind === "attack" && Boolean(r.automatic);
+/** 属性检定，都是服务器自动结算的。 */
+export const isCheck = (r: Roll) => r.kind === "test" && Boolean(r.test);
+/** 在过程面板里演的掷骰；别的（手动攻击、自由掷骰）还摆骰卡。 */
+export const isStaged = (r: Roll) => isBattle(r) || isCheck(r);
 
 /** 有没有合计可写。逐步明细随时按当前骰面给；没有明细的服务器等人重掷时还没算，合计是空的。 */
 export const isCounted = (r: Roll) => r.tally?.hit != null || Boolean(r.steps?.accuracy);
@@ -144,17 +148,17 @@ export function dieOptions(choice: ChoiceView | null | undefined, r: Roll): Map<
   return at;
 }
 
-/** 面板停在第几步：骰子、命中、涌动、伤害、目标。 */
+/** 攻击停在第几步：骰子、命中、涌动、伤害、目标。 */
 export const LAST_STEP = 4;
 
 /**
- * 看过的攻击。新来一次攻击时，在它之前就打完的都算看过，不排着队等玩家一个个点；
+ * 看过的掷骰。新来一次攻击时，在它之前就打完的都算看过，不排着队等玩家一个个点；
  * 被插进来的攻击打断的那次还没打完，不算。撤销后又没打完的重新算没看过。
  * 断线期间打完的只留断线前正看着的那次（prev 里没打完的），别的去历史里翻。
  */
 export function trackSeen(seen: ReadonlySet<string>, prev: TableView, next: TableView): ReadonlySet<string> {
   const before = new Map(prev.rolls.map((r) => [r.id, r]));
-  const battles = next.rolls.filter(isBattle);
+  const battles = next.rolls.filter(isStaged);
   const fresh = battles.some((r) => !before.has(r.id));
   const jumped = next.seq - prev.seq > 1;
   const out = new Set(seen);
@@ -167,10 +171,17 @@ export function trackSeen(seen: ReadonlySet<string>, prev: TableView, next: Tabl
 }
 
 /**
- * 哪一次攻击该摆出来：最近的、打完还没看过的，或者停下来等人选的。
+ * 哪一次该摆出来：先是打完还没看过的，再是停下来等人选的，待选点了名就按它。
+ * 打完的有好几次时，后来插进来的先看；同一步里一起掷的（几枚棋子各做一次检定）按先后一次次看。
  * 没打完但服务器也没在等谁选的，是中断的旧记录，不摆。
  */
 export function currentBattle(view: TableView, seen: ReadonlySet<string>): Roll | null {
-  const waiting = Boolean(view.action?.choice);
-  return [...view.rolls].reverse().find((r) => isBattle(r) && (r.applied ? !seen.has(r.id) : waiting)) ?? null;
+  const staged = view.rolls.filter(isStaged);
+  const unseen = staged.filter((r) => r.applied && !seen.has(r.id));
+  const latest = Math.max(...unseen.map((r) => r.seq));
+  const done = unseen.find((r) => r.seq === latest);
+  const choice = view.action?.choice;
+  if (done || !choice) return done ?? null;
+  const open = staged.filter((r) => !r.applied);
+  return open.find((r) => r.id === choice.rollId) ?? open.at(-1) ?? null;
 }

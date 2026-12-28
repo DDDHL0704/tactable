@@ -1,0 +1,73 @@
+// 检定面板写的字：成功数怎么加出来的，差几个，过了带来什么。数字都来自服务器，这里只组织文字，不推算规则。
+
+import type { InteractionOptionPreview, Roll, RollTest, TableView } from "../api/types";
+import type { Term } from "./battle";
+import { attributeName } from "./labels";
+import { logBatches } from "./logBatches";
+
+/** 检定停在第几步：骰子、成功数、够不够、带来什么。 */
+export const CHECK_STEPS = 3;
+
+/**
+ * 成功数的算式，加起来等于服务器给的 total。
+ * 掷出的加固定的，扣分最低扣到零，再加上次留下的和效果修正（契约第 8 节）。旧记录没分开给后两项，多出来的都当成上次留下的。
+ */
+export function checkTerms(t: RollTest): Term[] {
+  const fixed = t.automaticSuccesses ?? 0;
+  const own = t.rolled + fixed;
+  const penalty = t.penalty ?? 0;
+  const left = Math.max(0, own - penalty);
+  const split = t.priorRetained !== undefined || t.successModifier !== undefined;
+  const prior = split ? (t.priorRetained ?? 0) : t.total - left;
+  const modifier = split ? (t.successModifier ?? 0) : 0;
+  const terms: Term[] = [t.automaticSuccesses !== undefined && t.rolled === 0 ? { n: fixed, text: "固定成功" } : { n: own, text: "掷出" }];
+  if (penalty > 0) terms.push({ sign: "−", n: Math.min(own, penalty), text: penalty > own ? `要扣 ${penalty}，扣完为止` : "被扣掉" });
+  if (prior > 0) terms.push({ sign: "+", n: prior, text: "上次留下" });
+  if (modifier > 0) terms.push({ sign: "+", n: modifier, text: "加成" });
+  if (modifier < 0) terms.push({ sign: "−", n: left + prior - t.total, text: "效果扣掉" });
+  return terms;
+}
+
+/** 结论，一句话。没结算完是 null。 */
+export const checkConclusion = (r: Roll): string | null => (!r.applied || !r.test ? null : r.test.passed ? "检定通过" : `没过，还差 ${r.test.required - r.test.total} 个成功`);
+
+/** 没过时，掷出的成功留不留到下次。一个都没有就不用提。 */
+export const keptText = (t: RollTest): string | null => (t.passed || t.total === 0 ? null : t.retained > 0 ? `${t.retained} 个成功留着，下次接着算` : "这些成功不留到下次");
+
+/** 最多列几条后果，再多就去看战报：触发剧情时一步能带出十几条。 */
+const MOST = 4;
+
+/**
+ * 检定带来了什么：服务器在同一步里，紧跟着检定那一句写进战报的几条（门开了、标记翻面、受到伤害）。
+ * 找不到检定那一句（不是发给自己的、旧记录已经被挤掉）就不写。同一步里再掷一次检定，算下一次的。
+ */
+export function checkResults(r: Roll, view: TableView): { lines: string[]; more: number } {
+  const t = r.test;
+  const none = { lines: [], more: 0 };
+  if (!t || !r.applied) return none;
+  const isCheck = (text: string) => /检定(「.+」)?(.*累计 \d+\/\d+|得到 \d+\/\d+ 点|取得 \d+ 点，所需 \d+ 点)/.test(text);
+  const own = (text: string) => isCheck(text) && text.includes(`「${attributeName(r.label)}」`) && (text.includes(` ${t.total}/${t.required}`) || text.includes(`取得 ${t.total} 点，所需 ${t.required} 点`));
+  const at = view.log.findIndex((l) => l.seq >= r.seq && !l.undone && own(l.text));
+  if (at < 0) return none;
+  const after = view.log.slice(at + 1);
+  const end = after.findIndex((l) => l.seq !== view.log[at].seq || isCheck(l.text));
+  const all = logBatches(end < 0 ? after : after.slice(0, end)).flatMap((b) => b.summary);
+  // “某某 与 某某 互动”面板顶上已经写着了，只有它一条时才留。
+  const told = all.filter((text) => !/^.+ 与 .+ 互动$/.test(text));
+  const lines = told.length ? told : all;
+  // 只多一条时直接写出来，“还有 1 条”占的地方一样大。
+  return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };
+}
+
+/** 互动选项去掉末尾的“（力量检定）”：属性另外写在骰子上面。 */
+export const deedOf = (o: Pick<InteractionOptionPreview, "label">) => o.label.replace(/（[^（）]*检定）$/, "").replace(/^互动[：\s]/, "");
+
+/** 成功数的分布，补齐中间没有的点数；太长时后面并成一根。 */
+export function successBars(list: { value: number; p: number }[], need: number): { from: number; p: number; more: boolean; pass: boolean }[] {
+  const top = Math.max(need, ...list.map((x) => x.value));
+  const last = Math.min(top, Math.max(need, 7));
+  return Array.from({ length: last + 1 }, (_, n) => ({
+    from: n, pass: n >= need, more: n === last && top > last,
+    p: list.reduce((sum, x) => sum + (n === last ? (x.value >= n ? x.p : 0) : x.value === n ? x.p : 0), 0),
+  }));
+}

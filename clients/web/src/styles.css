@@ -3737,10 +3737,6 @@ button.initiative:hover {
 .face-blank {
   opacity: 0.6;
 }
-/* 检定只数【涌动】，骰面上的精度和伤害压暗，免得把“2⚡”看成两个成功。 */
-.roll-pool.test .die-symbols > :not(.s-surge) {
-  opacity: 0.22;
-}
 .face-label-text {
   font: 700 11px/1.1 var(--font-num);
   text-align: center;
@@ -3858,10 +3854,7 @@ button.initiative:hover {
   font-weight: 400;
   color: var(--muted);
 }
-/* 结论不用阵营色：检定通过绿色，没过和未命中灰色，红蓝两方的骰卡上都一眼分得开；命中仍是伤害的橙色。 */
-.verdict.pass {
-  color: var(--ok);
-}
+/* 未命中灰色；命中仍是伤害的橙色。 */
 .verdict.miss {
   color: var(--text-2);
 }

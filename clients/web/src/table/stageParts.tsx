@@ -4,8 +4,10 @@ import type { DieDef } from "../api/types";
 import { IconHeart } from "../ui/icons";
 import { useReveal } from "../ui/reveal";
 import { dieShort, type Combatant, type Extra } from "./attackPlan";
+import type { Term } from "./battle";
 import { FaceView, faceText, isLight } from "./DicePanel";
 import { zhName } from "./labels";
+import { SurgeIcon } from "./UnitStats";
 import "./stage.css";
 
 /** 攻击面板里一方的头像：图、剩余生命，边上一条阵营色。 */
@@ -86,6 +88,34 @@ export function StageRow({ name, value, tone, shown, children }: { name: string;
       <div className="duel-m">{children}</div>
       <div className={["duel-v", tone].filter(Boolean).join(" ")}>{value}</div>
     </div>
+  );
+}
+
+/** 算式：一项一项排开，后面写是什么。 */
+export function Sum({ terms }: { terms: Term[] }) {
+  return (
+    <span className="duel-sum">
+      {terms.map((t, i) => (
+        <span key={i}>
+          {t.sign && <i>{t.sign}</i>}
+          <b>{t.n}</b>
+          {t.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** 要几个成功就排几个空位，有了的点亮。 */
+export function Pips({ need, have }: { need: number; have: number }) {
+  return (
+    <span className="duel-pips" role="img" aria-label={`要 ${need} 个，有 ${have} 个`}>
+      {Array.from({ length: need }, (_, i) => (
+        <i key={i} className={i < have ? "on" : undefined}>
+          <SurgeIcon />
+        </i>
+      ))}
+    </span>
   );
 }
 

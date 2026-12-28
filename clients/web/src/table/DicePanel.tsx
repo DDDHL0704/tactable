@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, RollTest, TableView, TokenDef, UnitDef } from "../api/types";
+import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconChevron, IconShield } from "../ui/icons";
 import { useReveal } from "../ui/reveal";
 import { figureFace } from "./activation";
-import { fallOf, isBattle, shortResult } from "./battle";
+import { fallOf, isBattle, isStaged, shortResult } from "./battle";
 import { hintsFor } from "./conditionHints";
 import { attributeName, figureName, surgeText, zhName } from "./labels";
 import { landTimes, reducedMotion } from "./moments";
@@ -28,8 +28,8 @@ type Props = {
   slot?: HTMLElement | null;
   /** 自动攻击在战斗过程面板里看：点历史里的那一行就交给它重开。 */
   onBattle: (rollId: string) => void;
-  /** 正在过程面板里演的那一次，历史里先不列，免得结果先露出来。 */
-  playing: string | null;
+  /** 正在过程面板里演的、排着还没看的，历史里先不列，免得结果先露出来。 */
+  unseen: ReadonlySet<string>;
 };
 
 /** 骰面上的符号，用小图标加数量画出来；有 label 的直接显示 label。 */
@@ -311,7 +311,7 @@ export function AddMenu({ dice, onPick }: { dice: DieDef[]; onPick: (id: string)
 
 // ---------- 面板 ----------
 
-export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot, onBattle, playing }: Props) {
+export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot, onBattle, unseen }: Props) {
   const [tray, setTray] = useState<string[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
   // 平时只露最近一次的结论，点开列出前几次和自由掷骰。
@@ -325,13 +325,13 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
   const dice = new Map(pkg.dice.map((d) => [d.id, d]));
   const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
   const seated = view.you !== null;
-  const recent = view.rolls.filter((r) => r.id !== playing).slice(-6).reverse();
+  const recent = view.rolls.filter((r) => !unseen.has(r.id)).slice(-6).reverse();
   const latest = recent[0];
   // 待选带了骰卡 ID（#330）就摆这张：嵌套攻击打完、原攻击续跑时，它可能比最近几次掷骰都早，所以到完整列表里找。
   const choiceRollId = view.action?.choice?.rollId;
-  const choiceRoll = choiceRollId ? view.rolls.find((r) => r.id === choiceRollId && !isBattle(r)) : undefined;
-  // 自动攻击只在历史里占一行，不摆成骰卡。
-  const anchor = choiceRoll ?? (latest && !isBattle(latest) ? latest : undefined);
+  const choiceRoll = choiceRollId ? view.rolls.find((r) => r.id === choiceRollId && !isStaged(r)) : undefined;
+  // 自动攻击和检定只在历史里占一行，不摆成骰卡。
+  const anchor = choiceRoll ?? (latest && !isStaged(latest) ? latest : undefined);
   const rolls = choiceRoll && !recent.includes(choiceRoll) ? [...recent, choiceRoll] : recent;
   // 点开的历史记在当时摆着的那张卡下面；摆的卡换了（新掷骰、待选换卡）就回到摆的卡。
   // 待选指着骰卡时固定摆它：状态条上的重掷、付疲劳都在改这张，换成旧记录就对不上了。历史这时只看标题和结论。
@@ -434,10 +434,10 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
       {lines.length > 0 && (
         <ol className="roll-history">
           {lines.map((r, i) => {
-            const result = r.test ? (settling(r) ? null : r.test.passed ? "通过" : "没过") : isBattle(r) || r.applied ? shortResult(r) : r.tally?.hit === false ? "未命中" : r.tally && `${r.tally.netDamage} 伤害`;
+            const result = r.test ? (r.applied ? (r.test.passed ? "通过" : "没过") : null) : isBattle(r) || r.applied ? shortResult(r) : r.tally?.hit === false ? "未命中" : r.tally && `${r.tally.netDamage} 伤害`;
             return (
               <li key={r.id}>
-                <button disabled={Boolean(choiceRoll)} onClick={() => (isBattle(r) ? onBattle(r.id) : (setFolded(null), setExpanded({ id: r.id, under: latest.id })))}>
+                <button disabled={Boolean(choiceRoll)} onClick={() => (isStaged(r) ? onBattle(r.id) : (setFolded(null), setExpanded({ id: r.id, under: latest.id })))}>
                   <i className={`seat-tick ${r.seat}`} />
                   <span>{rollTitle(r, view, units, tokenDefs)}</span>
                   {result && <b className={result === "通过" ? "pass" : result === "没过" || result === "未命中" ? "miss" : undefined}>{result}</b>}
@@ -528,9 +528,6 @@ function Stat({ k, n, note, warn }: { k: keyof typeof symName; n?: number; note?
   );
 }
 
-/** 检定还在结算（重掷、修正的待选没处理完），数字还会变：照常显示骰面，只是先不写结论。 */
-const settling = (r: Roll) => !r.applied && r.kind === "test";
-
 /** 命中要的精度：效果提高了门槛（#765）就按服务器给的 requiredAccuracy，否则就是目标距离。 */
 function neededAccuracy(r: Roll) {
   return r.requiredAccuracy ?? r.measure?.distance ?? null;
@@ -570,7 +567,7 @@ function RollCard(p: {
 }) {
   const { roll: r, dice, units, anim } = p;
   const [adjusting, setAdjusting] = useState(false);
-  // 有待选时（检定付疲劳逐颗重掷等）锁住：只在状态条上选，免得边选边改骰。等对方选时同样锁。
+  // 有待选时锁住：只在状态条上选，免得边选边改骰。等对方选时同样锁。
   const locked = !p.seated || r.applied || Boolean(p.view.action?.choice);
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
@@ -579,8 +576,8 @@ function RollCard(p: {
   const surges = unit ? surgeSets(unit, r.weaponCardId) : [];
   const t = r.tally;
   const fall = r.kind === "attack" ? fallOf(r, p.view) : null;
-  const pools = r.kind === "attack" ? (["attack", "defense"] as const) : r.kind === "test" ? (["test"] as const) : (["free"] as const);
-  const [adding, setAdding] = useState<"attack" | "defense" | "free" | "test" | null>(null);
+  const pools = r.kind === "attack" ? (["attack", "defense"] as const) : (["free"] as const);
+  const [adding, setAdding] = useState<"attack" | "defense" | "free" | null>(null);
   // 骰子都落定的时刻：汇总和结论这时再淡入。
   const settled = anim ? Math.max(...anim.land.values()) : undefined;
   const m = r.measure;
@@ -622,9 +619,6 @@ function RollCard(p: {
       {r.kind === "attack" && <RollHints roll={r} view={p.view} pkg={p.pkg} units={units} seated={p.seated} run={p.run} />}
       {pools.map((pool) => {
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
-        // 固定检定不掷骰，没有骰子这一排。
-        if (pool === "test" && !list.length && r.test?.automaticSuccesses !== undefined) return null;
-        // 检定骰没有能加的，不给＋。
         const addable = locked ? [] : p.pkg.dice.filter((d) => pool === "free" || d.pool === pool);
         return (
           <div key={pool} className={`roll-pool ${pool}`}>
@@ -721,16 +715,10 @@ function RollCard(p: {
           ))}
         </Reveal>
       )}
-      {r.test ? (
+      {!t && (
         <Reveal after={settled} token={anim?.token} className="roll-result">
-          <TestResult test={r.test} settling={settling(r)} />
+          <FreeTotal roll={r} dice={dice} />
         </Reveal>
-      ) : (
-        !t && (
-          <Reveal after={settled} token={anim?.token} className="roll-result">
-            <FreeTotal roll={r} dice={dice} />
-          </Reveal>
-        )
       )}
       {r.modifiers.notes.length > 0 && <p className="roll-notes muted">{r.modifiers.notes.join(" · ")}</p>}
       {!locked && (
@@ -795,51 +783,6 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
         </li>
       ))}
     </ul>
-  );
-}
-
-/**
- * 属性检定的结论：骰面上每个涌动符号算 1 个成功，加上同一目标上次没过时留下的，够数就通过。
- * 没过时服务器把这次的成功留给下次对同一目标的同一项检定。
- */
-function TestResult({ test: t, settling }: { test: RollTest; settling: boolean }) {
-  // 这次的有效成功 = 掷出的 + 固定的 - 扣分，最低到零；再加上次留下的和效果修正（#378，契约第 8 节，服务器同样这么算）。
-  // 新记录分开给这两项；旧记录没有，只能把总数里多出来的都当成上次留下的。总数一律用保存的 total。
-  const penalty = t.penalty ?? 0;
-  const fixed = t.automaticSuccesses;
-  const own = t.rolled + (fixed ?? 0);
-  const split = t.priorRetained !== undefined || t.successModifier !== undefined;
-  const carried = split ? (t.priorRetained ?? 0) : t.total - Math.max(0, own - penalty);
-  const modifier = split ? (t.successModifier ?? 0) : 0;
-  const notes = [
-    penalty > 0 && `扣 ${penalty}`,
-    carried > 0 && `加上次留下的 ${carried}`,
-    modifier > 0 && `效果加 ${modifier}`,
-    modifier < 0 && `效果减 ${-modifier}`,
-  ].filter(Boolean);
-  const why = [
-    fixed !== undefined && "没有这项属性的骰子，不掷骰，按固定成功数算",
-    // 扣分有两个来源：剧本规则（附近有指定棋子），或对方在掷骰前花威胁减成功（服务器都并进 penalty）。
-    penalty > 0 && "剧本规则或对方花威胁，扣掉了这次的一些成功",
-  ].filter(Boolean);
-  return (
-    <>
-      <div className="tally">
-        <span className="stat s-surge" title={why.join("；") || undefined}>
-          {/* 固定检定（#213）：固定 0 个也照样写出来。 */}
-          {sym.surge}
-          {fixed !== undefined && t.rolled === 0 ? "固定成功" : "成功"}
-          <b>{own}</b>
-          {notes.length > 0 && <small>（{notes.join("，")}，共 {t.total}）</small>}
-        </span>
-        <span className="stat">
-          需要<b>{t.required}</b>
-        </span>
-      </div>
-      {!settling && (
-        <div className={t.passed ? "verdict pass" : "verdict miss"}>{t.passed ? "检定通过" : t.retained > 0 ? `没过，${t.retained} 个成功留到下次` : "没过"}</div>
-      )}
-    </>
   );
 }
 
