@@ -64,6 +64,28 @@ test("遭遇战换轮说新的先手和双方的牌；上一步已经记的分�
   assert.deepEqual(one.scores, [{ seat: "p1", from: 7, to: 10 }, { seat: "p2", from: 4, to: 9 }]);
 });
 
+test("轮末正说着就撤销：不再说，桌面退回去重新记；再打完一次照样说得对", () => {
+  const first = foeView("p2", "round");
+  const [end] = foeTurn(first, "round");
+  const undo = (v, back) => ({ ...back, seq: v.seq + 1, log: [...back.log, { seq: v.seq + 1, batchId: "undo", at: "2026-01-01T00:00:00Z", seat: "p1", text: `红方 撤销第 ${v.seq} 步`, undone: false }] });
+  const saying = nextRecap({ view: first, base: first, recap: null }, end);
+  assert.equal(saying.recap.at, "end");
+  const back = undo(end, first);
+  const cleared = nextRecap(saying, back);
+  assert.equal(cleared.recap, null);
+  assert.equal(cleared.base, back);
+  // 撤销之后又打完：还是从 3 加到 5，不是从 5 开始。
+  const again = nextRecap(cleared, { ...end, seq: back.seq + 1, log: [...back.log, { ...end.log.at(-1), seq: back.seq + 1 }] });
+  assert.deepEqual([again.recap.at, again.recap.threat], ["end", { from: 3, to: 5 }]);
+  // 断线时撤的，回来只看到隔了几步、桌面还在激活。
+  assert.equal(nextRecap(saying, { ...first, seq: end.seq + 5 }).recap, null);
+  // 断线跳到了更高的回合，照旧补一句第几回合。
+  const later = nextRecap(saying, { ...first, round: 3, seq: end.seq + 5 }).recap;
+  assert.deepEqual([later.at, later.round], ["start", 3]);
+  // 只是断线补上来，还在这一轮末尾，没说完的接着说。
+  assert.equal(nextRecap(saying, { ...end, seq: end.seq + 3 }).recap, saying.recap);
+});
+
 test("撤销换轮不说；断线补上来的只报第几回合，不把几轮的变化算成一次", () => {
   const first = foeView("p2", "round");
   const steps = foeTurn(first, "round");
