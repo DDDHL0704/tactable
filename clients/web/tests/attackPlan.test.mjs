@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, removedDice, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
+const { aimCells, canPickDie, combatant, damageBars, extras, hitOdds, hitText, leftAfter, mean, nearestCell, percent, printedDice, removedDice, surgeHurts, uncounted, unquoted } = await vite.ssrLoadModule("/src/table/attackPlan.ts");
 const { attackPackage, attackPreview, attackView } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
 const { Extras } = await vite.ssrLoadModule("/src/table/stageParts.tsx");
 
@@ -145,6 +145,11 @@ test("样例里每个能打的目标都有预览", () => {
     const option = view.action.available[0];
     for (const id of option.targetIds) assert.ok(attackPreview(view, { attackerFigureId: view.action.figureId, target: { kind: "figure", id } }).odds, `${seat} ${id}`);
   }
+});
+
+test("涌动能加伤害时才提一句，只能加距离、一点都掷不出来就不提", () => {
+  const can = (label, mean = 0.5) => surgeHurts([{ cost: 1, label }], mean);
+  assert.deepEqual([can("+1【伤害】"), can("+2 伤害"), can("穿透 1"), can("+1【距离】"), can("恢复 1 点伤害"), can("+1 伤害", 0)], [true, true, true, false, false, false]);
 });
 
 test("服务器的规则文字：去掉【】，没算进去的不写两遍", () => {

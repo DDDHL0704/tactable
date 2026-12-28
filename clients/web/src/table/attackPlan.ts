@@ -215,6 +215,9 @@ export function extras(side: "attack" | "defense", preview: Pick<AttackPreview, 
   ];
 }
 
+/** 涌动能不能让伤害变多：能的话要写一句，不然掷出的减去挡掉的，和右边的期望对不上。 */
+export const surgeHurts = (surges: AttackPreview["surges"], mean: number) => mean > 1e-9 && surges.some((s) => /^\+\d+ ?伤害|穿透/.test(unquoted(s.label)));
+
 /** 命中那一行怎么写。近战没有门槛就不提距离；要掷出的和相距的不一样（效果提高了门槛）时两个都写。 */
 export function hitText(p: Pick<AttackPreview, "weapon" | "distance" | "requiredAccuracy" | "odds">): string {
   const near = p.weapon.type === "melee" ? "近战" : p.distance === null ? "" : `相距 ${p.distance} 格`;

@@ -15,7 +15,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { optionLabel, optionParts } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { optionLabel, optionParts, surgeResult } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { scrollOffset } = await vite.ssrLoadModule("/src/table/scroll.ts");
 const { LayerMenu } = await vite.ssrLoadModule("/src/table/LayerMenu.tsx");
 
@@ -26,6 +26,12 @@ test("点过一次的涌动写“再点确认”，得到什么不变", () => {
   assert.deepEqual(optionParts("花 2 点：选一项：\n推开", true), ["再点确认", "选一项：\n推开"]);
   assert.deepEqual(optionParts("重掷第 1 颗骰", false), ["", "重掷第 1 颗骰"]);
   assert.deepEqual(optionParts("重掷第 1 颗骰", true), ["再点确认", "重掷第 1 颗骰"]);
+});
+
+test("过程面板里花涌动的按钮只写结果，不重复掷出、抵掉、剩下几点", () => {
+  assert.equal(surgeResult("命中，造成 2 点伤害。涌动 2，抵消 0，使用 1，剩余 1。"), "造成 2 点伤害");
+  assert.equal(surgeResult("命中，造成 2 点伤害。涌动 2，抵消 0，使用 1，剩余 1。攻击者恢复 1 点疲劳。"), "造成 2 点伤害。攻击者恢复 1 点疲劳");
+  assert.equal(surgeResult("未命中（掷出距离 3，需要 4）。涌动 1，抵消 0，使用 1，剩余 0。"), "未命中（掷出距离 3，需要 4）");
 });
 
 test("还有涌动没花，结束按钮写明放弃几点", () => {

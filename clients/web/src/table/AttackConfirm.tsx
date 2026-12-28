@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AttackPreview, AttackPreviewRequest, AttackTarget, Measure, MeasureTarget } from "../api/types";
 import { IconMelee, IconRanged } from "../ui/icons";
-import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, uncounted, unquoted } from "./attackPlan";
+import { aimCells, canPickDie, cellKey, type Combatant, combatant, damageBars, extras, hitOdds, hitText, leftAfter, type Lookup, mean, nearestCell, percent, printedDice, surgeHurts, uncounted, unquoted } from "./attackPlan";
 import { zhName } from "./labels";
 import { covered, Extras, LifeBar, PickDie, PoolDie, Portrait, StageRow, useDuelKeys } from "./stageParts";
 import { SurgeIcon } from "./UnitStats";
@@ -197,7 +197,7 @@ export function AttackConfirm(p: AttackConfirmProps) {
             )}
             {odds && (
               <StageRow name="伤害" value={<About n={mean(odds.damageMean)} unit="点" />}>
-                掷出约 {mean(odds.damageRolledMean)}，对方挡掉约 {mean(odds.blockMean)}
+                掷出约 {mean(odds.damageRolledMean)}{surgeHurts(preview?.surges ?? [], odds.surgeMean) && "，加上涌动"}，对方挡掉约 {mean(odds.blockMean)}
                 <ol className={bars.length > 10 ? "duel-bars many" : "duel-bars"} aria-label="每个伤害值的概率">
                   {bars.map((b) => (
                     <li key={b.from} className={b.kills ? "kills" : b.from === 0 ? "none" : undefined}>
@@ -318,6 +318,7 @@ function AimGrid({ cells, measured, at, onPick }: { cells: Cell[]; measured: Mea
             onClick={() => onPick(c)}
           >
             {measured.get(cellKey(c))?.distance ?? ""}
+            {measured.get(cellKey(c))?.distance != null && <small>格</small>}
           </button>
         );
       })}

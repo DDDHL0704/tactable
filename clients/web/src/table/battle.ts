@@ -31,8 +31,11 @@ function gains(r: Roll, field: string, sum: number): string[] {
   return [...listed.map((m) => `${m.source ?? "加成"} ${signed(m.amount)}`), ...(rest !== 0 ? [`加成 ${signed(rest)}`] : [])];
 }
 
-/** 命中那一行。 */
-export function hitLine(r: Roll): { text: string; hit: boolean | null; why?: string } {
+/**
+ * 命中那一行。还能重掷的时候服务器不下结论（hit 是 null），这时按现在的骰面写打不打得中，让人决定值不值得重掷。
+ * dodged 是防御骰现在有没有闪避面，骰面在内容包里，由画面传进来。
+ */
+export function hitLine(r: Roll, dodged = false): { text: string; hit: boolean | null; why?: string } {
   const need = needOf(r);
   if (!isCounted(r)) return { text: need === null ? "近战，不用比距离" : `要掷出距离 ${need}`, hit: null };
   const total = r.steps?.accuracy.total ?? r.tally?.accuracy ?? 0;
@@ -41,7 +44,8 @@ export function hitLine(r: Roll): { text: string; hit: boolean | null; why?: str
   const added = a ? [...gains(r, "accuracy", a.modifiers), ...(a.surge ? [`涌动 +${a.surge}`] : [])] : [];
   const rolled = need === null ? "近战，不用比距离" : `掷出距离 ${[a?.dice ?? total, ...added].join("，")}${added.length ? `，共 ${total}` : ""}，要 ${need}`;
   const why =
-    hit !== false ? undefined
+    hit === null ? (dodged ? "对方掷出闪避，现在打不中" : need !== null && need > total ? `距离还差 ${need - total}，现在打不中` : undefined)
+    : hit ? undefined
     : r.missReason === "effect" ? "效果让这一下打空了"
     : (r.tally?.dodge ?? 0) > 0 ? "对方掷出闪避，完全避开"
     : need !== null && need > total ? `距离差 ${need - total}，够不到`
@@ -62,9 +66,9 @@ export function surgeLine(r: Roll): { text: string; left: number; spent: { label
 /** 伤害算式的一项：sign 是前面的运算符号，第一项没有。 */
 export type Term = { sign?: "+" | "−"; n: number; text: string };
 
-/** 伤害那一行的算式；未命中时没有算式。 */
-export function damageTerms(r: Roll): { terms: Term[]; net: number } {
-  if (r.tally?.hit === false) return { terms: [], net: 0 };
+/** 伤害那一行的算式；未命中时没有算式。off 是还没定命中、按现在的骰面打不中。 */
+export function damageTerms(r: Roll, off = false): { terms: Term[]; net: number } {
+  if (r.tally?.hit === false || off) return { terms: [], net: 0 };
   const d = r.steps?.damage;
   const rolled = d?.dice ?? r.tally?.damage ?? 0;
   const block = Math.max(0, d?.block ?? r.tally?.block ?? 0);
@@ -79,6 +83,8 @@ export function damageTerms(r: Roll): { terms: Term[]; net: number } {
   if (rest !== 0) terms.push(term(rest, "加成"));
   if (d?.surge) terms.push(term(d.surge, "涌动"));
   if (block > 0) terms.push({ sign: "−", n: stopped, text: pierce > 0 ? `格挡 ${block}，被穿透 ${Math.min(block, pierce)}` : "格挡" });
+  // 还没定命中时服务器的净伤害一直是 0，写出来和前面的算式对不上：这时就写算式自己的得数。
+  if (d && r.tally?.hit == null) return { terms, net: Math.max(0, terms.reduce((n, t) => n + (t.sign === "−" ? -t.n : t.n), 0)) };
   return { terms, net };
 }
 
@@ -127,7 +133,8 @@ export function conclusion(r: Roll, foe: string, end: string | null): string | n
   const fate = end && (end === "击败" || end === "摧毁" ? `被${end}` : end);
   if (n === 0) return fate ? `${name}${fate}` : `命中，${(r.tally?.netDamage ?? 0) > 0 ? "但伤害被抵消了" : "但没打出伤害"}`;
   const net = r.tally?.netDamage ?? n;
-  // 打倒时扣到 0 为止，多出来的不用解释；没打倒还对不上，就把算出来的也写上。
+  // 打倒时扣到 0 为止，比算出来的少：上面刚写着 4 点，这里不能又写受到 1 点，只说打倒了。没打倒还对不上，就把算出来的也写上。
+  if (fate && n < net) return `${name}${fate}`;
   return `${name}受到 ${n} 点伤害${fate ? `，${fate}` : n === net ? "" : `（算出来 ${net}）`}`;
 }
 

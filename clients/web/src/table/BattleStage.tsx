@@ -6,7 +6,7 @@ import { Side } from "./AttackConfirm";
 import { combatant, nobody, removedDice, roller, unquoted, type Lookup } from "./attackPlan";
 import { conclusion, currentBattle, damageTerms, fallOf, hitLine, isCounted, isStaged, LAST_STEP, lifeChange, surgeLine, trackSeen, type ChoiceOption } from "./battle";
 import { CheckStage } from "./CheckStage";
-import { optionLabel, optionParts } from "./choiceText";
+import { optionLabel, optionParts, surgeResult } from "./choiceText";
 import { faceText, useRollAnimation, weaponName, type RollAnim } from "./DicePanel";
 import { attributeName, figureName, zhName } from "./labels";
 import { asking, RerollRow, StageDice, StageShell, useStage } from "./StageShell";
@@ -125,9 +125,12 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
   const me = roller(r, look);
   const foe = foeOf(r, look, battle.before);
   const fell = fallOf(r, view);
-  const hit = hitLine(r);
+  // 还没定命中：防御骰现在有没有闪避面。
+  const dodges = r.dice.reduce((n, d) => n + (d.pool === "defense" ? (pkg.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.dodge ?? 0) : 0), 0)
+    + (r.steps?.modifiers ?? []).reduce((n, m) => n + (m.field === "dodge" ? m.amount : 0), 0);
+  const hit = hitLine(r, dodges > 0);
   const surge = surgeLine(r);
-  const damage = damageTerms(r);
+  const damage = damageTerms(r, hit.hit === null && Boolean(hit.why));
   const was = battle.before && foeOf(r, { ...look, view: battle.before });
   const life = lifeChange(r, was);
   const fate = r.applied ? (fell ?? (r.steps?.target?.defeated ? (was ?? foe).end : null)) : null;
@@ -196,6 +199,8 @@ function Stage({ look, battle, choice, panel, sending, onResolve, name, still, r
           {step >= 3 && counted &&
             (damage.terms.length ? (
               <Sum terms={damage.terms} />
+            ) : hit.hit === null ? (
+              "打不中就没有伤害"
             ) : (
               "没打中，不算伤害"
             ))}
@@ -255,7 +260,7 @@ function SurgeButtons({ choice, sending, onResolve }: { choice: ChoiceView; send
               {cost > 0 && <Cost n={cost} />}
               {cost > 0 ? unquoted(optionParts(o.label, false)[1]) : optionLabel(o.label, choice.prompt)}
             </span>
-            {o.preview && <small>{o.preview}</small>}
+            {o.preview && <small>{surgeResult(o.preview)}</small>}
           </button>
         );
       })}
