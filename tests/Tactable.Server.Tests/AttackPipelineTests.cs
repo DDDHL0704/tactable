@@ -14,6 +14,46 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AttackPreviewIsPrivateAndLeavesDeclarationUntouched(bool chooseDice)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, chooseDice: chooseDice);
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        var before = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var request = new { attackerFigureId = attacker.Id, target = new { kind = "figure", id = target.Id }, cell = new { x = 3, y = 1 } };
+        Assert.False((await opponent.Invoke<AttackPreview>("QueryAttackPreview", [request], token)).CanSubmit);
+        var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [request], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Equal(before.ViewOrder, preview.ViewOrder);
+        Assert.Equal(2, preview.RequiredAccuracy);
+        Assert.Equal(3, preview.TargetHealth?.Left);
+        if (chooseDice)
+        {
+            Assert.Null(preview.Odds);
+            Assert.Equal(3, preview.NeedsDiceChoice?.Count);
+            preview = await player.Invoke<AttackPreview>("QueryAttackPreview",
+                [new { request.attackerFigureId, request.target, request.cell, attackDice = new[] { "green", "strike", "green" } }], token);
+            Assert.True(preview.CanSubmit, preview.Reason);
+            Assert.Equal(3, preview.AttackDice.Length);
+        }
+        Assert.NotNull(preview.Odds);
+        Assert.Equal(3, preview.Odds.DamageMean);
+        Assert.Equal(1, preview.Odds.Hit);
+        var declared = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal(before.Seq + 1, declared.Seq);
+        Assert.Equal("attack.cell", declared.Action.Choice?.Kind);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SurgeFollowUpRequiresMeleeCandidate(bool adjacent)
@@ -40,6 +80,9 @@ public sealed class AttackPipelineTests
         var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(opponent, "p2-unit-1", "p2", adjacent ? 2 : 4, 1, token);
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var preview = await player.Invoke<AttackPreview>("QueryAttackPreview", [Attack(attacker.Id, target.Id)], token);
+        Assert.True(preview.CanSubmit, preview.Reason);
+        Assert.Equal(adjacent, preview.Surges.Any(s => s.Label.Contains("近身追击")));
         var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
         Assert.Equal("surge", offered.Action.Choice?.Kind);
         Assert.Equal(adjacent, offered.Action.Choice!.Options!.Any(option => option.Label.Contains("近身追击")));

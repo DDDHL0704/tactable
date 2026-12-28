@@ -44,6 +44,9 @@ internal sealed record AttackResolution(AttackOutcome? Outcome, SurgeTally Surge
 
 internal static class AttackResolver
 {
+    internal static int NetDamage(int rawDamage, int block, int pierce) =>
+        Math.Max(0, Math.Max(0, rawDamage) - Math.Max(0, block - Math.Max(0, pierce)));
+
     public static AttackResolution Resolve(IReadOnlyList<DieFace> attackFaces, IReadOnlyList<DieFace> defenseFaces,
         AttackModifiers modifiers, IReadOnlyList<SurgeAbility> abilities, IReadOnlyList<string> selectedAbilityIds,
         int distance, bool ranged, int? blastTargetCount = null, SurgeTally? closedSurges = null,
@@ -90,7 +93,7 @@ internal static class AttackResolver
                 + purchased.Sum(effect => effect.Damage));
             var pierce = Math.Max(0, checked(modifiers.Pierce + purchased.Sum(effect => effect.Pierce)));
             var block = Math.Max(0, checked(defenseFaces.Sum(face => face.Block) + modifiers.Block));
-            damage = Math.Max(0, Math.Max(0, rawDamage) - Math.Max(0, block - pierce));
+            damage = NetDamage(rawDamage, block, pierce);
         }
 
         // 参考手册第 6、7、8 页。攻击状态、爆炸和顺劈需要主目标至少受到 1 点伤害。
