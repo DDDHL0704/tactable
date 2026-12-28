@@ -788,8 +788,11 @@ export type InteractionOptionPreview = {
     odds: { pass: number; successMean: number; successes: { value: number; p: number }[] } | null;
   } | null;
 };
-/** 互动预览：没互动之前服务器按现在的桌面算的。只读，不花行动。notes 是没算进概率的（付疲劳重掷、对方能花威胁）。 */
-export type InteractionPreview = { viewOrder: number; canSubmit: boolean; reason?: string | null; options: InteractionOptionPreview[]; notes: string[] };
+/**
+ * 互动预览：没互动之前服务器按现在的桌面算的。只读，不花行动。notes 是没算进概率的（付疲劳重掷、对方能花威胁）。
+ * undecided：标记还盖着，几项是可能的检定，考哪一项由正面决定，玩家不能挑。
+ */
+export type InteractionPreview = { viewOrder: number; canSubmit: boolean; reason?: string | null; options: InteractionOptionPreview[]; notes: string[]; undecided?: true };
 /** 正在进行、还没掷骰的攻击：谁打谁，已经定下来的才有。 */
 export type PendingAttack = { attackerFigureId: string; target?: AttackTarget | null; weaponCardId?: string | null; cell?: { x: number; y: number } | null };
 

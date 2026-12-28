@@ -626,8 +626,23 @@ button.duel-die.empty {
   color: var(--accent);
 }
 /* 检定只数涌动，骰面上的距离和伤害压暗，免得把“2⚡”看成两个成功。 */
-.duel-pool.wide .die-symbols > :not(.s-surge) {
+.duel-pool.wide .die-symbols > :not(.s-surge),
+.duel-rows.maybe .die-symbols > :not(.s-surge) {
   opacity: 0.22;
+}
+/* 盖着的标记：每种可能的检定一行。骰面朝上展开，最后一行也不会被底边切掉。 */
+.duel-maybe {
+  margin: 0;
+  padding: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.duel-rows.maybe .duel-faces {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.duel-rows.maybe .duel-dice + * {
+  margin-top: 4px;
 }
 .duel-pips {
   display: flex;

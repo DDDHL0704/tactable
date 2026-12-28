@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 let vite, c, b;
@@ -64,12 +66,40 @@ test("后果取战报里紧跟着这次检定的几条，不串到别的步子�
 
 test("互动选项去掉属性后缀，柱子补齐空档", () => {
   assert.equal(c.deedOf({ label: "撬开闸门（力量检定）" }), "撬开闸门");
+  assert.equal(c.deedOf({ label: "打开货柜（可能检定：力量）" }), "打开货柜");
   assert.equal(c.deedOf({ label: "互动：终端（近）" }), "终端（近）");
   const bars = c.successBars([{ value: 1, p: 0.5 }, { value: 9, p: 0.5 }], 2);
   assert.equal(bars.length, 8);
   assert.deepEqual(bars.map((x) => x.p), [0, 0.5, 0, 0, 0, 0, 0, 0.5]);
   assert.deepEqual(bars.filter((x) => x.pass).map((x) => x.from), [2, 3, 4, 5, 6, 7]);
   assert.equal(bars[7].more, true);
+});
+
+test("标记还盖着：可能的几项都列出来、写各有几成，不给选，提交也不带", async () => {
+  const { checkPreview, checkView } = await vite.ssrLoadModule("/src/table/checkFixture.ts");
+  const { attackPackage: pkg } = await vite.ssrLoadModule("/src/table/attackFixture.ts");
+  const { CheckConfirm } = await vite.ssrLoadModule("/src/table/CheckConfirm.tsx");
+  const view = checkView(undefined, "p2");
+  const look = { view, pkg, units: new Map(pkg.units.map((u) => [u.id, u])), tokenDefs: new Map(pkg.tokens.map((x) => [x.id, x])), doors: [] };
+  const panel = (id) => {
+    const target = { kind: "token", id };
+    const first = checkPreview(view, { figureId: "f9", target });
+    const html = renderToStaticMarkup(createElement(CheckConfirm, { look, figureId: "f9", target, targetName: null, first, queryPreview: async () => null, error: null, onCheck: async () => true, onBack: () => {} }));
+    return { first, html, rows: html.split('class="duel-row"').slice(1).map((r) => r.slice(1).replace(/<[^>]*(>|$)/g, "")) };
+  };
+  const hidden = panel("k3");
+  assert.equal(c.possibleChecks(hidden.first).length, 2);
+  assert.equal(c.answerOf(hidden.first, hidden.first.options[0]), null);
+  assert.equal(hidden.html.includes("aria-pressed"), false);
+  assert.ok(hidden.html.includes("由正面决定"));
+  assert.match(hidden.rows[0], /^力量.*要 2 个成功.*11%$/);
+  assert.match(hidden.rows[1], /^洞察.*要 1 个成功.*56%$/);
+  // 自己能挑做法的照旧是按钮，提交带上选中的那一项。
+  const open = panel("k2");
+  assert.deepEqual(c.possibleChecks(open.first), []);
+  assert.equal(c.answerOf(open.first, open.first.options[1]), open.first.options[1].label);
+  assert.equal(open.html.split("aria-pressed").length - 1, 2);
+  assert.equal(open.html.includes("由正面决定"), false);
 });
 
 test("同一步来了几次检定，按先后一次次看；停下来等人选的按待选点名的那次", () => {

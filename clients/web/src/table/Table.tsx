@@ -69,7 +69,8 @@ import { mapHints, roughHints, tokenRules } from "./hints";
 import { coveredBy, inPose, landingAt, landings, optionCell, posesOf, TEST_TARGET, type Pose } from "./landing";
 import { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, MAX_ACTIONS, PRESET_TRACKERS, settledByRules, trackerFix, withReason, type Fix } from "./manual";
 import { pinned, seenSeq, watch, type Seen } from "./seen";
-import { carryOver, centerOf, diffMoments, jumped, lastFoeStep, reducedMotion, walkedTo, type FoeTrail, type Moments } from "./moments";
+import { followFoe, trailOf, type FoeWalk } from "./foeTrail";
+import { carryOver, diffMoments, jumped, lastFoeStep, reducedMotion, type FoeTrail, type Moments } from "./moments";
 import { MapView, regionLabelAt, routeOpen, type MapCell, type MapViewProps, type Ping } from "./MapView";
 import { costText } from "./moveCost";
 import { logBatches, sentences, type LogBatch } from "./logBatches";
@@ -2038,49 +2039,11 @@ function useMoments(view: TableView, online: boolean): Moments | null {
   return moments && performance.now() - moments.at < 2000 ? moments : null;
 }
 
-/**
- * 对方这次激活走过的路和最后打的人，画在地图上。一组连着走几段时起点留最早的，换了组重新记。
- * 走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。
- */
+/** 对方这次激活走过的路和最后打的人，画在地图上（foeTrail.ts）。走过的路只有当场看着桌面推送才知道，刷新后就只剩攻击那条线。 */
 function useFoeTrail(view: TableView, step: LogBatch | null, moments: Moments | null, doors: DoorObject[]): FoeTrail | null {
-  // paths：每枚棋子这次激活走过的每一格的中心，从出发的那格开始。
-  const ref = useRef<{ at: number; group: string | null; paths: Map<string, [number, number][]> }>({ at: 0, group: null, paths: new Map() });
-  const foe = view.you && otherSeat(view.you);
-  if (!foe || !step) {
-    if (ref.current.group) ref.current = { at: 0, group: null, paths: new Map() };
-    return null;
-  }
-  if (moments && moments.at !== ref.current.at) {
-    ref.current.at = moments.at;
-    for (const m of moments.moved) {
-      const f = view.figures.find((x) => x.id === m.id && x.owner === foe);
-      const to = centerOf(f);
-      if (!f || !to) continue;
-      if (f.groupId !== ref.current.group) ref.current = { at: moments.at, group: f.groupId, paths: new Map() };
-      const stops = m.trail.map(([dx, dy]): [number, number] => [to[0] + dx, to[1] + dy]);
-      const before = ref.current.paths.get(f.id);
-      ref.current.paths.set(f.id, before ? [...walkedTo(before, stops[0]), ...stops.slice(1)] : stops);
-    }
-  }
-  const moves = [...ref.current.paths].flatMap(([id, path]) => {
-    const f = view.figures.find((x) => x.id === id && !x.defeated);
-    const to = centerOf(f);
-    return f && to ? [{ from: path[0], via: walkedTo(path, to).slice(1, -1), to, r: Math.min(f.w, f.h) * 0.38 }] : [];
-  });
-  const roll = view.rolls.at(-1);
-  const attacker = roll?.kind === "attack" && roll.seat === foe ? view.figures.find((f) => f.id === roll.attackerFigureId) : undefined;
-  const from = centerOf(attacker);
-  let shot: FoeTrail["shot"] = null;
-  // 只画这一步或同一组这次激活里的攻击，更早的不翻出来。
-  if (roll && attacker && from && (roll.seq >= step.lines[0].seq || attacker.groupId === ref.current.group)) {
-    const target = view.figures.find((f) => f.id === roll.targetFigureId);
-    const token = roll.target?.kind === "token" ? view.tokens.find((t) => t.id === roll.target!.id) : undefined;
-    const door = roll.target?.kind === "door" ? doors.find((d) => d.id === roll.target!.id) : undefined;
-    const cell = roll.targetCell ?? token;
-    const to: [number, number] | null = centerOf(target) ?? (door ? [door.cx, door.cy] : cell ? [cell.x + 0.5, cell.y + 0.5] : null);
-    if (to) shot = { from, to, r: target ? Math.min(target.w, target.h) * 0.42 : 0.35 };
-  }
-  return moves.length || shot ? { seat: foe, moves, shot } : null;
+  const ref = useRef<FoeWalk | null>(null);
+  ref.current = followFoe(ref.current, view, step, moments);
+  return trailOf(ref.current, doors);
 }
 
 /**

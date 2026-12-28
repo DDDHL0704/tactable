@@ -1,6 +1,6 @@
 // 检定面板写的字：成功数怎么加出来的，差几个，过了带来什么。数字都来自服务器，这里只组织文字，不推算规则。
 
-import type { InteractionOptionPreview, Roll, RollTest, TableView } from "../api/types";
+import type { InteractionOptionPreview, InteractionPreview, Roll, RollTest, TableView } from "../api/types";
 import type { Term } from "./battle";
 import { attributeName } from "./labels";
 import { logBatches } from "./logBatches";
@@ -59,8 +59,14 @@ export function checkResults(r: Roll, view: TableView): { lines: string[]; more:
   return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };
 }
 
-/** 互动选项去掉末尾的“（力量检定）”：属性另外写在骰子上面。 */
-export const deedOf = (o: Pick<InteractionOptionPreview, "label">) => o.label.replace(/（[^（）]*检定）$/, "").replace(/^互动[：\s]/, "");
+/** 互动选项去掉末尾的“（力量检定）”“（可能检定：力量）”：属性另外写在骰子上面。 */
+export const deedOf = (o: Pick<InteractionOptionPreview, "label">) => o.label.replace(/（([^（）]*检定|可能检定：[^（）]*)）$/, "").replace(/^互动[：\s]/, "");
+
+/** 标记还盖着时可能考的几项，只作说明。能定下来的是空的。 */
+export const possibleChecks = (p: InteractionPreview) => (p.undecided ? p.options.flatMap((o) => o.check ?? []) : []);
+
+/** 提交时带上选中的那一项；只有一种做法，或者由正面决定的，不带。 */
+export const answerOf = (p: InteractionPreview, picked: Pick<InteractionOptionPreview, "label">) => (p.options.length > 1 && !p.undecided ? picked.label : null);
 
 /** 成功数的分布，补齐中间没有的点数；太长时后面并成一根。 */
 export function successBars(list: { value: number; p: number }[], need: number): { from: number; p: number; more: boolean; pass: boolean }[] {
