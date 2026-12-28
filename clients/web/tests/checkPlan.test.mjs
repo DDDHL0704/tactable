@@ -83,4 +83,6 @@ test("同一步来了几次检定，按先后一次次看；停下来等人选�
   const open = [roll(t(), { id: "a", applied: false }), roll(t(), { id: "b", applied: false })];
   assert.equal(b.currentBattle({ rolls: open, action: { choice: { rollId: "a" } } }, new Set()).id, "a");
   assert.equal(b.currentBattle({ rolls: open, action: { choice: {} } }, new Set()).id, "b");
+  // 检定前问花不花威胁：编号有了、骰子还没掷，不能摆成外面没打完的那次。
+  assert.equal(b.currentBattle({ rolls: open, action: { choice: { rollId: "c" } } }, new Set()), null);
 });
