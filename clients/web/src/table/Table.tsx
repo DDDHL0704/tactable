@@ -1098,10 +1098,11 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   // still：标记刚翻开时自己框的。不挪地图，免得抢走正在选的落点；人多半先看剧情窗，多留一会儿。
   const [seek, setSeek] = useState<{ ids: string[]; hold: boolean; still?: boolean } | null>(null);
   useEffect(() => {
-    if (!seek?.hold) return;
+    // 翻标记常要先检定，过程面板盖着地图时不计时，收起来才开始算。
+    if (!seek?.hold || stageOn) return;
     const t = setTimeout(() => setSeek(null), seek.still ? 12000 : 4000);
     return () => clearTimeout(t);
-  }, [seek]);
+  }, [seek, stageOn]);
   // 问号换成正面没有动静：把刚翻开的这几枚框出来，找得到是哪个变了。
   const lastTokens = useRef(view.tokens);
   useEffect(() => {
