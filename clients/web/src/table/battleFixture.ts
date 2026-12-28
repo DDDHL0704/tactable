@@ -5,10 +5,12 @@ import type { AttackSteps, AttackTarget, ChoiceView, Roll, RollDie, Seat, TableV
 import { attackPackage, attackPreview } from "./attackFixture";
 
 type Mod = AttackSteps["modifiers"][number];
+/** 哪枚棋子的哪个能力。 */
+type Named = { id: string; label: string; ability: string };
 /** 掷完以后停下来问的：重掷（挑一颗，换成写好的面）、别的效果（只问用不用）、花涌动。 */
 type Ask =
-  | { kind: "reroll"; seat: Seat; source: string; prompt: string; faces: Record<number, number> }
-  | { kind: "effect"; seat: Seat; source: string; prompt: string; yes: string; gives: Mod }
+  | { kind: "reroll"; seat: Seat; source: Named; prompt: string; faces: Record<number, number> }
+  | { kind: "effect"; seat: Seat; source: Named; prompt: string; yes: string; gives: Mod }
   | { kind: "surge" };
 type Script = {
   /** 每颗骰子落在第几面，先攻击骰后防御骰。 */
@@ -26,7 +28,7 @@ const SCRIPTS: Record<string, Script> = {
   // 重掷一颗，再花两次涌动。
   "f1 f9": {
     faces: [2, 2, 1, 5], surges: [PLUS, PIERCE],
-    asks: [{ kind: "reroll", seat: "p1", source: "瞄准镜", prompt: "瞄准镜：可以重掷 1 颗攻击骰", faces: { 0: 3, 1: 3, 2: 3 } }, { kind: "surge" }],
+    asks: [{ kind: "reroll", seat: "p1", source: { id: "u-assault", label: "突击兵 1", ability: "瞄准镜" }, prompt: "请选择要重掷的攻击骰", faces: { 0: 3, 1: 3, 2: 3 } }, { kind: "surge" }],
   },
   // 够不到。
   "f1 f7": { faces: [1, 0, 0, 4] },
@@ -37,7 +39,7 @@ const SCRIPTS: Record<string, Script> = {
   // 防守方先用效果挡一下，进攻方再花涌动，打完带状态。
   "f9 f4 w1": {
     faces: [2, 3, 2, 0], surges: [PLUS, { cost: 1, label: "流血", condition: "bleed" }],
-    asks: [{ kind: "effect", seat: "p1", source: "厚甲", prompt: "厚甲：加 1 格挡", yes: "加 1 格挡", gives: { field: "block", amount: 1, source: "厚甲" } }, { kind: "surge" }],
+    asks: [{ kind: "effect", seat: "p1", source: { id: "u-heavy", label: "重装兵 1", ability: "厚甲" }, prompt: "是否加 1 格挡", yes: "加 1 格挡", gives: { field: "block", amount: 1, source: "厚甲" } }, { kind: "surge" }],
   },
   // 近战，涌动够花两次。
   "f9 f4 w2": { faces: [2, 2, 1], surges: [{ cost: 1, label: "穿透 2", pierce: 2 }, { cost: 2, label: "+2 伤害", damage: 2 }], asks: [{ kind: "surge" }], others: [{ figureId: "f1", label: "突击兵 1", damage: 1, reason: "cleave" }] },
@@ -98,10 +100,10 @@ function asking(r: Roll, st: State): { seat: Seat; choice: ChoiceView } | null {
     const base = { id: `${r.id}:${st.ask}:${st.spent.length}`, rollId: r.id };
     if (ask.kind === "reroll") {
       const options = r.dice.flatMap((d, i) => (d.pool === "attack" ? [{ id: String(i), label: `第 ${i + 1} 颗，${attackPackage.dice.find((x) => x.id === d.dieId)?.name}骰` }] : []));
-      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, optionCount: options.length + 1, options: [...options, { id: "pass", label: "不重掷" }] } };
+      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: options.length + 1, options: [...options, { id: "pass", label: "不重掷" }] } };
     }
     if (ask.kind === "effect")
-      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", id: "u-heavy", label: ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes }, { id: "pass", label: "不用" }] } };
+      return { seat: ask.seat, choice: { ...base, kind: "effect", prompt: ask.prompt, source: { kind: "unit", ...ask.source }, optionCount: 2, options: [{ id: "yes", label: ask.yes }, { id: "pass", label: "不用" }] } };
     const options = (st.script.surges ?? []).filter((s) => s.cost <= st.left).map((s) => {
       const next = counted(r, { ...st, spent: [...st.spent, s] }).tally!;
       const cost = st.spent.reduce((n, x) => n + x.cost, s.cost);
@@ -209,7 +211,7 @@ export function answerBattle(v: TableView, optionId: string): TableView {
   } else {
     const i = Number(optionId);
     const to = ask.faces[i] ?? 0;
-    st.rerolls = [...st.rerolls, { dieIndex: i, seat: ask.seat, source: ask.source, fromFace: roll.dice[i].face, toFace: to }];
+    st.rerolls = [...st.rerolls, { dieIndex: i, seat: ask.seat, source: ask.source.ability, fromFace: roll.dice[i].face, toFace: to }];
     next = { ...roll, dice: roll.dice.map((d, k) => (k === i ? { ...d, face: to, rerolled: true } : d)) };
     st.ask++;
   }

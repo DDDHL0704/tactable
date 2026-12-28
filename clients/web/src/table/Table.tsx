@@ -61,6 +61,7 @@ import { printedDice } from "./attackPlan";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
 import { AttachedCards, CardArea, CardFace, CardPeek, CardRow, HeroCards, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { optionLabel, optionParts, placed } from "./choiceText";
+import { sourceBefore, sourceName } from "./choiceSource";
 import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { FoeBeat } from "./FoeBeat";
@@ -2912,6 +2913,8 @@ function ChoicePanel({
       const die = rolled(o) ?? faceOf(o);
       const [lead, gain] = o.preview ? optionParts(text, armed?.id === o.id) : ["", optionLabel(text, choice.prompt)];
       const color = dieColor(o);
+      // 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。
+      const from = o.source && (!choice.source || sourceName(o.source) !== sourceName(choice.source)) ? sourceBefore(o.source, o.label) : null;
       return (
         <button
           key={o.id}
@@ -2927,8 +2930,7 @@ function ChoicePanel({
         >
           {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
           {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
-          {/* 逐项来源（#1169）：和整个待选的来源不同、选项文字里也没写时才补，几张牌同时能发动时分得清是哪张。 */}
-          {o.source && o.source.label !== choice.source?.label && !o.label.includes(o.source.label) && <small className="choice-src">{o.source.label}</small>}
+          {from && <small className="choice-src">{from}</small>}
           {lead && <span className="choice-lead">{lead}</span>}
           {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : gain}
         </button>
@@ -3017,7 +3019,7 @@ function ChoiceSourceTag({ source, cards, peeked, onPeek }: { source: ChoiceSour
       onMouseMove={peeked === def ? undefined : show}
       onMouseLeave={def ? () => onPeek(null) : undefined}
     >
-      {source.label}
+      {sourceName(source)}
     </span>
   );
 }

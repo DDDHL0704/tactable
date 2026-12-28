@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ChoiceView, DieDef, Roll, Seat, TableView } from "../api/types";
 import type { Battle } from "./BattleStage";
 import { dieOptions, type ChoiceOption } from "./battle";
+import { sourceBefore, sourceName } from "./choiceSource";
 import { Die, faceText, type RollAnim } from "./DicePanel";
 import { zhName } from "./labels";
 import { reducedMotion, STAGE_STEP } from "./moments";
@@ -100,21 +101,21 @@ export type Asking = {
   reroll: Map<number, ChoiceOption>;
   /** 重掷待选里不是点骰子的那几项（“不重掷”）。 */
   others: ChoiceOption[];
-  source: string | null;
-  /** 是谁或哪张牌让人选的，是面板上那两位自己的能力也写。 */
+  /** 是谁或哪张牌让人选的，写在提示前面；提示里已经写着就不写。 */
   by: string | null;
   /** 等对方选时写的那句，服务器说了在等什么就照着写。 */
   waiting: string | null;
 };
 
-/** 停下来等人选的是什么。names 是面板上的两位，待选来源就是他们自己时不用再写一遍。 */
+/** 停下来等人选的是什么。names 是面板上的两位，来源只有他们的名字、没有能力名时不用再写一遍。 */
 export function asking(choice: ChoiceView | null, r: Roll, names: string[], view: TableView, name: (seat: Seat) => string): Asking {
   const mine = choice?.id ? choice : null;
   const reroll = dieOptions(mine, r);
-  const source = choice?.source && !names.includes(choice.source.label) ? choice.source.label : null;
+  const from = choice?.source;
+  const source = from && (from.ability || !names.includes(from.label)) ? sourceName(from) : null;
   const seat = choice && !mine ? view.action?.waitingFor : null;
   return {
-    mine, reroll, source, by: choice?.source?.label ?? null,
+    mine, reroll, by: sourceBefore(from, choice?.prompt),
     others: mine && reroll.size ? (mine.options ?? []).filter((o) => !reroll.has(Number(o.id)) || !/第 \d+ 颗/.test(o.label)) : [],
     waiting: seat ? `等${name(seat)}${choice!.waitText ?? "选择"}${source ? `：${source}` : ""}` : null,
   };
@@ -125,7 +126,7 @@ export function RerollRow({ ask, options, sending, onResolve }: { ask: Asking; o
   return (
     <StageRow name="重掷">
       <p>
-        {ask.by && !ask.mine!.prompt?.includes(ask.by) && `${ask.by}：`}
+        {ask.by && `${ask.by}：`}
         {ask.mine!.prompt}
       </p>
       <span className="duel-options">

@@ -869,8 +869,11 @@ export type TargetRegion = { id: string; label: string; cells: { x: number; y: n
  * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
  * 选项带 `cell`（零基）时地图准星画在那格（目标改向，#251）；逐枚放置另给 `placement`，已选格按选取顺序排。
  */
-/** 待选从哪来（#1169）：kind 是 card、unit、condition 或 mission，id 是内容编号，label 直接显示（同种单位带编号）。 */
-export type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string };
+/**
+ * 待选从哪来（#1169）：kind 是 card、unit、condition 或 mission，id 是内容编号，label 直接显示（同种单位带编号）。
+ * ability 是棋子那个能力的名字（#1454），能力没名字、来源不是棋子时没有。
+ */
+export type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string; ability?: string | null };
 export type ChoiceView = {
   optionCount: number;
   /** 发给不选的一方：对方在选什么，一句能公开的话；牵涉暗牌、手牌时没有。 */
