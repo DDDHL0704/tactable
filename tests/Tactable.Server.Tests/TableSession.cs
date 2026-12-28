@@ -19,6 +19,7 @@ internal sealed class TableSession : IAsyncDisposable
     }
 
     public string PlayerId { get; }
+    public bool ConfirmAttacks { get; set; } = true;
 
     public async Task<TableView> Connect(string roomId, string nickname, CancellationToken token)
     {
@@ -54,6 +55,16 @@ internal sealed class TableSession : IAsyncDisposable
         while (true)
         {
             var view = await views.Reader.ReadAsync(token);
+            // 攻击可能由另一席的操作引出，只有收到确认选项的会话能代答。
+            if (ConfirmAttacks && view.Action.Choice is { Kind: "attack.confirm" } choice)
+            {
+                var result = await Do(new { type = "choice.resolve", choiceId = choice.Id, optionId = "attack",
+                    seq = view.Seq, requestId = Guid.NewGuid().ToString() }, token);
+                Assert.True(result.Ok, result.Error);
+                if (matches(view))
+                    return await View(next => next.Seq == result.Seq, token);
+                continue;
+            }
             if (matches(view))
                 return view;
         }

@@ -202,13 +202,13 @@ internal static class SkirmishOpening
             ?? (room.Package.Dice.Any(d => d.Id == "blue") ? "blue" : "aim");
         var die = room.Package.Dice.SingleOrDefault(d => d.Id == id);
         if (die is not { Pool: "attack" } || die.Faces.Select(f => f.Accuracy).Distinct().Count() < 2)
-            throw new OperationError("同费开场须配置精度有变化的先手骰");
+            throw new OperationError("同费开场须配置距离有变化的先手骰");
         int Roll() => die.Faces[ReplayRandom.GetInt32(die.Faces.Length)].Accuracy;
         do
         {
             red = Roll();
             blue = Roll();
-            rules.Log(Initiative, $"先手骰精度 {red} 比 {blue}" + (red == blue ? "，平手重掷" : ""));
+            rules.Log(Initiative, $"先手骰距离 {red} 比 {blue}" + (red == blue ? "，平手重掷" : ""));
         } while (red == blue);
         ChooseZone(rules, red > blue ? "p1" : "p2");
     }
