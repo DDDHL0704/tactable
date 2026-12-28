@@ -1,4 +1,4 @@
-import type { ChoiceView, TableView } from "../api/types";
+import type { ChoiceView, Seat, TableView } from "../api/types";
 import { inStatusPhase, option, storyDeploySeat, whoseTurn } from "./activation";
 import { rosterAwaiting, rosterStage } from "./roster";
 
@@ -34,4 +34,23 @@ export function awaitingMe(view: TableView): string | null {
   const turn = whoseTurn(view);
   if (turn) return turn === me ? "轮到你" : null;
   return view.mode === "campaign" && me === "p1" ? "等你结束回合" : null;
+}
+
+/**
+ * 状态条打头的一句：现在等谁、等他做什么。开场状态条自己写，轮末结算时谁都不用动，返回 null。
+ * mine 是等我。旁观者两边都按“等某方”写。
+ */
+export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat; mine: boolean; text: string } | null {
+  if (view.campaignTaskStatus === "settled" || view.story?.result || view.skirmishResult) return null;
+  const choice = view.action?.choice;
+  const lead = (who: Seat | null | undefined, mine: string, theirs: string) => (who ? { who, mine: who === view.you, text: who === view.you ? mine : `等${name(who)}${theirs}` } : null);
+  if (choice) return lead(view.action!.waitingFor ?? view.action!.activeSeat, "轮到你选", choice.waitText ?? "选择");
+  // 剧本部署窗口可能是几选一（部署、增援或者拿威胁），快照不告诉等待方是哪种，所以对方只写在选，不说破。
+  const deploying = storyDeploySeat(view);
+  if (deploying) return lead(deploying, "轮到你部署", "选择");
+  if (inStatusPhase(view)) return view.statusEnding ? null : lead("p1", "轮到你部署和增援", "部署和增援");
+  if (view.action?.phase === "status") return lead(view.action.activeSeat, "轮到你", "进入下一回合");
+  if (view.activation) return lead(view.activation.seat, "轮到你", "行动");
+  if (!view.figures.some((f) => f.x !== null && !f.defeated)) return null;
+  return lead(whoseTurn(view), "轮到你激活", "激活");
 }

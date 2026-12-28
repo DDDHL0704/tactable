@@ -68,6 +68,9 @@ test("能用的能力按来源牌分开，牌上才有“使用”", () => {
   assert.deepEqual([...uses.keys()].sort(), ["mc0-1", "mc0-2"]);
   const other = { id: 'content:["demo","skill","mf0"]', type: "effect.activate", label: "单位能力", enabled: true };
   assert.equal(usesByCard({ ...hero, action: { ...hero.action, available: [other] } }).size, 0);
+  // 服务器写明了来源牌就照它的，不看编号。
+  const told = { ...other, cardId: "mc0-3" };
+  assert.deepEqual([...usesByCard({ ...hero, action: { ...hero.action, available: [told] } }).keys()], ["mc0-3"]);
 
   const cards = hero.zones.find((z) => z.id === "p2-hero-m-scout").cards;
   const noop = () => {};

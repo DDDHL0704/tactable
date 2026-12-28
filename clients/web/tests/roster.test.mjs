@@ -139,3 +139,14 @@ test("组军期自己的牌区只能看：牌库点不动，没有洗牌和弃�
   assert.doesNotMatch(building, /洗牌库|弃牌堆|点一下抽一张/);
   assert.match(area({}), /洗牌库/);
 });
+
+test("战役里 0 张的牌堆不摆，补给那堆写明是补给；遭遇战抽空的牌库留着", () => {
+  const supply = { id: "supply-deck", owner: null, kind: "deck", name: "补给牌", visibility: "none", count: 12, cards: [] };
+  const area = (zones, mode) => renderToStaticMarkup(createElement(CardArea, { view: table({ zones, mode }), pkg, seat: "p2", run: async () => true }));
+  const empty = [zone("p2", "deck"), zone("p2", "hand"), zone("p2", "play"), zone("p2", "discard")];
+  const campaign = area([...empty, supply], "campaign");
+  assert.equal(campaign.match(/class="pile[ "]/g).length, 1);
+  assert.match(campaign.replace(/<[^>]+>/g, ""), /^补给 12/);
+  assert.doesNotMatch(area([...empty, { ...supply, count: 0 }], "campaign"), /class="pile[ "]/);
+  assert.match(area(empty, "skirmish"), /牌库还剩 0 张/);
+});

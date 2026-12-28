@@ -623,8 +623,34 @@ select {
     flex: none;
     height: max(420px, 72vh);
   }
+  /* 手机上目标提到顶栏下面，不用翻到日志那里才看得到；日志照旧在最后。 */
   .table > .side-right {
+    display: contents;
+  }
+  .table > .topbar {
+    order: -2;
+  }
+  .side-right > .goals {
+    order: -1;
+    max-height: none;
+    padding: 8px 14px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .side-right > .goals .goal-side {
+    grid-template-columns: auto 1fr;
+    gap: 0 8px;
+  }
+  .side-right > .goals .goal-side h4 {
+    line-height: 1.6;
+  }
+  .side-right > .goals .goal-seek {
+    padding-block: 7px;
+  }
+  .side-right > .log-box {
     min-height: 60vh;
+    padding-top: 10px;
+    background: var(--panel);
   }
 }
 
@@ -1124,6 +1150,13 @@ select {
   min-width: 196px;
   container-type: inline-size;
 }
+/* 带了盟友：英雄收窄一点，1280 宽时盟友的部署卡也整张露出来；它底下没有牌，高度按自己的内容。 */
+.unit-cards:has(> .unit-card) > .hero-slot {
+  min-width: 160px;
+}
+.hero-slot ~ .unit-card {
+  align-self: flex-start;
+}
 .hero-slot > div {
   display: grid;
   /* 几位英雄的牌对齐在同一条线上：状态那格撑满，牌贴底。 */
@@ -1268,6 +1301,19 @@ select {
   gap: 1px 10px;
   font: 600 12px/16px var(--font-num);
   color: var(--text-2);
+}
+.unit-basics {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+  font: 600 12px/16px var(--font-num);
+  color: var(--text-2);
+}
+.unit-basics small {
+  margin-right: 4px;
+  font: 500 11.5px/1 var(--font-ui);
+  color: var(--muted);
 }
 .hero-weapons li {
   display: contents;
@@ -1614,6 +1660,11 @@ select {
 }
 .face-tag.owner {
   color: var(--seat);
+}
+.state-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
 }
 /* 退出任务的英雄：卡变暗，个人牌照常显示但停用。 */
 .unit-card.withdrawn > :not(.remove-group) {
@@ -2003,6 +2054,7 @@ select {
   gap: 7px;
   height: 40px;
   padding: 3px 9px 3px 4px;
+  font-size: 12px;
   background: var(--well);
 }
 .pile:disabled {
@@ -2126,6 +2178,8 @@ select {
   position: fixed;
   z-index: 50;
   display: grid;
+  /* 宽度听 Peek 的，不让按钮上的长句子撑开：手机上会伸出屏幕。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   pointer-events: none;
 }
@@ -2245,6 +2299,8 @@ select {
 }
 .peek-tools button {
   flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
   padding: 5px 10px;
   font-size: 13px;
 }
@@ -3152,26 +3208,14 @@ button.initiative:hover {
   fill: #fff;
   font: 700 9px var(--font-num);
 }
-.figure-hp rect {
-  fill: #0f1115;
-  stroke: rgba(255, 255, 255, 0.22);
-  stroke-width: 1;
-}
-.figure-hp text {
-  font: 700 9.5px var(--font-num);
-}
 /* 关着的门上的锁和剩余生命，和棋子的生命小牌一个样子；点它等于点门。 */
 .door-badge {
   cursor: pointer;
 }
-.door-badge rect {
+.door-badge .door-lock {
   fill: #0f1115;
   stroke: rgba(255, 255, 255, 0.22);
   stroke-width: 1;
-}
-.door-badge text {
-  font: 700 9.5px var(--font-num);
-  text-anchor: middle;
 }
 .lock-glyph path {
   fill: none;
@@ -3344,10 +3388,6 @@ button.initiative:hover {
   pointer-events: none;
 }
 /* 可攻击标记物的生命小牌，字号和颜色不跟标记物上的字。 */
-.token .figure-hp text {
-  fill: var(--hp);
-  font: 700 9.5px var(--font-num);
-}
 
 .los {
   stroke: var(--accent);
@@ -3510,6 +3550,51 @@ button.initiative:hover {
   min-width: 0;
   display: grid;
   gap: 9px;
+}
+/* 手机上的详情：贴着屏幕底，先盖住牌区；上面垫一屏空白不挡手指，往下划到头就收走。盖在地图和牌区上，在弹窗、大图下面。 */
+.detail-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+.detail-sheet-gap {
+  height: 100%;
+  scroll-snap-align: start;
+}
+.detail-sheet-body {
+  scroll-snap-align: end;
+  pointer-events: auto;
+}
+.detail-sheet .inspector {
+  width: 100%;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  animation: sheet-up 0.18s ease-out;
+}
+/* 顶上一道短杠：看得出能往下划。 */
+.detail-sheet .inspector::before {
+  content: "";
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 40px;
+  height: 4px;
+  margin-top: -4px;
+  border-radius: 2px;
+  background: var(--line-2);
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-sheet .inspector {
+    animation: none;
+  }
 }
 /* 左栏：头像下面是卡面牌小样，点开看原图。 */
 .inspector-art {
@@ -5730,10 +5815,12 @@ a.button.primary {
   letter-spacing: 0;
   color: var(--text-2);
 }
-.hud-turn.done::before {
+/* 打头那句已经带了阵营色，后面不再点一个圆点（手机上它会单独占一行）。 */
+.hud-turn.done::before,
+.hud-lead ~ .hud-turn::before {
   display: none;
 }
-/* 战役的阶段：激活阶段只是一行字；状态阶段用指挥官方的颜色，确认按钮跟在后面。 */
+/* 战役的状态阶段：用指挥官方的颜色，确认按钮跟在后面。 */
 .hud-phase {
   font-weight: 600;
   color: var(--text);
@@ -5791,11 +5878,92 @@ a.button.primary {
 .side-right > .log-box {
   flex: 1;
 }
-.side-right > .story-pending,
-.side-right > .mission {
+/* 任务目标：常驻在日志上面。一方一行，名字在左、目标在右；下面一条线隔开的是地图上打得坏的东西还剩多少。 */
+.goals {
   flex: none;
-  max-height: 34%;
+  max-height: 46%;
   overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 2px 16px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.goals p {
+  margin: 0;
+}
+.goal-side {
+  display: grid;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 3px solid var(--seat);
+}
+.goal-side h4 {
+  margin: 0;
+  font: 600 12px/1.4 var(--font-ui);
+  color: var(--seat);
+}
+.goal-count {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  color: var(--text-2);
+}
+.goal-count.main {
+  color: inherit;
+}
+.goals b {
+  font: 700 16px/1.2 var(--font-num);
+  color: var(--text);
+}
+.goals b.hurt {
+  color: var(--accent);
+}
+.goals b small {
+  margin-left: 2px;
+  font: 600 13px/1 var(--font-ui);
+  color: var(--text-2);
+}
+.goal-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--line-2);
+}
+.goal-bar i {
+  display: block;
+  height: 100%;
+  background: var(--seat);
+}
+.goal-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+}
+/* 指着或点一下，地图上把这几个框出来。整行是按钮，看着还是一行字。 */
+.goal-seek {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  color: inherit;
+}
+.goal-hp {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
 }
 .mission {
   padding: 4px 16px;
@@ -5810,12 +5978,6 @@ a.button.primary {
   letter-spacing: 0.24em;
   color: var(--accent);
 }
-.mission h4 {
-  margin: 0 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--seat);
-}
 .mission p {
   margin: 0;
 }
@@ -5824,11 +5986,6 @@ a.button.primary {
   padding-left: 16px;
   display: grid;
   gap: 4px;
-}
-.mission-side ul {
-  border-left: 2px solid color-mix(in srgb, var(--seat) 60%, transparent);
-  list-style: none;
-  padding-left: 9px;
 }
 /* 提前公开的事件（#705）：不属于哪一方，标题一行、说明照原文换行。 */
 .mission .mission-events {
@@ -5904,6 +6061,23 @@ a.button.primary {
   padding: 3px 10px;
   font-size: 12px;
 }
+/* 状态条的大字和阵营色不传给次要按钮，暗色阵营的小字看不清。 */
+.hud-end:not(.primary, .danger) {
+  font: 600 13px var(--font-ui);
+  color: var(--text);
+}
+/* “结束激活”和前面的动作隔开一截，免得想点“休息”点成结束。 */
+.hud-btns > * + .hud-stop {
+  margin-left: 22px;
+}
+/* 还剩行动就结束了：原处一句话加“撤销”，又走了一步就收起。 */
+.hud-spare {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--accent);
+}
 /* 行动用完后的“结束激活”“换下一个”：状态条里最显眼的一个，比旁边的动作按钮大一号。 */
 .hud-end.hud-next {
   padding: 6px 18px;
@@ -5933,10 +6107,23 @@ a.button.primary {
   color: var(--text-2);
   font-weight: 600;
 }
+.deploy-list > b > small {
+  margin-left: 5px;
+  font: 500 12px var(--font-ui);
+  color: var(--muted);
+}
 .deploy-list button,
 .deploy-where button {
   padding: 2px 8px;
   font-size: 12px;
+}
+.hud-threat svg,
+.deploy-cost svg {
+  margin-right: 2px;
+  vertical-align: -1.5px;
+}
+.hud-threat svg {
+  color: var(--accent);
 }
 .deploy-cost {
   margin-left: 6px;
@@ -6114,8 +6301,10 @@ button:disabled .deploy-cost {
   min-height: 0;
   overflow-y: auto;
 }
+/* 收成一个按钮时不跟着详情一起压矮，不然只露半截。 */
 .board-dock > .dice-slot:not(:has(.dice-panel)) {
   width: auto;
+  flex-shrink: 0;
 }
 .hud-pick,
 .hud-act {
@@ -6127,13 +6316,6 @@ button:disabled .deploy-cost {
 .hud-pick:hover,
 .hud-act:hover {
   background: var(--seat-soft);
-}
-.hud-turn.wait {
-  color: var(--muted);
-  font-weight: 500;
-}
-.hud-turn.wait::before {
-  display: none;
 }
 .hud-values {
   display: inline-flex;
@@ -6249,12 +6431,10 @@ button:disabled .deploy-cost {
   box-shadow: var(--plate), inset 6px 0 0 var(--line-2), 0 8px 20px rgba(0, 0, 0, 0.45);
   backdrop-filter: none;
 }
-.status-hud:has(.hud-pick),
-.status-hud:has(.hud-act) {
+.status-hud:has(.hud-lead.mine) {
   box-shadow: var(--plate), inset 6px 0 0 var(--accent), inset 0 2px 0 var(--accent), 0 8px 20px rgba(0, 0, 0, 0.45);
 }
-.status-hud:has(.hud-turn.wait),
-.status-hud:has(.hud-active:not(:has(.hud-act))) {
+.status-hud:has(.hud-lead.foe) {
   background: var(--bg);
 }
 .hud-round {
@@ -6292,9 +6472,19 @@ button:disabled .deploy-cost {
   font: 400 21px/1.2 var(--font-display);
   letter-spacing: 0.02em;
 }
-.hud-turn.wait {
-  font: 500 15px var(--font-ui);
-  color: var(--text-2);
+/* 打头的一句：等我是信号黄实底，等对方只描对方颜色的边，隔着屏幕也分得清该谁动。 */
+.hud-lead {
+  padding: 5px 12px;
+  border: 1px solid var(--seat);
+  border-radius: var(--radius);
+  border-left-width: 5px;
+  font: 700 16px/1.2 var(--font-ui);
+  color: var(--text);
+}
+.hud-lead.mine {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .act-left {
   font: 600 15px var(--font-num);
@@ -6304,7 +6494,7 @@ button:disabled .deploy-cost {
 }
 .hud-pick,
 .hud-act {
-  padding: 6px 16px;
+  padding: 6px 12px;
   font: 600 14px var(--font-ui);
   background: var(--panel-3);
   border-color: var(--line-2);
@@ -6357,7 +6547,7 @@ button:disabled .deploy-cost {
   box-shadow: var(--plate), inset 6px 0 0 var(--accent), 0 8px 20px rgba(0, 0, 0, 0.45);
 }
 .choice-panel {
-  flex-basis: 100%;
+  flex: 1 1 100%;
   margin: 2px -16px -6px -20px;
   display: flex;
   flex-wrap: wrap;
@@ -6367,7 +6557,7 @@ button:disabled .deploy-cost {
 /* 选攻击目标、互动对象、落点：状态条第一行，可选的目标和武器、取消都排在这一行里。 */
 .hud-prompt {
   order: -1;
-  flex-basis: 100%;
+  flex: 1 1 100%;
   margin: -6px -16px 2px -20px;
   padding: 8px 16px 8px 26px;
   display: flex;
@@ -6587,6 +6777,43 @@ button:disabled .deploy-cost {
   background: var(--bg);
   box-shadow: inset 4px 0 0 var(--seat, var(--line-2));
 }
+/* 地图区很矮时（1280×720，和 Table 的 SHORT_BOARD 一致）待选和状态条并成一行，放不下才折行，少盖地图。
+   提示本身就说明轮到自己选，“轮到你选”先收起。 */
+@container (min-width: 601px) and (max-height: 480px) {
+  .status-hud:has(> .choice-panel.mine) > .hud-lead {
+    display: none;
+  }
+  .choice-panel.mine {
+    flex-basis: auto;
+    gap: 6px 14px;
+    margin: -6px 0 -6px -20px;
+    padding: 6px 14px 6px 22px;
+  }
+  .choice-panel.mine .choice-prompt {
+    font-size: 17px;
+  }
+  .choice-panel.mine .choice-options button {
+    min-width: 0;
+    padding-inline: 12px;
+  }
+  /* 正在行动时也只占两行：名字、行动数和按钮跟着“轮到你”排，放不下的一个个往下排，不整组换行。 */
+  .status-hud {
+    gap: 6px 10px;
+  }
+  .hud-active {
+    display: contents;
+  }
+  .hud-btns > * + .hud-stop {
+    margin-left: 14px;
+  }
+  .status-hud .hud-effects > button {
+    max-width: 220px;
+  }
+  /* 选目标、选格子时收起回合、能力、威胁，地图多露一两行格子；行动按钮留着，能直接改主意。 */
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active) {
+    display: none;
+  }
+}
 @keyframes choice-in {
   from {
     opacity: 0;
@@ -6644,6 +6871,77 @@ button:disabled .deploy-cost {
 }
 .choice-mark.cell.hot {
   fill: rgba(var(--reach), 0.22);
+}
+/* 目标里说的就是这几个：强调色，一明一暗，不是要点的准星。 */
+.choice-mark.seek {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: none;
+  animation: seek 1s ease-in-out infinite;
+}
+@keyframes seek {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-mark.seek {
+    animation: none;
+  }
+}
+/* 鼠标指着的棋子、标记、门叫什么：贴在它上方，不接点击。 */
+.map-tip {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-50%, calc(-100% - 8px));
+  width: max-content;
+  max-width: 240px;
+  display: grid;
+  gap: 2px;
+  padding: 5px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.map-tip.under {
+  transform: translate(-50%, 36px);
+}
+.map-tip b {
+  font-size: 14px;
+  color: var(--text);
+}
+/* 灰按钮点一下，原因写在它下面；浮在地图上，不把状态条撑高。 */
+.why-box {
+  position: relative;
+  display: inline-flex;
+}
+.why-box > button {
+  flex: 1;
+  opacity: 0.5;
+}
+.why {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: min(260px, 60vw);
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  font: 400 13px/1.5 var(--font-ui);
+  white-space: normal;
+  color: var(--text);
+}
+.why.left {
+  left: auto;
+  right: 0;
 }
 /* 逐枚放置已选的格子（#251）：实线框加选取序号，和还没选的准星区分开。 */
 .picked-marks rect {
@@ -6747,6 +7045,39 @@ button:disabled .deploy-cost {
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+}
+/* 行动的棋子有哪些能力和涌动：只占一行，放不下的省略，点开详情看全文。 */
+.hud-kit {
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font: 13px/1.5 var(--font-ui);
+  color: var(--muted);
+}
+.hud-kit > span + span {
+  margin-left: 14px;
+}
+.hud-kit b {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.hud-kit .s-surge {
+  margin-right: 3px;
+  color: #f3c64e;
+}
+.hud-kit .s-surge svg {
+  vertical-align: -2px;
+}
+.hud-kit .dice-row {
+  vertical-align: middle;
+}
+.hud-kit:hover:not(:disabled) b:not(.s-surge) {
+  color: var(--text);
 }
 /* 能力按钮的名字常是整段原文：截成一行，悬停看全文（title），状态条不再被撑成三行。费用在右边，不跟着截。 */
 .hud-effects > button {
@@ -6965,7 +7296,7 @@ button:disabled .deploy-cost {
 /* ---- 地图窄（600px 以下：手机，或桌面窗口小、地图只剩一半宽；Table 里 NARROW_BOARD 同一档） ----
  * 电脑为主，手机先保证能看、能选、能走、能打、能结束回合，按钮不被裁掉（界面检查第 7 条，方向问题 1）。
  * 状态条：第一行是谁在行动、剩几个行动和移动点，能点的动作整组换到下一行，可以折行。
- * 骰卡和详情：合成地图底部占满宽度的一块，一次只展开一个（Table 里切换），各自最多占地图下半截。 */
+ * 骰卡在地图底部占满宽度，最多占下半截；详情从屏幕底部升起（.detail-sheet），开着时骰卡缩成一个按钮。 */
 @container (max-width: 600px) {
   .status-hud {
     left: 8px;
@@ -6988,11 +7319,20 @@ button:disabled .deploy-cost {
     flex-wrap: wrap;
     gap: 6px;
   }
+  /* 正在选目标、选格子：只留这一行和谁在行动，把地图让出来；取消了再摆回来。 */
+  .status-hud:has(> .hud-prompt) > :not(.hud-prompt, .hud-active),
+  .status-hud:has(> .hud-prompt) .hud-btns {
+    display: none;
+  }
   .hud-btns button {
     padding: 5px 12px;
   }
   .hud-btns:empty {
     display: none;
+  }
+  /* 手机上靠到最右边：前面的动作从左边排起，手指点“休息”碰不到它。 */
+  .hud-btns > * + .hud-stop {
+    margin-left: auto;
   }
   .board-dock {
     left: 8px;
@@ -7000,8 +7340,7 @@ button:disabled .deploy-cost {
     bottom: 8px;
     align-items: stretch;
   }
-  .board-dock > .dice-slot,
-  .board-dock > .inspector {
+  .board-dock > .dice-slot {
     width: auto;
     max-height: 55%;
   }
@@ -7016,6 +7355,10 @@ button:disabled .deploy-cost {
   /* 收起的骰卡放在状态条行尾，不压地图上要点的格子。 */
   .hud-dice {
     margin-left: auto;
+  }
+  /* 有待选时手动掷骰点不了，不为它多占一行。 */
+  .hud-dice:has(.dice-toggle:disabled) {
+    display: none;
   }
   .hud-dice .dice-toggle {
     padding: 2px 10px;

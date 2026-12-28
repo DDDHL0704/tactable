@@ -51,5 +51,5 @@ test("因为哪一条结束写成一句，局面里不再写第二遍；服务�
 
 test("盖着的不说，打满伤害留在原地的不算剩下的", () => {
   const tokens = terminals.map((t, i) => (i === 0 ? { ...t, faceUp: false } : i === 1 ? { ...t, damage: 7, incapacitated: true } : t));
-  assert.deepEqual(breakables({ ...v, tokens }, tokenDefs), [{ name: "终端", left: 1, hp: [{ now: 2, max: 7, count: 1 }] }]);
+  assert.deepEqual(breakables({ ...v, tokens }, tokenDefs), [{ name: "终端", ids: ["t2"], left: 1, hp: [{ now: 2, max: 7, count: 1 }] }]);
 });

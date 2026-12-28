@@ -13,8 +13,8 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
-const { placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
+const { doorActor, soleInteraction, tokenUse } = await vite.ssrLoadModule("/src/table/activation.ts");
+const { optionFace, placed } = await vite.ssrLoadModule("/src/table/choiceText.ts");
 const { errorText } = await vite.ssrLoadModule("/src/table/errorText.ts");
 const { roomEntry } = await vite.ssrLoadModule("/src/campaign/activeChoices.ts");
 
@@ -32,6 +32,15 @@ test("激活中：箱子在服务器列的目标里才能点，隔着墙的跟�
   assert.equal(tokenUse(table(), ["part", "box"], false).target, "box");
   assert.deepEqual(tokenUse(table(), ["far"], false), { actor: "hero", target: null, reason: "够不着，或现在不能互动" });
   assert.equal(tokenUse(table({ interact: { enabled: false, reason: "没有合法目标" } }), ["box"], false).reason, "没有合法目标");
+});
+
+test("开门：互动整个不能用时照服务器原话，只是够不着的由门自己说", () => {
+  assert.deepEqual(doorActor(table({ interact: { targetIds: ["gate"] } }), "hero", "gate"), { id: "hero", canOpen: true, reason: null });
+  assert.deepEqual(doorActor(table(), "hero", "gate"), { id: "hero", canOpen: false, reason: null });
+  const why = (o) => doorActor(table({ interact: { enabled: false, targetIds: [], ...o } }), "hero", "gate").reason;
+  assert.equal(why({ reason: "本次激活的行动已用完", reasonKind: "blocked" }), "本次激活的行动已用完");
+  // 只看 reasonKind，不看那句话写了什么。
+  assert.equal(why({ reason: "旁边没有能互动的东西，最近的终端差 2 格", reasonKind: "range" }), null);
 });
 
 test("轮到对方、有待选、还没选棋子时都不能点", () => {
@@ -91,4 +100,14 @@ test("没进过的任务房间写“进房”", () => {
   assert.equal(roomEntry("room-2", "mission-1", true), "进房");
   assert.equal(roomEntry("room-1", "mission-1", true), "回房选择");
   assert.equal(roomEntry("room-1", "mission-1", false), "回到任务");
+});
+
+test("选带哪组盟友时画它的部署卡，编号本来就是牌的照旧", () => {
+  const cards = [{ id: "c-scout" }, { id: "c-form" }];
+  const units = new Map([["scout", { id: "scout", cardId: "c-scout" }], ["plain", { id: "plain" }]]);
+  assert.equal(optionFace("unit:scout", cards, units)?.id, "c-scout");
+  assert.equal(optionFace("scout", cards, units)?.id, "c-scout");
+  assert.equal(optionFace("c-form", cards, units)?.id, "c-form");
+  assert.equal(optionFace("unit:plain", cards, units), undefined);
+  assert.equal(optionFace("skip", cards, units), undefined);
 });
