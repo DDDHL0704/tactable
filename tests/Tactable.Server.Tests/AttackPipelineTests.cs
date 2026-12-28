@@ -3990,7 +3990,7 @@ public sealed class AttackPipelineTests
 
         Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, defender), token)).Error);
         var active = await player.Apply(new { type = "activation.start", groupId = attacking.GroupId }, token);
-        Assert.Equal("没有合法目标", active.Action.Available.Single(item => item.Type == "attack").Reason);
+        Assert.Equal("近战范围内没有敌人，最近的相距 2 格", active.Action.Available.Single(item => item.Type == "attack").Reason);
         Assert.Equal("当前轮到对方", (await enemy.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
         Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
