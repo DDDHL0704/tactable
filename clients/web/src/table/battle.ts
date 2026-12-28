@@ -173,6 +173,7 @@ export function trackSeen(seen: ReadonlySet<string>, prev: TableView, next: Tabl
 /**
  * 哪一次该摆出来：先是打完还没看过的，再是停下来等人选的，待选点了名就按它。
  * 打完的有好几次时，后来插进来的先看；同一步里一起掷的（几枚棋子各做一次检定）按先后一次次看。
+ * 点名的那次还没掷（检定前问花不花威胁，编号先占着）就先不摆，不能挂到外面没打完的攻击上。
  * 没打完但服务器也没在等谁选的，是中断的旧记录，不摆。
  */
 export function currentBattle(view: TableView, seen: ReadonlySet<string>): Roll | null {
@@ -183,5 +184,5 @@ export function currentBattle(view: TableView, seen: ReadonlySet<string>): Roll 
   const choice = view.action?.choice;
   if (done || !choice) return done ?? null;
   const open = staged.filter((r) => !r.applied);
-  return open.find((r) => r.id === choice.rollId) ?? open.at(-1) ?? null;
+  return (choice.rollId ? open.find((r) => r.id === choice.rollId) : open.at(-1)) ?? null;
 }

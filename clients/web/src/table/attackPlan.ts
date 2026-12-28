@@ -214,5 +214,5 @@ export const dieShort = (def: { name: string; nameZh?: string | null } | undefin
 /** 服务器的规则文字给关键字套了【】，面板里旁边就有图标，不用再套。 */
 export const unquoted = (text: string) => text.replace(/[【】]/g, "");
 
-/** 没算进预览的那几句。前面已经写了“没算进去”，服务器句子开头的“未计入”就不重复。 */
-export const uncounted = (notes: string[]) => notes.map((n) => n.replace(/^未计入/, "").replace(/。$/, "")).join("；");
+/** 没算进预览的那几句。前面已经写了“没算进去”，服务器句子开头的“未计入”、末尾的“概率未计入”就不重复。 */
+export const uncounted = (notes: string[]) => notes.map((n) => n.replace(/^未计入/, "").replace(/(，概率未计入)?。$/, "")).join("；");

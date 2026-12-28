@@ -2962,6 +2962,30 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionHintsDistinguishCostsFromDistanceAndHideUnknownFaces()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("inspect", new("token", "controls"), null, null, null)
+            { MovementPointCost = 2 });
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { X = 3 };
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        var cost = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.Equal("blocked", cost.ReasonKind);
+        Assert.Equal("互动还差 2 个移动点", cost.Reason);
+
+        board.Tokens[0] = board.Tokens[0] with { X = 1 };
+        var far = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.Equal("range", far.ReasonKind);
+        Assert.Contains("终端", far.Reason);
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
+        var hidden = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.DoesNotContain("终端", hidden.Reason);
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        Assert.Equal(hidden.Reason, ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact").Reason);
+    }
+
+    [Fact]
     public void InteractionTargetIdsUseTheSameDoorAndRangeRules()
     {
         var room = NewRoom(surge: 1);

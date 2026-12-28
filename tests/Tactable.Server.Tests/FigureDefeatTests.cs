@@ -143,6 +143,8 @@ public sealed class FigureDefeatTests
         Assert.Contains(ended.Figures, figure => figure.Id == allyId && !figure.IsWounded);
         var choice = Assert.IsType<ChoiceView>(ended.Action.Choice);
         Assert.Equal("campaign.reward", choice.Kind);
+        Assert.Null(choice.WaitText);
+        Assert.Equal("选奖励", (await officer.View(v => v.Seq == ended.Seq, token)).Action.Choice?.WaitText);
         var selected = await heroes.Apply(new
         {
             type = "choice.resolve", choiceId = choice.Id, seq = ended.Seq,

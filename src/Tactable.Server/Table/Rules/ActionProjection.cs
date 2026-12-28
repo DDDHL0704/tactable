@@ -117,6 +117,10 @@ internal static class ActionProjection
             {
                 WaitText = choice.Kind switch
                 {
+                    OpeningHeroPlacement.ChooseHero => "摆放英雄",
+                    StoryEngine.PlacementChoiceKind when choice.HandlerId == OpeningHeroPlacement.PlaceHero => "摆放英雄",
+                    StoryEngine.ChoiceKind when StoryEngine.PublicChoice(room, choice) => "决定剧情",
+                    Campaigns.CampaignRewards.RewardChoice => "选奖励",
                     "interact.checkThreat" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定是否花费威胁",
                     "interact.checkStrainReroll" when choiceView.RollId is not null && SeesChoiceRoll(choice.Seat) => "决定要不要重掷",
                     "attack.target" when choiceView.Attack is not null => "选攻击目标",
@@ -167,7 +171,7 @@ internal static class ActionProjection
                 .Where(cell => cell.CanEnd && (cell.Cell.X != figure!.X || cell.Cell.Y != figure.Y))
                 .ToArray()
             : [];
-        var actions = new BoardActions(room, board, active.Seat, default);
+        var actions = new BoardActions(room, board, active.Seat, default) { ExplainActions = seat == active.Seat };
         var attackReason = ActionReason("attack") ?? attackBlocked;
         var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
         var interactBlocked = actorReason is null ? EffectRuntime.InteractionBlocked(room, board, figure!) : null;
@@ -200,9 +204,10 @@ internal static class ActionProjection
             Option("action.strainMove", "支付疲劳换移动点",
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
-                attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks) with { Weapons = weapons },
-            Option("interact", "互动", interactions.Length == 0 ? interactReason ?? "没有合法目标" : null, interactions)
-                with { TargetRegions = targetRegions, TargetLabels = targetLabels },
+                attackReason ?? (attacks.Length == 0 ? actions.AttackHint : null), attacks) with { Weapons = weapons },
+            Option("interact", "互动", interactions.Length == 0 ? interactReason ?? actions.InteractionHint : null, interactions)
+                with { TargetRegions = targetRegions, TargetLabels = targetLabels,
+                    ReasonKind = interactions.Length != 0 ? null : interactReason is null ? actions.InteractionHintKind : "blocked" },
             .. rest,
             .. discardable.Length > 0
                 ? new[] { Option("figure.conditionDiscard", "解除状态", ActionReason("special"), discardable) } : [],

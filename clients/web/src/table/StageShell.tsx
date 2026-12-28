@@ -98,7 +98,7 @@ export type Asking = {
   /** 重掷待选里不是点骰子的那几项（“不重掷”）。 */
   others: ChoiceOption[];
   source: string | null;
-  /** 等对方选时写的那句。 */
+  /** 等对方选时写的那句，服务器说了在等什么就照着写。 */
   waiting: string | null;
 };
 
@@ -111,7 +111,7 @@ export function asking(choice: ChoiceView | null, r: Roll, names: string[], view
   return {
     mine, reroll, source,
     others: mine && reroll.size ? (mine.options ?? []).filter((o) => !reroll.has(Number(o.id)) || !/第 \d+ 颗/.test(o.label)) : [],
-    waiting: seat ? `等${name(seat)}选择${source ? `：${source}` : ""}` : null,
+    waiting: seat ? `等${name(seat)}${choice!.waitText ?? "选择"}${source ? `：${source}` : ""}` : null,
   };
 }
 
