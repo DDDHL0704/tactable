@@ -158,6 +158,9 @@ export type CardDef = {
   side?: Seat | null;
   /** 战役整备用（契约第 12 节）：能不能卖、议程种类。 */
   preparation?: CardPreparation | null;
+  /** 任务牌正面印着的奖励：给哪张牌、哪个单位。 */
+  rewardCardDefId?: string | null;
+  rewardUnitDefId?: string | null;
   /** 物品分类（#245）：关前整理按它算每名英雄的携带上限。旧卡省略，照常上桌、不计数。 */
   itemCategory?: ItemCategory | null;
   /** 战役武器（#274）：攻击类型和骰池、自带的涌动能力、改装槽数（缺省 0）。 */

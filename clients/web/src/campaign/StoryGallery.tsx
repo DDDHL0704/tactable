@@ -10,8 +10,9 @@ import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
 import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
 import { rewardLines, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
-import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { linkedBook, reserveEffect, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 import { LoadoutSample } from "./LoadoutSample";
+import { MissionPicks } from "./MissionFace";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -22,6 +23,8 @@ import { LoadoutSample } from "./LoadoutSample";
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
+//   choice=main  主线两选一，牌面是书里标的
+//   choice=reserve  打完一关当场定下一关：英雄方选，指挥官方在等
 //   items=over / fit  星图下面摆关前整理物品：有人带多了、没带多
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
@@ -125,6 +128,7 @@ export function StoryGallery() {
   // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
   const deckMode = q.get("deck");
+  const reserve = q.get("choice") === "reserve";
   const choiceBase =
     deckMode === "pre" || deckMode === "choose"
       ? { ...sampleCampaignStory, played: [], next: [sampleCampaignStory.played[0].missionId] }
@@ -132,9 +136,13 @@ export function StoryGallery() {
         ? sampleChoiceStory
         : q.get("choice") === "many"
           ? sampleCrowdedStory
-          : q.get("choice")
-            ? sampleChoiceStory
-            : sampleCampaignStory;
+          : q.get("choice") === "main"
+            ? { ...sampleChoiceStory, next: ["broken-bridge", "lighthouse"] }
+            : reserve
+              ? sampleReserveStory(seat)
+              : q.get("choice")
+                ? sampleChoiceStory
+                : sampleCampaignStory;
   const progress: CampaignStory = registered
     ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
     : choiceBase;
@@ -172,7 +180,7 @@ export function StoryGallery() {
     name: q.get("bn") ?? base.name,
     sides: { p1: side("p1", "1"), p2: side("p2", "2") },
     background: q.get("bg"),
-    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : base.missions,
+    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : (reserve || q.get("choice") === "main" ? linkedBook : base).missions,
   };
   const books = [book, ...storybooks.slice(1)];
 
@@ -248,7 +256,8 @@ export function StoryGallery() {
                 pkg={pkg}
                 onStart={() => go({ s: "brief" })}
                 onChoices={(ids) => setRegistered(ids.length ? ids : null)}
-                hold={sdState && !sdState.built ? (seat === "p2" ? "先挑支线" : `等${book.sides.p2.name}挑支线`) : null}
+                current={reserve && seat === "p2" && <MissionPicks book={book} effect={reserveEffect} cards={cardIndex(pkg.cards)} units={pkg.units} you={seat} busy={false} onPick={() => go({ choice: "main" })} />}
+                hold={reserve ? true : sdState && !sdState.built ? (seat === "p2" ? "先挑支线" : `等${book.sides.p2.name}挑支线`) : null}
                 sideDeck={Boolean(sdState)}
                 deck={sdState?.built && <SideDeckStrip campaignId="fixture" deck={sdState} config={sdConfig} progress={progress} cards={cardIndex(pkg.cards)} />}
               />

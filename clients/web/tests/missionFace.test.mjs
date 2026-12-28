@@ -17,15 +17,17 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { cardBrief } = await vite.ssrLoadModule("/src/campaign/MissionFace.tsx");
+const { cardBrief, MissionPicks } = await vite.ssrLoadModule("/src/campaign/MissionFace.tsx");
+const { linkedMissions } = await vite.ssrLoadModule("/src/campaign/story.ts");
+const { cardIndex } = await vite.ssrLoadModule("/src/campaign/Preparation.tsx");
 const { Journey } = await vite.ssrLoadModule("/src/campaign/StoryCampaign.tsx");
-const { sampleChoiceStory, storybooks, storyPackage } = await vite.ssrLoadModule("/src/campaign/storyFixture.ts");
+const { linkedBook, reserveEffect, sampleChoiceStory, sampleReserveStory, storybooks, storyPackage } = await vite.ssrLoadModule("/src/campaign/storyFixture.ts");
 
 const deck = { personal: [{ cardDefId: "m-old-store", missionId: "old-store", heroUnitDefId: "h-docker" }], chosen: [], random: [{ cardDefId: "m-fog-yard", missionId: "fog-yard" }], chooseCount: 0, randomCount: 1, drawAfterFirst: 2, drawAfterSide: 1 };
-const page = (progress, { sideDeck = deck, cards = [], hold = null } = {}) =>
+const page = (progress, { sideDeck = deck, cards = [], hold = null, book = storybooks[0] } = {}) =>
   renderToStaticMarkup(
     createElement(Journey, {
-      book: { ...storybooks[0], preparation: { decks: [], sideDeck } },
+      book: { ...book, preparation: { decks: [], sideDeck } },
       progress: { ...sampleChoiceStory, ...progress },
       pkg: { ...storyPackage, cards: [...storyPackage.cards, ...cards] },
       onStart: () => {},
@@ -73,4 +75,51 @@ test("议程加进来的支线：牌上的奖励是给指挥官方的，写成�
 test("威胁任务写明打完之前指挥官方一直有什么", () => {
   const threat = { cards: [{ cardDefId: "m-fog-yard", missionId: "fog-yard", rewardCardDefId: "c-rush" }], drawAfterFirst: 1 };
   assert.equal(count(page({}, { sideDeck: { ...deck, random: [], threat } }), "打完这关之前，守备军一直有「快速推进」"), 1);
+});
+
+/** 奖励那一行：能点开的每个按钮写什么。 */
+const prizes = (html) => html.split('class="jr-prize"').slice(1).map((r) => r.slice(r.indexOf(">") + 1, r.indexOf("</button>")).replace(/<[^>]*>/g, ""));
+
+test("奖励有牌的能点开看：一样时整句是按钮，两样时原话在前、各给一个", () => {
+  assert.deepEqual(prizes(page({ next: ["old-store", "fog-yard"] })), ["奖励：「旧船钩」奖励牌", "奖励：盟友「领航员」"]);
+  const both = page({ next: ["lighthouse"] }, { book: linkedBook });
+  assert.deepEqual(prizes(both), ["旧船钩", "领航员"]);
+  assert.equal(count(both, "奖励：「旧船钩」奖励牌和盟友「领航员」"), 1);
+  // 牌面中文没写奖励，用奖励的名字；内容包里没有这张牌，只写字。
+  const cards = [{ id: "m-lighthouse", name: "灯塔", deck: "mission", rewardCardDefId: "r-hook" }];
+  assert.deepEqual(prizes(page({ next: ["lighthouse"] }, { book: linkedBook, cards })), ["奖励：「旧船钩」"]);
+  const lost = page({ next: ["old-store"] }, { cards: [{ ...storyPackage.cards.find((c) => c.id === "m-old-store"), rewardCardDefId: "nowhere" }] });
+  assert.equal(count(lost, "奖励：「旧船钩」奖励牌"), 1);
+  assert.deepEqual(prizes(lost), []);
+});
+
+test("主线几选一：书里标了任务牌就摆牌面，没标的只有名字", () => {
+  const next = ["broken-bridge", "lighthouse"];
+  assert.equal(count(page({ next }, { book: linkedBook }), "jr-look"), 2);
+  assert.equal(count(page({ next }), "jr-look"), 0);
+  // 标了的优先于牌堆配置里写的。
+  const book = { ...storybooks[0], missions: storybooks[0].missions.map((m) => (m.id === "old-store" ? { ...m, cardDefId: "m-lighthouse" } : m)) };
+  assert.equal(count(page({ next: ["old-store"] }, { book }), "三天没亮的灯"), 1);
+});
+
+test("打完一关当场定下一关：任务牌、选这个和跳过都在，点哪个交哪个", () => {
+  const picks = (cards) => renderToStaticMarkup(createElement(MissionPicks, { book: linkedBook, effect: reserveEffect, cards: cardIndex(cards), units: storyPackage.units, you: "p2", busy: false, onPick: () => {} }));
+  const html = picks(storyPackage.cards);
+  for (const [text, n] of [["请选择要插入的任务，或跳过", 1], ["桥断在正中间", 1], ["三天没亮的灯", 1], ["选这个", 2], [">跳过<", 1]]) assert.equal(count(html, text), n, text);
+  // 少了一张牌，那一关写名字，照样能选。
+  const short = picks(storyPackage.cards.filter((c) => c.id !== "m-lighthouse"));
+  assert.deepEqual([count(short, "jr-look"), count(short, "灯塔"), count(short, "选这个")], [1, 1, 2]);
+});
+
+test("选关走一步就要重读战役包：正在打的、定下的下一关、本席能选的变了才算", () => {
+  const next = ["old-store", "fog-yard"];
+  const options = next.map((id) => ({ id: `mission:${id}`, label: id }));
+  const mine = { ...sampleChoiceStory, choice: { id: "campaign:3:s", optionCount: 3, options: [...options, { id: "skip", label: "跳过" }] } };
+  assert.equal(linkedMissions(mine), "old-store,fog-yard");
+  // 对方在选，自己还看不到是哪几张牌。
+  assert.equal(linkedMissions({ ...sampleChoiceStory, choice: { optionCount: 3 } }), "");
+  assert.equal(linkedMissions({ ...sampleChoiceStory, active: "fog-yard", next: [], choicesBy: null }), "fog-yard");
+  assert.equal(linkedMissions({ ...sampleChoiceStory, next: ["lighthouse"], choicesBy: null }), "lighthouse");
+  assert.equal(linkedMissions(sampleReserveStory("p2")), "broken-bridge,lighthouse");
+  assert.equal(linkedMissions(sampleReserveStory("p1")), "");
 });
