@@ -731,6 +731,7 @@ public sealed class CampaignAgendaTests
             return;
         }
         Assert.Equal("story.openingAlly", opening.Action.Choice!.Kind);
+        Assert.Contains("费用会加到对方威胁上", opening.Action.Choice.Prompt);
         Assert.Equal(["unit:" + allowed, "skip"], opening.Action.Choice.Options!.Select(option => option.Id));
         var selected = await Pick(hero, opening, "unit:" + allowed, game.Token);
         while (selected.Action.Choice is { Kind: "story.placeCell" } placement)

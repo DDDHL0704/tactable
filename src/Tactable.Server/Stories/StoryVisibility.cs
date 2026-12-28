@@ -206,7 +206,7 @@ internal static class StoryVisibility
                 Kind = CampaignSupply.IsCrate(room.Package, token) ? "crate" : null,
                 Damage = token.Health is null ? null : token.Damage,
                 DefId = canSeeFace ? token.DefId : null,
-                Label = canSeeFace ? token.Label : "暗面标记",
+                Label = canSeeFace ? token.Label : token.PublicKind ?? "暗面标记",
                 Color = canSeeFace ? token.Color : null
             };
         })

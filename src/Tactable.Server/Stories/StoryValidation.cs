@@ -276,6 +276,9 @@ internal static class StoryValidation
 
             foreach (var token in scenario.Tokens)
             {
+                Require(token.PublicKind is not { } kind || token.FaceUp == false && !string.IsNullOrWhiteSpace(kind)
+                    && !kind.Any(c => char.IsDigit(c) || "红橙黄绿蓝紫白黑灰".Contains(c)),
+                    $"场景 {scenario.Id} 的暗面公开种类不能含颜色或编号");
                 Require(IsAudience(token.Audience), $"场景 {scenario.Id} 的标记物可见范围无效");
                 if (token.Ref is not null)
                     AddTokenRef(token.Ref);
@@ -400,6 +403,9 @@ internal static class StoryValidation
                 // 大型固定目标可以用一个标记记状态，另列可操作的站位。
                 var tokenRegion = item.Target is { Kind: "token", Ref: not null }
                     && !item.RequireSameSpace && !item.RequireAdjacent && item.ActorRegionId is { } region && regions.Contains(region);
+                Require(!item.PublicWhileHidden || item.Target is { Kind: "token", Ref: not null }
+                    && !string.IsNullOrWhiteSpace(item.Label),
+                    $"场景 {scenario.Id} 的公开互动必须按标记引用指定，并单写公开名称，不能含正面或结果文字");
                 Require(validTarget && (item.Target.Kind == "door"
                         || !item.KeepDoorClosed && (item.ActorRegionId is null || tokenRegion))
                     && (item.Label is null || !string.IsNullOrWhiteSpace(item.Label))

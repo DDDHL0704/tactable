@@ -294,7 +294,7 @@ internal sealed partial class StoryEngine
         DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
         foreach (var token in scenario.Tokens)
-            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience, token.Attackable, token.Name, token.NameZh);
+            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience, token.Attackable, token.Name, token.NameZh, token.PublicKind);
         RoomState.LinkAttackTargets(scenario.Tokens, board.Tokens);
         state.Objectives.AddRange(script.Objectives);
         foreach (var region in CurrentStage.Regions ?? [])

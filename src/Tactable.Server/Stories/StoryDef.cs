@@ -221,6 +221,9 @@ public sealed record StoryDoorPlacement(string AfterEventId, string ReserveTrack
 public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
     StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PublicWhileHidden { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCondition? When { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

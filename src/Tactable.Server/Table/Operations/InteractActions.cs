@@ -289,9 +289,9 @@ internal sealed partial class BoardActions
         regions = areas.Length > 0 ? areas : null;
         var targets = candidates.GroupBy(candidate => candidate.Target.Id).ToArray();
         // 只有一种互动时提交就直接结算，先把要做什么、花多少告诉玩家。多种互动会弹待选，不在这里写。
-        // 看不到正面的标记也不写，剧本给它起的名字会说出它是什么。
         labels = targets.Where(target => (target.Count() == 1 || target.Key == figure.Id)
-                && !(target.First().Target.Kind == "token" && !SeesFace(target.Key)))
+                && (target.First().Target.Kind != "token" || SeesFace(target.Key)
+                    || MissionInteractions.PublicInteraction(room, board, target.First().Rule.MissionInteractionId) is not null))
             .ToDictionary(target => target.Key, target => InteractionChoiceLabel(target.First()));
         if (labels.Count == 0)
             labels = null;

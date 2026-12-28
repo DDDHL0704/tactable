@@ -419,7 +419,7 @@ internal sealed partial class StoryEngine
     }
 
     private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience, JsonElement attackable,
-        string? name = null, string? nameZh = null)
+        string? name = null, string? nameZh = null, string? publicKind = null)
     {
         if ((script.MapStages is { Length: > 0 } || CurrentStage.Regions?.Any(region => region.Hidden) == true)
             && !PackageValidation.IsPlayableCell(board.Map, x, y))
@@ -432,6 +432,7 @@ internal sealed partial class StoryEngine
         var label = ScenarioToken.Label(definition, name, nameZh);
         var token = new TokenView(id, definition.Id, label, definition.Color, x, y, faceUp, null)
         {
+            PublicKind = publicKind,
             BackImage = definition.BackImage,
             BackColor = definition.BackColor
         };
