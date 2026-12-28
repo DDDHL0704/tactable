@@ -1,5 +1,5 @@
 import { otherSeat, type ActionOption, type Activation, type ContentPackage, type Figure, type Group, type Seat, type TableView, type UnitDef } from "../api/types";
-import { heldWeapons, type Face } from "./weapons";
+import { heldWeapons, unarmedAttack, type Face } from "./weapons";
 
 /**
  * 激活标记（契约第 8 节）。部署组默认 1 个标记，两名英雄的战役每位英雄 2 个，三名英雄时全队轮转 1 个额外的。
@@ -154,7 +154,8 @@ export function faceOf(unit: UnitDef | undefined, f: Figure | undefined): UnitDe
 }
 
 /**
- * 棋子现在用的单位数据：先按 faceOf 取负伤面。战役英雄带上手里的武器（起始武器会卖掉、换掉，单位定义里那份不会跟着变）；
+ * 棋子现在用的单位数据：先按 faceOf 取负伤面。战役英雄带上手里的武器（起始武器会卖掉、换掉，单位定义里那份不会跟着变），
+ * 剧情收走了装备就换成徒手那份；
  * 遭遇战换上附属专属升级牌给的涌动（#1056）。
  * 遭遇战里本组附的升级牌是这个单位的专属牌、牌上填了 attachment.surges，就整份替换单位涌动，空数组即没有涌动。
  * 服务器认组上第一张附属升级牌，这里同样只看第一张。武器和临时攻击自带的涌动不受影响，结算以服务器为准。
@@ -164,7 +165,9 @@ export function figureFace(unit: UnitDef | undefined, f: Figure | undefined, vie
   if (!face || !f) return face;
   if (view.mode !== "skirmish") {
     const weapons = heldWeapons(f, view, pkg);
-    return weapons.length > 0 ? { ...face, weapons } : face;
+    if (weapons.length > 0) return { ...face, weapons };
+    const bare = unarmedAttack(f, view, pkg);
+    return bare ? { ...face, ...bare } : face;
   }
   const play = view.zones.find((z) => z.id === `${f.owner}-play` && !z.disabled);
   const card = play?.cards.find((c) => c.attachedToGroupId === f.groupId && c.faceUp && !c.disabled && pkg.cards.some((d) => d.id === c.defId && d.skirmishUpgrade?.attachment));
@@ -198,7 +201,7 @@ export function tokenUse(view: TableView, ids: string[], pickup: boolean): { act
   const o = option(view, "interact");
   const target = o?.enabled ? ids.find((id) => o.targetIds?.includes(id)) : undefined;
   if (target) return { actor, target, reason: null };
-  return no((o?.enabled ? null : o?.reason) ?? "不在互动范围内", actor);
+  return no((o?.enabled ? null : o?.reason) ?? "够不着，或现在不能互动", actor);
 }
 
 /** 只有一个能互动的目标时，“互动”按钮上直接写会做什么（“拾取……”“领取……”），名字照服务器给的。 */

@@ -173,9 +173,9 @@ export function StoryLayer({
       </div>
     </section>
   ) : null;
-  // 自己正在选的那项上面已经摆着候选，去向列表里不再写一遍。
-  const cardGrants = (preview?.cardGrants ?? []).filter((g) => !(picking && g.options));
-  const resourceGrants = preview?.resourceGrants ?? [];
+  // 自己正在选时，候选的牌和英雄上面已经摆着，去向列表里不再写一遍，选定了再列。
+  const cardGrants = (preview?.cardGrants ?? []).filter((g) => !(picking && (g.options || needsHero(g))));
+  const resourceGrants = (preview?.resourceGrants ?? []).filter((g) => !(picking && needsHero(g)));
   // 去向列表只列上面双方奖励里看不出来的：奖励牌（发给谁）和延后的资源。已入账的资源在双方奖励里已经有了，不重复；
   // 补给箱例外：双方奖励里只有信用点合计，这里拆出领了几个、每个多少。
   const shownResources = resourceGrants.filter((g) => g.deferred || (g.id === "supply-crates" && g.amount > 0));
@@ -194,7 +194,7 @@ export function StoryLayer({
       />
     ) : null;
   // 还有要手选英雄的条目（手动结束的任务）：走结算弹窗；都定了才能在结局页直接确认。
-  const needsPick = [...cardGrants, ...resourceGrants].some(needsHero);
+  const needsPick = [...(preview?.cardGrants ?? []), ...(preview?.resourceGrants ?? [])].some(needsHero);
 
   useEffect(() => {
     if (ask?.what === "brief") setBrief(true);

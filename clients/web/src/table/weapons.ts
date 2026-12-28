@@ -26,6 +26,18 @@ export function heldWeapons(f: Figure, view: TableView, pkg: ContentPackage): He
   });
 }
 
+/** 剧情收走装备时这名英雄怎么徒手打：骰子和涌动照场景写的，没写就是 undefined。只在手上没有能用的武器时问。 */
+export function unarmedAttack(f: Figure, view: TableView, pkg: ContentPackage): Pick<UnitDef, "attack" | "surges"> | undefined {
+  if (!view.groups.find((g) => g.id === f.groupId)?.heroId) return undefined;
+  const rules = pkg.scenarios.find((s) => s.id === view.scenarioId)?.attackOverrides ?? [];
+  // 和服务器一样，命中几条时最后一条说了算；它不是徒手的就不归这里管。
+  const rule = rules
+    .filter((r) => r.unitDefId === f.unitDefId && (!r.seat || r.seat === f.owner))
+    .filter((r) => !r.tracker || view.trackers.some((t) => t.id === r.tracker!.id && t.owner === null && t.value === r.tracker!.value))
+    .at(-1);
+  return rule?.unarmed ? { attack: rule.attack, surges: rule.surges ?? [] } : undefined;
+}
+
 /**
  * 这一面能花的涌动，按来源分组，没有涌动的组不列。用武器攻击时服务器只认那件武器的涌动，单位自己的只在没有武器时用。
  * 有两件以上武器才写武器名（from）。usedId 是这次攻击用的武器牌，还在手上就只列它的。

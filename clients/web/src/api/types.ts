@@ -274,6 +274,11 @@ export type ScenarioDef = {
   trackers?: { id: string; perSeat?: boolean; controlledTokenDefIds?: string[] | null; bonus?: { per?: unknown } | null }[] | null;
   /** 地图旁的随机堆（#1092）。同一堆的标记背面相同，前端拿它画暗面那一摞。 */
   tokenPools?: { id: string; name: string; nameZh?: string | null; defIds: string[] }[] | null;
+  /**
+   * 剧情改写某个单位的攻击（契约“自动攻击”）：按单位、座位和公开计数器匹配，命中几条用最后一条。
+   * unarmed 的只在战役英雄手上没有能用的武器时生效，这时省略 surges 就是没有涌动。
+   */
+  attackOverrides?: { unitDefId: string; seat?: Seat | null; tracker?: { id: string; value: number } | null; unarmed?: boolean; attack: UnitDef["attack"]; surges?: SurgeOption[] | null }[] | null;
 };
 export type ContentPackage = {
   id: string;

@@ -60,3 +60,10 @@ test("历史摘要：不一样时写实际扣的，相同照旧", () => {
   assert.equal(history(panel(attack(1, 3, 2), attack(2, 1, 1))), "实际扣 2");
   assert.equal(history(panel(attack(1, 3, 3), attack(2, 1, 1))), "3 伤害");
 });
+
+test("格挡被减到 0 以下，写 0", () => {
+  const r = attack(1, 4, 4);
+  r.modifiers = { ...r.modifiers, block: -1 };
+  r.tally = { ...r.tally, block: -1 };
+  assert.match(panel(r), /格挡<b>0<\/b>/);
+});

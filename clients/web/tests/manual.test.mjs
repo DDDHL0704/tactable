@@ -13,7 +13,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { actionsFix, fixableTrackers, freelyCounted, freeObjects, settledByRules, trackerFix, withReason } = await vite.ssrLoadModule("/src/table/manual.ts");
+const { actionsFix, fixableTrackers, fixKey, freelyCounted, freeObjects, settledByRules, trackerFix, withReason } = await vite.ssrLoadModule("/src/table/manual.ts");
 
 const tracker = (id, owner = null, more = {}) => ({ id, name: id, owner, value: 0, ...more });
 const scenario = {
@@ -96,4 +96,15 @@ test("标记和门的修正理由写在 correction，剧本里标记怎么没的
     assert.deepEqual(withReason({ label: "", op }, "点错了"), { ...op, correction: "点错了" });
   const score = { type: "tracker.adjust", trackerId: "vp-p1", delta: 1 };
   assert.deepEqual(withReason({ label: "", op: score }, "记漏了"), { ...score, reason: "记漏了" });
+});
+
+test("接着调同一项，写了一半的理由留着；换一项就清掉", () => {
+  const adjust = (trackerId, delta) => fixKey({ type: "tracker.adjust", trackerId, delta });
+  assert.equal(adjust("threat", -1), adjust("threat", -2));
+  assert.notEqual(adjust("threat", -1), adjust("threat-level", -1));
+  assert.equal(fixKey({ type: "activation.setActions", actionsLeft: 0 }), fixKey({ type: "activation.setActions", actionsLeft: 2 }));
+  assert.notEqual(fixKey({ type: "activation.setActions", actionsLeft: 0 }), adjust("threat", -1));
+  // 换个落点还是挪同一枚；桌面序号变了也不算换。
+  assert.equal(fixKey({ type: "token.move", tokenId: "t1", x: 1, y: 1, seq: 3 }), fixKey({ type: "token.move", tokenId: "t1", x: 2, y: 5, seq: 4 }));
+  assert.notEqual(fixKey({ type: "token.remove", tokenId: "t1", reason: "claimed" }), fixKey({ type: "token.remove", tokenId: "t1", reason: "destroyed" }));
 });
