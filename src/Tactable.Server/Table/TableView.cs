@@ -148,6 +148,10 @@ public sealed record ActionOptionView(
     public int[][]? RotationOptions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long[]? RotationCosts { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovementCost[]? MoveCosts { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovementCost[]? RotationDetails { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackWeaponOption[]? Weapons { get; init; }
@@ -185,6 +189,9 @@ public sealed record PlacementChoiceView(string FigureId, string FigureLabel, in
 public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovementCost? MoveCost { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionRegionView? Region { get; init; }
 
@@ -358,6 +365,8 @@ public sealed record TrackerView(string Id, string Name, string? Owner, int Valu
 }
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovementView? Movement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BatchId { get; init; }
 

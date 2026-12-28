@@ -249,7 +249,9 @@ public sealed class SkirmishSeatEffectTests
         Assert.Equal(beacons == 1 ? 0 : 2, log.Count(text => text.EndsWith($"移除标记物 {name}", StringComparison.Ordinal)));
         Assert.Equal(beacons != 1, log.Any(text => text.Contains($"放置了 1 枚 {name}。")));
         Assert.Contains(log, text => text.Contains("蓝方 胜利分 0 + 3，结算后 3。"));
-        Assert.Contains(log, text => text.EndsWith("移动到第 3 行第 2 列。", StringComparison.Ordinal));
+        var move = Assert.Single(next.Log, entry => entry.Movement?.Mode == "move");
+        Assert.True(move.Movement!.Cost > 0);
+        Assert.EndsWith($"移动到第 3 行第 2 列，花费 {move.Movement.Cost} 点。", move.Text);
     }
 
     // 限次用完后不再放回，标记只是被移除，日志不能漏。

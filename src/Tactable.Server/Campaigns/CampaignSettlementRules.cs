@@ -42,7 +42,8 @@ internal static class CampaignSettlementRules
         var details = logs.TakeLast(199).Select(log => new LogEntry(entry.Seq, entry.At, entry.Seat, log.Text, false)
         {
             BatchId = entry.BatchId,
-            Audience = log.Audience
+            Audience = log.Audience,
+            Movement = log.Movement
         });
         return room with { Log = [.. room.Log.TakeLast(200 - Math.Min(199, logs.Count)), .. details] };
     }

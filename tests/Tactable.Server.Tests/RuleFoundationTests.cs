@@ -120,7 +120,18 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow,
             new() { ["p1"] = new("守卫", officer), ["p2"] = new("运输队", hero) }, board);
 
+        var hiddenFigure = board.Figures[1];
+        room = room with
+        {
+            Log = [new LogEntry(1, DateTimeOffset.UtcNow, "p1", "移动", false)
+            {
+                Movement = MovementView.Place(hiddenFigure, hiddenFigure with { X = 3 })
+            }]
+        };
+        Assert.Null(Assert.Single(room.View(hero, []).Log).Movement);
+        Assert.Null(Assert.Single(room.View(Guid.NewGuid(), []).Log).Movement);
         var ownView = room.View(officer, []);
+        Assert.Equal(hiddenFigure.Id, Assert.Single(ownView.Log).Movement!.FigureId);
         Assert.Null(ownView.Groups.Single(group => group.Id == visible.Id).DisplayLabel);
         Assert.Equal($"{hidden.Label}（第 2 组）", ownView.Groups.Single(group => group.Id == hidden.Id).DisplayLabel);
         var own = ownView.Action;

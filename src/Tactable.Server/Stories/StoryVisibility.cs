@@ -89,7 +89,11 @@ internal static class StoryVisibility
     }
 
     public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat) => room.Log
-        .Where(entry => Allows(entry.Audience, seat)).Select(entry => entry with { Audience = null }).ToArray();
+        .Where(entry => Allows(entry.Audience, seat)).Select(entry => entry with
+        {
+            Audience = null,
+            Movement = entry.Movement is { } move && CanSeeFigure(room.Board, move.FigureId, seat) ? move : null
+        }).ToArray();
 
     private static StoryPending PendingView(BoardState board, StoryState story, StoryEventDef item)
     {
@@ -146,6 +150,8 @@ internal static class StoryVisibility
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,
+            SupplyCrates = room.Board.ClaimedSupplyCrates > 0
+                ? new(room.Board.ClaimedSupplyCrates, room.Board.SupplyCratesByHero) : null,
             DoorPlacement = script.DoorPlacement is not null
                 ? new StoryEngine(room, room.Board, room.Seq).DoorPlacementView(seat) : null,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,

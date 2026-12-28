@@ -281,7 +281,8 @@ internal sealed partial class EffectExecution
         var resolveHooks = Arg("resolveMovementHooks").ValueKind != JsonValueKind.False;
         var start = rules.AppendedHookIndex;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
-        MoveAlongPath(figure, path, push, mobileTransit: Read<bool>("mobileTransit"));
+        MoveAlongPath(figure, path, push, mobileTransit: Read<bool>("mobileTransit"),
+            spendPoints: !countSpaces && !exactSpaces && direction is null && !Read<bool>("choosePath"));
         if (Read<EffectOp[]>("onMoved") is { } onMoved)
             Insert(onMoved);
         if (state.Steps.Count > 1 && (resolveHooks || rules.HasExitInterrupt(start)))
@@ -289,12 +290,13 @@ internal sealed partial class EffectExecution
     }
 
     private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool mobileTransit = false,
-        MovementReach? regionExit = null)
+        MovementReach? regionExit = null, bool spendPoints = false)
     {
         if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
         FigureConditionHooks.MoveAlongPath(rules, figure, path, push, mobileTransit,
-            end => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end)), regionExit);
+            (end, report) => LogFigureResult(figure, FigureConditionHooks.ArrivalText(push, end, report), movement: report),
+            regionExit, spendPoints, Audience);
         state.Changed = true;
     }
 
@@ -354,13 +356,15 @@ internal sealed partial class EffectExecution
             .Where(move => move.CanEnd && move.Path.Count > 0)
             .ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
         var options = reachable.Select(item => new ChoiceOptionView(item.Key,
-            $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") { Cell = item.Value.Cell }).ToArray();
+            $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}") {
+                Cell = item.Value.Cell, MoveCost = new(item.Value.Cost, item.Value.DifficultExtra, item.Value.EnemyExtra)
+            }).ToArray();
         var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
             optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat, figureId: figure.Id);
         if (destination is not null)
         {
             var start = rules.AppendedHookIndex;
-            MoveAlongPath(figure, [.. reachable[destination].Path], push: false);
+            MoveAlongPath(figure, [.. reachable[destination].Path], push: false, spendPoints: true);
             if (state.Steps.Count > 1)
                 WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
         }
@@ -394,7 +398,10 @@ internal sealed partial class EffectExecution
         if (selected is null)
             return;
         var placed = footprints[int.Parse(selected)];
-        ReplaceFigure(figure with { X = placed.Cell.X, Y = placed.Cell.Y, W = placed.W, H = placed.H });
+        var moved = figure with { X = placed.Cell.X, Y = placed.Cell.Y, W = placed.W, H = placed.H };
+        ReplaceFigure(moved);
+        LogFigureResult(figure, $"放置到{CellLabel.For(placed.Cell.X, placed.Cell.Y)}。",
+            movement: MovementView.Place(figure, moved));
         state.Changed = true;
         Insert(Read<EffectOp[]>("onPlaced") ?? []);
     }

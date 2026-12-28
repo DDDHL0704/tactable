@@ -32,6 +32,8 @@ internal sealed record MovementFootprint(Cell Cell, int W, int H)
 
 internal sealed record MovementReach(Cell Cell, int Cost, bool CanEnd, IReadOnlyList<Cell> Path)
 {
+    public int DifficultExtra { get; init; }
+    public int EnemyExtra { get; init; }
     public MovementFootprint[]? Footprints { get; init; }
 }
 
@@ -165,21 +167,26 @@ internal sealed class MovementEngine
                 if (StepCost(from, to, countSpaces) is not { } stepCost)
                     continue;
 
-                var total = cost + stepCost;
+                var total = cost + stepCost.Cost;
                 var canEnd = CanEnd(to);
                 if (total > movementPoints || (total == movementPoints && !canEnd && _entryCosts is null))
                     continue;
 
                 if (!reached.TryGetValue(to, out var best) || total < best.Cost)
                 {
-                    reached[to] = new((int)total, from, canEnd);
+                    reached[to] = new((int)total, from, canEnd,
+                        reached[from].DifficultExtra + stepCost.DifficultExtra,
+                        reached[from].EnemyExtra + stepCost.EnemyExtra);
                     queue.Enqueue(to, (int)total);
                 }
             }
         }
 
         return reached.OrderBy(item => item.Key.Y).ThenBy(item => item.Key.X)
-            .Select(item => new MovementReach(item.Key, item.Value.Cost, item.Value.CanEnd, BuildPath(item.Key, reached)))
+            .Select(item => new MovementReach(item.Key, item.Value.Cost, item.Value.CanEnd, BuildPath(item.Key, reached))
+            {
+                DifficultExtra = item.Value.DifficultExtra, EnemyExtra = item.Value.EnemyExtra
+            })
             .ToArray();
     }
 
@@ -248,9 +255,9 @@ internal sealed class MovementEngine
             if (StepCost(from, to, countSpaces) is not { } stepCost)
                 return new(null, "路径中有无法通过的一步");
 
-            if (stepCosts is not null && stepCost <= movementPoints)
-                stepCosts[index] = (int)stepCost;
-            cost += stepCost;
+            if (stepCosts is not null && stepCost.Cost <= movementPoints)
+                stepCosts[index] = (int)stepCost.Cost;
+            cost += stepCost.Cost;
             from = to;
         }
 
@@ -302,7 +309,7 @@ internal sealed class MovementEngine
             return new(null, "不能主动停在该标记格");
         if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
             return new(null, "转向后的底座不能占用该位置");
-        var cost = EntryPoints([.. after.Except(before)]);
+        var cost = EntryPoints([.. after.Except(before)]).Cost;
         return new(cost, movementPoints < cost ? "移动点不足" : null);
 
         bool IsQuarterTurn(Cell[] cells)
@@ -451,7 +458,7 @@ internal sealed class MovementEngine
         }
     }
 
-    private long? StepCost(Cell from, Cell to, bool countSpaces = false, bool voluntary = true)
+    private MovementCost? StepCost(Cell from, Cell to, bool countSpaces = false, bool voluntary = true)
     {
         // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
         if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
@@ -469,16 +476,21 @@ internal sealed class MovementEngine
             || ((_offsets.Length > 1 || _forbiddenCells is not null || _massiveInterior is not null) && !CanOccupy(after, leavingOrigin: true)))
             return null;
         if (countSpaces)
-            return 1;
+            return new(1, 0, 0);
 
         return EntryPoints([.. after.Except(before)]);
     }
 
     // 规则参考手册第 11、12、16、19 页。进入才加费，大底座已经压着的格不再算。同一步每类费用只收一次。
-    private long EntryPoints(Cell[] entered)
+    internal MovementCost Entry(MovementFootprint from, MovementFootprint to) =>
+        EntryPoints([.. to.Cells().Except(from.Cells())]);
+
+    private MovementCost EntryPoints(Cell[] entered)
     {
         var terrainCost = !_mobile && entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
-        return (long)(EntryCost(entered) ?? terrainCost) + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
+        var special = EntryCost(entered);
+        var enemy = !_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0;
+        return new((long)(special ?? terrainCost) + enemy, special is null ? Math.Max(0, terrainCost - 1) : 0, enemy);
     }
 
     private int? EntryCost(Cell[] entered)
@@ -563,5 +575,5 @@ internal sealed class MovementEngine
         return path.ToArray();
     }
 
-    private readonly record struct PathNode(int Cost, Cell? Previous, bool CanEnd);
+    private readonly record struct PathNode(int Cost, Cell? Previous, bool CanEnd, int DifficultExtra = 0, int EnemyExtra = 0);
 }

@@ -132,18 +132,21 @@ internal static class FigureConditionHooks
 
     internal const string ResumePath = "movement.resumePath";
     private sealed record RemainingPath(string FigureId, MovementFootprint From, Cell[] Steps, bool Push,
-        InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null);
+        InsertedAction? Order, bool MobileTransit = false, Cell[]? Walked = null, MovementView? Report = null, string? Audience = null);
 
     internal static void MoveAlongPath(RuleBatchContext rules, FigureView figure, Cell[] path,
-        bool push, bool mobileTransit, Action<Cell> arrived, MovementReach? regionExit = null)
+        bool push, bool mobileTransit, Action<Cell, MovementView> arrived, MovementReach? regionExit = null,
+        bool spendPoints = false, string? audience = null)
     {
         var board = rules.Board;
         var end = path[^1];
-        if (FigureConditionHooks.InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit))
+        var report = MovementView.Travel(figure, path, regionExit?.Footprints, push,
+            spendPoints ? ActionEngine.Movement(rules.Room, board, figure) : null);
+        if (InterruptPath(rules, figure, path, push, mobileTransit: mobileTransit, report: report, audience: audience))
         {
             // 被离格响应打断时还没走到，走完剩下的路再写。
             if (board.Figures.Find(item => item.Id == figure.Id) is { } moved && moved.X == end.X && moved.Y == end.Y)
-                arrived(end);
+                arrived(end, report);
             return;
         }
         var footprints = regionExit?.Footprints;
@@ -152,7 +155,7 @@ internal static class FigureConditionHooks
         {
             X = end.X, Y = end.Y, W = landing?.W ?? figure.W, H = landing?.H ?? figure.H
         };
-        arrived(end);
+        arrived(end, report);
         if (rules.Story is not null)
             rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path)
             {
@@ -164,7 +167,8 @@ internal static class FigureConditionHooks
 
     // 效果和插入移动不花当前激活的移动点，也可能嵌在普通移动响应中，单独保存剩余路线。
     internal static bool InterruptPath(RuleBatchContext rules, FigureView figure, IReadOnlyList<Cell> path,
-        bool push, InsertedAction? order = null, bool resuming = false, bool mobileTransit = false, Cell[]? walked = null)
+        bool push, InsertedAction? order = null, bool resuming = false, bool mobileTransit = false, Cell[]? walked = null,
+        MovementView? report = null, string? audience = null)
     {
         if (!resuming && !HasExitResponses(rules) && !(order is not null && StepwisePush(rules, figure)))
             return false;
@@ -180,7 +184,7 @@ internal static class FigureConditionHooks
             var start = rules.AppendedHookIndex;
             if ((!resuming || i > 0) && InterruptExit(rules, current, origin with { Cell = path[i] }, mode))
             {
-                var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order, mobileTransit, route?.ToArray());
+                var remaining = new RemainingPath(figure.Id, origin, [.. path.Skip(i)], push, order, mobileTransit, route?.ToArray(), report, audience);
                 var data = JsonSerializer.SerializeToElement(remaining, Database.Json);
                 if (resuming)
                     rules.ContinueAfterAppendedHooks(start, ResumePath, data);
@@ -189,7 +193,7 @@ internal static class FigureConditionHooks
                 return true;
             }
             if (order is not null && i == path.Count - 1 && BoardActions.StartMassivePush(rules, current,
-                    origin with { Cell = path[i] }, [path[i]], null, order))
+                    origin with { Cell = path[i] }, [path[i]], null, order, report: report))
                 return true;
             board.Figures[index] = current with { X = path[i].X, Y = path[i].Y };
             if (route is not null)
@@ -201,7 +205,7 @@ internal static class FigureConditionHooks
                 hasMoreSteps: i + 1 < path.Count);
             current = board.Figures[index];
         }
-        order?.CompleteMove(rules, current);
+        order?.CompleteMove(rules, current, report);
         return true;
     }
 
@@ -219,15 +223,16 @@ internal static class FigureConditionHooks
             path.Order?.CompleteMove(rules, mover);
             return;
         }
-        InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit, walked: path.Walked);
+        InterruptPath(rules, mover, path.Steps, path.Push, path.Order, resuming: true, mobileTransit: path.MobileTransit, walked: path.Walked,
+            report: path.Report, audience: path.Audience);
         // 插入移动自己写落点。效果移动被打断过的，走完在这里补写。
         var end = path.Steps[^1];
         if (path.Order is null && rules.Board.Figures.Find(f => f.Id == path.FigureId) is { } moved && moved.X == end.X && moved.Y == end.Y)
-            rules.Log("effect.result", $"{GroupDisplay.Figure(rules.Board, moved)} {ArrivalText(path.Push, end)}",
-                FigureDamage.Audience(rules.Board, moved.Id));
+            rules.Log("effect.result", $"{GroupDisplay.Figure(rules.Board, moved)} {ArrivalText(path.Push, end, path.Report)}",
+                StoryVisibility.Intersect(path.Audience, FigureDamage.Audience(rules.Board, moved.Id)), path.Report);
     }
 
-    internal static string ArrivalText(bool push, Cell end) => $"{(push ? "被推到" : "移动到")}{CellLabel.For(end.X, end.Y)}。";
+    internal static string ArrivalText(bool push, Cell end, MovementView? report = null) => $"{(push ? "被推到" : "移动到")}{CellLabel.For(end.X, end.Y)}{report?.CostText()}。";
 
     private static bool CrossedImpassable(BoardState board, MovementFootprint previous, MovementFootprint next,
         Cell[] from, Cell[] to)

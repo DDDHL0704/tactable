@@ -79,7 +79,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (canAttack)
             options.Add(new("attack", ActionKind == "moveThenAttack" ? "原地攻击" : "攻击"));
         options.AddRange(Reach(rules, figure).Select(move =>
-            new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell }));
+            new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell, MoveCost = CountSpaces ? null : new(move.Cost, move.DifficultExtra, move.EnemyExtra) }));
         Ask(rules, figure, options);
     }
 
@@ -130,22 +130,24 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var move = order.Reach(rules, figure).FirstOrDefault(item => CellId(item.Cell) == option)
             ?? throw new OperationError("插入行动的目标格不可达");
         var end = MovementFootprint.Of(figure) with { Cell = move.Cell };
-        if (FigureConditionHooks.InterruptPath(rules, figure, move.Path, push: false, order)
-            || BoardActions.StartMassivePush(rules, figure, end, move.Path, null, order))
+        var report = MovementView.Travel(figure, move.Path, null, false,
+            order.CountSpaces ? null : ActionEngine.Movement(rules.Room, rules.Board, figure));
+        if (FigureConditionHooks.InterruptPath(rules, figure, move.Path, push: false, order, report: report)
+            || BoardActions.StartMassivePush(rules, figure, end, move.Path, null, order, report: report))
             return;
         var board = rules.Board;
         board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = move.Cell.X, Y = move.Cell.Y };
         FigureConditionHooks.NotifyMovementPath(rules, figure, move.Path);
         rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), move.Path.ToArray());
-        order.CompleteMove(rules, figure);
+        order.CompleteMove(rules, figure, report);
     }
 
-    internal void CompleteMove(RuleBatchContext rules, FigureView figure)
+    internal void CompleteMove(RuleBatchContext rules, FigureView figure, MovementView? report = null)
     {
         var board = rules.Board;
         var end = MovementFootprint.Of(board.Figures.Single(item => item.Id == figure.Id)).Cell;
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}", audience);
+        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(end.X, end.Y)}{report?.CostText()}", audience, report);
         if (MovementPointsOnly)
             return;
         if (UsesActionWindow)
@@ -221,7 +223,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             yield return new("attack", "攻击");
         if (ActionKind != "attackSpecial" && CanDo("move"))
             foreach (var move in Reach(rules, figure))
-                yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell };
+                yield return new(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}") { Cell = move.Cell, MoveCost = CountSpaces ? null : new(move.Cost, move.DifficultExtra, move.EnemyExtra) };
         if (Unrestricted && CanDo("interact") && EffectRuntime.InteractionBlocked(room, board, figure) is null
             && actions.InteractionTargetIds(figure).Length > 0)
             yield return new("interact", "互动");

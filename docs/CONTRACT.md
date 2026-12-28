@@ -100,7 +100,7 @@
 | `TakeSeat(seat)` | `Result` | `seat` 是 `p1` 或 `p2`；已被别人占的座位返回错误 |
 | `LeaveSeat()` | `Result` | 让出座位 |
 | `Do(op)` | `Result` | 所有状态改动（第 7 节） |
-| `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd}]}` | 移动辅助，不改状态 |
+| `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd, difficultExtra, enemyExtra}]}` | 移动辅助，不改状态 |
 | `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
 | `QueryCommandPlays(plays)` | `{viewOrder, canSubmit, reason, cards}` | 遭遇战主动出牌预览，只返回给调用的本席，不改状态、不推送 |
 | `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
@@ -1230,7 +1230,7 @@ type TableView = {
                     markers?: { id: string; label: string; count: number }[] }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
-  log: { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
+  log: { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean; movement?: Movement }[];  // 最近 200 条
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
 };
 type ActionContext = {
@@ -1250,11 +1250,17 @@ type ActionContext = {
   choice?: ChoiceView | null;
   notices?: { id: string; text: string }[];
 };
+type MovementCost = { cost: number; difficultExtra: number; enemyExtra: number };
+type Movement = MovementCost & {
+  figureId: string; mode: "move" | "push" | "place";
+  path: { x: number | null; y: number | null; w: number; h: number }[];
+};
 type ActionOption = {
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
   targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
   rotationOptions?: [number, number][];
   rotationCosts?: number[];
+  moveCosts?: MovementCost[]; rotationDetails?: MovementCost[];
   baseCost?: number; description?: string; cost?: string;
 };
 type ChoiceView = {
@@ -1262,7 +1268,7 @@ type ChoiceView = {
   figureId?: string;   // 这次选择是替哪枚棋子做的，可在图上标出来
   optionCount: number; id?: string; kind?: string; prompt?: string;
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number }; cardId?: string;
-              source?: ChoiceSource }[];
+              moveCost?: MovementCost; source?: ChoiceSource }[];
   source?: ChoiceSource;
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
                 selectedCells: { x: number; y: number }[] };
@@ -1304,6 +1310,10 @@ type Roll = {
 自动攻击和手动攻击在掷骰时把目标显示名记入 `rolls[].targetLabel`，按原有可见范围返回整条记录。暗面标记只写“暗面标记”。棋子或物件占多个不同格时，`targetMultiCell` 为 true，即使当时只有一格可以瞄准。门占边，省略该字段。目标移除或读档后仍保留这些信息和瞄准格 `targetCell`。旧记录可缺这两个字段，前端沿用原有显示逻辑。
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
+
+移动战报的 `movement.path` 从起点开始，按实际顺序列出每步底座左上角和宽高，原地转向也占一步。逐格移动在结束时给完整路线，未走的部分不计。普通、插入和效果移动用 `move`，推动用 `push`，直接放置和手动摆放用 `place`，只列起终点，备战区坐标为空。路径跟随战报可见性，看不到棋子时不发。旧记录可无此字段，撤销后按 `undone` 忽略。
+
+`cost` 是移动点总花费，已含困难地形的 `difficultExtra` 和穿过敌方占格的 `enemyExtra`。不花移动点时三项都是 0。`QueryReach` 返回同一口径。`figure.move` 的 `moveCosts` 和 `rotationDetails` 分别与 `cellOptions` 和 `rotationOptions` 同序。插入移动等按点选落点的待选可带 `moveCost`。
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门、标记物、棋子和剧本区域。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。`rotationOptions` 列出当前可一步转向的左上格。`rotationCosts` 按相同下标给出各落点要花的移动点，无转向选项时两者都省略。转向后用棋子的 `w,h` 画底座。英雄可以显式提交 `action.strainMove`。
 
@@ -2277,6 +2287,8 @@ type StoryResultDef = {
 | `story.doorPlacement` | 激活中的英雄方 | 填 `edgeId` 放门，或填 `doorId` 打开英雄放置的门。每次激活限一次，消耗配置的疲劳。打开后收走门并返还一扇备用门。 |
 
 `token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
+
+双方和旁观者都能看 `TableView.story.supplyCrates?: { total: number; byHero: Record<string, number> }`。按英雄 ID 统计还持有的物资箱，领取、花费和撤销都会更新。零箱时省略。旧房间可能缺领取人，数量以 `total` 为准。
 
 `TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，只有一方看得到的事件另带 `onlySeat`（`"p1"` 或 `"p2"`），其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。剧本里写了 `owner` 的计数器，`trackers` 也只发给归属方（剧本由指挥官方主持，英雄方的它也收得到），双方都该看到的计数器不写 `owner`。标了 `hidden` 的两边都不发。威胁值、威胁等级和胜利分照旧发给双方。支付公开计数器的费用时，归属席不限制战报可见范围。私有计数器的支付明细只发给归属席，内部计数器不发。私有效果仍按原受众限制。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。英雄方在一条事件里既没有正文、没有轮到自己的待选，也没有一条看得见的动作时，整条不发给英雄方，日志里也没有标题；之后出现看得见的动作再一起公开。指挥官方照常看到全部触发记录。事件写 `audience: "p2"` 时指挥官方也看得到，因为剧本由指挥官方主持。要连指挥官方也瞒住，写 `"only:p2"`，事件、日志和其中的待选内容都只发给英雄方，例如英雄方私下看一枚暗面标记的颜色。`"only:p1"` 与 `"p1"` 效果相同。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 

@@ -623,7 +623,8 @@ internal sealed partial class StoryEngine
     {
         foreach (var (figure, move) in moves)
             FigureConditionHooks.MoveAlongPath(batch!, figure, [.. move.Path], true, false,
-                end => batch!.Log("door.push", $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}"));
+                (end, report) => batch!.Log("door.push", $"{GroupDisplay.Figure(board, figure)} {FigureConditionHooks.ArrivalText(true, end)}",
+                    FigureDamage.Audience(board, figure.Id), report));
     }
 
     private StoryLog? SetDoor(string id, string target, string? timing, List<string>? selected = null)
