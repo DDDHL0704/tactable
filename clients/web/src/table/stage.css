@@ -271,6 +271,11 @@ button.duel-die.empty {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
+/* 手机上一行放不下时，从逗号后面折，不把数字单独折下去。 */
+.duel-clause {
+  display: inline-block;
+}
+
 /* 被拿掉的骰子：缩小、压暗，斜着划一道。 */
 .duel-die.gone {
   position: relative;
