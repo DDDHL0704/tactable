@@ -1,8 +1,10 @@
 // 对方连着走几步的样例（#/fixture/foe，加 /p2 坐英雄方）：走路、开门、用能力、攻击、换一枚再走，一口气全推过来，看桌面一步步放。
 // 内容全部是原创占位。
 
-import type { Figure, LogEntry, Movement, Seat, TableView } from "../api/types";
-import { attackView } from "./attackFixture";
+import type { ContentPackage, Figure, LogEntry, Movement, Seat, TableView } from "../api/types";
+import type { StoryEvent } from "../campaign/story";
+import { storybooks } from "../campaign/storyFixture";
+import { attackPackage, attackView } from "./attackFixture";
 import { beginBattle } from "./battleFixture";
 
 type Step = (v: TableView) => TableView;
@@ -54,13 +56,40 @@ const HITS: Step[][] = [
   }))],
 ];
 
+/** 触发剧情的一步：两段有正文的，中间夹一条只改计数的流程步骤；带来部署、威胁、状态、新目标（#/fixture/foe/story）。 */
+const alarm = (v: TableView): TableView => {
+  const seq = v.seq + 1;
+  const guard = (id: string, label: string, x: number, y: number): Figure => ({ ...v.figures.find((f) => f.id === "f1")!, id, label, x, y, damage: 0, conditions: [] });
+  const events: StoryEvent[] = [
+    { id: "alarm", seq, title: { text: "警报" }, text: { text: "三号仓的门被撬开，探照灯一盏接一盏转了过来。哨塔上有人在喊：东边，东边有人！" }, actions: ["启用部署区 北侧哨塔", "部署 突击兵 ×2 到 北侧哨塔"] },
+    { id: "count", seq, title: { text: "记下警报" }, actions: ["威胁值 +2（3 → 5）"] },
+    { id: "lock", seq, title: { text: "封港" }, text: { text: "栈桥那头传来绞盘的声音。船要提前走了。" }, actions: ["重装兵 1 获得 专注", "锁上 栈桥闸门"] },
+  ];
+  return {
+    ...v,
+    figures: [...v.figures.map((f) => (f.id === "f4" ? { ...f, conditions: [...f.conditions, "focus"] } : f)), guard("s1", "4", 2, 1), guard("s2", "5", 3, 1)],
+    trackers: v.trackers.map((t) => (t.id === "threat" ? { ...t, value: t.value + 2 } : t)),
+    story: { ...v.story!, events, objectives: [...v.story!.objectives, { id: "ship", seat: "p2", text: "第 4 回合结束前，让一名英雄登上栈桥尽头的船。" }] },
+    log: [...v.log, ...["门的状态满足条件，触发剧情「警报」。", ...events.flatMap((e) => e.actions)].map((text) => line(v, text))],
+  };
+};
+const story = (steps: Step[][]): Step[][] => [steps[0], [...steps[1], alarm], steps[4]];
+
 /** 坐在 you 的位置，对方正要行动。 */
-export const foeView = (you: Seat): TableView => ({ ...attackView("attack", you === "p1" ? "p2" : "p1"), you });
+export function foeView(you: Seat, kind = ""): TableView {
+  const v = { ...attackView("attack", you === "p1" ? "p2" : "p1"), you };
+  if (kind !== "story") return v;
+  // 读过的剧情记在本机，每次打开换一个任务编号，不然只弹得出一次。
+  const goals = [{ id: "take", seat: "p2" as const, text: "拿到终端里的船期表，带着它撤出地图。" }, { id: "hold", seat: "p1" as const, text: "第 6 回合结束时对方还没撤出。" }];
+  return { ...v, story: { storybookId: "grey-harbor", missionId: `demo-${Date.now()}`, missionNo: 1, briefing: { text: "码头已经封了，天亮前得有人摸进去。" }, objectives: goals, events: [], doors: [] } };
+}
+export const foePackage: ContentPackage = { ...attackPackage, storybooks };
 
 /** 对方接着做的几步，每步一份桌面，序号挨着。 */
-export function foeTurn(first: TableView, hits = false): TableView[] {
+export function foeTurn(first: TableView, kind = ""): TableView[] {
   const out: TableView[] = [];
-  for (const parts of hits ? HITS : TURNS[first.action!.activeSeat!]) {
+  const turn = TURNS[first.action!.activeSeat!];
+  for (const parts of kind === "hits" ? HITS : kind === "story" ? story(turn) : turn) {
     const prev = out.at(-1) ?? first;
     const next = parts.reduce((v, f) => f(v), prev);
     out.push({ ...next, seq: prev.seq + 1 });
