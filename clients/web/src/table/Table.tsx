@@ -1424,12 +1424,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       <main className="board">
         {(() => {
           const glide = beatCells !== undefined && !(seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor);
-          // 大地图只取一块时对准谁：正在行动的棋子连同周围三格，没人在行动就是自己的棋子（旁观看全部）。跟着对方看时镜头归播报管。
+          // 大地图只取一块时对准谁：正在行动的棋子连同周围三格（homeRing），没人在行动就是自己的棋子（旁观看全部）。跟着对方看时镜头归播报管。
           const acting = view.figures.find((f) => f.id === view.action?.figureId && f.x !== null);
           const home = glide
             ? undefined
             : acting
-              ? [-3, acting.w + 2].flatMap((dx) => [-3, acting.h + 2].map((dy) => ({ x: Math.min(view.map.width - 1, Math.max(0, acting.x! + dx)), y: Math.min(view.map.height - 1, Math.max(0, acting.y! + dy)) })))
+              ? figureCells(acting)
               : view.figures.filter((f) => f.x !== null && !f.defeated && (view.you === null || f.owner === view.you)).flatMap(figureCells);
           const mapProps: MapViewProps = {
             map: drawnMap,
@@ -1466,6 +1466,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 没人在行动时的待选（开局放英雄、状态阶段部署）选完了也放回来，不然轮到自己激活时地图还停在让位的地方。
             turnKey: view.action?.figureId ?? (view.action?.choice ? "choice" : ""),
             home,
+            homeRing: acting ? 3 : 0,
             resetView,
             turnView,
             // 逐枚放置时已经选好的格子带序号，服务器记着。

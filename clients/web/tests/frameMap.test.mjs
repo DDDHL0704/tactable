@@ -14,7 +14,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: [] },
 });
 after(() => vite.close());
-const { closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
+const { around, closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, within } = await vite.ssrLoadModule("/src/table/frameMap.ts");
 const THREE = await import("three");
 
 /** 用真的镜头投一遍，返回整张图在屏幕上的框（像素）。 */
@@ -58,6 +58,16 @@ test("大地图只取一块：装得下就把棋子都框进来，不超出地�
 test("棋子散在两头：框住多的那一边，不停在中间谁也看不到", () => {
   const b = closeUp(big, 30, 9, [{ x: 3, y: 0 }, { x: 4, y: 18 }, { x: 5, y: 19 }]);
   assert.ok(within(b, { x: 4, y: 18 }) && within(b, { x: 5, y: 19 }));
+});
+
+test("正在行动的棋子连同周围三格；地方不够就少留，棋子还在中间", () => {
+  const at = [{ x: 6, y: 10 }];
+  assert.deepEqual(around(at, 3, big, 30, 9), [{ x: 3, y: 7 }, { x: 3, y: 13 }, { x: 9, y: 7 }, { x: 9, y: 13 }]);
+  // 手机上只有六行高。
+  const b = closeUp(big, 11, 6, around(at, 3, big, 11, 6));
+  assert.equal(b.y + b.h / 2, 10.5);
+  // 贴着地图边的不往外留。
+  assert.deepEqual(around([{ x: 0, y: 19 }], 3, big, 30, 9), [{ x: 0, y: 16 }, { x: 0, y: 19 }, { x: 3, y: 16 }, { x: 3, y: 19 }]);
 });
 
 test("还没有棋子时看地图中间", () => {

@@ -6,7 +6,7 @@ import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from
 import { MapDefs } from "./mapDefs";
 import { BELOW, LINE, linesAbove, linesOver, rowAt, type Burst } from "./bursts";
 import { BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, type FoeTrail, type Moments } from "./moments";
-import { closeUp, READ_CELL, spreads, TINY_CELL, within } from "./frameMap";
+import { around, closeUp, READ_CELL, spreads, TINY_CELL, within } from "./frameMap";
 import type { Base } from "./landing";
 import type { Pointed } from "./MapTip";
 import { extraTags } from "./moveCost";
@@ -61,6 +61,8 @@ export type MapViewProps = {
   turnKey?: string;
   /** 地图大到放整张看不清棋子时，默认取景对准这些格子（见 frameMap 的 closeUp）。 */
   home?: { x: number; y: number }[];
+  /** 这些格子周围还想露出几格。 */
+  homeRing?: number;
   /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来，忘掉玩家拖过的视角，先看整张图；大地图再点一次回到棋子跟前。 */
   resetView?: MutableRefObject<(() => void) | null>;
   /** 顶栏的转动按钮调它：只有 3D 挂，cw 为顺时针，每次转 45°。 */
@@ -428,8 +430,8 @@ export function MapView(props: MapViewProps) {
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
   const fitRef = useRef<((how?: "grow" | "force") => boolean) | null>(null);
-  const homeRef = useRef(props.home);
-  homeRef.current = props.home;
+  const homeRef = useRef({ cells: props.home, ring: props.homeRing });
+  homeRef.current = { cells: props.home, ring: props.homeRing };
   /** 玩家点过按钮要看整张图：大地图也不裁，直到再点一次。 */
   const whole = useRef(false);
   /** 要露出来的格子散得一块装不下（找目标、挑部署区）：先放整张图，选完再回来。 */
@@ -502,8 +504,9 @@ export function MapView(props: MapViewProps) {
       const tiny = scaleAt(hudSpaceRef.current) * CELL < TINY_CELL;
       const close = tiny && !whole.current && !spread.current;
       const k = close ? READ_CELL / CELL : scaleAt(top);
-      const home = homeRef.current ?? [];
-      const b = close ? closeUp(all, (width * 0.92) / READ_CELL, ((height - top) * 0.92) / READ_CELL - 12 / CELL, home) : all;
+      const [cols, rows] = [(width * 0.92) / READ_CELL, ((height - top) * 0.92) / READ_CELL - 12 / CELL];
+      const home = around(homeRef.current.cells ?? [], homeRef.current.ring ?? 0, all, cols, rows);
+      const b = close ? closeUp(all, cols, rows, home) : all;
       // 只取一块时，要看的棋子都还露着、也没被缩小，就不动。
       const shown = (c: { x: number; y: number }) => {
         const [x, y, s] = [now.tx + c.x * CELL * now.k, now.ty + c.y * CELL * now.k, CELL * now.k];

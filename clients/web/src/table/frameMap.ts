@@ -34,6 +34,19 @@ type Cell = { x: number; y: number };
 /** 这一格整格都在框里。 */
 export const within = (b: Box, c: Cell) => c.x >= b.x && c.x + 1 <= b.x + b.w && c.y >= b.y && c.y + 1 <= b.y + b.h;
 
+/** 该看的棋子连同周围 ring 格的四个角；w 格宽 h 格高的一块装不下就少留几格，棋子总在中间。 */
+export function around(cells: Cell[], ring: number, map: Box, w: number, h: number): Cell[] {
+  if (!ring || !cells.length) return cells;
+  const span = (at: number[], from: number, size: number, room: number) => {
+    const [low, high] = [Math.min(...at), Math.max(...at)];
+    const pad = Math.max(0, Math.floor(Math.min(ring, (room - (high - low + 1)) / 2)));
+    return [Math.max(from, low - pad), Math.min(from + size - 1, high + pad)];
+  };
+  const xs = span(cells.map((c) => c.x), map.x, map.w, w);
+  const ys = span(cells.map((c) => c.y), map.y, map.h, h);
+  return xs.flatMap((x) => ys.map((y) => ({ x, y })));
+}
+
 /**
  * 大地图上取 w 格宽、h 格高的一块，不超出地图。先对准这些棋子的正中，装不全就挑装下最多枚的位置。
  */

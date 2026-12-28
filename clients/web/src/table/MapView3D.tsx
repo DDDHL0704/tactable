@@ -10,7 +10,7 @@ import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { clearShift, cornerMark, doorSpan, edgeSegment, extendRoute, fitTop, FOLLOW_CELL, followShift, hpBarColor, inHexagon, isVoid, lookingClick, mapBounds, regionLabelAt, routeOpen, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type Cover, type Frame, type MapRegion, type MapViewProps, type Ping, useWasdPan } from "./MapView";
 import { BELOW, lifeOf, LINE, linesAbove, linesOver, rowAt } from "./bursts";
-import { closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, TINY_CELL, within } from "./frameMap";
+import { around, closeUp, frameMap, READ_CELL, roomAt, spreads, TILT, TINY_CELL, within } from "./frameMap";
 import { along, BURST_MS, legs, reducedMotion, resumed, SLIDE_MS, trimmed, type FoeTrail, type Moments, type Slide } from "./moments";
 import { extraTags } from "./moveCost";
 import type { DoorObject } from "./objects";
@@ -1095,16 +1095,18 @@ class Board3D {
     const tiny = this.fitDistance(this.baseTop) > this.farFor(TINY_CELL);
     const close = tiny && !this.whole && !this.spread;
     const room = roomAt(this.farFor(READ_CELL), this.tan, this.camera.aspect, top, this.viewHeight);
-    return { b: close ? closeUp(all, room.w, room.h, this.latest.current.home ?? []) : all, top, tiny, close };
+    const { home = [], homeRing = 0 } = this.latest.current;
+    const pieces = around(home, homeRing, all, room.w, room.h);
+    return { b: close ? closeUp(all, room.w, room.h, pieces) : all, pieces, top, tiny, close };
   }
 
   /** 只取了一块、要看的棋子也都还露着：不用重新摆。 */
   private steady() {
     if (!this.map || !this.framed.close) return false;
-    const { b, top, close } = this.shot();
+    const { b, pieces, top, close } = this.shot();
     if (!close) return false;
     this.camera.updateMatrixWorld();
-    return (this.latest.current.home ?? []).filter((c) => within(b, c)).every((c) =>
+    return pieces.filter((c) => within(b, c)).every((c) =>
       [0, 1].every((d) => {
         const v = new THREE.Vector3(c.x + d, 0, c.y + d).project(this.camera);
         const y = ((1 - v.y) / 2) * this.viewHeight;
