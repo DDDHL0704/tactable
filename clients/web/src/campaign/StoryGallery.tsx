@@ -11,6 +11,7 @@ import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
 import { rewardLines, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
 import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { LoadoutSample } from "./LoadoutSample";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -21,6 +22,7 @@ import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewOb
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
+//   items=over / fit  星图下面摆关前整理物品：有人带多了、没带多
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
@@ -250,6 +252,7 @@ export function StoryGallery() {
                 sideDeck={Boolean(sdState)}
                 deck={sdState?.built && <SideDeckStrip campaignId="fixture" deck={sdState} config={sdConfig} progress={progress} cards={cardIndex(pkg.cards)} />}
               />
+              {q.get("items") && <LoadoutSample key={q.get("items")} over={q.get("items") === "over"} />}
               {sdState && !sdState.built && seat === "p2" && (
                 <div className="journey">
                   <SideDeckChoice deck={sdState} config={sdConfig} cards={cardIndex(pkg.cards)} busy={false} onChoose={(ids) => alert(`放进牌堆：${ids.join("、")}`)} />
