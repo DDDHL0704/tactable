@@ -407,7 +407,7 @@ public sealed class EffectRuntimeTests
         var cardId = hand.Zones.Single(z => z.Id == add.zoneId).Cards[0].Id;
         var manual = await actor.Do(new { type = "card.playCommands",
             plays = new[] { new { cardId, figureId = attacker.FigureIds[0] } } }, token);
-        Assert.Contains("攻击流程", manual.Error);
+        Assert.Equal(role == "attacker" ? "攻击时才能用" : "防守时才能用", manual.Error);
         await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
         var result = await red.Apply(new
         {
