@@ -85,11 +85,11 @@ const reserve = (id: string, unit: string, label: string, x: number, y: number) 
 const ROUND: Step[][] = [
   [say("这一轮双方都激活完了。威胁 +2（3 → 5）", (v) => ({ ...nobody(v, "p1"), phase: "status", ...count("threat", 5)(v), ...turnCards(false, "w9")(v) }))],
   [say("红方 增援 突击兵 ×2，花费 4 点威胁", (v) => ({ ...count("threat", 1)(v), figures: [...v.figures, reserve("s1", "f1", "4", 2, 1)(v), reserve("s2", "f1", "5", 3, 1)(v), reserve("s3", "f4", "2", 1, 3)(v)] }))],
-  [say("第 3 回合开始", (v) => ({ round: 3, phase: "activation", activationTurn: "p2", ...nobody(v, "p2"), ...turnCards(false, "c6", "c7")(v) }))],
+  [say("第 3 回合开始", (v) => ({ round: 3, phase: "activation", activationTurn: "p2", ...nobody(v, "p2"), ...turnCards(false, "c6", "w3")(v) }))],
 ];
 const SCORE: Step[][] = [
   [say("红方 得 3 分，蓝方 得 5 分", (v) => ({ ...count("vp-p1", 10)(v), trackers: count("vp-p2", 9)({ ...v, ...count("vp-p1", 10)(v) }).trackers! }))],
-  [say("第 3 回合开始，蓝方先手", (v) => ({ ...nobody(v, "p2"), round: 3, initiative: "p2", activationTurn: "p2", ...turnCards(false, "c6", "c7", "w9")(v) }))],
+  [say("第 3 回合开始，蓝方先手", (v) => ({ ...nobody(v, "p2"), round: 3, initiative: "p2", activationTurn: "p2", ...turnCards(false, "c6", "w3", "w9")(v) }))],
 ];
 
 /** 坐在 you 的位置，对方正要行动。 */
@@ -97,7 +97,7 @@ export function foeView(you: Seat, kind = ""): TableView {
   const v = { ...attackView("attack", you === "p1" ? "p2" : "p1"), you };
   if (kind === "round" || kind === "score") {
     const zones = [...v.zones, { id: "p1-play", owner: "p1" as const, kind: "play" as const, name: "场上", visibility: "all" as const, count: 1, cards: [{ id: "w9", defId: "c-cover", faceUp: true, exhausted: true }] }];
-    const spent = { ...v, zones, ...turnCards(true, "c6", "c7")({ ...v, zones }) };
+    const spent = { ...v, zones, ...turnCards(true, "c6", "w3")({ ...v, zones }) };
     if (kind === "round") return spent;
     return { ...spent, mode: "skirmish", initiative: "p1", trackers: [{ id: "vp-p1", name: "胜利分", owner: "p1", value: 7 }, { id: "vp-p2", name: "胜利分", owner: "p2", value: 4 }] };
   }
