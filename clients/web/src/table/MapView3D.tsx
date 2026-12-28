@@ -161,6 +161,8 @@ function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderin
 const HP_W = 100;
 const HP_H = 28;
 const TAG_H = 36;
+/** 生命条按所在的棋子（或格子）在屏幕上的宽度缩小：不宽过它；拉得很远时最小四成。 */
+const lifeZoom = (widthPx: number) => Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
 /** 生命条离编号圆的间隔（屏幕像素）。 */
 const HUD_GAP = 3;
 /** 镜头停稳这么久才重新决定生命条摆哪：转镜头、缩放途中不换位置，免得来回跳。 */
@@ -169,27 +171,30 @@ const BAR_REST_MS = 200;
 const RIM = 0.36;
 
 function hpBarMaterial(hp: number, max: number) {
-  return hudMaterial(`hp:${hp}/${max}`, HP_W, HP_H, (g) => {
-    const ratio = hp / max;
-    g.fillStyle = "rgba(10,14,19,0.88)";
+  return hudMaterial(`hp:${hp}/${max}`, HP_W, HP_H, (g) => drawLife(g, 0, 0, hp, max));
+}
+
+/** 一条生命，棋子、标记物、门用同一种。x、y 是左上角。 */
+function drawLife(g: CanvasRenderingContext2D, x: number, y: number, hp: number, max: number) {
+  const ratio = max > 0 ? hp / max : 1;
+  g.fillStyle = "rgba(10,14,19,0.88)";
+  g.beginPath();
+  g.roundRect(x, y, HP_W, HP_H, 7);
+  g.fill();
+  if (hp > 0) {
+    g.fillStyle = hpBarColor(ratio);
     g.beginPath();
-    g.roundRect(0, 0, HP_W, HP_H, 7);
+    g.roundRect(x + 3, y + 3, (HP_W - 6) * ratio, HP_H - 6, 5);
     g.fill();
-    if (hp > 0) {
-      g.fillStyle = hpBarColor(ratio);
-      g.beginPath();
-      g.roundRect(3, 3, (HP_W - 6) * ratio, HP_H - 6, 5);
-      g.fill();
-    }
-    g.font = "bold 20px 'DIN Alternate', -apple-system, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.lineWidth = 4;
-    g.strokeStyle = "rgba(0,0,0,0.8)";
-    g.strokeText(`${hp}/${max}`, HP_W / 2, HP_H / 2 + 1);
-    g.fillStyle = "#fff";
-    g.fillText(`${hp}/${max}`, HP_W / 2, HP_H / 2 + 1);
-  });
+  }
+  g.font = "bold 20px 'DIN Alternate', -apple-system, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 4;
+  g.strokeStyle = "rgba(0,0,0,0.8)";
+  g.strokeText(`${hp}/${max}`, x + HP_W / 2, y + HP_H / 2 + 1);
+  g.fillStyle = "#fff";
+  g.fillText(`${hp}/${max}`, x + HP_W / 2, y + HP_H / 2 + 1);
 }
 
 /** 编号圆后面跟状态色点，再跟一个写标记总枚数的菱形（#276，和 2D 一样）；markers 为 0 不画。 */
@@ -342,21 +347,25 @@ function rotateKnob(hot: boolean) {
   return s;
 }
 
-/** 门和标记物头上的小牌：锁着画一把锁，可攻击写剩余生命（按比例变色）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
+/** 门和标记物头上的小牌：锁着画一把锁，可攻击画生命条（和棋子的同一种，只有它时不加底框）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
 function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1, markers = 0) {
-  const H = 40;
-  // 从左到右：锁、剩余生命、标记总枚数（#421，琥珀色菱形，和棋子头顶的一样）；有哪样画哪样。
-  const hpX = 4 + (locked ? 34 : 0) + 21;
-  const markerX = 4 + (locked ? 34 : 0) + (hp === null ? 0 : 42) + 15;
-  const W = 8 + (locked ? 34 : 0) + (hp === null ? 0 : 42) + (markers ? 30 : 0);
+  const bare = hp !== null && !locked && !markers;
+  const H = bare ? HP_H : 40;
+  // 从左到右：锁、生命条、标记总枚数（#421，琥珀色菱形，和棋子头顶的一样）；有哪样画哪样。
+  const lifeX = bare ? 0 : 6 + (locked ? 32 : 0);
+  const lifeW = hp === null ? 0 : HP_W;
+  const markerX = lifeX + lifeW + 17;
+  const W = bare ? HP_W : 12 + (locked ? 32 : 0) + lifeW + (markers ? 32 : 0);
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
   const g = c.getContext("2d")!;
-  g.fillStyle = "rgba(10,14,19,0.86)";
-  g.beginPath();
-  g.roundRect(0, 0, W, H, H / 2);
-  g.fill();
+  if (!bare) {
+    g.fillStyle = "rgba(10,14,19,0.86)";
+    g.beginPath();
+    g.roundRect(0, 0, W, H, H / 2);
+    g.fill();
+  }
   if (locked) {
     const x = 4 + 17;
     g.strokeStyle = g.fillStyle = "#d8b169";
@@ -368,14 +377,7 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1,
     g.roundRect(x - 9, 16, 18, 14, 3);
     g.fill();
   }
-  if (hp !== null) {
-    const ratio = max > 0 ? hp / max : 1;
-    g.fillStyle = ratio > 0.6 ? "#5fc98b" : ratio > 0.3 ? "#e8b14a" : "#e0574f";
-    g.font = "bold 28px 'DIN Alternate', -apple-system, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(String(hp), hpX, 22);
-  }
+  if (hp !== null) drawLife(g, lifeX, (H - HP_H) / 2, hp, max);
   if (markers) {
     const y = H / 2;
     g.beginPath();
@@ -394,6 +396,7 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1,
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
   s.userData.px = [W / 2 / scale, H / 2 / scale];
+  s.userData.life = hp !== null;
   sizeBadge(s);
   s.center.set(0.5, 0);
   s.renderOrder = 10;
@@ -828,8 +831,18 @@ class Board3D {
     // 地上的字转到正对镜头的那一边，按直角转，不斜出格子。
     const side = Math.round(turn / (Math.PI / 2)) * (Math.PI / 2);
     for (const layer of [this.markLayer, this.hintLayer]) for (const o of layer.children) if (o.userData.note) o.rotation.z = side;
+    // 带生命条的小牌和棋子的生命条同一个倍数，远了一起变小，不会比旁边的棋子还大。
+    const fitLife = (badge: THREE.Sprite | null | undefined, px: number) => {
+      if (!badge?.userData.life) return;
+      const zoom = lifeZoom(px);
+      if (badge.userData.zoom === zoom) return;
+      badge.userData.zoom = zoom;
+      sizeBadge(badge);
+    };
+    for (const o of this.doorBadgeLayer.children) fitLife(o as THREE.Sprite, cellPx(o));
     for (const g of this.pieces.values()) {
       const mark = g.userData.mark as THREE.Group | undefined;
+      fitLife((g.userData.badge ?? mark?.children[1]) as THREE.Sprite | undefined, cellPx(g) * g.scale.x);
       if (mark) {
         const [dx, dy] = g.userData.corner as [number, number];
         const { x, z, px } = cornerMark(dx, dy, turn, cellPx(g));
@@ -839,7 +852,7 @@ class Board3D {
         face.userData.px = [px, px];
         sizeBadge(face);
         // 剩余生命和标记枚数的小牌贴在图标下沿。
-        if (badge) badge.center.y = 1 + px / 2 / (badge.userData.px as [number, number])[1];
+        if (badge) badge.center.y = 1 + px / 2 / ((badge.userData.px as [number, number])[1] * ((badge.userData.zoom as number | undefined) ?? 1));
       }
       const hud = g.userData.hud as Hud | undefined;
       if (!hud) continue;
@@ -850,7 +863,7 @@ class Board3D {
       hud.bar.position.set(rx * now[2], (ry - hud.bar.parent!.position.y) * now[2], rz * now[2]);
       // 乘上棋子占的格数和所在组的缩放。
       const widthPx = cellPx(hud.tag) * (g.userData.size as [number, number])[0] * g.scale.x;
-      const zoom = Math.min(1, Math.max(0.4, (widthPx * 0.95) / (HP_W / 2)));
+      const zoom = lifeZoom(widthPx);
       if (hud.tag.userData.zoom === zoom) continue;
       hud.tag.userData.zoom = zoom;
       hud.bar.userData.zoom = zoom;
@@ -898,7 +911,7 @@ class Board3D {
         faces.push({ x, y, w: size, h: size * lean });
         const badge = g.userData.badge as THREE.Sprite | null;
         if (badge) {
-          const [w, h] = (badge.userData.px as [number, number]).map((n) => n * g.scale.x);
+          const [w, h] = (badge.userData.px as [number, number]).map((n) => n * g.scale.x * ((badge.userData.zoom as number | undefined) ?? 1));
           const at = onScreen(g, 0, badge.position.y, 0);
           others.push({ x: at.x, y: at.y - h / 2, w, h });
         }

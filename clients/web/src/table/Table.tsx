@@ -41,9 +41,9 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
-import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
+import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
-import { awaitingMe } from "./awaiting";
+import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
 import { armyPoints, rosterStage, sealedArmy, type RosterStage } from "./roster";
@@ -70,6 +70,7 @@ import { canAttackDoor, doorObjects, doorOpening, objectHost, objectParts, withO
 import { HeroVitals, HeroWeapons } from "./HeroVitals";
 import { armyList, PlanBuilder, rosterFor } from "./PlanBuilder";
 import { PosePicker, type LandingControl } from "./PosePicker";
+import { GoalBoard } from "./GoalBoard";
 import { cratesOwed, type Purse } from "./purse";
 import { terrainNow } from "./terrain";
 import { TOKEN_ICONS, iconInk, tokenDefMap, tokenIconKind } from "./tokenIcons";
@@ -286,11 +287,11 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
   const commanding = live.mode === "campaign" && live.you === "p1" && Boolean(live.story) && !live.story?.result && !settled;
-  const hasMission = (live.story?.objectives.length ?? 0) > 0 || (live.story?.revealedEvents?.length ?? 0) > 0 || Boolean(scenarioNotes) || commanding;
-  // 任务目标和剧本控制收进顶栏的“目标”，不再单开左栏，把宽度留给地图。
+  // 任务目标常驻在右栏（GoalBoard）；公开的事件、只有自己知道的剧情和剧本控制收进顶栏的“任务”，都没有就不摆这个钮。
+  const hasMission = live.story ? (live.story.revealedEvents?.length ?? 0) > 0 || secretEvents(live).length > 0 || commanding : Boolean(scenarioNotes);
   const mission = (
     <>
-      <MissionPanel view={live} pkg={pkg} book={storyBook} me={me} />
+      <MissionPanel view={live} pkg={pkg} />
       <StoryControls view={live} pkg={pkg} actions={actions} />
     </>
   );
@@ -1587,6 +1588,7 @@ export function Table({ view: live, pkg, actions, connection, pings, purse = nul
       </main>
       <SeatPanel side="near" planning={planning} onPlanning={setPlanning} adding={adding} onAdding={setAdding} purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} queryPlays={actions.queryCommandPlays} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <aside className="side-right">
+        <GoalBoard view={live} me={me} name={seatName} tokenDefs={tokenDefs} isHero={(id) => units.get(id)?.strain != null} />
         <Log view={live} online={connection === "online"} onChat={actions.chat} />
       </aside>
       {armiesShown && <ArmyReveal view={live} pkg={pkg} units={units} onClose={closeArmies} />}
@@ -1625,12 +1627,12 @@ function TopBar(p: {
   /** 指挥官方才有：翻开整份剧本。 */
   onScript?: () => void;
   locked: boolean;
-  /** 任务目标和指挥官方的剧本控制，点“目标”展开。 */
+  /** 公开的事件、指挥官方的剧本控制，或者遭遇战的场景说明：点开才看。 */
   mission: ReactNode;
 }) {
   const { view } = p;
   const [goals, setGoals] = useState(false);
-  // “目标”展开后会盖住状态条左半边（选组的按钮就在那里）：按 Esc 或点它外面就收起。
+  // 展开后会盖住状态条左半边（选组的按钮就在那里）：按 Esc 或点它外面就收起。
   const brandRef = useDismiss<HTMLDivElement>(goals, () => setGoals(false));
   return (
     <header className="topbar">
@@ -1649,7 +1651,7 @@ function TopBar(p: {
         )}
         {p.mission && (
           <button className={goals ? "ghost brief-open on" : "ghost brief-open"} aria-expanded={goals} onClick={() => setGoals((v) => !v)}>
-            目标
+            {view.story ? "任务" : "目标"}
           </button>
         )}
         {goals && p.mission && <div className="goals-pop">{p.mission}</div>}
@@ -2182,6 +2184,7 @@ function StatusHud({
       </div>
     );
   const mineChoice = Boolean(view.action?.choice?.id);
+  const lead = roster ? null : leadOf(view, name);
   return (
     <div ref={hudRef} className={mineChoice ? "status-hud choosing" : "status-hud"}>
       {prompt && (
@@ -2194,9 +2197,11 @@ function StatusHud({
       ) : (
         <span className="hud-round">
           {/* key 跟着回合：换轮时数字重新挂上，跳一下；进房间、刷新时不跳。 */}
-          第 <b key={view.round} className={view.round === firstRound.current ? undefined : "turned"}>{view.round}</b> 回合
+          第 <b key={view.round} className={view.round === firstRound.current ? undefined : "turned"}>{view.round}</b>
+          {view.story?.roundLimit ? `/ ${view.story.roundLimit} 回合` : "回合"}
         </span>
       )}
+      {lead && <span className={`hud-lead ${lead.who} ${lead.mine ? "mine" : "foe"}`}>{lead.text}</span>}
       {/* 有棋子在行动时名字就在旁边，激活阶段不再写：1440 宽时省下的位置正好让状态条留在一行。 */}
       {phased && !status && !deployWindow && (view.statusStarting || !view.action?.figureId) && (
         <span className={view.statusStarting ? "hud-phase status p1" : "hud-phase"}>{phaseName(view)}</span>
@@ -2297,7 +2302,6 @@ function StatusHud({
           ) : view.you === turn ? (
             // 轮到自己：能开始激活的组直接列成按钮，不用去下面组卡上找。有 action 时按服务器给的候选组。
             <span className={`hud-turn ${turn}`}>
-              轮到你激活
               <span className="hud-btns">
                 {view.groups
                   .filter((g) => startable(view, g))
@@ -2317,9 +2321,7 @@ function StatusHud({
                 </button>
               )}
             </span>
-          ) : (
-            <span className={`hud-turn ${turn} wait`}>{view.you === null ? `轮到${name(turn)}激活` : `等${name(turn)}激活`}</span>
-          )
+          ) : null
         ) : (
           <span className="hud-turn done">
             {turnKnown(view) ? "本轮都激活完了" : "都激活过了"}
@@ -2429,7 +2431,7 @@ function StatusHud({
       {/* 任务或遭遇战结束后不再问负伤：只到任务结束为止的生命加成到期，英雄会刚好满伤，但这时确认已经没有意义。 */}
       {!ended && <DefeatAsk view={view} units={units} run={run} />}
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onHoverRegion={onHoverRegion} run={run} />}
-      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} cards={pkg.cards} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} at={choiceAt} landing={landing} bare={lead !== null} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -2644,6 +2646,7 @@ function ChoicePanel({
   onHover,
   at,
   landing,
+  bare = false,
 }: {
   view: TableView;
   dice: DieDef[];
@@ -2654,6 +2657,8 @@ function ChoicePanel({
   onHover: (optionId: string | null) => void;
   at: (optionId: string) => { x: number; y: number } | null;
   landing?: LandingControl;
+  /** 外面已经写了在等谁：等对方时只剩来源要说，没有来源就什么都不画。 */
+  bare?: boolean;
 }) {
   // 鼠标指着（或键盘停在）哪个选项。上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
   const [hot, setHot] = useState<string | null>(null);
@@ -2826,10 +2831,11 @@ function ChoicePanel({
     );
   }
   const who = view.action?.waitingFor ?? view.action?.activeSeat ?? null;
+  if (bare && !choice.source) return null;
   // 来源公开时（#1169）等待方也看得到在选哪张牌、哪个单位的效果。
   return (
     <div className={`choice-panel wait ${who ?? ""}`} onMouseLeave={() => setPeek(null)}>
-      {who ? `等${name(who)}选择` : "等对方选择"}
+      {!bare && `等${who ? name(who) : "对方"}${choice.waitText ?? "选择"}`}
       {choice.source && <ChoiceSourceTag source={choice.source} cards={cards} peeked={peek?.def} onPeek={setPeek} />}
       {bigCard}
     </div>
@@ -3095,10 +3101,9 @@ function ActivationStatus({
   if (byFigure && !current)
     return (
       <span className={`hud-active ${act.seat}`}>
-        {mine ? "" : "对方："}
         {groupBase}
         {paren([groupNo, standInName, done > 0 && `${done}/${total} 已激活`])}
-        {mine && nexts.length > 0 ? "，选下一枚" : !mine && "，正在选下一枚"}
+        {nexts.length > 0 && "，选下一枚"}
         {mine &&
           nexts.map((f) => (
             <button key={f.id} className="hud-pick" onClick={() => void run({ type: "activation.figure", figureId: f.id })}>
@@ -3173,7 +3178,6 @@ function ActivationStatus({
   const stuck = move && !move.enabled && move.reason ? `，${move.reason}` : "";
   return (
     <span className={`hud-active ${act.seat}`}>
-      {mine ? "" : "对方："}
       {current ? figureName(current, units, false) : groupBase}
       {paren([current ? groupNumber(current) : groupNo, standInName, current && total > 1 && `第 ${done + 1}/${total} 个`])}
       {current?.flags.incapacitated && <span className="face-tag">失去行动能力</span>}
@@ -3183,13 +3187,6 @@ function ActivationStatus({
       ) : (
         <span className="act-left">剩 {actionsLeft} 行动</span>
       )}
-      {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
-      {(view.action?.movementPoints ?? 0) > 0 && (
-        <span className="act-left">
-          移动 <b>{view.action!.movementPoints}</b> 点{stuck}
-        </span>
-      )}
-      {(view.action?.strainMoveUses ?? 0) > 0 && <span className="act-left">疲劳换点 {view.action!.strainMoveUses}/2</span>}
       <span className="act-pips">
         {Array.from({ length: pips }, (_, i) => {
           const left = i < actionsLeft;
@@ -3204,11 +3201,18 @@ function ActivationStatus({
           );
         })}
       </span>
+      {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
+      {(view.action?.movementPoints ?? 0) > 0 && (
+        <span className="act-left">
+          移动 <b>{view.action!.movementPoints}</b> 点{stuck}
+        </span>
+      )}
+      {(view.action?.strainMoveUses ?? 0) > 0 && <span className="act-left">疲劳换点 {view.action!.strainMoveUses}/2</span>}
       {/* 能点的动作收成一组：窄屏时整组换到下一行，不跟着名字和行动数挤出屏幕（界面检查第 7 条）。 */}
       <span className="hud-btns">
         {showButtons &&
           actions.map((b) => (
-            <button key={b.type} className={b.type === "rest" ? "hud-end" : "hud-act"} disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
+            <button key={b.type} className="hud-act" disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
               {b.label}
               {b.note && <small>{b.note}</small>}
             </button>
@@ -3272,55 +3276,37 @@ function ActivationStatus({
 }
 
 /**
- * 左栏的任务目标：战役任务列出双方现在能看到的目标（自己一方在前），后面跟着提前公开的事件（#705，按公开先后）；
- * 遭遇战和其他房间显示场景说明。指挥官方的剧本控制紧跟在下面（StoryControls）。
+ * 只有自己看得到的剧情（#1203，比如“1 号终端是蓝色”）：弹过就只能翻日志找，列在这里随时能看，也提醒这条对方不知道。
+ * 指挥官方那边没有正文的只是流程步骤（“轮末蔓延一处火点”），结果双方在地图上都看得见，不列。每回合都来一次的同名事件只留最近一条。
  */
-function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPackage; book: Storybook | null; me: Seat }) {
-  const objectives = view.story?.objectives ?? [];
-  const revealed = [...(view.story?.revealedEvents ?? [])].sort((a, b) => a.seq - b.seq);
-  // 只有自己看得到的剧情（#1203，比如“1 号终端是蓝色”）：弹过就只能翻日志找，列在这里随时能看，也提醒这条对方不知道。
-  // 指挥官方那边没有正文的只是流程步骤（“轮末蔓延一处火点”），结果双方在地图上都看得见，不列。每回合都来一次的同名事件只留最近一条。
+function secretEvents(view: TableView) {
   const mine = (view.story?.events ?? []).filter((e) => e.onlySeat && e.onlySeat === view.you && (e.text || e.onlySeat === "p2"));
-  const secret = [...new Map(mine.sort((a, b) => a.seq - b.seq).map((e) => [storyZh(e.title), e])).values()];
-  if (view.story && (objectives.length > 0 || revealed.length > 0 || secret.length > 0)) {
+  return [...new Map(mine.sort((a, b) => a.seq - b.seq).map((e) => [storyZh(e.title), e])).values()];
+}
+
+/** 顶栏点开的任务说明：战役任务列提前公开的事件（#705，按公开先后）和只有自己知道的剧情；遭遇战和其他房间显示场景说明。 */
+function MissionPanel({ view, pkg }: { view: TableView; pkg: ContentPackage }) {
+  if (view.story) {
+    const revealed = [...(view.story.revealedEvents ?? [])].sort((a, b) => a.seq - b.seq);
+    const secret = secretEvents(view);
+    const events = (list: { id: string; title: StoryText; text?: StoryText | null }[]) => (
+      <ul className="mission-events">
+        {list.map((e) => (
+          <li key={e.id}>
+            <b>{storyZh(e.title)}</b>
+            {e.text && <span>{storyZh(e.text)}</span>}
+          </li>
+        ))}
+      </ul>
+    );
+    if (!revealed.length && !secret.length) return null;
     return (
       <section className="mission">
-        <h3>目标</h3>
-        {[me, otherSeat(me)].map((s) => {
-          const list = objectives.filter((o) => o.seat === s);
-          if (!list.length) return null;
-          return (
-            <div key={s} className={`mission-side ${s}`}>
-              <h4>{book ? sideName(book, s) : view.seats[s].label}</h4>
-              <ul>
-                {list.map((o) => (
-                  <li key={o.id}>{storyZh(o)}</li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-        {revealed.length > 0 && (
-          <ul className="mission-events">
-            {revealed.map((e) => (
-              <li key={e.id}>
-                <b>{storyZh(e.title)}</b>
-                <span>{storyZh(e.text)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {revealed.length > 0 && events(revealed)}
         {secret.length > 0 && (
           <>
             <h3>对方看不到</h3>
-            <ul className="mission-events">
-              {secret.map((e) => (
-                <li key={e.id}>
-                  <b>{storyZh(e.title)}</b>
-                  {e.text && <span>{storyZh(e.text)}</span>}
-                </li>
-              ))}
-            </ul>
+            {events(secret)}
           </>
         )}
       </section>

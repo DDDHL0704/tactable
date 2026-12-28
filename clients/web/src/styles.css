@@ -623,8 +623,31 @@ select {
     flex: none;
     height: max(420px, 72vh);
   }
+  /* 手机上目标提到顶栏下面，不用翻到日志那里才看得到；日志照旧在最后。 */
   .table > .side-right {
+    display: contents;
+  }
+  .table > .topbar {
+    order: -2;
+  }
+  .side-right > .goals {
+    order: -1;
+    max-height: none;
+    padding: 8px 14px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .side-right > .goals .goal-side {
+    grid-template-columns: auto 1fr;
+    gap: 0 8px;
+  }
+  .side-right > .goals .goal-side h4 {
+    line-height: 1.6;
+  }
+  .side-right > .log-box {
     min-height: 60vh;
+    padding-top: 10px;
+    background: var(--panel);
   }
 }
 
@@ -3152,26 +3175,14 @@ button.initiative:hover {
   fill: #fff;
   font: 700 9px var(--font-num);
 }
-.figure-hp rect {
-  fill: #0f1115;
-  stroke: rgba(255, 255, 255, 0.22);
-  stroke-width: 1;
-}
-.figure-hp text {
-  font: 700 9.5px var(--font-num);
-}
 /* 关着的门上的锁和剩余生命，和棋子的生命小牌一个样子；点它等于点门。 */
 .door-badge {
   cursor: pointer;
 }
-.door-badge rect {
+.door-badge .door-lock {
   fill: #0f1115;
   stroke: rgba(255, 255, 255, 0.22);
   stroke-width: 1;
-}
-.door-badge text {
-  font: 700 9.5px var(--font-num);
-  text-anchor: middle;
 }
 .lock-glyph path {
   fill: none;
@@ -3369,10 +3380,6 @@ button.initiative:hover {
   pointer-events: none;
 }
 /* 可攻击标记物的生命小牌，字号和颜色不跟标记物上的字。 */
-.token .figure-hp text {
-  fill: var(--hp);
-  font: 700 9.5px var(--font-num);
-}
 
 .los {
   stroke: var(--accent);
@@ -5752,11 +5759,74 @@ a.button.primary {
 .side-right > .log-box {
   flex: 1;
 }
-.side-right > .story-pending,
-.side-right > .mission {
+/* 任务目标：常驻在日志上面。一方一行，名字在左、目标在右；下面一条线隔开的是地图上打得坏的东西还剩多少。 */
+.goals {
   flex: none;
-  max-height: 34%;
+  max-height: 46%;
   overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 2px 16px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.goals p {
+  margin: 0;
+}
+.goal-side {
+  display: grid;
+  gap: 2px;
+  padding-left: 10px;
+  border-left: 3px solid var(--seat);
+}
+.goal-side h4 {
+  margin: 0;
+  font: 600 12px/1.4 var(--font-ui);
+  color: var(--seat);
+}
+.goal-count {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  color: var(--text-2);
+}
+.goals b {
+  font: 700 16px/1.2 var(--font-num);
+  color: var(--text);
+}
+.goals b.hurt {
+  color: var(--accent);
+}
+.goals b small {
+  margin-left: 2px;
+  font: 600 13px/1 var(--font-ui);
+  color: var(--text-2);
+}
+.goal-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--line-2);
+}
+.goal-bar i {
+  display: block;
+  height: 100%;
+  background: var(--seat);
+}
+.goal-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+}
+.goal-hp {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-left: 10px;
 }
 .mission {
   padding: 4px 16px;
@@ -5771,12 +5841,6 @@ a.button.primary {
   letter-spacing: 0.24em;
   color: var(--accent);
 }
-.mission h4 {
-  margin: 0 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--seat);
-}
 .mission p {
   margin: 0;
 }
@@ -5785,11 +5849,6 @@ a.button.primary {
   padding-left: 16px;
   display: grid;
   gap: 4px;
-}
-.mission-side ul {
-  border-left: 2px solid color-mix(in srgb, var(--seat) 60%, transparent);
-  list-style: none;
-  padding-left: 9px;
 }
 /* 提前公开的事件（#705）：不属于哪一方，标题一行、说明照原文换行。 */
 .mission .mission-events {
@@ -5864,6 +5923,11 @@ a.button.primary {
 .hud-end {
   padding: 3px 10px;
   font-size: 12px;
+}
+/* 状态条的大字和阵营色不传给次要按钮，暗色阵营的小字看不清。 */
+.hud-end:not(.primary, .danger) {
+  font: 600 13px var(--font-ui);
+  color: var(--text);
 }
 /* 行动用完后的“结束激活”“换下一个”：状态条里最显眼的一个，比旁边的动作按钮大一号。 */
 .hud-end.hud-next {
@@ -6089,13 +6153,6 @@ button:disabled .deploy-cost {
 .hud-act:hover {
   background: var(--seat-soft);
 }
-.hud-turn.wait {
-  color: var(--muted);
-  font-weight: 500;
-}
-.hud-turn.wait::before {
-  display: none;
-}
 .hud-values {
   display: inline-flex;
   gap: 10px;
@@ -6210,12 +6267,10 @@ button:disabled .deploy-cost {
   box-shadow: var(--plate), inset 6px 0 0 var(--line-2), 0 8px 20px rgba(0, 0, 0, 0.45);
   backdrop-filter: none;
 }
-.status-hud:has(.hud-pick),
-.status-hud:has(.hud-act) {
+.status-hud:has(.hud-lead.mine) {
   box-shadow: var(--plate), inset 6px 0 0 var(--accent), inset 0 2px 0 var(--accent), 0 8px 20px rgba(0, 0, 0, 0.45);
 }
-.status-hud:has(.hud-turn.wait),
-.status-hud:has(.hud-active:not(:has(.hud-act))) {
+.status-hud:has(.hud-lead.foe) {
   background: var(--bg);
 }
 .hud-round {
@@ -6253,9 +6308,19 @@ button:disabled .deploy-cost {
   font: 400 21px/1.2 var(--font-display);
   letter-spacing: 0.02em;
 }
-.hud-turn.wait {
-  font: 500 15px var(--font-ui);
-  color: var(--text-2);
+/* 打头的一句：等我是信号黄实底，等对方只描对方颜色的边，隔着屏幕也分得清该谁动。 */
+.hud-lead {
+  padding: 5px 12px;
+  border: 1px solid var(--seat);
+  border-radius: var(--radius);
+  border-left-width: 5px;
+  font: 700 16px/1.2 var(--font-ui);
+  color: var(--text);
+}
+.hud-lead.mine {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .act-left {
   font: 600 15px var(--font-num);

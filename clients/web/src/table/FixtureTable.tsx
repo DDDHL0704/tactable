@@ -11,14 +11,14 @@ import { landView, missionPackage, missionPurse, missionView, walkView, withRout
  * #/fixture/inserted 是插入行动（移动后接着攻击，#323）；加 /p2 看另一方只剩“等红方选择”。
  * #/fixture/mission 是有剧本的任务：四名英雄带牌，看常驻状态和指挥官方的剧本。
  * #/fixture/mission/walk 是其中一名英雄正要移动，看每格的花费和沿路走的动画。
- * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向。
+ * #/fixture/mission/land 是指挥官方正要放一架占两格的机枪，看整个底座的预览和换朝向；加 /p2 看另一方写着在等什么。
  */
 export function FixtureTable() {
   const mission = location.hash.startsWith("#/fixture/mission");
   const [view, setView] = useState(() => {
     const hash = location.hash;
     if (hash.endsWith("/walk")) return walkView();
-    if (hash.endsWith("/land")) return landView();
+    if (hash.includes("/land")) return { ...landView(), you: hash.endsWith("/p2") ? ("p2" as const) : ("p1" as const) };
     if (mission) return missionView(hash.endsWith("/p2") ? "p2" : "p1");
     const base = hash.startsWith("#/fixture/campaign") ? fixtureCampaignView : hash.startsWith("#/fixture/inserted") ? fixtureInsertedView : fixtureView;
     return location.hash.endsWith("/p2") ? { ...base, you: "p2" as const } : base;
@@ -48,6 +48,6 @@ export function FixtureTable() {
   };
   // 和服务器一样，待选的选项只发给选择方；另一方只知道有几项。
   const choice = view.action?.choice;
-  const shown = view.action && choice && view.action.waitingFor !== view.you ? { ...view, action: { ...view.action, choice: { optionCount: choice.optionCount } } } : view;
+  const shown = view.action && choice && view.action.waitingFor !== view.you ? { ...view, action: { ...view.action, choice: { optionCount: choice.optionCount, waitText: choice.waitText } } } : view;
   return <Table view={shown} pkg={mission ? missionPackage : fixturePackage} actions={actions} connection="online" pings={pings} purse={mission ? missionPurse : null} />;
 }

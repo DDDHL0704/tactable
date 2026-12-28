@@ -1,4 +1,4 @@
-import type { ChoiceView, TableView } from "../api/types";
+import type { ChoiceView, Seat, TableView } from "../api/types";
 import { inStatusPhase, option, storyDeploySeat, whoseTurn } from "./activation";
 import { rosterAwaiting, rosterStage } from "./roster";
 
@@ -34,4 +34,19 @@ export function awaitingMe(view: TableView): string | null {
   const turn = whoseTurn(view);
   if (turn) return turn === me ? "轮到你" : null;
   return view.mode === "campaign" && me === "p1" ? "等你结束回合" : null;
+}
+
+/**
+ * 状态条打头的一句：现在等谁、等他做什么。激活阶段和待选才有；开场、部署窗口、状态阶段状态条各有自己的写法，返回 null。
+ * mine 是等我。旁观者两边都按“等某方”写。
+ */
+export function leadOf(view: TableView, name: (s: Seat) => string): { who: Seat; mine: boolean; text: string } | null {
+  if (view.campaignTaskStatus === "settled" || view.story?.result || view.skirmishResult) return null;
+  const choice = view.action?.choice;
+  const lead = (who: Seat | null | undefined, mine: string, theirs: string) => (who ? { who, mine: who === view.you, text: who === view.you ? mine : `等${name(who)}${theirs}` } : null);
+  if (choice) return lead(view.action!.waitingFor ?? view.action!.activeSeat, "轮到你选", choice.waitText ?? "选择");
+  if (storyDeploySeat(view) || inStatusPhase(view) || view.action?.phase === "status") return null;
+  if (view.activation) return lead(view.activation.seat, "轮到你", "行动");
+  if (!view.figures.some((f) => f.x !== null && !f.defeated)) return null;
+  return lead(whoseTurn(view), "轮到你激活", "激活");
 }

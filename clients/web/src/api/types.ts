@@ -779,6 +779,8 @@ export type TargetRegion = { id: string; label: string; cells: { x: number; y: n
 export type ChoiceSource = { kind: "card" | "unit" | "condition" | "mission"; id: string; label: string };
 export type ChoiceView = {
   optionCount: number;
+  /** 发给不选的一方：对方在选什么，一句能公开的话；牵涉暗牌、手牌时没有。 */
+  waitText?: string | null;
   id?: string;
   kind?: string;
   prompt?: string;

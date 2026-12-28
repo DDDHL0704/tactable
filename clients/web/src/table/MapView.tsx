@@ -750,6 +750,7 @@ export function MapView(props: MapViewProps) {
           )}
           {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
           <g className="hp-bars">
+            {props.tokens.map((t) => t.health != null && <TokenLife key={t.id} token={t} faded={dragging === t.id} zoom={view.k} place={tokenPlace.get(t.id)} />)}
             {byArea.map((f) => {
               // 上限读补偿后的 figures[].health，没发时按单位定义。
               const health = maxHealth(f, props.units.get(f.unitDefId));
@@ -759,7 +760,7 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.regions && <Regions regions={props.regions} names />}
-          {props.doors && <DoorBadges doors={props.doors} hints={props.hints} />}
+          {props.doors && <DoorBadges doors={props.doors} hints={props.hints} zoom={view.k} />}
           {/* 放门的位置压在棋子上面画：站在门边的棋子不挡点。 */}
           {props.doorPick && <DoorPick pick={props.doorPick} />}
           {props.moments?.hurt.map((h) => (
@@ -1053,24 +1054,29 @@ export function DoorHits({ map, hints }: { map: MapDef; hints?: MapHint[] }) {
  * 门边常站着棋子，小牌压在棋子上面画，免得被挡住。
  * 开着的门不能攻击、锁也不起作用，不标。
  */
-function DoorBadges({ doors, hints }: { doors: DoorObject[]; hints?: MapHint[] }) {
+function DoorBadges({ doors, hints, zoom }: { doors: DoorObject[]; hints?: MapHint[]; zoom: number }) {
   return (
     <g>
       {doors
         .filter((d) => !d.open && (d.shut || d.health !== null))
         .map((d) => {
           const hp = d.health === null ? null : Math.max(0, d.health - d.damage);
-          const w = (d.shut ? 14 : 0) + (hp === null ? 0 : 16) + (d.shut && hp !== null ? 2 : 0);
+          const h = barFont(zoom) + 2;
           const hint = edgeHint(hints, d.edgeIds[0]);
           return (
             <g key={d.id} className="door-badge" data-door={d.edgeIds[0]} transform={`translate(${d.cx * CELL} ${d.cy * CELL})`}>
               {hint && <title>{hint}</title>}
-              <rect x={-w / 2 - 3} y={-8} width={w + 6} height={16} rx={8} />
-              {d.shut && <LockGlyph x={-w / 2 + 7} />}
+              {d.shut && (
+                <>
+                  <rect className="door-lock" x={-10} y={-8} width={20} height={16} rx={8} />
+                  <LockGlyph x={0} />
+                </>
+              )}
+              {/* 有锁时生命写在锁下面，两样都看得清。 */}
               {hp !== null && (
-                <text x={w / 2 - 8} y={4} fill={hpColor(d.health! > 0 ? hp / d.health! : 1)}>
-                  {hp}
-                </text>
+                <g className="hp-bar">
+                  <LifeBar cx={0} y={d.shut ? 7 : -h / 2} w={34} hp={hp} max={d.health!} zoom={zoom} />
+                </g>
               )}
             </g>
           );
@@ -1357,12 +1363,6 @@ export function hpBarColor(ratio: number) {
   return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * (t - i))).join(",")})`;
 }
 
-function hpColor(ratio: number) {
-  if (ratio > 0.6) return "var(--hp-high)";
-  if (ratio > 0.3) return "var(--hp-mid)";
-  return "var(--hp-low)";
-}
-
 /**
  * 同一格上叠着的 1×1 棋子（开放落点允许叠放）：缩小后在格子里散开，每个都看得见、点得到。
  * 返回要挪的棋子相对格子中心的偏移和缩放（格子单位），没叠的不在表里。2D、3D 共用。
@@ -1556,28 +1556,58 @@ function FigureMark(p: {
  * 单独一层画在所有棋子和标记物上面，不会被相邻格的棋子压住；不接点击（.hp-bars），点它等于点下面的棋子。
  * 同格叠放时跟棋子用同一个偏移和缩放。
  */
+/** 一条生命：按剩余比例填色，中间写“3/7”。棋子、标记物、门用同一种，一眼认得出是生命。cx 是中线，y 是上沿。 */
+function LifeBar({ cx, y, w, hp, max, zoom }: { cx: number; y: number; w: number; hp: number; max: number; zoom: number }) {
+  const font = barFont(zoom);
+  const h = font + 2;
+  const ratio = max > 0 ? hp / max : 1;
+  return (
+    <>
+      <rect className="hp-bar-track" x={cx - w / 2} y={y} width={w} height={h} rx={3} />
+      {hp > 0 && <rect x={cx - w / 2 + 1.5} y={y + 1.5} width={(w - 3) * ratio} height={h - 3} rx={2} fill={hpBarColor(ratio)} />}
+      <text x={cx} y={y + h / 2 + font * 0.36} fontSize={font}>
+        {hp}/{max}
+      </text>
+    </>
+  );
+}
+
+// 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
+const barFont = (zoom: number) => Math.min(12, Math.max(8, 8 / zoom));
+
+/** 标记物的生命条，贴在标记下沿，画在最上面一层。和棋子同格时标记缩在格角，条不跟着缩，摆在小图标靠格子中间的一侧。 */
+function TokenLife({ token, faded, zoom, place }: { token: Token; faded: boolean; zoom: number; place?: { dx: number; dy: number; s: number; top: boolean } }) {
+  const font = barFont(zoom);
+  const x = (token.x + 0.5 + (place?.dx ?? 0)) * CELL;
+  const y = (token.y + 0.5 + (place?.dy ?? 0)) * CELL;
+  const r = 15 * (place?.s ?? 1);
+  const w = place ? 30 : 34;
+  const beside = place?.top ? (r + 1 + w / 2) * (place.dx < 0 ? 1 : -1) : 0;
+  return (
+    <g className={faded ? "hp-bar faded" : "hp-bar"} data-life={token.id}>
+      <LifeBar
+        cx={x + beside}
+        y={beside ? y - font / 2 - 1 : Math.min(y + r + 6, (token.y + 1) * CELL - font - 3)}
+        w={w}
+        hp={Math.max(0, token.health! - (token.damage ?? 0))}
+        max={token.health!}
+        zoom={zoom}
+      />
+    </g>
+  );
+}
+
 function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
   const { figure: f, health, place, faded } = p;
   const w = f.w * CELL;
   const cx = f.x! * CELL + w / 2;
   const cy = (f.y! + f.h / 2) * CELL;
-  const hp = Math.max(0, health - f.damage);
-  const ratio = hp / health;
-  const bw = Math.min(w - 8, 60);
-  // 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
-  const font = Math.min(12, Math.max(8, 8 / p.zoom));
-  const bh = font + 2;
   // 底边压在本格顶部的空白里，往上伸进上一格底部的空白，不挡编号和状态点。
-  const x = cx - bw / 2;
-  const y = f.y! * CELL + 2 - bh;
+  const y = f.y! * CELL - barFont(p.zoom);
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g className={faded ? "hp-bar faded" : "hp-bar"} data-hp={f.id} transform={transform}>
-      <rect className="hp-bar-track" x={x} y={y} width={bw} height={bh} rx={3} />
-      {hp > 0 && <rect x={x + 1.5} y={y + 1.5} width={(bw - 3) * ratio} height={bh - 3} rx={2} fill={hpBarColor(ratio)} />}
-      <text x={cx} y={y + bh / 2 + font * 0.36} fontSize={font}>
-        {hp}/{health}
-      </text>
+      <LifeBar cx={cx} y={y} w={Math.min(w - 8, 60)} hp={Math.max(0, health - f.damage)} max={health} zoom={p.zoom} />
     </g>
   );
 }
@@ -1598,7 +1628,6 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
   const icon = look.known && !look.image && token.faceUp ? tokenIconKind(def) : null;
   // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
   const label = tokenName({ ...token, faceUp: true }, def);
-  const hp = token.health != null ? Math.max(0, token.health - (token.damage ?? 0)) : null;
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g
@@ -1619,14 +1648,6 @@ function TokenMark(p: { token: Token; def: TokenDef | undefined; faded: boolean;
         <text x={cx} y={cy + 4.5}>
           {look.known ? label.slice(0, 1) : "?"}
         </text>
-      )}
-      {hp !== null && (
-        <g className="figure-hp">
-          <rect x={cx - 9} y={cy + r - 5} width={18} height={12} rx={6} />
-          <text x={cx} y={cy + r + 4.5} style={{ ["--hp" as string]: hpColor(token.health! > 0 ? hp / token.health! : 1) }}>
-            {hp}
-          </text>
-        </g>
       )}
       {/* 身上的标记（#421）：右上角菱形写总枚数（底下中间是生命），悬停看每种的名字和数量。 */}
       {token.markers?.length ? (

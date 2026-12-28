@@ -1,0 +1,93 @@
+// 常驻的任务目标：双方各自怎么赢、还差多少，加上地图上打得坏的物件各剩多少生命。
+
+import { otherSeat, type Seat, type TableView, type TokenDef } from "../api/types";
+import { storyZh } from "../campaign/story";
+import { tokenName } from "./labels";
+
+/** 地图上有生命的标记按名字归在一起；生命一样的合写一次，受伤的排前面。 */
+export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): { name: string; left: number; hp: { now: number; max: number; count: number }[] }[] {
+  const groups = new Map<string, Map<string, { now: number; max: number; count: number }>>();
+  for (const t of view.tokens) {
+    // 盖着的不说是什么；打满伤害还留在原地的不算剩下的。
+    if (t.health == null || !t.faceUp || t.incapacitated) continue;
+    const now = Math.max(0, t.health - (t.damage ?? 0));
+    const name = tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined);
+    const hp = groups.get(name) ?? new Map();
+    const key = `${now}/${t.health}`;
+    hp.set(key, { now, max: t.health, count: (hp.get(key)?.count ?? 0) + 1 });
+    groups.set(name, hp);
+  }
+  return [...groups].map(([name, hp]) => {
+    const list = [...hp.values()].sort((a, b) => a.now / a.max - b.now / b.max);
+    return { name, left: list.reduce((n, h) => n + h.count, 0), hp: list };
+  });
+}
+
+/** 英雄里已经负伤（或退出）的有几位；不是战役就没有。 */
+export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => boolean): { down: number; all: number } | null {
+  const heroes = view.mode === "campaign" ? view.figures.filter((f) => f.owner === "p2" && isHero(f.unitDefId)) : [];
+  if (!heroes.length) return null;
+  return { down: heroes.filter((f) => f.flags.wounded || f.flags.withdrawn || f.defeated).length, all: heroes.length };
+}
+
+export function GoalBoard({ view, me, name, tokenDefs, isHero }: { view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean }) {
+  const objectives = view.story?.objectives ?? [];
+  const progress = view.story?.progress ?? [];
+  const sides = [me, otherSeat(me)].filter((s) => objectives.some((o) => o.seat === s) || progress.some((p) => p.seat === s));
+  if (!sides.length) return null;
+  const things = breakables(view, tokenDefs);
+  // 服务器给了进度就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
+  const wounded = progress.length ? null : woundedHeroes(view, isHero);
+  return (
+    <section className="goals" aria-label="任务目标">
+      {sides.map((s) => (
+        <div key={s} className={`goal-side ${s}`}>
+          <h4>{name(s)}</h4>
+          <div>
+            {objectives
+              .filter((o) => o.seat === s)
+              .map((o) => (
+                <p key={o.id}>{storyZh(o)}</p>
+              ))}
+            {progress
+              .filter((p) => p.seat === s)
+              .map((p, i) => (
+                <p key={i} className="goal-count">
+                  {storyZh(p.label)}
+                  <b>
+                    {p.done}/{p.total}
+                  </b>
+                  <span className="goal-bar">
+                    <i style={{ width: `${p.total > 0 ? Math.min(100, (p.done / p.total) * 100) : 0}%` }} />
+                  </span>
+                </p>
+              ))}
+          </div>
+        </div>
+      ))}
+      {(things.length > 0 || wounded) && (
+        <ul className="goal-facts">
+          {things.map((g) => (
+            <li key={g.name}>
+              {g.name}还剩 <b>{g.left}</b> 个
+              <span className="goal-hp">
+                生命
+                {g.hp.map((h) => (
+                  <b key={`${h.now}/${h.max}`} className={h.now < h.max ? "hurt" : undefined}>
+                    {h.now}/{h.max}
+                    {h.count > 1 && <small>×{h.count}</small>}
+                  </b>
+                ))}
+              </span>
+            </li>
+          ))}
+          {wounded && (
+            <li>
+              英雄负伤 <b className={wounded.down ? "hurt" : undefined}>{wounded.down}/{wounded.all}</b>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
