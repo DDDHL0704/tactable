@@ -27,6 +27,9 @@ function Glyph({ token, def }: { token: Token | undefined; def: TokenDef | undef
   );
 }
 
+/** 比较两句是不是同一句：句尾有没有句号不算。 */
+const plain = (text: string) => text.trim().replace(/。$/, "");
+
 /** onSeek：指着（或点了）目标里的一种东西，地图上把这几个框出来；hold 是点的，手指抬起后还要留一会儿。 */
 export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view: TableView; me: Seat; name: (s: Seat) => string; tokenDefs: Map<string, TokenDef>; isHero: (unitDefId: string) => boolean; onSeek: (ids: string[] | null, hold?: boolean) => void }) {
   const objectives = view.story?.objectives ?? [];
@@ -36,21 +39,26 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
   const things = breakables(view, tokenDefs);
   // 指挥官方的进度服务器给了就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
   const wounded = progress.some((p) => p.seat === "p1") ? null : woundedHeroes(view, isHero);
+  /** 英雄方的进度已经写了还差几个，下面就只写这些东西的生命，不把个数再说一遍。 */
+  const counted = (left: number) => progress.some((p) => p.seat === "p2" && p.total - p.done === left);
   return (
     <section className="goals" aria-label="任务目标">
-      {sides.map((s) => (
-        <div key={s} className={`goal-side ${s}`}>
-          <h4>{name(s)}</h4>
-          <div>
-            {objectives
-              .filter((o) => o.seat === s)
-              .map((o) => (
-                <p key={o.id}>{storyZh(o)}</p>
-              ))}
-            {progress
-              .filter((p) => p.seat === s)
-              .map((p, i) => (
-                <p key={i} className="goal-count">
+      {sides.map((s) => {
+        const goals = objectives.filter((o) => o.seat === s);
+        const counts = progress.filter((p) => p.seat === s);
+        // 进度没有另起名字时就是目标原文：数字直接跟在目标后面，不写两遍。
+        const same = (text: string, list: { text: string; textZh?: string }[]) => list.some((x) => plain(storyZh(x)) === plain(text));
+        return (
+          <div key={s} className={`goal-side ${s}`}>
+            <h4>{name(s)}</h4>
+            <div>
+              {goals
+                .filter((o) => !same(storyZh(o), counts.map((p) => p.label)))
+                .map((o) => (
+                  <p key={o.id}>{storyZh(o)}</p>
+                ))}
+              {counts.map((p, i) => (
+                <p key={i} className={same(storyZh(p.label), goals) ? "goal-count main" : "goal-count"}>
                   {storyZh(p.label)}
                   <b>
                     {p.done}/{p.total}
@@ -60,9 +68,10 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
                   </span>
                 </p>
               ))}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {(things.length > 0 || wounded) && (
         <ul className="goal-facts">
           {things.map((g) => {
@@ -81,7 +90,12 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
                 >
                   <Glyph token={token} def={token?.defId ? tokenDefs.get(token.defId) : undefined} />
                   <span>
-                    {g.name}还剩 <b>{g.left}</b> 个
+                    {g.name}
+                    {!counted(g.left) && (
+                      <>
+                        还剩 <b>{g.left}</b> 个
+                      </>
+                    )}
                   </span>
                   <span className="goal-hp">
                     生命

@@ -5897,6 +5897,9 @@ a.button.primary {
   gap: 2px 8px;
   color: var(--text-2);
 }
+.goal-count.main {
+  color: inherit;
+}
 .goals b {
   font: 700 16px/1.2 var(--font-num);
   color: var(--text);
@@ -6478,7 +6481,7 @@ button:disabled .deploy-cost {
 }
 .hud-pick,
 .hud-act {
-  padding: 6px 16px;
+  padding: 6px 12px;
   font: 600 14px var(--font-ui);
   background: var(--panel-3);
   border-color: var(--line-2);
@@ -6779,6 +6782,19 @@ button:disabled .deploy-cost {
   .choice-panel.mine .choice-options button {
     min-width: 0;
     padding-inline: 12px;
+  }
+  /* 正在行动时也只占两行：名字、行动数和按钮跟着“轮到你”排，放不下的一个个往下排，不整组换行。 */
+  .status-hud {
+    gap: 6px 10px;
+  }
+  .hud-active {
+    display: contents;
+  }
+  .hud-btns > * + .hud-stop {
+    margin-left: 14px;
+  }
+  .status-hud .hud-effects > button {
+    max-width: 220px;
   }
 }
 @keyframes choice-in {

@@ -33,9 +33,17 @@ const board = (view) =>
 test("双方目标都写出来，自己一方在前；服务器给了进度就写做到几分之几", () => {
   const text = board(missionView("p2"));
   assert.match(text, /^英雄方 摧毁四台终端。 摧毁终端 1\/4 指挥官方 守到第 6 回合结束.* 英雄负伤 1\/4/);
-  assert.match(text, /终端还剩 3 个 生命 3\/7 7\/7 ×2/);
+  // 1/4 已经说了还差三台，下面只写它们的生命。
+  assert.match(text, /终端 生命 3\/7 7\/7 ×2/);
   // 进度里已经有负伤人数，不再写第二遍。
   assert.equal(text.match(/负伤/g).length, 2);
+});
+
+test("进度的名字就是目标原文时只写一遍，数字跟在后面", () => {
+  const v = missionView("p2");
+  const goal = v.story.objectives.find((o) => o.seat === "p2");
+  const progress = v.story.progress.map((p) => (p.seat === "p2" ? { ...p, label: { text: goal.text, textZh: goal.textZh } } : p));
+  assert.match(board({ ...v, story: { ...v.story, progress } }), /^英雄方 摧毁四台终端。 1\/4 指挥官方/);
 });
 
 test("服务器没给进度时，还是看得到剩几台、几位英雄负伤", () => {

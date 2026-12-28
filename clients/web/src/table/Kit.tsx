@@ -53,7 +53,8 @@ export function Kit({ face, view, pkg, stats, speed, onOpen }: { face: Face; vie
               <SurgeIcon />
               {s.cost}
             </b>
-            {surgeText(s, pkg.conditions)}
+            {/* 部署卡上的原文带方括号和句号，和英雄的写法统一。 */}
+            {surgeText(s, pkg.conditions).replace(/[【】]|。$/g, "")}
           </span>
         )),
       )}
