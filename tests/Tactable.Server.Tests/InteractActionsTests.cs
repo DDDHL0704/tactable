@@ -803,6 +803,34 @@ public sealed class InteractActionsTests
             ?.Values.Sum() ?? 0);
     }
 
+    [Theory]
+    [InlineData(1, 1, 0, 0.5, 0.5)]
+    [InlineData(2, 2, 0, 0.25, 1.0)]
+    [InlineData(2, 2, 1, 0.75, 2.0)]
+    public void PreviewCountsEveryFaceAndPriorSuccess(int dice, int required, int prior, double pass, double mean)
+    {
+        DieFace[] faces = [new(0, 0, 0, 0, 0, 0, null), new(0, 1, 0, 0, 0, 0, null)];
+        var odds = CheckOdds.Calculate(Enumerable.Repeat(faces, dice),
+            new("inspect", required, 0, 0, 0, false) { PriorRetained = prior });
+        Assert.Equal(pass, odds.Pass);
+        Assert.Equal(mean, odds.SuccessMean);
+        Assert.Equal(1, odds.Successes.Sum(item => item.P));
+        Assert.Equal(prior, odds.Successes[0].Value);
+    }
+
+    private static InteractionPreview Preview(RoomState room, object payload)
+    {
+        var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
+        RuleBatchContext Copy(RuleBatch batch)
+        {
+            var hooks = new RuleHooks();
+            BoardActions.RegisterInteractionHooks(hooks);
+            return new(room, Restore(room.Board), "p2", null, hooks, batch, preview: true);
+        }
+        var rules = Copy(new("查询"));
+        return new BoardActions(room, rules.Board, "p2", input, rules).PreviewInteraction(1, Copy);
+    }
+
     [Fact]
     public void TestBeforeRollAddsDiceToAnInteractionPool()
     {
@@ -815,13 +843,18 @@ public sealed class InteractActionsTests
                 $$"""{"type":"addDie","pool":"test","die":"{{extraDie}}","count":1}""", Database.Json)!]);
         room = room with { Package = room.Package with { Effects = [effect] } };
 
-        Apply(room, "interact", new
-        {
-            figureId = room.Board.Figures[0].Id,
-            target = new { kind = "token", id = room.Board.Tokens[0].Id }
-        });
-
+        var figure = room.Board.Figures[0];
+        room.Board.Activation = new(figure.GroupId, "p2", figure.Id, 2, []);
+        var payload = new { figureId = figure.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };
+        var preview = Preview(room, payload);
+        var check = Assert.IsType<CheckPreview>(Assert.Single(preview.Options).Check);
+        Assert.NotNull(check.Dice[1].Source);
+        Assert.Empty(room.Board.Rolls);
+        Apply(room, "interact", payload);
         var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(roll.Dice.Select(die => die.DieId), check.Dice.Select(die => die.DieId));
+        Assert.Equal(roll.Test!.Required, check.Required);
+        Assert.Equal(roll.Test.PriorRetained, check.PriorRetained);
         Assert.Equal(2, roll.Dice.Length);
         Assert.All(roll.Dice, die => Assert.Equal("test", die.Pool));
     }
@@ -1088,6 +1121,10 @@ public sealed class InteractActionsTests
         }, batch);
         Assert.Equal("interact.checkStrainReroll", batch.Choice!.Kind);
         var initialRoll = Assert.Single(board.Rolls);
+        var waiting = ActionProjection.Create(room with { PendingBatch = batch }, "p1").Choice!;
+        Assert.Equal(initialRoll.Id, waiting.RollId);
+        Assert.Equal("决定要不要重掷", waiting.WaitText);
+        Assert.Null(ActionProjection.Create(room with { PendingBatch = batch }, "p2").Choice!.WaitText);
         Assert.False(initialRoll.Applied);
         Assert.Null(initialRoll.Seed);
         Assert.Empty(board.Interaction.RetainedSuccesses);
@@ -1255,6 +1292,9 @@ public sealed class InteractActionsTests
         var threatIndex = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat);
         board.Trackers[threatIndex] = board.Trackers[threatIndex] with { Value = threat };
         board.Activation = new(figure.GroupId, "p2", figure.Id, 2, []);
+        var preview = Preview(room, new { figureId = figure.Id, target = new { kind = "token", id = board.Tokens[0].Id } });
+        Assert.Equal(option is not null, preview.Notes.Any(note => note.Contains("威胁")));
+        Assert.Equal(1d, Assert.Single(preview.Options).Check!.Odds!.Pass, 10);
         var batch = new RuleBatch("互动批次");
         var hooks = new RuleHooks();
         BoardActions.RegisterInteractionHooks(hooks);
@@ -1265,12 +1305,20 @@ public sealed class InteractActionsTests
         }, Database.Json));
         new BoardActions(room, board, "p2", input, context).Apply("interact");
 
+        var reservedId = batch.Choice?.RollId;
         if (option is not null)
         {
             var pending = Assert.IsType<PendingChoice>(batch.Choice);
             Assert.Equal("interact.checkThreat", pending.Kind);
             Assert.Equal("p1", pending.Seat);
             Assert.Null(pending.View("p2").Options);
+            var paused = room with { PendingBatch = batch };
+            Assert.NotNull(reservedId);
+            Assert.Equal(reservedId, ActionProjection.Create(paused, "p1").Choice!.RollId);
+            var waiting = ActionProjection.Create(paused, "p2").Choice!;
+            Assert.Equal(reservedId, waiting.RollId);
+            Assert.Equal("决定是否花费威胁", waiting.WaitText);
+            Assert.Null(ActionProjection.Create(paused, null).Choice!.RollId);
             Assert.Empty(board.Rolls);
             Assert.Equal(threat, board.Trackers[threatIndex].Value);
             Assert.Equal(2, board.Activation.ActionsLeft);
@@ -1287,6 +1335,8 @@ public sealed class InteractActionsTests
         Assert.Equal(remainingThreat, board.Trackers[threatIndex].Value);
         Assert.Equal(1, board.Activation!.ActionsLeft);
         var roll = Assert.Single(board.Rolls);
+        if (option is not null)
+            Assert.Equal(reservedId, roll.Id);
         Assert.Equal("p2", roll.Seat);
         var check = Assert.IsType<InteractionTestView>(roll.Test);
         Assert.Equal((2, total, total == 2), (check.Rolled, check.Total, check.Passed));
@@ -2909,6 +2959,30 @@ public sealed class InteractActionsTests
         var story = new StoryState("工坊册", "工坊任务", 1);
         story.Tokens.Add(room.Board.Tokens[0].Id, new("controls", null));
         return room with { Package = room.Package with { Scenarios = [scene] }, Board = room.Board with { Story = story } };
+    }
+
+    [Fact]
+    public void InteractionHintsDistinguishCostsFromDistanceAndHideUnknownFaces()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1), new("inspect", new("token", "controls"), null, null, null)
+            { MovementPointCost = 2 });
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { X = 3 };
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        var cost = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.Equal("blocked", cost.ReasonKind);
+        Assert.Equal("互动还差 2 个移动点", cost.Reason);
+
+        board.Tokens[0] = board.Tokens[0] with { X = 1 };
+        var far = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.Equal("range", far.ReasonKind);
+        Assert.Contains("终端", far.Reason);
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = false };
+        var hidden = ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact");
+        Assert.DoesNotContain("终端", hidden.Reason);
+        board.Tokens[0] = board.Tokens[0] with { X = 3 };
+        Assert.Equal(hidden.Reason, ActionProjection.Create(room, "p2").Available.Single(a => a.Type == "interact").Reason);
     }
 
     [Fact]
