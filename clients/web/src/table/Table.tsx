@@ -30,6 +30,7 @@ import type {
   TableView,
   Token,
   TokenDef,
+  Tracker,
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
@@ -66,6 +67,7 @@ import { errorText } from "./errorText";
 import { DicePanel, DieChip } from "./DicePanel";
 import { FoeBeat } from "./FoeBeat";
 import type { Follower } from "./follow";
+import { doorSides } from "./frameMap";
 import { LayerMenu } from "./LayerMenu";
 import { conditionTip, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, TOKEN_BACK, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek, ZoomArt } from "./Peek";
@@ -1067,6 +1069,14 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     // 区域用可落格的框色逐格框出来，看着是一整块地方，和棋子、标记物的红准星分开。
     interactRegions.flatMap((r) => r.cells.map((c) => ({ x: c.x, y: c.y, key: `${r.id}:${c.x},${c.y}`, hot: r.id === hotTarget, cell: true }))),
   );
+  // 选目标时地图要露出来的：全部候选连同自己这一枚，一屏放不下就看整张；指着哪个先保证露出哪个。门没有准星，取两边的格子。
+  const targetCells = [
+    ...targetMarks.map((m) => ({ x: m.x, y: m.y, hot: m.hot })),
+    ...doors.filter((d) => pickTargets.includes(d.id)).flatMap((d) => doorSides(d).map((c) => ({ ...c, hot: d.id === hotTarget }))),
+  ];
+  const aimer = targetCells.length ? view.figures.find((f) => f.id === view.action?.figureId && f.x !== null) : undefined;
+  const targetSpan = targetCells.length ? [...targetCells, ...(aimer ? figureCells(aimer) : [])] : undefined;
+  const targetFocus = targetCells.some((c) => c.hot) ? targetCells.filter((c) => c.hot) : targetSpan;
   // 挑先动的棋子：开始激活时是这一组在图上的棋子（这一组不能再开始就作废），换下一枚时是还没动的棋子。
   useEffect(() => setFigurePick(null), [activationId, actingFigureId]);
   const pickGroup = figurePick?.kind === "start" ? view.groups.find((g) => g.id === figurePick.groupId && startable(view, g)) : undefined;
@@ -1430,7 +1440,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
       <SeatPanel side="far" purse={purse} crates={crates} view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} pickGroups={choiceGroupIds} onPickGroup={resolveChoice} />
       <main className="board">
         {(() => {
-          const glide = beatCells !== undefined && !(seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor);
+          const glide = beatCells !== undefined && !(seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || targetFocus || pickMarks.length || askedFor);
           // 大地图只取一块时对准谁：正在行动的棋子连同周围三格（homeRing），没人在行动就是自己的棋子（旁观看全部）。跟着对方看时镜头归播报管。
           const acting = view.figures.find((f) => f.id === view.action?.figureId && f.x !== null);
           const home = glide
@@ -1461,11 +1471,12 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 都没有时是自己正在行动的棋子：缩放过地图的，刚激活时状态条多一行会压住它。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && view.activation?.seat === view.you ? figureCells(acting) : undefined)),
+            focus: seekFocus ? seekMarks : hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : targetFocus ? targetFocus : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !coming ? moverFocus : (beatCells ?? fightCells ?? moverFocus ?? (acting && view.activation?.seat === view.you ? figureCells(acting) : undefined)),
+            focusSpan: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length ? undefined : targetSpan,
             glide,
             // 该自己动了、又没在跟着看：跟着看时挪开、放大的地图这时放回来。
             settled: !glide && awaitingMe(live) !== null,
-            focusWide: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
+            focusWide: seekFocus || hotTile.length || choiceCells.length || choiceMarks.length || targetFocus || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
             hudSpace: hudBase,
             // 跟着对方看时，播报换了一句、冒了新的字也再让一次。
@@ -2420,7 +2431,9 @@ function StatusHud({
   const threatLevel = trackers.find((t) => t.id === "threat-level");
   // 任务目标那一栏已经写了做到几分之几的，这里不再写一遍。
   const counted = new Set((view.story?.progress ?? []).map((p) => storyZh(p.label)));
-  const shownTrackers = trackers.filter((t) => t !== threatLevel && !counted.has(t.name) && !(fixing && fixes.includes(t)));
+  // 同名的不止一个时分不清写的是哪个，都留着。
+  const told = (t: Tracker) => counted.has(t.name) && trackers.filter((x) => x.name === t.name).length === 1;
+  const shownTrackers = trackers.filter((t) => t !== threatLevel && !told(t) && !(fixing && fixes.includes(t)));
   // 自己这一枚正在行动时，“手动修正”里能改剩余行动；自由桌面直接点小圆点。
   const act = view.activation;
   const actions = act?.figureId && act.seat === view.you && !view.freeSetup ? (view.action?.actionsLeft ?? act.actionsLeft) : null;

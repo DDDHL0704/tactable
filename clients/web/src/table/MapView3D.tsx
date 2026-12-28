@@ -710,6 +710,7 @@ class Board3D {
   private framed = { b: { x: 0, y: 0, w: 0, h: 0 }, tiny: false, close: false };
   private whole = false;
   private spread = false;
+  private span: { x: number; y: number }[] = [];
   /** 换人行动后还没把让位时缩小的整图放回来。 */
   private turnKey = "";
   private regrow = false;
@@ -859,7 +860,11 @@ class Board3D {
       layer.traverse((o) => {
         if (o.userData.px) sizeBadge(o as THREE.Sprite);
       });
-    if (!this.viewTouched && !this.steady()) this.recenter();
+    if (this.viewTouched) return;
+    // 窗口变窄后候选可能一屏放不下了，先重算要不要看整张；镜头不用动的也看一眼候选有没有被裁掉。
+    this.setSpread(this.span);
+    if (!this.steady()) this.recenter();
+    else if (this.revealing && !this.latest.current.glide) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
   }
 
   /**
@@ -976,7 +981,7 @@ class Board3D {
   /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
   recenter() {
     this.resetView();
-    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers);
+    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.covers, undefined, this.span);
   }
 
   // ---- 地图 ----
@@ -1020,6 +1025,7 @@ class Board3D {
 
   /** 顶栏的转动按钮：绕地图中心转 45°。开着阻尼，转角分几帧慢慢转完，连点会接着累加。 */
   turn(cw: boolean) {
+    this.gliding = null;
     this.controls.rotateLeft(cw ? -Math.PI / 4 : Math.PI / 4);
     // 程序转动不发 start 事件，手动记下，免得窗口一变又自动复位。
     this.viewTouched = true;
@@ -1055,6 +1061,9 @@ class Board3D {
     this.homeKey = homeKey;
     if (turnKey !== this.turnKey) this.regrow = true;
     [this.hudSpace, this.topInset, this.turnKey] = [space, inset, turnKey];
+    // 这里比 reveal 先跑：上一批（对方刚动过的地方）已经不用看了就先放下，不然镜头刚摆回来又被它拉走。新的一批随后由 reveal 接上。
+    const wanted = this.latest.current.focus ?? [];
+    if (this.revealing && (wanted.length !== this.revealing.cells.length || wanted.some((c, i) => c.x !== this.revealing!.cells[i].x || c.y !== this.revealing!.cells[i].y))) this.revealing = null;
     if (this.viewTouched || !this.map) return;
     // 还在跟着看时不动，免得和播报抢镜头。
     if (this.latest.current.glide || this.steady()) return;
@@ -1118,8 +1127,11 @@ class Board3D {
     if (!this.map || !this.framed.close) return false;
     const { b, pieces, top, close } = this.shot();
     if (!close) return false;
+    // 跟着对方看时没有要看的棋子，交给跟随；场上没有自己的棋子时照样重摆，不能当成都露着。
+    if (!this.latest.current.home) return true;
+    const mine = pieces.filter((c) => within(b, c));
     this.camera.updateMatrixWorld();
-    return pieces.filter((c) => within(b, c)).every((c) =>
+    return mine.length > 0 && mine.every((c) =>
       [0, 1].every((d) => {
         const v = new THREE.Vector3(c.x + d, 0, c.y + d).project(this.camera);
         const y = ((1 - v.y) / 2) * this.viewHeight;
@@ -1739,7 +1751,8 @@ class Board3D {
    */
   follow(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], lines: number[]) {
     const { width, height } = this.box.getBoundingClientRect();
-    this.setSpread([]);
+    this.span = [];
+    this.setSpread(this.span);
     this.glide(() => {
       this.camera.updateMatrixWorld();
       const at = (x: number) => (new THREE.Vector3(x, 0, cells[0].y + 0.5).project(this.camera).x * width) / 2;
@@ -1753,19 +1766,24 @@ class Board3D {
    * 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了画面：平移镜头，挪最少的距离露出来。
    * 和 2D 一样只挪不缩放，不算玩家动过镜头；这批格子在屏幕上大到放不下时不挪。
    * topInset 是状态条下沿离地图顶的像素，covers 当场量出盖着地图下沿的几块（见 MapViewProps.dock）。传空的 cells 就是不用再管了。
-   * beat 是跟着对方看时才有的（见 follow）。
+   * beat 是跟着对方看时才有的（见 follow）。span 是整批候选，cells 只是正指着的那个时按它算要不要看整张。
    */
-  reveal(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat?: { margin: number; lines: number[] }) {
+  reveal(cells: { x: number; y: number }[], topInset: number, covers: () => Cover[], beat?: { margin: number; lines: number[] }, span = cells) {
+    // 没有要露的：不打断正在滑的镜头。
+    if (!cells.length) {
+      [this.revealing, this.span] = [null, []];
+      return this.setSpread(this.span);
+    }
     // 正滑着就先摆到要滑到的地方，再看还要不要挪，免得停在半路。
     if (this.gliding && !beat) {
       this.camera.position.copy(this.gliding.to[0]);
       this.controls.target.copy(this.gliding.to[1]);
     }
     this.gliding = null;
-    if (!beat) this.setSpread(cells);
-    this.revealing = cells.length ? { cells, topInset, covers } : null;
+    if (!beat) this.setSpread((this.span = span));
+    this.revealing = { cells, topInset, covers };
     const { width, height } = this.box.getBoundingClientRect();
-    if (!width || !height || !cells.length) return;
+    if (!width || !height) return;
     const blocked = covers();
     const size = { width, height, top: topInset };
     // 透视下近处和远处挪得不一样多，按框中心算一次再复核一次就够准；放不下要拉远镜头时多复核一次。
@@ -2441,12 +2459,13 @@ export function MapView3D(props: MapViewProps) {
 
   // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const spanKey = props.focusSpan?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const dockKey = props.dock?.key ?? "";
   useEffect(() => {
     const [cells, covers] = [focusKey ? (latest.current.focus ?? []) : [], () => latest.current.dock?.measure() ?? []];
     if (ready && latest.current.glide && cells.length) boardRef.current?.follow(cells, topInset, covers, cells.map((c) => linesOver(latest.current.bursts ?? [], c)));
-    else if (ready) boardRef.current?.reveal(cells, topInset, covers);
-  }, [ready, focusKey, topInset, dockKey]);
+    else if (ready) boardRef.current?.reveal(cells, topInset, covers, undefined, latest.current.focusSpan);
+  }, [ready, focusKey, spanKey, topInset, dockKey]);
 
   // 复位视角（顶栏按钮）。
   useEffect(() => {

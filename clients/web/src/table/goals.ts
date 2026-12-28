@@ -25,6 +25,10 @@ export function breakables(view: TableView, tokenDefs: Map<string, TokenDef>): {
   });
 }
 
+/** 英雄方的进度说的就是这种东西、也写了还差几个：名字和个数都对得上才算，别的进度碰巧差一样多的不算。 */
+export const countedBy = (view: TableView, thing: { name: string; left: number }) =>
+  (view.story?.progress ?? []).some((p) => p.seat === "p2" && p.total - p.done === thing.left && storyZh(p.label).includes(thing.name));
+
 /** 英雄里已经负伤（或退出）的有几位；不是战役就没有。 */
 export function woundedHeroes(view: TableView, isHero: (unitDefId: string) => boolean): { down: number; all: number } | null {
   const heroes = view.mode === "campaign" ? view.figures.filter((f) => f.owner === "p2" && isHero(f.unitDefId)) : [];

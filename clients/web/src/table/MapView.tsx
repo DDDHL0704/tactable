@@ -42,6 +42,8 @@ export type MapViewProps = {
   focus?: { x: number; y: number }[];
   /** 顺带想露出来的一大片（全部可走的格子）：不用缩放、挪一下就都看得见时按它挪，不行就只管 focus。 */
   focusWide?: { x: number; y: number }[];
+  /** focus 只是一批候选里正指着的那个时，整批在这里：一屏放不放得下按整批算，指来指去地图不会一缩一放。 */
+  focusSpan?: { x: number; y: number }[];
   /** focus 是对方刚动过的地方：平滑地跟过去，四周多留一点；平面图上格子太小时放大到看得清。 */
   glide?: boolean;
   /** 该自己动了、又没在跟着对方看：变成真时地图放回默认取景。 */
@@ -512,7 +514,10 @@ export function MapView(props: MapViewProps) {
         const [x, y, s] = [now.tx + c.x * CELL * now.k, now.ty + c.y * CELL * now.k, CELL * now.k];
         return x >= 0 && x + s <= width && y >= top && y + s <= height;
       };
-      if (close && framed.current.close && how !== "force" && now.k >= k * 0.9 && home.filter((c) => within(b, c)).every(shown)) return false;
+      // 跟着对方看时没有要看的棋子，交给跟随；场上没有自己的棋子时照样重摆，不能当成都露着。
+      const mine = home.filter((c) => within(b, c));
+      const steady = !homeRef.current.cells || (mine.length > 0 && mine.every(shown));
+      if (close && framed.current.close && how !== "force" && now.k >= k * 0.9 && steady) return false;
       const mw = b.w * CELL;
       const mh = b.h * CELL + 12;
       const right = now.tx + (b.x + b.w) * CELL * now.k;
@@ -528,7 +533,8 @@ export function MapView(props: MapViewProps) {
     };
     fitRef.current = fit;
     fit();
-    const ro = new ResizeObserver(() => fit());
+    // 窗口变了、取景没动：候选可能被裁掉一截，或一屏放不下了，下面露格子的照新尺寸再算一次。
+    const ro = new ResizeObserver(() => void (fit() || userMoved.current || setFits((n) => n + 1)));
     ro.observe(box);
     return () => ro.disconnect();
   }, [map.id, bounds.x, bounds.y, bounds.w, bounds.h, saveKey]);
@@ -581,6 +587,7 @@ export function MapView(props: MapViewProps) {
   // 待选要点的格子、交战双方被状态条或下沿的骰卡、详情、播报盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
   // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批格子再来、或盖住的那块变了时才会再挪。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const spanKey = props.focusSpan?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const wideKey = props.focusWide?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const dockKey = props.dock?.key ?? "";
   const measureDock = props.dock?.measure;
@@ -588,7 +595,7 @@ export function MapView(props: MapViewProps) {
     const box = boxRef.current;
     if (!box) return;
     const { width, height } = box.getBoundingClientRect();
-    const wide = !props.glide && spreads(props.focus ?? [], (width * 0.92) / READ_CELL, ((height - hudSpace) * 0.92) / READ_CELL);
+    const wide = !props.glide && spreads(props.focusSpan ?? props.focus ?? [], (width * 0.92) / READ_CELL, ((height - hudSpace) * 0.92) / READ_CELL);
     if (wide !== spread.current) {
       spread.current = wide;
       // 重新取景后 fits 加一，这里会再跑一遍。
@@ -645,7 +652,7 @@ export function MapView(props: MapViewProps) {
       [dx, dy] = clearShift(frame(v), box2, covers);
     }
     if (dx || dy || v.k !== k) place({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
-  }, [focusKey, wideKey, topInset, dockKey, measureDock, fits]);
+  }, [focusKey, spanKey, wideKey, topInset, dockKey, measureDock, fits]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {

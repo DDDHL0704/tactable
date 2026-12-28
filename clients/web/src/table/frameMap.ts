@@ -68,6 +68,10 @@ export function closeUp(map: Box, w: number, h: number, pieces: Cell[]): Box {
   return inside(best).length ? at(middle(inside(best))) : best;
 }
 
+/** 一扇门两边的格子；cx、cy 是门的中点，落在格线上。 */
+export const doorSides = ({ cx, cy }: { cx: number; cy: number }): Cell[] =>
+  [...new Set([Math.ceil(cx) - 1, Math.floor(cx)])].flatMap((x) => [...new Set([Math.ceil(cy) - 1, Math.floor(cy)])].map((y) => ({ x, y })));
+
 /** 这批格子横着或竖着占得比一块还大。 */
 export const spreads = (cells: Cell[], w: number, h: number) =>
   cells.length > 0 && (Math.max(...cells.map((c) => c.x)) - Math.min(...cells.map((c) => c.x)) + 1 > w || Math.max(...cells.map((c) => c.y)) - Math.min(...cells.map((c) => c.y)) + 1 > h);

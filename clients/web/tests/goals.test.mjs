@@ -39,6 +39,12 @@ test("双方目标都写出来，自己一方在前；服务器给了进度就�
   assert.equal(text.match(/负伤/g).length, 2);
 });
 
+test("别的进度碰巧差一样多时，还剩几个照样写", () => {
+  const v = missionView("p2");
+  const progress = v.story.progress.map((p) => (p.seat === "p2" ? { ...p, label: { text: "撤离的人数", textZh: "撤离的人数" } } : p));
+  assert.match(board({ ...v, story: { ...v.story, progress } }), /撤离的人数 1\/4 .*终端 ?还剩 3 个/);
+});
+
 test("进度的名字就是目标原文时只写一遍，数字跟在后面", () => {
   const v = missionView("p2");
   const goal = v.story.objectives.find((o) => o.seat === "p2");

@@ -2,7 +2,7 @@
 
 import { otherSeat, type Seat, type TableView, type Token, type TokenDef } from "../api/types";
 import { storyZh } from "../campaign/story";
-import { breakables, woundedHeroes } from "./goals";
+import { breakables, countedBy, woundedHeroes } from "./goals";
 import { tokenLook, tokenName } from "./labels";
 import { iconInk, TOKEN_ICONS, tokenIconKind } from "./tokenIcons";
 import { assetUrl } from "../api/rest";
@@ -39,8 +39,6 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
   const things = breakables(view, tokenDefs);
   // 指挥官方的进度服务器给了就以它为准；没给时把“几位英雄负伤”这个大家都看得见的数写出来。
   const wounded = progress.some((p) => p.seat === "p1") ? null : woundedHeroes(view, isHero);
-  /** 英雄方的进度已经写了还差几个，下面就只写这些东西的生命，不把个数再说一遍。 */
-  const counted = (left: number) => progress.some((p) => p.seat === "p2" && p.total - p.done === left);
   return (
     <section className="goals" aria-label="任务目标">
       {sides.map((s) => {
@@ -91,7 +89,8 @@ export function GoalBoard({ view, me, name, tokenDefs, isHero, onSeek }: { view:
                   <Glyph token={token} def={token?.defId ? tokenDefs.get(token.defId) : undefined} />
                   <span>
                     {g.name}
-                    {!counted(g.left) && (
+                    {/* 上面的进度已经写了还差几个，就只写生命。 */}
+                    {!countedBy(view, g) && (
                       <>
                         还剩 <b>{g.left}</b> 个
                       </>
