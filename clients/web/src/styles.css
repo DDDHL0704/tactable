@@ -4054,13 +4054,22 @@ button.initiative:hover {
   background: color-mix(in srgb, var(--die) 55%, #15171c);
   border-color: color-mix(in srgb, var(--die) 80%, #000);
 }
+/* 加骰按钮：字和边框跟普通按钮一样，颜色只放在前面的小方块上。以前字和边框都按骰子颜色混，黑骰混出来像禁用的。 */
 .die-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 1px 8px;
   font-size: 11px;
-  background: transparent;
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--die) 60%, transparent);
-  color: color-mix(in srgb, var(--die) 70%, #fff);
+}
+.die-add::before {
+  content: "";
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1px solid color-mix(in srgb, var(--die) 55%, #fff);
+  border-radius: 2px;
+  background: var(--die);
 }
 /* ---- 部署组 ---- */
 

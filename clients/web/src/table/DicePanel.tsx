@@ -113,8 +113,17 @@ function isLight(color: string | undefined) {
   return 0.299 * r + 0.587 * g + 0.114 * b > 0.62;
 }
 
-/** 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。 */
-type RollAnim = { rollId: string; token: number; land: Map<number, number> };
+/**
+ * 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。
+ * own 是自己点＋加的骰子。只在骰子刚出来时认一次：播到一半又去加另一排，这一次的不跟着变。
+ */
+type RollAnim = { rollId: string; token: number; land: Map<number, number>; own: boolean };
+
+/** 自己点＋往哪张卡的哪一排加过骰。 */
+type Picked = { id: string; pool: RollDie["pool"] };
+
+/** 这张卡刚多出来的骰子，是不是自己点＋加的：加在最后，看它落在哪一排。 */
+export const ownAdd = (r: Pick<Roll, "id" | "dice">, picked: Picked | null) => picked?.id === r.id && picked.pool === r.dice.at(-1)?.pool;
 
 const dieSig = (d: RollDie) => `${d.dieId}:${d.face}:${d.rerolled ? 1 : 0}`;
 
@@ -123,7 +132,7 @@ const dieSig = (d: RollDie) => `${d.dieId}:${d.face}:${d.rerolled ? 1 : 0}`;
  * 只认紧接着上一份桌面的那一步（序号正好加 1）：第一次打开、刷新、断线重连拿到的整份桌面，里面的结果都当旧的，不播。
  * 每一步操作只改一次掷骰，找到一处就够。
  */
-function useRollAnimation(rolls: Roll[], seq: number) {
+function useRollAnimation(rolls: Roll[], seq: number, picked: { readonly current: Picked | null }) {
   const seen = useRef<{ seq: number; dice: Map<string, string[]> } | null>(null);
   const [anim, setAnim] = useState<RollAnim | null>(null);
   // 布局阶段比较：新骰子第一次画出来之前就进入翻滚，不会先闪一下结果。
@@ -135,17 +144,19 @@ function useRollAnimation(rolls: Roll[], seq: number) {
       const before = prev.dice.get(r.id);
       const now = r.dice.map(dieSig);
       let fresh: number[] = [];
+      let own = false;
       if (!before) {
         if (r.seq === seq) fresh = now.map((_, i) => i);
       } else if (now.length > before.length && before.every((s, i) => s === now[i])) {
         fresh = now.slice(before.length).map((_, i) => before.length + i);
+        own = ownAdd(r, picked.current);
       } else if (now.length === before.length) {
         // 重掷会把 rerolled 置真；撤销第一次重掷时它变回假，不算新掷。
         fresh = now.flatMap((s, i) => (s !== before[i] && r.dice[i].rerolled ? [i] : []));
       }
       if (!fresh.length) continue;
       const land = landTimes(fresh.length);
-      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, land[i]])) });
+      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, land[i]])), own });
       console.debug(`[tactable] 第 ${seq} 步掷出 ${fresh.length} 颗骰子，播动画`);
       return;
     }
@@ -299,7 +310,8 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
   const [expanded, setExpanded] = useState<{ id: string; under: string } | null>(null);
   // 换了行动的棋子就算看完了：点开的历史收起，骰卡回到平常的自动收起。
   useEffect(() => setExpanded(null), [view.activation?.figureId, view.activation?.groupId]);
-  const anim = useRollAnimation(view.rolls, view.seq);
+  const picked = useRef<Picked | null>(null);
+  const anim = useRollAnimation(view.rolls, view.seq, picked);
   const dice = new Map(pkg.dice.map((d) => [d.id, d]));
   const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
   const seated = view.you !== null;
@@ -342,12 +354,24 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
   // 骰子落定、结算完、点开历史：结论露在外面，不用自己上下滑着找。
   const panelRef = useRef<HTMLElement>(null);
   const rolling = shown !== undefined && anim?.rollId === shown.id;
+  // 自己点＋加的骰子，从落下到落定都留在那一排，好接着加，不回顶上也不去结论。连着加时 token 会变，每颗都重看一眼。
+  const adding = rolling && anim.own && !shown.applied ? anim.token : 0;
+  const stayed = useRef(false);
   useEffect(() => {
+    // 落定时动画已经清掉，靠上一次记的认出这是自己加的那颗。
+    const stay = rolling ? adding > 0 : stayed.current && !shown?.applied;
+    stayed.current = adding > 0;
     if (small) return;
+    if (stay) {
+      // 骰子多了会把＋挤到下一行，露全就行；落定时不再动，免得和玩家自己的滚动抢。
+      const plus = panelRef.current?.querySelector<HTMLElement>(`.roll-pool.${picked.current?.pool} .die-plus`);
+      if (rolling && plus) reveal(panelRef.current!, plus);
+      return;
+    }
     // 等到下一帧：新掷骰刚出来时动画还没挂上，紧接着会改成 rolling，那时先看骰子。
     const t = requestAnimationFrame(() => showResult(panelRef.current, rolling));
     return () => cancelAnimationFrame(t);
-  }, [small, rolling, shown?.id, shown?.applied]);
+  }, [small, rolling, adding, shown?.id, shown?.applied]);
   if (small) {
     const toggle = (
       <div className="dice-dock">
@@ -389,6 +413,7 @@ export function DicePanel({ view, pkg, units, run, compact, onExpand, fold, slot
           tokenDefs={tokenDefs}
           run={run}
           seated={seated}
+          onAdd={(pool) => (picked.current = { id: shown.id, pool })}
         />
       )}
       {rolls.length > 1 && (
@@ -557,6 +582,8 @@ function RollCard(p: {
   tokenDefs: Map<string, TokenDef>;
   run: Props["run"];
   seated: boolean;
+  /** 点＋选了颜色，往哪一排加。 */
+  onAdd: (pool: RollDie["pool"]) => void;
 }) {
   const { roll: r, dice, units, anim } = p;
   const [adjusting, setAdjusting] = useState(false);
@@ -644,6 +671,7 @@ function RollCard(p: {
                 dice={addable}
                 onPick={(id) => {
                   setAdding(null);
+                  p.onAdd(pool);
                   op({ type: "roll.addDice", dice: [id], pool });
                 }}
               />
