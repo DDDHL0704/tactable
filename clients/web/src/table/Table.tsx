@@ -42,6 +42,7 @@ import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { scriptFor } from "../campaign/scriptText";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
+import { useStoryNews } from "../campaign/storyNews";
 import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
@@ -983,15 +984,19 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
   const pendingChoice = live.action?.choice;
   const mapChoice = Boolean(myChoice && (choiceCells.length || choiceMarks.length || choiceDoorIds.size)) || Boolean(pendingChoice?.attack);
   const stageOn = battle.roll !== null && (battle.review || battle.roll.applied || !mapChoice);
+  // 念剧情也盖着地图。攻击、检定引出来的剧情，等看完结果收起面板再念。
+  const news = useStoryNews(live);
+  const storyOn = news.told && !stageOn;
   // 面板盖着地图时先攒着，收起来再冒：打完点“继续”，看得到谁头上掉了多少。
-  const hits = useBursts(live, moments, stageOn, conditions);
+  const hits = useBursts(live, moments, stageOn || storyOn, conditions);
   const bursts = useMemo(
-    () => hits.map((b) => (b.kind === "down" ? { ...b, name: figureName(live.figures.find((f) => f.id === b.id), units).replace(/^\?$/, "") } : b)),
-    [hits, units],
+    () => hits.list.map((b) => (b.kind === "down" ? { ...b, name: figureName(live.figures.find((f) => f.id === b.id), units).replace(/^\?$/, "") } : b)),
+    [hits.list, units],
   );
   // 正在看打完的结果：对方后面的动作先等着，点了“继续”再往下放。
   const watching = stageOn && !battle.review && battle.roll!.applied;
   useLayoutEffect(() => follow?.hold("stage", watching), [follow, watching]);
+  useLayoutEffect(() => follow?.hold("story", storyOn), [follow, storyOn]);
   // 这个待选就是正在打的这次攻击里的，在过程面板里选。
   const choiceOnStage = stageOn && !battle.review && !battle.roll!.applied && Boolean(pendingChoice);
   const interactTargets = interacting && interacting === view.action?.figureId ? option(view, "interact") : undefined;
@@ -1102,7 +1107,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
     : undefined;
   const askedFor = view.figures.find((f) => f.id === view.action?.choice?.figureId && f.x !== null);
   // 对方刚动过的地方，镜头跟过去；轮到自己走棋子了就不管它。
-  const beatCells = !mover && follow?.beat?.cells.length ? follow.beat.cells : undefined;
+  // 剧情里上场的、打开的先带过去看，自己的棋子正在行动也一样；接着做下一步就回来。
+  const beatCells = hits.cells.length ? hits.cells : !mover && follow?.beat?.cells.length ? follow.beat.cells : undefined;
   // 攻击结算完、还有移动点：接下来要点的是可落格，不再只顾着露出交战双方。
   const walkOn = Boolean(mover && walkCells && fightRoll?.applied);
   // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
@@ -1295,7 +1301,7 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
             marks,
             // 待选要点的格子（落点、准星）、挑先动棋子时的候选，都没有时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
             // 选板块时指着的那块排在最前：板块按钮多，待选区会盖住半张图。
-            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
+            focus: hotTile.length ? hotTile : choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : pickMarks.length ? pickMarks : askedFor ? figureCells(askedFor) : walkOn && !hits.cells.length ? moverFocus : (beatCells ?? fightCells ?? moverFocus),
             glide: beatCells !== undefined && !(hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor),
             focusWide: hotTile.length || choiceCells.length || choiceMarks.length || pickMarks.length || askedFor || (fightCells && !walkOn) || !mover || !walkCells ? undefined : [...walkCells, ...(fightCells ?? [])],
             topInset: hudBottom,
@@ -1555,6 +1561,8 @@ export function Table({ view: live, follow = null, pkg, actions, connection, pin
           pkg={pkg}
           ask={storyAsk}
           hold={armiesShown}
+          news={news}
+          busy={stageOn}
           onSettle={() => setSettling(true)}
           onResolveChoice={resolveChoice}
           choiceSending={choiceSending !== null}

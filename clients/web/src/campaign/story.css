@@ -431,6 +431,50 @@
   gap: 10px;
 }
 
+/* 有正文的摆在正中间：先念剧情，接着看它带来的变化。简报、结局（35）盖得住它。 */
+.comm-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 6, 8, 0.6);
+}
+.comm-veil .story-comm {
+  position: static;
+  width: min(600px, 100%);
+  max-height: calc(100dvh - 48px);
+  padding: 22px 28px;
+  gap: 16px;
+}
+.comm-veil .comm-body {
+  gap: 16px;
+}
+.comm-veil .story-comm h2 {
+  font-size: 26px;
+}
+.comm-veil .comm-text {
+  font-size: 16.5px;
+}
+.comm-veil .comm-obj,
+.comm-veil .comm-actions {
+  font-size: 15px;
+  color: var(--sk-text);
+}
+.comm-veil .comm-actions {
+  padding-top: 16px;
+  gap: 8px;
+}
+/* 先看清正文，变化随后一条条到。 */
+.comm-veil .comm-actions li {
+  animation: comm-land 0.3s ease-out both;
+  animation-delay: calc(0.5s + min(var(--i), 8) * 0.14s);
+}
+@keyframes comm-land {
+  from { opacity: 0; transform: translateX(-10px); }
+}
+
 /* 正文长时只滚中间，标题栏和按钮一直看得见。 */
 .comm-body {
   display: grid;
@@ -2191,6 +2235,7 @@
   .briefing,
   .skip-tale,
   .story-comm,
+  .comm-actions li,
   .brief-holo::after,
   .me-mark img,
   .jf-mark,

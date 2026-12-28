@@ -41,7 +41,7 @@ const REGION = 0xf3ead8;
 /** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
 const CHOICE = 0xff4f45;
 /** 头上冒的字垫什么底色；得到状态用状态自己的颜色。 */
-const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
+const BURST_PILL = { hurt: "rgba(196,44,36,0.95)", heal: "rgba(38,128,76,0.95)", tired: "rgba(154,106,28,0.95)", come: "rgba(31,111,140,0.95)", gain: "rgba(74,79,85,0.95)", lose: "rgba(74,79,85,0.95)", down: "rgba(150,24,18,0.98)" };
 /** 可落格的绿。 */
 const REACH = 0x5fc98b;
 /** 困难地形的描边和斜纹，和 2D 的 mark-hatch 同色。 */

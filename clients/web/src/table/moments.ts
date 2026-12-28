@@ -24,8 +24,11 @@ export type Moments = {
   after: number;
 };
 
-/** 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子。 */
-export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "gain" | "lose" | "down"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number };
+/**
+ * 一件变化：在谁身上、什么事。状态只记编号，名字和颜色由画的人查。框是变化前占的格子，新上场的是现在的。
+ * come 是上场、摆出来、门开了：平时看得到它落下来，不用写字；被面板盖着错过了的，收起面板再指给人看（bursts.ts）。
+ */
+export type Mark = { id: string; kind: "hurt" | "heal" | "tired" | "gain" | "lose" | "down" | "come"; text?: string; conditionId?: string; x: number; y: number; w: number; h: number };
 
 /** 相对新位置的偏移，按底座中心，单位是格。 */
 type Offset = [number, number];
@@ -155,11 +158,15 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
       }
     }
     if (f.x === null || f.y === null || f.defeated) continue;
-    if (!was) placed.push(f.id);
+    if (!was) {
+      placed.push(f.id);
+      mark(f.id, "come", "上场", { x: f.x, y: f.y, w: f.w, h: f.h });
+    }
     else if (f.x !== was.x || f.y !== was.y) moved.push(slideOf(f.id, was, { x: f.x, y: f.y, w: f.w, h: f.h }, movements));
   }
   for (const t of next.tokens) {
     const p = tokens.get(t.id);
+    if (!p) mark(t.id, "come", "出现", t);
     if (!p) continue;
     changed(t.id, "hurt", (t.damage ?? 0) - (p.damage ?? 0), "", p);
     // 打满伤害后留在原地的（终端、箱子）。
@@ -174,9 +181,11 @@ export function diffMoments(prev: TableView, next: TableView, at: number): Momen
   const doorsOf = (v: TableView) => doorObjects(v.map, v.story?.doors ?? v.doors, v.you);
   const doorsNow = new Map(doorsOf(next).map((d) => [d.id, d]));
   for (const p of doorsOf(prev)) {
-    if (p.open || p.health === null) continue;
+    if (p.open) continue;
     const d = doorsNow.get(p.id);
     const at = { x: p.cx - 0.5, y: p.cy - 0.5 };
+    if (!landed(p.id) && d?.open) mark(p.id, "come", "打开", at);
+    if (p.health === null) continue;
     if (d && !d.open) changed(p.id, "hurt", d.damage - p.damage, "", at);
     if (d && !d.open ? d.incapacitated && !p.incapacitated : landed(p.id)) mark(p.id, "down", "摧毁", at);
   }

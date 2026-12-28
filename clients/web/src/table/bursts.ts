@@ -27,28 +27,31 @@ export function layBursts(marks: Mark[], conditions: Map<string, ConditionDef>, 
 }
 
 /**
- * 地图上现在该冒的字。covered 是过程面板正盖着地图：先攒着，收起面板再冒，不然打完了什么都没看到。
+ * 地图上现在该冒的字。covered 是过程面板、剧情正盖着地图：先攒着，收起来再冒，不然什么都没看到。
+ * cells 是盖着时上场的、打开的在哪几格：镜头要带过去看一眼，下一步就不管了。
  * 撤销、断线补上来的都不冒，攒着的也不要了。
  */
-export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): Burst[] {
-  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[] });
+export function useBursts(view: TableView, moments: Moments | null, covered: boolean, conditions: Map<string, ConditionDef>): { list: Burst[]; cells: { x: number; y: number }[] } {
+  const ref = useRef({ view, from: moments, list: [] as Burst[], held: [] as Burst[], cells: [] as { x: number; y: number }[] });
   const r = ref.current;
   const now = performance.now();
   if (r.view !== view) {
     if (jumped(r.view, view)) Object.assign(r, { list: [], held: [] });
+    if (r.view.seq !== view.seq && r.cells.length) r.cells = [];
     r.view = view;
   }
   if (moments && moments !== r.from) {
     r.from = moments;
     const fresh = layBursts(moments.marks, conditions, view.seq, moments.at, moments.after);
     if (fresh.length && covered) r.held = [...r.held, ...fresh];
-    else if (fresh.length) r.list = [...r.list, ...fresh];
+    else if (fresh.some((b) => b.kind !== "come")) r.list = [...r.list, ...fresh.filter((b) => b.kind !== "come")];
   }
   if (!covered && r.held.length) {
     const first = Math.min(...r.held.map((b) => b.delay));
     r.list = [...r.list, ...r.held.map((b) => ({ ...b, start: now, delay: b.delay - first }))];
+    r.cells = r.held.filter((b) => b.kind === "come").map((b) => ({ x: Math.max(0, Math.floor(b.x)), y: Math.max(0, Math.floor(b.y)) }));
     r.held = [];
   }
   if (r.list.some((b) => now > b.start + b.delay + lifeOf(b))) r.list = r.list.filter((b) => now <= b.start + b.delay + lifeOf(b));
-  return r.list;
+  return r;
 }

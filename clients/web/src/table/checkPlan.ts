@@ -34,7 +34,7 @@ export const checkConclusion = (r: Roll): string | null => (!r.applied || !r.tes
 /** 没过时，掷出的成功留不留到下次。一个都没有就不用提。 */
 export const keptText = (t: RollTest): string | null => (t.passed || t.total === 0 ? null : t.retained > 0 ? `${t.retained} 个成功留着，下次接着算` : "这些成功不留到下次");
 
-/** 最多列几条后果，再多就去看战报：触发剧情时一步能带出十几条。 */
+/** 最多列几条后果，再多就去看战报。 */
 const MOST = 4;
 
 /**
@@ -53,7 +53,9 @@ export function checkResults(r: Roll, view: TableView): { lines: string[]; more:
   const end = after.findIndex((l) => l.seq !== view.log[at].seq || isCheck(l.text));
   const all = logBatches(end < 0 ? after : after.slice(0, end)).flatMap((b) => b.summary);
   // “某某 与 某某 互动”面板顶上已经写着了，只有它一条时才留。
-  const told = all.filter((text) => !/^.+ 与 .+ 互动$/.test(text));
+  // 触发了剧情就写到这一句为止：剧情带来的变化由接着弹出的剧情自己说。
+  const story = all.findIndex((text) => text.includes("触发剧情「"));
+  const told = (story < 0 ? all : all.slice(0, story + 1)).filter((text) => !/^.+ 与 .+ 互动$/.test(text));
   const lines = told.length ? told : all;
   // 只多一条时直接写出来，“还有 1 条”占的地方一样大。
   return lines.length <= MOST + 1 ? { lines, more: 0 } : { lines: lines.slice(0, MOST), more: lines.length - MOST };

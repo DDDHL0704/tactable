@@ -993,7 +993,10 @@ button.duel-die.empty {
 .burst.tired .burst-text rect {
   fill: #9a6a1c;
 }
-.burst:is(.gain, .lose, .tired) .burst-text text {
+.burst.come .burst-text rect {
+  fill: #1f6f8c;
+}
+.burst:is(.gain, .lose, .tired, .come) .burst-text text {
   font: 700 14px var(--font-ui);
   fill: #fff;
   stroke-width: 2;

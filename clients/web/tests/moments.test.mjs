@@ -65,7 +65,7 @@ test("打门、打坏物件：门上掉生命，摧毁写在原地；捡走的�
   // 打满伤害留在原地的，掉了多少和摧毁都说。
   assert.deepEqual(diffMoments(view({ tokens: [box] }), view({ seq: 2, tokens: [{ ...box, damage: 3, incapacitated: true }] }), 0).marks.map((k) => k.text), ["-3", "摧毁"]);
   // 受过伤的门是自己人开的：不算恢复，也不算摧毁。
-  assert.deepEqual(diffMoments(view({ map: edge(1).m }), view({ seq: 2, map: edge(0, true).m }), 0).marks, []);
+  assert.deepEqual(diffMoments(view({ map: edge(1).m }), view({ seq: 2, map: edge(0, true).m }), 0).marks.map((k) => [k.kind, k.text]), [["come", "打开"]]);
 });
 
 test("同一枚的几件事一件接一件冒，记账用的状态不冒", () => {

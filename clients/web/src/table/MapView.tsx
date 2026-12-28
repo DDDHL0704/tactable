@@ -979,7 +979,7 @@ export function TerrainMarks({ map }: { map: MapDef }) {
 /** 头上冒一件事：底座闪一下，字往上走。数字最大；状态是带自己颜色的小牌。 */
 function BurstMark({ b }: { b: Burst }) {
   const [cx, top] = [(b.x + b.w / 2) * CELL, b.y * CELL];
-  const pill = b.kind === "gain" || b.kind === "lose" || b.kind === "tired";
+  const pill = !["hurt", "heal", "down"].includes(b.kind);
   const width = b.text.length * 14 + 14;
   const late = { animationDelay: `${b.delay}ms` };
   return (

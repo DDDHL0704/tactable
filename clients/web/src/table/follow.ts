@@ -47,8 +47,8 @@ function cellsOf(prev: TableView, next: TableView, m: ReturnType<typeof diffMome
 
 /** 两步之间至少隔这么久：每一步都要真的画出来过，走路的动画才接得上。 */
 const GAP = 30;
-/** 收起过程面板后先留这么久，看清谁头上掉了多少，再放下一步。 */
-const AFTER_STAGE = 1100;
+/** 收起过程面板、剧情后先留这么久，看清谁头上掉了多少、谁上场了，再放下一步。 */
+const AFTER_PANEL = 1100;
 /** 排得太长时只留最后这些，前面的直接到位。 */
 const MOST = 10;
 
@@ -119,10 +119,10 @@ export class Follower {
     if (this.queue.length) this.show(this.live, this.queue.at(-1)!.beat, true);
   }
 
-  /** 先停在这一步：正在看结果（stage）、人不在这一页（away）。 */
+  /** 先停在这一步：正在看结果（stage）、念剧情（story）、人不在这一页（away）。 */
   hold(why: string, on: boolean) {
     if (on) this.held.add(why);
-    else if (this.held.delete(why) && why === "stage") this.until = Math.max(this.until, this.now() + AFTER_STAGE);
+    else if (this.held.delete(why) && why !== "away") this.until = Math.max(this.until, this.now() + AFTER_PANEL);
     this.plan();
   }
 
