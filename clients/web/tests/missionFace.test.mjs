@@ -18,6 +18,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { cardBrief, MissionPicks } = await vite.ssrLoadModule("/src/campaign/MissionFace.tsx");
+const { stillThere } = await vite.ssrLoadModule("/src/campaign/cardLook.tsx");
 const { linkedMissions } = await vite.ssrLoadModule("/src/campaign/story.ts");
 const { cardIndex } = await vite.ssrLoadModule("/src/campaign/Preparation.tsx");
 const { Journey } = await vite.ssrLoadModule("/src/campaign/StoryCampaign.tsx");
@@ -109,6 +110,19 @@ test("打完一关当场定下一关：任务牌、选这个和跳过都在，�
   // 少了一张牌，那一关写名字，照样能选。
   const short = picks(storyPackage.cards.filter((c) => c.id !== "m-lighthouse"));
   assert.deepEqual([count(short, "jr-look"), count(short, "灯塔"), count(short, "选这个")], [1, 1, 2]);
+});
+
+test("点开的任务牌撤下或换成别的牌，大图跟着收", () => {
+  // 每张能看的牌都带着自己的键：两张任务牌、两样奖励。对方开了一关，候选撤下，一个都不剩。
+  const keys = (html) => [...html.matchAll(/data-look="([^"]+)"/g)].map((m) => m[1]);
+  const open = keys(page({ you: "p1" }));
+  assert.deepEqual(open.filter((k) => k.startsWith("mission:")), ["mission:old-store", "mission:fog-yard"]);
+  assert.equal(new Set(open).size, 4);
+  assert.deepEqual(keys(page({ you: "p1", active: "fog-yard", next: [], choicesBy: null })), []);
+  // 还在原处才留着；撤下了收；只剩一关可打时同一个按钮会换成另一关，也收。
+  const el = (isConnected, look) => ({ isConnected, dataset: { look } });
+  const at = (e) => stillThere({ key: "mission:old-store", el: e });
+  assert.deepEqual([at(el(true, "mission:old-store")), at(el(false, "mission:old-store")), at(el(true, "mission:fog-yard"))], [true, false, false]);
 });
 
 test("选关走一步就要重读战役包：正在打的、定下的下一关、本席能选的变了才算", () => {
