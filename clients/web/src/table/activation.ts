@@ -109,16 +109,6 @@ export const inStatusPhase = (view: TableView) => view.mode === "campaign" && vi
 export const phaseName = (view: TableView) => (view.phase === "status" || view.statusStarting ? "状态阶段" : "激活阶段");
 
 /**
- * 战役停在状态阶段时状态条上的字，p1 是指挥官方的叫法。确认完成以后的轮末待选期间已经不能部署，双方都只写阶段名（RE-022）。
- * 部署途中也会有待选，类型和轮末的一样，只能靠服务器的 statusEnding 分。等待的一方有待选时一律只写阶段名，“等谁选”由待选区说。
- */
-export function statusText(view: TableView, p1: string): string {
-  if (view.statusEnding || view.story?.result) return "状态阶段";
-  if (view.you === "p1") return `状态阶段：${p1}部署和增援`;
-  return view.action?.choice ? "状态阶段" : `状态阶段：等${p1}部署和增援`;
-}
-
-/**
  * 剧本部署窗口开着（#181）时由哪一方部署，没开窗返回 null。效果也能在激活途中打开窗口（#365）。
  * 服务器给 deploymentWindowSeat（#373）时以它为准，双方和旁观者都有。旧服务器没有这项：部署方从 available 拿到
  * “完成剧本部署”；别的座位看投影猜：不在激活和待选里、没有任何可选操作、等的是 p1，激活途中开的窗口认不出。
@@ -133,16 +123,6 @@ export function storyDeploySeat(view: TableView): Seat | null {
 }
 
 export const storyDeployWindow = (view: TableView) => storyDeploySeat(view) !== null;
-
-/**
- * 剧本部署窗口开着时，等待的一方（和旁观者）在状态条上看到的话；没开窗、或者自己就是部署方时返回 null。
- * 这个窗口可能是几选一（部署、增援或者拿威胁），快照不告诉等待方是哪种，所以一律不提部署，免得说破对方的选项；
- * 真部署了，棋子上场和操作记录会说。
- */
-export function storyWindowWait(view: TableView, name: (s: Seat) => string): string | null {
-  const seat = storyDeploySeat(view);
-  return seat === null || option(view, "status.deployDone") ? null : `等${name(seat)}选择`;
-}
 
 /**
  * 棋子当前这一面的单位数据：负伤的英雄用单位的 wounded 覆盖健康面（填了的字段整项替换），其余照原样。

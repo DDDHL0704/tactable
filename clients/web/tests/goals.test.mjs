@@ -66,9 +66,32 @@ test("状态条打头写现在等谁：我、对方在行动、对方在选什�
   assert.equal(leadOf({ ...pick, you: null }, name).mine, false);
 });
 
+test("轮末部署和增援时双方都看得出在等指挥官方；确认完成、开始结算后不写", () => {
+  const v = missionView("p2");
+  const status = { ...v, activation: null, phase: "status", action: { ...v.action, activationId: null, figureId: null, activeSeat: "p1", available: [] } };
+  // 这里不是剧本给的部署窗口：新服务器会明说没开。
+  status.action.deploymentWindowSeat = null;
+  assert.deepEqual(leadOf(status, name), { who: "p1", mine: false, text: "等指挥官方部署和增援" });
+  assert.deepEqual(leadOf({ ...status, you: "p1" }, name), { who: "p1", mine: true, text: "轮到你部署和增援" });
+  assert.equal(leadOf({ ...status, statusEnding: true }, name), null);
+  // 遭遇战由先手方确认进入下一回合。
+  const skirmish = { ...status, mode: "skirmish", action: { ...status.action, phase: "status" } };
+  assert.equal(leadOf(skirmish, name).text, "等指挥官方进入下一回合");
+});
+
+test("剧本部署窗口开着时，等的一方和旁观者只看到在选，不提部署", () => {
+  const v = missionView("p2");
+  const open = (you, action) => ({ ...v, you, activation: null, action: { phase: "activation", activeSeat: "p1", available: [], choice: null, ...action } });
+  assert.equal(leadOf(open("p2", { deploymentWindowSeat: "p1" }), name).text, "等指挥官方选择");
+  assert.equal(leadOf(open(null, { deploymentWindowSeat: "p1" }), name).text, "等指挥官方选择");
+  // 激活途中开的也一样；旧服务器不发窗口字段，靠推断认出来的也不提部署。
+  assert.equal(leadOf({ ...open("p2", { deploymentWindowSeat: "p1" }), activation: v.activation }, name).text, "等指挥官方选择");
+  assert.equal(leadOf(open("p2", {}), name).text, "等指挥官方选择");
+  assert.equal(leadOf(open("p1", { deploymentWindowSeat: "p1" }), name).text, "轮到你部署");
+});
+
 test("还没轮到激活、任务已有结局时不写", () => {
   const v = missionView("p2");
-  assert.equal(leadOf({ ...v, activation: null, phase: "status" }, name), null);
   assert.equal(leadOf({ ...v, story: { ...v.story, result: { id: "r", winner: "p2" } } }, name), null);
   const idle = { ...v, activation: null, action: { ...v.action, activationId: null, figureId: null, activeSeat: "p1" } };
   assert.equal(leadOf(idle, name).text, "等指挥官方激活");

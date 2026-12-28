@@ -48,7 +48,7 @@ import { useArm, useSeatPalette } from "../campaign/StoryParts";
 import { finger } from "../ui/finger";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, stageRegions, storyZh, type StoryRegion, type StoryText, type Storybook } from "../campaign/story";
-import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, statusText, storyDeployWindow, storyDeploySeat, storyWindowWait, whoseTurn } from "./activation";
+import { canActivate, doorActor, faceOf, figureFace, firstFigures, hasActivations, inStatusPhase, maxHealth, nextFigures, noOwnActivation, perFigure, phaseName, tokensOf, tokenUse, turnKnown, usedOf, soleInteraction, startable, option, storyDeployWindow, storyDeploySeat, whoseTurn } from "./activation";
 import { awaitingMe, leadOf } from "./awaiting";
 import { SkirmishEnd } from "./SkirmishEnd";
 import { ArmyReveal, useArmyReveal } from "./ArmyReveal";
@@ -2444,22 +2444,18 @@ function StatusHud({
       {phased && !status && !deployWindow && (view.statusStarting || !view.action?.figureId) && (
         <span className={view.statusStarting ? "hud-phase status p1" : "hud-phase"}>{phaseName(view)}</span>
       )}
-      {deployWindow &&
-        !ended &&
-        (deployDone ? (
-          <span className={`hud-phase status ${deploySeat}`}>
-            剧本部署
-            {/* 直接点也行，等于跳过部署；部署和关窗都能撤销。 */}
-            <WhyButton className="primary hud-end" on={deployDone.enabled} reason={deployDone.reason} onClick={() => void run({ type: "status.deployDone" })}>
-              {deployDone.label}
-            </WhyButton>
-          </span>
-        ) : (
-          <span className={`hud-phase status ${deploySeat}`}>{storyWindowWait(view, name)}</span>
-        ))}
+      {deployWindow && !ended && deployDone && (
+        <span className={`hud-phase status ${deploySeat}`}>
+          剧本部署
+          {/* 直接点也行，等于跳过部署；部署和关窗都能撤销。 */}
+          <WhyButton className="primary hud-end" on={deployDone.enabled} reason={deployDone.reason} onClick={() => void run({ type: "status.deployDone" })}>
+            {deployDone.label}
+          </WhyButton>
+        </span>
+      )}
       {status && (
         <span className="hud-phase status p1">
-          {statusText(view, name("p1"))}
+          状态阶段
           {view.you === "p1" && !ended && !choosing && (
             // 服务器先弹一个“完成 / 继续部署”的待选（askConfirmation），选了“完成”才结算轮末、进入下一轮。
             <button className="primary hud-end" title="部署和增援做完了：结算这一轮的轮末效果，进入下一轮" onClick={() => void run({ type: "round.statusDone", askConfirmation: true })}>
@@ -2471,12 +2467,10 @@ function StatusHud({
       {skirmishStatus && !ended && (
         <span className="hud-phase status">
           状态阶段
-          {statusDone?.enabled ? (
+          {statusDone?.enabled && (
             <button className="primary hud-end" onClick={() => void run({ type: "round.statusDone" })}>
               {statusDone.label}
             </button>
-          ) : (
-            view.action?.activeSeat && `：等${name(view.action.activeSeat)}进入下一回合`
           )}
         </span>
       )}
@@ -2589,8 +2583,9 @@ function StatusHud({
           )}
         </span>
       )}
-      {view.you !== null && !roster && (
-        <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} disabled={Boolean(view.action?.choice)} onClick={() => setManual((v) => !v)}>
+      {/* 有待选时点不了，收起来，不占一行。 */}
+      {view.you !== null && !roster && !choosing && (
+        <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} onClick={() => setManual((v) => !v)}>
           手动修正
         </button>
       )}

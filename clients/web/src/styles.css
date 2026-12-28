@@ -6760,9 +6760,9 @@ button:disabled .deploy-cost {
   box-shadow: inset 4px 0 0 var(--seat, var(--line-2));
 }
 /* 地图区很矮时（1280×720，和 Table 的 SHORT_BOARD 一致）待选和状态条并成一行，放不下才折行，少盖地图。
-   提示本身就说明轮到自己选，“轮到你选”和阶段名先收起；“手动修正”这时点不了，也收起，不单占一行。 */
+   提示本身就说明轮到自己选，“轮到你选”和阶段名先收起。 */
 @container (min-width: 601px) and (max-height: 480px) {
-  .status-hud:has(> .choice-panel.mine) > :is(.hud-lead, .hud-phase:not(.status), .hud-manual) {
+  .status-hud:has(> .choice-panel.mine) > :is(.hud-lead, .hud-phase:not(.status)) {
     display: none;
   }
   .choice-panel.mine {
@@ -7315,6 +7315,10 @@ button:disabled .deploy-cost {
   /* 收起的骰卡放在状态条行尾，不压地图上要点的格子。 */
   .hud-dice {
     margin-left: auto;
+  }
+  /* 有待选时手动掷骰点不了，不为它多占一行。 */
+  .hud-dice:has(.dice-toggle:disabled) {
+    display: none;
   }
   .hud-dice .dice-toggle {
     padding: 2px 10px;
