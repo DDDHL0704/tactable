@@ -153,7 +153,7 @@ internal sealed partial class BoardActions
         }
 
         board.DoorObjects[door!.Id] = state! with { Damage = NewDamage(state.Damage, delta) };
-        return DoorLabel.For(board.Map, door);
+        return DoorLabel.ForLog(room, board, door);
     }
 
     private static int NewDamage(int previous, int delta) => checked((int)Math.Max(0, previous + (long)delta));
@@ -191,7 +191,7 @@ internal sealed partial class BoardActions
             return 0;
         if (token is not null)
             token = RevealObject(token, rules);
-        var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+        var label = token is not null ? TokenLabel(token) : DoorLabel.ForLog(room, board, door!);
         var previous = token?.Damage ?? state?.Damage ?? 0;
         var retain = (token?.AttackRules ?? state?.AttackRules)?.RetainOnDefeat == true;
         if (retain)
@@ -228,7 +228,7 @@ internal sealed partial class BoardActions
         if (target.Kind != "door")
             throw new OperationError("摧毁门需要指定门");
         var (_, door, _) = RequireObject(target);
-        var label = DoorLabel.For(board.Map, door!);
+        var label = DoorLabel.ForLog(room, board, door!);
         RemoveDoor(door!);
         return $"摧毁{label}";
     }

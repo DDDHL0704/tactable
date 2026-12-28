@@ -6850,6 +6850,7 @@ button:disabled .deploy-cost {
 .ld-limits > span {
   white-space: nowrap;
 }
+.prep-loadout > summary .over,
 .ld-limits .over {
   color: var(--danger);
 }

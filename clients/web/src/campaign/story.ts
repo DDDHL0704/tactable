@@ -27,7 +27,8 @@ export type Storybook = {
   sides: Record<Seat, StorySide>;
   /** 公共背景图：选书卡片用；某一方没有自己的背景时也用它。 */
   background?: string | null;
-  missions: { id: string; scenarioId: string; kind: StoryMissionKind }[];
+  /** cardDefId 是这关的任务牌：只有战役自己的包里有，而且只标此刻看得到的几关（见 linkedMissions）。 */
+  missions: { id: string; scenarioId: string; kind: StoryMissionKind; cardDefId?: string | null }[];
   /** 战役整备配置（契约第 12 节），没有就是不整备的书。 */
   preparation?: StoryPreparation | null;
 };
@@ -503,6 +504,10 @@ export type CampaignStory = {
  */
 export const reserving = (story: CampaignStory | null | undefined) =>
   Boolean(story?.choice && (story.choice.id ? story.choice.id.startsWith("reserve:") : !story.nextKind && story.next.length === 0));
+
+/** 服务器此刻会给哪几关标上任务牌：正在打的、已经定下的下一关、本席能选的。一变就要重读战役的包，牌面才跟得上。 */
+export const linkedMissions = (story: CampaignStory): string =>
+  [story.active, ...(story.choicesBy ? [] : story.next), ...(story.choice?.options ?? []).map((o) => /^mission:(.+)$/.exec(o.id)?.[1])].filter(Boolean).join();
 
 /**
  * 桌面上要标出的部署区：当前地图阶段里启用的。后端发了 deployRegions 就用它；

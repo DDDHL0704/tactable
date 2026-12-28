@@ -6,12 +6,8 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
-    private StoryLog CarryToken(StoryAction action)
+    private FigureView? CarryRecipient(StoryAction action)
     {
-        var token = action.Ref is { } reference ? ObjectToken(reference) : FindCarriedToken(action.Refs!, null).Token;
-        if (token is null)
-            return new(action.Type, "当前没有符合条件的标记", "p1");
-
         var recipientId = action.ByActor ? interactingFigureId : interacted;
         if (action.GroupRef is { } groupRef)
         {
@@ -19,7 +15,16 @@ internal sealed partial class StoryEngine
             recipientId = board.Groups.Find(item => item.Id == groupId)
                 ?.FigureIds.ElementAtOrDefault((action.Index ?? 1) - 1);
         }
-        var recipient = board.Figures.Find(figure => figure.Id == recipientId && IsDeployed(figure));
+        return board.Figures.Find(figure => figure.Id == recipientId && IsDeployed(figure));
+    }
+
+    private StoryLog CarryToken(StoryAction action)
+    {
+        var token = action.Ref is { } reference ? ObjectToken(reference) : FindCarriedToken(action.Refs!, null).Token;
+        if (token is null)
+            return new(action.Type, "当前没有符合条件的标记", "p1");
+
+        var recipient = CarryRecipient(action);
         if (recipient is null)
             return new(action.Type, "携带者当前不在场", "p1");
 

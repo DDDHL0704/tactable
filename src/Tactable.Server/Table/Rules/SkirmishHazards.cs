@@ -154,14 +154,13 @@ internal static class SkirmishHazards
         var remaining = data!.Value.Deserialize<string[]>()!;
         var cell = Destinations(rules, remaining).Single(c => CellId(c) == option);
         var board = rules.Board;
-        var label = CellLabel.For(cell.X, cell.Y);
         if (remaining.Length == 0)
         {
             var definition = rules.Room.Package.Tokens.Single(t => t.Id == Rule(rules)!.TokenDefId);
             var token = new TokenView(RoomState.NewId(), definition.Id, ContentName.Display(definition.Name, definition.NameZh),
                 definition.Color, cell.X, cell.Y, true, null);
             board.Tokens.Add(AttackableOptions.Initialize(token, definition.Attackable));
-            rules.Log(Destination, $"增援{token.Label}到{label}");
+            rules.Log(Destination, $"增援{token.Label}");
             return;
         }
 
@@ -170,7 +169,7 @@ internal static class SkirmishHazards
         if (current.X != cell.X || current.Y != cell.Y)
         {
             board.Tokens[index] = current with { X = cell.X, Y = cell.Y };
-            rules.Log(Destination, $"移动{current.Label}从{CellLabel.For(current.X, current.Y)}到{label}");
+            rules.Log(Destination, $"移动{current.Label}");
         }
         if (remaining.Length > 1)
             AskDestination(rules, remaining[1..]);

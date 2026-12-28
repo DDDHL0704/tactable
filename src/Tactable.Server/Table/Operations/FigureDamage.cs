@@ -139,7 +139,7 @@ internal static class FigureDamage
         Store(board, figure with { Damage = 0 });
     }
 
-    internal static void AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
+    internal static FigureView AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
         string[] added, string[] removed, string? audience)
     {
         var board = context.Board;
@@ -170,6 +170,8 @@ internal static class FigureDamage
             || FigureConditionHooks.Retained(board, room.Package, figure, condition.Id)).ToArray());
         if (figure.Damage > before.Damage || damage > 0 && CanSufferDamage(board, figure, room.Package))
             ResolveDamage(context, before, figure, audience);
+        // 按本次调整后的数值记账，避免击败翻面清零被写成恢复。
+        return figure;
     }
 
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount) =>

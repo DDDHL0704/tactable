@@ -14,7 +14,9 @@ import { RoundRecap } from "../table/RoundRecap";
 import { Briefing, MissionEnd, StoryComm } from "./StoryParts";
 import { rewardLines, sideName, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
 import { SettleModal } from "./SettleModal";
-import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { linkedBook, reserveEffect, sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleReserveStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { LoadoutSample } from "./LoadoutSample";
+import { MissionPicks } from "./MissionFace";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -26,6 +28,9 @@ import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewOb
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
 //   choice=many  同上，但能选十八个支线，候选列在星图下面
+//   choice=main  主线两选一，牌面是书里标的
+//   choice=reserve  打完一关当场定下一关：英雄方选，指挥官方在等
+//   items=over / fit  星图下面摆关前整理物品：有人带多了、没带多
 //   deck=pre     星图下面摆支线牌堆，首关前还没翻牌
 //   deck=open    同上，打完首关翻开两张（每次打开本页都重播翻牌）；sd 指定用哪几张卡，逗号分隔
 //   deck=choose  英雄方挑放进牌堆的支线（seat=p1 时是指挥官方在等）
@@ -131,6 +136,7 @@ export function StoryGallery() {
   // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
   const deckMode = q.get("deck");
+  const reserve = q.get("choice") === "reserve";
   const choiceBase =
     deckMode === "pre" || deckMode === "choose"
       ? { ...sampleCampaignStory, played: [], next: [sampleCampaignStory.played[0].missionId] }
@@ -138,9 +144,13 @@ export function StoryGallery() {
         ? sampleChoiceStory
         : q.get("choice") === "many"
           ? sampleCrowdedStory
-          : q.get("choice")
-            ? sampleChoiceStory
-            : sampleCampaignStory;
+          : q.get("choice") === "main"
+            ? { ...sampleChoiceStory, next: ["broken-bridge", "lighthouse"] }
+            : reserve
+              ? sampleReserveStory(seat)
+              : q.get("choice")
+                ? sampleChoiceStory
+                : sampleCampaignStory;
   const progress: CampaignStory = registered
     ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
     : choiceBase;
@@ -178,7 +188,7 @@ export function StoryGallery() {
     name: q.get("bn") ?? base.name,
     sides: { p1: side("p1", "1"), p2: side("p2", "2") },
     background: q.get("bg"),
-    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : base.missions,
+    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : (reserve || q.get("choice") === "main" ? linkedBook : base).missions,
   };
   const books = [book, ...storybooks.slice(1)];
 
@@ -203,9 +213,11 @@ export function StoryGallery() {
   };
   localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
-  // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图就随便取）。
-  const sdCards = list("sd").length ? list("sd") : (pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : pkg.cards).slice(0, 6).map((c) => c.id);
-  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: [], chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
+  // 支线牌堆样例：卡用 sd 指定的，没指定就取内容包里前几张有图的卡（占位包没有图，先取任务牌）。
+  const someCards = pkg.cards.some((c) => c.image) ? pkg.cards.filter((c) => c.image) : [...pkg.cards].sort((a, b) => Number(b.deck === "mission") - Number(a.deck === "mission"));
+  const sdCards = list("sd").length ? list("sd") : someCards.slice(0, 6).map((c) => c.id);
+  // 前两个候选配上任务牌，其余的只有名字，两种格子摆在一起看。
+  const sdConfig: SideDeckConfig = { personal: [], chosen: [], random: progress.next.slice(0, 2).map((missionId, i) => ({ cardDefId: sdCards[i % sdCards.length], missionId })), chooseCount: 4, randomCount: 4, drawAfterFirst: 2, drawAfterSide: 1 };
   const sdState: SideDeckState | null =
     deckMode === "pre"
       ? { built: true, revealed: [], remaining: 12, needsChoice: false }
@@ -257,15 +269,17 @@ export function StoryGallery() {
           ) : (
             <>
               <Journey
-                book={book}
+                book={{ ...book, preparation: { decks: [], sideDeck: sdConfig } }}
                 progress={{ ...progress, you: seat }}
                 pkg={pkg}
                 onStart={() => go({ s: "brief" })}
                 onChoices={(ids) => setRegistered(ids.length ? ids : null)}
-                hold={sdState && !sdState.built ? (seat === "p2" ? "先挑支线" : `等${book.sides.p2.name}挑支线`) : null}
+                current={reserve && seat === "p2" && <MissionPicks book={book} effect={reserveEffect} cards={cardIndex(pkg.cards)} units={pkg.units} you={seat} busy={false} onPick={() => go({ choice: "main" })} />}
+                hold={reserve ? true : sdState && !sdState.built ? (seat === "p2" ? "先挑支线" : `等${book.sides.p2.name}挑支线`) : null}
                 sideDeck={Boolean(sdState)}
                 deck={sdState?.built && <SideDeckStrip campaignId="fixture" deck={sdState} config={sdConfig} progress={progress} cards={cardIndex(pkg.cards)} />}
               />
+              {q.get("items") && <LoadoutSample key={q.get("items")} over={q.get("items") === "over"} />}
               {sdState && !sdState.built && seat === "p2" && (
                 <div className="journey">
                   <SideDeckChoice deck={sdState} config={sdConfig} cards={cardIndex(pkg.cards)} busy={false} onChoose={(ids) => alert(`放进牌堆：${ids.join("、")}`)} />

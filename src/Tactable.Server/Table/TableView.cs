@@ -33,6 +33,8 @@ public sealed record TableView(
     public string Phase { get; init; } = BoardState.ActivationPhase;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusStarting { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ThreatPerRound { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusEnding { get; init; }
     public string? ActivationTurn { get; init; }
@@ -282,6 +284,9 @@ public sealed record FigureView(
 public sealed record TokenView(
     string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PublicKind { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Terrain { get; init; }
 

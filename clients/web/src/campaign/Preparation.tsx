@@ -718,11 +718,22 @@ export function LoadoutPanel(props: {
     const h = heroes.find((x) => x.id === heroId);
     return h ? heroName(h) : heroId;
   };
+  // 谁带多了：超了的方案开不了任务，这一栏得自己展开，不等点“开始任务”被拒才知道。
+  const tooMany = heroes.filter((h) => {
+    const mine = items.filter((i) => holder(i) === h.id && carried(i.ownedCardId));
+    const groups = mine.flatMap((i) => i.itemLimitGroup ?? []);
+    return CATEGORIES.some((c) => mine.filter((i) => i.itemCategory === c).length > loadout.limits[c]) || new Set(groups).size < groups.length;
+  });
+  // 展开过就一直开着，改到不超了也不能当着人的面收起来；玩家自己收起的不再撑开。
+  const want = Boolean(plan) || tooMany.length > 0;
+  const [opened, setOpened] = useState(want);
+  if (want && !opened) setOpened(true);
   if (items.length === 0) return null;
   return (
-    <details className="prep-panel prep-loadout" open={Boolean(plan) || undefined}>
+    <details className="prep-panel prep-loadout" open={opened || undefined}>
       <summary>
         <h3>关前整理物品</h3>
+        {tooMany.length > 0 && <small className="over">{tooMany.map(heroName).join("、")}带多了</small>}
         {plan && !next && <small>开任务时按已存的方案</small>}
       </summary>
       <div className="ld-heroes" inert={busy}>

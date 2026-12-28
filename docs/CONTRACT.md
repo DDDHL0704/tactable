@@ -122,6 +122,7 @@
 
 ```ts
 type InteractionPreview = {
+  undecided?: true
   viewOrder: number; canSubmit: boolean; reason?: string | null; notes: string[]
   options: {
     label: string; result?: string | null
@@ -135,7 +136,7 @@ type InteractionPreview = {
 }
 ```
 
-顺序和名称同 `interact.choose`，单项也返回。暗面标记只提示互动，不公开正面和隐藏结果。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
+顺序和名称同 `interact.choose`，单项也返回。暗面标记默认只提示互动。剧本标明公开时显示互动名和检定，仍然不发结果。按正面确定检定时列出所有不同的属性和难度组合，按属性、难度排序，不指出实际分支。当同一互动有多种可能检定时返回 `undecided: true`，各项只作说明，不让玩家选择。普通多选不发。`result` 只说明已公开的用途。免检时省略 `check`。成功数按骰面合并，扣除检定难度后再加上次保留值和额外修正。`pass`、`p` 是 0 到 1 的概率，`successMean` 是累计成功数的期望，`keeps` 表示未通过时是否保留成功。可选付费和重掷只在 `notes` 提示，无法确定分布时 `odds=null`。
 
 `QueryAttackPreview` 在桌面副本上按声明攻击的规则校验，不扣行动、不改变选择、也不写入房间。仅已入座的攻击方可查。请求对应的视图或选项已改变时丢弃旧结果。不能声明时只读 `canSubmit=false` 和 `reason`。目标有多个合法占格时传所选格。需要选骰时返回 `needsDiceChoice` 和 `odds=null`，选齐后把整组 `attackDice` 带上重查。
 
@@ -1281,6 +1282,7 @@ type TableView = {
   viewOrder: number; // 当前连接的完整视图顺序，重连后重新计数
   seq: number; round: number; initiative: Seat; phase: "activation" | "status" | "resolution" | "ended";
   statusStarting?: true;                 // 战役状态阶段开始的待选尚未结清，仅供显示
+  threatPerRound?: number;               // 按当前局面进入状态阶段会增加的威胁，能确定为零时发 0
   statusEnding?: true;                   // 战役已确认部署和增援完成，仍在结算本轮，仅供显示
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
@@ -1396,6 +1398,8 @@ type Roll = {
 
 检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。互动检定的 `test.priorRetained` 是本次计入的上次累计，`test.successModifier` 是效果修正的净值，可正可负。结算后的 `test.total` 按 `max(0, max(0, rolled + automaticSuccesses - penalty) + priorRetained + successModifier)` 计算。公式中缺省的数值按 0 计算。`test.retained` 是本次失败后留给下次的累计。通过或规则关闭累计时为 0。旧记录可能缺少这两个新增字段，显示旧记录时以保存的 `total` 为准。
 
+新战报文字用公开区域名描述位置，没有公开名称时省略。多扇无名门按从上到下、从左到右的顺序指认。剧情调整写实际变化，未公开的互动不展开细节。旧战报不重写。
+
 移动战报的 `movement.path` 从起点开始，按实际顺序列出每步底座左上角和宽高，原地转向也占一步。逐格移动在结束时给完整路线，未走的部分不计。普通、插入和效果移动用 `move`，推动用 `push`，直接放置和手动摆放用 `place`，只列起终点，备战区坐标为空。路径跟随战报可见性，看不到棋子时不发。旧记录可无此字段，撤销后按 `undone` 忽略。
 
 `cost` 是移动点总花费，已含困难地形的 `difficultExtra` 和穿过敌方占格的 `enemyExtra`。不花移动点时三项都是 0。`QueryReach` 返回同一口径。`figure.move` 的 `moveCosts` 和 `rotationDetails` 分别与 `cellOptions` 和 `rotationOptions` 同序。插入移动等按点选落点的待选可带 `moveCost`。
@@ -1417,6 +1421,8 @@ type Roll = {
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
 地图选项优先用 `options[].cell`（从 0 开始的 x、y）定位，无须解析标签。攻击和顺劈选目标时给出首个合法目标格，随后选占格时给出该项对应的格子。移动、逐步选格、落地、放置与标记物选格给出目的格或底座锚点。跳过和没有对应格的选项省略该字段。
+
+`story.event` 选项只翻开、揭示或移除一枚可见的在地标记时，选择席收到 `cell` 和 `tokenId`。指定一名在场的可见携带者时，只带该棋子的 `cell`。多项分配不猜位置，等待席不收选项。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选手牌，或普通效果选标记、可受伤物件、按标记距离筛选的目标、可能含未公开组的名单时，另一方和旁观者收到 0，表示数量保密。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。仅支付疲劳的效果确认可在支付选项的 `label` 中显示付款棋子、疲劳变化和耐力上限。目标改向的选项用一基行列显示位置，地图准星取选项的 `cell` 零基坐标。
 
@@ -1974,6 +1980,10 @@ type CampaignTask = {
 
 ### 故事书与路径
 
+任务书的 `missions[].cardDefId` 可关联任务牌。公共包和房间包不发关联。两席读 `GET /api/campaigns/{id}/package` 时，已开局或已确定的下一关双方可见，待选分支只给本席此刻可选的任务（含预选）。选关状态变化后重新取战役包，不能按包版本复用上次的候选。
+
+任务牌定义可填 `rewardCardDefId?: string`、`rewardUnitDefId?: string`，分别引用牌和单位。只标正面印出的公开奖励，随牌定义公开。结局另给的不填，实际发奖仍按原规则。
+
 内容包可加 `storybooks: Storybook[]`，缺省为空。场景可加 `script: MissionScript`。新增文字沿用第 6 节的中文优先规则。标题使用 `name/nameZh`，简报、目标、剧情、提示、尾声和奖励说明使用 `text/textZh`，原文供悬停查看。
 
 
@@ -1990,7 +2000,7 @@ type Storybook = StoryName & {
   sides: Record<Seat, StorySide>;
   background?: string;
   opening?: { text: StoryText; rewards?: Reward[] };
-  missions: { id: string; scenarioId: string; kind: "intro" | "story" | "side" | "forced" | "finale" }[];
+  missions: { id: string; scenarioId: string; kind: "intro" | "story" | "side" | "forced" | "finale"; cardDefId?: string }[];
   flow: { start: string; steps: StoryStep[] };
 };
 type StoryStep = {
@@ -2052,6 +2062,8 @@ type StoryRoute = {
 - `check.strainBonus: {cost, successes}` 允许检定英雄在选定互动和属性后、揭示标记及掷骰前承受疲劳，增加本次成功数。两项均为正整数。剩余耐力足够时，发起座位收到 `interact.checkStrainBonus` 通用待选，可用 `pay` 支付或用 `skip` 跳过。同时配置威胁响应时，先选疲劳，再选威胁。掷骰前从实际检定的英雄扣费，成功数计入 `test.successModifier`，失败时随规则累计。费用、检定和互动属于同一个可续跑、可撤销的批次。
 - `check.requiredSuccessesDelta` 可用整数或 `{trackerId, multiplier}`，按提交时计数器值调整基础门槛。基础门槛为 0 时最低为 0，其余最低为 1。累计成功数按原规则保留。
 - 标记物检定可填 `check.targetAdjacentModifiers`，例如 `[{"figure":{"hero":true},"delta":1},{"figure":{"groupRef":"guard"},"delta":-2}]`。以标记物为中心检查相邻，排除发起棋子。单项加 `includeSameSpace: true` 时也计入底座覆盖标记物所在格的棋子。每项只要有一枚符合条件的在场棋子就生效一次。先合并各项，正数加入本次成功修正，负数计入本次扣分，不扣以前保留的进度。
+- 剧本场景的暗面标记可填 `tokens[].publicKind?: string`。只填双方已知的种类，同类统一，不含正面、颜色或编号。可见实例带同名字段，看不到正面的席位以它作 `label`，未填仍为“暗面标记”。正面权限不变。
+- 只有简报已经写明的互动才可在 `script.interactions[]` 填 `publicWhileHidden: true`。必须用 `target.kind="token"` 和 `ref` 指定，另填公开的 `label`，不能把正面、结果或只对特定正面成立的条件写进去。多项中有一项未公开时，预览仍只写互动。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
 - 以 `target.kind: "token"` 和 `target.defId` 匹配多枚标记时，可设 `check.sharedProgress: true`。同一任务内同一互动规则在不同标记上累计成功数，检定通过后归零。骰卡、互动事件和限次仍按实际目标记录。不能与 `oncePerTarget: true` 或 `retainSuccesses: false` 同用。
@@ -2381,6 +2393,8 @@ type StoryResultDef = {
 
 桌面只读提示随当前视图刷新。撤销、读档和重连后按该时刻的公开范围重算。旧内容没标进度时可不显示。
 
+- `TableView.threatPerRound` 按当前威胁等级、增长规则、盟友追加和上限依次计算。私下改变增长规则的剧本、公开区有可改变增量的响应、增长结算中、任务已结束或无法确定时省略。
+- `story.result.reason?: "roundLimit" | "heroesWounded" | "objective"` 表示到回合上限、英雄全部负伤或退出、达成目标。双方和旁观者相同。只在自动判定时记下能明确归类的公开条件。旧结局、手动结束、私有或原因不明时省略。
 - `story.roundLimit?: number` 是当前结局条件里的轮末截止轮。多轮可满足的窗口不算。初始上限已在简报公开。随事件改期时，未公开的事件正文不给出新期限。
 - `story.progress?: { objectiveId?: string; seat: "p1" | "p2"; label: { text: string; textZh?: string }; done: number; total: number }[]`。seat 为取胜方。目标或 `objective.set` 的 `progressKinds` 明确标出这一阶段公开哪些结局计数（`removed` 含领取、`wounded`、`tracker`、`checked`、`retainedSuccesses`）。只取本席可见、唯一对应的目标。私有计数器、隐藏标记和不能确定的数量省略。任一和全部条件各项分列，不能相加推断胜负。
 - 仅指挥官方收到的 `story.script.tokens` 列出场景中有引用的标记，形如 `{ ref, defId, name, nameZh? }[]`，实例名称优先。内容包仍在场景定义标记。
@@ -2762,6 +2776,8 @@ type MissionLoadoutView = {
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 
 #### 支线牌堆
+
+任务牌（支线、威胁、主线和议程任务）的 `textZh` 第一段可写带小标题的行，小标题和正文之间用一个全角空格，例如 `地点　某地 · 荒野。`、`英雄　某人。`、`奖励　「某牌」奖励牌。`，第二段写任务的由头。网页选下一关时把地点、英雄、奖励和由头摆在候选旁边，认不出的行只在大图里显示。
 
 `StoryPreparation` 可加 `sideDeck?: StorySideDeck`。牌池配置随故事书固定在存档中，只通过 ZIP 更新。没有配置的书和旧存档继续按第 11 节手动登记支线。
 

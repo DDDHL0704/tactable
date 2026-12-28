@@ -65,6 +65,51 @@ internal sealed partial class StoryEngine
         }
     }
 
+    // 只归纳实际命中的公开条件。私有分支即使没有命中也不靠有无原因来区分。
+    private string? PublicReason(StoryCondition condition, string? timing)
+    {
+        switch (condition)
+        {
+            case { Type: "any" or "all", Conditions: { } children }:
+                var reasons = new HashSet<string>();
+                foreach (var child in children)
+                {
+                    if (PublicReason(child, timing) is not { } reason)
+                        return null;
+                    if (condition.Type == "all" || Matches(child, timing))
+                        reasons.Add(reason);
+                }
+                return reasons.Count == 1 ? reasons.Single() : null;
+            case { Type: "round", Timing: "end", Rounds: [_] }:
+                return "roundLimit";
+            case { Type: "round", Timing: "end", RoundOffset: not null, EventId: { } id }
+                when PublicEvent(id):
+                return "roundLimit";
+            case { Type: "event", EventId: { } eventId } when script.Events.Any(e =>
+                e.Id == eventId && e.Mode != "manual" && StoryVisibility.Allows(e.Audience, null)
+                && e.When is { Type: "round", Timing: "end", Rounds: [var round] }
+                && round == board.Round && state.LastTriggered.GetValueOrDefault(eventId) == round):
+                return "roundLimit";
+            case { Type: "figure", State: "withdrawn", Op: null } when AllHeroes(condition)
+                && state.HeroGroups.IsSubsetOf(board.Figures.Where(f => f.IsWithdrawn).Select(f => f.GroupId)):
+            case { Type: "figure", State: "wounded" } when AllHeroes(condition):
+                return "heroesWounded";
+            case { Type: "tracker", Id: { } key } when board.Trackers.Find(t => t.Id == key) is { } tracker
+                && StoryVisibility.CanSeeTracker(room, tracker, null):
+            case { Type: "token", Refs: { Length: > 0 } refs } when refs.All(r => VisibleToken(r, null)):
+            case { Type: "retainedSuccesses", Target.Ref: { } target } when VisibleToken(target, null):
+                return "objective";
+            default:
+                return null;
+        }
+
+        bool PublicEvent(string id) => script.Events.Any(e => e.Id == id && e.Story is not null
+            && StoryVisibility.Allows(e.Audience, null));
+    }
+
+    private bool AllHeroes(StoryCondition condition) => state.HeroGroups.Count > 0 && condition.ByActor != true
+        && condition.Selector == new FigureSelector(null, null, null, null, true, "all");
+
     private ObjectiveProgress? ProgressFor(StoryCondition condition, Objective objective, StoryResultDef result, string? seat)
     {
         ObjectiveProgress Item(StoryText label, int done, int total) => new(objective.Id, objective.Seat, label, done, total);
@@ -72,15 +117,14 @@ internal sealed partial class StoryEngine
         switch (condition)
         {
             case { Type: "figure", State: "wounded", Selector: { Heroes: true, Match: "all" } selector }
-                when selector == new FigureSelector(null, null, null, null, true, "all")
-                && state.HeroGroups.Count > 0 && condition.ByActor != true:
+                when AllHeroes(condition):
                 var wounded = FigureStateMatcher(condition)!;
                 var done = board.Figures.Where(f => SelectsFigure(selector, f) && state.HeroGroups.Contains(f.GroupId) && wounded(f))
                     .Select(f => f.GroupId).Distinct().Count();
                 return Item(new("英雄负伤", "英雄负伤"), done, state.HeroGroups.Count);
 
             case { Type: "token", State: "removed", Refs: { } refs }:
-                if (!refs.All(VisibleToken))
+                if (!refs.All(r => VisibleToken(r, seat)))
                     return null;
                 return Item(goal, refs.Distinct().Count(key => Removed(condition, key)), condition.MinCount ?? 1);
 
@@ -92,24 +136,24 @@ internal sealed partial class StoryEngine
                 return Item(new(tracker.Name, tracker.Name), EffectRuntime.TrackerValue(board, id), condition.Number.Value);
 
             case { Type: "retainedSuccesses", Target.Ref: { } reference, Op: "gte" or "eq", Number: > 0 }
-                when VisibleToken(reference) && ObjectToken(reference) is { } token:
+                when VisibleToken(reference, seat) && ObjectToken(reference) is { } token:
                 return Item(goal, RetainedSuccesses(condition, token.Id), condition.Number.Value);
 
             // 单次检定是瞬时信号，只有它独立决定结局时才能从已存的结果还原。
             case { Type: "token", State: "checked", Passed: true, Refs: [var target] }
-                when result.When == condition && VisibleToken(target):
+                when result.When == condition && VisibleToken(target, seat):
                 return Item(goal, state.ResultId == result.Id ? 1 : 0, 1);
             default:
                 return null;
         }
+    }
 
-        bool VisibleToken(string reference)
-        {
-            if (state.Tokens.Any(pair => pair.Value.Ref == reference && !StoryVisibility.CanSeeToken(state, pair.Key, seat)))
-                return false;
-            var placement = room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Tokens.FirstOrDefault(t => t.Ref == reference);
-            return placement is not null ? StoryVisibility.Allows(placement.Audience, seat)
-                : state.Tokens.Values.Any(t => t.Ref == reference);
-        }
+    private bool VisibleToken(string reference, string? seat)
+    {
+        if (state.Tokens.Any(pair => pair.Value.Ref == reference && !StoryVisibility.CanSeeToken(state, pair.Key, seat)))
+            return false;
+        var placement = room.Package.Scenarios.Single(s => s.Id == room.ScenarioId).Tokens.FirstOrDefault(t => t.Ref == reference);
+        return placement is not null ? StoryVisibility.Allows(placement.Audience, seat)
+            : state.Tokens.Values.Any(t => t.Ref == reference);
     }
 }

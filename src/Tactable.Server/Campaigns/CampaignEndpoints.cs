@@ -24,8 +24,17 @@ internal static class CampaignEndpoints
         endpoints.MapGet("/{id}/package", (string id, HttpRequest http, CampaignStore store) => Run(() =>
         {
             http.HttpContext.Response.Headers.CacheControl = "private, no-store";
-            return store.Get(id, Player(http))?.Story is { } story
-                ? Results.Ok(Content.PackageEndpoints.PublicPackage(story.Package)) : Results.NotFound();
+            var player = Player(http);
+            if (store.Get(id, player) is not { Story: { } story } campaign
+                || CampaignStoryView.Create(campaign, player) is not { } view)
+                return Results.NotFound();
+
+            // 预选剧情任务也只展示本席实际拿到的候选，不能把整本书的分支一起给出去。
+            var options = view.Choice?.Options;
+            return Results.Ok(Content.PackageEndpoints.PublicPackage(story.Package, (book, mission) =>
+                book.Id == story.StorybookId && (mission.Id == view.Active
+                    || view.ChoicesBy is null && view.Next.Contains(mission.Id)
+                    || options?.Any(option => option.Id == $"mission:{mission.Id}") == true)));
         }));
         endpoints.MapPost("", (CreateCampaign request, HttpRequest http, CampaignStore store) => Run(() =>
         {

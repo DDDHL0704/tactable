@@ -1662,6 +1662,132 @@
   box-shadow: inset 0 0 0 1px #e8edf2;
 }
 
+/* 候选带着任务牌：牌面在左，几行字在右，按钮在底下靠右，几格的按钮排在同一条线上。 */
+.jr-choices.faced {
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+}
+
+.prep-effect .jr-choices {
+  margin: 0;
+}
+
+.jr-choice.faced {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px;
+}
+
+.jr-choice.faced .jr-act {
+  margin-top: auto;
+  justify-content: flex-end;
+}
+
+.jr-look,
+.jr-look:hover:not(:disabled) {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+
+.jr-look[data-pin] {
+  cursor: zoom-in;
+}
+
+.jr-look .sd-face {
+  flex: none;
+  width: 84px;
+  aspect-ratio: 2 / 3;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+.jr-look:hover .sd-face,
+.jr-look:focus-visible .sd-face {
+  box-shadow: 0 0 0 2px var(--text-2);
+}
+
+.jr-what {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.jr-choice .jr-look .jr-name {
+  font: 400 18px/1.25 var(--font-display);
+}
+
+.jr-where,
+.jr-tease {
+  color: var(--text-2);
+}
+
+/* 由头只露三行，全文点开看。 */
+.jr-tease {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.jr-foe {
+  color: var(--side-p1);
+}
+
+.jr-mission {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 奖励单独一行：有牌的能点，前面带一张小牌面。 */
+.jr-prizes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.jr-prize,
+.jr-prize:hover:not(:disabled) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 3px 12px 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(220, 230, 240, 0.08);
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+  cursor: zoom-in;
+}
+
+.jr-prize:hover:not(:disabled),
+.jr-prize:focus-visible {
+  background: rgba(220, 230, 240, 0.16);
+}
+
+.jr-prize img {
+  height: 40px;
+  max-width: 60px;
+  border-radius: 3px;
+}
+
+.jr-prize > span:only-child {
+  padding-left: 8px;
+}
+
 /* ---------- 战役结局：星图上面，和任务结算同一个版式 ---------- */
 
 .jr-finale {
@@ -2927,6 +3053,14 @@
   margin: 0;
   font: 400 24px/1.25 var(--font-display);
   color: var(--text);
+}
+/* 只有一关可打：牌面摆在这一条里，占满按钮左边的地方。 */
+.jr-now > .jr-mission {
+  flex: 1 1 280px;
+  max-width: 660px;
+}
+.jr-now .jr-look .jr-name {
+  font-size: 24px;
 }
 .jr-acts {
   display: flex;

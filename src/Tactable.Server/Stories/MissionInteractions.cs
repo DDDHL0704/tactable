@@ -14,6 +14,9 @@ internal static class MissionInteractions
     private static StoryInteraction[] Rules(RoomState room, BoardState board) => board.Story is null ? []
         : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.Interactions ?? [];
 
+    internal static StoryInteraction? PublicInteraction(RoomState room, BoardState board, string? id) =>
+        id is null ? null : Rules(room, board).FirstOrDefault(rule => rule.Id == id && rule.PublicWhileHidden);
+
     public static bool PaysOnSelection(RoomState room, BoardState board) =>
         ActionEngine.CurrentFigure(board) is { } actor && TokenEntryCosts.Active(room, board, actor)
             .Any(item => item.Definition.EntryCost!.Attribute is not null)
