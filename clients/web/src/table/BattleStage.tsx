@@ -96,7 +96,8 @@ export function BattleStrip({ battle, look }: { battle: Battle; look: Lookup }) 
 const foeOf = (r: Roll, look: Lookup, before?: TableView | null) => {
   const target = r.target ?? (r.targetFigureId ? { kind: "figure" as const, id: r.targetFigureId } : null);
   const find = (view: TableView) => target && combatant(target, { ...look, view }, true);
-  return find(look.view) ?? (before ? find(before) : null) ?? nobody(r.targetLabel ?? "目标", null);
+  // 打掉的门还在图上，但已经没有生命，这里也只剩名字：物件写“摧毁”，不写“击败”。
+  return find(look.view) ?? (before ? find(before) : null) ?? { ...nobody(r.targetLabel ?? "目标", null), end: target && target.kind !== "figure" ? "摧毁" : "击败" };
 };
 
 export type BattleStageProps = {
@@ -279,7 +280,7 @@ function diceNotes(r: Roll, side: "attack" | "defense", look: Lookup) {
     ...removedDice(side, s),
     ...s.rerolls.filter((x) => here(x.dieIndex)).map((x, i) => ({
       key: `r${i}`, dieId: r.dice[x.dieIndex].dieId, count: 1,
-      text: `${x.source ? `${x.source}：` : ""}重掷，${faceText(def(x.dieIndex)?.faces[x.fromFace])} 换成 ${faceText(def(x.dieIndex)?.faces[x.toFace])}`,
+      text: `${x.source ? `${x.source}：` : ""}重掷，${faceText(def(x.dieIndex)?.faces[x.fromFace])} → ${faceText(def(x.dieIndex)?.faces[x.toFace])}`,
     })),
   ];
 }
